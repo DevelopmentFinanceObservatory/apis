@@ -80,13 +80,6 @@ from dfo_apis.graph.config import (
     SCHEMA_FLIGHT_TIMEOUT_SECONDS,
     GraphSettings,
 )
-from dfo_apis.graph.doors.v1.members import build_members_door
-from dfo_apis.graph.doors.v1.node import build_node_door
-from dfo_apis.graph.doors.v1.resolve import build_resolve_door
-from dfo_apis.graph.doors.v1.schema import build_schema_door
-from dfo_apis.graph.doors.v1.schema_search import build_schema_search_door
-from dfo_apis.graph.doors.v1.sources import build_sources_door
-from dfo_apis.graph.doors.v1.variables import build_variables_door
 from dfo_apis.graph.operations.node import NODE_ADMISSION_STATE, NODE_MEMBERSHIP_SLOT
 from dfo_apis.graph.operations.runtime import classify_runtime_exception
 from dfo_apis.graph.operations.schema import (
@@ -281,6 +274,14 @@ def graph_surface(
     resolved_coverage = coverage if coverage is not None else get_coverage_service()
     doors: tuple[DoorContribution, ...] = ()
     if with_doors:
+        from dfo_apis.graph.doors.v1.members import build_members_door
+        from dfo_apis.graph.doors.v1.node import build_node_door
+        from dfo_apis.graph.doors.v1.resolve import build_resolve_door
+        from dfo_apis.graph.doors.v1.schema import build_schema_door
+        from dfo_apis.graph.doors.v1.schema_search import build_schema_search_door
+        from dfo_apis.graph.doors.v1.sources import build_sources_door
+        from dfo_apis.graph.doors.v1.variables import build_variables_door
+
         # Distinct literal prefixes keep documentation and node routes disjoint. The members
         # route goes ahead of the node route, whose dcid convertor accepts slashes and would
         # take `<dcid>/members` as one dcid. The health and node doors read the code index as

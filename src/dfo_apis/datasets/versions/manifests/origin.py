@@ -57,8 +57,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
 
+from dfo_apis.datasets.models.manifest import CountedRefsModel, WarningModel
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry, UnSystemUnavailable
-from dfo_apis.datasets.wire.models.manifest import CountedRefsModel, WarningModel
 from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn

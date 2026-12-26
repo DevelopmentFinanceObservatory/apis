@@ -8,7 +8,7 @@ from typing import Final
 from dfo_spec_kit import identity
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, fold_party_totals
+from dfo_apis.datasets.models.options import GroupbyOptions, fold_party_totals
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES, public_definition
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.v2 import (

@@ -22,11 +22,11 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.datasets.models.manifest import ArtifactEntryModel
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.rendering_names import rendering_name
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel
 from dfo_apis.datasets.wire.records.versions import RenderingName
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.serving.reads.test_serve_bounds import _mint_body

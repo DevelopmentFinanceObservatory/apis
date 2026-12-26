@@ -14,7 +14,7 @@ from dfo_apis.datasets.frames.query_options import (
     encode_query_options,
     parse_query_options,
 )
-from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.models.options import MintOptions
 
 
 def _items(query: str) -> list[tuple[str, str]]:

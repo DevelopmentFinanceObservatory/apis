@@ -248,6 +248,7 @@ from dfo_apis.datasets.doors.computed.publish_body import (
 )
 from dfo_apis.datasets.doors.examples import PUBLISH_BODY
 from dfo_apis.datasets.execution.deps import Deps, DepsCell, DepsNotStarted
+from dfo_apis.datasets.models.recipe import MAX_RECIPE_BYTES, Recipe
 from dfo_apis.datasets.render.renditions import (
     linked_stored_frame,
     stored_frame_sha256,
@@ -256,13 +257,11 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Frame1Decode
 from dfo_apis.datasets.runtime.timings import door_call, phase, run_with_timings
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.models.publish import (
-    MAX_RECIPE_BYTES,
     MAX_STEPS_BYTES,
     PublishedFrameCoordinates,
     PublishedRecipeHashes,
     PublishFrameRequest,
     PublishFrameResponse,
-    Recipe,
 )
 from dfo_apis.datasets.wire.records.versions import (
     VersionRecordWriter,

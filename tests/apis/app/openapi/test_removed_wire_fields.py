@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 
 from dfo_apis.app import all_surfaces
-from dfo_apis.search.models.doors.schema import schema_payload
+from dfo_apis.search.models.capability_schema import schema_payload
 from dfo_data_tools.platform.web.app import create_app
 
 _GRAPH_ENV_VARS = (

@@ -136,11 +136,11 @@ class OperationDeps:
     presentation: Callable[[], DatasetStore]
     legacy_frames: Callable[[], LegacyFrames | None]
     graph_deps: GraphDepsCell | None
-    search_principals: Principals | None = None
+    read_principals: Principals | None = None
 
-    def scope_principals(self) -> Principals:
-        """The planner also runs with the Search surface alone."""
-        return self.search_principals or self.principals()
+    def first_party_reads(self) -> Principals:
+        """Search and Graph accept first-party reads without starting the Datasets runtime."""
+        return self.read_principals or self.principals()
 
     def principals(self) -> Principals:
         """The Datasets runtime's principals.
@@ -162,6 +162,7 @@ OPERATION_ROUTERS: tuple[str, ...] = (
     "component_legacy",
     "dataset_drawing",
     "internal_graph",
+    "explorer",
     "stated_scope",
     "citation",
 )
@@ -174,6 +175,7 @@ _OPERATION_GROUPS: dict[str, RouteGroup] = {
     "component_legacy": RouteGroup.COMPONENTS,
     "dataset_drawing": RouteGroup.DATASETS,
     "internal_graph": RouteGroup.GRAPH,
+    "explorer": RouteGroup.GRAPH,
     "stated_scope": RouteGroup.SEARCH,
     "citation": RouteGroup.DATASETS,
 }
@@ -209,8 +211,14 @@ def operation_router(name: str, deps: OperationDeps) -> APIRouter:
             from dfo_apis.v2.datasets import drawing_router
 
             return drawing_router(deps.cell, principals=deps.principals)
+        case "explorer":
+            from dfo_apis.v2.graph import explorer_router
+
+            if deps.graph_deps is None:
+                raise RuntimeError("Graph Explorer needs the Graph surface")
+            return explorer_router(deps.graph_deps, principals=deps.first_party_reads)
         case "stated_scope":
-            return scope_router(deps.scope_principals)
+            return scope_router(deps.first_party_reads)
         case "internal_graph":
             from dfo_apis.v2.graph import internal_graph_router
 
@@ -251,7 +259,7 @@ def build_v2_app(
     datasets: DatasetsRuntime | None = None,
     datasets_deps: object | None = None,
     search_deps: SearchDepsCell | None = None,
-    search_principals: Principals | None = None,
+    read_principals: Principals | None = None,
     graph_deps: GraphDepsCell | None = None,
     graph_artifacts: Callable[[], ArtifactStore] | None = None,
     search_answers: AnswerServices | None = None,
@@ -463,7 +471,7 @@ def build_v2_app(
             presentation=presentation,
             legacy_frames=saved_frames,
             graph_deps=graph_deps,
-            search_principals=search_principals,
+            read_principals=read_principals,
         ),
     )
     app.state.private_prefixes = operation_prefixes(groups)

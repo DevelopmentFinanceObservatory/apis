@@ -27,12 +27,9 @@ from fastapi.responses import JSONResponse, Response
 from dfo_apis.datasets.doors.examples import REGISTER_BODY
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.execution.registration import classify_register_exception
+from dfo_apis.datasets.models.definition import CanonicalDefinition
 from dfo_apis.datasets.runtime.timings import door_call, phase, run_with_timings
-from dfo_apis.datasets.wire.models.register import (
-    CanonicalDefinition,
-    DefinitionResponse,
-    RegisterRequest,
-)
+from dfo_apis.datasets.wire.models.register import DefinitionResponse, RegisterRequest
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,

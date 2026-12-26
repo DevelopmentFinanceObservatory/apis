@@ -11,8 +11,7 @@ import pyarrow as pa
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
 from dfo_apis.datasets.admission.admission import bound_roles
-from dfo_apis.datasets.versions.manifests.origin import stale_warnings
-from dfo_apis.datasets.wire.models.manifest import (
+from dfo_apis.datasets.models.manifest import (
     CitationModel,
     CoverageDimension,
     CoverageModel,
@@ -25,6 +24,7 @@ from dfo_apis.datasets.wire.models.manifest import (
     WarningModel,
     YearCoverage,
 )
+from dfo_apis.datasets.versions.manifests.origin import stale_warnings
 from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE, REPORTER_CODES
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue

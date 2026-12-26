@@ -81,6 +81,8 @@ from dfo_apis.datasets.doors.minting.definition import (
 )
 from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
 from dfo_apis.datasets.identities.adapter import family_basis, identity_composite
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import artifact_rendering_keys
 from dfo_apis.datasets.runtime.timings import collecting, door_call
 from dfo_apis.datasets.serving.heads.current import (
@@ -138,8 +140,6 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import (
 )
 from dfo_apis.datasets.serving.reads.snapshots import rendering_servable
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.wire.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import HeadFence, HeadFenceLost
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.errors import ArtifactInventoryError, ArtifactWriteError

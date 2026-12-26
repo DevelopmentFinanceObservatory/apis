@@ -20,13 +20,13 @@ import pytest
 from dfo_apis.datasets.doors.meta import OperationFailed, resolve_operation
 from dfo_apis.datasets.doors.worker import runner as worker_module
 from dfo_apis.datasets.doors.worker.runner import RUN_DEADLINE_SECONDS, run_operation
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted, submit_over_budget
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate

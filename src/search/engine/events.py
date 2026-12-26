@@ -400,7 +400,7 @@ class PlaceOptionsEvent(BaseModel):
     EntityOptionsEvent/FacetOptionsEvent under the same gate, but keyed on
     the OTHER door entirely: `options` and `truncated` are the /options
     door's own `OptionsSet.items`/`OptionsSet.truncated`
-    (`dfo_apis.search.models.options.OptionsResponse.options`), built by
+    (`dfo_apis.search.models.doors.options_door.OptionsResponse.options`), built by
     `region.place_options.build_place_options_events` from exactly the
     identity `region.pipeline`/`region.resubmit_promote` already resolved
     -- `resolve_options_target` and `compute_options`, the same pair a POST

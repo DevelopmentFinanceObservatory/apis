@@ -54,13 +54,7 @@ import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
 from dfo_apis.search.families.dataset_content import withdrawn_names
 from dfo_apis.search.families.values.walked_members import prepare_index_views
-from dfo_apis.search.models.doors.openapi_examples import (
-    CATALOGUE_PLACE,
-    OPTIONS_BODY,
-    RESOLVE_BODY,
-    STATED_SCOPE_BODY,
-)
-from dfo_apis.search.models.doors.schema import schema_payload
+from dfo_apis.search.models.capability_schema import schema_payload
 from dfo_apis.search.models.options import (
     OptionsRequest,
     OptionsResponse,
@@ -553,8 +547,15 @@ _RESOLVE_RESPONSES: dict[int | str, dict[str, object]] = {
 }
 
 
+def _v1_examples():
+    """FastAPI evaluates the public examples when it registers the route."""
+    from dfo_apis.search.models.doors import openapi_examples
+
+    return openapi_examples
+
+
 async def resolve(
-    body: Annotated[ResolveRequest, Body(openapi_examples=RESOLVE_BODY)],
+    body: Annotated[ResolveRequest, Body(openapi_examples=_v1_examples().RESOLVE_BODY)],
     request: Request,
     deps: SearchDepsDep,
 ) -> Response:
@@ -745,7 +746,8 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
 
 
 async def list_options(
-    body: Annotated[OptionsRequest, Body(openapi_examples=OPTIONS_BODY)], deps: SearchDepsDep
+    body: Annotated[OptionsRequest, Body(openapi_examples=_v1_examples().OPTIONS_BODY)],
+    deps: SearchDepsDep,
 ) -> Response:
     """The options door: on-demand candidate enumeration for one resolved
     entity role (origin, destination, or observationAbout) of a posted
@@ -828,7 +830,7 @@ def _stated_scope_route_class(admits: Callable[[Request], bool]) -> type[APIRout
 
 
 def read_stated_scopes(
-    body: Annotated[StatedScopeRequest, Body(openapi_examples=STATED_SCOPE_BODY)],
+    body: Annotated[StatedScopeRequest, Body(openapi_examples=_v1_examples().STATED_SCOPE_BODY)],
 ) -> StatedScopeResponse:
     """The scope each posted text states, in order: the entries the raw-text door would read
     from it, whether it asks for a total, and every provider option it names
@@ -840,7 +842,7 @@ def read_stated_scopes(
 
 
 def read_stated_scopes_first_party(
-    body: Annotated[StatedScopeRequest, Body(openapi_examples=STATED_SCOPE_BODY)],
+    body: StatedScopeRequest,
 ) -> JSONResponse:
     """`read_stated_scopes` for a first-party caller, with the same readings
     answered `no-store`. The route admits only the callers `search_surface`'s `stated_scope_admits` accepts."""
@@ -878,7 +880,7 @@ async def get_catalogue(
         Query(
             pattern=r"^country/\S+$",
             description="a country dcid; scopes the counts and examples to that country",
-            openapi_examples=CATALOGUE_PLACE,
+            openapi_examples=_v1_examples().CATALOGUE_PLACE,
         ),
     ] = None,
 ) -> Response:

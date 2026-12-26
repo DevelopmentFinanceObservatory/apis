@@ -85,6 +85,8 @@ from dfo_apis.datasets.frames.query_options import (
     parse_query_options,
     pointer_for_key,
 )
+from dfo_apis.datasets.models.manifest import CitationModel, Manifest
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.bundle import (
     stored_artifact_file_name,
 )
@@ -134,8 +136,6 @@ from dfo_apis.datasets.wire.codes.snapshot import (
     SnapshotSigningFailed,
     SpecNotFound,
 )
-from dfo_apis.datasets.wire.models.manifest import CitationModel, Manifest
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure, classify_mint_exception

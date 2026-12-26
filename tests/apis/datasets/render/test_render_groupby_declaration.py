@@ -15,8 +15,8 @@ from dataclasses import replace
 import pytest
 
 from dfo_apis.datasets.frames.reporter_checks import MemberCoverage
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.warnings import reporters_summed_message
 from dfo_apis.search.families.values.walked_members import apply_slot_summability
 from dfo_apis.search.models.terms.identity import BaseIdentity

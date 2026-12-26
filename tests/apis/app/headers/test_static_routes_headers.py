@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 import dfo_apis.datasets.wire.schema
-import dfo_apis.search.models.doors.schema
+import dfo_apis.search.models.capability_schema
 from dfo_apis.app import create_app
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.capabilities import build_capabilities as build_datasets_capabilities
@@ -32,7 +32,7 @@ def _datasets_capabilities_payload() -> dict[str, object]:
 
 
 _ROUTE_PAYLOAD_BUILDERS = {
-    "/api/search/json-schema": dfo_apis.search.models.doors.schema.schema_payload,
+    "/api/search/json-schema": dfo_apis.search.models.capability_schema.schema_payload,
     "/api/search/capabilities": lambda: build_search_capabilities().model_dump(mode="json"),
     "/api/datasets/json-schema": dfo_apis.datasets.wire.schema.build_schema_document,
     "/api/datasets/capabilities": _datasets_capabilities_payload,

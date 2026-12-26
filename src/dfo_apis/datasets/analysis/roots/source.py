@@ -123,6 +123,11 @@ from dfo_apis.datasets.frames.groupby import (
     adds_stat_vars,
     selected_contributors,
 )
+from dfo_apis.datasets.models.manifest import (
+    Manifest,
+    MoveFactsModel,
+)
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import (
     refuse_frame1_past_decode_bound,
     servable_frame_location,
@@ -150,11 +155,6 @@ from dfo_apis.datasets.versions.manifests.description_record import summed_refs
 from dfo_apis.datasets.versions.manifests.manifest import (
     stored_output_profile,
 )
-from dfo_apis.datasets.wire.models.manifest import (
-    Manifest,
-    MoveFactsModel,
-)
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import (
     enrichment_stamp,
 )

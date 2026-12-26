@@ -27,6 +27,8 @@ from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.frames import move_facts
 from dfo_apis.datasets.frames.frame_layout import frame_from_frame_layout
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.models import manifest as manifest_models
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import bundle, streaming
 from dfo_apis.datasets.render import render_and_store as render_render_and_store
 from dfo_apis.datasets.render import reshape as render
@@ -36,8 +38,6 @@ from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.serving.reads import stored_reads
 from dfo_apis.datasets.versions.storage import version_store
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
-from dfo_apis.datasets.wire.models import manifest as manifest_models
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

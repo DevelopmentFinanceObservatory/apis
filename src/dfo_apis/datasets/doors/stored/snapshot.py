@@ -13,6 +13,7 @@ from dfo_apis.datasets.doors.examples import ContentVersionPath, SpecIdPath
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.models.manifest import FILE_FACTS_CONTEXT, DefinitionModel, Manifest
 from dfo_apis.datasets.render.bundle import linked_under
 from dfo_apis.datasets.render.retention import with_retention
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
@@ -27,7 +28,6 @@ from dfo_apis.datasets.serving.reads.snapshots import (
 )
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
-from dfo_apis.datasets.wire.models.manifest import FILE_FACTS_CONTEXT, DefinitionModel, Manifest
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.stores.database.clock import Clock

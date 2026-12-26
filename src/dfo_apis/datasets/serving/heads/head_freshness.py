@@ -7,6 +7,8 @@ from datetime import datetime, timedelta
 from typing import TypeGuard, cast
 
 from dfo_apis.datasets.identities.adapter import definition_read_scope, family_basis
+from dfo_apis.datasets.models.manifest import Manifest, year_coverage_counted
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.runtime.timings import count, label, phase
 from dfo_apis.datasets.serving.operations.head_check import (
     HeadFreshness,
@@ -26,8 +28,6 @@ from dfo_apis.datasets.serving.reads.definition_deps import (
 from dfo_apis.datasets.serving.reads.frame_rendering import head_rendering
 from dfo_apis.datasets.serving.reads.snapshots import read_stored_version
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.wire.models.manifest import Manifest, year_coverage_counted
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import SubjectHead, Trigger
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.dataset_records.snapshot import BuildBlocked

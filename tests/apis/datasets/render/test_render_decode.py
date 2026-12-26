@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,

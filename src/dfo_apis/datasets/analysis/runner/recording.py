@@ -45,6 +45,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     logger,
     summed_evidence,
 )
+from dfo_apis.datasets.models.recipe import Recipe
 from dfo_apis.datasets.render.renditions import (
     frame_file_location,
     linked_stored_frame,
@@ -53,7 +54,6 @@ from dfo_apis.datasets.render.renditions import (
 from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
 from dfo_apis.datasets.runtime.config import Frame1DecodeSettings
 from dfo_apis.datasets.runtime.timings import phase
-from dfo_apis.datasets.wire.models.publish import Recipe
 from dfo_apis.datasets.wire.warnings import PLACES_OR_DONORS_OVERLAP, REPORTERS_COMBINED
 from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotNotFound,

@@ -8,7 +8,7 @@ from typing import get_args
 
 import pytest
 
-from dfo_apis.datasets.wire.models.manifest import (
+from dfo_apis.datasets.models.manifest import (
     CountedEntityYearsModel,
     CountedRefsModel,
     WarningModel,

@@ -11,6 +11,7 @@ import dfo_frame_grammar
 import pytest
 
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render.reshape import (
     RenderReads,
     ReshapeResult,
@@ -18,7 +19,6 @@ from dfo_apis.datasets.render.reshape import (
     reshape_frame,
     reslice_chunks,
 )
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,

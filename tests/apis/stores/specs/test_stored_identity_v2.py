@@ -12,7 +12,7 @@ from dfo_spec_kit import identity
 
 from dfo_apis.datasets.analysis.recipes.normal_form import scope_fixed_point
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery
-from dfo_apis.datasets.wire.models.mint import Scope
+from dfo_apis.datasets.models.options import Scope
 from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.specs import runtime

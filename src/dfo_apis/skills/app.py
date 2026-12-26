@@ -17,10 +17,6 @@ from fastapi import FastAPI
 
 from dfo_apis.skills.codes import SKILLS_CODE_CATALOGUE
 from dfo_apis.skills.deps import SKILLS_DEPS_SLOT, SkillsDeps
-from dfo_apis.skills.doors.fetch import build_fetch_door
-from dfo_apis.skills.doors.health import build_health_door
-from dfo_apis.skills.doors.list import build_list_door
-from dfo_apis.skills.doors.resource import build_resource_door
 from dfo_apis.skills.response_cache import GenerationBodyCache
 from dfo_apis.skills.version import SKILLS_CAPABILITY_VERSION
 from dfo_data_tools.indexes.skills_index.shared import (
@@ -51,6 +47,11 @@ def skills_surface(
     """
     doors: tuple[DoorContribution, ...] = ()
     if with_doors:
+        from dfo_apis.skills.doors.fetch import build_fetch_door
+        from dfo_apis.skills.doors.health import build_health_door
+        from dfo_apis.skills.doors.list import build_list_door
+        from dfo_apis.skills.doors.resource import build_resource_door
+
         doors = (
             build_health_door(),
             build_list_door(),

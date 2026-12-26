@@ -246,13 +246,13 @@ from dfo_apis.datasets.doors.computed.derived import DerivedManifest, derived_ma
 from dfo_apis.datasets.doors.headers import NO_STORE_HEADERS
 from dfo_apis.datasets.execution.deps import Deps
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.models.manifest import WarningModel
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import PhaseTimings, phase
 from dfo_apis.datasets.serving.operations.renewal import renew_on_hit
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.codes.analysis import ANALYSIS_STATUSES
 from dfo_apis.datasets.wire.codes.catalogue import CODE_CATALOG
-from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION

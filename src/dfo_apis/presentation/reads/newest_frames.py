@@ -82,7 +82,7 @@ from dfo_apis.datasets.doors.minting.refresh import (
     StoredRendering,
     answer_frame_refresh,
 )
-from dfo_apis.datasets.doors.surface import classify_datasets_exception
+from dfo_apis.datasets.doors.v1.routes import classify_datasets_exception
 from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.serving.operations.renewal import renew_on_hit
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull

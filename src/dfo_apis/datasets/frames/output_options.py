@@ -9,8 +9,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 
-from dfo_apis.datasets.wire.capabilities import DatasetsCapabilities
-from dfo_apis.datasets.wire.models.manifest import (
+from dfo_apis.datasets.models.manifest import (
     BundleOptionModel,
     ColumnOptionModel,
     EnrichmentCoverageCountsModel,
@@ -23,6 +22,7 @@ from dfo_apis.datasets.wire.models.manifest import (
     UnavailableFormatModel,
     VaryingColumnModel,
 )
+from dfo_apis.datasets.wire.capabilities import DatasetsCapabilities
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, PartyRow
 from dfo_data_tools.materialise.output.formats import FORMAT_COLUMN_CAPS
 from dfo_data_tools.materialise.output.pivot import enrichment_qualifies

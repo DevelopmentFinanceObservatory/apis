@@ -79,7 +79,7 @@ from typing import TYPE_CHECKING, Literal, cast
 import pyarrow.parquet as pq
 
 from dfo_apis.datasets.doors.computed.export_files import resolve_endpoint
-from dfo_apis.datasets.doors.surface import classify_datasets_exception
+from dfo_apis.datasets.doors.v1.routes import classify_datasets_exception
 from dfo_apis.datasets.render.retention import RetentionUnreadable
 from dfo_apis.datasets.serving.builds.frame_record import V2RecordUnreadable
 from dfo_apis.datasets.serving.builds.share_holds import live_slot_pass_enabled, slot_pass_keeps

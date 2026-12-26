@@ -35,7 +35,7 @@ from dfo_apis.graph.schema.schema_models import (
     CHECK_MAX_ROWS,
 )
 from dfo_apis.graph.wire.routing import DCID_MAX_LENGTH
-from dfo_apis.v2.graph import internal_graph_router
+from dfo_apis.v2.graph import explorer_router
 from dfo_apis.v2.problems import install_problem_handlers
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import ArcSubject, ArcTarget
@@ -1216,7 +1216,7 @@ def test_explorer_reads_the_same_bytes_and_validators(generation):
     private = FastAPI()
     install_problem_handlers(private)
     principals = Principals(header="x-dfo-principal", secrets=(("reader", Grant.refresh),))
-    private.include_router(internal_graph_router(cell, principals=lambda: principals))
+    private.include_router(explorer_router(cell, principals=lambda: principals))
     with (
         TestClient(public) as old,
         TestClient(private, headers={"x-dfo-principal": "reader"}) as reader,

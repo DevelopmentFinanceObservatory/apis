@@ -53,6 +53,7 @@ from dfo_apis.datasets.execution.v2_jobs import run_build_job, run_file_job, tre
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.serving.builds import price_basis, takedown, wrong_figures
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.keeping import file_location
@@ -75,7 +76,6 @@ from dfo_apis.datasets.serving.operations.store import fail_abandoned_operations
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.other_amounts import names_read
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
-from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
 from dfo_apis.presentation.components.chart import draw_chart, frame_view

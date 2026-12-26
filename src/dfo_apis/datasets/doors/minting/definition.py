@@ -79,6 +79,10 @@ from dfo_apis.datasets.doors.headers import (
     no_store_headers,
 )
 from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
+from dfo_apis.datasets.doors.minting.operation_response import (
+    operation_submitted_resource,
+    retry_after_headers,
+)
 from dfo_apis.datasets.execution.definition import (
     classify_definition_exception,
     definition_deps,
@@ -99,6 +103,9 @@ from dfo_apis.datasets.identities.adapter import (
     verify_sidecar_definition,
 )
 from dfo_apis.datasets.identities.shape import StatVarShape
+from dfo_apis.datasets.models.definition import CanonicalDefinition
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.bundle import (
     linked_under,
 )
@@ -129,11 +136,7 @@ from dfo_apis.datasets.serving.heads.kinds.spec_id import (
     resolve_served_definition,
 )
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
-from dfo_apis.datasets.serving.operations.submit import (
-    OperationSubmitted,
-    operation_submitted_resource,
-    retry_after_headers,
-)
+from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
@@ -155,13 +158,8 @@ from dfo_apis.datasets.wire.codes.materialise import (
     SpecNotExportable,
     UnSystemUnavailable,
 )
-from dfo_apis.datasets.wire.models.manifest import Manifest, OptionsEnvelope
-from dfo_apis.datasets.wire.models.mint import (
-    DefinitionMembersRequest,
-    DefinitionOptionsRequest,
-    MintOptions,
-)
-from dfo_apis.datasets.wire.models.register import CanonicalDefinition
+from dfo_apis.datasets.wire.models.manifest import OptionsEnvelope
+from dfo_apis.datasets.wire.models.mint import DefinitionMembersRequest, DefinitionOptionsRequest
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.schema import MembersEnvelope, OperationResource, ServedMember

@@ -14,7 +14,7 @@ import pytest
 
 import dfo_apis.datasets.serving.reads.frame_rendering as current_module
 from dfo_apis.datasets.frames.query_options import encode_query_options
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions, PivotOptions
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions, PivotOptions
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

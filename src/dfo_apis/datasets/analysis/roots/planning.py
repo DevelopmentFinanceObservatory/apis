@@ -38,6 +38,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
 )
 from dfo_apis.datasets.frames.groupby import latest_window_spans_years, selected_contributors
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.recorded_rendering import (
     mintings_rendered_under,
     refuse_summed_version,
@@ -48,8 +50,6 @@ from dfo_apis.datasets.serving.heads.heads import served_spec
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.frame_rendering import head_rendering
 from dfo_apis.datasets.serving.reads.stored_reads import load_stored
-from dfo_apis.datasets.wire.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import rendering_stamp
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

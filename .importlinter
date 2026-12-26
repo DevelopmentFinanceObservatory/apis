@@ -340,12 +340,13 @@ layers =
     admission | identities
     frames
     wire
+    models
     shared_amounts | store_errors
     runtime
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.analysis.derived
-    dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.wire.models.manifest
+    dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.models.manifest
     dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.execution.deps
     dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
 
@@ -356,6 +357,7 @@ containers = dfo_apis.datasets.doors
 exhaustive = True
 layers =
     surface
+    v1
     worker | meta
     computed
     stored
@@ -682,7 +684,7 @@ type = layers
 containers = dfo_apis.search.models
 exhaustive = True
 layers =
-    doors
+    doors | capability_schema
     response
     outcomes
     options | request | stated_scope
@@ -691,12 +693,11 @@ layers =
     terms
 
 [importlinter:contract:search-models-doors-layers]
-name = Search v1 schema and examples
+name = Search v1 examples
 type = layers
 containers = dfo_apis.search.models.doors
 exhaustive = True
 layers =
-    schema
     openapi_examples
 
 [importlinter:contract:search-models-parts-layers]
@@ -1006,6 +1007,7 @@ source_modules =
     search.engine.role_options
 forbidden_modules =
     dfo_apis.graph.doors
+    dfo_apis.skills.doors
     dfo_apis.graph.app
     dfo_apis.datasets.doors
     dfo_apis.presentation.doors
@@ -1026,10 +1028,11 @@ forbidden_modules =
     dfo_apis.search.models.doors
     dfo_apis.datasets.wire.models
     dfo_apis.graph.doors
+    dfo_apis.skills.doors
     dfo_apis.datasets.doors
     dfo_apis.presentation.doors
-allow_indirect_imports = True
 ignore_imports =
-    # The v1 HTTP adapter publishes its own schema and examples.
-    search.engine.app -> dfo_apis.search.models.doors.schema
+    # Version stamps cover the published compatibility schemas.
+    dfo_apis.datasets.wire.version -> dfo_apis.datasets.wire.schema
+    # Only the public HTTP adapter loads the v1 examples.
     search.engine.app -> dfo_apis.search.models.doors.openapi_examples

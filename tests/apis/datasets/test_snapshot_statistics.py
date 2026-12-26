@@ -10,6 +10,7 @@ import hashlib
 from datetime import UTC, datetime
 
 from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
+from dfo_apis.datasets.models.manifest import ArtifactEntryModel
 from dfo_apis.datasets.render.render_and_store import render_and_store_series_statistics
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.reads.snapshots import read_snapshot_manifest
@@ -18,7 +19,6 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     definition_version_record,
 )
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader

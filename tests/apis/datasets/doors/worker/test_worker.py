@@ -24,6 +24,7 @@ from dfo_apis.datasets.doors.worker.runner import (
     run_operation,
 )
 from dfo_apis.datasets.identities.adapter import MemberReadBounds, family_basis
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import artifact_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads import current as heads_current
@@ -35,7 +36,6 @@ from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Opera
 from dfo_apis.datasets.serving.reads import serve as serve_module
 from dfo_apis.datasets.serving.reads.persisted_responses import WorkDeadlinePassed
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import HeadFence, HeadFenceLost, SubjectHead
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
 from dfo_data_tools.indexes.code_index.model.shared import get_index

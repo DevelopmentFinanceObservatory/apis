@@ -131,6 +131,8 @@ from dfo_apis.datasets.doors.stored.pin import record_pin_reference
 from dfo_apis.datasets.execution.deps import Deps
 from dfo_apis.datasets.execution.licences import restricted_sources
 from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
+from dfo_apis.datasets.models.manifest import CitationModel, CoverageModel
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import is_incomplete_rendering
 from dfo_apis.datasets.runtime.delivery import record_export
 from dfo_apis.datasets.runtime.timings import phase
@@ -148,8 +150,6 @@ from dfo_apis.datasets.wire.codes.exports import (
     ProvenanceUnavailable,
 )
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
-from dfo_apis.datasets.wire.models.manifest import CitationModel, CoverageModel
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch

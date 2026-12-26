@@ -104,6 +104,7 @@ from dfo_apis.datasets.doors.worker.runner import (
     run_operation,
 )
 from dfo_apis.datasets.execution.v2_jobs import JOB_RUNNERS, JobRunner
+from dfo_apis.datasets.models.recipe import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from dfo_apis.datasets.runtime.config import (
     DatasetsBuildSettings,
     DatasetsConfigError,
@@ -145,7 +146,6 @@ from dfo_apis.datasets.versions.storage.version_lister import (
 from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
 )
-from dfo_apis.datasets.wire.models.publish import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier

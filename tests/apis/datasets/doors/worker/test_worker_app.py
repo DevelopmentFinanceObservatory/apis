@@ -29,6 +29,7 @@ from dfo_apis.datasets.doors.worker.runner import (
     OperationSuperseded,
     OperationTransientFailure,
 )
+from dfo_apis.datasets.models.recipe import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR, Job, JobStore
@@ -45,7 +46,6 @@ from dfo_apis.datasets.serving.operations.task_client import (
     RetryTaskClient,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
-from dfo_apis.datasets.wire.models.publish import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.store import ArtifactStore
@@ -1316,7 +1316,7 @@ class TestLiveDefinitionDepsConstruction:
         return self._factory()(code_index=get_index())
 
     def test_ceiling_is_the_configured_raw_fetch_guard(self):
-        """The same `dfo_apis.datasets.wire.models.publish.MAX_ROWS` the mint/
+        """The same `dfo_apis.datasets.models.recipe.MAX_ROWS` the mint/
         definition doors build their own `DefinitionDeps` from, not the
         worker's own hardcoded `1_000_000`."""
         assert self._deps().ceiling == _MATERIALISE_RAW_FETCH_GUARD_ROWS

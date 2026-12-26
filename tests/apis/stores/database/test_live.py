@@ -57,6 +57,8 @@ from dfo_apis.datasets.doors.minting.heads import head_content_version
 from dfo_apis.datasets.doors.stored.pin import pin_artifact
 from dfo_apis.datasets.doors.worker import runner as worker_module
 from dfo_apis.datasets.doors.worker.runner import OperationSuperseded, run_operation
+from dfo_apis.datasets.models.manifest import DERIVED_JUDGED, FactsKey, facts_row
+from dfo_apis.datasets.models.recipe import MAX_RECIPE_BYTES, Recipe
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, PublicSiteSettings
 from dfo_apis.datasets.serving.heads.kinds.spec_id import served_spec_id
@@ -86,8 +88,7 @@ from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
     enriched_rendering_key,
 )
-from dfo_apis.datasets.wire.models.manifest import DERIVED_JUDGED, FactsKey, facts_row
-from dfo_apis.datasets.wire.models.publish import MAX_RECIPE_BYTES, PostedRecipe, Recipe
+from dfo_apis.datasets.wire.models.publish import PostedRecipe
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
     HeadFence,

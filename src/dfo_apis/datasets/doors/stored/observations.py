@@ -67,6 +67,7 @@ from dfo_apis.datasets.doors import (
 from dfo_apis.datasets.doors.examples import ContentVersionPath, SpecIdPath
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.execution.deps import Deps, DepsCell
+from dfo_apis.datasets.models.manifest import Manifest
 from dfo_apis.datasets.render.renditions import (
     refuse_frame1_past_decode_bound,
     rendition_token,
@@ -91,7 +92,6 @@ from dfo_apis.datasets.wire.codes.snapshot import (
     ObservationsUnavailable,
     SpecNotFound,
 )
-from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure

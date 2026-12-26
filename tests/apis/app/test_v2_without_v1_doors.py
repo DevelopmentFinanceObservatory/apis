@@ -252,3 +252,60 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             assert (forbidden.status_code, forbidden.json()["code"]) == (403, "forbidden"), path
         cited = client.get(f"{CITE_PREFIX}/{cv}")
         assert cited.status_code != 404, cited.text
+
+
+def test_graph_explorer_can_authenticate_without_a_dataset_runtime(monkeypatch):
+    monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
+    monkeypatch.setenv("DFO_V2_MOUNT_GRAPH", "true")
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", "false")
+    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "reader")
+    client = TestClient(entry.create_app(with_doors=False))
+    path = "/internal/graph/schema/check"
+    refused = client.post(path, content=b"invalid")
+    assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
+    accepted = client.post(path, json={"rows": []}, headers={"x-dfo-principal": "reader"})
+    assert (accepted.status_code, accepted.json()["code"]) == (400, "request_invalid")
+
+
+def test_v2_composition_with_the_listed_packages_unavailable(tmp_path, monkeypatch):
+    """Build the real app in a fresh interpreter so earlier imports cannot hide a dependency."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from tests.data_tools.indexes.origin_catalogue.support import publish_sample
+    from tests.data_tools.release.support import build_session_release
+
+    root = Path(__file__).resolve().parents[3]
+    folders = [
+        line
+        for line in (root / "v1-folders.txt").read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
+    assert folders and all(folder.startswith("src/") for folder in folders)
+    catalogue = (tmp_path / "origin-catalogue").as_uri()
+    release = (tmp_path / "release").as_uri()
+    publish_sample(catalogue)
+    build_session_release(release)
+    monkeypatch.setenv("ORIGIN_CATALOGUE_URI", catalogue)
+    monkeypatch.setenv("GRAPH_RELEASE_URI", release)
+    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
+        monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
+    for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
+        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
+    code = """
+import sys
+for folder in sys.argv[1:]:
+    sys.modules[folder.removeprefix('src/').replace('/', '.')] = None
+from dfo_apis.app import create_app
+from fastapi.testclient import TestClient
+client = TestClient(create_app(with_doors=False))
+paths = client.get('/v2/openapi.json').json()['paths']
+for route in ('/v2/graph/node', '/v2/search/resolve', '/v2/components', '/internal/graph/schema'):
+    assert route in paths, route
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, *folders], cwd=root, capture_output=True, text=True, timeout=90
+    )
+    assert result.returncode == 0, result.stderr

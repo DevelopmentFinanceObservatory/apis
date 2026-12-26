@@ -13,8 +13,8 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors import schema
-from dfo_apis.search.models.doors.schema import schema_payload
+from dfo_apis.search.models import capability_schema as schema
+from dfo_apis.search.models.capability_schema import schema_payload
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION, Axis, FacetAxis
 from dfo_apis.search.runtime import config

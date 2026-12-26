@@ -81,10 +81,10 @@ from dfo_apis.datasets.doors.examples import VERSIONS_LIMIT, ContentVersionPath,
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.frames.frame_name import METADATA_KEY, link_name
+from dfo_apis.datasets.models.options import GroupbyOptions
 from dfo_apis.datasets.render.recorded_rendering import recorded_minting
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
 from dfo_apis.datasets.wire.records.versions import (
     ListedVersion,

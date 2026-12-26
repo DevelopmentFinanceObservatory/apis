@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from dfo_apis.datasets.doors.stored import snapshot
+from dfo_apis.datasets.models.manifest import Manifest
 from dfo_apis.datasets.runtime.delivery import (
     MEASURES_CAP,
     Delivery,
@@ -21,7 +22,6 @@ from dfo_apis.datasets.runtime.delivery import (
     record_manifest,
     record_rows_served,
 )
-from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import (

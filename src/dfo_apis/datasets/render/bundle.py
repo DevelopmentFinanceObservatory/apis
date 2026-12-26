@@ -17,6 +17,16 @@ import pyarrow as pa
 from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.output_options import movable_totals_roles
 from dfo_apis.datasets.identities.adapter import pinned_member_ref
+from dfo_apis.datasets.models.manifest import (
+    ArtifactEntryModel,
+    CitationModel,
+    CitationSource,
+    FactsKey,
+    Manifest,
+    facts_row_under,
+    linked_move_facts,
+)
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.collapse import STAT_VAR_REF_PREFIX
 from dfo_apis.datasets.render.renditions import (
     DATA_LAYOUT_VERSION,
@@ -33,16 +43,6 @@ from dfo_apis.datasets.render.reshape import (
 )
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
-from dfo_apis.datasets.wire.models.manifest import (
-    ArtifactEntryModel,
-    CitationModel,
-    CitationSource,
-    FactsKey,
-    Manifest,
-    facts_row_under,
-    linked_move_facts,
-)
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.artifact_delivery import (
     FRAME_FILE_KIND,
     STATISTICS_FILE_KIND,

@@ -17,14 +17,14 @@ from dfo_apis.datasets.frames.frame_name import (
     STATISTICS_RENDERING_VALUE,
 )
 from dfo_apis.datasets.frames.groupby import SUMMED_READ_BY
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.runtime.config import Frame1DecodeSettings
 from dfo_apis.datasets.store_errors import StoredFrameUnreadable, read_stored_frame
 from dfo_apis.datasets.versions.storage.version_store import (
     current_rendering_keys,
     enriched_rendering_key,
 )
-from dfo_apis.datasets.wire.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import (

@@ -56,6 +56,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.doors.computed.publish import (
     held_stored_frame_hash,
 )
+from dfo_apis.datasets.models.options import MintOptions
+from dfo_apis.datasets.models.recipe import Recipe
 from dfo_apis.datasets.render.renditions import (
     STATISTICS_MEDIA_TYPE,
     artifact_rendering,
@@ -68,8 +70,6 @@ from dfo_apis.datasets.versions.storage.version_store import (
     rendering_key,
     rendering_key_under,
 )
-from dfo_apis.datasets.wire.models.mint import MintOptions
-from dfo_apis.datasets.wire.models.publish import Recipe
 from dfo_apis.datasets.wire.records.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.maintenance import frame1_backfill

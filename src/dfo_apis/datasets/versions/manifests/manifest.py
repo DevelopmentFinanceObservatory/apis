@@ -50,23 +50,7 @@ from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 from dfo_apis.datasets.frames.decode import statvar_code_systems
 from dfo_apis.datasets.frames.output_options import derive_output_options
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
-from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.runtime.timings import phase
-from dfo_apis.datasets.versions.manifests.coverage import (
-    MintFacts,
-    citation_diagnostics,
-    coverage_model,
-    logger,
-    merged_warnings,
-    stale_diagnostics,
-    warning_model,
-    with_reporter_verdict,
-)
-from dfo_apis.datasets.versions.manifests.description_facts import minted_flow_family
-from dfo_apis.datasets.versions.manifests.description_steps import mint_steps
-from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id
-from dfo_apis.datasets.wire.capabilities import build_capabilities
-from dfo_apis.datasets.wire.models.manifest import (
+from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
     ChangeModel,
     CitationModel,
@@ -83,6 +67,22 @@ from dfo_apis.datasets.wire.models.manifest import (
     TransformationStepModel,
     WarningModel,
 )
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.runtime.timings import phase
+from dfo_apis.datasets.versions.manifests.coverage import (
+    MintFacts,
+    citation_diagnostics,
+    coverage_model,
+    logger,
+    merged_warnings,
+    stale_diagnostics,
+    warning_model,
+    with_reporter_verdict,
+)
+from dfo_apis.datasets.versions.manifests.description_facts import minted_flow_family
+from dfo_apis.datasets.versions.manifests.description_steps import mint_steps
+from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id
+from dfo_apis.datasets.wire.capabilities import build_capabilities
 from dfo_apis.datasets.wire.records.versions import (
     NULL_VERSION_RECORD_WRITER,
     ArtifactRecord,

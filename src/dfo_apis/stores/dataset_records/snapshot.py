@@ -130,7 +130,7 @@ class ManifestFacts:
     `default_scope_plural` says whether the mint's default place scope had more than one place,
     `None` on a collapse and on a version minted before versions stored it.
     `incomplete_after` has how complete the version's rows are, judged per source at its mint
-    (`dfo_apis.datasets.versions.manifests.coverage.incomplete_after`): one `dfo_apis.datasets.wire.models.manifest.IncompleteAfter`
+    (`dfo_apis.datasets.versions.manifests.coverage.incomplete_after`): one `dfo_apis.datasets.models.manifest.IncompleteAfter`
     per group of partial or unjudged cells, empty when every cell is complete, and `None` when
     the mint had no catalogue or the version was recorded before versions stored it.
     `incomplete_after_built_at` is the `built_at` of the origin catalogue build that judged
@@ -175,7 +175,7 @@ class FrameLineage:
 
     `incomplete_after` has the entries the publish door derived from the same versions for
     the frame's rows (`dfo_apis.datasets.versions.manifests.lineage_incomplete`), each a
-    `dfo_apis.datasets.wire.models.manifest.IncompleteAfter`, every cell listed, the complete ones as
+    `dfo_apis.datasets.models.manifest.IncompleteAfter`, every cell listed, the complete ones as
     `unmarked`. `None` when an input's record is unknown and on a version recorded before
     versions stored it, which reads as unknown. `incomplete_after_built_at` is the newest
     `built_at` among the catalogue builds that judged the input records it was derived from,
@@ -424,7 +424,7 @@ class StoredArtifactLocation:
     first sighting. Promotion leaves it unchanged. `stored_at` starts this tier's retention clock.
     `move_facts` has the rows stored of the move facts of the file of `artifact_digest` in
     the version (`datasets.move_facts`), one per key the file was read under, each the JSON
-    `dfo_apis.datasets.wire.models.manifest.facts_row` writes: the rows its reader's `facts_stamp` names
+    `dfo_apis.datasets.models.manifest.facts_row` writes: the rows its reader's `facts_stamp` names
     (`LiveSnapshotReader`).
     """
 

@@ -18,7 +18,7 @@ from dfo_apis.datasets.frames.party_totals import (
     cut_party_totals,
     open_party_roles,
 )
-from dfo_apis.datasets.wire.models.manifest import Trace, TraceModel
+from dfo_apis.datasets.models.manifest import Trace, TraceModel
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 

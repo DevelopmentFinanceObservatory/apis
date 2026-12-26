@@ -71,14 +71,14 @@ from dfo_apis.datasets.analysis.runner.verification import (
 )
 from dfo_apis.datasets.doors.computed.analysis import AnalysisReady, classify_analysis_exception
 from dfo_apis.datasets.execution.deps import build_ledger
+from dfo_apis.datasets.models import recipe as publish_models
+from dfo_apis.datasets.models.manifest import ArtifactEntryModel, MoveFactsModel
 from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.render.renditions import (
     CANONICAL_FRAME_RENDERING,
     Frame1PastDecodeBound,
 )
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
-from dfo_apis.datasets.wire.models import publish as publish_models
-from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel, MoveFactsModel
 from dfo_apis.maintenance.recipes.replay import StoredRootSource
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked

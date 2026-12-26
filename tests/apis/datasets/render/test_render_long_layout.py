@@ -24,6 +24,8 @@ from dfo_frame_grammar.grammar import UnitRequest
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.frames.output_options import movable_totals_roles
+from dfo_apis.datasets.models.manifest import CitationSource
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import bundle as render_bundle
 from dfo_apis.datasets.render import render_and_store as render_render_and_store
 from dfo_apis.datasets.render import renditions, streaming
@@ -33,8 +35,6 @@ from dfo_apis.datasets.render.render_and_store import (
     reads_graph_names,
     render_and_store,
 )
-from dfo_apis.datasets.wire.models.manifest import CitationSource
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A, DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

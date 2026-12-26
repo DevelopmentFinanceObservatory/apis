@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 from dfo_apis.datasets.identities.import_v1 import Reference
-from dfo_apis.datasets.wire.models.mint import fold_party_totals
+from dfo_apis.datasets.models.options import fold_party_totals
 
 type Support = Literal["single", "bytes_equal", "rows_equal"]
 type HeldReason = Literal["no_family", "placement_error", "merge_unverified", "pinned_variable"]

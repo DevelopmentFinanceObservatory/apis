@@ -17,6 +17,7 @@ from typing import Any, override
 
 import pytest
 
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.head_check import (
@@ -48,7 +49,6 @@ from dfo_apis.datasets.serving.operations.task_create_pool import (
 )
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from tests.apis.datasets._operation_store import CutInOperationStore, FakeOperationDatasetStore

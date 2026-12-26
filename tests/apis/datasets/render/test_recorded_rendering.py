@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_apis.datasets.models.options import GroupbyOptions
 from dfo_apis.datasets.render.recorded_rendering import (
     MintingOptions,
     RenderingNotRecorded,
@@ -19,7 +20,6 @@ from dfo_apis.datasets.render.recorded_rendering import (
     serving_frames,
 )
 from dfo_apis.datasets.render.reshape import FrameMode
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions
 from tests.apis.datasets._snapshot_doubles import _version
 
 _SUMMED = {"format": "csv", "bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}

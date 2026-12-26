@@ -6,3 +6,4 @@ src/dfo_apis/skills/doors
 src/dfo_apis/datasets/doors/stored
 src/dfo_apis/datasets/doors/minting
 src/dfo_apis/datasets/doors/computed
+src/dfo_apis/datasets/doors/v1

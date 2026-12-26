@@ -20,6 +20,8 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.versions.manifests.coverage import (
     incomplete_after,
@@ -29,8 +31,6 @@ from dfo_apis.datasets.versions.manifests.coverage import (
 from dfo_apis.datasets.versions.manifests.manifest import (
     version_document,
 )
-from dfo_apis.datasets.wire.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.provenance import partial_period

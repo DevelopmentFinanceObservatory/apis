@@ -37,12 +37,12 @@ from pydantic import ValidationError
 from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.groupby import latest_window_spans_years, refuse_mixed_latest_sum
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY, PartyTotalsCut
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render.renditions import (
     is_canonical_frame_rendering,
     is_frame1_rendering,
 )
 from dfo_apis.datasets.render.reshape import FrameMode
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.records.versions import HeadVersion, link_stamp
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
 from dfo_data_tools.platform.wire.problem import Refusal

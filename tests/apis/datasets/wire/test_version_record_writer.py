@@ -9,9 +9,9 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
+from dfo_apis.datasets.models.manifest import CoverageModel
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter, rendering_key
-from dfo_apis.datasets.wire.models.manifest import CoverageModel
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
     NullVersionRecordWriter,

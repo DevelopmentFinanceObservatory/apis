@@ -31,7 +31,7 @@ import dfo_data_tools.materialise.vocabulary.codes as materialise_codes
 import search.engine.codes as search_codes
 from dfo_apis.datasets.admission.class_executor import build_class_executor
 from dfo_apis.datasets.doors.minting.definition import ROUTE_EXCEPTION_TYPES
-from dfo_apis.datasets.doors.surface import classify_datasets_exception, datasets_doors
+from dfo_apis.datasets.doors.v1.routes import classify_datasets_exception, datasets_doors
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.presentation.app import presentation_surface

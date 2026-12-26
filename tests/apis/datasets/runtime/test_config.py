@@ -25,6 +25,7 @@ from dfo_apis.datasets.doors.computed.publish import (
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.doors.worker.app import build_worker_app
 from dfo_apis.datasets.execution.deps import build_ledger
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.runtime.config import (
     FRAME1_DECODE_BYTES_PER_BYTE,
     REFILL_FILE_BYTES_PER_ROW,
@@ -47,7 +48,6 @@ from dfo_apis.datasets.serving.reads.stored_reads import (
     StoredRenderPlan,
     located_frame_charge,
 )
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined
 from dfo_apis.maintenance.frame1_backfill import job_budget_bytes

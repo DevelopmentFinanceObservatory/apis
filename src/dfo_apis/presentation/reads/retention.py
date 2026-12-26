@@ -29,10 +29,10 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+from dfo_apis.datasets.models.manifest import RetentionModel
 from dfo_apis.datasets.render.renditions import servable_frame_location, stored_frame_location
 from dfo_apis.datasets.render.retention import RetentionUnreadable
 from dfo_apis.datasets.serving.builds import frame_record
-from dfo_apis.datasets.wire.models.manifest import RetentionModel
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.clock import utc_now

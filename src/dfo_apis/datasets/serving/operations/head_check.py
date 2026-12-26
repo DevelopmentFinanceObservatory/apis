@@ -67,6 +67,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Literal
 
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.operations.dispatch import (
     ENQUEUE_RECOVERY_SECONDS,
@@ -85,7 +86,6 @@ from dfo_apis.datasets.serving.operations.task_create_pool import (
 )
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 logger = logging.getLogger(__name__)

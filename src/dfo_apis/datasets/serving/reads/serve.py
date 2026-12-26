@@ -86,6 +86,12 @@ from dfo_apis.datasets.identities.adapter import (
     identity_requested_window,
     pinned_provenance_scope,
 )
+from dfo_apis.datasets.models.manifest import (
+    ArtifactEntryModel,
+    Manifest,
+    WarningModel,
+    year_coverage_counted,
+)
 from dfo_apis.datasets.render.render_and_store import (
     render_and_store_canonical_frame,
     render_and_store_series_statistics,
@@ -131,12 +137,6 @@ from dfo_apis.datasets.versions.manifests.origin import (
     withheld_finding,
 )
 from dfo_apis.datasets.versions.manifests.version_descriptions import mint_describers
-from dfo_apis.datasets.wire.models.manifest import (
-    ArtifactEntryModel,
-    Manifest,
-    WarningModel,
-    year_coverage_counted,
-)
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
     MaterialisationRecord,

@@ -951,7 +951,7 @@ def _private_response(response: Response) -> Response:
 def internal_graph_router(
     cell: GraphDepsCell, *, principals: Callable[[], Principals]
 ) -> APIRouter:
-    """Typed node lookups and Graph Explorer reads, admitting a principal of
+    """Typed node lookups, admitting a principal of
     `principals` with the `refresh` grant (`service.first_party_route_class`)."""
     router = APIRouter(route_class=first_party_route_class(principals))
 
@@ -966,6 +966,13 @@ def internal_graph_router(
         return await _lookup_response(
             request, cell, name, typed=True, expand_members=expand_members
         )
+
+    return router
+
+
+def explorer_router(cell: GraphDepsCell, *, principals: Callable[[], Principals]) -> APIRouter:
+    """The website reads the schema even when the Datasets runtime is not mounted."""
+    router = APIRouter(route_class=first_party_route_class(principals))
 
     @router.get("/internal/graph/schema", include_in_schema=False)
     async def get_schema(request: Request) -> Response:

@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 import pytest
 
 from dfo_apis.datasets.analysis.published import frame_lineage
+from dfo_apis.datasets.models.manifest import ArtifactEntryModel, Manifest, WarningModel
 from dfo_apis.datasets.render.reshape import DerivedVersion
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.coverage import (
@@ -36,7 +37,6 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     version_body,
     version_document,
 )
-from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel, Manifest, WarningModel
 from dfo_apis.datasets.wire.records.versions import VersionRecord
 from dfo_apis.stores.dataset_records.snapshot import (
     FrameLineage,

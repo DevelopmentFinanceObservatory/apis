@@ -97,6 +97,7 @@ from dfo_frame_grammar.arrow import build_frame_from_arrow
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, rss_bytes
 from dfo_apis.datasets.frames.move_facts import facts_stamp
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import render_and_store
 from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
@@ -108,7 +109,6 @@ from dfo_apis.datasets.runtime.config import (
     STORED_RENDER_BYTES_PER_ROW,
 )
 from dfo_apis.datasets.store_errors import read_stored_frame
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.stores.artifacts.store import ArtifactStore, StoredArtifact, Tier
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.indexes.binding.release import bind_release

@@ -34,6 +34,12 @@ from dfo_apis.datasets.frames.reporter_checks import (
     MemberCoverage,
 )
 from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
+from dfo_apis.datasets.models.manifest import (
+    ArtifactEntryModel,
+    CitationSource,
+    MoveFactsModel,
+)
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render.bundle import (
     TotalRows,
     bundle_context,
@@ -95,12 +101,6 @@ from dfo_apis.datasets.render.streaming import (
     with_root_enrichment,
 )
 from dfo_apis.datasets.runtime.timings import phase
-from dfo_apis.datasets.wire.models.manifest import (
-    ArtifactEntryModel,
-    CitationSource,
-    MoveFactsModel,
-)
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, enrichment_stamp, link_digest
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier

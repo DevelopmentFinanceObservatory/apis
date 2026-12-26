@@ -32,6 +32,7 @@ from dfo_apis.datasets.doors.computed.publish import (
     build_publish_door,
     publish_frame,
 )
+from dfo_apis.datasets.models.recipe import MAX_CELL_CHARS, MAX_ROWS
 from dfo_apis.datasets.render.render_and_store import (
     render_and_store_canonical_frame,
 )
@@ -45,11 +46,9 @@ from dfo_apis.datasets.store_errors import StoredFrameUnreadable
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.publish import (
-    MAX_CELL_CHARS,
     MAX_INPUT_CONTENT_VERSIONS,
     MAX_ROLE_KEYS,
     MAX_ROW_WIDTH,
-    MAX_ROWS,
     MAX_UNIT_ENTRIES,
     MAX_UNIT_STAT_VAR_CHARS,
     PublishFrameRequest,
