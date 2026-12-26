@@ -18,9 +18,15 @@ from dfo_apis.datasets.analysis.builds import build, frame_facts
 from dfo_apis.datasets.analysis.builds.base_years import places_unchecked
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
-from dfo_apis.datasets.analysis.builds.currency_years import currency_caution, last_years_before
+from dfo_apis.datasets.analysis.builds.currency_years import last_years_before
+from dfo_apis.datasets.analysis.builds.findings import (
+    BaseYearNotChecked,
+    BeforeTheEuro,
+    worded,
+)
 from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
 from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
@@ -46,7 +52,7 @@ from dfo_apis.datasets.serving.reads.other_amounts import (
     refuse_other_amounts,
     stored_amounts_caution,
 )
-from dfo_apis.stores.database.stored_facts import BaseYearFacts, BuildFacts
+from dfo_apis.stores.database.stored_facts import BuildFacts, findings_of
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
@@ -59,7 +65,11 @@ from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds._inputs import no_store
+from tests.apis.datasets.analysis.builds._inputs import (
+    no_store,
+    warnings_of,
+    words_of,
+)
 from tests.apis.v2.support import facts_of
 
 _CURRENT = UnitRequest(currency="USD", prices="current")
@@ -790,8 +800,8 @@ def test_a_place_that_no_row_rests_on_is_not_named(monkeypatch):
     assert unchecked(_two(_PER_PLACE), keeps, alone=True) == []
     # A rank among the places rests on those that a later step leaves out.
     assert unchecked(_two(_PER_PLACE), keeps, alone=False) == [_VENEZUELA]
-    caution = BaseYearFacts(places=["country/KEN"], detail="Two base years.")
-    kept = facts_of(build=BuildFacts(base_year_unchecked=caution))
+    [caution] = worded([BaseYearNotChecked(("country/KEN",), True)], words_of(Sides([], {})))
+    kept = facts_of(warnings=[caution.warning], build=BuildFacts(findings=findings_of([caution])))
     stored = cast("Version", SimpleNamespace(facts=kept))
     assert unchecked(_two(_PER_PLACE), alone=True, inputs=[stored]) == ["country/KEN", _VENEZUELA]
 
@@ -2292,18 +2302,22 @@ def test_a_calculation_has_one_caution_with_the_places_of_its_inputs(monkeypatch
     found = _euros(monkeypatch, _TOTALS[0], places=(places, places), years=("2000", "2020"))
     fields = {_GREECE: {"label": "Greece"}, _GERMANY: {"label": "Germany"}}
 
+    def said(until, fields=fields):
+        [warning] = warnings_of([BeforeTheEuro(until)], sides=Sides([], {}), fields=fields)
+        return warning
+
     def stored(until):
         return cast(
             "Version",
-            SimpleNamespace(facts=facts_of(warnings=[currency_caution(until, fields=fields)])),
+            SimpleNamespace(facts=facts_of(warnings=[said(until)])),
         )
 
     # An input states only places with an early year among those read of it.
     read = frozenset({2000, 2020})
     inputs = [(stored({_GREECE: 2000}), read), (stored({_GERMANY: 1998}), read)]
     assert last_years_before(found, inputs=inputs) == {_GREECE: 2000, _CROATIA: 2022}
-    caution = currency_caution({_GERMANY: 1998, _GREECE: 2000}, fields=fields)
+    caution = said({_GERMANY: 1998, _GREECE: 2000})
     assert "Germany (until 1998) and Greece (until 2000)" in str(caution["detail"])
-    many = currency_caution({f"country/{each}": 2000 for each in "ABCDEFG"}, fields={})
+    many = said({f"country/{each}": 2000 for each in "ABCDEFG"}, {})
     assert "country/E (until 2000), and 2 more" in str(many["detail"])
     assert len(cast("dict[str, Any]", many["params"])["places"]) == 7

@@ -29,10 +29,9 @@ end is written by `record_unmade_check`, in the transaction that ends the job (`
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, cast
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.wire.shared_amounts import (
@@ -47,19 +46,34 @@ from dfo_apis.datasets.wire.warnings import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.stored_facts import CheckFacts, Statement, build_facts
+from dfo_apis.stores.database.stored_facts import (
+    Caution,
+    CheckFacts,
+    FindingFacts,
+    Statement,
+    build_facts,
+)
 from dfo_apis.stores.database.v2_versions import Version
 
 MOST_TRIES = 3
 
-_NOT_MADE: Mapping[str, object] = {
-    "code": AMOUNTS_OVERLAP,
-    "severity": AMOUNTS_OVERLAP_SEVERITY,
-    "detail": "It could not be checked whether the same amounts are counted twice, so the figure may "
-    "count some amounts twice.",
-}
+_NOT_MADE = Caution(
+    {
+        "code": AMOUNTS_OVERLAP,
+        "severity": AMOUNTS_OVERLAP_SEVERITY,
+        "detail": "It could not be checked whether the same amounts are counted twice, so the figure "
+        "may count some amounts twice.",
+    },
+    FindingFacts(kind="amounts_not_checked"),
+)
 """The caution of a stored version whose amounts were checked under earlier rules and cannot be
 checked again."""
+
+
+def stored_fault(cause: str) -> Caution:
+    """The caution of a stored calculation that has the fault `cause`, of `STORED_FAULTS`."""
+    finding = FindingFacts(kind="stored_fault", cause=cause)
+    return Caution(stored_fault_caution(STORED_FAULTS[cause]), finding)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,27 +153,29 @@ def record_unmade_check(
         failed = check.failed(v2_versions.database_now(tx))
         v2_versions.restate(tx, row, replace(statement, check=failed.stated))
         return
-    stated = cast("Sequence[Mapping[str, Any]]", statement.warnings)
+    stated = statement.cautions
     settled = AmountsCheck(rules=SHARED_AMOUNTS_RULES).stated
     cause = None if problem is None else certain_cause(problem)
     if cause is not None and cause in STORED_FAULTS:
-        caution = stored_fault_caution(STORED_FAULTS[cause])
         others = [
             each
             for each in stated
-            if each["detail"] != _NOT_MADE["detail"]
-            and (each["code"] not in UNIT_NOT_AS_STATED_CODES or "inputs" in each)
+            if "inputs" in each.warning
+            or (
+                each.finding != _NOT_MADE.finding
+                and each.warning["code"] not in UNIT_NOT_AS_STATED_CODES
+            )
         ]
-        v2_versions.restate(tx, row, replace(statement, warnings=[*others, caution], check=settled))
+        cautions = [*others, stored_fault(cause)]
+        v2_versions.restate(tx, row, replace(statement, cautions=cautions, check=settled))
         return
     warned = any(
-        each["code"] == AMOUNTS_OVERLAP
-        and "inputs" not in each
-        and ("cause" in (each.get("params") or {}) or each["detail"] == _NOT_MADE["detail"])
+        "inputs" not in each.warning
+        and (each.finding == _NOT_MADE.finding or "cause" in (each.warning.get("params") or {}))
         for each in stated
     )
-    warnings = stated if warned else [*stated, _NOT_MADE]
-    v2_versions.restate(tx, row, replace(statement, warnings=warnings, check=settled))
+    cautions = stated if warned else [*stated, _NOT_MADE]
+    v2_versions.restate(tx, row, replace(statement, cautions=cautions, check=settled))
 
 
-__all__ = ["MOST_TRIES", "AmountsCheck", "checked_before", "record_unmade_check"]
+__all__ = ["MOST_TRIES", "AmountsCheck", "checked_before", "record_unmade_check", "stored_fault"]

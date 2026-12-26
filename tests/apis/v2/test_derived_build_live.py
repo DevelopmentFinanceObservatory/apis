@@ -1035,7 +1035,11 @@ def test_a_rebuild_gives_a_stored_version_the_caution_it_lacks(rig, monkeypatch)
         rig, monkeypatch, {"inputs": {"aid": base}, "steps": [every_year]}
     )
     stored = _latest(rig, derived)
-    _sql("UPDATE datasets.v2_version SET facts = facts - 'warnings' WHERE id = %s", stored)
+    _sql(
+        "UPDATE datasets.v2_version "
+        "SET facts = (facts - 'warnings') #- '{build,findings}' WHERE id = %s",
+        stored,
+    )
     with rig.store.transaction() as tx:
         workbook = insert_file_job(tx, dataset=derived, version_id=stored, kind="xlsx")
     run_file_job(
@@ -1141,7 +1145,10 @@ def test_a_stored_sum_of_yearly_percentages_is_given_again_and_nothing_new_is_bu
     assert built.status_code == 201, built.text
     stored, ranked = built.json()["id"], _latest(rig, over)
     figures = _values_of(rig, stored)
-    _sql("UPDATE datasets.v2_version SET facts = (facts - 'warnings') #- '{build,check}'")
+    _sql(
+        "UPDATE datasets.v2_version "
+        "SET facts = (facts - 'warnings') #- '{build,check}' #- '{build,findings}'"
+    )
 
     new = _derived(rig, {"inputs": {"totals": total}, "steps": [_rank("totals", "again")]})
     refused = _build(rig, new)
@@ -1968,7 +1975,8 @@ def test_an_input_checked_under_earlier_rules_is_checked_again_before_it_is_read
     )
     stored = _latest(rig, faulty)
     _sql(
-        "UPDATE datasets.v2_version SET facts = (facts - 'warnings') #- '{build,check}' WHERE id = %s",
+        "UPDATE datasets.v2_version "
+        "SET facts = (facts - 'warnings') #- '{build,check}' #- '{build,findings}' WHERE id = %s",
         stored,
     )
     target = {"dataset": faulty, "version": stored} if fixed else faulty
@@ -1995,7 +2003,8 @@ def test_a_stored_calculation_with_a_certain_fault_is_served_and_gets_its_cautio
     )
     stored = _latest(rig, faulty)
     _sql(
-        "UPDATE datasets.v2_version SET facts = (facts - 'warnings') #- '{build,check}' WHERE id = %s",
+        "UPDATE datasets.v2_version "
+        "SET facts = (facts - 'warnings') #- '{build,check}' #- '{build,findings}' WHERE id = %s",
         stored,
     )
     if over_cap:
@@ -2027,7 +2036,8 @@ def _refused_head(rig, monkeypatch: pytest.MonkeyPatch, *, fixed: bool = False) 
     )
     stored = _latest(rig, faulty)
     _sql(
-        "UPDATE datasets.v2_version SET facts = (facts - 'warnings') #- '{build,check}' WHERE id = %s",
+        "UPDATE datasets.v2_version "
+        "SET facts = (facts - 'warnings') #- '{build,check}' #- '{build,findings}' WHERE id = %s",
         stored,
     )
     _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", faulty)
@@ -2117,7 +2127,8 @@ def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig,
     zeros = [w for w in built.json()["warnings"] if w["code"] == "date_coverage_partial"]
     assert [each["inputs"] for each in zeros] == [["every"], ["one"]]
     said = " ".join(each["detail"] for each in zeros)
-    assert said.count("counts a year with no recorded aid as zero") == 1
+    # Each side is a total of its own.
+    assert said.count("counts a year with no recorded aid as zero") == 2
     second = _latest(rig, one)
     assert second != first
     assert _figures_of(rig, second) == [("2016/2017", 10.0)]
@@ -2553,12 +2564,14 @@ def test_a_check_of_a_stored_version_ends_in_a_record_and_leaves_the_version_ser
     # The record, and no other change of the version or its dataset.
     after = _facts_of(stored)
     record, cautions = after["build"].pop("check"), after.pop("warnings", [])
+    findings = after["build"].pop("findings", [])
     expected = {"rules": SHARED_AMOUNTS_RULES}
     if kind == _PASSING:
         assert record.pop("tried_at")
         expected = {"rules": 0, "tries": 1, "tried_under": SHARED_AMOUNTS_RULES}
     assert record == expected
-    stated = before.pop("warnings", [])
+    stated, _ = before.pop("warnings", []), before["build"].pop("findings", None)
+    assert [each["kind"] for each in findings] == ["amounts_not_checked"] * (kind == _LASTING)
     added = [each for each in cautions if each not in stated]
     assert [each["code"] for each in added] == ["amounts_overlap"] * (kind == _LASTING)
     if kind is not None:

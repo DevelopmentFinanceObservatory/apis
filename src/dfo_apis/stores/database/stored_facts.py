@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -143,12 +143,14 @@ class AmountsFacts(_Member):
     stated: StatedFacts | None = None
 
 
-class BaseYearFacts(_Member):
-    """The `places` at which the base year of the series combined cannot be checked, and the
-    `detail` of the caution that names them."""
+class FindingFacts(_Member):
+    """What a build or a check found that one warning of the version states (`Caution`). `kind` says
+    what it is, by the warning's `code` where that tells. `cause` is the refusal that a new
+    calculation with the same steps meets, and `places` are those a warning names in words alone."""
 
-    places: Sequence[str]
-    detail: str
+    kind: str
+    cause: str | None = None
+    places: tuple[str, ...] = ()
 
 
 class BuildFacts(_Member):
@@ -164,7 +166,8 @@ class BuildFacts(_Member):
     - `variables`: every variable of a calculation's rows, by id.
     - `years_reported`: the years that a mean, a lowest value, a total over years or a growth
       counts as zero where a line has no row, empty where no step counts such a year.
-    - `base_year_unchecked`: the places of the caution on base years.
+    - `findings`: what each of the version's `warnings` states, in their order. It is empty where
+      the code of each tells its kind, as of a base version (`cautions_of`).
     """
 
     rules: int = 0
@@ -173,7 +176,7 @@ class BuildFacts(_Member):
     amounts: AmountsFacts | None = None
     variables: Mapping[str, VariableFacts] = {}
     years_reported: ReportedYears = {}
-    base_year_unchecked: BaseYearFacts | None = None
+    findings: tuple[FindingFacts, ...] = ()
 
     @property
     def written_by(self) -> dict[str, str]:
@@ -226,43 +229,71 @@ def stored_facts(
     }
 
 
-_OF_THE_STATEMENT = ("rules", "check", "base_year_unchecked")
+_OF_THE_STATEMENT = ("rules", "check", "findings")
 """The members of `BuildFacts` that a `Statement` has."""
+
+
+@dataclass(frozen=True, slots=True)
+class Caution:
+    """A caution of a version: the `warning` that a route serves, and the `finding` it words. A
+    rule reads the finding, and the `code`, `params` and `inputs` of the warning."""
+
+    warning: Mapping[str, Any]
+    finding: FindingFacts
+
+    @classmethod
+    def of(cls, warning: Mapping[str, Any]) -> Caution:
+        """The caution of a `warning` whose code tells its kind."""
+        return cls(warning, FindingFacts(kind=warning["code"]))
+
+
+def cautions_of(facts: Mapping[str, object]) -> list[Caution]:
+    """The cautions of the version with the stored `facts`."""
+    warnings = cast("Sequence[Mapping[str, Any]]", facts.get("warnings") or ())
+    findings = build_facts(facts).findings
+    if not findings:
+        return [Caution.of(warning) for warning in warnings]
+    return [Caution(*each) for each in zip(warnings, findings, strict=True)]
+
+
+def findings_of(cautions: Sequence[Caution]) -> tuple[FindingFacts, ...]:
+    """The `BuildFacts.findings` of a version whose `warnings` are those of `cautions`."""
+    told = all(each == Caution.of(each.warning) for each in cautions)
+    return () if told else tuple(each.finding for each in cautions)
 
 
 @dataclass(frozen=True, slots=True)
 class Statement:
     """What a version states of its figures that another build of the same rows can state
-    otherwise: its `warnings`, the period that its `resolved_periods` show, the `rules` of that
-    build, how the check of its amounts ended, and the places of its caution on base years. Every
-    other member is bound to the rows or to the files, which print it."""
+    otherwise: its `cautions`, the period that its `resolved_periods` show, the `rules` of that
+    build, and how the check of its amounts ended. Every other member is bound to the rows or to
+    the files, which print it."""
 
-    warnings: Sequence[Mapping[str, object]] = ()
+    cautions: Sequence[Caution] = ()
     resolved_periods: Mapping[str, object] | None = None
     rules: int = 0
     check: CheckFacts | None = None
-    base_year_unchecked: BaseYearFacts | None = None
 
     @classmethod
     def of(cls, facts: Mapping[str, object]) -> Statement:
         """The statement of the stored `facts`."""
         build = build_facts(facts)
         return cls(
-            warnings=cast("Sequence[Mapping[str, object]]", facts.get("warnings") or ()),
+            cautions=cautions_of(facts),
             resolved_periods=cast("Mapping[str, object] | None", facts.get("resolved_periods")),
             rules=build.rules,
             check=build.check,
-            base_year_unchecked=build.base_year_unchecked,
         )
 
     def over(self, facts: Mapping[str, object]) -> dict[str, object]:
         """The stored `facts` with this statement in place of theirs. A member that this instance
         does not know stays."""
         of_build = BuildFacts(
-            rules=self.rules, check=self.check, base_year_unchecked=self.base_year_unchecked
+            rules=self.rules, check=self.check, findings=findings_of(self.cautions)
         )
         build = cast("Mapping[str, object]", _in_format(facts).get(BUILD, {}))
-        stated = {"warnings": self.warnings or None, "resolved_periods": self.resolved_periods}
+        warnings = [each.warning for each in self.cautions]
+        stated = {"warnings": warnings or None, "resolved_periods": self.resolved_periods}
         return {
             **{name: value for name, value in facts.items() if name not in stated},
             **{name: value for name, value in stated.items() if value is not None},
@@ -311,10 +342,11 @@ __all__ = [
     "BUILD_RULES",
     "FACTS_FORMAT",
     "AmountsFacts",
-    "BaseYearFacts",
     "BuildFacts",
+    "Caution",
     "CheckFacts",
     "DeclaredFacts",
+    "FindingFacts",
     "Kind",
     "Prices",
     "RateFacts",
@@ -326,6 +358,8 @@ __all__ = [
     "VariableFacts",
     "bound_facts",
     "build_facts",
+    "cautions_of",
+    "findings_of",
     "public_facts",
     "stored_facts",
 ]

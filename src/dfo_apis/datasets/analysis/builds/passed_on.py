@@ -36,8 +36,10 @@ from dfo_apis.datasets.wire.warnings import (
     REPORTERS_COMBINED,
     REPORTERS_SUMMED,
 )
+from dfo_apis.stores.database.stored_facts import Caution, FindingFacts
 
-type Caution = Mapping[str, Any]
+type Warned = Mapping[str, Any]
+"""A warning. Its `code`, `params` and `inputs` say what holds, and its `detail` is quoted alone."""
 type Named = Mapping[str, frozenset[str]]
 """The members a reading is of, by column. A column it lacks is read whole."""
 
@@ -104,7 +106,7 @@ def passed_on(
     several: Mapping[str, Collection[str]],
     at_level: Callable[[Collection[str], str], frozenset[str]],
     years: Mapping[str, Collection[int]],
-) -> list[dict[str, object]]:
+) -> list[Caution]:
     """The `cautions` of each input of the canonical `definition` that hold for the rows it reads,
     each sentence once, with `inputs`, the names of the inputs that have it. `lines` are those of each input,
     `own` the cautions of the calculation itself, which none here repeats, and `steps_of` gives
@@ -113,7 +115,7 @@ def passed_on(
     places that sit at a level of place. `years` are those read of each input (`years_read`)."""
     read = readings(definition, lines)
     of_members = readings(_naming_members(definition, cautions, at_level=at_level), lines)
-    found: dict[tuple[str, str | None], dict[str, Any]] = {}
+    found: dict[tuple[str, str | None], tuple[dict[str, Any], FindingFacts]] = {}
     noun = _noun(definition["steps"][-1])
     # The inputs of each caution, by the sentence it has, `None` for one worded from its reason,
     # and by whether the input passed it on and whether it is a calculation of two sides.
@@ -122,7 +124,7 @@ def passed_on(
         steps = steps_of(name) if cautions[name] else ()
         paired = any("of" in step for step in steps)
         for caution in cautions[name]:
-            for stated_there in _apart(caution):
+            for stated_there in _apart(caution.warning):
                 if (each := of_years(stated_there, years[name])) is None:
                     continue
                 # A level of place names no members, so the data of all countries stays all of them.
@@ -138,25 +140,24 @@ def passed_on(
                 entry = {key: each[key] for key in each if key not in ("inputs", "detail")}
                 if entry["code"] == AMOUNTS_OVERLAP and "params" in entry:
                     entry["params"] = _without_inputs(entry["params"])
-                key = json.dumps(_as_first_stated(entry), sort_keys=True)
+                key = json.dumps(entry, sort_keys=True)
                 stated = "inputs" in each
                 worded = _worded(entry) and (not stated or sides.has_measure(name))
                 detail = None if worded else each.get("detail")
-                if (key, detail) not in found or "amounts" in entry.get("params", {}):
-                    found[key, detail] = entry
+                found.setdefault((key, detail), (entry, caution.finding))
                 of.setdefault((key, detail, stated and not worded, paired), []).append(name)
-    merged: dict[tuple[str, str], tuple[dict[str, Any], list[str]]] = {}
+    merged: dict[tuple[str, str], tuple[dict[str, Any], FindingFacts, list[str]]] = {}
     for (key, detail, stated, paired), names in of.items():
-        entry = found[key, detail]
+        entry, finding = found[key, detail]
         text = _detail(
             entry, names, detail=detail, noun=noun, sides=sides, stated=stated, paired=paired
         )
-        merged.setdefault((key, text), (entry, []))[1].extend(names)
-    codes = {warning["code"] for warning in own} | {entry["code"] for entry in found.values()}
-    repeated = {what for warning in own if (what := _what(warning)) is not None}
+        merged.setdefault((key, text), (entry, finding, []))[-1].extend(names)
+    codes = {each.warning["code"] for each in own} | {entry["code"] for entry, _ in found.values()}
+    repeated = {what for each in own if (what := _what(each.warning)) is not None}
     return [
-        {**entry, "detail": text, "inputs": sorted(set(names))}
-        for (_, text), (entry, names) in merged.items()
+        Caution({**entry, "detail": text, "inputs": sorted(set(names))}, finding)
+        for (_, text), (entry, finding, names) in merged.items()
         if _what(entry) not in repeated
         # A value that adds reporters says already that the rows have several.
         and not (entry["code"] == REPORTERS_COMBINED and REPORTERS_SUMMED in codes)
@@ -178,15 +179,15 @@ def _naming_members(
         for each in cautions.values()
         for caution in each
         for listed_as in ("members", "places")
-        for member in caution.get("params", {}).get(listed_as, ())
+        for member in caution.warning.get("params", {}).get(listed_as, ())
     }
 
     unknown = {
         member["id"]
         for each in cautions.values()
         for caution in each
-        if caution.get("params", {}).get("kind") == "level_unknown"
-        for member in caution["params"].get("members", ())
+        if caution.warning.get("params", {}).get("kind") == "level_unknown"
+        for member in caution.warning["params"].get("members", ())
     }
 
     def naming(step: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -199,7 +200,7 @@ def _naming_members(
     return {**definition, "steps": [naming(step) for step in definition["steps"]]}
 
 
-def _apart(caution: Caution) -> list[Caution]:
+def _apart(caution: Warned) -> list[Warned]:
     """`caution`, or for a `coverage_below_scope` that states its reasons, one for each: a filter
     can clear one of them, and two inputs can have different ones."""
     reasons = caution.get("params", {}).get("reasons", ())
@@ -217,7 +218,7 @@ def _apart(caution: Caution) -> list[Caution]:
 
 
 def _holds(
-    caution: Caution,
+    caution: Warned,
     *,
     lines: Lines,
     read: Sequence[Named],
@@ -259,7 +260,7 @@ def _holds(
     return last is None or params.get("step") != last["as"] or reads_others(last)
 
 
-def lacks_codes(caution: Caution) -> bool:
+def lacks_codes(caution: Warned) -> bool:
     """Whether `caution` says that a sum lacks codes (`absent_codes`)."""
     return caution.get("params", {}).get("reasons") == [CODES_WITHOUT_DATA]
 
@@ -281,7 +282,7 @@ def reads_others(step: Mapping[str, Any]) -> bool:
     return step["op"] == "rank" or (step["op"] == "share" and step.get("match") != "keyed")
 
 
-def _what(warning: Caution) -> tuple[str, str] | None:
+def _what(warning: Warned) -> tuple[str, str] | None:
     """What `warning` is about, where a calculation and its input can state one and the same: that a
     value adds reporters, counts two places twice, mixes two measures, or lacks a code. Any other
     names steps of one definition."""
@@ -290,26 +291,14 @@ def _what(warning: Caution) -> tuple[str, str] | None:
             return code, ""
         case code if code in (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP):
             # The two that overlap are the same in another year and under another name. A check that
-            # could not be made names none, and its sentence says which it is. One series pair can have
-            # a fault in the figures, the years and the share. A share of one series can name it once
-            # or twice.
+            # could not be made names none, and each is stated with the input it is of. One series
+            # pair can have a fault in the figures, the years and the share.
             params = warning.get("params", {})
             members = sorted({each["id"] for each in params.get("members", ())})
-            return code, json.dumps([params.get("check"), members or warning.get("detail")])
+            return (code, json.dumps([params.get("check"), members])) if members else None
         case code if code == MEASURES_MIXED or lacks_codes(warning):
             return code, json.dumps(warning.get("params"), sort_keys=True)
     return None
-
-
-def _as_first_stated(entry: Mapping[str, Any]) -> Mapping[str, Any]:
-    """`entry` as a version stored before `AMOUNTS_OVERLAP` had `amounts` states it, with a share of
-    one series naming that series once. Two versions that differ in this alone carry one caution."""
-    if entry["code"] != AMOUNTS_OVERLAP or "params" not in entry:
-        return entry
-    params = {key: value for key, value in entry["params"].items() if key != "amounts"}
-    if members := params.get("members"):
-        params["members"] = [each for at, each in enumerate(members) if each not in members[:at]]
-    return {**entry, "params": params}
 
 
 def _without_inputs(params: Mapping[str, Any]) -> dict[str, Any]:
@@ -378,4 +367,4 @@ def _places(params: Mapping[str, Any]) -> str:
     return listed(labels, total=params["count"]) if labels else "some of the places asked for"
 
 
-__all__ = ["lacks_codes", "passed_on", "readings"]
+__all__ = ["passed_on", "readings"]

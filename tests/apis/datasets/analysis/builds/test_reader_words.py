@@ -5,19 +5,30 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Mapping
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
 from dfo_analysis_engine.kernel.memberships import CountedTwice
 from dfo_analysis_engine.run.evaluate import DropReason
 from dfo_apis.datasets.analysis.builds import build
-from dfo_apis.datasets.analysis.builds.passed_on import passed_on
+from dfo_apis.datasets.analysis.builds.findings import (
+    _KINDS,
+    CellsShort,
+    KeysLeftOut,
+    PartiesLeftOut,
+    PlacesOverlap,
+    ReportersAdded,
+    TotalsCut,
+    TotalsLeftOut,
+    YearsLacking,
+)
 from dfo_apis.datasets.analysis.builds.reader_words import Sides, period_word
 from dfo_apis.datasets.analysis.builds.tree import InputVersion
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
 from dfo_apis.datasets.serving.builds.wrong_figures import wrong_figures_cautions
 from dfo_apis.stores.specs.definition import public_definition
+from tests.apis.datasets.analysis.builds._inputs import passed_warnings, warnings_of
 from tests.apis.datasets.analysis.builds.test_passed_on import _PLACES
 from tests.apis.datasets.analysis.builds.test_tree import (
     _CALCULATIONS,
@@ -47,7 +58,7 @@ _NO_NAMES = dict.fromkeys(_MEASURES)
 
 def _dropped(reason: DropReason, *, step: str, keys: int, rows: int | None, wide: bool) -> Any:
     found = tuple((ref, "country/DEU")[: 1 + wide] for ref in _REFS[:keys])
-    return build.KeysLeftOut(
+    return KeysLeftOut(
         step=step,
         input="in0" if step != "step2" else "step1",
         other=None if step == "step0" else "in1",
@@ -61,28 +72,27 @@ def _dropped(reason: DropReason, *, step: str, keys: int, rows: int | None, wide
 
 def _own(sides: Sides) -> list[dict[str, Any]]:
     """A warning of each kind that a build states, for one member and for seven."""
-    warnings: list[dict[str, Any]] = [build.reporters_warning()]
-    steps = {"steps": [{**step} for step in sides.steps]}
+    warnings: list[dict[str, Any]] = warnings_of([ReportersAdded()], sides=sides)
     for size in (1, 7):
-        cuts = {
-            name: build.TotalsCut(rows=size, parties=_REFS[:size], periods=periods)
+        cuts = [
+            TotalsLeftOut(name, TotalsCut(rows=size, parties=_REFS[:size], periods=periods))
             for name, periods in (("in0", ()), ("in1", tuple(map(str, range(2001, 2008)))))
-        }
-        warnings += build.cut_warnings(cuts, sides=sides, fields=_FIELDS)
-        warnings += build.left_out_warnings(
+        ]
+        warnings += warnings_of(cuts, sides=sides, fields=_FIELDS)
+        warnings += warnings_of(
             [
-                build.PartiesLeftOut(
-                    verb="rank", role="provider", kind=kind, rows=size, parties=_REFS[:size]
+                PartiesLeftOut(
+                    verb="rank", role="provider", left_out=kind, rows=size, parties=_REFS[:size]
                 )
                 for kind in ("total", "residual")
             ],
-            definition=steps,
+            sides=sides,
             fields=_FIELDS,
         )
-        warnings += build.keys_left_out_warnings(
+        warnings += warnings_of(
             [
                 _dropped(reason, step=step, keys=keys, rows=rows, wide=wide)
-                for reason in build._KINDS
+                for reason in _KINDS
                 for step in ("step0", "step1", "step2")
                 for keys, rows in ((size, None), (size, 9), (0, size))
                 for wide in (False, True)
@@ -90,18 +100,18 @@ def _own(sides: Sides) -> list[dict[str, Any]]:
             sides=sides,
             fields=_FIELDS,
         )
-        warnings += build.years_warnings(
+        warnings += warnings_of(
             [
-                build.YearsLacking(step, "in0", 9, present, keys, tuple((r,) for r in _REFS[:keys]))
+                YearsLacking(step, "in0", 9, present, keys, tuple((r,) for r in _REFS[:keys]))
                 for step in ("step0", "step1")
                 for present, keys in ((9, size), (1, 0), (8, size))
             ],
             sides=sides,
             fields=_FIELDS,
         )
-    warnings += build.cells_warnings(
+    warnings += warnings_of(
         [
-            build.CellsShort(step, "in0", present, 16_000, columns, years)
+            CellsShort(step, "in0", present, 16_000, columns, years)
             for step in ("step0", "step1")
             for present, columns, years in (
                 (1, ("provider", "recipient"), False),
@@ -110,11 +120,8 @@ def _own(sides: Sides) -> list[dict[str, Any]]:
         ],
         sides=sides,
     )
-    warnings += [
-        build.overlap_warning(found, fields=_FIELDS)
-        for found in (CountedTwice(), CountedTwice(refs=_REFS[:2], member=_REFS[1]))
-    ]
-    return cast("list[dict[str, Any]]", warnings)
+    overlaps = (CountedTwice(), CountedTwice(refs=_REFS[:2], member=_REFS[1]))
+    return warnings + warnings_of(map(PlacesOverlap, overlaps), sides=sides, fields=_FIELDS)
 
 
 def _passed(sides: Sides, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -131,7 +138,7 @@ def _passed(sides: Sides, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for cautions in ({"in0": [*own, *scopes], "in1": scopes}, {"in0": [], "in1": own}):
         for _ in range(2):  # The second time as an input's own inputs passed them on.
             found += (
-                passed := passed_on(
+                passed := passed_warnings(
                     {"inputs": _MEASURES, "steps": [last]},
                     lines=dict.fromkeys(_MEASURES, _PLACES),
                     cautions=cautions,
@@ -158,7 +165,7 @@ def test_no_sentence_a_build_states_names_a_step_an_input_or_a_ref(measures):
     assert {
         warning["params"]["kind"] for warning in own if "kind" in warning.get("params", {})
     } == {
-        *build._KINDS.values(),
+        *_KINDS.values(),
         "total",
         "residual",
     }
@@ -209,7 +216,7 @@ def test_a_side_has_the_name_of_a_measure_only_where_it_holds_all_of_it(op, unde
     if op == "sum":
         pair |= {"op": "compare", "operation": "sum"}
 
-    [warning] = build.keys_left_out_warnings(
+    [warning] = warnings_of(
         [_dropped("unmatched_key", step="step1", keys=7, rows=None, wide=False)],
         sides=Sides([*steps, pair], measures),
         fields=_FIELDS,
@@ -226,13 +233,13 @@ def test_two_inputs_of_one_measure_keep_apart_names_in_every_sentence():
     grown = [{"as": f"g{at}", "op": "growth", "input": f"in{at}"} for at in (0, 1)]
     ratio = {"as": "p", "op": "share", "input": "g0", "of": "g1"}
     sides = Sides([*grown, ratio], _ONE_MEASURE)
-    cuts = {name: build.TotalsCut(rows=3, parties=_REFS[:1]) for name in _ONE_MEASURE}
-    years = [build.YearsLacking(f"g{at}", f"in{at}", 9, 8, 0, ()) for at in (0, 1)]
+    cuts = [TotalsLeftOut(name, TotalsCut(rows=3, parties=_REFS[:1])) for name in _ONE_MEASURE]
+    years = [YearsLacking(f"g{at}", f"in{at}", 9, 8, 0, ()) for at in (0, 1)]
     absent = {"reasons": ["places_without_data"], "places": [{"id": "x", "label": "Chad"}]}
     caution = {"code": "coverage_below_scope", "severity": "warn", "params": {**absent, "count": 1}}
 
-    totals = build.cut_warnings(cuts, sides=sides, fields=_FIELDS)
-    lacking = build.years_warnings(years, sides=sides, fields={})
+    totals = warnings_of(cuts, sides=sides, fields=_FIELDS)
+    lacking = warnings_of(years, sides=sides, fields={})
     [passed] = _of_inputs(sides, in1=[caution])
 
     assert [str(each["detail"]).split(" lists")[0] for each in totals] == [
@@ -246,6 +253,29 @@ def test_two_inputs_of_one_measure_keep_apart_names_in_every_sentence():
     assert passed["detail"] == "The denominator has no figures for Chad."
 
 
+def test_that_a_year_without_aid_counts_as_zero_is_said_once_of_each_input():
+    """The averages of two inputs, and of two members of the second."""
+    means = [
+        {"as": f"m{at}", "op": "aggregate", "input": source, "operation": "mean"}
+        for at, source in enumerate(("in0", "in1", "kept"))
+    ]
+    kept = {"as": "kept", "op": "filter", "input": "in1"}
+    pair = {"as": "p", "op": "compare", "input": "m0", "of": "m1"}
+    zeros = [
+        YearsLacking(f"m{at}", source, 9, 9, 1, ((ref,),), as_zero=True)
+        for at, (source, ref) in enumerate(zip(("in0", "in1", "kept"), _REFS, strict=False))
+    ]
+
+    stated = warnings_of(zeros, sides=Sides([kept, *means, pair], _MEASURES), fields=_FIELDS)
+
+    counts = "counts a year with no recorded aid as zero."
+    assert [each["detail"] for each in stated] == [
+        f'The average of "net aid" {counts} Kenya has no recorded aid in some of the years.',
+        f"The average of {_GDP} {counts} Ghana has no recorded aid in some of the years.",
+        "Togo has no recorded aid in some of the years.",
+    ]
+
+
 def _of_inputs(
     sides: Sides,
     *,
@@ -256,7 +286,7 @@ def _of_inputs(
     """What a calculation passes on of `cautions`, whose inputs are calculations of two sides where
     `paired`, and are read for all years or for the `years` of each."""
     steps = [{"as": "s", "op": "compare", "input": "x", "of": "y"}] if paired else []
-    return passed_on(
+    return passed_warnings(
         {"inputs": sides.measures, "steps": sides.steps},
         lines=dict.fromkeys(sides.measures, _PLACES),
         cautions={name: cautions.get(name, []) for name in sides.measures},
@@ -317,7 +347,7 @@ def test_a_sentence_about_monthly_figures_names_months():
     word = period_word(["2020-01", "2020-02"])
     sides = Sides(_STEPS[1:2], _ONE_MEASURE, period=word)
 
-    [warning] = build.keys_left_out_warnings(dropped, sides=sides, fields=_FIELDS)
+    [warning] = warnings_of(dropped, sides=sides, fields=_FIELDS)
 
     assert "in the same month" in warning["detail"]
 
@@ -378,8 +408,8 @@ def test_the_measure_of_an_input_is_what_its_base_definition_or_its_one_variable
 
 
 def test_a_growth_over_a_total_says_that_an_amount_of_a_group_alone_is_in_neither():
-    [warning] = build.cut_warnings(
-        {"in0": build.TotalsCut(rows=3, parties=_REFS[:1])},
+    [warning] = warnings_of(
+        [TotalsLeftOut("in0", TotalsCut(rows=3, parties=_REFS[:1]))],
         sides=Sides(_STEPS[:1], _MEASURES),
         fields=_FIELDS,
     )

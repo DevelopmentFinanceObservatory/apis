@@ -7,7 +7,6 @@ count of the rest, and an input by what it measures (`Sides`).
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -32,10 +31,6 @@ def period_word(periods: Iterable[str]) -> str:
     not all of one kind."""
     grains = distinct_time_grains(periods)
     return "period" if len(grains) > 1 else next(iter(grains), "year")
-
-
-_ZERO_YEARS = "counts a year with no recorded aid as zero."
-_MADE_OF_YEARS = re.compile(r"The (?:average|lowest value|total)\b")
 
 
 def kept_input(steps: Sequence[Mapping[str, Any]], name: str) -> str | None:
@@ -262,8 +257,15 @@ def _why(
     raise ValueError(f"no words for the kind {kind}")
 
 
-def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
-    """A value made of several years, some of which have no figure, or count as zero."""
+def made_of_years(steps: Sequence[Mapping[str, Any]], name: str) -> str:
+    """What a sentence calls the figure that the step `name` of `steps` makes of several years."""
+    operation = next((each.get("operation") for each in steps if each["as"] == name), None)
+    return {"min": "lowest value", "sum": "total"}.get(operation or "", "average")
+
+
+def years_text(params: Mapping[str, Any], *, sides: Sides, again: bool = False) -> str:
+    """A value made of several years, some of which have no figure, or count as zero. Where an
+    earlier sentence says that they count as zero (`again`), it names the members alone."""
     asked, present, side = params["years"], params["years_present"], sides.called(params["input"])
     of = "" if side == DATA else f" of {side}"
     if (year := params.get("zero_year")) is not None:
@@ -274,15 +276,13 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
         have = "has" if params["count"] == 1 else "have"
         return f"{text} for {members_text(params)}, which {have} no recorded aid in that year."
     if params.get("counted_as_zero"):
-        operation = next(
-            (each.get("operation") for each in sides.steps if each["as"] == params["step"]), None
-        )
-        made = {"min": "lowest value", "sum": "total"}.get(operation or "", "average")
-        text = f"The {made}{of} {_ZERO_YEARS}"
-        if params.get("count"):
-            have = "has" if params["count"] == 1 else "have"
-            text += f" {members_text(params)} {have} no recorded aid in some of the years."
-        return text
+        made = made_of_years(sides.steps, params["step"])
+        text = f"The {made}{of} counts a year with no recorded aid as zero."
+        if not params.get("count"):
+            return text
+        have = "has" if params["count"] == 1 else "have"
+        named = f"{members_text(params)} {have} no recorded aid in some of the years."
+        return named if again else f"{text} {named}"
     text = f"One value{of} is made of {_counted(asked, 'year')}"
     if present < asked:
         text += f", and only {present:,} of them {'has' if present == 1 else 'have'} figures"
@@ -291,22 +291,6 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
         have = "has" if count == 1 else "have"
         text += f" {members_text(params)} {have} figures for only some of the years with data."
     return text
-
-
-def zero_years_said_once(warnings: Iterable[Mapping[str, Any]]) -> list[dict[str, object]]:
-    """`warnings` with the sentence that a total, an average or a lowest value counts a year without
-    aid as zero (`years_text`) in the first alone that says so of each. A later one names its members."""
-    said: set[str] = set()
-    found: list[dict[str, object]] = []
-    for warning in warnings:
-        before, counts, members = str(warning["detail"]).partition(_ZERO_YEARS)
-        made = _MADE_OF_YEARS.search(before)
-        if counts and made is not None:
-            if made[0] in said and members.strip():
-                warning = {**warning, "detail": before[: made.start()] + members.strip()}
-            said.add(made[0])
-        found.append(dict(warning))
-    return found
 
 
 def cells_text(
@@ -370,6 +354,7 @@ __all__ = [
     "kept_input",
     "keys_text",
     "listed",
+    "made_of_years",
     "measures_text",
     "parties_text",
     "period_word",

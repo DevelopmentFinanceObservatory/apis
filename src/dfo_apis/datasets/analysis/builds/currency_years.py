@@ -8,17 +8,12 @@ its own steps and of the calculations it reads.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from typing import Any, cast
 
 from dfo_analysis_engine.run.evaluate import Evaluation
-from dfo_apis.datasets.analysis.builds.reader_words import listed
 from dfo_apis.datasets.analysis.builds.years_read import years_read
-from dfo_apis.datasets.wire.warnings import (
-    CURRENCY_NOT_YET_SHARED,
-    CURRENCY_NOT_YET_SHARED_SEVERITY,
-    currency_not_yet_shared_message,
-)
+from dfo_apis.datasets.wire.warnings import CURRENCY_NOT_YET_SHARED
 from dfo_apis.stores.database.v2_versions import Version
 
 
@@ -46,21 +41,4 @@ def last_years_before(
     return dict(sorted(stated.items()))
 
 
-def currency_caution(
-    until: Mapping[str, int], *, fields: Mapping[str, Mapping[str, str]]
-) -> dict[str, object]:
-    """The `CURRENCY_NOT_YET_SHARED` warning of a version for the places of `until`."""
-    places = [
-        {"id": place, "label": fields.get(place, {}).get("label") or place, "until": year}
-        for place, year in until.items()
-    ]
-    named = sorted(f"{each['label']} (until {each['until']})" for each in places)
-    return {
-        "code": CURRENCY_NOT_YET_SHARED,
-        "severity": CURRENCY_NOT_YET_SHARED_SEVERITY,
-        "detail": currency_not_yet_shared_message(listed(named)),
-        "params": {"places": places},
-    }
-
-
-__all__ = ["currency_caution", "last_years_before"]
+__all__ = ["last_years_before"]

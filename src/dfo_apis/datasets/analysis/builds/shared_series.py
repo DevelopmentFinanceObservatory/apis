@@ -4,12 +4,11 @@ The engine finds three faults (`Evaluation.counted_twice`, `added_over_years` an
 `part_of_no_whole`): two series that share amounts, the years of an amount at one date added up, and
 a share of a total that has nothing of its part. A certain one is refused before a file is written
 (`refused`), with the words of `dfo_apis.datasets.wire.shared_amounts` and the step to change. One
-that is not certain is a caution of the version (`cautions`), and so is a certain one where a rebuild
+that is not certain is a caution of the version (`fault_stated`), and so is a certain one where a rebuild
 gives a version that is stored already.
 
 Each of the three checks ends in a `Checked`: a finding, or a `Cut` where it could not be made to its
-end. `cautions` has one sentence at most for each, and `open_again` says whether a later build may
-settle one.
+end (`unmade_checks`). `open_again` says whether a later build may settle one.
 
 `unlisted_series` reads what the check needs of the statistical variables the code index does not
 list. It fails open to a caution: what it cannot read is not known, which refuses nothing.
@@ -18,7 +17,7 @@ list. It fails open to a caution: what it cannot read is not known, which refuse
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any, Literal, cast
@@ -38,8 +37,6 @@ from dfo_apis.datasets.analysis.builds.reader_words import Sides, listed
 from dfo_apis.datasets.analysis.builds.tree import step_names
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.wire.shared_amounts import (
-    AMOUNTS_OVERLAP,
-    AMOUNTS_OVERLAP_SEVERITY,
     Labels,
     SharedAmountsRefusal,
     added_over_years_message,
@@ -49,12 +46,9 @@ from dfo_apis.datasets.wire.shared_amounts import (
     passed_on_message,
     series_counted_twice,
     series_overlap_message,
-    series_unchecked_message,
     share_part_outside,
-    share_unchecked_message,
     share_unsettled_message,
     stock_added_over_years,
-    years_unchecked_message,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.series_relations import SeriesDefinition
@@ -82,6 +76,7 @@ _MEASURE_ARCS = {
 """The arc of each field of a `FiveTuple`."""
 
 type Fault = CountedTwice | AddedOverYears | PartOfNoWhole
+type SeriesCheck = Literal["series", "years", "share"]
 
 
 def unlisted_series(
@@ -163,21 +158,26 @@ class Asked:
     share: bool
 
 
-def _checks(evaluation: Evaluation, asked: Asked) -> list[tuple[Checked[Any], Callable[[], str]]]:
-    """The checks of `evaluation` that say something of what the calculation does, each with the
-    sentence of one that could not be made."""
-    return [
-        (evaluation.counted_twice, series_unchecked_message),
-        *([(evaluation.added_over_years, years_unchecked_message)] if asked.years else []),
-        *([(evaluation.part_of_no_whole, share_unchecked_message)] if asked.share else []),
-    ]
+def _checks(evaluation: Evaluation, asked: Asked) -> dict[SeriesCheck, Checked[Any]]:
+    """The checks of `evaluation` that say something of what the calculation does."""
+    return {
+        "series": evaluation.counted_twice,
+        **({"years": evaluation.added_over_years} if asked.years else {}),
+        **({"share": evaluation.part_of_no_whole} if asked.share else {}),
+    }
+
+
+def unmade_checks(evaluation: Evaluation, asked: Asked) -> list[SeriesCheck]:
+    """Those of the checks of `evaluation` that could not be made and found nothing."""
+    checks = _checks(evaluation, asked)
+    return [name for name, each in checks.items() if each.found is None and each.cut is not None]
 
 
 def open_again(evaluation: Evaluation, *, asked: Asked, all_defined: bool) -> bool:
     """Whether a later build may settle what a check of `evaluation` left open: it ended for a cause
     that another run may not meet, or it is not sure and the read of the definitions it lacked
     failed, for which `all_defined` is false."""
-    checks = [checked for checked, _ in _checks(evaluation, asked)]
+    checks = _checks(evaluation, asked).values()
     return any(each.cut is Cut.AGAIN for each in checks) or (
         not all_defined
         and any(
@@ -244,7 +244,7 @@ class SeriesWords:
     def inputs(self, series: str, *, step: str) -> list[str]:
         """The inputs that have `series`, of those that `step` reads."""
         wanted = set(self.variables(series))
-        read = self._read_by(step)
+        read = self.inputs_of(step)
         return [name for name, held in self.held.items() if name in read and wanted <= held]
 
     def pair(self, one: str, other: str, *, step: str) -> Labels:
@@ -316,12 +316,14 @@ class SeriesWords:
             found = next(each for each in reversed(self.definition["steps"]) if "of" in each)
         return self.sides.pair(found["as"], found["input"])
 
-    def _read_by(self, name: str) -> set[str]:
+    def inputs_of(self, name: str) -> frozenset[str]:
         """The inputs that the step or input `name` reads, directly or through other steps."""
         if name in self.definition["inputs"]:
-            return {name}
+            return frozenset({name})
         step = _step(self.definition, name)
-        return set().union(*(self._read_by(step[side]) for side in ("input", "of") if side in step))
+        return frozenset().union(
+            *(self.inputs_of(step[side]) for side in ("input", "of") if side in step)
+        )
 
 
 def refused(
@@ -392,45 +394,16 @@ def faulty_input(
     )
 
 
-def cautions(
-    evaluation: Evaluation, *, words: SeriesWords, asked: Asked
-) -> list[dict[str, object]]:
-    """The `AMOUNTS_OVERLAP` warning of each fault of a series in `evaluation`, then one without
-    `params` for each check that could not be made and says something of what the calculation does
-    (`asked`). Where one series is combined, its amounts can overlap by their place or party alone,
-    which another warning says."""
-    warnings: list[dict[str, object]] = []
-    for fault in series_faults(evaluation):
-        step = _step_of(fault, evaluation=evaluation, words=words)
-        detail, amounts = _caution(fault, step=step, words=words)
-        warnings.append(
-            {
-                "code": AMOUNTS_OVERLAP,
-                "severity": AMOUNTS_OVERLAP_SEVERITY,
-                "detail": detail,
-                "params": {
-                    **_params(fault, amounts, step=step, words=words),
-                    "check": _check_of(fault),
-                    **(
-                        {"cause": str(_refusal(fault, step=step, words=words).cause)}
-                        if fault.certain
-                        else {}
-                    ),
-                },
-            }
-        )
-    checks = _checks(evaluation, asked)
-    if not several_series(words.held):
-        checks = checks[1:]
-    warnings += [
-        {"code": AMOUNTS_OVERLAP, "severity": AMOUNTS_OVERLAP_SEVERITY, "detail": message()}
-        for checked, message in checks
-        if checked.found is None and checked.cut is not None
-    ]
-    return warnings
+def fault_stated(fault: Fault, *, step: str, words: SeriesWords) -> tuple[str, dict[str, Any]]:
+    """The sentence of the `AMOUNTS_OVERLAP` warning of the `fault` of `step`, and its `params`."""
+    detail, amounts = _caution(fault, step=step, words=words)
+    params = {**_params(fault, amounts, step=step, words=words), "check": _check_of(fault)}
+    if fault.certain:
+        params["cause"] = str(_refusal(fault, step=step, words=words).cause)
+    return detail, params
 
 
-def _check_of(fault: Fault) -> Literal["series", "years", "share"]:
+def _check_of(fault: Fault) -> SeriesCheck:
     """Which of the three checks found `fault`."""
     match fault:
         case CountedTwice():
@@ -438,19 +411,6 @@ def _check_of(fault: Fault) -> Literal["series", "years", "share"]:
         case AddedOverYears():
             return "years"
     return "share"
-
-
-def not_checked_again(names: Sequence[str], *, sides: Sides) -> dict[str, object]:
-    """The `AMOUNTS_OVERLAP` warning of the inputs `names`, whose amounts were checked under earlier
-    rules and wait to be checked again (`InputVersion.unchecked`)."""
-    data, one = sides.all_of(names)
-    return {
-        "code": AMOUNTS_OVERLAP,
-        "severity": AMOUNTS_OVERLAP_SEVERITY,
-        "detail": f"It could not be checked whether {data} {'counts' if one else 'count'} the same "
-        "amounts twice, so the figure may count some amounts twice.",
-        "inputs": sorted(names),
-    }
 
 
 def several_series(held: Mapping[str, Collection[str]]) -> bool:
@@ -521,11 +481,11 @@ def _caution(fault: Fault, *, step: str, words: SeriesWords) -> tuple[str, tuple
     raise ValueError(f"{fault} has no series")
 
 
-def _step_of(fault: Fault, *, evaluation: Evaluation, words: SeriesWords) -> str:
-    """The step at `fault`, the last where the engine does not know it."""
+def step_of(fault: Fault, *, evaluation: Evaluation, definition: Mapping[str, Any]) -> str:
+    """The step of `definition` at `fault`, the last where the engine does not know it."""
     if fault.node is None:
-        return words.definition["steps"][-1]["as"]
-    return step_names(words.definition, evaluation.tree)[fault.node]
+        return definition["steps"][-1]["as"]
+    return step_names(definition, evaluation.tree)[fault.node]
 
 
 def _params(
@@ -558,7 +518,7 @@ def _params(
 
 def _told(fault: Fault, *, evaluation: Evaluation, words: SeriesWords) -> dict[str, Any]:
     """The members of a problem that say what `fault` is, and in which step."""
-    name = _step_of(fault, evaluation=evaluation, words=words)
+    name = step_of(fault, evaluation=evaluation, definition=words.definition)
     refusal = _refusal(fault, step=name, words=words)
     params = {"step": name, **_params(fault, refusal.amounts, step=name, words=words)}
     where = "" if fault.node is None else f" The fault is in the step {name}"

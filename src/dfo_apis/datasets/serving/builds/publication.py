@@ -897,9 +897,9 @@ def _settled_with(stored: Mapping[str, object], built: Mapping[str, object]) -> 
     figures listed as wrong. Those come from the declared list, which a build that left the rest
     open read too."""
     settled, now = Statement.of(stored), Statement.of(built)
-    listed = [each for each in now.warnings if each["code"] == FIGURES_DIFFER]
-    others = [each for each in settled.warnings if each["code"] != FIGURES_DIFFER]
-    return replace(settled, warnings=[*others, *listed], rules=now.rules)
+    listed = [each for each in now.cautions if each.finding.kind == FIGURES_DIFFER]
+    others = [each for each in settled.cautions if each.finding.kind != FIGURES_DIFFER]
+    return replace(settled, cautions=[*others, *listed], rules=now.rules)
 
 
 def _working_expiry(tx: Transaction, *, built: BuiltVersion, now: datetime) -> datetime:

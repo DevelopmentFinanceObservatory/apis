@@ -17,9 +17,12 @@ from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds.build import (
     StoredVersions,
-    overlap_warning,
+)
+from dfo_apis.datasets.analysis.builds.findings import (
+    PlacesOverlap,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner import computing
@@ -29,7 +32,12 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
+from tests.apis.datasets.analysis.builds._inputs import (
+    IN_CURRENT_PRICES,
+    OwnInputs,
+    no_store,
+    warnings_of,
+)
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
@@ -194,7 +202,7 @@ class _Places(OwnInputs, StoredVersions):
             inputs={} if source is None else {"a": source.replace("spec_", "cv_")},
             resolved_periods=None,
             manifest=_NOMINAL if source is None else None,
-            facts=facts_of(),
+            facts=facts_of(build=IN_CURRENT_PRICES),
         )
 
     def _definition(self, dataset_id: str) -> Any:
@@ -903,7 +911,7 @@ _WORLD_NODE = {"id": "Earth", "label": "World"}
     ids=["includes", "one-place-twice", "some-years", "not-known", "not-checked"],
 )
 def test_the_warning_of_a_version_names_what_is_counted_twice(found, params):
-    warning = overlap_warning(found, fields=_LABELS)
+    [warning] = warnings_of([PlacesOverlap(found)], sides=Sides([], {}), fields=_LABELS)
 
     assert (warning["code"], warning["severity"]) == ("places_or_donors_overlap", "warn")
     assert warning.get("params") == params
