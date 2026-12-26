@@ -120,7 +120,7 @@ PLATFORM_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
 
 V2_ENDPOINT = "v2"
 """The registry endpoint of the `/v2` routes. `/v2` reads its statuses from its own document
-(`dfo_apis.v2.contract.code_rules`), so the v1 surfaces leave its mappings out."""
+(`dfo_apis.contract.code_rules`), so the v1 surfaces leave its mappings out."""
 
 
 def _v1_view(registry: CodeRegistry) -> CodeRegistry:

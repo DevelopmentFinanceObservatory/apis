@@ -7,6 +7,7 @@ import logging
 
 import pytest
 
+from dfo_apis.contract import code_rules, document
 from dfo_apis.datasets.doors.minting.definition import (
     ROUTE_EXCEPTION_EXEMPLARS,
     classify_definition_exception,
@@ -27,7 +28,6 @@ from dfo_apis.v2.codes import (
     stored_problem,
     v2_code,
 )
-from dfo_apis.v2.contract import code_rules, document
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 

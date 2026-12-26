@@ -117,6 +117,7 @@ from typing import Any
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
+from dfo_apis.contract import input_bounds
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines
 from dfo_apis.datasets.analysis.builds.tree import StepRefused, check_steps
@@ -136,7 +137,6 @@ from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.codes import v2_code
-from dfo_apis.v2.contract import input_bounds
 from dfo_apis.v2.datasets import between_parties, stored_definition
 from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
 from dfo_apis.v2.problems import ProblemError, next_request

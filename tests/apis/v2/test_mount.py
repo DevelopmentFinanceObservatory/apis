@@ -550,7 +550,7 @@ built for one or one leaves the document, and when a documented operation loses 
 
 
 def test_with_every_group_on_the_served_document_is_the_packaged_one(monkeypatch) -> None:
-    from dfo_apis.v2.contract import document, openapi_bytes
+    from dfo_apis.contract import document, openapi_bytes
     from dfo_data_tools.platform.web.static_response import strong_etag
 
     app = _every_group(monkeypatch)

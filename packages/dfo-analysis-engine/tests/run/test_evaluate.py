@@ -1657,6 +1657,60 @@ def test_a_step_asks_once_for_the_zero_years_it_counts(
     assert rows["dcid:FRA"] == figure
 
 
+@pytest.mark.parametrize(
+    ("verb", "parameters", "expected"),
+    [
+        (
+            "aggregate",
+            {"aggregation": "mean"},
+            {"USA": ("2020/2021", 15.0), "FRA": ("2020/2021", 3.0)},
+        ),
+        ("aggregate", {"aggregation": "min"}, {"USA": ("2020", 10.0), "FRA": ("2022", 0.0)}),
+        (
+            "aggregate",
+            {"aggregation": "sum"},
+            {"USA": ("2020/2021", 30.0), "FRA": ("2020/2021", 9.0)},
+        ),
+        (
+            "growth",
+            {"window_start": "2020", "window_end": "2022", "change": "absolute"},
+            {"FRA": ("2020/2022", -3.0)},
+        ),
+    ],
+    ids=["mean", "lowest", "sum", "change"],
+)
+def test_a_year_whose_row_has_no_unit_is_no_year_of_zero(
+    verb: str, parameters: dict[str, Any], expected: dict[str, tuple[str, float]]
+) -> None:
+    """The USA has an amount in 2022 that nobody can read, and France has no row there."""
+    cells = [("USA", 2020, 10.0), ("USA", 2021, 20.0), ("USA", 2022, 5.0)]
+    cells += [("FRA", 2020, 3.0), ("FRA", 2021, 6.0)]
+    frame = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": "dcid:Oda",
+                "reporter": reporter,
+                "time_period": str(year),
+                "value": value,
+                "unit": None if year == 2022 else "dcid:USDollar",
+            }
+            for reporter, year, value in cells
+        ],
+    )
+    by = "group_by" if verb == "aggregate" else "entity_by"
+    zeros = ZeroYears(of_line=lambda _: {2020, 2021, 2022}, first=2020, last=2022)
+
+    evaluation = evaluate(
+        _node(verb, {"frame_ref": _root(0)}, **{by: ["reporter"]}, **parameters),
+        {0: RootFrame(ref=_ROOT, frame=frame)},
+        policy=Policy(rules=KnownRules(zeros=zeros)),
+    )
+
+    rows = evaluation.frame.table.to_pylist()
+    assert {row["reporter"]: (row["time_period"], row["value"]) for row in rows} == expected
+
+
 def test_two_relative_growths_compare_in_relative_change() -> None:
     """A growth of a share is a relative growth, in `RelativeChange` as the growth it is
     compared with, and their difference keeps the unit both share."""

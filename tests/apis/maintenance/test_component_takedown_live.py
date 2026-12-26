@@ -2926,8 +2926,7 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     if edited:
         _edit_selection(presentation, slot, _OTHER)
     with presentation.transaction() as tx:
-        [member] = _visible_members(tx, None, [slot], component_id=page)
-    assert member.id == slot
+        assert set(_visible_members(tx, None, {slot: 0}, page_id=page)) == {slot}
 
     status, line, _ = _withdraw_lines(capsys, card)
     assert (status, {card, page, slot} <= set(line["purge_tags"])) == (0, True)
@@ -2942,7 +2941,7 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     assert _FIGURE not in shown.text
     assert client.get("/v2/components", params={"listed": "true"}).json()["items"] == []
     with presentation.transaction() as tx, pytest.raises(ProblemError) as unavailable:
-        _visible_members(tx, None, [slot], component_id=page)
+        _visible_members(tx, None, {slot: 0}, page_id=page)
     assert unavailable.value.code == "not_found"
 
     def patch(component, change, caller, etag):
@@ -3154,6 +3153,47 @@ def test_a_slot_whose_selection_was_edited_loses_the_title_of_a_withdrawn_card(
     assert title() == _FIGURE
     _takedown(store, copies, presentation)
     assert title() is None
+
+
+def test_a_copy_of_a_card_takes_no_title_that_its_reads_leave_out(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    """A copy is made in v2, so nothing takes its title away later."""
+    from dfo_apis.v2 import component_writes
+
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    _title_card(presentation, _FIGURE)
+    map_fixtures._share(presentation, "liveOneA", version=_DERIVED, mode="live")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    card = mapping.mapped_component_id(presentation, "liveOneA:1")
+    assert card is not None
+    _edit_selection(presentation, card, _OTHER)
+    with presentation.transaction() as tx:
+        # A share edited in v2 leaves its cards to any page.
+        tx.execute("UPDATE presentation.v2_component_map SET authority = 'v2'")
+    _takedown(store, copies, presentation)
+    owner = install_signer(tmp_path, monkeypatch)(sub="account")
+    client = _component_client(store, presentation, tmp_path)
+    # The fixture's versions have no files, so the write stops at what it would store.
+    stored = []
+
+    def stop(*, edits, **_kwargs):
+        stored.extend(edits)
+        raise ProblemError("service_unavailable")
+
+    monkeypatch.setattr(component_writes, "_check_selection", lambda *args, **kwargs: None)
+    monkeypatch.setattr(component_writes, "write_components", stop)
+    with presentation.transaction() as tx:
+        current = component_revision(tx, card)
+    assert current.editing_state["title"] == _FIGURE
+    item = {"from": card, "revision": current.revision, "version": current.drawn_on, "text": "Mine"}
+    client.post(
+        "/v2/components",
+        json={"kind": "page", "items": [item]},
+        headers=owner | {"Idempotency-Key": "a" * 16},
+    )
+    copy, _page = stored
+    assert copy.editing_state["text"] == "Mine" and "title" not in copy.editing_state
 
 
 def test_a_card_loses_its_title_to_a_takedown_during_the_payload_reads(

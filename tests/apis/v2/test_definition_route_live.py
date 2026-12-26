@@ -18,6 +18,7 @@ from dfo_spec_kit.identity import build_projection, mint_spec_id, spec_id_from_v
 from dfo_spec_kit.identity import canonicalize as jcs
 from fastapi.testclient import TestClient
 
+from dfo_apis.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_lines
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import pinned_map
@@ -40,7 +41,6 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds, definitions
-from dfo_apis.v2.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import Named, write_named

@@ -126,8 +126,8 @@ def test_every_unsupported_code_a_route_4_answer_can_carry_is_a_route_refusal_co
     with is a string the route lists, or passes on a code another site states."""
     from typing import get_args, get_type_hints
 
+    from dfo_apis import contract
     from dfo_apis.search.reading.words.unit_text import UnitRequestUnsupported
-    from dfo_apis.v2 import contract
 
     listed = frozenset(
         contract.document()["paths"]["/v2/search/resolve"]["post"]["x-refusal-codes"]

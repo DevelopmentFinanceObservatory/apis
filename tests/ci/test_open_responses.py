@@ -182,7 +182,8 @@ def test_the_strict_document_refuses_a_removed_member_where_a_response_names_the
 
 
 def test_the_first_party_drawing_keeps_its_chart() -> None:
-    assert _unknown_members("ComponentDrawing", {"payload": {"chart": {}}}) == set()
+    card = {"payload": {"chart": {}}}
+    assert _unknown_members("ComponentDrawing", {**card, "items": [card]}) == set()
 
 
 _CONDITIONS = frozenset({"if", "then", "else", "not", "contains", "dependentSchemas"})

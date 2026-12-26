@@ -22,6 +22,7 @@ from dfo_descriptions import description_schema
 from dfo_frame_grammar import FACET_IDENTITY_COLUMNS, REPORTING_ORGANISATION_COLUMN, STAT_VAR_COLUMN
 from pydantic import MISSING
 
+from dfo_data_tools.description.records.card_facts import CardFacts, UnitWords
 from dfo_data_tools.description.records.facts import (
     CaveatFact,
     DescriptionRecord,
@@ -73,6 +74,14 @@ SELECT_OP = "select"
 
 SELECT_POLICY = "card_selection"
 """The one policy of `SELECT_OP` in the kit's operation list."""
+
+_RETRIEVE = "retrieve"
+_JOIN = "join"
+_QUOTIENT = "quotient"
+_QUOTIENT_SIDES = ("numerator", "denominator")
+_CONVERT = "convert"
+_COUNTS_NOTHING = frozenset({_RETRIEVE, "sum_variables"})
+"""The operations whose step states no `kept`, since they count nothing."""
 
 _NON_ENTITY_COLUMNS = frozenset(
     {STAT_VAR_COLUMN, REPORTING_ORGANISATION_COLUMN, *FACET_IDENTITY_COLUMNS}
@@ -169,7 +178,7 @@ def describe_card(
     warnings: Sequence[Wire] = (),
     inputs: Sequence[DescriptionRecord] = (),
     marked: Sequence[Mapping[str, object]] | None = None,
-    v2: bool = False,
+    card: CardFacts | None = None,
     stated: SelectionFacts | None = None,
 ) -> dict[str, Any]:
     """The description of a card revision drawn from `record`'s version.
@@ -208,8 +217,11 @@ def describe_card(
             (`dfo_data_tools.assembler.mint.provenance.drawn_partial_entries`), `None` when the version
             stores no record, which `freshness.partial_periods` states
             (`blocks.partial_periods`).
-        v2: whether its links are to the routes of `/v2`, and its steps in the sentences of `/v2`
-            (`describe_steps`).
+        card: what a card of `/v2` knows of its version, whose description links the routes of
+            `/v2` and has its steps in the sentences of `/v2` (`describe_steps`). The rows name
+            its unit, and the steps of a calculation that the figures came through name it alike
+            (`_unit_through`). Each caveat has a severity. What the steps of a calculation do not
+            count has a gap (`_uncounted`).
         stated: `selection` in the units that the drawing states, which the `lead` reads. Without
             it the lead reads `selection`.
 
@@ -221,8 +233,8 @@ def describe_card(
     """
     if 1 + len(steps or ()) > MAX_CARD_STEPS:
         raise ValueError(f"a card serves at most {MAX_CARD_STEPS} steps after its version's")
-    words = Words.for_record(record, vocabulary, v2=v2)
-    if v2:
+    words = Words.for_record(record, vocabulary, v2=card is not None)
+    if card is not None:
         words.parties = blocks.party_nouns([record, *inputs], vocabulary)
     version_title, composed = _version_title(record, words)
     title = clipped(f"{version_title}, {_window(selection.window)}")
@@ -231,12 +243,13 @@ def describe_card(
         record,
         card=_with_drawn_combined(record, [selected, *(steps or [])], selection=selection),
     )
-    served = _served_steps(record, words, numbered)
+    said = None if card is None else blocks.drawn_unit(selection, words, card.units)
+    served = _served_steps(record, words, numbered, card=card, unit=said)
     card_measure = _card_measure(record, words)
     about = {
         **card_measure,
         "drawn": blocks.drawn(record, selection, words),
-        "unit": blocks.drawn_unit(selection, words),
+        "unit": blocks.drawn_unit(selection, words) if card is None else said,
     }
     if codes := blocks.source_codes(record, selection.series, vocabulary):
         about["source_codes"] = codes
@@ -260,10 +273,15 @@ def describe_card(
             **blocks.partial_periods(marked, record, words),
         },
         "steps": served,
-        "caveats": [
-            *warnings,
-            *_caveats(record, words, numbered, card=caveats, selection=selection),
-        ][: blocks.CAVEATS_MAX],
+        "caveats": _caveats(
+            record,
+            words,
+            numbered,
+            card=caveats,
+            selection=selection,
+            opening=_opening(warnings, card),
+            facts=card,
+        ),
         "cite": {
             "component_id": component_id,
             "revision": revision,
@@ -685,7 +703,12 @@ def _renumbered(steps: Sequence[Step], *, first: int) -> tuple[list[Step], dict[
 
 
 def _served_steps(
-    record: DescriptionRecord, words: Words, numbered: _Numbered
+    record: DescriptionRecord,
+    words: Words,
+    numbered: _Numbered,
+    *,
+    card: CardFacts | None = None,
+    unit: Wire | None = None,
 ) -> list[dict[str, Any]] | None:
     """Each step as served, with its sentence: the source pipelines' steps, then the
     version's, then the card's, under the ids `_numbered` gives them. `None` when none are
@@ -696,7 +719,7 @@ def _served_steps(
     `MAX_CARD_STEPS`, more than the kit's `MAX_SERVED_STEPS`: then no pipeline step is
     served, in the version's description or any card's, and the version's and card's steps
     are served whole. A version whose steps are unknown, beside steps that are served,
-    leaves `steps.version` as a gap."""
+    leaves `steps.version` as a gap. `card` and its `unit` are as `describe_card` has them."""
     pipeline = _source_steps(record)
     if len(pipeline) + len(numbered.version) + MAX_CARD_STEPS > MAX_SERVED_STEPS:
         pipeline = []
@@ -713,10 +736,87 @@ def _served_steps(
         family=words.family,
         evidence=words.evidence,
         parties=words.parties,
+        units={}
+        if card is None or unit is None or record.computed is None
+        else _unit_through(numbered.version, unit, said=next(iter(card.units), None)),
+        zero_years=() if card is None else {numbered.version_ids[each] for each in card.zero_years},
     )
     for gap in described.gaps:
         words.gap(gap)
+    if card is not None and record.computed is not None:
+        _uncounted([*numbered.version, *numbered.card], words)
     return described.served
+
+
+def _unit_through(steps: Sequence[Step], unit: Wire, *, said: UnitWords | None) -> dict[str, Wire]:
+    """The served unit, by the step's id, of each of `steps` that a card's figures in `unit` came
+    through, where the rows have words for it (`said`).
+
+    Two measures can be in one unit by its ref and in two by their names, such as aid in US dollars
+    and an income in purchasing-power ones. So the words go back from the last step through steps
+    of one input, and to each side of a quotient in the words of that side. They stop at a
+    conversion and at any other step of several inputs. A join, and what reads it, can have both
+    measures, so those keep their own words, and so does a step that two names reach."""
+    composed = "numerator" in unit
+    if said is None or not steps or (composed and not said.ratio and said.sides is None):
+        return {}
+    by_id = {step.id: step for step in steps}
+    units: dict[str, Wire] = {}
+    apart: set[str] = set()
+    ends: list[tuple[object, Wire]] = [(steps[-1].id, unit)]
+    while ends:
+        at, named = ends.pop()
+        chain: list[str] = []
+        while isinstance(at, str) and _is_in(by_id[at], named, ratio=said.ratio):
+            step = by_id[at]
+            if step.op == _JOIN:
+                chain = []
+                break
+            chain.append(at)
+            if step.op == _QUOTIENT and isinstance(step.unit, ComposedUnit):
+                assert step.inputs is not MISSING
+                ends += [(step.inputs.get(side), named[side]) for side in _QUOTIENT_SIDES]
+                break
+            at = None if step.op == _CONVERT else step.input
+        for each in chain:
+            if units.setdefault(each, named) != named:
+                apart.add(each)
+    return {step_id: named for step_id, named in units.items() if step_id not in apart}
+
+
+def _is_in(step: Step, named: Wire, *, ratio: bool) -> bool:
+    """Whether `step` states the served unit `named`. A `ratio` has its numerator's unit on both
+    sides, whatever the step has under it."""
+    unit = step.unit
+    if unit is MISSING or unit is None:
+        return False
+    if isinstance(unit, ComposedUnit):
+        sides = [unit.numerator] if ratio else [unit.numerator, unit.denominator]
+        return "numerator" in named and all(
+            _unit_identity(side) == _wire_identity(named[name])
+            for name, side in zip(_QUOTIENT_SIDES, sides, strict=False)
+        )
+    return "numerator" not in named and _unit_identity(unit) == _wire_identity(named)
+
+
+def _wire_identity(unit: Wire) -> object:
+    """`_unit_identity` of a served unit of one side."""
+    return tuple(sorted(item for item in unit.items() if item[0] not in ("label", "at_mint")))
+
+
+def _uncounted(steps: Sequence[Step], words: Words) -> None:
+    """Name what `steps` do not know as gaps. One made from a definition alone has no counts and no
+    unit, and the dataset that it reads does not say how many variables it summed."""
+    by_id = {step.id: step for step in steps}
+    for step in steps:
+        if step.op in _COUNTS_NOTHING or step.kept is not MISSING:
+            continue
+        for name in ("kept", "left_out", "unit"):
+            if getattr(step, name) is MISSING:
+                words.gap(f"steps.{step.id}.{name}")
+        for read in [step.input] if step.inputs is MISSING else step.inputs.values():
+            if isinstance(read, str) and by_id[read].op == _RETRIEVE:
+                words.gap(f"steps.{read}.summed")
 
 
 def _source_steps(record: DescriptionRecord) -> list[Step]:
@@ -738,6 +838,22 @@ def _source_steps(record: DescriptionRecord) -> list[Step]:
     ]
 
 
+def _opening(warnings: Sequence[Wire], facts: CardFacts | None) -> list[Wire]:
+    """The caveats of a card that no fact of its record gives: the `warnings`, and with `facts`
+    those of the figures' unit ahead of them, each warning in the words and severity `facts` has."""
+    if facts is None:
+        return list(warnings)
+    opening = [dict(fault) for fault in facts.unit_faults]
+    for each in warnings:
+        kind = each["kind"]
+        stated = facts.warnings.get(kind)
+        if stated is None:
+            opening.append({**each, "severity": facts.severity(kind)})
+        elif stated not in opening:
+            opening.append(dict(stated))
+    return opening
+
+
 def _caveats(
     record: DescriptionRecord,
     words: Words,
@@ -745,10 +861,12 @@ def _caveats(
     *,
     card: Sequence[CaveatFact] = (),
     selection: SelectionFacts | None = None,
+    opening: Sequence[Wire] = (),
+    facts: CardFacts | None = None,
 ) -> list[Wire]:
-    """The caveats of a card's selection, then the version's, worded over the version's steps
-    and the card's, each naming its step by the id `_numbered` serves it under. Given what a
-    card draws, each version caveat is narrowed to it (`_drawn_caveat`). The card draws the
+    """The caveats of `opening`, those of a card's selection, then the version's, worded over the
+    version's steps and the card's, each naming its step by the id `_numbered` serves it under.
+    Given what a card draws, each version caveat is narrowed to it (`_drawn_caveat`). The card draws the
     version whole when, for every role the version counts entities in, it draws as many
     distinct entities as the version has."""
     if record.caveats is None:
@@ -790,6 +908,8 @@ def _caveats(
         words,
         steps=[*numbered.version, *numbered.card],
         grain=record.series.grain,
+        opening=opening,
+        card=facts,
     )
 
 

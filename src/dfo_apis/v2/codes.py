@@ -29,8 +29,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from dfo_analysis_engine.refusal import RefusalCode
+from dfo_apis.contract import code_rules
 from dfo_apis.datasets.wire.shared_amounts import SharedAmountsCause
-from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.problems import ProblemError, check_next_request, next_request, problem_body
 
 logger = logging.getLogger(__name__)

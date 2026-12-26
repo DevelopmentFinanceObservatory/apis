@@ -2108,7 +2108,7 @@ def new_component(ctx: Ctx, data: dict, drawn: dict) -> dict:
         "revision": 1,
         **{
             k: data[k]
-            for k in ("view", "title", "text", "source", "select", "items", "layout")
+            for k in ("view", "title", "text", "source", "select", "items", "layout", "_pins")
             if k in data
         },
         **drawn,
@@ -2182,31 +2182,44 @@ def post_components(ctx: Ctx) -> Response:
             )
         replayed = ctx.world.components[made]
         return stored(ctx, replayed, headers={"Location": f"/v2/components/{made}"})
-    inline = sum(isinstance(item, dict) for item in data.get("items", []))
+    drafts: list[tuple[str | dict, bool]] = []
+    for index, item in enumerate(data.get("items", [])):
+        draft, saved, bad = page_draft(ctx, item, pointer=f"/items/{index}")
+        if bad:
+            return bad
+        drafts.append((draft, saved))
+    inline = sum(isinstance(draft, dict) for draft, _ in drafts)
     if not owner and ctx.world.components_today + inline >= 50:
         return ctx.problem(
             "allowance_exhausted",
             "50 components a day for callers without a token.",
             retry_after=43200,
         )
-    drafts = []
-    for index, item in enumerate(data.get("items", [])):
-        if isinstance(item, str):
-            if item not in ctx.world.components:
-                return ctx.problem("not_found", f"No component has the id {item}.")
+    drawings = []
+    for index, (draft, _) in enumerate(drafts):
+        if isinstance(draft, str):
             continue
-        drawn, bad = draw(ctx, item)
-        if bad := bad or view_refusal(ctx, item["kind"], item, pointer=f"/items/{index}"):
+        drawn, bad = draw(ctx, draft)
+        if bad := bad or view_refusal(ctx, draft["kind"], draft, pointer=f"/items/{index}"):
             return bad
-        drafts.append((item, drawn))
+        drawings.append(drawn)
     drawn, bad = draw(ctx, data)
     if bad:
         return bad
-    if owner and (bad := daily_write(ctx, 1 + len(drafts))):
+    if owner and (bad := daily_write(ctx, 1 + len(drawings))):
         return bad
-    made_items = iter([new_component(ctx, item, drawing)["id"] for item, drawing in drafts])
     if "items" in data:
-        data["items"] = [i if isinstance(i, str) else next(made_items) for i in data["items"]]
+        made_items = iter(drawings)
+        items = [
+            draft if isinstance(draft, str) else new_component(ctx, draft, next(made_items))["id"]
+            for draft, _ in drafts
+        ]
+        data["items"] = items
+        data["_pins"] = {
+            item: ctx.world.components[item]["revision"]
+            for item, (_, saved) in zip(items, drafts, strict=True)
+            if saved
+        }
     component = new_component(ctx, data, drawn)
     cid, body = component["id"], component["revs"][0]
     ctx.world.creates[(owner, keys[0])] = (sent, cid)
@@ -2223,6 +2236,54 @@ def post_components(ctx: Ctx) -> Response:
         component["revision"] = 2
         stored_write(component)
     return response
+
+
+def page_draft(
+    ctx: Ctx, item: str | dict, *, pointer: str
+) -> tuple[str | dict, bool, Response | None]:
+    """What an item of a new page is: the id of a component or the draft of one to make, whether
+    the page saves it, and the refusal of an item that names no component as it is now."""
+    if isinstance(item, dict) and "from" not in item:
+        return {k: v for k, v in item.items() if k != "saved"}, "saved" in item, None
+    named = item if isinstance(item, str) else item["from"]
+    component = ctx.world.components.get(named)
+    if (
+        component is None
+        or component.get("withdrawn")
+        or not (component["revs"][-1]["published"] or owns(ctx, component))
+    ):
+        refusal = ctx.problem("not_found", "A page item is unavailable.", pointer=pointer)
+        return named, False, refusal
+    if isinstance(item, str):
+        return named, False, None
+    body = component["revs"][-1]
+    sourced, version = body["kind"] not in {"note", "page"}, item.get("version")
+    if version is not None and not sourced:
+        detail = "A note or a page is saved by its revision alone."
+        refusal = ctx.problem("request_invalid", detail, pointer=f"{pointer}/version")
+        return named, False, refusal
+    drawn = (body.get("drawn_on") or {}).get("version")
+    if item["revision"] != component["revision"] or version not in (None, drawn):
+        detail = "The item changed. Read it again."
+        return named, False, ctx.problem("request_invalid", detail, pointer=pointer)
+    saved = version is not None or not sourced
+    own = {"title": "", "text": "", "view": body["kind"], **body}
+    changes = {k: item[k] for k in ("title", "text", "view") if k in item and item[k] != own[k]}
+    if (invalid := schema_errors(changes, "ComponentPatch")) is not None:
+        detail = "The change does not match ComponentPatch."
+        return named, False, ctx.problem("request_invalid", detail, pointer=pointer + invalid)
+    if not changes and (not saved or owns(ctx, component)):
+        return named, saved, None
+    if body["kind"] in {"page", "citation"}:
+        detail = "A page or a citation cannot be copied. Give its id to show it as it is."
+        return named, False, ctx.problem("request_invalid", detail, pointer=pointer)
+    copied = ("kind", "view", "title", "text", "source", "select", "published")
+    draft = {k: copy.deepcopy(body[k]) for k in copied if k in body} | changes
+    if version is not None:
+        draft["source"]["version"] = version
+    if draft.get("view") == draft["kind"]:
+        del draft["view"]
+    return draft, saved, None
 
 
 def daily_write(ctx: Ctx, writes: int = 1) -> Response | None:

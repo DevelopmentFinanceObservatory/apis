@@ -95,6 +95,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, Response
 
+from dfo_apis.contract import code_rules, document
 from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Part
 from dfo_apis.search.models.spec.options import SlotOption
@@ -132,7 +133,6 @@ from dfo_apis.v2.answer.projection import (
 )
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.codes import DERIVE_STEP, DERIVE_STEP_CODES
-from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError

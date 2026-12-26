@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.v2.answer.described as described_module
 import dfo_apis.v2.options as options_module
+from dfo_apis import contract
 from dfo_apis.search.models.doors.outcomes import NoData
 from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.resolved_facts import (
@@ -42,7 +43,7 @@ from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition
-from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.base import description_unavailable
 from dfo_apis.v2.answer.described import PARTS, described_part

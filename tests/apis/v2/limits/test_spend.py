@@ -104,11 +104,11 @@ class _Ledger:
     def count(self, caller: V2Caller, amount: int, **_: object) -> None:
         self.events.append(("count", amount))
 
-    def count_parts(self, caller: V2Caller, parts: int, **_: object) -> date:
+    def take(self, caller: V2Caller, parts: int, **_: object) -> date:
         self.events.append(("count", parts))
         return date(2026, 12, 15)
 
-    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> None:
+    def give_back(self, caller: V2Caller, parts: int, *, day: date) -> None:
         self.events.append(("release", parts, day))
 
 
@@ -509,9 +509,9 @@ def test_a_count_cancelled_while_it_is_written_is_still_taken_back():
     events: list = []
 
     class _SlowCount(_Ledger):
-        def count_parts(self, caller: V2Caller, parts: int, **_: object) -> date:
+        def take(self, caller: V2Caller, parts: int, **_: object) -> date:
             time.sleep(0.05)
-            return super().count_parts(caller, parts)
+            return super().take(caller, parts)
 
     scope = RequestSpend(ledger=_SlowCount(events), caller=_CALLER)
 

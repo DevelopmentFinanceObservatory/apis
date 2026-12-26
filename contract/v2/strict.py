@@ -10,8 +10,8 @@ new member or value unchanged. The strict form closes them again:
 - a schema that another schema extends through `allOf` is closed where a response names it,
   and each extension's `allOf` names its open form, `<name>Extensible`, instead, since closing
   it there would refuse what the extension adds; the open form's properties are closed,
-  except each one an extension declares again with members of its own, which the extension
-  closes with what it adds;
+  except each one an extension declares again with members of its own, or a list with entries
+  of its own, which the extension closes with what it adds;
 - a condition (`if`, `then`, `else`, `not`, `contains`) stays as written;
 - an open string, `anyOf: [<closed form>, {type: string}]`, becomes its closed form.
 
@@ -95,10 +95,19 @@ def _members(schema: object) -> set[str]:
     return set(properties) if isinstance(properties, dict) else set()
 
 
+def _adds(schema: object, base: object) -> bool:
+    """Whether `schema`, which declares the property `base` again, has members or, for a list,
+    entries that `base` lacks."""
+    entries = [
+        _refs(each.get("items")) if isinstance(each, dict) else set() for each in (schema, base)
+    ]
+    return bool(_members(schema) - _members(base) or entries[0] - entries[1])
+
+
 def _extended(schemas: dict[str, Any]) -> dict[str, set[str]]:
     """The component schemas another schema names as an `allOf` member, each with the
-    properties an extension declares again with members of its own, such as a `payload`
-    that adds a `chart`."""
+    properties an extension declares again with more (`_adds`), such as a `payload` that adds
+    a `chart`."""
     found: dict[str, set[str]] = {}
 
     def walk(value: object) -> None:
@@ -113,7 +122,7 @@ def _extended(schemas: dict[str, Any]) -> dict[str, set[str]]:
                         found.setdefault(name, set()).update(
                             member
                             for member, schema in redeclared.items()
-                            if member in base and _members(schema) - _members(base[member])
+                            if member in base and _adds(schema, base[member])
                         )
             for item in value.values():
                 walk(item)
@@ -214,6 +223,20 @@ def _extend_open(value: object, names: set[str]) -> object:
     return found
 
 
+def _open_refs(value: object, names: set[str]) -> object:
+    """`value` with each reference to one of `names` naming its open form."""
+    if isinstance(value, list):
+        return [_open_refs(item, names) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        key: f"{item}{EXTENSIBLE}"
+        if key == "$ref" and item.removeprefix(PREFIX) in names
+        else _open_refs(item, names)
+        for key, item in value.items()
+    }
+
+
 def render(source: str) -> str:
     """The text of `openapi.strict.json` for the YAML contract `source`."""
     document = yaml.safe_load(source)
@@ -230,7 +253,10 @@ def render(source: str) -> str:
             raise SystemExit(f"{name}{EXTENSIBLE} is already a schema name")
         schema = schemas[name]
         schemas[f"{name}{EXTENSIBLE}"] = {
-            key: {n: v if n in extended[name] else _close(v) for n, v in value.items()}
+            key: {
+                n: _open_refs(v, bases) if n in extended[name] else _close(v)
+                for n, v in value.items()
+            }
             if key == "properties"
             else value
             for key, value in schema.items()

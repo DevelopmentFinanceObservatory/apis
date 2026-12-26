@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.contract import document
 from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.issued import issuing
@@ -23,7 +24,6 @@ from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_apis.v2.answer import base as base_module
 from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.answer.projection import Projected
-from dfo_apis.v2.contract import document
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import write_named

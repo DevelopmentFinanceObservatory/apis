@@ -53,6 +53,7 @@ from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 import dfo_apis.search.runtime.config as search_config
+from dfo_apis.contract import served_openapi_bytes
 from dfo_apis.datasets.admission.classes import install_class_admission
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.doors.deps import DepsCell
@@ -62,7 +63,6 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.issued import Issuing
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
 from dfo_apis.v2.callers import resolved_caller
-from dfo_apis.v2.contract import served_openapi_bytes
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks

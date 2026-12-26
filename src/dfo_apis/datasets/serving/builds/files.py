@@ -55,12 +55,11 @@ from typing import Literal, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import UNIT_COLUMN, VALUE_COLUMN, Frame
-from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, ComposedUnit, UnitCell
+from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, UnitCell
 
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
-from dfo_apis.datasets.render.unit_labels import composed_prices_label
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis, native_label, quotient_label
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis, unit_words
 from dfo_apis.stores.artifacts.named import NamedObjects
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -323,16 +322,9 @@ class _FacetLabels:
         return None if name == ref else name
 
     def _unit_label(self, unit: UnitCell | None, basis: NativeBasis | None) -> str | None:
-        """The label of a `unit` cell, as v1's long download names it (`native_label`): a currency
-        by its price basis and noun, with the base year its series is declared at, any other native unit by its graph name. A quotient of money
-        is a ratio where its sides are in one unit, one with a side in another unit than its cell names
-        has both in words (`quotient_label`), and any other has the prices of its sides. Any other composed unit has none, since its cell already states
-        both sides."""
-        if isinstance(unit, ComposedUnit):
-            return quotient_label(unit, basis, self._name) or composed_prices_label(
-                unit, native_prices=self._quotient_prices
-            )
-        return native_label(unit, basis, self._name(unit)) or None
+        """The label of a `unit` cell (`unit_words`)."""
+        words = unit_words(unit, basis, self._name, quotient_prices=self._quotient_prices)
+        return None if words is None else words.label
 
 
 @dataclass(frozen=True)

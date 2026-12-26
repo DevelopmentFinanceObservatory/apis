@@ -38,7 +38,7 @@
   "body_kib": 64
  },
  "x-limits": {
-  "description": "Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part.",
+  "description": "Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part. The daily build count adds one for each build a version request starts, a rebuild included, so a stored version, a joined build and a refused request add none, and a caller at the limit still gets the first two. X-RateLimit headers on a version request show the minute's count, and on its 429 allowance_exhausted the day's.",
   "anonymous": {
    "answer": {
     "minute": 20,
@@ -57,8 +57,7 @@
     "day": 3000
    },
    "file_redirects": {
-    "day": 1000,
-    "bytes_day": 10737418240
+    "day": 1000
    },
    "component_writes": {
     "day": 500,
@@ -115,7 +114,6 @@
     "source_requests": 800
    }
   },
-  "hosted-mcp-ranges": "Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, with the 50 components a day of one address.",
   "spend_share": "The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest.",
   "spend": "When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5."
  },
@@ -1851,7 +1849,7 @@
     "x-cors": "first-party allow-list",
     "x-join": "The join key is the request before any input is resolved, the dataset, the mode (latest, or rebuild of a named version) and the build-rule revision. Input versions are outside it. The job resolves them once per attempt and records them on its row, and the publication check reads the recorded ones. Prefer wait, format= and the body's priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.",
     "x-freshness": "A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version.",
-    "x-metered": "build",
+    "x-metered": "build by minute, and by UTC day for each build the request starts",
     "x-reads-headers": [
      "Prefer",
      "Authorization",
@@ -2371,7 +2369,7 @@
      "versions"
     ],
     "summary": "Files by format, or a paged JSON preview",
-    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. parquet, csv, xlsx and json have the same rows, columns and names, which are read from the graph when the version is built. They are read again only when a repair writes the files of a version that lacks its parquet, or when a build replaces the files of a version after storage loses one of them. stat_var is the variable's id without the `dcid:` prefix and stat_var_label its name. Each role has its name, its code and that code's system in <role>_code_system. unit_label, measurementMethod_label and provenance_label name the unit, the method and the source. A cell with no value is null in parquet and json and empty in csv and xlsx, which put an apostrophe before a text a spreadsheet would run as a formula. frame is the canonical frame, for one use, checking a version id. Its rows are the ones the id is computed from, its stat_var has the `dcid:` prefix and it has no names, so read parquet for anything else. The xlsx is written from the parquet, and the bundle from the csv and the codebook written with them, so a version with no codebook makes no bundle. A version whose parquet is not written yet answers parquet, json and xlsx, one prepared before included, with 503 service_unavailable, cause file_pending and Retry-After. A version kept from a pinned frame has its frame and its csv, whose names are empty until its parquet is written, and no bundle, since it has no codebook. Only a repair, or a build after storage loses one of its files, writes the codebook. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
+    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. parquet, csv, xlsx and json have the same rows, columns and names, which are read from the graph when the version is built. They are read again only when a repair writes the files of a version that lacks its parquet, or when a build replaces the files of a version after storage loses one of them. stat_var is the variable's id without the `dcid:` prefix and stat_var_label its name. Each role has its name, its code and that code's system in <role>_code_system. unit_label, measurementMethod_label and provenance_label name the unit, the method and the source. A cell with no value is null in parquet and json and empty in csv and xlsx, which put an apostrophe before a text a spreadsheet would run as a formula. frame is the canonical frame, for one use, checking a version id. Its rows are the ones the id is computed from, its stat_var has the `dcid:` prefix and it has no names, so read parquet for anything else. The xlsx is written from the parquet, and the bundle from the csv and the codebook written with them, so a version with no codebook makes no bundle. A version whose parquet is not written yet answers parquet, json and xlsx, one prepared before included, with 503 service_unavailable, cause file_pending and Retry-After. A version kept from a pinned frame has its frame and its csv, whose names are empty until its parquet is written, and no bundle, since it has no codebook. Only a repair, or a build after storage loses one of its files, writes the codebook. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild. An anonymous caller past the day's file redirects answers a file with 429 allowance_exhausted, with Retry-After and the X-RateLimit headers of the daily count, and still reads format=json.",
     "x-route": 11,
     "x-cache-class": [
      {
@@ -2384,8 +2382,9 @@
      }
     ],
     "x-caller": "any",
-    "x-metered": "An anonymous caller's file redirects are counted per day, by number and by bytes.",
+    "x-metered": "file_redirects by UTC day, one for each 302 an anonymous caller is answered, a repeated request included. A page of rows, a 304, a 308 and a problem count nothing.",
     "x-reads-headers": [
+     "Authorization",
      "If-None-Match"
     ],
     "parameters": [
@@ -2423,6 +2422,8 @@
     ],
     "x-problem-codes": [
      "request_invalid",
+     "unauthenticated",
+     "invalid_api_key",
      "allowance_exhausted",
      "not_found",
      "version_unknown",
@@ -2487,6 +2488,9 @@
      },
      "304": {
       "$ref": "#/components/responses/NotModified"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
      },
      "403": {
       "$ref": "#/components/responses/Problem"
@@ -3127,11 +3131,11 @@
      "components"
     ],
     "summary": "Create a component or page",
-    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. The answer is the component as stored, without its drawing, which GET serves. A page can list components by id and state others inline, which are created with it, all or none, under the page's Idempotency-Key. A refusal of an inline item points into /items. The outcome of the commit can be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe. It returns the component if one was stored, and never makes a second one.",
+    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. The answer is the component as stored, without its drawing, which GET serves. A page can list components by id, show them as an item states them, and state new ones inline. The components it makes for its items are stored with it, all or none, under the page's Idempotency-Key. A refusal of an item points into /items. The outcome of the commit can be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe. It returns the component if one was stored, and never makes a second one.",
     "x-route": 16,
     "x-cache-class": "no-store",
     "x-caller": "token with scope components, or MCP within its limit",
-    "x-metered": "write by minute, component by UTC day, one for the component and one for each item a page states inline, and cite by UTC day for a citation",
+    "x-metered": "write by minute, component by UTC day, one for the component and one for each component a page makes for an item, inline or as a copy, and cite by UTC day for a citation",
     "x-component-rules": "listed is set only by a first-party token, and another token that sends it gets 403 forbidden. The token of a deleted account, or of a guest whose components moved to an account, gets 410 subject_inactive, whatever its key and body, also when it retries a create that succeeded. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.",
     "x-reads-headers": [
      "Authorization",
@@ -4520,6 +4524,17 @@
       "schema": {
        "type": "integer",
        "minimum": 1
+      }
+     },
+     {
+      "name": "expand",
+      "in": "query",
+      "description": "With expand=items a page has its items drawn in place, each with its chart, description and warnings, as an anonymous caller can read them. An item that cannot be shown stays an id, and problems says why. Each item is held to 2 MiB, as its drawing read by itself is, and the items together to 8 MiB. One that does not fit has the problem select_limit_exceeded, and the items after it are drawn while they fit. A page answers 200 whatever the problems of its items.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "items"
+       ]
       }
      }
     ],
@@ -15710,13 +15725,49 @@
      }
     ]
    },
+   "ComponentShownRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "from",
+     "revision"
+    ],
+    "description": "An existing component, shown on the page as this item states it. The item is the component itself where it states nothing else than the component has. A title, text or view that differs makes a copy with that change, on the same source and selection, in the same request. The caller owns the copy, which is published when the component is and never listed, and it counts as a component made. Anyone who can read a component can copy it, and the component does not change. Only its owner can save a component's drawing on a page, so an item that saves another owner's is a copy too. A page or a citation is never copied, and an item that needs a copy of one answers 400 request_invalid.",
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ComponentId"
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The component's current revision. Another one answers 400 request_invalid at the item. It saves a note or a page on this page at that revision."
+     },
+     "version": {
+      "$ref": "#/components/schemas/VersionId",
+      "description": "The version the component draws now, drawn_on.version. It saves the item at that revision and version, and a copy names it in its source. Without it the item follows the component. Another version, or a component with no drawing, answers 400 request_invalid at the item, and one for a note or a page at the item's version."
+     },
+     "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Left out, the title is the component's. A title that differs from it has at most 120 characters. One equal to it can be longer, as a component mapped from a v1 card holds it."
+     },
+     "text": {
+      "type": "string",
+      "description": "Left out, the text is the component's. A text that differs from it has at most 1000 characters. One equal to it can be longer, as a component mapped from a v1 card holds it."
+     },
+     "view": {
+      "$ref": "#/components/schemas/ComponentView",
+      "description": "Left out, the view is the component's. The kind of a component without a view is the view it is shown by."
+     }
+    }
+   },
    "ComponentItemRequest": {
     "type": "object",
     "additionalProperties": false,
     "required": [
      "kind"
     ],
-    "description": "A component created as an item of the page that states it. Its members are those of ComponentCreateRequest, with the same defaults.",
+    "description": "A component created as an item of the page that states it. Its members other than saved are those of ComponentCreateRequest, with the same defaults.",
     "properties": {
      "kind": {
       "type": "string",
@@ -15750,6 +15801,10 @@
      "published": {
       "type": "boolean",
       "default": true
+     },
+     "saved": {
+      "const": true,
+      "description": "Saves the item on the page as it is made, at its first revision and the version it draws. Without it the item follows the component."
      }
     },
     "if": {
@@ -15812,11 +15867,14 @@
      "items": {
       "type": "array",
       "maxItems": 24,
-      "description": "The items of a page in order, each the id of a component or a new one.",
+      "description": "The items of a page in order. Each is the id of a component, which the item follows, a component shown as the item states it, or a new one.",
       "items": {
        "oneOf": [
         {
          "$ref": "#/components/schemas/ComponentId"
+        },
+        {
+         "$ref": "#/components/schemas/ComponentShownRequest"
         },
         {
          "$ref": "#/components/schemas/ComponentItemRequest"
@@ -15830,28 +15888,6 @@
       "description": "For a page only. How its cards are laid out, one entry per item, in item order. Leave it out to state no layout. Another number of entries than items, or a layout on another kind, answers 400 request_invalid at /layout.",
       "items": {
        "$ref": "#/components/schemas/ComponentLayoutCardRequest"
-      }
-     },
-     "snapshot": {
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 24,
-      "description": "For a page only. One entry per item, in order. Saves the caller's own drawings at the given current revisions and versions without changing the original components. An item that draws on a source names its version; a note or a page names its revision alone, and one of those with a version answers 400 request_invalid. An item the page creates is at revision 1. A mismatch refuses the create. Retries use these exact references.",
-      "items": {
-       "type": "object",
-       "required": [
-        "revision"
-       ],
-       "additionalProperties": false,
-       "properties": {
-        "revision": {
-         "type": "integer",
-         "minimum": 1
-        },
-        "version": {
-         "$ref": "#/components/schemas/VersionId"
-        }
-       }
       }
      },
      "published": {
@@ -16681,13 +16717,48 @@
     "additionalProperties": false
    },
    "ComponentDrawing": {
-    "description": "A component with the drawing of its revision on its recorded version.",
+    "description": "A component with the drawing of its revision on its recorded version. The components of a page read with expand=items have their drawings too.",
     "allOf": [
      {
       "$ref": "#/components/schemas/ComponentExtensible"
      }
     ],
     "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "anyOf": [
+        {
+         "$ref": "#/components/schemas/ComponentId"
+        },
+        {
+         "$ref": "#/components/schemas/ComponentDrawing"
+        }
+       ]
+      }
+     },
+     "problems": {
+      "type": "array",
+      "description": "Why each item of a page read with expand=items stays an id, in item order. Absent when every item is shown.",
+      "items": {
+       "type": "object",
+       "required": [
+        "pointer",
+        "code"
+       ],
+       "properties": {
+        "pointer": {
+         "type": "string",
+         "description": "The item, as /items/3 for the fourth."
+        },
+        "code": {
+         "type": "string",
+         "description": "The code of the problem that the item answers when it is read."
+        }
+       },
+       "additionalProperties": false
+      }
+     },
      "payload": {
       "type": "object",
       "required": [
@@ -17215,7 +17286,7 @@
          "$ref": "#/components/schemas/ComponentId"
         },
         {
-         "$ref": "#/components/schemas/Component"
+         "$ref": "#/components/schemas/ComponentExtensible"
         }
        ]
       }

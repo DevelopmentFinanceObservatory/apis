@@ -15,12 +15,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from dfo_apis import contract
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope import stored_scope
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.stores.specs.issued import issuing
-from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import base as base_route
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer import projection as answer_projection

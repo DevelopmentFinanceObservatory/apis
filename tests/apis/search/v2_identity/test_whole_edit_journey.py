@@ -20,10 +20,10 @@ from fastapi.testclient import TestClient
 import dfo_apis.v2.definitions as definitions_module
 import dfo_apis.v2.whole_edit as whole_edit_module
 import search.engine.core as search_core
+from dfo_apis import contract
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import edits
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from tests.apis.search.scope import test_basis as basis

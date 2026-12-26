@@ -63,6 +63,7 @@ from dfo_data_tools.assembler.pipeline.export_component import export_component_
 from dfo_data_tools.assembler.pipeline.render import render_component
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame, malaria_ethiopia_frame_ref
+from dfo_data_tools.description.records.card_facts import CardFacts
 from dfo_data_tools.description.records.facts import (
     Builds,
     CaveatFact,
@@ -3015,7 +3016,7 @@ def test_a_name_of_today_goes_before_the_one_a_build_stored(release) -> None:
             vocabulary_source=vocabulary_source(todays_vocabulary()),
             component_id="cmp_" + "a" * 20,
             revision=1,
-            v2=True,
+            card=CardFacts(severity=lambda _kind: "warn"),
             names={dataset: "Grants (2)"},
             stored_names={
                 "country/ETH": "Abyssinia",

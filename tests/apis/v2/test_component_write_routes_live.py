@@ -1336,7 +1336,7 @@ def test_a_fix_is_refused_only_for_what_it_fixes(
     if shape != "live component":
         body = {"kind": "page", "items": [target.json()["id"]]}
         if shape == "page pinned already":
-            body["snapshot"] = [{"version": version, "revision": 1}]
+            body["items"] = [{"from": body["items"][0], "revision": 1, "version": version}]
         target = client.post(_PATH, json=body, headers=owner)
     assert target.status_code == 201, target.text
     _sql(
@@ -1405,15 +1405,12 @@ def test_a_card_and_its_drawings_have_one_description(store, presentation, tmp_p
     drawing = DRAWING_PATH.format(component_id=made.json()["id"])
     reads = [made.headers["location"], drawing, f"{drawing}?revision=1"]
 
-    payload = component_render.version_payload
-
-    def summed(*args, **kwargs):
-        drawn = payload(*args, **kwargs)
-        drawn["description"]["caveats"].append({"kind": "reporters_summed", "text": "Summed."})
-        return drawn
-
-    monkeypatch.setattr(component_render, "version_payload", summed)
-    warning = {"code": "reporters_summed", "severity": "warn", "detail": "Added twice."}
+    _sql(
+        "UPDATE datasets.v2_version SET description = jsonb_set(jsonb_set(description, "
+        "'{record,schema_version}', '7'), '{record,caveats}', %s::jsonb)",
+        json.dumps([{"kind": "reporters_combined", "count": 2}]),
+    )
+    warning = {"code": "reporters_combined", "severity": "warn", "detail": "Side by side."}
     ratios = stored_fault_caution(STORED_FAULTS["composed_unit_sum_unsupported"])
     _sql(
         "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{warnings}', %s::jsonb)",
@@ -1428,7 +1425,7 @@ def test_a_card_and_its_drawings_have_one_description(store, presentation, tmp_p
         "text": ratios["detail"],
         "severity": ratios["severity"],
     }
-    repeated = {"kind": "reporters_summed", "text": "Added twice.", "severity": "warn"}
+    repeated = {"kind": "reporters_combined", "text": "Side by side.", "severity": "warn"}
     assert repeated in bodies[0]["description"]["caveats"]
     assert not schema_errors("Description", bodies[0]["description"])
     assert bodies[0]["description"]["describes"]["component_id"] == made.json()["id"]
@@ -1569,9 +1566,8 @@ def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, mo
     assert _current_state(presentation, kept["id"]) == stored
     page = {"kind": "page", "items": [copy.json()["id"]]}
     live = client.post(_PATH, json=page, headers=owner)
-    snapshot = client.post(
-        _PATH, json={**page, "snapshot": [{"revision": 1, "version": version}]}, headers=owner
-    )
+    saved_item = {"from": copy.json()["id"], "revision": 1, "version": version}
+    snapshot = client.post(_PATH, json={**page, "items": [saved_item]}, headers=owner)
     assert (live.status_code, snapshot.status_code) == (201, 201), snapshot.text
     fixed = _fix(client, live.headers["location"], owner, etag=live.headers["etag"])
     assert fixed.status_code == 200, fixed.text
@@ -1818,13 +1814,13 @@ def test_a_repeated_page_create_makes_one_page_with_one_set_of_items(
     version = rig.post().json()["id"]
     kept = client.post(_PATH, json={"kind": "note", "text": "Before"}, headers=owner)
     table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
-    hidden = {"kind": "note", "text": "Words", "published": False}
+    table["saved"] = True
+    hidden = {"kind": "note", "text": "Words", "published": False, "saved": True}
     page = {
         "kind": "page",
         "title": "Aid",
-        "items": [table, kept.json()["id"], hidden],
+        "items": [table, {"from": kept.json()["id"], "revision": 1}, hidden],
         "layout": _LAYOUT,
-        "snapshot": [{"revision": 1, "version": version}, {"revision": 1}, {"revision": 1}],
     }
     key = {"Idempotency-Key": "a-page-and-its-cards"}
     made = client.post(_PATH, json=page, headers=owner | key)
@@ -2714,8 +2710,12 @@ def test_a_second_snapshot_of_an_edited_card_preserves_both_drawings(
     assert card.status_code == 201, card.text
     page = {"kind": "page", "items": [card.json()["id"]]}
 
+    def saving(revision):
+        item = {"from": card.json()["id"], "revision": revision, "version": version}
+        return {"kind": "page", "items": [item]}
+
     def snapshot(revision):
-        body = {**page, "snapshot": [{"revision": revision, "version": version}]}
+        body = saving(revision)
         key = {"Idempotency-Key": f"snapshot-of-revision-{revision}"}
         created = client.post(_PATH, json=body, headers=owner | key)
         assert created.status_code == 201, created.text
@@ -2724,15 +2724,11 @@ def test_a_second_snapshot_of_an_edited_card_preserves_both_drawings(
         assert replay.status_code == 200 and replay.json()["id"] == created.json()["id"]
         return created.headers["location"] + "?expand=items"
 
-    selected = {**page, "snapshot": [{"revision": 1, "version": version}]}
-    assert client.post(_PATH, json=selected, headers=mint(sub="other")).status_code == 403
+    selected = saving(1)
     first = snapshot(1)
     plain = {"Idempotency-Key": "page-of-the-live-card"}
     ordinary = client.post(_PATH, json=page, headers=owner | plain)
     assert ordinary.status_code == 201 and ordinary.json()["live"] is True
-    stale = {**page, "snapshot": [{"revision": 99, "version": version}]}
-    assert client.post(_PATH, json=stale, headers=owner).status_code == 400
-    assert client.post(_PATH, json={**stale, "items": []}, headers=owner).status_code == 400
     changed = _patch(
         client, card.headers["location"], {"title": "B"}, owner, etag=card.headers["etag"]
     )
@@ -2766,15 +2762,16 @@ def test_a_snapshot_page_saves_notes_and_nested_pages_by_revision_alone(
     ).json()["id"]
     note = client.post(_PATH, json={"kind": "note", "text": "Read me"}, headers=owner).json()["id"]
     inner = client.post(
-        _PATH,
-        json={"kind": "page", "items": [note], "snapshot": [{"revision": 1}]},
-        headers=owner,
+        _PATH, json={"kind": "page", "items": [{"from": note, "revision": 1}]}, headers=owner
     )
     assert (inner.status_code, inner.json()["live"]) == (201, False), inner.text
     inner = inner.json()["id"]
-    page = {"kind": "page", "items": [card, note, inner]}
-    drawings = [{"revision": 1, "version": version}, {"revision": 1}, {"revision": 1}]
-    saved = client.post(_PATH, json={**page, "snapshot": drawings}, headers=owner)
+    items = [
+        {"from": card, "revision": 1, "version": version},
+        {"from": note, "revision": 1},
+        {"from": inner, "revision": 1},
+    ]
+    saved = client.post(_PATH, json={"kind": "page", "items": items}, headers=owner)
     assert saved.status_code == 201, saved.text
     assert saved.json()["live"] is False
     expanded = client.get(saved.headers["location"] + "?expand=items", headers=owner).json()
@@ -2783,25 +2780,182 @@ def test_a_snapshot_page_saves_notes_and_nested_pages_by_revision_alone(
         (note, 1),
         (inner, 1),
     ]
-    for index, drawing, pointer in (
-        (1, {"revision": 1, "version": version}, "/snapshot/1/version"),
-        (0, {"revision": 1}, "/snapshot/0"),
-        (2, {"revision": 2}, "/snapshot/2"),
-    ):
-        wrong = list(drawings)
-        wrong[index] = drawing
-        refused = client.post(_PATH, json={**page, "snapshot": wrong}, headers=owner)
-        assert (refused.status_code, refused.json()["pointer"]) == (400, pointer)
-    # A source item with no drawing has no version to save, so its entry cannot leave one out.
+
+
+def test_a_page_shows_a_card_itself_or_a_copy_with_the_change_an_item_states(
+    store, presentation, tmp_path, monkeypatch
+):
+    from tests.apis.presentation.store.test_v2_component_map import _connect_as_migrator
+
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    line = {
+        "kind": "line",
+        "title": "Aid",
+        "text": "Words",
+        "source": {"dataset": rig.dataset},
+        "select": {"intent": {}},
+    }
+    card = client.post(_PATH, json=line, headers=owner).json()["id"]
+    # A card mapped from v1 can hold a longer text than a create takes.
+    long = "Words " * 300
+    connection = _connect_as_migrator(presentation)
+    connection.cursor().execute(
+        "UPDATE presentation.v2_component_revision SET editing_state = "
+        "jsonb_set(editing_state, '{text}', to_jsonb(%s::text)) WHERE component_id = %s",
+        (long, card),
+    )
+    connection.commit()
+    connection.close()
+
+    def page(caller, *stated, key="a" * 16):
+        items = [{"from": card, "revision": 1, **each} for each in stated]
+        return client.post(
+            _PATH,
+            json={"kind": "page", "items": items},
+            headers=caller | {"Idempotency-Key": key},
+        )
+
+    written, counted = _written(presentation), _component_count()
+    same = {"title": "Aid", "text": long, "view": "line"}
+    as_it_is = page(owner, {}, same, {"version": version}, {**same, "version": version})
+    assert as_it_is.status_code == 201, as_it_is.text
+    assert as_it_is.json()["items"] == [card] * 4 and as_it_is.json()["live"] is True
+    assert _written(presentation)[0] == written[0] + 1 and _component_count() == counted + 1
+
+    stated = ({"title": "Other"}, {"view": "table", "version": version})
+    changed = page(owner, *stated, key="b" * 16)
+    assert changed.status_code == 201, changed.text
+    written = _written(presentation)
+    again = page(owner, *stated, key="b" * 16)
+    assert (again.status_code, again.json()) == (200, changed.json())
+    assert _written(presentation) == written and _component_count() == counted + 4
+    live, saved = client.get(changed.headers["location"] + "?expand=items").json()["items"]
+    assert (live["title"], live["text"], live["source"].get("version")) == ("Other", long, None)
+    assert (saved["title"], saved["view"], saved["source"]["version"]) == ("Aid", "table", version)
+    assert live["select"] == saved["select"] == line["select"]
+    assert not {live["id"], saved["id"]} & {card}
+
+    # Another caller shows the published card itself, and saves it as a copy of their own.
+    other = mint(sub="other")
+    theirs = page(other, {}, {"version": version})
+    assert theirs.status_code == 201, theirs.text
+    shown, copied = theirs.json()["items"]
+    assert shown == card and copied != card
+    mine = client.get(f"{_PATH}?owner=me", headers=other).json()["items"]
+    assert {each["id"] for each in mine} == {copied, theirs.json()["id"]}
+    assert client.get(f"{_PATH}/{card}", headers=owner).json()["revision"] == 1
+
+
+def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    source = {"dataset": rig.dataset, "version": version}
+
+    def create(body):
+        return client.post(_PATH, json=body, headers=owner).json()["id"]
+
+    card = create({"kind": "table", "source": source, "title": "Aid"})
+    undrawn = create({"kind": "source", "source": source})
+    note = create({"kind": "note", "text": "Read me"})
+    inner = create({"kind": "page", "items": [note]})
+    private = create({"kind": "note", "text": "Mine", "published": False})
     with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.v2_component SET drawn_on = NULL, drawn_since = NULL "
             "WHERE id = %s",
-            (card,),
+            (undrawn,),
         )
-    undrawn = [{"revision": 1}, *drawings[1:]]
-    refused = client.post(_PATH, json={**page, "snapshot": undrawn}, headers=owner)
-    assert (refused.status_code, refused.json()["pointer"]) == (400, "/snapshot/0"), refused.text
+    first = {"from": card, "revision": 1, "title": "A copy"}
+    written, counted = _written(presentation), _component_count()
+    for caller, item, status, at in (
+        (owner, {"from": card, "revision": 2}, 400, ""),
+        (owner, {"from": card, "revision": 1, "version": "cv_" + "0" * 32}, 400, ""),
+        (owner, {"from": undrawn, "revision": 1, "version": version}, 400, ""),
+        (owner, {"from": note, "revision": 1, "version": version}, 400, "/version"),
+        (owner, {"from": note, "revision": 2}, 400, ""),
+        (owner, {"from": card, "revision": 1, "title": "A" * 121}, 400, "/title"),
+        (owner, {"from": card, "revision": 1, "text": "Invalid\x1b"}, 400, "/text"),
+        (owner, {"from": card, "revision": 1, "view": "bar"}, 400, "/view"),
+        (owner, {"from": inner, "revision": 1, "title": "Other"}, 400, ""),
+        (mint(sub="other"), {"from": private, "revision": 1}, 404, ""),
+    ):
+        refused = client.post(_PATH, json={"kind": "page", "items": [first, item]}, headers=caller)
+        assert (refused.status_code, refused.json()["pointer"]) == (status, f"/items/1{at}"), item
+    assert (_written(presentation), _component_count()) == (written, counted)
+
+
+def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
+    store, presentation, tmp_path, monkeypatch
+):
+    from dfo_apis.v2 import component_render, components
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    drawing = _drawing_client(presentation, rig)
+    version = version_fixtures._built(rig)["id"]
+    line = {"kind": "line", "source": {"dataset": rig.dataset}, "select": {"intent": {}}}
+    items = [
+        line,
+        {**line, "saved": True},
+        {"kind": "note", "text": "Words"},
+        {"kind": "note", "text": "Gone"},
+        {"kind": "note", "text": "Mine", "published": False},
+    ]
+    made = client.post(_PATH, json={"kind": "page", "items": items}, headers=owner)
+    assert made.status_code == 201, made.text
+    ids = made.json()["items"]
+    gone = client.get(f"{_PATH}/{ids[3]}", headers=owner)
+    headers = owner | {"If-Match": gone.headers["etag"]}
+    assert client.delete(f"{_PATH}/{ids[3]}", headers=headers).status_code == 200
+    path = DRAWING_PATH.format(component_id=made.json()["id"])
+    alone = [
+        drawing.get(DRAWING_PATH.format(component_id=each) + query, headers=_FIRST_PARTY).json()
+        for each, query in ((ids[0], ""), (ids[1], "?revision=1"))
+    ]
+
+    drawn = []
+    draw = component_render.version_payload
+    monkeypatch.setattr(
+        component_render,
+        "version_payload",
+        lambda *args, **kwargs: drawn.append(kwargs["revision"].id) or draw(*args, **kwargs),
+    )
+    read = drawing.get(path + "?expand=items", headers=_FIRST_PARTY)
+    assert read.status_code == 200, read.text
+    page = read.json()
+    assert not schema_errors("ComponentDrawing", page)
+    assert drawn == ids[:2]
+    for card, itself in zip(page["items"][:2], alone, strict=True):
+        assert card["payload"]["chart"] == itself["payload"]["chart"]
+        assert (card["payload"]["rows"], card.get("description"), card.get("warnings")) == (
+            itself["payload"]["rows"],
+            itself.get("description"),
+            itself.get("warnings"),
+        )
+        assert card["drawn_on"]["version"] == version
+    assert "stale" in page["items"][0]["drawn_on"] and "stale" not in page["items"][1]["drawn_on"]
+    assert (page["items"][2]["text"], page["items"][3:]) == ("Words", ids[3:])
+    assert page["problems"] == [
+        {"pointer": "/items/3", "code": "component_withdrawn"},
+        {"pointer": "/items/4", "code": "not_found"},
+    ]
+    assert "problems" not in client.get(made.headers["location"] + "?expand=items").json()
+
+    # A chart past the bound of the page is left out, and what follows it is shown.
+    room = len(json.dumps(page["items"][0], separators=(",", ":"))) * 3 // 2
+    monkeypatch.setattr(components, "PAGE_DRAWING_BYTES", room)
+    bounded = drawing.get(path + "?expand=items", headers=_FIRST_PARTY).json()
+    assert [type(item) for item in bounded["items"][:3]] == [dict, str, dict]
+    assert bounded["problems"][0] == {"pointer": "/items/1", "code": "select_limit_exceeded"}
+    plain = drawing.get(path, headers=_FIRST_PARTY).json()
+    assert plain["items"] == ids and "problems" not in plain
 
 
 def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
@@ -3681,10 +3835,10 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     slot_id = live_before["id"]
     page_body = {"kind": "page", "items": [slot_id]}
     drawing = {"revision": live_before["revision"], "version": live_before["drawn_on"]["version"]}
-    for body in (page_body, {**page_body, "snapshot": [drawing]}):
+    for body in (page_body, {**page_body, "items": [{"from": slot_id, **drawing}]}):
         rejected = client.post(_PATH, json=body, headers=owner)
         assert rejected.status_code == 404, rejected.text
-        assert rejected.json()["pointer"] == "/items"
+        assert rejected.json()["pointer"] == "/items/0"
 
     other = client.post(_PATH, json={"kind": "page", "items": [first_id]}, headers=owner)
     assert other.status_code == 201, other.text
@@ -3692,7 +3846,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
         client, other.headers["location"], {"items": [slot_id]}, owner, etag=other.headers["etag"]
     )
     assert rejected.status_code == 404, rejected.text
-    assert rejected.json()["pointer"] == "/items"
+    assert rejected.json()["pointer"] == "/items/0"
 
     amended = _patch(
         client,
@@ -3902,8 +4056,7 @@ def test_edit_of_mapped_snapshot_keeps_the_canonical_version(
         _PATH,
         json={
             "kind": "page",
-            "items": [card],
-            "snapshot": [{"revision": 1, "version": dataset._DERIVED}],
+            "items": [{"from": card, "revision": 1, "version": dataset._DERIVED}],
         },
         headers=owner,
     )
@@ -4000,7 +4153,13 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
     live = client.post(_PATH, json=body, headers=owner)
     page = client.post(
         _PATH,
-        json={**body, "snapshot": [{"version": v, "revision": 1} for v in (original, surviving)]},
+        json={
+            "kind": "page",
+            "items": [
+                {"from": card, "revision": 1, "version": each}
+                for card, each in zip(ids, (original, surviving), strict=True)
+            ],
+        },
         headers=owner,
     )
     assert live.status_code == page.status_code == 201, (live.text, page.text)

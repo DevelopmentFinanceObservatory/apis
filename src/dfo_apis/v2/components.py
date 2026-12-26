@@ -2,12 +2,13 @@
 
 `components_router` serves routes 17 and 18. Route 18 takes no `view=`, which answers `400
 request_invalid` naming the parameter. `component_drawing_router` serves the first-party
-`GET /internal/presentation/components/{id}/drawing?revision=`, the component body with its
-saved drawing in the `no-store` class, for a caller whose principal holds the `refresh` grant
-(`service.first_party_route_class`). The visitor token beside the principal names the reader,
-so an owner reads an unpublished component. An old component id answers `308` to the drawing
-of the id it maps to. Route 18's JSON leaves out `payload.chart`, which only the drawing serves. Every response names a source's dataset as a dataset reference,
-`{id, href}`, where a request names it by id.
+`GET /internal/presentation/components/{id}/drawing?revision=&expand=items`, the component body
+with its saved drawing, and with `expand=items` those of a page's items, in the `no-store` class,
+for a caller whose principal holds the `refresh` grant (`service.first_party_route_class`). The
+visitor token beside the principal names the reader, so an owner reads an unpublished component. An
+old component id answers `308` to the drawing of the id it maps to. Route 18's JSON leaves out
+`payload.chart`, which only the drawing serves. Every response names a source's dataset as a dataset
+reference, `{id, href}`, where a request names it by id.
 
 `component_legacy_router` serves the first-party
 `GET /internal/presentation/components/{id}/legacy?revision=`, under the same grant: the
@@ -37,6 +38,7 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
 
+from dfo_apis.contract import header_const
 from dfo_apis.datasets.admission.principals import (
     Grant,
     Principal,
@@ -91,7 +93,6 @@ from dfo_apis.v2.component_render import (
     mark_withdrawn_history,
     stating_ranks,
 )
-from dfo_apis.v2.contract import header_const
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
 from dfo_apis.v2.problems import ProblemError
@@ -108,7 +109,25 @@ LEGACY_PATH = "/internal/presentation/components/{component_id}/legacy"
 
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
 _OLD_ID = re.compile(r"(?:cmp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})")
-_EDITING_MEMBERS = ("view", "title", "text", "source", "select")
+EDITING_MEMBERS = ("view", "title", "text", "source", "select")
+
+PAGE_DRAWING_BYTES = 8 * 1024 * 1024
+"""The most bytes the items of a page have together in one read of its drawings."""
+
+_PAGE_TOO_LARGE = "The component response must fit in 2 MiB. Read its items separately."
+# The problems of an item that leave its id in place on a page. Any other refuses the page.
+_ITEM_PROBLEMS = frozenset(
+    {
+        "component_withdrawn",
+        "version_expired",
+        "version_withdrawn",
+        "version_replaced",
+        "version_unknown",
+        "not_found",
+        "binding_invalid",
+        "select_limit_exceeded",
+    }
+)
 # The longest a read waits to state `drawn_on.stale`, inside its own deadline.
 _FRESHNESS_SECONDS = 1.0
 
@@ -203,9 +222,7 @@ def revision_body(read: StoredComponent, *, private: bool, frozen: bool = False)
         "listed": selected.listed and selected.public,
         "revisions": entries,
     } | {
-        key: selected.editing_state[key]
-        for key in _EDITING_MEMBERS
-        if key in selected.editing_state
+        key: selected.editing_state[key] for key in EDITING_MEMBERS if key in selected.editing_state
     }
     if selected.kind == "page":
         body["items"] = [item.item_id for item in read.items]
@@ -485,6 +502,46 @@ def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntim
                 drawn["stale_reason"] = refused[dataset]
 
 
+@dataclass(slots=True)
+class _PageRoom:
+    """The room for the items of a page as anyone reads it, 2 MiB together. An item with a problem
+    of its own stays an id. The read ends once the page cannot fit: when the items drawn pass the
+    bound, or at the second one refused for a drawing over it, since each was drawn in full."""
+
+    drawn_bytes: int = 0
+    oversize: int = 0
+
+    def take(self, item: Mapping[str, Any]) -> None:
+        self.drawn_bytes += _item_bytes(item)
+        if self.drawn_bytes > ROW_ENVELOPE_BYTES:
+            raise limited(_PAGE_TOO_LARGE)
+
+    def leave_out(self, problem: ProblemError) -> None:
+        if problem.code not in _ITEM_PROBLEMS:
+            raise problem
+        self.oversize += problem.code == "select_limit_exceeded"
+        if self.oversize > 1 or self.drawn_bytes > ROW_ENVELOPE_BYTES:
+            raise limited(_PAGE_TOO_LARGE)
+
+
+@dataclass(slots=True)
+class _DrawingRoom:
+    """The room for the items of a page read with their charts: 2 MiB each, as a drawing read by
+    itself, and `PAGE_DRAWING_BYTES` together. An item that does not fit, or has any other
+    problem, stays an id, and the items after it are drawn."""
+
+    drawn_bytes: int = 0
+
+    def take(self, item: dict[str, Any]) -> None:
+        raw = _json_within_bound(item)
+        if raw is None or self.drawn_bytes + len(raw) > PAGE_DRAWING_BYTES:
+            raise limited("The drawing does not fit on the page.")
+        self.drawn_bytes += len(raw)
+
+    def leave_out(self, problem: ProblemError) -> None:
+        """Every problem of an item is its own, and the answer states it (`problems`)."""
+
+
 @_bodiless
 def _get(
     *,
@@ -546,7 +603,8 @@ def _get(
         tags = [selected.id]
         if selected.current and selected.drawn_on is not None:
             tags.append(selected.drawn_on)
-        expanded: list[tuple[ReadPageItem, StoredComponent | None]] = []
+        # Each item with what it shows, or with the problem that an anonymous read of it answers.
+        expanded: list[tuple[ReadPageItem, StoredComponent | ProblemError]] = []
         drawings = {}
         if expand and selected.kind == "page":
             next_revision = next(
@@ -562,17 +620,17 @@ def _get(
                 else None
                 for item in read.items
             ]
-            shown = [
-                None if member is None or member.withdrawn_at or not member.public else member
-                for member in found
-            ]
-            closed = closed_with_card(tx, [member for member in shown if member is not None])
-            for item, member in zip(read.items, shown, strict=True):
-                if member is None or (member.id, member.revision) in closed:
-                    expanded.append((item, None))
+            closed = closed_with_card(tx, [member for member in found if member is not None])
+            for item, member in zip(read.items, found, strict=True):
+                if member is None or not member.public:
+                    expanded.append((item, _missing()))
+                elif member.withdrawn_at is not None:
+                    expanded.append((item, _withdrawn(member.id)))
+                elif (member.id, member.revision) in closed:
+                    expanded.append((item, _missing()))
                 else:
                     expanded.append((item, stored_revision(tx, member)))
-    reads = [read, *(each for _, each in expanded if each is not None)]
+    reads = [read, *(each for _, each in expanded if isinstance(each, StoredComponent))]
     titled = without_withdrawn_titles(
         [each.revision for each in reads], presentation=store, datasets=runtime.store
     )
@@ -580,7 +638,10 @@ def _get(
         replace(each, revision=shown) for each, shown in zip(reads, titled, strict=True)
     ]
     following = iter(members)
-    expanded = [(item, None if each is None else next(following)) for item, each in expanded]
+    expanded = [
+        (item, next(following) if isinstance(each, StoredComponent) else each)
+        for item, each in expanded
+    ]
     selected = read.revision
     body = revision_body(read, private=not selected.public)
     frozen_revision = (not selected.current and format_ != "json") or (
@@ -599,28 +660,12 @@ def _get(
     )
     if tag:
         tags.append(tag)
-    if presentation_view:
-        if not frozen_revision:
-            _state_staleness([body], runtime=runtime)
-        mark_withdrawn_history([body], store=runtime.store)
-        # A saved chart is a projection of the original draw, never an edit validator.
-        raw = _json_within_bound(response_body(body, chart=True))
-        if raw is None:
-            raise limited("The component projection must fit in 2 MiB.")
-        result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
-        result.headers.update(window.headers())
-        return result
-    if format_ != "csv" and selected.public:
-        image = f"{component_href(selected.id)}?format=png"
-        if not selected.current:
-            image += f"&revision={selected.revision}"
-        body.setdefault("links", {})["image"] = image
-    if "payload" in body and selected.current:
-        body.setdefault("links", {})["rows"] = f"{component_href(selected.id)}?format=csv"
     # The bodies a current JSON read states freshness on: the component's and its live items'.
     live_cards = [] if frozen_revision else [body]
     if expand and selected.kind == "page":
         items: list[dict[str, Any] | str] = []
+        problems: list[dict[str, str]] = []
+        room = _DrawingRoom() if presentation_view else _PageRoom()
         start = next(
             entry.created_at for entry in read.entries if entry.revision == selected.revision
         )
@@ -633,19 +678,13 @@ def _get(
             }
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 historical_versions = equivalent_frame_versions(tx, sorted(frames))
-        # The expanded items' bytes so far, a lower bound of the body's size, so the read
-        # stops drawing items once the body cannot fit. An item refused for its own bound was
-        # drawn in full and stays an id, so those items count the bound each in their own total.
-        items_bytes = refused_bytes = 0
-        too_large = "The component response must fit in 2 MiB. Read its items separately."
         for position, (item, member_read) in enumerate(expanded, start=1):
-            if member_read is None:
-                items.append(item.item_id)
-                continue
             frozen = item.item_revision is not None
-            item_body = revision_body(member_read, private=False, frozen=frozen)
-            tags.append(item.item_id)
             try:
+                if isinstance(member_read, ProblemError):
+                    raise member_read
+                tags.append(item.item_id)
+                item_body = revision_body(member_read, private=False, frozen=frozen)
                 version = attach_drawing(
                     item_body,
                     member_read.revision,
@@ -654,26 +693,12 @@ def _get(
                     saved=item if frozen else None,
                     describe_by=describe_by,
                 )
+                room.take(item_body)
             except ProblemError as exc:
-                if exc.code not in {
-                    "version_expired",
-                    "version_withdrawn",
-                    "version_replaced",
-                    "version_unknown",
-                    "not_found",
-                    "binding_invalid",
-                    "select_limit_exceeded",
-                }:
-                    raise
-                if exc.code == "select_limit_exceeded":
-                    refused_bytes += ROW_ENVELOPE_BYTES
-                    if refused_bytes > ROW_ENVELOPE_BYTES:
-                        raise limited(too_large) from None
+                room.leave_out(exc)
+                problems.append({"pointer": f"/items/{len(items)}", "code": exc.code})
                 items.append(item.item_id)
                 continue
-            items_bytes += _item_bytes(item_body)
-            if items_bytes > ROW_ENVELOPE_BYTES:
-                raise limited(too_large)
             items.append(item_body)
             if not frozen:
                 live_cards.append(item_body)
@@ -684,13 +709,31 @@ def _get(
                 attach_saved_history(item_body, timeline, start=start, versions=historical_versions)
                 tags.extend(drawing.slot_id for drawing in timeline if drawing.slot_id is not None)
         body["items"] = items
-    if format_ == "json" and not presentation_view:
+        if presentation_view and problems:
+            body["problems"] = problems
+    if format_ == "json":
         _state_staleness(live_cards, runtime=runtime)
-    if not presentation_view:
-        mark_withdrawn_history(
-            [body, *(item for item in body.get("items", ()) if isinstance(item, dict))],
-            store=runtime.store,
-        )
+    mark_withdrawn_history(
+        [body, *(item for item in body.get("items", ()) if isinstance(item, dict))],
+        store=runtime.store,
+    )
+    if presentation_view:
+        shown = response_body(body, chart=True)
+        # The items are held to their own bound (`_DrawingRoom`), and the rest of a page is small.
+        raw = encoded(shown) if expanded else _json_within_bound(shown)
+        if raw is None:
+            raise limited("The component projection must fit in 2 MiB.")
+        # A saved chart is a projection of the original draw, never an edit validator.
+        result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
+        result.headers.update(window.headers())
+        return result
+    if format_ != "csv" and selected.public:
+        image = f"{component_href(selected.id)}?format=png"
+        if not selected.current:
+            image += f"&revision={selected.revision}"
+        body.setdefault("links", {})["image"] = image
+    if "payload" in body and selected.current:
+        body.setdefault("links", {})["rows"] = f"{component_href(selected.id)}?format=csv"
     # The validator of a caller who may write the component, its owner or a curator of a
     # public one, leads with the stored state, which writes compare alone, so no shared cache
     # may store it. Anyone else's is the body digest, which a hidden change of state leaves
@@ -732,7 +775,7 @@ def _get(
             raw_body, media_type = _json_within_bound(response_body(body)), "application/json"
             fits = raw_body is not None
     if raw_body is None or not fits:
-        raise limited("The component response must fit in 2 MiB. Read its items separately.")
+        raise limited(_PAGE_TOO_LARGE)
     result = cached_response(
         request,
         raw_body,
@@ -960,8 +1003,8 @@ def component_drawing_router(
     legacy_frames: Callable[[], LegacyFrames | None],
     principals: Callable[[], Principals],
 ) -> APIRouter:
-    """`GET /internal/presentation/components/{id}/drawing?revision=`, admitting a principal
-    of `principals` with the `refresh` grant."""
+    """`GET /internal/presentation/components/{id}/drawing?revision=&expand=items`, admitting a
+    principal of `principals` with the `refresh` grant."""
     router = APIRouter(route_class=first_party_route_class(principals))
 
     @router.get(DRAWING_PATH, include_in_schema=False)
@@ -969,6 +1012,7 @@ def component_drawing_router(
         request: Request,
         component_id: str,
         revision: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
+        expand: Literal["items"] | None = None,
     ) -> Response:
         runtime = datasets()
         admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS)
@@ -979,7 +1023,7 @@ def component_drawing_router(
             caller=admitted.caller,
             component_id=component_id,
             revision=revision,
-            expand=False,
+            expand=expand == "items",
             format_="json",
             presentation_view=True,
             window=admitted.window,

@@ -28,6 +28,7 @@ import pg8000.exceptions
 import pytest
 from pydantic import ValidationError
 
+from dfo_apis import contract
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import (
@@ -43,7 +44,7 @@ from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
-from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import route
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.limits.ledger import (

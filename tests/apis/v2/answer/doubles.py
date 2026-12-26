@@ -128,9 +128,9 @@ class Ledger:
         else:
             self.daily[metered_class] = self.daily.get(metered_class, 0) + amount
 
-    def count_parts(self, caller: V2Caller, parts: int, **_: object) -> date:
+    def take(self, caller: V2Caller, parts: int, **_: object) -> date:
         self.counted.append(parts)
         return date(2026, 12, 14)
 
-    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> None:
+    def give_back(self, caller: V2Caller, parts: int, *, day: date) -> None:
         self.released.append(parts)

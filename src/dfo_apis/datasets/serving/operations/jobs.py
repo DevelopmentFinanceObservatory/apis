@@ -124,6 +124,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol, cast
 
+from dfo_apis.contract import input_bounds
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.amounts_check import record_unmade_check
 from dfo_apis.datasets.serving.operations.store import (
@@ -198,11 +199,9 @@ KEEP_RETRY_AFTER = timedelta(minutes=10)
 # Queued jobs one caller may have, besides those a new build of the caller's waits on.
 CALLER_QUEUED_MAX = 4
 
-# The most inputs a derived definition may name, the contract's `derive_inputs` bound
-# (`x-input-bounds`), which route 6 checks.
-DERIVE_INPUTS_MAX = 8
-# The most steps it may have, the contract's `derive_steps`.
-DERIVE_STEPS_MAX = 20
+# The most inputs a derived definition may name, and the most steps it may have.
+DERIVE_INPUTS_MAX = input_bounds()["derive_inputs"]
+DERIVE_STEPS_MAX = input_bounds()["derive_steps"]
 
 # Queued jobs one caller may have in all, those a new build waits on included: a derived build
 # and the most inputs it may name. A deeper tree whose builds are all asked for can need more,
