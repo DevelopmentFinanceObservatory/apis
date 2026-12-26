@@ -1598,6 +1598,43 @@ def _recipients(
     return base.spec_id, peer
 
 
+def test_a_share_states_its_two_amounts_wherever_a_reader_finds_it(rig):
+    """The version, its page of rows and its CSV have them, and a calculation over it does not."""
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000})
+    shares = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM, _EACH_SHARE]})
+
+    created = _build(rig, shares)
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert not stored_facts_errors(_facts_of(facts["id"]))
+    [entry] = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})).json()[
+        "series"
+    ]
+    assert (facts["amounts_unit"]["label"], entry["latest"]["value"]) == (entry["unit"], 6000)
+    assert [each["name"] for each in facts["dimensions"]] == ["financingRecipient"]
+    expected = [(100 / 6, 1000, 6000), (50, 3000, 6000), (100 / 3, 2000, 6000)]
+    page = rig.client.get(f"/v2/datasets/{shares}/versions/{facts['id']}/data?format=json").json()
+    assert not schema_errors("RowPage", page), schema_errors("RowPage", page)
+    with rig.store.transaction() as tx:
+        version = v2_versions.get_version(tx, facts["id"])
+    with rig.runtime.files.open(*file_location(version, "csv")) as source:
+        lines = list(csv.DictReader(io.StringIO(source.read().decode("utf-8-sig"))))
+    for rows in (facts["preview"], page["items"], lines):
+        found = [
+            tuple(float(row[name]) for name in ("value", "part_value", "whole_value"))
+            for row in rows
+        ]
+        assert found == [pytest.approx(each) for each in expected]
+
+    top = {**_rank("shares"), "limit": 1}
+    ranked = _build(rig, _derived(rig, {"inputs": {"shares": shares}, "steps": [top]})).json()
+    assert "amounts_unit" not in ranked
+    [row] = ranked["preview"]
+    assert (row["value"], "part_value" in row) == (50, False)
+
+
 _EARLIER_RULES = "UPDATE datasets.v2_version SET facts = facts #- '{build,rules}' WHERE id = %s"
 
 

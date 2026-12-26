@@ -44,7 +44,8 @@ uploaded and lets an input's takedown find the names, then writes the canonical 
 CSV (`files.write_version_files`), states facts
 from the frame (`derived_facts`), each estimate continuation folded into the entry it continues
 by the continuations the base versions under its inputs recorded (`StoredInputs.continuations`), as a
-base build's facts fold them, records the sources its inputs' versions recorded, and
+base build's facts fold them, and the two amounts of each row of a share (`share_amounts`),
+records the sources its inputs' versions recorded, and
 publishes (`publication.publish_version`), which locks the input versions and refuses a version
 one of whose inputs is withdrawn.
 
@@ -222,6 +223,7 @@ from dfo_apis.datasets.analysis.builds.result_measures import (
     measures,
     stored_node,
 )
+from dfo_apis.datasets.analysis.builds.share_amounts import ShareAmounts, share_amounts
 from dfo_apis.datasets.analysis.builds.shared_series import (
     Asked,
     SeriesWords,
@@ -325,6 +327,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     read_place_types,
     series_entries,
     unit_facts,
+    unit_refs,
 )
 from dfo_apis.datasets.serving.builds.files import (
     ENRICHMENT_SLICE_ROWS,
@@ -2850,12 +2853,18 @@ def build_derived(
             ),
             *([InputsNotChecked(unchecked)] if unchecked else []),
         ]
-        named = [*series_refs(computed.evaluation), *(ref for each in found for ref in each.refs)]
+        divided = computed.evaluation.divided
+        named = [
+            *series_refs(computed.evaluation),
+            *(ref for each in found for ref in each.refs),
+            *(() if divided is None else unit_refs([divided.part_unit, divided.whole_unit])),
+        ]
         fields = read_build_fields(
             deps.enrichment,
             list(dict.fromkeys([*frame_refs(chunks), *named])),
             deadline=deps.deadline,
         )
+        share = None if divided is None else share_amounts(divided, known=known, fields=fields)
         of_steps = written_by(definition["steps"], computed.evaluation.tree)
         variables = {ref: None for chunk in chunks() for ref in frame_variables(chunk.table)}
         naming = v2_versions.Naming(version_id, job.dataset, inputs, written_by=of_steps)
@@ -2887,6 +2896,7 @@ def build_derived(
                     code_index=deps.code_index,
                     price_basis=prices.named_basis(),
                     quotient_prices=prices.one,
+                    amounts=None if share is None else share.values,
                 ),
                 progress=progress,
             )
@@ -2934,6 +2944,7 @@ def build_derived(
                 words.node(party)
                 for party in sorted({party for each in cuts for party in each.cut.parties})
             ],
+            share=share,
             build=BuildFacts(
                 rules=BUILD_RULES,
                 declared=declared_digest(
@@ -3216,6 +3227,7 @@ def derived_facts(
     warnings: Sequence[Mapping[str, object]] = (),
     party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
     quotient_prices: PriceBasis | None = None,
+    share: ShareAmounts | None = None,
     build: BuildFacts,
 ) -> dict[str, object]:
     """The facts of a derived version (`stored_facts`), read from its frame. They state the rows,
@@ -3225,7 +3237,8 @@ def derived_facts(
     `series_total` (`facts.folded_series`). `price_basis` gives that of its native units of money
     by `stat_var` (`NativePrices.named_basis`), and `quotient_prices` that of the sides of its
     quotients. `party_totals_left_out` are the group totals its
-    inputs were read without."""
+    inputs were read without. `share` has the amounts of a version of the rows of a share, which its
+    preview states too."""
     statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
     for chunk in chunks():
@@ -3236,6 +3249,10 @@ def derived_facts(
         finished.data, fields=fields, price_basis=price_basis, continuing=continuing
     )
     span = finished.figures.span
+    preview = preview_facts(*preview_rows(chunks), fields=fields)
+    if share is not None:
+        pairs = share.values.slice(0, len(preview)).to_pylist()
+        preview = [{**row, **pair} for row, pair in zip(preview, pairs, strict=True)]
     return stored_facts(
         release=release,
         rows_sha256=rows_sha256,
@@ -3249,7 +3266,7 @@ def derived_facts(
         unit=unit_facts(
             finished.data, fields=fields, price_basis=price_basis, quotient_prices=quotient_prices
         ),
-        preview=preview_facts(*preview_rows(chunks), fields=fields),
+        preview=preview,
         files=files_facts(files),
         resolved_periods=None
         if resolved is None
@@ -3258,6 +3275,8 @@ def derived_facts(
         },
         warnings=warnings,
         party_totals_left_out=party_totals_left_out,
+        has_amounts=share is not None,
+        amounts_unit=None if share is None else share.unit,
         build=build,
     )
 

@@ -4,6 +4,8 @@ continuations a derived build reads from the versions under its inputs
 
 from __future__ import annotations
 
+import csv
+import io
 from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import replace
@@ -11,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pyarrow.compute as pc
+import pyarrow.parquet as pq
 import pytest
 
 from dfo_analysis_engine.kernel.memberships import Checked
@@ -35,11 +38,14 @@ from dfo_apis.datasets.analysis.builds.findings import (
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.share_amounts import share_amounts
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
+from dfo_apis.datasets.serving.builds.files import NO_ENRICHMENT, encode_version_files
+from dfo_apis.datasets.serving.builds.later_files import csv_table_schema
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
@@ -468,7 +474,8 @@ def _evaluated(
         lines=lines or _lines(roles),
     )
     source = flow_source(roles, flows).reading(definition)
-    computed = compute_analysis(request, source=source, memberships=source.memberships)
+    memberships = replace(source.memberships, states_result=True)
+    computed = compute_analysis(request, source=source, memberships=memberships)
     return computed.evaluation, definition
 
 
@@ -723,6 +730,141 @@ def test_a_total_a_share_leaves_out_of_its_of_input_is_no_unmatched_member(opera
         ("DACCountriesTotal",)
     ]
     assert keys_left_out(evaluation, definition=definition) == []
+
+
+def _amounts(flows: list[_Row], *steps: dict) -> dict[tuple, float]:
+    """The value of each row that `steps` give, by its recipient, where it has one, and period."""
+    rows = _evaluated(_RECIPIENT, flows, *steps)[0].frame.table.to_pylist()
+    return {(row.get("financingRecipient"), row["time_period"]): row["value"] for row in rows}
+
+
+def _kept(name: str, *recipients: str) -> dict:
+    where = {"column": "recipient", "in": list(recipients)}
+    return {"as": name, "op": "filter", "input": "a", "where": where}
+
+
+@pytest.mark.parametrize("by_recipient", [False, True], ids=["over-years", "by-recipient"])
+def test_a_share_states_the_two_amounts_of_each_row_beside_it(by_recipient):
+    """Every place has other years, and in 2022 the whole has no figure."""
+    nga, uga, ken = "country/NGA", "country/UGA", "country/KEN"
+    flows = [
+        *((nga, str(year), 10.0 + year - 2019) for year in (2022, 2020, 2019, 2021)),
+        *((uga, str(year), 30.0 + year - 2019) for year in (2021, 2019)),
+        (ken, "2020", 50.0),
+    ]
+    part = _kept("part", nga, uga) if by_recipient else _kept("part", nga)
+    whole = _kept("whole", uga, ken)
+    share = {"as": "share", "op": "share", "input": "part", "of": "whole"}
+    share |= {"by": "recipient", "match": "pooled"} if by_recipient else {}
+
+    evaluation, _ = _evaluated(_RECIPIENT, flows, part, whole, share)
+
+    assert evaluation.divided is not None
+    amounts = share_amounts(evaluation.divided, known=evaluation.known, fields={})
+    party = [name for name in evaluation.frame.columns if "_party_" in name]
+    frame = build.without_columns(evaluation.frame, party)
+    files = encode_version_files(
+        lambda: iter([frame]),
+        enrichment=replace(NO_ENRICHMENT, amounts=amounts.values),
+        formats=("parquet", "data", "csv"),
+    )
+    rows = pq.read_table(io.BytesIO(files["data"])).to_pylist()
+    parts = _amounts(flows, part)
+    wholes = _amounts(flows, whole, _sum(source="whole"))
+    assert {row["time_period"] for row in rows} == {"2019", "2020", "2021"}
+    assert len(rows) == (5 if by_recipient else 3)
+    for row in rows:
+        place, year = row.get("financingRecipient", nga), row["time_period"]
+        assert (row["part_value"], row["whole_value"]) == (parts[place, year], wholes[None, year])
+        assert row["value"] == pytest.approx(100 * row["part_value"] / row["whole_value"])
+    header, *lines = csv.reader(io.StringIO(files["csv"].decode("utf-8-sig")))
+    assert header[-2:] == ["part_value", "whole_value"]
+    assert [[float(cell) for cell in line[-2:]] for line in lines] == [
+        [row["part_value"], row["whole_value"]] for row in rows
+    ]
+    # A calculation and the id of the version read the canonical rows, which stay as they are.
+    assert (
+        files["parquet"]
+        == encode_version_files(
+            lambda: iter([frame]), enrichment=NO_ENRICHMENT, formats=("parquet",)
+        )["parquet"]
+    )
+    schema = csv_table_schema(io.BytesIO(files["parquet"]), header)
+    assert {each["type"] for each in schema["fields"][-2:]} == {"number"}
+    assert amounts.unit is not None and amounts.unit["ref"] == "USD"
+
+
+def _divided(evaluation: Evaluation) -> list[tuple]:
+    """The recipient, the period and the two amounts of each row, in the order of the rows."""
+    assert evaluation.divided is not None
+    rows = evaluation.frame.table.to_pylist()
+    amounts = evaluation.divided.rows.to_pylist()
+    return [
+        (row["financingRecipient"], row["time_period"], each["part"], each["whole"])
+        for row, each in zip(rows, amounts, strict=True)
+    ]
+
+
+_OF_2020 = {"column": "period", "comparison": "=", "value": 2020}
+_NGA_2020 = ("country/NGA", "2020", 30.0, 40.0)
+_NGA_2021 = ("country/NGA", "2021", 10.0, 50.0)
+_UGA_2021 = ("country/UGA", "2021", 40.0, 50.0)
+
+
+@pytest.mark.parametrize(
+    ("step", "amounts"),
+    [
+        ({"op": "filter", "where": _OF_2020}, [_NGA_2020, ("country/UGA", "2020", 10.0, 40.0)]),
+        ({"op": "rank", "limit": 1, "period": 2021}, [_UGA_2021]),
+        ({"op": "rank", "limit": 1, "period": "all", "per_period": True}, [_NGA_2020, _UGA_2021]),
+        ({"op": "rank", "limit": 5, "period": "all", "operation": "max"}, None),
+        (
+            {
+                "op": "rank",
+                "limit": "all",
+                "period": "all",
+                "per_period": True,
+                "output": "position",
+            },
+            None,
+        ),
+        ({"op": "aggregate", "by": ["recipient", "period"], "operation": "sum"}, None),
+    ],
+    ids=["filter", "rank", "rank-of-each-year", "rank-of-the-largest", "positions", "sum"],
+)
+def test_a_step_that_keeps_rows_of_a_share_keeps_their_amounts(step, amounts):
+    flows = [
+        ("country/NGA", "2020", 30.0),
+        ("country/UGA", "2020", 10.0),
+        ("country/NGA", "2021", 10.0),
+        ("country/UGA", "2021", 40.0),
+    ]
+    share = {"as": "s", "op": "share", "input": "a", "of": "a", "by": "recipient"}
+    by_value = {"by": "value"} if step["op"] == "rank" else {}
+    last = {"as": "last", "input": "s", **by_value, **step}
+
+    evaluation, _ = _evaluated(_RECIPIENT, flows, {**share, "match": "pooled"}, last)
+
+    if amounts is None:
+        assert evaluation.divided is None
+    else:
+        assert sorted(_divided(evaluation)) == amounts
+
+
+def test_a_row_that_is_none_of_a_share_states_no_amount():
+    kenya, uganda = ("country/KEN", "2020", 5.0), ("country/UGA", "2020", 7.0)
+    share = {"as": "s", "op": "share", "input": "a", "of": "a", "by": "recipient"}
+    evaluation, _ = _evaluated(_RECIPIENT, [kenya, uganda], {**share, "match": "pooled"})
+    others = _evaluated(
+        _RECIPIENT, [("country/GHA", "2020", 1.0), uganda], _kept("k", "country/GHA", "country/UGA")
+    )
+    assert evaluation.divided is not None
+
+    beside = evaluation.divided.beside(others[0].frame)
+
+    assert beside is not None
+    assert beside.rows.column("part").to_pylist() == [None, 7.0]
+    assert beside.rows.column("whole").to_pylist() == [None, 12.0]
 
 
 def _left_out(evaluation: Evaluation, definition: dict[str, Any]) -> list[dict]:

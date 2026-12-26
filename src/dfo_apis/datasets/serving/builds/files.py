@@ -14,13 +14,15 @@ rows and cells, from one writer (`enriched_chunks`): the canonical columns in th
 each `stat_var` cell the bare dcid (`served_ids`) and a unit cell as its text with any
 `stat_var` in it bare (`served_unit_text`), then `stat_var_label`, the variable's graph name, the
 enrichment columns of every role in column order, and `unit_label`, `measurementMethod_label` and
-`provenance_label`. A role's columns are `<role>_label`, `<role>_code`, `<role>_code_system`
+`provenance_label`. The files of a version of the rows of a share end with the two amounts of
+each row (`AMOUNT_COLUMNS`), which the canonical Parquet does not have. A role's columns are
+`<role>_label`, `<role>_code`, `<role>_code_system`
 (`CODE_SYSTEMS`), for a role on a flow axis `<role>_party_kind`, and the
 columns v1's default enrichment (`default_enrichment.enrichment_columns`) gives the role's
 graph property (`graph_role`), such as `<role>_type`, `<role>_party_class` and
 `<role>_party_whole`, with v1's cells. An empty cell is null in the named Parquet, whose `value`
-is a number and every other column text, and the CSV escapes a text a spreadsheet would run as a
-formula (`formats.sanitize_csv_cell`). Route 11's JSON rows and the xlsx read the named Parquet,
+and amounts are numbers and every other column text, and the CSV escapes a text a spreadsheet
+would run as a formula (`formats.sanitize_csv_cell`). Route 11's JSON rows and the xlsx read the named Parquet,
 so every format of a version states the names its build read. Both Parquet files have row groups
 of at most `PARQUET_ROW_GROUP_ROWS` rows, so a JSON page decodes at most two small groups. Every
 file's size and SHA-256 come from the bytes written.
@@ -61,6 +63,7 @@ from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_R
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis, unit_words
 from dfo_apis.stores.artifacts.named import NamedObjects
+from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -128,12 +131,14 @@ class CsvEnrichment:
     of a `StatVar` beyond the cell (`price_basis.version_price_basis`), which completes a
     unit's label as the facts' `series` state it, and those of the native sides of a quotient of
     money (`price_basis.quotient_prices`). With no code index a code is a
-    node's ISO3 code alone and no party has a kind."""
+    node's ISO3 code alone and no party has a kind. `amounts` has the `AMOUNT_COLUMNS` of a share,
+    one row for each row of the frame."""
 
     fields: Mapping[str, Mapping[str, str]]
     code_index: CodeIndex | None
     price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None
     quotient_prices: PriceBasis | None = None
+    amounts: pa.Table | None = None
 
 
 NO_ENRICHMENT = CsvEnrichment(fields={}, code_index=None)
@@ -229,9 +234,11 @@ def graph_role(role: str) -> str:
 def csv_column_types(columns: Sequence[str]) -> dict[str, str]:
     """The type the named files give every column of a frame with `columns` and its enrichment
     columns (`enrichment_requests`), from the canonical frame schema: `value` a number, every other
-    column text. A slice whose cells are all empty types its columns as every other slice does."""
+    column text. The `AMOUNT_COLUMNS` that end the files of a share are numbers. A slice
+    whose cells are all empty types its columns as every other slice does."""
     names = [*columns, *(f"{column}_{field}" for column, field in enrichment_requests(columns))]
-    return {name: "number" if name == VALUE_COLUMN else "string" for name in names}
+    types = {name: "number" if name == VALUE_COLUMN else "string" for name in names}
+    return types | dict.fromkeys(AMOUNT_COLUMNS, "number")
 
 
 def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Iterator[Table]:
@@ -240,11 +247,13 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
     role and facet appended (`enrichment_requests`): a role's label, its standard code and its system
     (`standard_code`), its place type as the graph reads it, and the party fields for the row's
     dataset and year (`fill_lookup_columns`), as a v1 mint fills them, and each facet's label
-    (`_FacetLabels`). A cell the reads do not give is `None`, and so is the label of a variable
+    (`_FacetLabels`), then the row's amounts where `enrichment` has them. A
+    cell the reads do not give is `None`, and so is the label of a variable
     or facet whose only graph name is its id. Only one slice's rows are Python objects at a time."""
     lookup: dict[str, dict[str, str]] = {}
     parties = {} if enrichment.code_index is None else enrichment.code_index.parties
     labels = _FacetLabels(enrichment)
+    written = 0
     for chunk in chunks:
         roles = [column for column in chunk.columns if column not in FIXED_COLUMNS]
         requests = role_requests(roles)
@@ -274,7 +283,16 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
                 table=served_ids(chunk.table.slice(start, ENRICHMENT_SLICE_ROWS)),
             )
             table, _ = fill_lookup_columns(piece, requests=requests, lookup=lookup, parties=parties)
-            yield labels.served(table)
+            served = labels.served(table)
+            if enrichment.amounts is not None:
+                amounts = enrichment.amounts.slice(written, len(served.rows))
+                cells = zip(*(column.to_pylist() for column in amounts.columns), strict=True)
+                served = Table(
+                    columns=(*served.columns, *amounts.column_names),
+                    rows=tuple((*row, *pair) for row, pair in zip(served.rows, cells, strict=True)),
+                )
+                written += len(served.rows)
+            yield served
 
 
 class _FacetLabels:

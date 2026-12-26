@@ -82,7 +82,7 @@ from __future__ import annotations
 
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import cast
 
 import pyarrow as pa
@@ -398,6 +398,61 @@ class ShareOfResult:
     @property
     def dropped_key_count(self) -> int:
         return len(self.unmatched_keys) + len(self.keys_without_shared_period)
+
+
+@dataclass(frozen=True, kw_only=True)
+class DividedAmounts:
+    """The two amounts of each row of a share, with the variable and the unit of each. `rows` has
+    the period and the key of a row, its `part` and the `whole` that divides it. None of the lists
+    of the `ShareOfResult` is kept, so a caller can hold it while it writes the frame."""
+
+    rows: pa.Table
+    part_stat_var: str
+    whole_stat_var: str
+    part_unit: UnitCell | None
+    whole_unit: UnitCell | None
+
+    def beside(self, frame: Frame) -> DividedAmounts | None:
+        """The amounts row for row of `frame`, whose rows are rows of the share: those of a row's
+        own key and period, null where the share has no such row. `None` where it has none of them,
+        as of one value over several periods, whose period is their span."""
+        names = self.rows.column_names[:-2]
+        if not set(names) <= set(frame.columns):
+            return None
+        keys = {name: _key_cells(frame.table.column(name)) for name in names}
+        rows = pa.table({**keys, "row": pa.array(range(frame.num_rows), pa.int64())})
+        found = rows.join(self.rows, keys=names, join_type="left outer").sort_by("row")
+        found = found.select(self.rows.column_names)
+        if found.column("part").null_count == frame.num_rows:
+            return None
+        return replace(self, rows=found)
+
+
+def _key_cells(cells: pa.ChunkedArray) -> pa.ChunkedArray:
+    """`cells` as text, one with no member the empty text, since a join matches no null."""
+    return cells.cast(pa.string()).fill_null(pa.scalar(""))
+
+
+def divided_amounts(result: ShareOfResult) -> DividedAmounts:
+    """The amounts of `result`."""
+    shares = result.period_shares
+    roles = [column for column, _ in shares[0].key] if shares else []
+    columns = {
+        TIME_PERIOD_COLUMN: pa.array((each.time_period for each in shares), pa.string()),
+        **{
+            role: pa.array((each.key[index][1] or "" for each in shares), pa.string())
+            for index, role in enumerate(roles)
+        },
+        "part": pa.array((each.numerator_value for each in shares), pa.float64()),
+        "whole": pa.array((each.denominator_value for each in shares), pa.float64()),
+    }
+    return DividedAmounts(
+        rows=pa.table(columns),
+        part_stat_var=result.numerator_stat_var,
+        whole_stat_var=result.denominator_stat_var,
+        part_unit=result.numerator_resolved_unit,
+        whole_unit=result.denominator_resolved_unit,
+    )
 
 
 def _exceeding_whole_warnings(period_shares: Sequence[PeriodShare]) -> tuple[str, ...]:
