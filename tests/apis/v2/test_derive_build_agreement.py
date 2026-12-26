@@ -1506,15 +1506,16 @@ def test_a_period_that_ends_before_it_starts_is_refused_with_its_years(step, yea
 
 
 def test_an_input_is_held_at_one_date_by_what_a_stored_calculation_reads():
-    def version(*variables: str, **inputs: str) -> SimpleNamespace:
+    def version(version_id: str, *variables: str, **inputs: str) -> SimpleNamespace:
         trace = {"resolved_stat_vars": [{"ref": f"dcid:{each}"} for each in variables]}
-        return SimpleNamespace(inputs=inputs, manifest={"trace": trace})
+        return SimpleNamespace(version_id=version_id, inputs=inputs, manifest={"trace": trace})
 
-    rows = {
-        _VERSIONS["a"].version_id: version("worldBank/NY_GDP_MKTP_CD"),
-        _VERSIONS["b"].version_id: version(under="debt"),
-        "debt": version("worldBank/DT_DOD_DECT_CD"),
-    }
+    stored = (
+        version(_VERSIONS["a"].version_id, "worldBank/NY_GDP_MKTP_CD"),
+        version(_VERSIONS["b"].version_id, under="debt"),
+        version("debt", "worldBank/DT_DOD_DECT_CD"),
+    )
+    rows = {each.version_id: each for each in stored}
     stored_inputs = StoredInputs(
         store=cast(Any, None), code_index=load_index(INDEX_FIXTURE), versions=cast(Any, rows)
     )

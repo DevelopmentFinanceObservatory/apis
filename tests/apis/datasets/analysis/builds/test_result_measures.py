@@ -124,7 +124,7 @@ class _Datasets(OwnInputs, StoredVersions):
         source = replace(self, gone=frozenset(), stored_inputs=no_store())
         return source.evaluated(self.stored[name])
 
-    def run(self, steps: _Steps) -> Frame:
+    def rows_of_steps(self, steps: _Steps) -> Frame:
         return self.evaluated(steps).frame
 
     def evaluated(self, steps: _Steps) -> Evaluation:
@@ -216,7 +216,7 @@ def _answer(source: _Datasets, steps: _Steps) -> Any:
     """The rows of `steps`, less the names their sums and steps have and the columns a build does
     not store, or the refusal of them."""
     try:
-        rows = source.run(steps).table.to_pylist()
+        rows = source.rows_of_steps(steps).table.to_pylist()
     except AnalysisRefused as refused:
         fix = refused.refusal.fix
         return refused.code, fix.get("reason"), fix.get("two_measures")

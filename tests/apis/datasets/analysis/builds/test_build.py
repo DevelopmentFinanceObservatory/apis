@@ -2071,7 +2071,7 @@ def test_a_place_with_no_type_is_asked_for_again_and_named_where_it_has_none(bef
     kept = evaluation.frame.table.column("financingRecipient").to_pylist()
     assert sorted(kept) == ["country/KEN", "country/UGA"]
     # The check of missing codes reads the same types, and asks no third time.
-    assert source._at_level(["country/SSD", "country/UGA"], "Country") == {"country/UGA"}
+    assert source.at_level(["country/SSD", "country/UGA"], "Country") == {"country/UGA"}
     assert types.asked == [["DACAfrica", "country/SSD", "country/UGA"]]
     [warning] = warnings_of(
         keys_left_out(
