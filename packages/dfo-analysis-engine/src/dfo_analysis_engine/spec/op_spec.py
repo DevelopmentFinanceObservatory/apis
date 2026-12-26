@@ -675,6 +675,87 @@ class _OpSpecBase(BaseModel):
     frame_ref: FrameRef
 
 
+type _CellValue = Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)]
+
+
+def _one_spelling(values: tuple[str, ...]) -> tuple[str, ...]:
+    """`values` NFC-normalised, sorted and each once, so one set has one spelling."""
+    return tuple(sorted({unicodedata.normalize("NFC", value) for value in values}))
+
+
+class Coverage(BaseModel):
+    """What one name in a `leave_out` covers: the cells `refs` besides the name's own whose rows
+    go with it, whether the name is a `group`, which `refs` are then the members of, and the
+    column's cells for rows that state no code, `unstated`, which a sum counts where they stay."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    refs: Annotated[tuple[_CellValue, ...], AfterValidator(_one_spelling)]
+    group: Annotated[bool, HASHED_WHEN_SET] = False
+    unstated: Annotated[tuple[_CellValue, ...], AfterValidator(_one_spelling), HASHED_WHEN_SET] = ()
+
+
+MAX_LEFT_OUT_VALUES = 100
+"""The most names one `leave_out` entry takes. A step served with a frame has at most
+`MAX_STEPS_BYTES` (65,536) for all its steps, and one over it is published with none. A
+hundred dcids of up to 80 bytes are about 8 KB, an eighth of that, and more than any source
+lists of donors in one group."""
+
+
+class LeaveOut(BaseModel):
+    """Members of `column` a sum leaves out, each by its own cell value. `values` are held
+    NFC-normalised, sorted and each once, so one set of members has one spelling.
+
+    `covered` states what each of `values` covers. A caller names members only, and the
+    analysis runner fills it from its code index before the op-spec is run
+    (`dfo_analysis_engine.verbs.leave_out.with_coverage`), so the hash moves with a group's
+    membership and a stored op-spec sums the same rows whatever the index says later. A run
+    refuses an op-spec without it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    column: str = Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)
+    values: Annotated[tuple[_CellValue, ...], AfterValidator(_one_spelling)] = Field(
+        min_length=1, max_length=MAX_LEFT_OUT_VALUES
+    )
+    covered: Annotated[dict[str, Coverage] | None, HASHED_WHEN_SET] = None
+
+    @field_validator("column")
+    @classmethod
+    def _normalise_column(cls, column: str) -> str:
+        return unicodedata.normalize("NFC", column)
+
+    @model_validator(mode="after")
+    def _covers_each_value(self) -> Self:
+        if self.covered is None:
+            return self
+        self.covered = {
+            unicodedata.normalize("NFC", name): coverage for name, coverage in self.covered.items()
+        }
+        if set(self.covered) != set(self.values):
+            raise ValueError("covered states what each of values covers, and no other name")
+        return self
+
+
+def _one_entry_per_column(entries: tuple[LeaveOut, ...]) -> tuple[LeaveOut, ...]:
+    """`entries` with those of one column merged, in column order. A row goes when any entry
+    matches it, so the split of a column's values between entries means nothing. Merged
+    entries state their coverage when each of them does."""
+    by_column: dict[str, list[LeaveOut]] = {}
+    for entry in entries:
+        by_column.setdefault(entry.column, []).append(entry)
+    return tuple(
+        LeaveOut(
+            column=column,
+            values=tuple(value for entry in held for value in entry.values),
+            covered=None
+            if any(entry.covered is None for entry in held)
+            else {name: one for entry in held for name, one in (entry.covered or {}).items()},
+        )
+        for column, held in sorted(by_column.items())
+    )
+
+
 class AggregateOpSpec(_OpSpecBase):
     """`aggregate`'s reduction parameters.
 
@@ -696,6 +777,12 @@ class AggregateOpSpec(_OpSpecBase):
     the coverage grid. Set, the `stat_var_<axis>` columns a summable groupby
     keeps leave the grid, so a breakdown cell no row fills counts as no gap
     (`dfo_analysis_engine.kernel.common.grid_columns`).
+
+    `leave_out` names members a `sum` leaves out: of each total on a column it
+    adds across, and of the groups listed on a column in `group_by`. The totals
+    and units are settled as for the whole first
+    (`dfo_analysis_engine.verbs.leave_out`). The named members are hashed with
+    what each covers (`LeaveOut.covered`).
     """
 
     verb: Literal[Verb.AGGREGATE] = Verb.AGGREGATE
@@ -703,6 +790,15 @@ class AggregateOpSpec(_OpSpecBase):
     aggregation: str = Field(min_length=1, max_length=_MAX_AGGREGATION_NAME_CHARS)
     unit: PinnedUnit | None = None
     allow_sparse_breakdowns: Annotated[bool, HASHED_WHEN_SET] = False
+    leave_out: Annotated[
+        tuple[LeaveOut, ...], AfterValidator(_one_entry_per_column), HASHED_WHEN_SET
+    ] = ()
+
+    @model_validator(mode="after")
+    def _leaves_out_of_a_sum(self) -> Self:
+        if self.leave_out and self.aggregation != "sum":
+            raise ValueError("leave_out takes the sum aggregation only")
+        return self
 
 
 _Column = Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)]

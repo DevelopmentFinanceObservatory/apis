@@ -133,17 +133,7 @@ def party_overlaps(
     """Every two of `parties` that may include the same amounts, by the rule a sum over their
     role follows (`_Party.can_overlap`), and a party inside both, `None` where none is known. A
     party of no known kind may overlap any other."""
-    held = [
-        _Party(
-            ref=ref,
-            value=0.0,
-            is_total=cells.kind == TOTAL_KIND,
-            is_whole=False,
-            classes=_CLASSES & {cells.party_class},
-            members=members(ref) if cells.kind == TOTAL_KIND else None,
-        )
-        for ref, cells in sorted(parties.items())
-    ]
+    held = [_described(ref, cells, members) for ref, cells in sorted(parties.items())]
     # Two parties that are no totals share nothing, so each pair has one of these.
     groups = [one for one in held if one.is_total or parties[one.ref].kind is None]
     met: set[str] = set()
@@ -156,6 +146,31 @@ def party_overlaps(
                 yield one.ref, other.ref, None
             elif one.can_overlap(other):
                 yield one.ref, other.ref, one.shared_with(other)
+
+
+def totals_over(
+    totals: Mapping[str, PartyCells], parties: Mapping[str, PartyCells], *, members: PartyMembers
+) -> set[str]:
+    """Those of `totals` that may include amounts of any of `parties` (`_Party.can_overlap`)."""
+    under = [_described(ref, cells, members) for ref, cells in parties.items()]
+    return {
+        ref
+        for ref, cells in totals.items()
+        if any(_described(ref, cells, members).can_overlap(party) for party in under)
+    }
+
+
+def _described(ref: str, cells: PartyCells, members: PartyMembers) -> _Party:
+    """The party `ref` with what `cells` says of it, and no value."""
+    is_total = cells.kind == TOTAL_KIND
+    return _Party(
+        ref=ref,
+        value=0.0,
+        is_total=is_total,
+        is_whole=False,
+        classes=_CLASSES & {cells.party_class},
+        members=members(ref) if is_total else None,
+    )
 
 
 def _adds_up(parties: Iterable[_Party], total: _Party) -> bool:
@@ -314,4 +329,5 @@ __all__ = [
     "PartyMembers",
     "party_overlaps",
     "totals_left_out",
+    "totals_over",
 ]

@@ -19,7 +19,7 @@ from `build_facts`.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal, cast
@@ -160,6 +160,7 @@ class FindingKind(StrEnum):
     # Named as the code of their warning.
     CURRENCY_NOT_YET_SHARED = "currency_not_yet_shared"
     FIGURES_DIFFER = "figures_differ_from_source"
+    LEAVE_OUT_NOTES = "leave_out_notes"
     MEASURES_MIXED = "measures_mixed"
     PLACES_OVERLAP = "places_or_donors_overlap"
     REPORTERS_SUMMED = "reporters_summed"
@@ -214,16 +215,34 @@ class YearsReported(_Member):
     (`absent_years.BaseYears`).
 
     - `donors`: the years in which any of some donors reported, by their ids in order with a space
-      between them, an empty name for every donor.
+      between them, an empty name for every donor. The ids after `but` are donors that a sum leaves
+      out (`absent_years.Among`), and codes have the same form.
     - `codes`: the years in which any donor has an amount under some codes, by the ids of those
       (`absent_years.with_codes`).
-    - `recipients`: the first and last year of aid to each recipient, by its id, `None` where the
-      tables do not list it.
+    - `recipients`: the first and last year of aid to each recipient, by its id, or to some without
+      those left out, by their name as for donors. `None` where the tables do not list one.
     """
 
     donors: Mapping[str, YearRuns] = {}
     codes: Mapping[str, YearRuns] = {}
     recipients: Mapping[str, tuple[int, int] | None] = {}
+
+
+class LeftOutFacts(_Member):
+    """What one `member` of `column` that a sum leaves out covered, for a sum over the input
+    `versions` in id order: `refs`, the other cells whose rows went with it, whether it is a `group`
+    of them, and `unstated`, the cells of rows that state no code
+    (`dfo_analysis_engine.spec.op_spec.Coverage`). `column` is as the compiled step names it
+    (`tree.derived_request`). `listed` is whether the sum groups by it, where `refs` has a group's
+    own total too."""
+
+    versions: tuple[str, ...]
+    column: str
+    member: str
+    refs: tuple[str, ...] = ()
+    group: bool = False
+    unstated: tuple[str, ...] = ()
+    listed: bool = False
 
 
 class BuildFacts(_Member):
@@ -244,6 +263,8 @@ class BuildFacts(_Member):
     - `years_reported`: by base version, the years that a mean, a lowest value, a total over years
       or a growth counts as zero where a line has no row. A base of which no step counts such a year
       has no entry.
+    - `left_out`: what each member that a sum leaves out covered, by which a rebuild sums the same
+      rows, and by which a head is stale once a name covers something else (`builds.staleness`). The version's id depends on it (`version_id.derived_version_id`).
     - `findings`: what each of the version's `warnings` states, in their order. It is empty where
       the code of each tells its kind, as of a base version (`cautions_of`).
     """
@@ -255,6 +276,7 @@ class BuildFacts(_Member):
     variables: Mapping[str, VariableFacts] = {}
     names: Mapping[str, str] = {}
     years_reported: Mapping[str, YearsReported] = {}
+    left_out: tuple[LeftOutFacts, ...] = ()
     findings: tuple[FindingFacts, ...] = ()
 
     @property
@@ -282,14 +304,16 @@ def stored_facts(
     dimensions: Sequence[Mapping[str, object]] | None = None,
     warnings: Sequence[Mapping[str, object]] = (),
     party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
+    one_year_members: Sequence[Mapping[str, object]] | None = None,
+    has_one_year_members: bool = False,
     has_amounts: bool = False,
     amounts_unit: Mapping[str, object] | None = None,
     build: BuildFacts,
 ) -> dict[str, object]:
     """The document a version stores. A member given as `None` is left out, as are empty
     `warnings`. `unit` is always stated, and its `None` says that the rows are in several units or
-    name none. `amounts_unit` is stated only where the version `has_amounts` (`AMOUNT_COLUMNS`),
-    `None` included."""
+    name none. `amounts_unit` is stated only where the version `has_amounts` (`AMOUNT_COLUMNS`), and
+    `one_year_members` only where it `has_one_year_members`, `None` included."""
     members: dict[str, object] = {
         "release": release,
         "sentence": sentence or None,
@@ -309,9 +333,14 @@ def stored_facts(
         **{name: value for name, value in members.items() if value is not None},
         "unit": unit,
         **({"amounts_unit": amounts_unit} if has_amounts else {}),
+        **({ONE_YEAR_MEMBERS: one_year_members} if has_one_year_members else {}),
         BUILD: build.document,
     }
 
+
+ONE_YEAR_MEMBERS = "one_year_members"
+"""The stored member with the places and parties that a change over a sum adds in one of its two years
+alone (`calculation_facts.one_year_facts`). It is `None` where they are not known."""
 
 _OF_THE_STATEMENT = ("rules", "check", "findings")
 """The members of `BuildFacts` that a `Statement` has."""
@@ -352,12 +381,15 @@ def findings_of(cautions: Sequence[Caution]) -> tuple[FindingFacts, ...]:
 @dataclass(frozen=True, slots=True)
 class Statement:
     """What a version states of its figures that another build of the same rows can state
-    otherwise: its `cautions`, the `rules` of its build, and how the check of its amounts ended.
-    Every other member of the stored facts is bound to the rows or to the files, which print it."""
+    otherwise: its `cautions`, the `rules` of its build, how the check of its amounts ended, and its
+    `one_year_members`, by their name, empty where it states none. The rows do not tell those, so a
+    build that computes the sums under them again can say more. Every other member of the stored facts
+    is bound to the rows or to the files, which print it."""
 
     cautions: Sequence[Caution] = ()
     rules: int = 0
     check: CheckFacts | None = None
+    one_year_members: Mapping[str, object] = field(default_factory=dict)
 
     @classmethod
     def of(cls, facts: Mapping[str, object]) -> Statement:
@@ -367,6 +399,9 @@ class Statement:
             cautions=cautions_of(facts),
             rules=build.rules,
             check=build.check,
+            one_year_members={
+                name: value for name, value in facts.items() if name == ONE_YEAR_MEMBERS
+            },
         )
 
     def over(self, facts: Mapping[str, object]) -> dict[str, object]:
@@ -378,7 +413,12 @@ class Statement:
         build = cast("Mapping[str, object]", _in_format(facts).get(BUILD, {}))
         warnings = [each.warning for each in self.cautions]
         return {
-            **{name: value for name, value in facts.items() if name != "warnings"},
+            **{
+                name: value
+                for name, value in facts.items()
+                if name not in ("warnings", ONE_YEAR_MEMBERS)
+            },
+            **self.one_year_members,
             **({"warnings": warnings} if warnings else {}),
             BUILD: {
                 **{name: value for name, value in build.items() if name not in _OF_THE_STATEMENT},
@@ -438,6 +478,7 @@ __all__ = [
     "BUILD",
     "BUILD_RULES",
     "FACTS_FORMAT",
+    "ONE_YEAR_MEMBERS",
     "SERVED_PERIODS",
     "AmountsFacts",
     "BuildFacts",

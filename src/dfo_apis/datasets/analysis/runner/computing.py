@@ -29,6 +29,7 @@ from dfo_analysis_engine.run.evaluate import (
     may_add,
     verb_of,
 )
+from dfo_analysis_engine.run.one_year import RootRead, newest_known
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.datasets.admission import pricing
@@ -52,6 +53,12 @@ from dfo_apis.datasets.analysis.recipes.output_digest import (
     minted_variable_names,
     output_digest,
     stat_vars,
+)
+from dfo_apis.datasets.analysis.runner.covering import (
+    moved_roots,
+    source_core_contributors,
+    source_covers,
+    with_left_out,
 )
 from dfo_apis.datasets.analysis.runner.planning import (
     Engine,
@@ -713,6 +720,7 @@ def _evaluated_tree[Known](
             ref=root.frame,
             frame=frame,
             carried=root.carried if root.carried is not None else CarriedFacts(),
+            read=RootRead(**root.version()),
         )
         for index, (root, frame) in enumerate(zip(ordered, frames, strict=True))
     }
@@ -743,6 +751,11 @@ def _evaluated_tree[Known](
                 is_ratio=is_ratio,
                 asked=asked,
                 rules=rules,
+                covers=source_covers(codes, rules, ordered),
+                newest_year=_newest_year(ordered),
+                core_contributors=source_core_contributors(codes, rules, ordered),
+                root_sums=None if rules is None else rules.root_sums,
+                states_sums=rules is not None and rules.states_sums,
             ),
         )
     except AnalysisRefused as refused:
@@ -768,13 +781,28 @@ def _evaluated_tree[Known](
     return Computed(
         evaluation=evaluation,
         # Without their read handles, so a computed frame has no root's bytes.
-        roots=tuple(replace(root, source=None) for root in ordered),
+        roots=tuple(
+            replace(root, source=None, newest_year=None, bilateral_flows_alone=None)
+            for root in ordered
+        ),
         root_variables=root_variables,
         output_digest=output_digest(evaluation.frame, names),
         facts_basis=facts_basis(evaluation, order),
         overlapping=overlapping,
         overlap_check=None if overlap_reads is None else overlap_reads.outcome,
     )
+
+
+def _newest_year(roots: Sequence[ResolvedRoot]) -> Callable[[frozenset[int]], int | None]:
+    """The newest year any of the roots at the indices given reports, `None` where one of them
+    does not know its own (`ResolvedRoot.newest_year`)."""
+
+    def of(indices: frozenset[int]) -> int | None:
+        return newest_known(
+            [None if (read := roots[index].newest_year) is None else read() for index in indices]
+        )
+
+    return of
 
 
 def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] | None:
@@ -992,6 +1020,13 @@ def compute_analysis[Known](
     """
     working, roots = plan_roots(request, source=source, bounds=bounds, pinned_records=True)
     resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
+    working = with_left_out(
+        working,
+        resolved,
+        codes=source.code_index,
+        rules=source.rules(),
+        moved=() if request.latest is False else moved_roots(roots, resolved),
+    )
     working, resolved = merged_roots(working, resolved)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
     held = amount_rows(working, located, memberships=memberships)
@@ -1045,12 +1080,13 @@ def compute_analysis[Known](
 # engine states `entities_summable` (`dfo_client_contract.analysis_summary`), which no answer
 # of format 13 states. Format 15 states `series_points` beside a per-period list's cut
 # (`dfo_client_contract.analysis_summary`). On dev, the build at 64c4ca3 also stored format 14
-# answers that state them, which a build older than it would serve on a rollback. The format is
-# a member of every
+# answers that state them, which a build older than it would serve on a rollback. Format 16
+# states `one_year_members` for a change over a sum (`dfo_analysis_engine.run.one_year`). The
+# format is a member of every
 # request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
 # of every verb, misses once and is computed again, and every derived frame's move facts record
 # is written again under the new stamp.
-ANSWER_FORMAT = "analysis_answer/15"
+ANSWER_FORMAT = "analysis_answer/16"
 
 OVERLAP_CHECK_FORMAT = 2
 """The format of what an answer states of the amounts its sums count twice

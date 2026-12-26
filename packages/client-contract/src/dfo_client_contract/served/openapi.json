@@ -7540,6 +7540,21 @@
             "title": "Warnings",
             "description": "the Datasets warnings of the frame, whatever `include` names: `reporters_summed` when a value of a step, or of a root version's own sum, adds the rows of two or more reporting organisations whose accounts overlap; empty when there are none"
           },
+          "one_year_members": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OneYearMembers"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "One Year Members",
+            "description": "for a tree with a growth over a sum: the members the sum pooled that have a figure in one of the two years compared and none in the other, one entry per change and pooled place or party role, whatever `include` names; empty when every such member has both. Absent when the tree computes no such change, and when its rows do not show the members, as for a root read already summed over them"
+          },
           "resolved_roots": {
             "anyOf": [
               {
@@ -16191,6 +16206,28 @@
         ],
         "title": "FramePending"
       },
+      "FrameRef": {
+        "properties": {
+          "spec_id": {
+            "type": "string",
+            "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+            "title": "Spec Id"
+          },
+          "content_version": {
+            "type": "string",
+            "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+            "title": "Content Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec_id",
+          "content_version"
+        ],
+        "title": "FrameRef",
+        "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value."
+      },
       "FrameStructuralViewResponse": {
         "properties": {
           "dimensions": {
@@ -17944,6 +17981,26 @@
         ],
         "title": "MeasureAxisValue",
         "description": "One measure axis and the value a measure partition holds on it (see\nResolvedSpec.measure_axis_values)."
+      },
+      "MemberFigure": {
+        "properties": {
+          "member": {
+            "type": "string",
+            "title": "Member"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "member",
+          "amount"
+        ],
+        "title": "MemberFigure",
+        "description": "One member and the sum of its rows in the one year it has any."
       },
       "MemberItem": {
         "properties": {
@@ -19731,6 +19788,133 @@
         ],
         "title": "ObservationsOmission",
         "description": "Why a SpecObservations payload carries no series, made unconditional:\nevery _fetch_observations call that reaches a \"nothing to show\" outcome\nsets this field instead of leaving the whole payload absent, so a client\nis never left guessing which of at least a dozen distinct causes\nproduced an empty preview.\n\nreason is a warning code from dfo_apis.search.models.parts.warning_codes (see\nObservationsOmissionReason's own docstring for the closed vocabulary and\nwhy it is duplicated here rather than imported) -- the SAME code the\naccompanying Warning carries when one is also emitted, so a client reads\none vocabulary rather than two. Not every reason accompanies a Warning:\na genuinely uninteresting omission (nothing was ever there to probe)\ncarries no diagnostic Warning of its own, but always carries this field.\n\nThe converse also holds, and the pairing is not exhaustive: a reason\narriving as a bare Warning with `omitted` absent means partial coverage,\nnot absence -- a fetch that delivered some series would never set this\nfield, but can warn (`observations_probe_failed` on a partially hard-\nfailed fetch, and `observations_timed_out` on one some of whose pairs\ncrossed the deadline).\n\nWhenever `omitted` is set, SpecObservations.series is `[]`, total_obs is\n`0`, and truncated is `false`, so a client reading `series ?? []` and\nignoring `omitted` sees an ordinary empty result, with no schema_version\nbump needed to stay compatible.\n\npairs/cap: populated only for reason==\"observations_preview_too_large\" --\nthe (stat_var, role_tuple) pair (or pair x elected-combination\ndispatch-item, or distinct-stat_var) count that was compared against the\nceiling it crossed, and that ceiling itself. Lets a client render \"this\nselection has {pairs} series, above the {cap} the preview fetches\"\nwithout re-deriving either number.\n\ndispatched: how many (stat_var, role_tuple) pairs this call actually\ndispatched. Populated for reason==\"observations_no_points\",\n\"observations_probe_failed\", \"observations_no_matching_source\", and\n\"observations_timed_out\" -- every reason a dispatch actually happened\nfor; None for a reason reached before dispatch (e.g.\n\"observations_nothing_to_probe\").\n\nempty: dispatched pairs that carried no data on their own facet.\nPopulated only for reason==\"observations_no_points\".\n\nhard_failed: dispatched pairs whose fetch itself failed. Populated for\nreason==\"observations_no_points\" (always 0 there -- a nonzero count\nmeans reason is \"observations_probe_failed\" instead) and for\n\"observations_probe_failed\" itself (the nonzero count that produced\nthat reason); None elsewhere.\n\nfacet_rejected: dispatched pairs a bound facet_filter (or currency\nconversion) rejected. Populated for reason==\"observations_no_points\"\n(always 0 there -- a nonzero count means reason is\n\"observations_no_matching_source\" instead) and for\n\"observations_no_matching_source\" itself; None elsewhere.\n\nEvery field left None where the branch that produced this omission has\nno meaningful count for it."
+      },
+      "OneYearGroup": {
+        "properties": {
+          "key": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Key",
+            "description": "the entity whose change it is, by role column; empty for the one change of an ungrouped total"
+          },
+          "value_start": {
+            "type": "number",
+            "title": "Value Start",
+            "description": "the total of `window_start`"
+          },
+          "value_end": {
+            "type": "number",
+            "title": "Value End",
+            "description": "the total of `window_end`"
+          },
+          "start_only": {
+            "$ref": "#/components/schemas/YearFigures"
+          },
+          "end_only": {
+            "$ref": "#/components/schemas/YearFigures"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "value_start",
+          "value_end",
+          "start_only",
+          "end_only"
+        ],
+        "title": "OneYearGroup",
+        "description": "One change and the members behind it that have a figure in one of its two years."
+      },
+      "OneYearMembers": {
+        "properties": {
+          "frame": {
+            "$ref": "#/components/schemas/FrameRef",
+            "description": "the frame of totals the change reads"
+          },
+          "roots": {
+            "items": {
+              "$ref": "#/components/schemas/RootRead"
+            },
+            "type": "array",
+            "title": "Roots",
+            "description": "the dataset versions the change's rows come from. In each group listed, every member of `role` whose rows of these the totals add, with a figure in one of the two years alone, is named or counted"
+          },
+          "window_start": {
+            "type": "string",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "type": "string",
+            "title": "Window End"
+          },
+          "end_is_latest": {
+            "type": "boolean",
+            "title": "End Is Latest",
+            "description": "whether `window_end` is the newest year the sources of `roots` report for the variables read, whatever years were asked for, so a missing figure may be one not yet published. A year reported in part counts and a projected one does not. False when a later year is reported, and when the newest year is not known"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role",
+            "description": "the role column whose members these are"
+          },
+          "groups_compared": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groups Compared",
+            "description": "how many groups the change compares that the answer's frame holds, with such a member or without; those with one are `groups` and `groups_omitted`"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit",
+            "description": "the unit of every amount"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/OneYearGroup"
+            },
+            "type": "array",
+            "title": "Groups",
+            "description": "at most 100 of the groups with such a member that the answer's frame holds, those whose `end_only` amount less their `start_only` amount is the largest share of their absolute change first"
+          },
+          "groups_omitted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groups Omitted",
+            "description": "how many more groups have such a member; each has a share no larger than that of the last group listed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "frame",
+          "roots",
+          "window_start",
+          "window_end",
+          "end_is_latest",
+          "role",
+          "groups_compared",
+          "unit",
+          "groups",
+          "groups_omitted"
+        ],
+        "title": "OneYearMembers",
+        "description": "For one change and one role its sums pooled, the members with a figure in one of the two\nyears alone. Two roles of one change count the same rows, so their amounts do not add."
       },
       "OpenAxisValueCount": {
         "properties": {
@@ -25956,6 +26140,38 @@
         ],
         "title": "GraphRootEntry",
         "description": "A place to start listing from, with the length of its list."
+      },
+      "RootRead": {
+        "properties": {
+          "spec_id": {
+            "type": "string",
+            "title": "Spec Id"
+          },
+          "content_version": {
+            "type": "string",
+            "title": "Content Version"
+          },
+          "base_content_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Content Version",
+            "description": "the version `content_version` was summed from, where it was"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec_id",
+          "content_version"
+        ],
+        "title": "RootRead",
+        "description": "The dataset version a root reads."
       },
       "RootRendering": {
         "properties": {
@@ -34081,6 +34297,37 @@
         ],
         "title": "YearCoverage",
         "description": "What the coverage index counts in one calendar year over the series a frame's\nrequests read: the series holding an observation in it and, under `role_counts`, the\ndistinct members of each role those series carry. A role is keyed by the `label` of its\nentry in the frame's `coverage.dimensions`."
+      },
+      "YearFigures": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount",
+            "description": "the sum of every counted member's figures"
+          },
+          "largest": {
+            "items": {
+              "$ref": "#/components/schemas/MemberFigure"
+            },
+            "type": "array",
+            "title": "Largest",
+            "description": "the 3 counted members of largest absolute amount, largest first"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "count",
+          "amount",
+          "largest"
+        ],
+        "title": "YearFigures",
+        "description": "The members with a figure in this year and none in the other."
       },
       "YearRange": {
         "properties": {

@@ -14,6 +14,7 @@ class CellRules:
     """The rules of a source that knows no more of its frames than their cells state."""
 
     latest_asked: LatestAsked | None = None
+    states_sums = False
 
     def rules(self) -> Self:
         return self
@@ -29,6 +30,21 @@ class CellRules:
 
     def compared_unit(self, unit: UnitCell | None, known: object) -> ComparedUnit:
         return ComparedUnit(key=unit)
+
+    def covers(self, _resolved: object) -> None:
+        return None
+
+    def core_contributors(self, _resolved: object) -> None:
+        return None
+
+    def recorded_covers(self, _read: object, *, grouped: object) -> None:
+        return None
+
+    def record_left_out(self, _read: object, _entries: object, *, grouped: object) -> None:
+        return None
+
+    def root_sums(self, _content_version: str) -> tuple[()]:
+        return ()
 
     def zero_years(self, _tree: Mapping[str, Any]) -> None:
         return None

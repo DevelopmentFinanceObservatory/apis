@@ -75,6 +75,11 @@ def _stored_validator() -> jsonschema.Draft202012Validator:
     written = ("data_built_at", "release", "sentence", "rows_sha256", "coverage", "series")
     written += ("series_total", "unit", "preview", "citation", "dimensions", "warnings")
     written += ("party_totals_left_out", "amounts_unit")
+    components = _strict_contract()["components"]
+    # A route adds `end_is_latest` as it reads an entry (`dfo_apis.v2.latest_ends`).
+    entry = dict(components["schemas"]["OneYearMembers"])
+    entry["properties"] = {k: v for k, v in entry["properties"].items() if k != "end_is_latest"}
+    entry["required"] = [each for each in entry["required"] if each != "end_is_latest"]
     digest = {
         "type": "object",
         "additionalProperties": False,
@@ -91,6 +96,7 @@ def _stored_validator() -> jsonschema.Draft202012Validator:
         "properties": {
             "facts_format": {"const": FACTS_FORMAT},
             **{name: {"$ref": base + name} for name in written},
+            "one_year_members": {"type": ["array", "null"], "items": entry},
             "files": {
                 "type": "object",
                 "additionalProperties": False,
@@ -99,7 +105,7 @@ def _stored_validator() -> jsonschema.Draft202012Validator:
             },
             BUILD: {"type": "object"},
         },
-        "components": _strict_contract()["components"],
+        "components": components,
     }
     return jsonschema.Draft202012Validator(schema)
 

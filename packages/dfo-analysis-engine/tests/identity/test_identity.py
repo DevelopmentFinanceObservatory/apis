@@ -388,6 +388,12 @@ def _normal_form_of(op_spec: dict[str, object]) -> dict[str, object]:
         ("rank", {"rank_by": ["reporter"]}, "partition_by", ["recipient"]),
         ("rank", {"rank_by": ["reporter"]}, "allow_sparse_breakdowns", True),
         ("aggregate", {"aggregation": "sum"}, "allow_sparse_breakdowns", True),
+        (
+            "aggregate",
+            {"aggregation": "sum"},
+            "leave_out",
+            [{"column": "reporter", "values": ["dcid:USA"]}],
+        ),
     ],
 )
 def test_an_unset_added_parameter_stays_out_of_the_preimage_and_a_set_one_enters(
@@ -401,6 +407,48 @@ def test_an_unset_added_parameter_stays_out_of_the_preimage_and_a_set_one_enters
     assert name not in build_op_spec_preimage(unset)["parameters"]
     assert build_op_spec_preimage(set_)["parameters"][name] == value
     assert op_spec_hash_for(set_) != op_spec_hash_for(unset)
+
+
+def test_leave_out_mints_one_hash_however_its_members_are_listed() -> None:
+    def summed(*entries: tuple[str, list[str]]) -> str:
+        return op_spec_hash_for(
+            OpSpecAdapter.validate_python(
+                {
+                    "verb": "aggregate",
+                    "frame_ref": SNAPSHOT_REF,
+                    "aggregation": "sum",
+                    "leave_out": [
+                        {"column": column, "values": values} for column, values in entries
+                    ],
+                }
+            )
+        )
+
+    assert summed(("reporter", ["a", "e\u0301"]), ("sector", ["x"])) == summed(
+        ("sector", ["x", "x"]), ("reporter", ["\u00e9"]), ("reporter", ["a"])
+    )
+
+
+def test_a_left_out_names_coverage_moves_the_hash_and_its_listing_order_does_not() -> None:
+    def summed(*refs: str, **stated: object) -> str:
+        entry = {
+            "column": "reporter",
+            "values": ["g7"],
+            "covered": {"g7": {"refs": list(refs), **stated}},
+        }
+        return op_spec_hash_for(
+            OpSpecAdapter.validate_python(
+                {
+                    "verb": "aggregate",
+                    "frame_ref": SNAPSHOT_REF,
+                    "aggregation": "sum",
+                    "leave_out": [entry],
+                }
+            )
+        )
+
+    assert summed("a", "b") == summed("b", "a", "b") == summed("a", "b", group=False)
+    assert len({summed("a", "b"), summed("a"), summed("a", "b", group=True)}) == 3
 
 
 def test_partition_by_is_sorted_before_minting() -> None:

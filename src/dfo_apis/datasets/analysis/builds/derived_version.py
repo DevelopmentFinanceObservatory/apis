@@ -198,6 +198,8 @@ def derived_facts(
     price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None,
     warnings: Sequence[Mapping[str, object]] = (),
     party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
+    one_year_members: Sequence[Mapping[str, object]] | None = None,
+    changes_a_sum: bool = False,
     quotient_prices: PriceBasis | None = None,
     share: ShareAmounts | None = None,
     sentence: str | None = None,
@@ -211,7 +213,9 @@ def derived_facts(
     A row `continuing` admits folds into the `series` entry it continues and into `series_total`
     (`facts.folded_series`). `price_basis` gives the price basis of its native units of money by
     `stat_var` (`NativePrices.named_basis`), and `quotient_prices` that of the sides of its
-    quotients. `party_totals_left_out` are the group totals its inputs were read without. For a
+    quotients. `party_totals_left_out` are the group totals its inputs were read without, and
+    `one_year_members` those of a change (`calculation_facts.one_year_facts`), which a version that
+    `changes_a_sum` states also where they are not known. For a
     version of the rows of a share, `share` has the amounts, which the preview states too.
     `sentence` is the calculation's. Its citation and dimensions come from the base versions
     `bases` under it (`calculation_facts`). The `series` and the `preview` have the `names` of
@@ -250,6 +254,8 @@ def derived_facts(
         files=files_facts(files),
         warnings=warnings,
         party_totals_left_out=party_totals_left_out,
+        one_year_members=one_year_members,
+        has_one_year_members=changes_a_sum or one_year_members is not None,
         has_amounts=share is not None,
         amounts_unit=None if share is None else share.unit,
         build=build,

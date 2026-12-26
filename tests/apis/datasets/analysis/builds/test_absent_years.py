@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
 from dfo_analysis_engine.definition.lines import Lines
-from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds import absent_years
 from dfo_apis.datasets.analysis.builds.absent_years import runs, with_codes, years_in
 from dfo_apis.datasets.analysis.builds.findings import (
@@ -185,7 +185,8 @@ def _evaluated(
     definition = canonical_definition(
         {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": named}
     )
-    lines = {"a": Lines(keys=frozenset(keys), base=True)}
+    slots = frozenset(keys) - {"provider", "recipient"}
+    lines = {"a": Lines(keys=frozenset(keys), slots=slots, base=True)}
     read = source.reading(definition)
     computed = compute_analysis(
         derived_request(definition, versions={"a": _A}, lines=lines),
@@ -491,6 +492,8 @@ def test_the_codes_of_a_line_say_which_variables_it_adds():
     assert under("stat_var_crsPurpose", first) == ({schools}, first)
     assert under("stat_var", budgets) == ({budgets}, budgets)
     assert under("stat_var_crsPurpose", "CRSPurposeCode99999") == (set(), "CRSPurposeCode99999")
+    training = frozenset({("stat_var_crsPurpose", frozenset({first}))})
+    assert with_codes(refs, index)(frozenset(), training) == ({budgets}, f"but {first}")
     # Neither the name of a sum nor a code that every variable has leaves one out.
     assert under("stat_var", "ops_" + "a" * 32) is None
     assert under("stat_var_crsTypeOfFlow", "CRSTypeOfFlow10") is None
@@ -508,6 +511,100 @@ def test_a_total_of_donors_counts_a_year_any_of_them_reported():
     assert together == {_AGO: 12 / 5}
     # Each has its own years, and Germany, with no row at all, has no average.
     assert apart == {_FRA: 10 / 3, _KOR: 1.0}
+
+
+@dataclass(kw_only=True)
+class _Health(_Aid):
+    """Health aid to Angola by its purpose, a row's first cell."""
+
+    def version(self, version_id: str) -> Any:
+        version = super().version(version_id)
+        version.manifest["trace"]["resolved_stat_vars"] = [
+            {"ref": f"dcid:{variable}"} for variable in _BY_PURPOSE.values()
+        ]
+        return version
+
+    def stored_frame(self, version: Any) -> Any:
+        columns = ("stat_var", "stat_var_crsPurpose", "financingProvider", "financingRecipient")
+        return frame_of_rows(
+            (*columns, "time_period", "value", "provenance", "unit"),
+            [
+                (f"dcid:{_BY_PURPOSE[code]}", code, _FRA, to, str(year), value, "p", "USD")
+                for code, to, year, value in self.rows_held
+            ],
+        )
+
+
+_BY_PURPOSE = {f"CRSPurposeCode{n}": _CREDITOR.replace("11330", n) for n in _PURPOSES}
+_TRAINING, _SCHOOLS = _BY_PURPOSE
+_ALL, _LATE = range(2018, 2023), range(2020, 2023)
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["named", "open"])
+@pytest.mark.parametrize("column", ["provider", "recipient", "crsPurpose"])
+@pytest.mark.parametrize(
+    "then",
+    [{**_MEAN, "by": []}, {**_CHANGE, "operation": "difference"}],
+    ids=["average", "change"],
+)
+def test_a_year_that_only_a_member_left_out_reported_is_no_year_of_the_others(then, column, named):
+    """One member has 10 in each of five years, and the others 5 in the last three of them. The
+    total of all donors reported in every year, as the member did."""
+    gone, kept = {
+        "provider": (_FRA, _DEU),
+        "recipient": (_KEN, _AGO),
+        "crsPurpose": (_TRAINING, _SCHOOLS),
+    }[column]
+
+    def cells(member: str) -> tuple[str, str]:
+        return (_FRA, member) if column == "recipient" else (member, _AGO)
+
+    amounts = [(gone, _ALL, 10.0), (kept, _LATE, 5.0)]
+    rows = [(*cells(member), year, value) for member, years, value in amounts for year in years]
+    held: list[Any] = []
+    for number, (member, years, _) in enumerate(amounts):
+        donor, recipient = (_FRA, _AGO) if column == "crsPurpose" else cells(member)
+        variable = _BY_PURPOSE[member] if column == "crsPurpose" else _NET
+        held.append((variable, f"f{number}", donor, recipient, list(years)))
+        if column == "provider":
+            held.append((_NET, f"f{number}", "DACOfficialDonors", recipient, list(years)))
+    index = build_coverage_index(
+        held,
+        role_names=dict.fromkeys(
+            (variable for variable, *_ in held),
+            RoleNames(donor="financingProvider", recipient="financingRecipient"),
+        ),
+    )
+    source = _source(rows, _REPORTED, provider=(), coverage=lambda: index)
+    if named:
+        parties = {"provider": [_FRA, _DEU], "recipient": [_KEN, _AGO]}
+        source.definition = {**cast(Any, source.definition), "roles": parties}
+    if column == "crsPurpose":
+        held_by = {each.name: getattr(source, each.name) for each in fields(source) if each.init}
+        source = _Health(**held_by)
+    keys = ("provider", "recipient", *(["crsPurpose"] if column == "crsPurpose" else []))
+    total = {"as": "t", "op": "aggregate", "by": ["period"], "operation": "sum"}
+
+    def figures(source: _Aid, *steps: Mapping[str, Any]) -> tuple[Any, Any]:
+        try:
+            found, _, read = _run(source, *steps, keys=keys)
+        except AnalysisRefused as refused:
+            return refused.code, None
+        return found, read
+
+    without = {**total, "leave_out": [{"column": column, "values": [gone]}]}
+    others = {"as": "k", "op": "filter", "where": {"column": column, "in": [kept]}}
+
+    found, read = figures(source, without, then)
+
+    assert found == figures(source, others, total, then)[0]
+    if then["op"] == "growth":
+        assert found is RefusalCode.GROWTH_GAP_YEAR
+        return
+    assert found == {None: 5.0}
+    nothing = build_coverage_index([], role_names={})
+    recorded = {"recorded_years": read.years_reported, "recorded_left_out": read.left_out}
+    assert figures(replace(source, coverage=lambda: nothing, **recorded), without, then)[0] == found
 
 
 def _divided(operation: str, where: Mapping[str, Any]) -> list[dict[str, Any]]:

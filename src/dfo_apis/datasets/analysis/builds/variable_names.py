@@ -65,10 +65,13 @@ from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryError
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import registry_projection
-from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, fitted
+from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.records.steps import Step
+from dfo_data_tools.description.text.names import Name, shared_room
 from dfo_data_tools.description.text.steps_text import (
+    NAMED_LEFT_OUT,
+    Lead,
     PartyCounts,
     PartyNouns,
     closed_name,
@@ -81,6 +84,7 @@ from dfo_data_tools.description.text.steps_text import (
 )
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import level_axes
+from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 from dfo_data_tools.indexes.code_index.views.labels import family_label, variable_measure_label
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import with_publisher_name
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
@@ -89,6 +93,7 @@ from dfo_data_tools.indexes.unit_words.price_basis import (
     price_basis_option_label,
     price_basis_phrase,
 )
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -139,30 +144,51 @@ def _of_code_itself(label: str) -> str:
     return f"{start}{_ON_ITSELF}{ending}"
 
 
-def joined_within_label_max(first: str, joiner: str, second: str) -> str:
+def joined_within_label_max(first: Name, joiner: str, second: Name) -> Name:
     """Two sides of a variable's name joined within `LABEL_MAX`, so both sides and the joiner stay
     in the name. A side is shortened before the members listed at its end. Where those lists of
-    both sides would take more than half of `LABEL_MAX`, both are dropped."""
-    if len(joined := f"{first} {joiner} {second}") <= LABEL_MAX:
+    both sides would take more than half of `LABEL_MAX`, both are dropped. A name that says who is
+    left out is kept in its parts, which `as_label` fits."""
+    joined = first.joined(joiner, second)
+    if joined.omits or len(str(joined)) <= LABEL_MAX:
         return joined
-    (start, ending), (other, last) = split_name(first), split_name(second)
+    (start, ending), (other, last) = split_name(str(first)), split_name(str(second))
     if len(ending) + len(last) > LABEL_MAX // 2:
         ending = last = ""
     room = LABEL_MAX - len(f"{ending} {joiner} {last}")
-    start, other = map(closed_name, fitted((start, other), room=room))
-    return f"{start}{ending} {joiner} {other}{last}"
+    start, other = map(closed_name, shared_room((start, other), room))
+    return Name.of(f"{start}{ending} {joiner} {other}{last}")
 
 
-def step_names(steps: Sequence[Step], vocabulary: Vocabulary) -> dict[str, str]:
+def step_names(
+    steps: Sequence[Step],
+    vocabulary: Vocabulary,
+    *,
+    families: Mapping[str, FlowFamily] = MappingProxyType({}),
+) -> dict[str, Name]:
     """The name of what each of `steps` gives, by its id, its two sides within `LABEL_MAX`
-    characters. The computed frames of `/api` (`dfo_apis.presentation.frames.labels`) and the
-    calculations of `/v2` both have their names from here."""
-    return step_output_names(steps, vocabulary, join=joined_within_label_max)
+    characters. `families` has the flow family of the datasets read, by id. The computed frames of
+    `/api` (`dfo_apis.presentation.frames.labels`) and the calculations of `/v2` both have their
+    names from here."""
+    return step_output_names(steps, vocabulary, join=joined_within_label_max, families=families)
 
 
-def as_label(name: str) -> str:
-    """The `name` of a variable as a label of its own: capitalised and within `LABEL_MAX`."""
-    return cut_name(name[:1].upper() + name[1:], LABEL_MAX)
+_JOINED_ROOM = 40
+"""The characters of `LABEL_MAX` that a name that says who is left out keeps free among the names of
+several variables. A chart of them joins an observation group's place labels to its variable's and
+shortens the longest from its end (`dfo_data_tools.assembler.mint.builders.build_line_chart`), where
+the members left out are, and `names_apart` puts words after it."""
+
+
+def as_label(name: Name | str, *, several: bool = False) -> str:
+    """The `name` of a variable as a label of its own, or as one of `several`: capitalised and
+    within `LABEL_MAX`. One that says who is left out is shortened in the names of its inputs, so
+    that it still says so."""
+    if isinstance(name, Name) and name.omits:
+        text = name.within(LABEL_MAX - (_JOINED_ROOM if several else 0))
+        return text[:1].upper() + text[1:]
+    text = str(name)
+    return cut_name(text[:1].upper() + text[1:], LABEL_MAX)
 
 
 def family_name(definition: Mapping[str, Any], *, index: CodeIndex) -> str | None:
@@ -327,34 +353,43 @@ def written_labels(
     if led:
         enrichment = PublisherNames(enrichment)
     versions, definitions = lineage(version, also=_summed_datasets(wanted))
-    names: Mapping[str, str] = {}
+    names: Mapping[str, Name] = {}
     titles: Mapping[str, str] = {}
+    families: Mapping[str, FlowFamily] = {}
     output = Output("")
     calculation = Calculation(versions, definitions, led=led)
     if version.version_id in versions:
         output = calculation.output(version.version_id)
-        if wanted:
+        families = _families(calculation)
+        leaves_out = any(not isinstance(lead, str) for _, leads in output.own for lead in leads)
+        if wanted or leaves_out:
             titles = _base_titles(calculation, enrichment=enrichment, deadline=deadline)
-            names = step_names(calculation.named, release_vocabulary(titles))
+        if wanted:
+            names = step_names(calculation.named, release_vocabulary(titles), families=families)
+    vocabulary = release_vocabulary(titles)
     rows: dict[str, str] = {}
     # A name rests on every variable the rows can have, so it is the same however few are read.
     held = {each.ref for each in output.variables if each.ref is not None}
     for ref in sorted({ref for ref in wanted if ref in refs} | (held if wanted else set())):
         if ref.startswith(_SUM):
             name = _sum_name(ref, calculation=calculation, titles=titles, names=names)
-            name = name and led_name(name, _leads(ref, output, calculation))
+            if name is not None:
+                leads, of = _leads(ref, output, calculation)
+                name = led_name(name, leads, vocabulary, family=_shared(of, families))
         else:
             name = _step_name(ref, output.variables, names, sure=False)
-        rows[ref] = CALCULATED if name is None else as_label(name)
+        rows[ref] = CALCULATED if name is None else as_label(name, several=len(held) > 1)
     for ref, label in sorted(plain.items()):
-        if leads := _leads(ref, output, calculation):
-            rows[ref] = labels[ref] = as_label(led_name(label, leads))
+        leads, of = _leads(ref, output, calculation)
+        if leads:
+            named = led_name(label, leads, vocabulary, family=_shared(of, families))
+            rows[ref] = labels[ref] = as_label(named, several=len(held) > 1)
     by_ref = {each.ref: each for each in output.variables if each.ref is not None}
     rows = names_apart(
         rows,
         steps=calculation.named,
         written={ref: by_ref[ref].step if ref in by_ref else ref for ref in rows},
-        vocabulary=release_vocabulary(titles),
+        vocabulary=vocabulary,
         limit=LABEL_MAX,
     )
     for ref in list(labels):
@@ -383,12 +418,14 @@ class CalculationWords:
     calculation under it, down to the base datasets, in one list whose last step gives its rows.
     No step has a count or a unit, which no definition states. They are `None` where a `growth`
     starts or ends at a period that only a build knows. `name` is what its rows are called, `None`
-    where its last step has no name."""
+    where its last step has no name. `families` has the flow family of each base dataset that has
+    one."""
 
     titles: Mapping[str, str]
     labels: Mapping[str, str]
     steps: Sequence[Step] | None
-    name: str | None
+    name: Name | None
+    families: Mapping[str, FlowFamily] = MappingProxyType({})
 
     def sentence(
         self,
@@ -410,6 +447,7 @@ class CalculationWords:
             parties=parties,
             counts=counts,
             zero_years={self.steps[-1].id} if zero_year else (),
+            families=self.families,
         ).served
         return str(served[-1]["text"]) if served else None
 
@@ -434,17 +472,48 @@ def calculation_words(
     last = calculation.output(version.version_id).step
     named = _base_titles(calculation, enrichment=enrichment, deadline=deadline)
     bases = {row.dataset_id for row in versions.values() if not row.inputs}
+    families = _families(calculation)
     return CalculationWords(
         titles={ref: name for ref, name in named.items() if ref in bases},
         labels={ref: name for ref, name in named.items() if ref not in bases},
         steps=steps_under(last, calculation.steps),
-        name=step_names(calculation.named, release_vocabulary(named)).get(last),
+        name=step_names(calculation.named, release_vocabulary(named), families=families).get(last),
+        families=families,
     )
 
 
-def _leads(ref: str, output: Output, calculation: Calculation) -> tuple[str, ...]:
-    """The words that say what the values under `ref`, a variable that no step of two sides wrote,
-    are of it (`lead_of`). Empty where the rows can have `ref` in two ways. A base whose trace
+def _families(calculation: Calculation) -> dict[str, FlowFamily]:
+    """The flow family of each base dataset under the calculation that has one, by id."""
+    index = current_release().views.code_index
+    families: dict[str, FlowFamily] = {}
+    for version in calculation.versions.values():
+        if version.inputs:
+            continue
+        refs = [ref.removeprefix("dcid:") for ref in version.resolved]
+        rows = [row for ref in refs if (row := index.statvar_by_dcid(ref)) is not None]
+        shape = calculation.definitions[version.dataset_id].get("shape", {})
+        family = flow_family(
+            index=index,
+            population_type=shape.get("population_type"),
+            stat_vars=refs,
+            members=[row.constraint_properties for row in rows],
+        )
+        if family is not None:
+            families[version.dataset_id] = family
+    return families
+
+
+def _shared(datasets: Collection[str], families: Mapping[str, FlowFamily]) -> FlowFamily | None:
+    """The one family of `datasets`, `None` where they have several or one has none."""
+    found = {families.get(each) for each in datasets}
+    return found.pop() if len(found) == 1 else None
+
+
+def _leads(
+    ref: str, output: Output, calculation: Calculation
+) -> tuple[tuple[Lead, ...], frozenset[str]]:
+    """What the values under `ref`, a variable that no step of two sides wrote, are of it
+    (`lead_of`), and the base datasets under the result. No leads where the rows can have `ref` in two ways. A base whose trace
     names no variables can have any variable."""
     own = output.own
     if ref.startswith(_SUM):
@@ -457,7 +526,7 @@ def _leads(ref: str, output: Output, calculation: Calculation) -> tuple[str, ...
         }
         own = [each for each in own if each[0] in having]
     found = {leads for _, leads in own}
-    return found.pop() if len(found) == 1 else ()
+    return found.pop() if len(found) == 1 else (), output.bases
 
 
 def with_names[T](value: T, names: Mapping[str, str]) -> T:
@@ -493,8 +562,8 @@ def is_calculated(ref: str) -> bool:
 
 
 def _step_name(
-    ref: str, written: Sequence[Written], names: Mapping[str, str], *, sure: bool
-) -> str | None:
+    ref: str, written: Sequence[Written], names: Mapping[str, Name], *, sure: bool
+) -> Name | str | None:
     """The name of the variable `ref`, one of `written`. With `sure`, `ref` may also be outside
     `written`, so only the step on record for it, or the only step there is, names it."""
     found = [each for each in written if each.ref == ref]
@@ -502,7 +571,8 @@ def _step_name(
         found = [each for each in written if each.ref is None]
         if sure and len(written) > 1:
             return None
-    return " or ".join(dict.fromkeys(names[each.step] for each in found)) or None
+    named = list({str(name): name for each in found if (name := names[each.step])}.values())
+    return named[0] if len(named) == 1 else " or ".join(map(str, named)) or None
 
 
 def _sum_name(
@@ -510,8 +580,8 @@ def _sum_name(
     *,
     calculation: Calculation,
     titles: Mapping[str, str],
-    names: Mapping[str, str],
-) -> str | None:
+    names: Mapping[str, Name],
+) -> Name | str | None:
     """The name of a sum of a dataset, or of one of its measures."""
     dataset_id, _, variable = ref.partition(".")
     views = current_release().views
@@ -564,7 +634,7 @@ def _named_by_the_graph(
     versions: Mapping[str, Naming], definitions: Mapping[str, Mapping[str, Any]]
 ) -> tuple[dict[str, str], set[str]]:
     """The one variable of each base dataset that has no title but its name, by dataset id, and
-    each member that a filter keeps and the code index does not name."""
+    each member that a filter keeps, or a sum leaves out, and the code index does not name."""
     index = current_release().views.code_index
     alone = {
         version.dataset_id: version.resolved[0].removeprefix("dcid:")
@@ -579,6 +649,14 @@ def _named_by_the_graph(
         for step in definition.get("steps", ())
         if step["op"] == "filter" and len(step["where"].get("in", ())) <= _NAMED_MEMBERS
         for ref in step["where"].get("in", ())
+        if index.code_by_dcid(ref) is None
+    }
+    members |= {
+        ref
+        for definition in definitions.values()
+        for step in definition.get("steps", ())
+        for entry in step.get("leave_out", ())
+        for ref in entry["values"][:NAMED_LEFT_OUT]
         if index.code_by_dcid(ref) is None
     }
     return alone, members

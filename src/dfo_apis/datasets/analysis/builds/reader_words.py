@@ -13,6 +13,10 @@ from typing import Any
 
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains
 from dfo_apis.datasets.shared_amounts import GROUP_TOTAL_REASON
+from dfo_data_tools.description.text.steps_text import (
+    core_contributions_text,
+    without_figures_text,
+)
 from dfo_data_tools.materialise.vocabulary.named_members import NAMED, listed, members_text
 
 _NAMED_SPANS = 3
@@ -154,6 +158,24 @@ def totals_cut_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     if periods := params.get("periods_without_rows"):
         text += f" Where only group totals are given, as for some series in {_periods(periods)}, "
         text += "nothing remains."
+    return text
+
+
+def leave_out_text(params: Mapping[str, Any], *, period: str) -> str:
+    """Who a sum leaves out, and what of them its figures still hold or lack. `period` is what one
+    of its periods is called."""
+    text = f"Left out of this sum: {members_text(params)}."
+    if contributors := params.get("core_contributors"):
+        every = len(contributors) == len(params["members"])
+        named = None if every else members_text({"members": contributors})
+        text += f" {core_contributions_text(named)}"
+    if absent := params.get("members_without_figures"):
+        named = members_text({"members": absent})
+        text += f" {without_figures_text(named, count=len(absent))}"
+    if short := params.get("periods_without_figures"):
+        text += (
+            f" In {_counted(len(short), period)} the sum covers, a member left out has no figures."
+        )
     return text
 
 
@@ -354,6 +376,7 @@ __all__ = [
     "cells_text",
     "kept_input",
     "keys_text",
+    "leave_out_text",
     "listed",
     "made_of_years",
     "measures_text",

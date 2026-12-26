@@ -209,6 +209,8 @@ _FIXED_COLUMNS = frozenset(
 ) | frozenset(FACET_IDENTITY_COLUMNS)
 
 
+_ISO_SUFFIXES = ("_iso2", "_iso3")
+
 # How many of a place-type column's distinct cells a `PlaceLevelsMixedError` names.
 _PLACE_TYPE_CAP = 10
 
@@ -282,10 +284,14 @@ def pooled_roles(frame: Frame, keys: Iterable[str]) -> tuple[str, ...]:
     party role (`dfo_analysis_engine.vocabulary.place_type.PARTY_ROLES`) outside `keys` is always
     pooled, whatever its type or kind column: the parties of one kind or
     type can total one another, and `without_party_totals` reads the role."""
-    kept = set(keys)
+    return _pooled(frame.columns, keys)
+
+
+def _pooled(columns: Iterable[str], keys: Iterable[str]) -> tuple[str, ...]:
+    kept = {*keys, *_FIXED_COLUMNS}
     return tuple(
         column
-        for column in role_columns(frame)
+        for column in columns
         if column not in kept and (column in PARTY_ROLES or type_column(column) not in kept)
     )
 
@@ -644,16 +650,14 @@ def _totals_left_out(table: pa.Table, *, role: str, is_total: pa.Array, keyed: b
     if not len(whole):
         return is_total
     members = table.filter(array_kernel("invert", is_total))
-    member_classes = _party_classes(members, role)
-    total_classes = _party_classes(totals, role)
+    member_classes = party_classes(members, role)
+    total_classes = party_classes(totals, role)
     member_names = distinct(members, role)
     kept = []
     for total in whole.to_pylist():
         total_class = total_classes.get(total)
         overlapping = [
-            member
-            for member in member_names
-            if total_class is None or member_classes.get(member) in (None, total_class)
+            member for member in member_names if may_hold(total_class, member_classes.get(member))
         ]
         if not overlapping:
             kept.append(total)
@@ -677,7 +681,14 @@ def _totals_left_out(table: pa.Table, *, role: str, is_total: pa.Array, keyed: b
     )
 
 
-def _party_classes(table: pa.Table, role: str) -> dict[str, str | None]:
+def may_hold(total_class: str | None, member_class: str | None) -> bool:
+    """Whether a party total of `total_class` may have the figures of a party of
+    `member_class`, each None when it names no one class. A total of one class has no party of
+    another."""
+    return total_class is None or member_class in (None, total_class)
+
+
+def party_classes(table: pa.Table, role: str) -> dict[str, str | None]:
     """The class of each `role` party in `table`: the `{role}_party_class` cell every one of
     its rows agrees on (`_agreed_cells`), or None when its rows disagree or agree on a cell
     outside `dfo_analysis_engine.vocabulary.place_type.PartyClass`, such as `untyped`. Empty when `table` includes no
@@ -827,6 +838,33 @@ def entity_roles(frame: Frame) -> tuple[str, ...]:
         column
         for column in role_columns(frame)
         if enrichment_role(column, roles=TYPED_ROLES) is None
+    )
+
+
+def iso_role(column: str, columns: Collection[str]) -> str | None:
+    """The role among `columns` whose ISO code column `column` is, else `None`."""
+    return next(
+        (
+            role
+            for suffix in _ISO_SUFFIXES
+            if column.endswith(suffix) and (role := column.removesuffix(suffix)) in columns
+        ),
+        None,
+    )
+
+
+def member_columns(columns: Collection[str], keys: Collection[str]) -> tuple[str, ...]:
+    """Those of a frame's `columns` that a sum grouped by `keys` reads by the members they name,
+    which a `leave_out` may name: every column of an entity that is one of `keys`, whose members the
+    sum lists, or that `pooled_roles` has, whose members it adds up. An ISO code column names the
+    members of another, so it is none."""
+    read = {*_pooled(columns, keys), *keys}.difference(_FIXED_COLUMNS)
+    return tuple(
+        column
+        for column in columns
+        if column in read
+        and enrichment_role(column, roles=TYPED_ROLES) is None
+        and iso_role(column, columns) is None
     )
 
 

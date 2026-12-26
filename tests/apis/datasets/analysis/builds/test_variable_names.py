@@ -123,6 +123,14 @@ _HEALTH, _EDUCATION = ({"column": "purpose", "in": [f"code/{c}"]} for c in ("hea
 _YEAR = {"column": "period", "comparison": "=", "value": 2020}
 _DONOR = {"column": "provider", "in": ["country/FRA"]}
 _SUM = _step("total", "aggregate", "aid", operation="sum", by=[])
+_WITHOUT_FRANCE = _step(
+    "rest",
+    "aggregate",
+    "aid",
+    operation="sum",
+    by=[],
+    leave_out=[{"column": "provider", "values": ["country/FRA"]}],
+)
 _POSITIONS = {"period": "all", "per_period": True, "limit": "all", "output": "position"}
 
 
@@ -414,6 +422,11 @@ def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, st
             ],
             f"Change in n{_LONG_TITLE[1:162]}, Guinea-Bissau minus France",
         ),
+        # Each step after a sum names who the sum leaves out.
+        (
+            [_WITHOUT_FRANCE, _step("s", "share", "rest", "gni", operation="share")],
+            "Gross ODA excluding France as a share of gross national income",
+        ),
         # A dataset of several variables that has no name of its own takes none of theirs.
         (
             [_step("s", "share", "many", "gni", operation="share")],
@@ -466,6 +479,10 @@ def test_a_sum_has_the_name_of_the_dataset_it_adds_up(named) -> None:
         _AID: "Gross ODA",
         _MADE: "Gross ODA as a share of gross national income",
     }
+
+
+def test_a_sum_that_leaves_members_out_names_them_for_the_dataset_it_adds_up(named) -> None:
+    assert named([_WITHOUT_FRANCE], (_AID,)) == {_AID: "Gross ODA excluding France"}
 
 
 def test_each_measure_of_a_dataset_summed_apart_has_its_own_name(named) -> None:

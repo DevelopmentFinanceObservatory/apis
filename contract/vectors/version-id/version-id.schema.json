@@ -140,6 +140,55 @@
         "party_totals": {
           "const": "left_out"
         },
+        "left_out_members": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "versions",
+              "column",
+              "member"
+            ],
+            "properties": {
+              "versions": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/versionId"
+                }
+              },
+              "column": {
+                "type": "string",
+                "minLength": 1
+              },
+              "member": {
+                "type": "string",
+                "minLength": 1
+              },
+              "refs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "group": {
+                "const": true
+              },
+              "unstated": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
         "preimage": {
           "$ref": "#/$defs/preimage"
         },

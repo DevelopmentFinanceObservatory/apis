@@ -159,6 +159,7 @@ from dfo_apis.datasets.execution.licences import restricted_sources
 from dfo_apis.datasets.execution.step_refusals import (
     Labels,
     levels_mixed_detail,
+    none_left,
     ratio_of_totals,
     step_refusal_detail,
 )
@@ -998,7 +999,9 @@ def _derived_outcome(
         )
         return None
     except AnalysisRefused as refused:
-        if refused.code is RefusalCode.OP_SPEC_INVALID and not isinstance(refused, PeriodReversed):
+        if refused.code is RefusalCode.OP_SPEC_INVALID and not (
+            isinstance(refused, PeriodReversed) or none_left(refused)
+        ):
             # The definition's steps passed `check_steps` when it was stored, so the call the
             # build made of them is at fault.
             raise
@@ -1979,8 +1982,9 @@ def step_refused_problem(
     (`step_refusals.step_refusal_detail`), with the inputs whose amounts are `at_one_date`. Where
     the definition says how to divide the totals of a ratio whose years a step adds, `next` stores
     the definition that does (`step_refusals.ratio_of_totals`). A step whose period ends before it
-    starts (`PeriodReversed`), the one invalid argument a build meets, is stored as the v2 problem
-    it answers, with a cause of its own and the step and its years as `params`."""
+    starts (`PeriodReversed`) is stored as the v2 problem it answers, with a cause of its own and
+    the step and its years as `params`. A sum that leaves out every member (`none_left`) has the
+    code of a step that reads no rows. A build meets no other invalid argument."""
     ceiling = refused.code is RefusalCode.FRAME_TOO_LARGE
     settled = ratio_of_totals(
         refused,
@@ -2000,7 +2004,11 @@ def step_refused_problem(
         **(
             _period_reversed(refused, definition)
             if isinstance(refused, PeriodReversed)
-            else {"code": refused.code.value}
+            else {
+                "code": (
+                    RefusalCode.STAT_VAR_UNRESOLVED if none_left(refused) else refused.code
+                ).value
+            }
         ),
         "action": "fix",
         "detail": detail if settled is None else f"{detail} The request in next divides the sums.",

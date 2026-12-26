@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import httpx
 import pyarrow as pa
@@ -35,6 +35,7 @@ from pg8000.exceptions import DatabaseError
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
+from dfo_analysis_engine.verbs.leave_out import Covered
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import (
@@ -1540,13 +1541,17 @@ def _recipients(
     named: tuple[str, ...] | None = None,
     years: Mapping[str, int] | None = None,
     types: Mapping[str, tuple[str, ...]] | None = None,
+    next_year: Mapping[str, float] | None = None,
 ) -> tuple[str, str]:
     """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016, or
-    in its year of `years`, and its version 2 equivalent, both served by `rig`. Return their ids. Their definitions name the
-    recipients `named`, of which those outside `values` have no row. The graph gives each recipient
-    its `types`."""
+    in its year of `years`, and in the year after where `next_year` has it, and its version 2
+    equivalent, both served by `rig`. Return their ids. Their definitions name the recipients
+    `named`, of which those outside `values` have no row. The graph gives each recipient its
+    `types`."""
     donor = "country/DEU"
-    given = years or {}
+    given = {recipient: (years or {}).get(recipient, 2016) for recipient in values}
+    amounts = [(recipient, given[recipient], value) for recipient, value in values.items()]
+    amounts += [(each, given[each] + 1, value) for each, value in (next_year or {}).items()]
     graph = FakeMintGraphReader(
         arcs={
             _STAT_VAR: {
@@ -1565,7 +1570,13 @@ def _recipients(
     reader = cast("GraphReader", graph)
     index = build_coverage_index(
         [
-            (_STAT_VAR, "facet1", donor, recipient, [given.get(recipient, 2016)])
+            (
+                _STAT_VAR,
+                "facet1",
+                donor,
+                recipient,
+                [year for each, year, _ in amounts if each == recipient],
+            )
             for recipient in values
         ],
         role_names={
@@ -1580,10 +1591,10 @@ def _recipients(
     body = _CSV_HEADER.replace(",recipient,", ",financingProvider,financingRecipient,") + "".join(
         _csv_row(
             recipient=f"{donor},{recipient}",
-            year=str(given.get(recipient, 2016)),
+            year=str(year),
             value=str(value),
         )
-        for recipient, value in values.items()
+        for recipient, year, value in amounts
     )
     sdmx = SdmxClient(
         base_url="https://datacommons.one.org/core/api",
@@ -2185,6 +2196,202 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
     rebuilt = _build(rig, derived, rebuild=second)
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, second), rebuilt.text
     assert _values_of(rig, second) == [2.0, 5.0]
+
+
+def _reported_to(year: int, *recipients: str) -> FakeCoverageService:
+    """The coverage of a release in which the rows of `_recipients` go on to `year`."""
+    return FakeCoverageService(
+        build_coverage_index(
+            [(_STAT_VAR, "facet1", "country/DEU", each, [2016, year]) for each in recipients],
+            role_names={
+                _STAT_VAR: RoleNames(donor="financingProvider", recipient="financingRecipient")
+            },
+            facet_metadata={
+                "facet1": FacetMetadata(
+                    provenance_id="OECD_DAC2A", measurement_method="GrantEquivalent", unit="USD"
+                )
+            },
+        )
+    )
+
+
+def _leave_out_notes(version: dict[str, Any]) -> list[dict[str, Any]]:
+    return [each for each in version.get("warnings", ()) if each["code"] == "leave_out_notes"]
+
+
+def test_a_sum_that_leaves_a_member_out_is_rebuilt_by_what_its_version_recorded(rig, monkeypatch):
+    """A later index has Uganda under Kenya. A rebuild sums as its version did, and the next
+    version leaves both out."""
+    ghana, kenya, nigeria, uganda = (f"country/{code}" for code in ("GHA", "KEN", "NGA", "UGA"))
+    _, base = _recipients(
+        rig,
+        {ghana: 3.0, kenya: 10.0, nigeria: 5.0, uganda: 4.0},
+        years={nigeria: 2017, uganda: 2017},
+        types=dict.fromkeys((ghana, kenya, nigeria, uganda), ("Country",)),
+    )
+    without = {**_SUM, "leave_out": [{"column": "recipient", "values": [kenya]}]}
+    change = {"as": "change", "op": "growth", "input": "total", "operation": "difference"}
+    change["period"] = {"from": 2016, "to": 2017}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [without, change]})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    first = created.json()["id"]
+    assert _values_of(rig, first) == [6.0]
+    [recorded] = _facts_of(first)["build"]["left_out"]
+    assert (recorded["member"], recorded.get("refs")) == (kenya, None)
+    read = rig.client.get(f"/v2/datasets/{derived}/versions/{first}").json()
+    [note] = _leave_out_notes(created.json())
+    assert [each["id"] for each in note["params"]["members"]] == [kenya]
+    assert note["params"]["periods_without_figures"] == ["2017"]
+    assert _leave_out_notes(read) == [note]
+    assert read["one_year_members"] == created.json()["one_year_members"]
+    [entry] = read["one_year_members"]
+    [group] = entry["groups"]
+    assert (entry["step"], entry["role"]) == ("total", "financingRecipient")
+    assert (entry["inputs"], entry["end_is_latest"]) == (["aid"], True)
+    assert (group["start_only"]["count"], group["start_only"]["amount"]) == (1, 3.0)
+    assert (group["end_only"]["count"], group["end_only"]["amount"]) == (2, 9.0)
+
+    # The same change over the sum as a stored calculation states the same members.
+    total = _derived(rig, {"inputs": {"aid": base}, "steps": [without]})
+    over = {"inputs": {"total": total}, "steps": [change]}
+    apart = _derived(rig, over)
+    of_stored = _build(rig, apart).json()
+    assert of_stored["one_year_members"] == [{**entry, "step": "total", "inputs": ["total"]}]
+    _sql("UPDATE datasets.v2_version SET facts = facts - 'one_year_members' WHERE id = %s", first)
+    assert _stale(rig, derived)
+    assert _build(rig, derived).json()["id"] == first
+    assert _facts_of(first)["one_year_members"] == [
+        {name: value for name, value in entry.items() if name != "end_is_latest"}
+    ]
+    assert not _stale(rig, derived)
+    # A stored sum that cannot be computed again leaves the members not known.
+    [summed] = of_stored["inputs"].values()
+    _sql(_EARLIER_RULES, summed)
+    fixed = _derived(rig, {**over, "inputs": {"total": {"dataset": total, "version": summed}}})
+    unknown = _build(rig, fixed)
+    assert unknown.status_code == 201, unknown.text
+    assert unknown.json()["one_year_members"] is None
+    assert not stored_facts_errors(_facts_of(unknown.json()["id"]))
+
+    held = rig.deps
+    rig.deps = dataclasses.replace(held, coverage=_reported_to(2018, ghana, nigeria))
+    [later_release] = rig.client.get(f"/v2/datasets/{derived}/versions/{first}").json()[
+        "one_year_members"
+    ]
+    assert later_release == {**entry, "end_is_latest": False}
+    rig.deps = held
+
+    monkeypatch.setattr(
+        stored_versions,
+        "left_out_covers",
+        lambda *_: lambda _roots: lambda _column, member: Covered(refs=frozenset({member, uganda})),
+    )
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        first,
+    )
+    rebuilt = _build(rig, derived, rebuild=first)
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, first), rebuilt.text
+    assert _leave_out_notes(rebuilt.json()) == [note]
+
+    _sql(_EARLIER_RULES, first)
+    newer = _build(rig, derived).json()
+    later = newer["id"]
+    assert later != first
+    # Kenya and what it now covers have a figure in each of the two years.
+    assert _leave_out_notes(newer) == []
+    assert _values_of(rig, later) == [2.0]
+
+
+def test_the_change_of_each_recipient_but_one_builds_and_rebuilds_with_the_same_rows(
+    rig, monkeypatch
+):
+    ghana, kenya, nigeria = (f"country/{code}" for code in ("GHA", "KEN", "NGA"))
+    _, base = _recipients(
+        rig,
+        {ghana: 3.0, kenya: 10.0, nigeria: 5.0},
+        next_year={ghana: 6.0, kenya: 50.0, nigeria: 4.0},
+        types=dict.fromkeys((ghana, kenya, nigeria), ("Country",)),
+    )
+    left_out = [{"column": "recipient", "values": [kenya]}]
+    each = {**_SUM, "as": "each", "by": ["recipient", "period"], "leave_out": left_out}
+    change = {"as": "change", "op": "growth", "input": "each", "operation": "difference"}
+    change["period"] = {"from": 2016, "to": 2017}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [each, change]})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    version = created.json()["id"]
+    assert _values_of(rig, version) == [-1.0, 3.0]
+    stored = rig.client.get(f"/v2/datasets/{derived}").json()
+    assert stored["definition"]["steps"][0]["leave_out"] == left_out
+    read = rig.client.get(f"/v2/datasets/{derived}/versions/{version}").json()
+    assert _leave_out_notes(created.json()) == _leave_out_notes(read) == []
+    [recorded] = _facts_of(version)["build"]["left_out"]
+    assert (recorded["member"], recorded["listed"]) == (kenya, True)
+    assert not stored_facts_errors(_facts_of(version))
+    assert not _stale(rig, derived)
+
+    monkeypatch.setattr(
+        stored_versions,
+        "left_out_covers",
+        lambda *_: lambda _roots: lambda _column, member: Covered(refs=frozenset({member, ghana})),
+    )
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        version,
+    )
+    rebuilt = _build(rig, derived, rebuild=version)
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, version), rebuilt.text
+    assert _values_of(rig, version) == [-1.0, 3.0]
+
+
+def test_a_sum_without_a_recipient_that_has_no_figure_says_so_and_is_rebuilt_as_it_was(rig):
+    ghana, kenya, uganda = (f"country/{code}" for code in ("GHA", "KEN", "UGA"))
+    _, base = _recipients(
+        rig,
+        {ghana: 3.0, kenya: 10.0},
+        named=(ghana, kenya, uganda),
+        types=dict.fromkeys((ghana, kenya, uganda), ("Country",)),
+    )
+
+    def without(*recipients: str) -> str:
+        step = {**_SUM, "leave_out": [{"column": "recipient", "values": [*recipients]}]}
+        return _derived(rig, {"inputs": {"aid": base}, "steps": [step]})
+
+    derived = without(kenya, uganda)
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    version = created.json()["id"]
+    assert _values_of(rig, version) == [3.0]
+    [note] = _leave_out_notes(created.json())
+    assert [each["id"] for each in note["params"]["members_without_figures"]] == [uganda]
+    assert "periods_without_figures" not in note["params"]
+    read = rig.client.get(f"/v2/datasets/{derived}/versions/{version}").json()
+    assert _leave_out_notes(read) == [note]
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        version,
+    )
+    rebuilt = _build(rig, derived, rebuild=version)
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, version), rebuilt.text
+    assert _leave_out_notes(rebuilt.json()) == [note]
+
+    refused = _build(rig, without(uganda))
+    assert refused.status_code == 422, refused.text
+    assert (refused.json()["code"], refused.json()["cause"]) == (
+        "derive_step_invalid",
+        "left_out_member_absent",
+    )
+    assert uganda in refused.json()["detail"]
 
 
 def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig, monkeypatch):

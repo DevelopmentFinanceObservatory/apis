@@ -61,6 +61,7 @@ from dfo_analysis_engine.run.calls import (
     DerivedMarker,
     DroppedSeries,
     Input,
+    LeftOutNames,
     Outcome,
     VerbCall,
     admit,
@@ -129,6 +130,7 @@ from dfo_analysis_engine.verbs.compare import run_compare
 from dfo_analysis_engine.verbs.filter import run_filter
 from dfo_analysis_engine.verbs.growth import run_growth
 from dfo_analysis_engine.verbs.join import run_join
+from dfo_analysis_engine.verbs.leave_out import Checked
 from dfo_analysis_engine.verbs.rank import (
     CheckedRankInput,
     RankWindow,
@@ -158,6 +160,7 @@ def call_verb(
     zeros: ZeroYears | None = None,
     total_members: TotalMembers | None = None,
     with_move_facts: bool = True,
+    covers: Checked | None = None,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
     `policy` has the limits of the call and what the caller knows of its frames (`Policy`). `trees`
@@ -168,6 +171,8 @@ def call_verb(
     by root.
     `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
     facts no caller reads.
+    `covers` states which cells may hold each member an `aggregate` leaves out
+    (`dfo_analysis_engine.verbs.leave_out`); None refuses a `leave_out`.
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -209,6 +214,7 @@ def call_verb(
                 overlapping=overlapping,
                 memberships=memberships,
                 zeros=zeros,
+                covers=covers,
             )
         case GrowthOpSpec():
             outcome = growth(op_spec, first, overlapping=overlapping, zeros=zeros)
@@ -396,6 +402,7 @@ def _finished(
             inputs=inputs,
             overlapping=overlapping,
         ),
+        left_out=_left_out_names(op_spec, frame, inputs),
         step=_step(
             op_spec,
             outcome,
@@ -422,6 +429,24 @@ def _amounts(outcome: Outcome, inputs: Sequence[Input], *, most: int | None) -> 
     except Exception:
         logger.warning("What a result adds up could not be read", exc_info=True)
         return FAILED
+
+
+def _left_out_names(op_spec: OpSpecVariant, frame: Frame, inputs: Sequence[Input]) -> LeftOutNames:
+    """What the sums behind each variable of the result `frame` left out: an `aggregate`'s own
+    names, with those of the inputs whose variable the result keeps. A verb that writes a
+    variable of its own names its sides by their frames, so it keeps none."""
+    own = (
+        frozenset((entry.column, value) for entry in op_spec.leave_out for value in entry.values)
+        if isinstance(op_spec, AggregateOpSpec)
+        else frozenset()
+    )
+    if not own and not any(one.left_out for one in inputs):
+        return {}
+    names = {
+        variable: own.union(*(one.left_out.get(variable, ()) for one in inputs))
+        for variable in distinct(frame.table, STAT_VAR_COLUMN)
+    }
+    return {variable: named for variable, named in names.items() if named}
 
 
 def result_facts(
@@ -827,6 +852,7 @@ def checked_call(
     coverage_floor: float = ...,
     memberships: Memberships | None = ...,
     states_coverage: bool = ...,
+    covers: Checked | None = ...,
 ) -> CheckedAggregateCall: ...
 
 
@@ -859,6 +885,7 @@ def checked_call(
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
     memberships: Memberships | None = None,
     states_coverage: bool = False,
+    covers: Checked | None = None,
 ) -> CheckedAggregateCall | CheckedRankCall:
     """Every refusal `call_verb` gives an `aggregate` or `rank` call of `op_spec` over
     `frame` before it reduces, in the order it gives them, and what the call then reduces,
@@ -869,7 +896,8 @@ def checked_call(
 
     For `aggregate`: a duplicate `group_by` entry (`op_spec_invalid`) and the engine's
     checks (`engine.aggregate.checked_aggregate_input`: aggregation, columns, `StatVar`,
-    place level, party kind, unit, facet and composed unit). For `rank`: a duplicate
+    place level, party kind, unit, facet, composed unit and `leave_out`, whose names
+    `covers` explains). For `rank`: a duplicate
     `rank_by` or `partition_by` entry, an input of rank positions (`derived_input_ordinal`),
     the engine's checks (`engine.rank.checked_rank_input`) and a window with no row
     (`rank_no_rows_in_window`). An engine refusal over an input with composite components
@@ -895,6 +923,8 @@ def checked_call(
                     aggregation=op_spec.aggregation,
                     pinned_unit=op_spec.unit,
                     memberships=memberships,
+                    leave_out=op_spec.leave_out,
+                    covers=covers,
                 ),
                 [frame],
             )
@@ -971,6 +1001,7 @@ def _aggregate(
     overlapping: frozenset[str],
     memberships: Memberships | None,
     zeros: ZeroYears | None,
+    covers: Checked | None,
 ) -> Outcome:
     call = checked_call(
         op_spec,
@@ -978,6 +1009,7 @@ def _aggregate(
         coverage_floor=coverage_floor,
         memberships=memberships,
         states_coverage=states_coverage,
+        covers=covers,
     )
     result = run_with_refusals(
         "aggregate",
@@ -1471,8 +1503,34 @@ def _quotient_of(
     )
 
 
+def _refuse_two_omissions(left: Input, right: Input) -> None:
+    """Refuse a join of two frames of one variable whose sums left out different members. A
+    joined row names its variable alone, so nothing would tell a reader which members it
+    leaves out.
+
+    Raises:
+        AnalysisRefused: `join_output_collision`.
+    """
+    if not left.left_out and not right.left_out:
+        return
+    shared = set(distinct(left.frame.table, STAT_VAR_COLUMN)).intersection(
+        distinct(right.frame.table, STAT_VAR_COLUMN)
+    )
+    for variable in sorted(shared):
+        sides = [one.left_out.get(variable, frozenset()) for one in (left, right)]
+        if sides[0] != sides[1]:
+            raise AnalysisRefused(
+                Refusal.join_of_two_omissions(
+                    stat_var=variable,
+                    left={name for _, name in sides[0]},
+                    right={name for _, name in sides[1]},
+                )
+            )
+
+
 def _join(op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int) -> Outcome:
     join_keys = canonical_columns(op_spec.join_keys, description="join_keys")
+    _refuse_two_omissions(left, right)
     result = run_with_refusals(
         "join",
         lambda: run_join(

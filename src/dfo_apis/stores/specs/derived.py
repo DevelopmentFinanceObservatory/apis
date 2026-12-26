@@ -14,6 +14,7 @@ from dfo_analysis_engine.definition.periods import bound_offset, several_periods
 from dfo_analysis_engine.spec.op_spec import (
     MAX_CATEGORY_VALUE_CHARS,
     MAX_COLUMN_NAME_CHARS,
+    MAX_LEFT_OUT_VALUES,
     MAX_ORDERED_THRESHOLD_STRING_CHARS,
     MIN_ROLLING_OFFSET,
 )
@@ -131,6 +132,15 @@ class Rank(Step):
     allow_sparse: NotRequired[bool]
 
 
+class LeftOut(Closed):
+    """The members of a column that a sum leaves out, by name."""
+
+    # They leave each total, or the lines where the step's `by` names the column too.
+    # What each covered is a fact of each version (`stored_facts.LeftOutFacts`).
+    column: ColumnName
+    values: Annotated[list[CategoryCode], Field(min_length=1, max_length=MAX_LEFT_OUT_VALUES)]
+
+
 class Aggregate(Step):
     op: Literal["aggregate"]
     # Empty only beside `period: "all"`, for one figure over every line and year.
@@ -138,6 +148,7 @@ class Aggregate(Step):
     operation: NotRequired[Reduction]
     period: NotRequired[Literal["all"]]
     allow_sparse: NotRequired[bool]
+    leave_out: NotRequired[Annotated[list[LeftOut], Field(max_length=MAX_COLUMNS)]]
 
 
 class Share(Step):
@@ -399,6 +410,34 @@ def _canonical_aggregate(step: dict, *, index: int, aliases: Mapping[str, str]) 
             member="by",
         )
     step["by"] = [groups[role] for role in sorted(groups)]
+    _canonical_leave_out(step, index=index, aliases=aliases)
+
+
+def _canonical_leave_out(step: dict, *, index: int, aliases: Mapping[str, str]) -> None:
+    """The one form of what `step` leaves out: an entry for each column, in column order, with each
+    member once by its bare id. Left out where it names nothing."""
+
+    def refuse(message: str) -> StepInvalid:
+        return StepInvalid(message, step=index, member="leave_out")
+
+    by_column: dict[str, set[str]] = {}
+    for entry in step.pop("leave_out", ()):
+        named = (value.removeprefix("dcid:") for value in entry["values"])
+        members = {aliases.get(value, value) for value in named}
+        by_column.setdefault(column_name(entry["column"], aliases), set()).update(members)
+    if not by_column:
+        return
+    if step["operation"] != "sum":
+        raise refuse("Only an aggregate whose operation is sum leaves members out")
+    if "period" in by_column:
+        raise refuse(
+            "A leave_out names no period. Add a filter step on period before the aggregate"
+        )
+    if any(len(members) > MAX_LEFT_OUT_VALUES for members in by_column.values()):
+        raise refuse(f"A leave_out names at most {MAX_LEFT_OUT_VALUES} members of one column")
+    step["leave_out"] = [
+        {"column": column, "values": sorted(by_column[column])} for column in sorted(by_column)
+    ]
 
 
 def _canonical_filter(step: dict, *, index: int, aliases: Mapping[str, str]) -> None:

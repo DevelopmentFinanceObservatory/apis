@@ -48,7 +48,7 @@ def test_v2_builds_keep_the_deployed_join_key(monkeypatch):
             """
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.maintenance.upkeep import V2_BUILD_RULE
-assert DatasetsRuntime.build_rule == V2_BUILD_RULE == 'dset_cf72ef558194fd9c'
+assert DatasetsRuntime.build_rule == V2_BUILD_RULE == 'dset_4dcda0dc3a003309'
 """,
         ],
         check=True,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import cast
+from typing import Any, cast
 
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 
@@ -41,3 +41,11 @@ def source_refs_of(trace: ManifestTrace | Mapping[str, object]) -> list[str]:
 
 
 __all__ = ["provenance_refs_of", "source_refs_of"]
+
+
+def trace_datasets(trace: Mapping[str, Any]) -> tuple[str, ...]:
+    """The datasets a version with `trace` reads rows from: the provenance refs its rows include
+    (`provenance_refs_of`) and those of its components (`source_refs_of`),
+    each once, in first-seen order."""
+    facets = cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
+    return tuple(dict.fromkeys((*provenance_refs_of(facets), *source_refs_of(trace))))

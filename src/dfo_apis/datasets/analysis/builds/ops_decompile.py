@@ -198,6 +198,7 @@ _ANCHOR_ROOTS = "anchor_roots"
 _PAIR = "pair"
 _BOUNDS = ("window_start", "window_end")
 _SPARSE = "allow_sparse_breakdowns"
+_LEAVE_OUT = "leave_out"
 _COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}
 # The parameters that list columns of a verb's `frame_ref` slot (`planning._COLUMN_LISTS`).
 _COLUMN_LISTS = ("group_by", "entity_by", "rank_by", "partition_by", "numerator_by", "join_keys")
@@ -225,7 +226,7 @@ _DEFAULTS = {
 }
 # Each verb's parameters the compiler states.
 _STATED: Mapping[str, frozenset[str]] = {
-    Verb.AGGREGATE: frozenset({"group_by", "aggregation", _SPARSE}),
+    Verb.AGGREGATE: frozenset({"group_by", "aggregation", _SPARSE, _LEAVE_OUT}),
     Verb.RANK: frozenset(
         {
             "rank_by",
@@ -483,6 +484,15 @@ class _Decompiler:
             options["period"] = "all"
         if parameters.get(_SPARSE):
             options["allow_sparse"] = True
+        if entries := parameters.get(_LEAVE_OUT):
+            # What each name covers is a fact of a version, which no definition states.
+            options["leave_out"] = sorted(
+                (
+                    {"column": column_word(entry["column"]), "values": sorted(entry["values"])}
+                    for entry in entries
+                ),
+                key=lambda entry: entry["column"],
+            )
         source = node["inputs"]["frame_ref"]
         levels = _root_levels(self.roots, source)
         by: list[str | dict[str, Any]] = []
@@ -816,7 +826,7 @@ def _named(
 ) -> dict[str, Any]:
     """`arguments` with each column word named by the role columns of its slot in `sides`,
     as the runner's planner names them (`planning._translated`, which reads frames): a column
-    list and a predicate on the `frame_ref` slot, and a pairing's keys on the `data` slot and
+    list, a predicate and a `leave_out` entry on the `frame_ref` slot, and a pairing's keys on the `data` slot and
     its values on the other."""
     data_slot, other_slot = SLOTS[verb]
 
@@ -840,6 +850,8 @@ def _named(
             }
     for predicate in named.get("predicates") or ():
         predicate["column"] = name("frame_ref", predicate["column"], "predicates")
+    for entry in named.get(_LEAVE_OUT) or ():
+        entry["column"] = name("frame_ref", entry["column"], _LEAVE_OUT)
     return named
 
 

@@ -1420,6 +1420,40 @@
                     "allow_sparse": {
                       "title": "Allow Sparse",
                       "type": "boolean"
+                    },
+                    "leave_out": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "The members of a column that a sum leaves out, by name.",
+                        "properties": {
+                          "column": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "title": "Column",
+                            "type": "string"
+                          },
+                          "values": {
+                            "items": {
+                              "maxLength": 500,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "minItems": 1,
+                            "title": "Values",
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "column",
+                          "values"
+                        ],
+                        "title": "LeftOut",
+                        "type": "object"
+                      },
+                      "maxItems": 8,
+                      "title": "Leave Out",
+                      "type": "array"
                     }
                   },
                   "required": [

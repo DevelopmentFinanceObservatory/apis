@@ -91,6 +91,7 @@ from dfo_apis.datasets.analysis.roots.rendering import (
     pinned_handle,
     recorded_groups,
     rendered_count,
+    reported_through,
     resolved_root,
     root_reporters_summed,
     summed_count,
@@ -101,6 +102,7 @@ from dfo_apis.datasets.analysis.roots.version_facts import (
     VersionFacts,
     sum_refused,
 )
+from dfo_apis.datasets.analysis.runner.covering import bilateral_flows_alone
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisPending,
     DatasetRoot,
@@ -551,9 +553,26 @@ class LiveRootSource:
                 sum_refused_by=refused_by,
                 head=resolution.head,
                 pinned=resolution.pinned,
+                newest_year=partial(self._newest_year, resolution),
+                bilateral_flows_alone=partial(self._bilateral_flows_alone, resolution),
             ),
             resolution.pinned if resolution.pin_linked is not None else None,
         )
+
+    def _bilateral_flows_alone(self, resolution: RootPlan) -> bool:
+        """Whether the version `resolution` reads leaves a provider's core contributions out of
+        its own figure (`covering.bilateral_flows_alone`)."""
+        stored = resolution.stored
+        return bilateral_flows_alone(
+            stored.definition.identity, stored.trace, codes=self._deps.code_index
+        )
+
+    def _newest_year(self, resolution: RootPlan) -> int | None:
+        """The newest year the datasets of the version `resolution` reads report for the
+        variables it holds, whatever years its window asked for, from the bound release's
+        coverage (`CoverageIndex.reported_through`). `None` where the version's trace names no
+        dataset or variable, or the coverage lacks one of its variables."""
+        return reported_through(self._deps.coverage.snapshot().index, resolution.stored.trace)
 
     def _in_memory(self, resolution: RootPlan, planned: UnstoredPlan) -> ResolvedRoot | None:
         """The root `resolution` reads with its rendering made in memory by the plan `planned`

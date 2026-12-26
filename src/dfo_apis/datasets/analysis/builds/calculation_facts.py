@@ -1,11 +1,16 @@
 """What a build states of a calculation from the versions and the definitions under it, which the
-version stores in its facts: its `sentence`, its `citation` and its `dimensions`.
+version stores in its facts: its `sentence`, its `citation`, its `dimensions` and its
+`one_year_members`.
 
 - `sentence` is what the last step does and to what, in the words that the description of a card
   gives that step (`variable_names.CalculationWords.sentence`).
 - `citation` is what the base versions under it cite, each entry once, in the order they are read.
 - `dimensions` are the columns of its rows, each with the axis and the noun that the base versions
   give it. No version of a calculation records how many members a column has, so none has a `count`.
+- `one_year_members` are, for each change over a sum, the members that the sum adds in one of the two
+  years alone (`dfo_analysis_engine.run.one_year`), and `None` where those are not known. Whether the later year is the newest its sources
+  report moves with the release, so the facts leave it out and a route states it as it reads them
+  (`dfo_apis.v2.latest_ends`).
 """
 
 from __future__ import annotations
@@ -14,13 +19,17 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from dfo_analysis_engine.definition.lines import PARTY_WORDS, party_word
+from dfo_analysis_engine.spec.recipe import derived_nodes
 from dfo_apis.datasets.analysis.builds.base_definitions import base_lines, variables_between_parties
+from dfo_apis.datasets.analysis.builds.tree import step_names
 from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS
 from dfo_data_tools.description.text.steps_text import code_noun
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.vocabulary.roles import RoleNoun
 
 if TYPE_CHECKING:
+    from dfo_analysis_engine.run.evaluate import Evaluation
+    from dfo_apis.datasets.analysis.builds.tree import InputVersion
     from dfo_apis.datasets.analysis.builds.variable_names import CalculationWords
     from dfo_apis.stores.database.stored_facts import FindingFacts
     from dfo_apis.stores.database.v2_versions import Version
@@ -64,6 +73,36 @@ def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | Non
             return None
         cited += [entry for entry in cast("_Stated", stated) if entry not in cited]
     return cited if bases else None
+
+
+def one_year_facts(
+    evaluation: Evaluation[Any],
+    definition: Mapping[str, Any],
+    *,
+    versions: Mapping[str, InputVersion],
+) -> list[dict[str, object]] | None:
+    """The `one_year_members` of `evaluation`, `None` where it computes no change that has them.
+    Each entry names the `step` of `definition` whose totals the change reads, or the input, where
+    that is a sum itself, and the `inputs` that its rows come from, read at `versions`."""
+    if (stated := evaluation.one_year_members) is None:
+        return None
+    tree = evaluation.tree
+    named = {version.version_id: name for name, version in versions.items()} | {
+        node["frame"]["content_version"]: name
+        for node, name in zip(derived_nodes(tree), step_names(definition, tree), strict=True)
+    }
+    return [
+        {
+            "step": named[entry.frame.content_version],
+            "inputs": [
+                name
+                for name, version in versions.items()
+                if any(version.version_id == root.content_version for root in entry.roots)
+            ],
+            **entry.model_dump(mode="json", exclude={"frame", "roots", "end_is_latest"}),
+        }
+        for entry in stated
+    ]
 
 
 def row_dimensions(

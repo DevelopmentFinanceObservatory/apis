@@ -42,10 +42,9 @@ the frame's labels as the first load reads them, under a fresh generation stamp.
 re-reads the frame's other words too, so a record arriving on a frame cached without one
 widens its citation read to every cited source. When its label read fails, the new record is
 cached with its names over the labels the frame had, under the old stamps, and both the
-record and the words are read again once `dfo_apis.presentation.frames.frame_store.RECHECK` has passed. A name of two sides keeps both
-sides and the word between them within `LABEL_MAX` characters
-(`dfo_data_tools.assembler.catalogue.limits.joined_label`), and each name is capitalised and cut to `LABEL_MAX`
-characters.
+record and the words are read again once `dfo_apis.presentation.frames.frame_store.RECHECK` has passed. A name keeps both of
+its sides, the word between them and the members a sum leaves out within `LABEL_MAX` characters
+(`dfo_data_tools.description.text.names.Name.within`), and is capitalised.
 """
 
 from __future__ import annotations
@@ -95,8 +94,11 @@ from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
 from dfo_data_tools.description.records.steps import Step, VersionRef
 from dfo_data_tools.description.text.compose import version_title
+from dfo_data_tools.description.text.names import Name
 from dfo_data_tools.description.text.steps_text import (
+    Lead,
     composed_names,
+    input_families,
     led_name,
     names_apart,
     row_sources,
@@ -109,6 +111,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.provenance_doc import provenance_names, unnamed_provenances
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 
 logger = logging.getLogger(__name__)
 
@@ -412,14 +415,17 @@ def computed_labels(
     characters. Names that are alike are told apart (`names_apart`). A dataset version names nothing.
 
     Where a growth or a rank changes what the values are, the label says so: "Change in ...", "Rank
-    by ...". Such a label of one of `variables`, those of the rows, that the version did not write
-    is under its `dcid:` ref alone, and its bare dcid keeps the variable's own label, for the
-    sentences that name what the version reads."""
+    by ...". Where a sum leaves members out, it names them: "... from providers other than ...". Such a
+    label of one of `variables`, those of the rows, that the version did not write is under its
+    `dcid:` ref alone, and its bare dcid keeps the variable's own label, for the sentences that name
+    what the version reads."""
     steps = record.steps if record is not None and record.computed is not None else None
     if not composed and not steps:
         return {}
     bare_labels = {ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in labels.items()}
-    names = composed_names(composed, bare_labels, join=joined_within_label_max)
+    names: dict[str, Name | str] = {
+        **composed_names(composed, bare_labels, join=joined_within_label_max)
+    }
     if steps:
         vocabulary = indexed_vocabulary(deps, labels=bare_labels)
         titles = {
@@ -429,26 +435,33 @@ def computed_labels(
         }
         if titles:
             vocabulary = indexed_vocabulary(deps, labels=bare_labels | titles)
-        by_step = step_names(steps, vocabulary)
+        by_step = step_names(steps, vocabulary, families=input_families(inputs))
         sources = row_sources(steps)
-        leads: dict[str, set[tuple[str, ...]]] = {}
+        leads: dict[str, set[tuple[Lead, ...]]] = {}
         for step, over in sources:
             leads.setdefault(step.id, set()).add(over)
         names.update(
-            (step.stat_var, led_name(by_step[step.id], _one(leads.get(step.id, ()))))
+            (
+                step.stat_var,
+                led_name(by_step[step.id], _one(leads.get(step.id, ())), vocabulary, family=None),
+            )
             for step in steps
             if step.stat_var is not MISSING and step.id in by_step
         )
-    labelled = {variable: as_label(name) for variable, name in names.items()}
+    several = len(variables) > 1
+    labelled = {variable: as_label(name, several=several) for variable, name in names.items()}
     own: dict[str, str] = {}
     if steps:
         written = {step.stat_var: step.id for step in steps if step.stat_var is not MISSING}
         by_a_step = {ref: label for ref, label in labelled.items() if ref in written}
         for ref in sorted(set(variables) & labels.keys()):
             bare = ref.removeprefix(STAT_VAR_REF_PREFIX)
-            if bare not in labelled and (over := _leads_of(bare, sources, inputs=inputs)):
+            over, family = _leads_of(bare, sources, inputs=inputs)
+            if bare not in labelled and over:
                 own[bare] = labels[ref]
-                by_a_step[bare] = as_label(led_name(labels[ref], over))
+                by_a_step[bare] = as_label(
+                    led_name(labels[ref], over, vocabulary, family=family), several=several
+                )
         labelled |= names_apart(
             by_a_step, steps=steps, written=written, vocabulary=vocabulary, limit=LABEL_MAX
         )
@@ -457,12 +470,12 @@ def computed_labels(
 
 def _leads_of(
     variable: str,
-    sources: Sequence[tuple[Step, tuple[str, ...]]],
+    sources: Sequence[tuple[Step, tuple[Lead, ...]]],
     *,
     inputs: Sequence[DescriptionRecord],
-) -> tuple[str, ...]:
-    """The words that say what the values under `variable`, which a stored version has, are of it,
-    from the `sources` of the rows (`row_sources`). Where they differ, only the dataset itself has
+) -> tuple[tuple[Lead, ...], FlowFamily | None]:
+    """What the values under `variable`, which a stored version has, are of it (`lead_of`), and the
+    flow family of the versions they are from, from the `sources` of the rows (`row_sources`). Where they differ, only the dataset itself has
     the variable of its sum, `spec_...`. Of any other variable, a version whose record in
     `inputs` names another variable alone does not count. One of several variables, or without a
     record, can have it. None where those that count differ too."""
@@ -476,10 +489,11 @@ def _leads_of(
             if held.variables is not None and held.variables.variable not in (None, variable)
         }
         read = [each for each in read if each[0] not in others]
-    return _one({leads for _, leads in read})
+    families = {input_families(inputs).get(version) for version, _ in read}
+    return _one({leads for _, leads in read}), families.pop() if len(families) == 1 else None
 
 
-def _one(leads: Collection[tuple[str, ...]]) -> tuple[str, ...]:
+def _one(leads: Collection[tuple[Lead, ...]]) -> tuple[Lead, ...]:
     """The one member of `leads`, and no words where there are several."""
     return next(iter(leads)) if len(leads) == 1 else ()
 

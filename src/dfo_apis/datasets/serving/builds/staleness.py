@@ -26,8 +26,13 @@ A head is otherwise stale, checked in this order, when:
    (`Dataset.head_sources_read_at`, `Dataset.observed_activation`).
 3. Its version was made under earlier build rules than today's (`StaleReason.RULES`): its facts
    state a lower number than `stored_facts.BUILD_RULES`, or none, or the declared tables have
-   other rows for the series it read (`BuildFacts.declared`). The build that is due states
-   today's, on the version it gives, which is the same one where the rules change none of its rows.
+   other rows for the series it read (`BuildFacts.declared`). So is a version with a change over a
+   sum whose facts say nothing of the members of one year (`changed_sums`). The build that is due
+   states today's, on the version it gives, which is the same one where the rules change none of its
+   rows. So is a version whose sum leaves out a name that covers something else by the code index of
+   the serving release or by the membership policy (`BuildFacts.left_out`,
+   `frames.left_out.member_covers`), and the build that is due sums other rows. A caller that knows
+   no serving release does not judge that, nor does one whose release came before the head's.
 4. The serving release was activated after the release the head was built under: the release pointer
    named it later (`Release.activation` against `Dataset.head_activation`), so a move back to an
    older release counts as a move. And a source the head read as known by the release, a DFO source,
@@ -101,8 +106,10 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from dfo_analysis_engine.verbs.leave_out import covered_beside
+from dfo_apis.datasets.frames.left_out import member_covers
 from dfo_apis.datasets.serving.builds.admission import build_refusal, job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.operations.amounts_check import (
@@ -111,14 +118,22 @@ from dfo_apis.datasets.serving.operations.amounts_check import (
     checked_before,
 )
 from dfo_apis.datasets.serving.operations.jobs import rebuild_mode
+from dfo_apis.datasets.serving.reads.changed_sums import Steps, changes_a_sum
 from dfo_apis.datasets.serving.reads.other_amounts import names_under
 from dfo_apis.datasets.versions.manifests.excluded_series import serves_excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.stored_facts import BUILD_RULES, build_facts
+from dfo_apis.stores.database.stored_facts import (
+    BUILD_RULES,
+    ONE_YEAR_MEMBERS,
+    LeftOutFacts,
+    build_facts,
+)
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
+from dfo_apis.stores.dataset_records.trace_sources import trace_datasets
 from dfo_apis.stores.specs.inputs import resolved_datasets
 from dfo_apis.stores.specs.reader import read_stored_definitions
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_digest
 
 if TYPE_CHECKING:
@@ -159,14 +174,28 @@ ANSWERING_REASONS = AMOUNTS_REASONS | {StaleReason.SCOPE_UNSETTLED}
 @dataclass(frozen=True)
 class ServingRelease:
     """The release a process serves: the activation of the pointer that named it
-    (`Release.activation`) and the revision it gives a source (`Release.source_revision`)."""
+    (`Release.activation`), the revision it gives a source (`Release.source_revision`) and its code
+    index, by which a name that a sum leaves out covers what it does."""
 
     activation: int | None
     revision: Callable[[str], str]
+    codes: Callable[[], CodeIndex] | None = None
 
     @classmethod
     def of(cls, release: Release) -> ServingRelease:
-        return cls(activation=release.activation, revision=release.source_revision)
+        return cls(
+            activation=release.activation,
+            revision=release.source_revision,
+            codes=lambda: release.views.code_index,
+        )
+
+    def judges(self, head_activation: int | None) -> bool:
+        """Whether the release is at least as late as the one a head was built under."""
+        return (
+            self.activation is not None
+            and head_activation is not None
+            and self.activation >= head_activation
+        )
 
 
 def release_moved(
@@ -393,8 +422,11 @@ def _read_ahead(tx: Transaction, heads: Sequence[Head], versions: VersionReads) 
             if read is not None
         }
         under = versions.many(latest | refused)
+        derived: set[str] = set()
         while under:
+            derived |= {row.dataset_id for row in under if row.inputs}
             under = versions.many({each for row in under for each in row.inputs.values()})
+        versions.define(derived)
         calculated = [
             head.dataset.dataset_id
             for head, row in ((head, versions.get(head.dataset.latest_version)) for head in level)
@@ -478,7 +510,14 @@ def _walk(
             return StaleReason.MARKED
         if dataset.observed_activation is None or dataset.head_read_at is None:
             return StaleReason.UNOBSERVED
-        if under_earlier:
+        if under_earlier or versions.lacks_one_year_members(version):
+            return StaleReason.RULES
+        if (
+            serving is not None
+            and serving.codes is not None
+            and serving.judges(dataset.head_activation)
+            and versions.leaves_out_other_rows(version, serving.codes)
+        ):
             return StaleReason.RULES
         followed = versions.followed(dataset.dataset_id)
         for name, input_id in followed.items():
@@ -511,6 +550,7 @@ class VersionReads:
         self._versions: dict[str, Version | None] = {each.version_id: each for each in read}
         self._followed: dict[str, dict[str, str]] = {}
         self._excluded: dict[str, bool] = {}
+        self._definitions: dict[str, Mapping[str, Any]] = {}
 
     def get(self, version_id: str | None) -> Version | None:
         if version_id is None:
@@ -527,14 +567,75 @@ class VersionReads:
 
     def followed(self, dataset_id: str) -> dict[str, str]:
         if dataset_id not in self._followed:
-            self._followed[dataset_id] = _followed_inputs(self._tx, dataset_id)
+            self.follow([dataset_id])
         return self._followed[dataset_id]
 
     def follow(self, dataset_ids: Sequence[str]) -> list[dict[str, str]]:
         """The inputs that each of `dataset_ids` follows."""
         if unread := sorted(set(dataset_ids) - self._followed.keys()):
-            self._followed |= _inputs_followed_by(self._tx, unread)
+            self._followed |= _inputs_followed_by(self._tx, self._defined(unread))
         return [self._followed[each] for each in dataset_ids]
+
+    def _defined(self, dataset_ids: Collection[str]) -> dict[str, Mapping[str, Any]]:
+        """The definition of each of `dataset_ids`, empty where it is gone."""
+        if unread := sorted(set(dataset_ids) - self._definitions.keys()):
+            _, stored = read_stored_definitions(self._tx, unread)
+            self._definitions |= {
+                each: json.loads(stored[each].identity_bytes) if each in stored else {}
+                for each in unread
+            }
+        return {each: self._definitions[each] for each in dataset_ids}
+
+    def define(self, dataset_ids: Collection[str]) -> None:
+        """Read the definitions of `dataset_ids` for what is asked of them later."""
+        self._defined(dataset_ids)
+
+    def steps_of(self, dataset_id: str) -> Steps | None:
+        return self._defined([dataset_id])[dataset_id].get("steps")
+
+    def lacks_one_year_members(self, version: Version) -> bool:
+        """Whether the derived `version` has a change over a sum and its facts have no member on
+        those with a figure in one year alone, not even that they are not known."""
+        steps = None if ONE_YEAR_MEMBERS in version.facts else self.steps_of(version.dataset_id)
+        return steps is not None and bool(
+            changes_a_sum(steps, version.inputs, version=self.get, steps_of=self.steps_of)
+        )
+
+    def leaves_out_other_rows(self, version: Version, codes: Callable[[], CodeIndex]) -> bool:
+        """Whether a name that a sum of `version` leaves out covers other rows by `codes` than the
+        version recorded."""
+        return any(
+            self._covers_now(codes(), each) != (frozenset(each.refs), each.group, {*each.unstated})
+            for each in build_facts(version.facts).left_out
+        )
+
+    def _covers_now(
+        self, index: CodeIndex, named: LeftOutFacts
+    ) -> tuple[frozenset[str], bool, frozenset[str]]:
+        now = member_covers(
+            index, named.column, named.member, datasets=self._datasets_under(named.versions)
+        )
+        beside = covered_beside(now, named.member, listed=named.listed)
+        return beside, now.group, now.unstated
+
+    def _datasets_under(self, version_ids: Iterable[str]) -> frozenset[str] | None:
+        """The datasets that the rows of the versions come from, `None` where one is not known."""
+        found: set[str] = set()
+        unread = {*version_ids}
+        while unread:
+            rows = self.many(unread)
+            if len(rows) < len(unread):
+                return None
+            unread = {each for row in rows for each in row.inputs.values()}
+            for row in rows:
+                if row.inputs:
+                    continue
+                trace = (row.manifest or {}).get("trace")
+                datasets = trace_datasets(trace) if isinstance(trace, Mapping) else ()
+                if not datasets:
+                    return None
+                found.update(datasets)
+        return frozenset(found)
 
     def under_other_rules(self, version: Version) -> bool:
         """Whether `version` was made under earlier build rules, or under other rows of the declared
@@ -571,28 +672,24 @@ def serves_excluded_head(tx: Transaction, dataset: Dataset) -> bool:
     return reads.serves_excluded(reads.get(dataset.latest_version))
 
 
-def _followed_inputs(tx: Transaction, dataset_id: str) -> dict[str, str]:
-    """The inputs of the derived definition of `dataset_id` that name a dataset, by input name:
+def _inputs_followed_by(
+    tx: Transaction, definitions: Mapping[str, Mapping[str, Any]]
+) -> dict[str, dict[str, str]]:
+    """The inputs of each of the `definitions`, by its dataset, that name a dataset, by input name:
     those follow that dataset's latest version."""
-    return _inputs_followed_by(tx, [dataset_id])[dataset_id]
-
-
-def _inputs_followed_by(tx: Transaction, dataset_ids: Sequence[str]) -> dict[str, dict[str, str]]:
-    """The `_followed_inputs` of each of `dataset_ids`, by its id, in one read of them all."""
-    _, stored = read_stored_definitions(tx, dataset_ids)
     named = {
         dataset_id: {
             name: value
-            for name, value in json.loads(held.identity_bytes).get("inputs", {}).items()
+            for name, value in definition.get("inputs", {}).items()
             if isinstance(value, str)
         }
-        for dataset_id, held in stored.items()
+        for dataset_id, definition in definitions.items()
     }
     every = {value: value for inputs in named.values() for value in inputs.values()}
     current = resolved_datasets(tx, every)
     return {
-        dataset_id: {name: current[each] for name, each in named.get(dataset_id, {}).items()}
-        for dataset_id in dataset_ids
+        dataset_id: {name: current[each] for name, each in inputs.items()}
+        for dataset_id, inputs in named.items()
     }
 
 

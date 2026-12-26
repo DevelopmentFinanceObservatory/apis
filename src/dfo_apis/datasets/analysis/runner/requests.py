@@ -39,7 +39,17 @@ none where a rolling overlay states its population, which counts every row. A
 `category_match` value on that column may be a code's dcid, its publisher code or a label naming
 one code of the axis. The planner resolves it before the request is keyed
 (`resolved_breakdown_values`), and a label naming several codes refuses
-`breakdown_label_ambiguous`. A `stat_var_unresolved` names the summed read, or the sum the
+`breakdown_label_ambiguous`. An `aggregate`'s `leave_out`,
+`[{"column": "origin", "values": ["country/GBR"]}]`, sums without the members it names, and lists
+every other member where `group_by` names the column too. A column
+is named as in `group_by`, and a code as a filter names it (`resolved_left_out`). A party goes
+with the bodies below it, a code with the codes below it, and a group with its current members
+(`covering.left_out_covers`), and the sum's step counts what went in `kept`. The runner
+fills what each name covers into the op-spec (`covering.with_left_out`), so a request may not
+state it, and a changed membership gives the same request another id. A stored recipe sums the
+rows it first summed while its roots are read at the versions it names, and a root `latest` moves
+has its names covered as they are now, under another id where that differs. A sum that may still include a member refuses, except a stored recipe's
+over the versions it names, which was checked when it was stored. A `stat_var_unresolved` names the summed read, or the sum the
 datasets door refused (`_with_summed_read`).
 
 Arguments are the engine's op-spec parameters (`dfo_analysis_engine.spec.op_spec`) in the caller's
@@ -223,7 +233,8 @@ from dfo_analysis_engine.run.evaluate import (
     EvaluatedStep,
     Evaluation,
 )
-from dfo_analysis_engine.run.policy import Rules
+from dfo_analysis_engine.run.one_year import OneYearMembers, SummedRows
+from dfo_analysis_engine.run.policy import CoreContributors, Rules
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
@@ -232,6 +243,7 @@ from dfo_analysis_engine.spec.recipe import (
     rolling_literals,
 )
 from dfo_analysis_engine.spec.steps import TotalMembers
+from dfo_analysis_engine.verbs.leave_out import Covers
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.counted_twice import counted_twice_message
 from dfo_apis.datasets.analysis.recipes.forms import (
@@ -254,6 +266,7 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
 from dfo_apis.datasets.analysis.recipes.store import (
     RecipeStore,
 )
+from dfo_apis.datasets.frames.left_out import policy_members
 from dfo_apis.datasets.models.manifest import (
     RecordRead,
     WarningModel,
@@ -1116,7 +1129,7 @@ class ResolvedRoot:
     summed_count: int = 0
     reporters_summed: bool = False
     base_content_version: str | None = None
-    # The datasets the root's version reads rows from (`analysis_roots.trace_datasets`), or
+    # The datasets the root's version reads rows from (`trace_sources.trace_datasets`), or
     # `None` where its source does not know them. Keys the overlap policy (`request_policy`).
     datasets: tuple[str, ...] | None = None
     # Each flow axis the root's identity breaks out (`role_scope_of`), or `None` where its
@@ -1147,6 +1160,17 @@ class ResolvedRoot:
     # the statistical variables its trace resolved (`recorded_groups`), `None` where it records none. A
     # run's price reads it (`pricing.engine_bytes_per_row`).
     groups: int | None = field(default=None, compare=False)
+    # Reads the newest year the root's datasets report for its variables
+    # (`LiveRootSource._newest_year`), `None` where its source cannot. Called only for a tree
+    # that compares two years of a sum (`Policy.newest_year`).
+    newest_year: Callable[[], int | None] | None = field(default=None, compare=False, repr=False)
+    # Whether the root's figures are known to be aid that leaves each provider's core
+    # contributions out of its own figure (`covering.bilateral_flows_alone`), `None` where its
+    # source cannot say. Called only for a sum that leaves providers out
+    # (`covering.core_contributors`).
+    bilateral_flows_alone: Callable[[], bool] | None = field(
+        default=None, compare=False, repr=False
+    )
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -1205,6 +1229,46 @@ class SourceRules[Known](Rules[Known], Protocol):
     @property
     def latest_asked(self) -> LatestAsked | None:
         """How the reader asked for the latest period, `None` where nobody did."""
+        ...
+
+    def covers(self, resolved: Sequence[ResolvedRoot]) -> Callable[[frozenset[int]], Covers] | None:
+        """What each member that a sum leaves out covers now, for the indices in `resolved` of the
+        roots the sum reads (`covering.left_out_covers`)."""
+        ...
+
+    def core_contributors(
+        self, resolved: Sequence[ResolvedRoot]
+    ) -> Callable[[frozenset[int]], CoreContributors] | None:
+        """The members that a sum leaves out whose core contributions stay in it, for the indices in
+        `resolved` of the roots the sum reads (`covering.core_contributors`)."""
+        ...
+
+    def recorded_covers(
+        self, read: Sequence[ResolvedRoot], *, grouped: Collection[str]
+    ) -> Covers | None:
+        """What each such member covers for a sum over the roots `read` that lists the members of the
+        columns `grouped`, as the version being rebuilt recorded it, and `None` for a build that is
+        no rebuild."""
+        ...
+
+    def record_left_out(
+        self,
+        read: Sequence[ResolvedRoot],
+        entries: Sequence[Mapping[str, Any]],
+        *,
+        grouped: Collection[str],
+    ) -> None:
+        """Keep the `leave_out` `entries` of a sum over the roots `read` that lists the members of the
+        columns `grouped`, with what each covers, for the facts of the version."""
+        ...
+
+    @property
+    def states_sums(self) -> bool:
+        """Whether the run gives the rows of the sums its result is (`policy.Policy.states_sums`)."""
+        ...
+
+    def root_sums(self, content_version: str) -> tuple[SummedRows, ...]:
+        """The rows of the sums that the root of `content_version` is (`policy.Policy.root_sums`)."""
         ...
 
 
@@ -1321,7 +1385,8 @@ class EvaluationFacts:
     execution identity, the latest
     period the rolling op-specs count from, `None` for a tree of fixed periods, and its steps
     (`Evaluation.steps`), which have no frame and state the reporters each step adds
-    (`analysis_warnings`), and what its values count twice (`Evaluation.counted_twice`)."""
+    (`analysis_warnings`), what its values count twice (`Evaluation.counted_twice`), and the
+    members a change over a sum has for one of its years alone (`Evaluation.one_year_members`)."""
 
     ref: FrameRef
     tree: dict[str, Any] = field(repr=False)
@@ -1331,6 +1396,7 @@ class EvaluationFacts:
     resolved_periods: ResolvedPeriods | None
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
     counted_twice: Checked[CountedTwice] = field(default_factory=Checked)
+    one_year_members: tuple[OneYearMembers, ...] | None = None
 
     @classmethod
     def of(cls, evaluation: Evaluation) -> EvaluationFacts:
@@ -1343,6 +1409,7 @@ class EvaluationFacts:
             resolved_periods=evaluation.resolved_periods,
             steps=tuple(evaluation.steps),
             counted_twice=evaluation.counted_twice,
+            one_year_members=evaluation.one_year_members,
         )
 
 
@@ -1434,6 +1501,15 @@ class AnalysisResult:
                 warning.model_dump(mode="json")
                 for warning in analysis_warnings(self.evaluation, self.roots)
             ],
+            **(
+                {}
+                if evaluation.one_year_members is None
+                else {
+                    "one_year_members": [
+                        entry.model_dump(mode="json") for entry in evaluation.one_year_members
+                    ]
+                }
+            ),
         }
 
 
@@ -1499,20 +1575,6 @@ def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) ->
         if dataset in read and reports_overlapping_accounts(codes, dataset)
         for provenance in codes.provenances_of(dataset)
     )
-
-
-def policy_members(group: str) -> frozenset[str]:
-    """The members the membership policy lists for `group`, empty when it lists none, as
-    `dfo_apis.search.scope.axes.region.policy_members` reads them. The policy is imported here, as
-    `dfo_apis.search.models.terms.role_kinds` imports it, since building it loads resolvekit, which importing
-    `dfo_apis.datasets` must not."""
-    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-
-    policy = shared_membership_policy()
-    if group not in policy:
-        return frozenset()
-    held = policy.members(group).members
-    return frozenset(held) if isinstance(held, tuple) else frozenset()
 
 
 def party_total_members(
