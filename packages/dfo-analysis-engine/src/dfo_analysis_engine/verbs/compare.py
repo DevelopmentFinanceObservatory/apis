@@ -650,9 +650,7 @@ def run_compare(
         exclusions=alignment.exclusions,
         reporter_cells=reporter_cells,
         reads=(
-            SideRead(slot="frame_ref", rows=left_matched, names={}, bound=tuple(left_entity)),
-            SideRead(
-                slot="right_frame_ref", rows=right_matched, names={}, bound=tuple(right_entity)
-            ),
+            SideRead(slot="frame_ref", rows=left_matched, names={}),
+            SideRead(slot="right_frame_ref", rows=right_matched, names={}),
         ),
     )

@@ -185,7 +185,12 @@ CORE_CONTRIBUTORS_PARAM = "core_contributors"
 contributions stay in the sum (`run.evaluate.CoreContributors`). A step's `kept` holds counts
 alone, and a reader needs to know whose money stays."""
 
-NOTE_PARAMS = frozenset({WITHOUT_FIGURES_PARAM, CORE_CONTRIBUTORS_PARAM})
+LEFT_OUT_BEFORE_PARAM = "left_out_before"
+"""The parameter of a step whose result drops a column a step before it listed without named
+members, one entry a side with something to state: the `leave_out` names, and of what an
+`aggregate` states beside its own, `kept` and `core_contributors`."""
+
+NOTE_PARAMS = frozenset({WITHOUT_FIGURES_PARAM, CORE_CONTRIBUTORS_PARAM, LEFT_OUT_BEFORE_PARAM})
 """The parameters a run adds to its step to explain itself, which no caller asks for."""
 
 NOTE_COUNTS = frozenset({"unranked_members", "undeclared_totals"})

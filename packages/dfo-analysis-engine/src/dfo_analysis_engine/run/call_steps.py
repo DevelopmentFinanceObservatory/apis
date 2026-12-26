@@ -18,7 +18,7 @@ A step list over a byte bound sheds its coverage members, largest first, until i
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import rfc8785
@@ -66,7 +66,7 @@ from dfo_analysis_engine.verbs.sum_of import SumOfResult
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, growth_unit
 
-__all__ = ["COVERAGE_MEMBERS", "VERB_POLICIES", "call_step", "shed_coverage"]
+__all__ = ["COVERAGE_MEMBERS", "VERB_POLICIES", "call_step", "left_out_before", "shed_coverage"]
 
 VERB_POLICIES: Mapping[str, str] = {
     "aggregate": "aggregate_skip_absent_grain_cells",
@@ -256,14 +256,39 @@ def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:
         "left_out_groups": sum(one.group for one in members),
         "periods_short_of_left_out": len(leaving_out.periods) - len(in_every),
         "left_out_residuals": sum(
-            count for column, count in leaving_out.residuals_kept if column in PARTY_ROLES
+            len(cells) for column, cells in leaving_out.residuals_kept if column in PARTY_ROLES
         ),
         "left_out_unstated": sum(
-            count for column, count in leaving_out.residuals_kept if column not in PARTY_ROLES
+            len(cells) for column, cells in leaving_out.residuals_kept if column not in PARTY_ROLES
         ),
         "groups_left_empty": len(leaving_out.groups_left_empty),
     }
     return {name: count for name, count in counts.items() if count}
+
+
+def left_out_before(leaving_out: LeavingOut, core_contributors: Sequence[str]) -> dict[str, Any]:
+    """One side's entry of `LEFT_OUT_BEFORE_PARAM`, empty where nothing is to be stated. The step
+    that listed the column states the rest, which rests on the members alone."""
+    dropped = replace(
+        leaving_out, members=tuple(replace(one, at="") for one in leaving_out.members)
+    )
+    counts = {
+        name: count
+        for name, count in _leaving_out_counts(dropped).items()
+        if name not in ("left_out_refs", "left_out_groups")
+    }
+    stated = {
+        **({"kept": counts} if counts else {}),
+        **({"core_contributors": list(core_contributors)} if core_contributors else {}),
+    }
+    names: dict[str, list[str]] = {}
+    for one in leaving_out.members:
+        names.setdefault(one.column, []).append(one.member)
+    entries = [
+        {"column": column, "values": list(dict.fromkeys(values))}
+        for column, values in names.items()
+    ]
+    return {"leave_out": entries, **stated} if stated else {}
 
 
 def _growth(op_spec: GrowthOpSpec, result: GrowthResult, *, trace: _CallTrace, ratio: bool) -> Step:

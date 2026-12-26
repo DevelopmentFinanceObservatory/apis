@@ -113,8 +113,9 @@ from dfo_analysis_engine.verbs.leave_out import (
     NO_HOLDERS,
     Checked,
     Covers,
+    LeavingOut,
     LeftOutMember,
-    refuse_pooled_holders,
+    judge_dropped,
 )
 from dfo_analysis_engine.verbs.rank import (
     CheckedRankInput,
@@ -168,7 +169,7 @@ def call_verb(
     """
     check_slots(op_spec, inputs)
     checked: Checked | None = NO_HOLDERS if replayed else covers
-    outcome, reads = _outcome(
+    outcome, reads, before = _outcome(
         op_spec,
         inputs,
         coverage_floor=coverage_floor,
@@ -184,6 +185,7 @@ def call_verb(
         outcome,
         ordered,
         reads=reads,
+        before=before,
         left_out=_left_out_names(outcome.result.frame, reads, inputs),
         covers=covers,
         components=first.components,
@@ -201,9 +203,9 @@ def _outcome(
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS,
     overlapping: frozenset[str] = frozenset(),
     covers: Checked | None,
-) -> tuple[Outcome, tuple[SideRead, ...]]:
+) -> tuple[Outcome, tuple[SideRead, ...], tuple[tuple[str, LeavingOut], ...]]:
     """What the engine of `op_spec` gave over `inputs`, and what it read of each, checked for the
-    members left out before it (`_refuse_held`) and then for its coverage.
+    members left out before it (`_judge_dropped`) and then for its coverage.
 
     Raises:
         AnalysisRefused: The call is refused.
@@ -259,35 +261,41 @@ def _outcome(
         read if read.slot in inputs else dataclasses.replace(read, slot="frame_ref")
         for read in outcome.result.reads
     )
-    _refuse_held(reads, inputs, covers=covers)
+    before = _judge_dropped(reads, inputs, covers=covers)
     if outcome.check_coverage is not None:
         outcome.check_coverage()
-    return outcome, reads
+    return outcome, reads, before
 
 
-def _refuse_held(
+def _judge_dropped(
     reads: Sequence[SideRead], inputs: Mapping[str, Input], *, covers: Checked | None
-) -> None:
-    """Refuse a call whose result drops, from one side of `reads`, a column its input lists
-    without a member that a row of the side may include (`SideRead.dropped`,
-    `refuse_pooled_holders`).
+) -> tuple[tuple[str, LeavingOut], ...]:
+    """`VerbCall.left_out_before`: each side of `reads` whose input lists a column without a member
+    and whose result drops it (`SideRead.dropped`), judged as the sum that left the member out
+    would be.
 
     Raises:
         AnalysisRefused: One of the refusals `aggregate` gives a `leave_out`.
     """
-    for read in reads:
-        side = inputs[read.slot]
-        run_with_refusals(
-            "aggregate",
-            partial(
-                refuse_pooled_holders,
-                read.rows,
-                side.left_out,
-                pooled=read.dropped(side.frame),
-                covers=covers,
+    judged = [
+        (
+            read.slot,
+            run_with_refusals(
+                "aggregate",
+                partial(
+                    judge_dropped,
+                    read.rows,
+                    side.left_out,
+                    dropped=read.dropped(side.frame),
+                    covers=covers,
+                ),
+                [side],
             ),
-            [side],
         )
+        for read in reads
+        for side in (inputs[read.slot],)
+    ]
+    return tuple((slot, facts) for slot, facts in judged if facts is not None)
 
 
 def _finished(
@@ -296,6 +304,7 @@ def _finished(
     inputs: Sequence[Input],
     *,
     reads: tuple[SideRead, ...],
+    before: tuple[tuple[str, LeavingOut], ...],
     left_out: LeftOutNames,
     covers: Covers | None,
     components: tuple[CompositeComponent, ...],
@@ -374,6 +383,7 @@ def _finished(
         ),
         left_out=left_out,
         reads=reads,
+        left_out_before=before,
         step=_step(
             op_spec,
             outcome,
@@ -664,7 +674,7 @@ def _shape_code(
     assert isinstance(op_spec, AggregateOpSpec)
     try:
         call = checked_call(op_spec, frame, coverage_floor=coverage_floor)
-        _refuse_held([call.checked.read(call.group_by)], {"frame_ref": frame}, covers=covers)
+        _judge_dropped([call.checked.read(call.group_by)], {"frame_ref": frame}, covers=covers)
         call.check_coverage()
     except AnalysisRefused as refused:
         return refused.code
@@ -828,7 +838,7 @@ def checked_call(
     `frame` before it reduces, in the order it gives them, and what the call then reduces,
     with the coverage floor `coverage_floor` it checks once the reduction passes
     (`CheckedAggregateCall.check_coverage`). `call_verb` runs this, the reduction, the check for
-    a member an earlier sum left out (`_refuse_held`), then the floor. `move_facts` runs all but
+    a member an earlier sum left out (`_judge_dropped`), then the floor. `move_facts` runs all but
     the reduction to state whether an `aggregate` would refuse.
 
     For `aggregate`: a duplicate `group_by` entry (`op_spec_invalid`) and the engine's

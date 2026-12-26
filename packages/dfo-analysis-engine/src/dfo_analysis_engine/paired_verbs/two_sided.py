@@ -203,7 +203,7 @@ class SideSums:
     whole frame's sole `stat_var`. `table` is the side's narrowed rows,
     `row_cells` the cell (`int64`) each row of `table` sums into, and
     `pooled_roles` the flow party roles outside `entity` and `by`, which
-    `pooled_over` reads. `bound` are the columns of `entity`.
+    `pooled_over` reads.
     """
 
     stat_var: str
@@ -217,7 +217,6 @@ class SideSums:
     table: pa.Table
     row_cells: pa.Array
     pooled_roles: tuple[str, ...]
-    bound: tuple[str, ...]
 
     def pooled_over(self, cells: pa.Array) -> tuple[PooledParties, ...]:
         """What the sums of `cells`, the cell positions a result divides,
@@ -238,7 +237,6 @@ class SideSums:
             slot=slot,
             rows=rows if every else rows.filter(chosen),
             names=names,
-            bound=self.bound,
         )
 
     def members(self, cells: pa.Array, *, overlapping: frozenset[str]) -> GroupCells | None:
@@ -362,7 +360,6 @@ def sum_side(
         pooled_roles=tuple(
             column for column in role_columns(frame) if column not in (*entity, *by)
         ),
-        bound=tuple(entity),
     )
 
 

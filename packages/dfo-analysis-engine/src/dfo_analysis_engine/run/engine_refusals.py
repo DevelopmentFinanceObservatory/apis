@@ -374,11 +374,14 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
             return Refusal.left_out_member_absent(exc.members)
         case LeftOutGroupWithoutMembersError():
             return Refusal.left_out_group_without_members(
-                column=exc.column, member=exc.member, group=exc.group
+                column=exc.column, member=exc.member, group=exc.group, earlier=exc.earlier
             )
         case LeftOutMemberHeldError():
             return Refusal.left_out_member_held(
-                column=exc.column, member=exc.member, held_by=list(exc.held_by)
+                column=exc.column,
+                member=exc.member,
+                held_by=list(exc.held_by),
+                earlier=exc.earlier,
             )
         case NonFiniteAggregateResultError():
             return Refusal.non_finite_result(group_key=exc.group_key, aggregation=exc.aggregation)

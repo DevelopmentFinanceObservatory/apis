@@ -99,7 +99,7 @@ from dfo_analysis_engine.verbs.compare import (
     held_entities,
     slice_pair,
 )
-from dfo_analysis_engine.verbs.side_read import SideRead, bound_alike
+from dfo_analysis_engine.verbs.side_read import SideRead
 
 type PairedVerb = Literal["compare", "sum_of"]
 type SliceSide = Literal["left", "right"]
@@ -571,17 +571,11 @@ def _run_paired(
                 slot="frame_ref",
                 rows=left_rows,
                 names=dict(zip(left_by, data_columns, strict=True)),
-                bound=bound_alike(left_rows, right_rows, left_entity)
-                if verb == "sum_of"
-                else tuple(left_entity),
             ),
             SideRead(
                 slot="right_frame_ref",
                 rows=right_rows,
                 names=dict(zip(right_by, data_columns, strict=True)),
-                bound=bound_alike(right_rows, left_rows, right_entity)
-                if verb == "sum_of"
-                else tuple(right_entity),
             ),
         ),
     )

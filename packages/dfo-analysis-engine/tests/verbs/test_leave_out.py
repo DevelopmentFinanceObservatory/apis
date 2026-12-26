@@ -276,7 +276,7 @@ def test_a_sum_leaves_out_all_a_name_covers(
         covers(column, value).group for value in sorted(values)
     ]
     assert step.leaving_out.groups_left_empty == emptied
-    assert step.leaving_out.residuals_kept == residuals
+    assert tuple((name, len(cells)) for name, cells in step.leaving_out.residuals_kept) == residuals
     # A member left out on request is no data gap.
     assert step.step is not None
     years = {period for one in step.leaving_out.members for period in one.periods}
@@ -528,7 +528,7 @@ def test_a_sum_counts_the_codes_that_name_no_code_and_a_stored_sum_counts_them_a
         assert _yearly(evaluation) == {"2024": 6}
         (step,) = evaluation.steps
         assert step.leaving_out is not None and step.step is not None
-        assert step.leaving_out.residuals_kept == ((_SECTOR, 1),)
+        assert step.leaving_out.residuals_kept == ((_SECTOR, ("998",)),)
         assert step.step.kept is not None
         assert step.step.kept["left_out_unstated"] == 1
         assert "left_out_residuals" not in step.step.kept

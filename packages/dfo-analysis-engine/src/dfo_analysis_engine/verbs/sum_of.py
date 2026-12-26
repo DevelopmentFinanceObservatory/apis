@@ -78,7 +78,7 @@ from dfo_analysis_engine.verbs.compare import (
     held_entities,
     slice_pair,
 )
-from dfo_analysis_engine.verbs.side_read import SideRead, bound_alike
+from dfo_analysis_engine.verbs.side_read import SideRead
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -252,13 +252,11 @@ def run_sum_of(
                 slot="frame_ref",
                 rows=left_matched,
                 names={},
-                bound=bound_alike(left_matched, right_matched, left_entity),
             ),
             SideRead(
                 slot="right_frame_ref",
                 rows=right_matched,
                 names={},
-                bound=bound_alike(right_matched, left_matched, right_entity),
             ),
         ),
     )

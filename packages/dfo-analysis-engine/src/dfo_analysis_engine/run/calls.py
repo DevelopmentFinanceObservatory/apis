@@ -153,7 +153,7 @@ from dfo_analysis_engine.verbs.aggregate import (
     UntypedCodeGroupError,
     refuse_untyped_code_groups,
 )
-from dfo_analysis_engine.verbs.leave_out import LeftOutMember
+from dfo_analysis_engine.verbs.leave_out import LeavingOut, LeftOutMember
 from dfo_analysis_engine.verbs.side_read import SideRead
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains, is_interval, time_grain
 
@@ -862,7 +862,9 @@ class VerbCall:
     reporters the result counts (`framed_reporters`): its rows', with, for a two-sided verb, the
     matched row of the other side behind each, and, for a result with no reporter column, every
     input row's. `left_out` is the result's as `Input.left_out` is an input's,
-    and `reads` what the call read of each input, each under a slot the call has a frame in."""
+    and `reads` what the call read of each input, each under a slot the call has a frame in.
+    `left_out_before` gives, by the slot of each side with a column the result drops, what the
+    call reads beside the members a step before it left out of it (`leave_out.judge_dropped`)."""
 
     ref: FrameRef
     frame: Frame
@@ -887,6 +889,7 @@ class VerbCall:
     framed_reporters: frozenset[str] = frozenset()
     left_out: LeftOutNames = field(default_factory=dict)
     reads: tuple[SideRead, ...] = field(default=(), repr=False)
+    left_out_before: tuple[tuple[str, LeavingOut], ...] = ()
 
     def summary(self) -> dict[str, Any]:
         """The call's summary in its normal envelope (see the module docstring), built when

@@ -52,6 +52,7 @@ from dfo_analysis_engine.kernel.columnar import no_sets
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.run.artifact import Exclusion
+from dfo_analysis_engine.run.call_steps import left_out_before
 from dfo_analysis_engine.run.calls import (
     DEFAULT_COVERAGE_FLOOR,
     DEFAULT_MAX_FRAME_ROWS,
@@ -94,7 +95,12 @@ from dfo_analysis_engine.spec.op_spec import (
 )
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populations
-from dfo_analysis_engine.spec.steps import CORE_CONTRIBUTORS_PARAM, Step, TotalMembers
+from dfo_analysis_engine.spec.steps import (
+    CORE_CONTRIBUTORS_PARAM,
+    LEFT_OUT_BEFORE_PARAM,
+    Step,
+    TotalMembers,
+)
 from dfo_analysis_engine.verbs.aggregate import AggregateResult
 from dfo_analysis_engine.verbs.growth import GrowthResult
 from dfo_analysis_engine.verbs.leave_out import Covers, LeavingOut
@@ -142,13 +148,13 @@ contributions stay in the figures of the multilateral organisations the sum stil
 caller reads it from its code index, which the engine cannot."""
 
 
-def _with_core_contributors(step: Step | None, members: Sequence[str]) -> Step | None:
-    """`step` naming `members` under `CORE_CONTRIBUTORS_PARAM`, as it is with none."""
-    if step is None or not members:
+def _with_params(step: Step | None, stated: Mapping[str, Sequence[Any]]) -> Step | None:
+    """`step` with each parameter of `stated` that has an entry."""
+    added = {name: list(entries) for name, entries in stated.items() if entries}
+    if step is None or not added:
         return step
     params = step.params if isinstance(step.params, dict) else {}
-    stated = {**params, CORE_CONTRIBUTORS_PARAM: list(members)}
-    return step.model_copy(update={"params": dict(sorted(stated.items()))})
+    return step.model_copy(update={"params": dict(sorted({**params, **added}.items()))})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -173,7 +179,7 @@ class Policy:
     where it is unknown, as it is under a policy without it (`one_year.change_of`).
     `core_contributors`, given the same indices, gives of the members an `aggregate` left out
     those whose core contributions stay in the figures of the multilaterals it still adds,
-    which its step states (`_with_core_contributors`). `None` states none."""
+    which its step states, as does that of a later call that drops the column. `None` states none."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -691,10 +697,20 @@ class _Walk:
                 verb=str(op_spec["verb"]),
                 sides=call.sides,
                 dropped=call.dropped,
-                step=call.step
-                if leaving_out is None or self.policy.core_contributors is None
-                else _with_core_contributors(
-                    call.step, self.policy.core_contributors(data_roots(node))(leaving_out)
+                step=_with_params(
+                    call.step,
+                    {
+                        CORE_CONTRIBUTORS_PARAM: self._core_contributors(node, leaving_out),
+                        LEFT_OUT_BEFORE_PARAM: [
+                            entry
+                            for slot, facts in call.left_out_before
+                            if (
+                                entry := left_out_before(
+                                    facts, self._core_contributors(node["inputs"][slot], facts)
+                                )
+                            )
+                        ],
+                    },
                 ),
                 reporters_summed=call.reporters_summed,
                 summed_reporters=call.summed_reporters,
@@ -709,6 +725,14 @@ class _Walk:
             "inputs": [carries.pop("frame_ref"), *carries.values()],
         }
         return call, tree, carried, sums, changes
+
+    def _core_contributors(
+        self, node: Mapping[str, Any], leaving_out: LeavingOut | None
+    ) -> Sequence[str]:
+        """`Policy.core_contributors` of `leaving_out` over the roots `node` reads."""
+        if leaving_out is None or self.policy.core_contributors is None:
+            return ()
+        return self.policy.core_contributors(data_roots(node))(leaving_out)
 
     def _recorded_change(
         self,

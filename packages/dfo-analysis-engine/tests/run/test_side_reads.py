@@ -160,7 +160,8 @@ def test_no_verb_gives_a_left_out_member_back(
     verb: str, slot: str, way: str, stays: str, renamed: bool
 ) -> None:
     """The code 100 includes 120, which the list leaves out, and the code 200 does not. A result
-    without the column says its figure leaves 120 out, whether the call added rows or read one."""
+    without the column says its figure leaves 120 out, whether the call added rows, read one
+    or named one."""
     codes = [stays, "110"] if way in ("adds-two-rows", "binds") else [stays]
     beside = [(channel, code, 1) for channel in ("C1", "C2") for code in codes]
     listed = [*beside, ("C1", "120", 1), ("C2", "120", 1)]
@@ -176,8 +177,7 @@ def test_no_verb_gives_a_left_out_member_back(
     bound = {_ENTITIES[verb, slot]: {column: stays}} if way == "binds" else {}
     tree = _by(verb, slot, held, {"root": 1}, keys, **bound)
 
-    named = way == "binds" and verb != "sum_of"
-    if stays == "200" or way == "keeps" or named:
+    if stays == "200" or way == "keeps":
         assert _evaluated(tree, *frames).frame.num_rows
         return
     with pytest.raises(AnalysisRefused) as refused:

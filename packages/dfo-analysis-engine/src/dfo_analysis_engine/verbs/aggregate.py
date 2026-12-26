@@ -613,7 +613,7 @@ def checked_aggregate_input(
     refuse_sum_over_composed_unit(aggregation, resolved.unit)
     whole, leaving_out = table, None
     if named:
-        table, leaving_out = without_members(whole, named)
+        table, leaving_out = without_members(whole, named, covers=covers)
         if any(one.listed for one in named):
             whole = without_listed(whole, named)
             frame = Frame.from_table(
