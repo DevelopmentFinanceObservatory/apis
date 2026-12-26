@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, BinaryIO, Protocol
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger, allowance_limits
 from dfo_apis.datasets.admission.classes import (
     PAGE_LIMIT,
     WAIT_CALLER_LIMIT,
@@ -224,6 +225,10 @@ class DatasetsRuntime:
     def ledger(self) -> SpendLedger:
         """The daily counts over this runtime's store."""
         return SpendLedger(store=self.store, settings=SpendSettings())
+
+    def pin_allowances(self) -> LiveAllowanceLedger:
+        """The daily pin limits and budgets over this runtime's store."""
+        return LiveAllowanceLedger(store=self.store, limits=allowance_limits(self.settings))
 
     @property
     def admission(self) -> Admission:

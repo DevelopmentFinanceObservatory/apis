@@ -14,6 +14,11 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol, cast, runtime_checka
 import httpx
 from pyarrow import ArrowInvalid
 
+from dfo_apis.datasets.admission.allowance import (
+    LiveAllowanceLedger,
+    SharedAllowanceLedger,
+    allowance_limits,
+)
 from dfo_apis.datasets.execution.definition import sdmx_deadline
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import component_retention, keeping
@@ -43,7 +48,7 @@ from dfo_apis.presentation.components.selection import (
     envelope_bytes,
     read_rows,
 )
-from dfo_apis.presentation.components.write import Edit, EditConflict, write_component
+from dfo_apis.presentation.components.write import Edit, EditConflict, has_account, write_component
 from dfo_apis.presentation.config import PresentationSettings
 from dfo_apis.presentation.reads.live import LiveFrames, build_live_frame_store
 from dfo_apis.presentation.store.provider import close_shared_pool, shared_pool
@@ -344,7 +349,9 @@ class PassDeps:
     (`enrichment`, `code_index`, `deadline`) that projects a drawing's rows as the `/v2` read
     serves them, and the `graph` its confirming read asks; without it every drawing is held.
     `label_timeout_seconds` bounds each label read (`LabelReads`). `labels` is the run's reader
-    over both, which `run_component_pass` sets for one run."""
+    over both, which `run_component_pass` sets for one run. `allowances` has the pin budgets that
+    a published drawing without an account spends when it has no `hold` row yet. Without it
+    nothing is spent."""
 
     presentation: DatasetStore
     datasets: DatasetStore
@@ -354,6 +361,7 @@ class PassDeps:
     definition: DefinitionDeps | None = None
     label_timeout_seconds: float | None = None
     labels: LabelReads | None = None
+    allowances: SharedAllowanceLedger | None = None
 
 
 def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> int | None:
@@ -508,6 +516,11 @@ def switch_component(
             operation="switch",
             owner=owner,
             expected_owner=owner,
+            pin_key=None
+            if has_account(owner)
+            else cast(str | None, current["address_key"])
+            or (owner.subject if owner else component_id),
+            editing_state=cast(dict[str, object], current["editing_state"]),
             source_dataset=dataset_id,
             drawn_on=drawn_on,
             saved_versions=(drawn_on,) if reason is not None else (),
@@ -518,6 +531,7 @@ def switch_component(
                 presentation=deps.presentation,
                 datasets=deps.datasets,
                 copies=deps.copies,
+                allowances=deps.allowances,
                 edit=edit,
             )
         except EditConflict:
@@ -768,6 +782,10 @@ class LiveComponentPass:
                 self._draw_legacy,
                 definition=deps,
                 label_timeout_seconds=self._label_timeout_seconds(),
+                allowances=LiveAllowanceLedger(
+                    store=services.store,
+                    limits=allowance_limits(DatasetsBuildSettings.from_env()),
+                ),
             ),
         )
 

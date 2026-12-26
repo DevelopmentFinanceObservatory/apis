@@ -641,7 +641,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # analysis answer's frame file, and a file download. 0 renews nothing ahead.
     renew_margin_seconds: int = Field(default=604_800, ge=0)
 
-    # New pinned copies the pin door and the share routes make per UTC day
+    # New pinned copies the pin door, the share routes and components without an account make per UTC day
     # (`dfo_apis.datasets.admission.retention_admission`), a budget spent as an limit is
     # (`dfo_apis.datasets.admission.allowance`). A repin of an already pinned artefact and a serving-frame copy
     # spend none. 0 refuses every new pinned copy.
@@ -654,7 +654,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     pin_open_daily_max: int = Field(default=2_000, ge=0)
 
     # New pinned copies one caller without the pin grant may make per UTC day
-    # (`dfo_apis.datasets.admission.allowance`), through the pin door or a share's pins
+    # (`dfo_apis.datasets.admission.allowance`), through the pin door, a share's pins or a component
     # (`dfo_apis.datasets.admission.retention_admission`). A repin of an already pinned artefact spends none.
     pin_daily_allowance: int = Field(default=100, ge=0)
 
