@@ -1,15 +1,27 @@
-"""`dfo_apis.v2.builds`: the refusals of a build before it runs (`admit`), and the `build` limits a
-request's job takes (`_job_for`)."""
+"""`dfo_apis.v2.builds`: the refusals of a build before it runs (`admit`), the `build` limits a
+request's job takes (`_job_for`), and where the build of a request with no free slot runs
+(`request_version`)."""
 
 from __future__ import annotations
 
+import asyncio
 import re
+import time
+from contextlib import nullcontext
 from datetime import date
 from types import SimpleNamespace
 
 import pytest
 
 from dfo_apis.contract import document, largest_build
+from dfo_apis.datasets.admission import classes
+from dfo_apis.datasets.admission.classes import (
+    AdmissionSettings,
+    ClassAdmission,
+    WorkClass,
+    build_class_executors,
+    using_classes,
+)
 from dfo_apis.datasets.execution.v2_jobs import (
     ANONYMOUS_REQUESTS,
     ANONYMOUS_ROWS,
@@ -29,6 +41,7 @@ from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import BUILD_CLASS, CountExhausted, Window
 from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited, minute_limit
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.runtime import InlineSlots, OpenWaits
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 
@@ -175,6 +188,7 @@ def test_only_a_request_that_inserts_a_job_uses_the_build_limits(
             priority="background",
             wait_deadline=None,
             wait_declined=False,
+            queue=False,
         )
 
     if code is None:
@@ -188,3 +202,97 @@ def test_only_a_request_that_inserts_a_job_uses_the_build_limits(
         buckets.take(_ACCOUNT, BUILD_CLASS)
     with pytest.raises(RateLimited):
         buckets.check(_ACCOUNT, BUILD_CLASS)
+
+
+@pytest.mark.parametrize("mode", ["classes", "modules"])
+@pytest.mark.parametrize(
+    ("caller", "case", "made"),
+    [
+        pytest.param(_GUEST, "slot_frees", [(True, "foreground")], id="guest-slot-frees"),
+        pytest.param(_GUEST, "busy", [(False, "background")], id="guest-busy"),
+        pytest.param(_ACCOUNT, "busy", [(False, "foreground")], id="signed-in-busy"),
+        pytest.param(
+            _GUEST, "seat_waits_full", [(False, "background")], id="guest-seat-waits-full"
+        ),
+        pytest.param(_GUEST, "no_open_wait", [(False, "background")], id="guest-no-open-wait"),
+        pytest.param(_GUEST, "wait_declined", "unauthenticated", id="guest-wait-0"),
+        pytest.param(_GUEST, "uncounted", "unauthenticated", id="guest-uncounted"),
+        pytest.param(_GUEST, "reader_gone", "capacity_exhausted", id="guest-reader-gone"),
+    ],
+)
+def test_a_build_that_finds_no_slot_makes_one_job(monkeypatch, mode, caller, case, made):
+    """`made` is whether each job made runs inline and its priority, or the refusal of none."""
+    monkeypatch.setattr(classes, "instance_vcpus", lambda: 1)
+    monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", 30.0 if case == "slot_frees" else 0.1)
+    monkeypatch.setattr(builds, "_stored_state", lambda *_, **__: None)
+    monkeypatch.setattr(builds, "_input_needs", lambda *_: ())
+    monkeypatch.setattr(builds, "_dispatched", lambda _runtime, job, *, written: job)
+    monkeypatch.setattr(builds, "_inline_build", lambda *_: None)
+    cost = TreeEstimate(Estimate(rows=1, requests=1), uncounted=case == "uncounted")
+
+    def admitted(runtime, *, recorded, **kwargs):
+        return builds._job_for(runtime, **{**kwargs, "cost": cost})
+
+    monkeypatch.setattr(builds, "_admitted_job", admitted)
+    jobs: list[tuple[bool, str]] = []
+
+    def create_or_join(*, inline, priority, **_):
+        jobs.append((inline, priority))
+        return SimpleNamespace(id="job", state="running" if inline else "pending"), True
+
+    runtime = SimpleNamespace(
+        settings=SimpleNamespace(sync_budget_rows=1, sync_budget_requests=1, single_holder_bytes=1),
+        definition_deps=lambda: SimpleNamespace(
+            spec_reader=SimpleNamespace(read_definition=lambda _id: None), materialise_ledger=None
+        ),
+        job_store=SimpleNamespace(join_live=lambda **_: None, create_or_join=create_or_join),
+        build_rule="r",
+        admission=SimpleNamespace(take_build=lambda _: None, give_back_build=lambda *_: None),
+        slots=InlineSlots(1),
+        seat_waits=OpenWaits(instance_limit=0 if case == "seat_waits_full" else 4),
+    )
+    admission = (
+        ClassAdmission(build_class_executors(AdmissionSettings(admission="classes")))
+        if mode == "classes"
+        else None
+    )
+
+    async def ask():
+        async def disconnected() -> bool:
+            return case == "reader_gone"
+
+        if admission is None:
+            assert runtime.slots.try_acquire(Tier.SIGNED_IN)
+            free = runtime.slots.release
+        else:
+            seat = admission.take(WorkClass.build, Tier.SIGNED_IN)
+            assert seat is not None
+            free = seat.release
+        if case == "slot_frees":
+            asyncio.get_running_loop().call_later(0.1, free)
+        waits = case not in ("no_open_wait", "wait_declined")
+        try:
+            return await builds.request_version(
+                runtime,
+                dataset_id="ds_" + "0" * 32,
+                caller=caller,
+                priority="foreground",
+                rebuild=None,
+                hold_wait=lambda: time.monotonic() + 30 if waits else None,
+                wait_declined=case == "wait_declined",
+                disconnected=disconnected,
+            )
+        finally:
+            if case != "slot_frees":
+                free()
+            if admission is not None:
+                await admission.close()
+
+    with nullcontext() if admission is None else using_classes(admission):
+        if isinstance(made, str):
+            with pytest.raises(ProblemError) as refused:
+                asyncio.run(ask())
+            assert (refused.value.code, jobs) == (made, [])
+        else:
+            building = asyncio.run(ask())
+            assert (building.inline is not None, jobs) == (made[0][0], made)
