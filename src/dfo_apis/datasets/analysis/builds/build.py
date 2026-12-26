@@ -130,7 +130,7 @@ from dfo_analysis_engine.kernel.columnar import group_rows
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
-from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
+from dfo_analysis_engine.run.amounts import NOT_KNOWN, covering_amount, onto, summed_from
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -324,6 +324,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     read_entity_fields,
     read_place_types,
     series_entries,
+    unit_facts,
 )
 from dfo_apis.datasets.serving.builds.files import (
     ENRICHMENT_SLICE_ROWS,
@@ -406,6 +407,7 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
@@ -2795,6 +2797,7 @@ def build_derived(
         ]
         several = several_series(held)
         places = of_places(computed.evaluation)
+        covering = None if places is None else covering_amount(computed.evaluation.amounts, places)
         places_not_checked = (
             counted_twice is None
             and computed.evaluation.counted_twice.cut is not None
@@ -2827,7 +2830,19 @@ def build_derived(
             *cells_short(computed.evaluation, definition=definition, lines=lines),
             *([CodesLacking(absent)] if absent else []),
             *map(MeasuresInOne, source.measures_mixed(computed.evaluation, versions)),
-            *([PlacesOverlap(places)] if places is not None or places_not_checked else []),
+            *(
+                [
+                    PlacesOverlap(
+                        places,
+                        covering,
+                        None
+                        if covering is None
+                        else known.stored_prices.named_basis()(covering.series),
+                    )
+                ]
+                if places is not None or places_not_checked
+                else []
+            ),
             *(
                 [ReportersAdded()]
                 if source.adds_reporters or adds_reporters(computed.evaluation)
@@ -2913,6 +2928,7 @@ def build_derived(
             resolved=resolved,
             continuing=continuing,
             price_basis=prices.named_basis(),
+            quotient_prices=prices.one,
             warnings=[each.warning for each in stated],
             party_totals_left_out=[
                 words.node(party)
@@ -3199,6 +3215,7 @@ def derived_facts(
     price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None,
     warnings: Sequence[Mapping[str, object]] = (),
     party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
+    quotient_prices: PriceBasis | None = None,
     build: BuildFacts,
 ) -> dict[str, object]:
     """The facts of a derived version (`stored_facts`), read from its frame. They state the rows,
@@ -3206,7 +3223,8 @@ def derived_facts(
     the preview, the files and the resolved periods, with every `growth` start the
     build chose. A row `continuing` admits folds into the `series` entry it continues and into
     `series_total` (`facts.folded_series`). `price_basis` gives that of its native units of money
-    by `stat_var` (`NativePrices.named_basis`). `party_totals_left_out` are the group totals its
+    by `stat_var` (`NativePrices.named_basis`), and `quotient_prices` that of the sides of its
+    quotients. `party_totals_left_out` are the group totals its
     inputs were read without."""
     statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
@@ -3228,6 +3246,9 @@ def derived_facts(
             "rows": rows,
         },
         series=series,
+        unit=unit_facts(
+            finished.data, fields=fields, price_basis=price_basis, quotient_prices=quotient_prices
+        ),
         preview=preview_facts(*preview_rows(chunks), fields=fields),
         files=files_facts(files),
         resolved_periods=None

@@ -49,7 +49,7 @@ in this order:
      value of several years, through any `filter`), and a `rank` over a span at any period but
      `latest`, since it ranks each line by its one whole span: cause `derived_input_unusable`.
    - a `rank`, a `share`, a relative `growth`, or an `aggregate` or `compare` that adds, over
-     positions in a ranking (`Lines.positions`), which are no amounts: cause `derived_input_ordinal`.
+     positions in a ranking (`Lines.ordinal`), which are no amounts: cause `derived_input_ordinal`.
    - a `rank` whose `partition_by` names a column its input lacks: cause `role_ambiguous`. One
      that names every key column leaves none to rank, as an input of one line does, and answers `400 request_invalid`.
    - an `aggregate` by or a `filter` on a column its input lacks (an `aggregate` directly over a
@@ -76,7 +76,7 @@ in this order:
    `match` on a share with no `by` answers
    `400 request_invalid`.
 6. The tree. A `growth` whose `from` is not before its `to`, a step no later step reads other
-   than the last, and a tree that expands past `max_nodes` analysis nodes, a step read twice
+   than the last, and a tree that expands past `derive_nodes` analysis nodes, a step read twice
    counted twice (`lines.expanded_nodes`), answer `400 request_invalid`.
 7. The build. The definition compiles to the analysis request its build computes, with no
    version read (`tree.check_steps`), so a step every build would refuse is refused here with
@@ -121,7 +121,6 @@ from dfo_apis.contract import input_bounds
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines
 from dfo_apis.datasets.analysis.builds.tree import StepRefused, check_steps
-from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import (
@@ -730,7 +729,7 @@ def _check_amounts(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: s
     ):
         return
     for side in ("input", "of"):
-        if side in step and lines[step[side]].positions:
+        if side in step and lines[step[side]].ordinal:
             raise ProblemError(
                 "derive_step_invalid",
                 cause="derived_input_ordinal",
@@ -1077,7 +1076,7 @@ def _edit_for(words: Collection[str], lines: Lines, *, name: str) -> str:
 
 def _check_tree(steps: Sequence[Mapping[str, Any]], *, pointer: str) -> None:
     """Refuse a step no later step reads other than the last, and a tree that expands past
-    `max_nodes` analysis nodes."""
+    `derive_nodes` analysis nodes."""
     read = {name for step in steps for name in (step["input"], step.get("of")) if name}
     for index, step in enumerate(steps[:-1]):
         if step["as"] not in read:
@@ -1085,10 +1084,11 @@ def _check_tree(steps: Sequence[Mapping[str, Any]], *, pointer: str) -> None:
                 f"No later step reads {step['as']}. Every step but the last is read.",
                 pointer=f"{pointer}/steps/{index}",
             )
-    if (nodes := line_rules.expanded_nodes(steps)) > DEFAULT_MAX_NODES:
+    limit = input_bounds()["derive_nodes"]
+    if (nodes := line_rules.expanded_nodes(steps)) > limit:
         raise _invalid(
             f"The steps expand to {nodes} analysis nodes, a step read twice counted twice, "
-            f"and a derive expands to at most {DEFAULT_MAX_NODES}.",
+            f"and a derive expands to at most {limit}.",
             pointer=f"{pointer}/steps",
         )
 

@@ -25,7 +25,7 @@
   "mcp": "/v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden."
  },
  "x-input-bounds": {
-  "description": "Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title.",
+  "description": "Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each.",
   "question_characters": 2000,
   "parts": 6,
   "page_items": 24,
@@ -34,6 +34,7 @@
   "derive_inputs": 8,
   "derive_steps": 20,
   "derive_depth": 3,
+  "derive_nodes": 64,
   "json_depth": 32,
   "body_kib": 64
  },
@@ -176,12 +177,14 @@
     "members",
     "shared",
     "in_some_years_of",
-    "period"
+    "period",
+    "covering"
    ],
    "x-members": "The two places or donors a value adds up, averages or takes away although both include the same amounts, or may. One node where a value counts one place or donor more than once. Absent, with every other param, where the check could not be made.",
    "x-shared": "The place or donor both members include, which is one of the two where the other includes it. Absent where it is not known whether they share one.",
    "x-in_some_years_of": "The id of the member that included shared in some years only, so the value may count it twice. Absent where shared is in both in the period.",
-   "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known."
+   "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known.",
+   "x-covering": "The figure for period that covers both members, which is that of the member that includes the other. value is as the rows state it, in unit, which is in the words of series[].unit and absent for a value without one. Absent where the two figures are of different series, where neither member includes the other, and where the member has no one figure for the period."
   },
   "amounts_overlap": {
    "severity": "warn",
@@ -8489,6 +8492,10 @@
          "dependentRequired": {
           "in_some_years_of": [
            "shared"
+          ],
+          "covering": [
+           "shared",
+           "period"
           ]
          },
          "properties": {
@@ -8508,6 +8515,24 @@
           },
           "period": {
            "type": "string"
+          },
+          "covering": {
+           "type": "object",
+           "required": [
+            "member",
+            "value"
+           ],
+           "properties": {
+            "member": {
+             "$ref": "#/components/schemas/LabelledNode"
+            },
+            "value": {
+             "type": "number"
+            },
+            "unit": {
+             "type": "string"
+            }
+           }
           }
          }
         }
@@ -9884,7 +9909,7 @@
      "columns",
      "kind",
      "spans",
-     "positions",
+     "one_period",
      "depth"
     ],
     "description": "What a calculation reads when the dataset is one of its inputs, by the rules that check the steps of a derive. It follows from the definition alone, so a dataset with no version has it too. A line is the rows that share a value in every key column. Absent for a dataset that no calculation can read, because no version of its definition can build or a definition under it is no longer stored.",
@@ -9919,6 +9944,11 @@
            "type": "string"
           }
          ]
+        },
+        "one_member": {
+         "type": "boolean",
+         "const": true,
+         "description": "Present on a key that holds one member by definition, because the role behind it is bound to one or a filter cut it to one. The column stays a key, and leaving it out of a step's by adds up nothing. Absent on any other column, and on a key whose rows can hold more than one, such as the codes below one code."
         }
        }
       }
@@ -9943,9 +9973,26 @@
       "type": "boolean",
       "description": "Whether a value of the dataset stands for several periods, or was computed from one that does. The period of a row then says where its value comes from, such as the year of a line's highest value, and not which periods the line has."
      },
-     "positions": {
+     "one_period": {
       "type": "boolean",
-      "description": "Whether the values are positions in a ranking, which no step can add up as amounts."
+      "description": "Whether each line has one period in every version of the dataset, by its definition, as with a window of the latest year or of one year, a filter to one year, and a growth, rank or aggregate that leaves one row for a line's years. Where spans is true, the periods of two lines can differ, such as the years of their highest values. Where false, a version can hold several periods."
+     },
+     "values": {
+      "description": "What the values are to a step that adds them up. figures: amounts, counts and percentages. rates: one measure per another, such as aid per person, which have no sum. positions: places in a ranking. position_changes: differences of such places. A value that the client does not know reads as values that no step can add up. Absent where the definition does not say, because its shape names a variable alone or has a denominator, which a rate and a percentage both have.",
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "figures",
+         "rates",
+         "positions",
+         "position_changes"
+        ]
+       },
+       {
+        "type": "string"
+       }
+      ]
      },
      "depth": {
       "type": "integer",
@@ -12596,6 +12643,10 @@
      "series_total": {
       "type": "integer",
       "minimum": 0
+     },
+     "unit": {
+      "$ref": "#/components/schemas/DescriptionUnit",
+      "description": "The one unit that every row is in, the same value as description.about.unit of a component that draws them all. ref is the id that the rows carry. Null where the rows are in several units, or where the data declares none. Absent from a version whose build did not state it, which says nothing of its units."
      },
      "next_page_token": {
       "type": "string",

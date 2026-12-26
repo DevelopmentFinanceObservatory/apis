@@ -121,6 +121,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     dimension_facts,
     files_facts,
     series_entries,
+    unit_facts,
     warning_facts,
 )
 from dfo_apis.datasets.serving.builds.files import (
@@ -841,6 +842,7 @@ def pinned_facts(
             span=statistics.figures.span,
         ),
         series=series,
+        unit=unit_facts(statistics.data, fields={}, price_basis=lambda _stat_var: None),
         citation=citation_facts(manifest),
         files=files_facts(files),
         dimensions=dimension_facts(manifest),

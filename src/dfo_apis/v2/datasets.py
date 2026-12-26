@@ -825,12 +825,18 @@ def _as_input(
         "summed": lines.codes,
         "unstated": lines.unstated,
     }
-    columns = [{"name": name, "state": state} for state, names in states.items() for name in names]
+    columns = [
+        {"name": name, "state": state}
+        | ({"one_member": True} if state == "key" and name in lines.one_member else {})
+        for state, names in states.items()
+        for name in names
+    ]
     return {
         "columns": sorted(columns, key=lambda column: column["name"]),
         "kind": lines.kind,
         "spans": lines.spans,
-        "positions": lines.positions,
+        "one_period": lines.one_period,
+        **({"values": lines.values} if lines.values is not None else {}),
         "depth": read.depth,
     }
 

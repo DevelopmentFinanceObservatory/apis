@@ -71,7 +71,7 @@ def _stored_validator() -> jsonschema.Draft202012Validator:
     version and a build writes, its files as sizes and digests, and `build`."""
     base = "#/components/schemas/VersionFactsBase/properties/"
     written = ("data_built_at", "release", "sentence", "rows_sha256", "coverage", "series")
-    written += ("series_total", "preview", "citation", "dimensions", "warnings")
+    written += ("series_total", "unit", "preview", "citation", "dimensions", "warnings")
     written += ("resolved_periods", "party_totals_left_out")
     digest = {
         "type": "object",

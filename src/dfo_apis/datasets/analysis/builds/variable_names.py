@@ -54,6 +54,7 @@ from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.datasets.serving.builds.price_basis import series_prices
 from dfo_apis.datasets.serving.builds.publisher_names import LabelLookup, PublisherNames
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
+from dfo_apis.datasets.versions.manifests.version_descriptions import release_vocabulary
 from dfo_apis.stores.database.stored_facts import build_facts
 from dfo_apis.stores.database.v2_versions import Naming, Version, get_namings
 from dfo_apis.stores.specs.definition import public_definition
@@ -75,7 +76,6 @@ from dfo_data_tools.description.text.steps_text import (
     split_name,
     step_output_names,
 )
-from dfo_data_tools.description.words.vocabulary import build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from dfo_data_tools.indexes.code_index.views.labels import family_label, variable_measure_label
@@ -507,7 +507,7 @@ def written_labels(
         output = calculation.output(version.version_id)
         if wanted:
             titles = _base_titles(calculation, enrichment=enrichment, deadline=deadline)
-            names = step_names(calculation.steps, _vocabulary(titles))
+            names = step_names(calculation.steps, release_vocabulary(titles))
     rows: dict[str, str] = {}
     # A name rests on every variable the rows can have, so it is the same however few are read.
     held = {each.ref for each in output.variables if each.ref is not None}
@@ -526,7 +526,7 @@ def written_labels(
         rows,
         steps=calculation.steps,
         written={ref: by_ref[ref].step if ref in by_ref else ref for ref in rows},
-        vocabulary=_vocabulary(titles),
+        vocabulary=release_vocabulary(titles),
         limit=LABEL_MAX,
     )
     for ref in list(labels):
@@ -568,7 +568,7 @@ class CalculationWords:
         of each base version, by its id."""
         if self.steps is None:
             return None if self.name is None else as_label(self.name)
-        vocabulary = _vocabulary({**self.titles, **self.labels})
+        vocabulary = release_vocabulary({**self.titles, **self.labels})
         served = describe_steps(self.steps, vocabulary, parties=parties).served
         return str(served[-1]["text"]) if served else None
 
@@ -597,7 +597,7 @@ def calculation_words(
         titles={ref: name for ref, name in named.items() if ref in bases},
         labels={ref: name for ref, name in named.items() if ref not in bases},
         steps=_steps_under(last, calculation.steps),
-        name=step_names(calculation.steps, _vocabulary(named)).get(last),
+        name=step_names(calculation.steps, release_vocabulary(named)).get(last),
     )
 
 
@@ -864,18 +864,6 @@ def _stated_prices(
     if prices is None or prices == "not_known":
         return None
     return PriceBasis(prices=prices, base_year=None), price_basis_option_label(prices)
-
-
-def _vocabulary(labels: Mapping[str, str]) -> Vocabulary:
-    views = current_release().views
-    return build_vocabulary(
-        index=views.code_index,
-        measure_index=views.measure_index,
-        labels=labels,
-        sources={},
-        graph_generation=None,
-        catalogue_build=None,
-    )
 
 
 def naming_of(version: Version) -> Naming:

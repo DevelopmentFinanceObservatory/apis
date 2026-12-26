@@ -27,8 +27,9 @@ role that is no party
 of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).
 Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
 them, `aggregate` gives its `by`, `share` gives its `by` or none, `compare` gives the columns it
-matches its sides on (`compare_pairs`), and `join` gives its `by`. The values of a `rank` with
-`output: "position"` are positions, and so are those of every step over them. Each two-sided step names a
+matches its sides on (`compare_pairs`), and `join` gives its `by`. What the values are follows the
+steps too (`Values`), as do which keys hold one member and whether each line has one period. Each
+two-sided step names a
 column its sides call by two names as its `input` does (`pairs_of`). Route 5 reads them to refuse a
 step the definition alone rules out, and the derived build reads them for each step's engine
 arguments, so both read the same lines.
@@ -36,7 +37,7 @@ arguments, so both read the same lines.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
@@ -57,6 +58,10 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 type Kind = Literal["points", "span", "ratio"]
+type Values = Literal["figures", "rates", "positions", "position_changes"]
+"""What values are to a step that adds: `figures` are amounts, counts and percentages, `rates` are of
+one measure per another (a `quotient`), which have no sum, `positions` are places in a ranking (a
+`rank` with `output: "position"`), and `position_changes` differences of those."""
 
 PERIOD = "period"
 VALUE = "value"
@@ -73,8 +78,10 @@ class Lines:
     """The key columns, other role columns and period kind of one input or step. `slots` are
     the key columns that are open slots of a base definition, which the build keeps as
     `stat_var_<slot>` columns. `base` is whether the frame is a base dataset's version as
-    built, which a root rendering can roll up by level. `positions` is whether the values are
-    positions in a ranking, which are no amounts. `codes` are the code columns a base definition
+    built, which a root rendering can roll up by level. `values` is what the values are, `None` where
+    the definition does not say, and `one_member` the keys that hold one member by definition: a
+    column with one that a step names, and a key that a filter cut to one. `one_period` is whether
+    each line has one period in every version of the definition. `codes` are the code columns a base definition
     under this frame leaves out, or binds to one code, whose codes add up to its total, which an
     `aggregate` directly over the base may name, and `overlapping` such columns whose codes do not
     (`stores.specs.runtime.left_out_codes`). `bound` are the codes a base definition binds
@@ -95,7 +102,9 @@ class Lines:
     kind: Kind = "points"
     slots: frozenset[str] = frozenset()
     base: bool = False
-    positions: bool = False
+    values: Values | None = "figures"
+    one_member: frozenset[str] = frozenset()
+    one_period: bool = False
     codes: frozenset[str] = frozenset()
     overlapping: frozenset[str] = frozenset()
     bound: Mapping[str, frozenset[str]] = field(default_factory=dict)
@@ -108,6 +117,22 @@ class Lines:
     def names(self) -> frozenset[str]:
         """Every role column a step may name: the keys and the other role columns."""
         return self.keys | self.columns
+
+    @property
+    def ordinal(self) -> bool:
+        """Whether the values are positions in a ranking or changes of those, which are no
+        amounts."""
+        return self.values in ("positions", "position_changes")
+
+    @property
+    def held_to_one(self) -> frozenset[str]:
+        """The columns that hold one member by definition, keys or not."""
+        return self.columns | self.one_member
+
+    def one_period_by(self, keys: Collection[str]) -> bool:
+        """Whether the rows of this frame that share `keys` have one period. Lines of values made of
+        several years may each have a period of their own, as the years of two peaks."""
+        return self.one_period and (not self.spans or self.keys <= {*keys})
 
     def groups_by(self, word: str) -> bool:
         """Whether an `aggregate` over this frame may name `word`."""
@@ -187,17 +212,27 @@ def base_lines(
     held = bound_codes(definition)
     one_code = {slot for slot, bound in held.items() if len(bound) == 1}
     summable = {slot for slot in one_code if is_summable(slot)}
+    window = definition.get("window", {})
+    first, last = window.get("from"), window.get("to")
     return Lines(
         keys=frozenset(keys | slots),
         columns=frozenset(columns),
         slots=frozenset(slots),
         base=True,
+        values=_base_values(definition.get("shape", {})),
+        one_period=window.get("kind") == "latest" or (first is not None and first == last),
         codes=codes | set(map(name, summable)),
         overlapping=overlapping | set(map(name, one_code - summable)),
         bound={name(slot): bound for slot, bound in held.items()},
         unstated=unstated,
         named=frozenset(named_lists & PARTY_WORDS),
     )
+
+
+def _base_values(shape: Mapping[str, Any]) -> Values | None:
+    """What the values of a base definition of `shape` are. A denominator is of a rate or of a
+    percentage, and the name of a variable says neither."""
+    return None if {"variable", "measurement_denominator"} & shape.keys() else "figures"
 
 
 def is_named(members: Sequence[str]) -> bool:
@@ -313,49 +348,103 @@ def _named(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lines]) 
 
 
 def _step_lines(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lines]) -> Lines:
+    of = inputs[step["of"]] if "of" in step else source
     match step["op"]:
         case "rank":
             return replace(
                 source,
                 kind=source.kind if years_operation(step) is None else "span",
                 base=False,
-                positions=step.get("output") == "position",
+                values="positions" if step.get("output") == "position" else source.values,
+                one_period=source.one_period or not step.get("per_period"),
             )
         case "growth":
-            return replace(source, kind="span", base=False)
+            relative = step["operation"] == "relative"
+            return replace(
+                source,
+                kind="span",
+                base=False,
+                values="figures" if relative else _difference(source.values),
+                one_period=True,
+            )
         case "filter":
-            return replace(source, base=False)
+            where = step["where"]
+            one = len(where["in"]) == 1 if "in" in where else where.get("comparison") == "="
+            return replace(
+                source,
+                base=False,
+                one_member=source.one_member | ({where["column"]} & source.keys if one else set()),
+                one_period=source.one_period or (one and where["column"] == PERIOD),
+            )
         case "aggregate":
             keys = frozenset(by_words(step))
             return Lines(
                 keys=keys,
                 kind=source.kind if years_operation(step) is None else "span",
                 slots=(source.slots | source.codes) & keys,
-                positions=source.positions,
+                values=source.values,
+                one_member=source.held_to_one & keys,
+                one_period=step.get("period") == "all" or source.one_period_by(keys),
             )
         case "share":
-            keys = frozenset(pairs_of(step.get("by")))
-            return Lines(keys=keys, kind="ratio", slots=source.slots & keys)
+            pairs = pairs_of(step.get("by"))
+            keys = frozenset(pairs)
+            # A share of a pooled total matches no column of it.
+            matched = pairs if step.get("match") == "keyed" else {}
+            return Lines(
+                keys=keys,
+                kind="ratio",
+                slots=source.slots & keys,
+                values="rates" if step["operation"] == "quotient" else "figures",
+                one_member=(source.held_to_one & keys) | _of_one_member(matched, of),
+                one_period=source.one_period_by(keys) or of.one_period_by(matched.values()),
+            )
         case "compare":
             # Compare and sum emit only the roles they pair on.
-            keys = frozenset(compare_pairs(step, inputs))
+            pairs = compare_pairs(step, inputs)
+            keys = frozenset(pairs)
+            both = _of_both(source.values, of.values)
             return Lines(
                 keys=keys,
                 kind=source.kind,
                 slots=source.slots & keys,
-                positions=source.positions or inputs[step["of"]].positions,
+                values=_difference(both) if step["operation"] == "difference" else both,
+                one_member=(source.held_to_one & keys) | _of_one_member(pairs, of),
+                one_period=source.one_period_by(keys) or of.one_period_by(pairs.values()),
             )
         case "join":
             # A join emits only the roles it matches on, a column with one member among them.
-            names = frozenset(pairs_of(step["by"]))
+            pairs = pairs_of(step["by"])
+            names = frozenset(pairs)
             return Lines(
                 keys=names & source.keys,
                 columns=names - source.keys,
                 kind=source.kind,
                 slots=source.slots & names,
-                positions=source.positions or inputs[step["of"]].positions,
+                values=_of_both(source.values, of.values),
+                one_member=(source.one_member | _of_one_member(pairs, of)) & names & source.keys,
+                one_period=source.one_period_by(names) or of.one_period_by(pairs.values()),
             )
     raise ValueError(f"unknown op {step['op']!r}")
+
+
+def _of_one_member(pairs: Mapping[str, str], of: Lines) -> frozenset[str]:
+    """The columns that `pairs` matches with a column of `of` that holds one member."""
+    return frozenset(key for key, paired in pairs.items() if paired in of.held_to_one)
+
+
+def _difference(values: Values | None) -> Values | None:
+    """What the differences of `values` are."""
+    return "position_changes" if values == "positions" else values
+
+
+def _of_both(one: Values | None, other: Values | None) -> Values | None:
+    """What the values of a step are that takes some from each of two sides: what either has that
+    bars a sum, and not known where a side is not."""
+    for values in ("position_changes", "positions", "rates", None):
+        if values in (one, other):
+            return values
+    return "figures"
 
 
 def tree_lines(steps: Sequence[Mapping[str, Any]], inputs: Mapping[str, Lines]) -> dict[str, Lines]:
@@ -454,6 +543,7 @@ __all__ = [
     "VALUE",
     "Kind",
     "Lines",
+    "Values",
     "base_lines",
     "by_items",
     "by_words",

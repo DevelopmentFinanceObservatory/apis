@@ -378,7 +378,8 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert again.status_code == 304
 
 
-# A flow to one recipient that says nothing of who gives it.
+# A flow to one recipient that says nothing of who gives it. It names its variable alone, so it does
+# not say what its values are.
 _ONE_RECIPIENT = {
     "columns": [
         {"name": "provider", "state": "unstated"},
@@ -386,7 +387,7 @@ _ONE_RECIPIENT = {
     ],
     "kind": "points",
     "spans": False,
-    "positions": False,
+    "one_period": False,
     "depth": 0,
 }
 _STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s"

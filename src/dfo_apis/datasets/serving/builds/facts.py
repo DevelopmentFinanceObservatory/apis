@@ -55,6 +55,7 @@ from dfo_apis.datasets.serving.builds.native_units import (
     native_label,
     quotient_label,
     stated_unit,
+    unit_words,
 )
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
 from dfo_apis.datasets.serving.builds.publisher_names import PublisherNames, with_publisher_names
@@ -71,12 +72,16 @@ from dfo_apis.datasets.serving.reads.serve import (
     prepared_now,
 )
 from dfo_apis.datasets.versions.manifests.coverage import judged_record, year_coverage
+from dfo_apis.datasets.versions.manifests.description_facts import bare, unit_from_cell
 from dfo_apis.datasets.versions.manifests.manifest import (
     assemble_manifest,
     coverage_facts_of,
     definition_version_record,
 )
-from dfo_apis.datasets.versions.manifests.version_descriptions import mint_describers
+from dfo_apis.datasets.versions.manifests.version_descriptions import (
+    mint_describers,
+    release_vocabulary,
+)
 from dfo_apis.datasets.wire.models.manifest import (
     Manifest,
     PartyTotalsLeftOutModel,
@@ -89,7 +94,10 @@ from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, manifest_fac
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.description.records.card_facts import UnitWords
 from dfo_data_tools.description.records.facts import DescriptionRecord
+from dfo_data_tools.description.records.steps import Unit
+from dfo_data_tools.description.text.blocks import Words, shared_unit
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_digest
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -103,6 +111,7 @@ from dfo_data_tools.materialise.frames.statistics import (
     series_identity,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.unit_cells import unit_key_text
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
@@ -466,7 +475,7 @@ def _label(fields: EntityFields, ref: str) -> str:
     return fields.get(ref, {}).get("label") or ref
 
 
-def _unit_text(
+def unit_text(
     unit: object,
     fields: EntityFields,
     *,
@@ -513,7 +522,7 @@ def series_entries(
         variable = _label(fields, str(row["stat_var"]).removeprefix(_STAT_VAR_PREFIX))
         label = ", ".join([variable, *names] if several or not names else names)
         entry: dict[str, object] = {"label": label}
-        unit = _unit_text(
+        unit = unit_text(
             json.loads(row["facet"]).get("unit"),
             fields,
             basis=price_basis(row["stat_var"]),
@@ -527,6 +536,39 @@ def series_entries(
         entry |= change_facts(first=row["first_value"], change_value=row["change_absolute"])
         entries.append(entry)
     return entries
+
+
+def unit_facts(
+    statistics: bytes,
+    *,
+    fields: EntityFields,
+    price_basis: Callable[[object], NativeBasis | None],
+    quotient_prices: PriceBasis | None = None,
+) -> dict[str, Any] | None:
+    """The one unit that the rows of a version are in, as the description of a card on it states
+    it (`blocks.shared_unit`), from v1's `series-statistics/1` table. `None` where the rows are in
+    several units or name none. `fields` has the names of the units, and `price_basis` and
+    `quotient_prices` say what is known of native units, as for its files
+    (`files.CsvEnrichment`)."""
+    if not statistics:
+        return None
+    table = pq.read_table(io.BytesIO(statistics), columns=["stat_var", "facet"])
+    pairs = table.group_by(["stat_var", "facet"]).aggregate([]).to_pylist()
+    names = {ref: name for ref, each in fields.items() if (name := each.get("label"))}
+    units: list[Unit] = []
+    said: set[UnitWords | None] = set()
+    for pair in pairs:
+        cell = json.loads(pair["facet"]).get("unit")
+        units.append(unit_from_cell(cell))
+        said.add(
+            unit_words(
+                bare(cell) if isinstance(cell, str) else unit_cell_from_json(cell),
+                price_basis(pair["stat_var"]),
+                lambda ref: None if names.get(ref) == ref else names.get(ref),
+                quotient_prices=quotient_prices,
+            )
+        )
+    return shared_unit(units, Words(release_vocabulary(names), evidence={}), said)
 
 
 def folded_series(
@@ -850,6 +892,7 @@ def version_facts(
         rows_sha256=rows_sha256,
         coverage=coverage_facts(manifest, series=series_count, judged=described.judged, span=span),
         series=series,
+        unit=unit_facts(statistics, fields=fields, price_basis=prices.named_basis()),
         preview=preview_facts(*preview, fields=fields),
         citation=citation_facts(manifest),
         files=files_facts(files),
@@ -889,6 +932,8 @@ __all__ = [
     "role_columns",
     "series_entries",
     "trace_facts",
+    "unit_facts",
+    "unit_text",
     "unserved_places",
     "version_facts",
     "warning_facts",

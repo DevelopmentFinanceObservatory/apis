@@ -164,7 +164,7 @@ def test_a_new_definition_answers_201_then_200(client: TestClient):
             ],
             "kind": "points",
             "spans": False,
-            "positions": False,
+            "one_period": False,
             "depth": 0,
         },
         "latest_version": None,
