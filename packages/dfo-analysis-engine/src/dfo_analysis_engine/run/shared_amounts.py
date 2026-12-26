@@ -26,7 +26,9 @@ where the recipient is one of those organisations, or a total that has them (`Se
 `SeriesFacts.receives_core`): France's aid to all recipients has what it gave the World Bank, and so
 may be the same money as the World Bank's aid to Kenya, or as France's imputed aid to Kenya. It is
 not known how much of either is, so that finding is possible at most, whatever else is known of the
-two series.
+two series. Where the one donor is known to pay for what the other gives (`SeriesFacts.funds`), and
+the two series to count it, the finding has no doubt (`CountedTwice.funded`). A donor known to give
+the other nothing is none.
 
 An amount added and the same taken away leave nothing: World less Kenya, plus Kenya, is World. Of
 what else is taken away, only what overlaps both of two amounts can leave the two counted once.
@@ -95,6 +97,7 @@ from dfo_analysis_engine.kernel.memberships import (
     Memberships,
     PartOfNoWhole,
     PassesOn,
+    Pays,
     PlacesNotTold,
     SeriesFacts,
     SeriesRelated,
@@ -2184,6 +2187,7 @@ class SeriesCheck:
         self._cut: Cut | None = None
         self._last: tuple[int, list[_Box]] | None = None
         self._reached: dict[tuple[int, int, _Key], list[tuple[_Box, _Link]]] = {}
+        self._paid: dict[tuple[int, int, int], Pays] = {}
         search = _named_once(_ranked(_coded(added, turned=taken_away)), memberships=memberships)
         # The rows of the cells the check needs come back in `_read`, and no others are held.
         self._search = replace(search, codes=search.codes.schema.empty_table())
@@ -2379,7 +2383,7 @@ class SeriesCheck:
                     if found is not None and (best is None or found.doubt < best.doubt):
                         self._steps = max(self._steps, _MOST_STEPS - _STEPS_AFTER)
                         best = found
-                        if found.donors:
+                        if found.doubt:
                             best = self._of_funder(found, one, other, boxes)
                     if best is not None and (
                         not best.doubt or not (self._kin.sure or self._kin.bilateral)
@@ -2643,6 +2647,8 @@ class SeriesCheck:
             ours, theirs = (
                 self._search.text(_DONOR_ROLE, box.key[self._donor_at]) for box in (one, other)
             )
+            if self._pays(*((one, other) if on else (other, one))) is Pays.NO:
+                continue
             donors = (ours, theirs) if ours and theirs else ()
             return replace(found, dimension=_DONOR_ROLE, donors=donors)
         return None
@@ -2650,29 +2656,58 @@ class SeriesCheck:
     def _of_funder(
         self, found: CountedTwice, one: _Box, other: _Box, boxes: Sequence[_Box]
     ) -> CountedTwice:
-        """`found`, of money that one of two donors may pass on, for a donor of the `boxes` that is
-        known to pay for what one of the two gives, `found` itself where there is none."""
+        """`found`, which is in doubt, or in its place that a donor of the `boxes` pays for what
+        another gives: for one of `one` and `other` before the rest."""
         at = self._donor_at
         if at is None:
             return found
-
-        def funds(giver: _Box, passer: _Box, at: int = at) -> bool:
-            donor, through = (
-                self._search.text(_DONOR_ROLE, box.key[at]) or "" for box in (giver, passer)
-            )
-            period = self._search.text(TIME_PERIOD_COLUMN, giver.period) or ""
-            return self._facts.funds(donor, through, period)
-
+        better: CountedTwice | None = None
         try:
-            for passer, box in product((one, other), boxes):
+            for passer in dict.fromkeys((one, other, *boxes)):
                 self._step()
-                if funds(box, passer) and (link := self._link(box, passer)) is not None:
-                    better = self._counted_again(box, passer, link)
-                    if better is not None and better.donors:
-                        return better
+                if self._passing.passes(passer.key[at]) is not PassesOn.ITSELF:
+                    continue
+                for giver in boxes:
+                    self._step()
+                    if self._pays(giver, passer) is not Pays.YES:
+                        continue
+                    link = self._link(giver, passer)
+                    again = None if link is None else self._counted_again(giver, passer, link)
+                    if again is None or not again.donors:
+                        continue
+                    if self._counts_payment(giver, passer, again):
+                        return replace(again, funded=True)
+                    better = better or again
         except _CutShort:
             pass
-        return found
+        return found if better is None or not found.donors else better
+
+    def _pays(self, giver: _Box, passer: _Box) -> Pays:
+        """Whether the donor of one box pays for what that of another gives (`SeriesFacts.funds`)."""
+        at = cast("int", self._donor_at)
+        asked = giver.key[at], passer.key[at], giver.period
+        if asked not in self._paid:
+            donor, through = (self._search.text(_DONOR_ROLE, code) for code in asked[:2])
+            period = self._search.text(TIME_PERIOD_COLUMN, giver.period) or ""
+            self._paid[asked] = (
+                self._facts.funds(donor, through, period) if donor and through else Pays.NOT_KNOWN
+            )
+        return self._paid[asked]
+
+    def _counts_payment(self, giver: _Box, passer: _Box, found: CountedTwice) -> bool:
+        """Whether the two series of `found` surely count what the donor of one box pays that of the
+        other, and what is made of it. Nothing is sure of an amount that a value may not count, or
+        beside others that are taken away."""
+        if giver.side or passer.side or self._taken.num_rows:
+            return False
+        given, passed = (self._memberships.variables(each) for each in found.series)
+        to, by = (
+            self._search.text(_RECIPIENT_ROLE, box.key[self._names.index(_RECIPIENT_ROLE)])
+            if _RECIPIENT_ROLE in self._names
+            else None
+            for box in (giver, passer)
+        )
+        return self._facts.counts_payment(given, to, passed, by)
 
     def _of_series(self, kin: _Kinship, period: int, *, certain: bool) -> CountedTwice:
         return CountedTwice(

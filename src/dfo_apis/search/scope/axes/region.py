@@ -52,6 +52,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 )
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_CLASS, MembershipPolicy
+from dfo_data_tools.indexes.entity_resolution.pack.place_members import members_between
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -180,16 +181,7 @@ def policy_members_between(ref: str, first: date, last: date) -> frozenset[str]:
     """The countries the membership policy applies for group or region `ref` on any day from
     `first` to `last`, empty when it contains none. A country that joined or left inside those
     days counts. An undated membership has its members on every day."""
-    policy = shared_membership_policy()
-    if ref not in policy:
-        return frozenset()
-    return frozenset(
-        row.member
-        for row in policy.get(ref).rows
-        if row.member_class == COUNTRY_CLASS
-        and (row.valid_from is None or row.valid_from <= last)
-        and (row.valid_until is None or first < row.valid_until)
-    )
+    return members_between(shared_membership_policy(), ref, first, last)
 
 
 def counts_oecd_region(total: PartyRow, *, datasets: Collection[str], index: CodeIndex) -> bool:

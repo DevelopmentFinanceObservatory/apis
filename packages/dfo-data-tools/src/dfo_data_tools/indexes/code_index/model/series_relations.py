@@ -69,7 +69,9 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     DAC_DEVELOPING_COUNTRIES,
     ODA_FLOW,
     ODA_FLOW_SYSTEM,
+    PUBLISHED_PROVIDER_SCOPES,
     BasisMeasure,
+    ProviderScope,
     destination_side,
 )
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -442,6 +444,42 @@ def receives_core(recipient: str, donor: str | None = None, *, index: CodeIndex)
     if side is None:
         return not recipient.startswith(_COUNTRY_PREFIX)
     return side != "bilateral"
+
+
+def counts_payment(
+    given: Collection[str],
+    to: str | None,
+    passed: Collection[str],
+    by: str | None,
+    *,
+    index: CodeIndex,
+) -> bool:
+    """Whether an amount of the variables `given` to the recipient `to` surely has all its donor
+    pays an organisation, and one of those `passed` to `by` all that the organisation gives, by the
+    scopes the DAC publishes its totals in (`PUBLISHED_PROVIDER_SCOPES`). A total by recipient does
+    over every recipient, or every one of its side."""
+    paying = _published_scopes(given, to, whole=DAC_ALL_MULTILATERAL_RECIPIENTS, index=index)
+    giving = _published_scopes(passed, by, whole=DAC_DEVELOPING_COUNTRIES, index=index)
+    return not paying.isdisjoint({"contributions", "multilateral"}) and not giving.isdisjoint(
+        {"contributions", "bilateral"}
+    )
+
+
+def _published_scopes(
+    variables: Collection[str], recipient: str | None, *, whole: str, index: CodeIndex
+) -> set[ProviderScope]:
+    """The provider scope of each of `variables` that is a published total, over every recipient or
+    those of the total `whole`."""
+    rows = [index.statvar_by_dcid(each.removeprefix(_STAT_VAR_PREFIX)) for each in variables]
+    recipients = {DAC2A: (DAC_ALL_RECIPIENTS, whole)}
+    return {
+        declared.scope
+        for row in rows
+        if row is not None
+        for declared in PUBLISHED_PROVIDER_SCOPES
+        if row.constraint_properties.get(declared.code_system) == declared.code
+        and recipient in recipients.get(declared.dataset, (None,))
+    }
 
 
 def party_inside(party: str, total: str, *, axis: RoleAxis, index: CodeIndex) -> bool:

@@ -33,9 +33,11 @@ import importlib.resources
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from functools import cache
 
 from dfo_data_tools.indexes.entity_resolution.pack.membership import (
+    COUNTRY_CLASS,
     COUNTRY_PROJECTIONS,
     MembershipPolicy,
 )
@@ -153,6 +155,21 @@ def past_countries(policy: MembershipPolicy, ref: str) -> frozenset[str]:
     )
     left = ended | place_members().past.get(ref, frozenset())
     return left - (declared_countries(policy, ref) or frozenset())
+
+
+def members_between(policy: MembershipPolicy, ref: str, first: date, last: date) -> frozenset[str]:
+    """The countries `policy` has in the group or region `ref` on any day from `first` to `last`,
+    empty when it has none. A country that joined or left inside those days counts. An undated
+    membership has its members on every day."""
+    if ref not in policy:
+        return frozenset()
+    return frozenset(
+        row.member
+        for row in policy.get(ref).rows
+        if row.member_class == COUNTRY_CLASS
+        and (row.valid_from is None or row.valid_from <= last)
+        and (row.valid_until is None or first < row.valid_until)
+    )
 
 
 def all_stated(policy: MembershipPolicy, ref: str) -> bool:
