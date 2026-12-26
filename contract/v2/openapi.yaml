@@ -69,6 +69,7 @@ x-common-problem-codes:
   codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable, not_found, method_not_allowed]
 x-warning-codes:
   description: Warning codes of answers, parts, candidates, versions and components. None of them carries another warning code. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them. A warning carries no param its code does not list here. severity is the one the code is sent with, or the heavier of two.
+  saved_edit_stale: { severity: warn, params: [part_index], x-part_index: "Zero-based index in the saved question. An edit that no longer matches warns on its part, or on the answer if that part disappeared." }
   not_refreshed: { severity: warn }
   binding_folded: { severity: info }
   not_kept: { severity: info, optional-params: [version, expires_at] }
@@ -1683,7 +1684,7 @@ paths:
       operationId: restoreSearch
       tags: [internal]
       summary: Reopen a search with its saved edits
-      description: Requires the refresh grant and counts one answer against the end caller. Reads the question and applies the saved edits under the same deadline. A changed part or an invalid edit refuses the request.
+      description: Requires the refresh grant and counts one answer against the end caller. Reads the question and applies the saved edits under the same deadline. Matching edits apply together. Each skipped edit carries a saved_edit_stale warning. A malformed link answers 400 request_invalid.
       x-internal: true
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
@@ -2276,7 +2277,7 @@ paths:
           in: query
           description: Include the relative years and source window recorded for this version.
           schema: { type: string, enum: [timing] }
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
       responses:
         "200":
           description: The dataset and version of the saved frame.
@@ -2331,7 +2332,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/VersionIdPath"
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
       responses:
         "200":
           description: Read the original recipe of a saved calculation.
@@ -2367,7 +2368,7 @@ paths:
         - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/VersionIdPath"
         - { name: digest, in: path, required: true, schema: { type: string, pattern: "^(sha256:)?[0-9a-f]{64}$" } }
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
       responses:
         "200":
           description: Read the download address of an exact stored file.
@@ -2506,7 +2507,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/VersionIdPath"
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
       responses:
         "200":
           description: Read the preferred download for a saved version.

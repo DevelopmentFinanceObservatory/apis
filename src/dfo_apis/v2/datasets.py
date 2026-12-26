@@ -178,6 +178,7 @@ from dfo_apis.v2.versions import (
     later_files,
     rebuild_changes,
     rebuild_request,
+    saved_frame_replacement_problem,
     series_offset,
     version_facts,
     version_href,
@@ -672,6 +673,8 @@ def _certified_frame(tx: Transaction, dataset_id: str, version_id: str) -> saved
     if isinstance(found, saved_frames.SavedFrameRefusal):
         if found.code == "identity_quarantined":
             raise quarantined(dataset_id)
+        if found.code == "version_replaced":
+            raise saved_frame_replacement_problem(tx, found)
         next_requests = None if found.target is None else [rebuild_request(*found.target)]
         raise ProblemError(found.code, next_requests=next_requests)
     return found

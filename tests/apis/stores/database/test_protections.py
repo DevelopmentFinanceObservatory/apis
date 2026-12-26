@@ -122,7 +122,7 @@ _BY_MIGRATION = {
     "v2/derive.py": {"get_withdrawal"},
     "v2/mount.py": {"saved_frames"},
     "v2/stored_shares.py": {"delete_share"},
-    "v2/stored_files.py": {"read_saved_file"},
+    "v2/stored_files.py": {"read_saved_file", "saved_frames"},
     "v2/versions.py": {
         "get_withdrawal",
         "readable_replacement",

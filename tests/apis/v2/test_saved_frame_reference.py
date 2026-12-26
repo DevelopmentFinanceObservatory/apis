@@ -1,5 +1,6 @@
 """The first-party saved-frame reference reads only exact stored pairs."""
 
+import json
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import cast
@@ -242,3 +243,61 @@ def test_saved_recipe_follows_the_frame_certificate(store, fault, status, code):
     assert (refused.status_code, refused.json()["code"]) == (status, code)
     assert refused.headers["cache-control"] == "no-store"
     assert "recipe" not in refused.json()
+
+
+@pytest.mark.parametrize("successor_expired", [False, True])
+def test_a_replaced_saved_frame_names_the_readable_successor(store, successor_expired):  # noqa: F811
+    with store.transaction() as tx:
+        _dataset(tx)
+        _put(tx, 1)
+        _put(tx, 2, digest="sha256:" + "b" * 64)
+        if successor_expired:
+            tx.execute(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+                (_cv(2),),
+            )
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+            "VALUES (%s, 'test', 'replaced', %s)",
+            (_cv(1), _cv(2)),
+        )
+    path = REFERENCE_PATH.format(dataset_id=_DATASET, version_id=_cv(1))
+    response = reference_client(store).get(path, headers={"x-dfo-principal": "refresh"})
+    assert (response.status_code, response.json()["code"]) == (410, "version_replaced")
+    if successor_expired:
+        assert "next" not in response.json()
+    else:
+        assert response.json()["next"] == [
+            {"method": "GET", "href": f"/v2/datasets/{_DATASET}/versions/{_cv(2)}"}
+        ]
+
+
+def test_a_saved_version_of_a_v1_definition_reports_its_window(store):  # noqa: F811
+    identity = {
+        "identity_version": "spec1",
+        "shape": {"kind": "stat_var", "id": "dcid:Amount_ODA"},
+        "slots": [],
+        "entities": {},
+        "requested_window": {"kind": "range", "start_year": 2010, "end_year": 2020},
+    }
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, identity_digest) "
+            "VALUES (%s, 'spec1', %s, %s)",
+            (_DATASET, json.dumps(identity).encode(), "a" * 64),
+        )
+        assert v2_versions.insert_dataset(tx, dataset_id=_DATASET, identity_version="spec1")
+        _put(tx, 1)
+        tx.execute(
+            "INSERT INTO datasets.spec_definition (spec_id, schema_version, definition) VALUES (%s, 1, %s)",
+            (_DATASET, {"identity": identity}),
+        )
+    path = REFERENCE_PATH.format(dataset_id=_DATASET, version_id=_cv(1))
+    result = reference_client(store).get(
+        path, params={"expand": "timing"}, headers={"x-dfo-principal": "refresh"}
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["timing"] == {
+        "periods": [],
+        "window": {"kind": "range", "from": 2010, "to": 2020},
+    }
