@@ -170,7 +170,7 @@ def _standing(
     version_id: str,
     ids: Sequence[str],
     inputs: saved_frames.FrameLineage,
-) -> FileRefusal | None:
+) -> FileRefusal | saved_frames.SavedFrameRefusal | None:
     """Judge quarantine, exact pair and same-data withdrawals before unknown inputs."""
     related = dataset_blocks.built_from(tx, *(subject for subject, _ in inputs.pairs if subject))
     if tx.fetch_one(
@@ -178,8 +178,15 @@ def _standing(
         (sorted(related),),
     ):
         return FileRefusal.QUARANTINED
-    if dataset_blocks.refusing_block(tx, dataset_id, also=related) is not None:
-        return FileRefusal.WITHDRAWN
+    for subject in ids:
+        proof = saved_frames.resolve_saved_frame(tx, dataset_id=subject, version_id=version_id)
+        if isinstance(proof, saved_frames.SavedFrameRefusal):
+            if proof.code == "version_replaced":
+                return proof
+            if proof.code == "version_withdrawn":
+                return FileRefusal.WITHDRAWN
+            if proof.code == "identity_quarantined":
+                return FileRefusal.QUARANTINED
     if pinned_map.withdrawn_references(tx, set(inputs.pairs) | set(inputs.v2_versions)):
         return FileRefusal.WITHDRAWN
     same_data = tx.fetch_one(
@@ -212,13 +219,6 @@ def _standing(
     )
     if same_data:
         return FileRefusal.WITHDRAWN
-    for subject in ids:
-        proof = saved_frames.resolve_saved_frame(tx, dataset_id=subject, version_id=version_id)
-        if isinstance(proof, saved_frames.SavedFrameRefusal):
-            if proof.code == "version_withdrawn":
-                return FileRefusal.WITHDRAWN
-            if proof.code == "identity_quarantined":
-                return FileRefusal.QUARANTINED
     return FileRefusal.UNKNOWN if inputs.unknown else None
 
 
@@ -254,7 +254,7 @@ def read_saved_file(
     ids: Sequence[str],
     now: datetime,
     select: Callable[[ServableVersion], StoredArtifactLocation | None] | None = None,
-) -> SavedFile | FileRefusal:
+) -> SavedFile | FileRefusal | saved_frames.SavedFrameRefusal:
     """Return the linked, servable location or its typed refusal, without signing."""
     inputs = _expand_roots(tx, dataset_id=dataset_id, version_id=version_id, ids=ids)
     refusal = _standing(tx, dataset_id=dataset_id, version_id=version_id, ids=ids, inputs=inputs)

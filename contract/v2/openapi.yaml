@@ -2275,7 +2275,7 @@ paths:
           in: query
           description: Include the relative years and source window recorded for this version.
           schema: { type: string, enum: [timing] }
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
       responses:
         "200":
           description: The dataset and version of the saved frame.
@@ -2330,7 +2330,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/VersionIdPath"
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
       responses:
         "200":
           description: Read the original recipe of a saved calculation.
@@ -2366,7 +2366,7 @@ paths:
         - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/VersionIdPath"
         - { name: digest, in: path, required: true, schema: { type: string, pattern: "^(sha256:)?[0-9a-f]{64}$" } }
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
       responses:
         "200":
           description: Read the download address of an exact stored file.
@@ -2401,7 +2401,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/VersionIdPath"
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
       responses:
         "200":
           description: Read the preferred download for a saved version.

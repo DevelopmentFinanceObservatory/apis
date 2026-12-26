@@ -12117,7 +12117,11 @@
           "operations": [
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/download",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/files/{digest}",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/recipe",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
             "GET /v/{cv}",
             "GET /v/{cv}/data",
             "GET /v2/components/{id}",
