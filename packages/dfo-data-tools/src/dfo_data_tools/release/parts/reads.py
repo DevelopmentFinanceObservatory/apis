@@ -1,10 +1,11 @@
 """The builder's Spanner statements and `read_inputs`, which runs them in one snapshot.
 
-Every statement runs in the snapshot the caller opens, so the release reads one database state.
-The first re-reads the import key. The rest read what the platform parts copy. Rows stream into
-Arrow record batches of `CHUNK_ROWS`, so no read has a whole table as Python rows. Each
-statement includes a request tag, `app=graph-release,action=<read>`, so Spanner's query
-statistics name it.
+Every statement runs in the snapshot the caller opens, except that a stored table can answer the
+series statement (`dfo_data_tools.release.parts.series_cache`). Its rows come from an earlier
+snapshot of the same import and DC serving revision. The first re-reads the import key. The rest
+read what the platform parts copy. Rows stream into Arrow record batches of `CHUNK_ROWS`, so no
+read has a whole table as Python rows. Each statement includes a request tag,
+`app=graph-release,action=<read>`, so Spanner's query statistics name it.
 
 The statements copy Spanner and apply no rule. `dfo_data_tools.release.parts.platform` decides what the parts
 keep. `google-cloud-spanner` (the `graph-release` extra) is imported only to type array
@@ -25,6 +26,7 @@ import pyarrow.compute as pc
 from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS
 from dfo_data_tools.platform.publication.jobs import ImportKey, read_import_key
 from dfo_data_tools.release.format import MASK_EPOCH, MASK_WORDS
+from dfo_data_tools.release.parts.series_cache import SeriesCache
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -214,7 +216,7 @@ _PARENTS = pa.schema([("child", pa.string()), ("parent", pa.string())])
 
 @dataclass(frozen=True)
 class RawInputs:
-    """What one snapshot read, one table per read in the `RAW_*` schemas.
+    """What `read_inputs` read, one table per read in the `RAW_*` schemas.
 
     `import_key` is the key the snapshot re-read first, `None` when `IngestionHistory` is
     empty. `edges_raw` is every edge read, deduplicated: the live variables', the code enum
@@ -224,6 +226,8 @@ class RawInputs:
     live variable and of every id in `declared`, the ids the declarations declare a dataset
     under (`DatasetDeclaration.id`), so a declared `Dataset` that no provenance is part of
     still reads its type (`dfo_data_tools.indexes.code_index.exchange.export.resolve_dataset_members`).
+    `series_sql` is the statement Spanner ran for `series_summary`, `None` when the rows came
+    from a stored table, and so from an earlier snapshot than the rest.
     """
 
     import_key: ImportKey | None
@@ -234,6 +238,7 @@ class RawInputs:
     nodes_raw: pa.Table
     imports: pa.Table
     declared: tuple[str, ...] = ()
+    series_sql: str | None = None
 
 
 class Snapshot(Protocol):
@@ -260,13 +265,19 @@ def snapshot_at(database: Any, *, read_timestamp: datetime) -> AbstractContextMa
 
 
 def read_inputs(
-    snapshot: Snapshot, *, declared: Sequence[str] = (), value_fingerprints: bool = False
+    snapshot: Snapshot,
+    *,
+    declared: Sequence[str] = (),
+    value_fingerprints: bool = False,
+    series_cache: SeriesCache | None = None,
 ) -> RawInputs:
     """Runs every statement in `snapshot`, which must be multi-use: the import key's three, then
     the live variables, the facets, the edge reads, the nodes, indicator and imports. The node
     read covers the ids of `declared`, the declared datasets (`RawInputs.declared`). With
     `value_fingerprints`, the `TimeSeries` read adds each row's `value_fingerprint`
-    (`series_sql`)."""
+    (`series_sql`). When `series_cache` holds the series statement's rows, they are returned and
+    the statement does not run. The caller must have formed `series_cache` from the import key
+    it expects here, and must discard the inputs when `RawInputs.import_key` is another."""
     import_key = read_import_key(_Tagged(snapshot, action="import_key"))
 
     live = _stream(snapshot, LIVE_VARIABLES_SQL, action="live_variables", schema=RAW_LIVE_VARIABLES)
@@ -329,11 +340,11 @@ def read_inputs(
     declared_ids = sorted(set(declared))
     node_ids = _unique([edges["subject_id"], edges["object_id"], live_ids, declared_ids])
     nodes = _stream(snapshot, NODES_SQL, action="nodes", schema=RAW_NODES, params={"ids": node_ids})
-    series = _stream(
-        snapshot,
-        series_sql(value_fingerprints=value_fingerprints),
-        action="series",
-        schema=RAW_FINGERPRINTED_SERIES if value_fingerprints else RAW_SERIES,
+    sql = series_sql(value_fingerprints=value_fingerprints)
+    schema = RAW_FINGERPRINTED_SERIES if value_fingerprints else RAW_SERIES
+    stored = series_cache.load(sql=sql, schema=schema) if series_cache is not None else None
+    series = (
+        stored if stored is not None else _stream(snapshot, sql, action="series", schema=schema)
     )
     imports = _stream(snapshot, IMPORTS_SQL, action="imports", schema=RAW_IMPORTS)
     return RawInputs(
@@ -345,6 +356,7 @@ def read_inputs(
         nodes_raw=nodes,
         imports=imports,
         declared=tuple(declared_ids),
+        series_sql=sql if stored is None else None,
     )
 
 
