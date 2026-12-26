@@ -19117,7 +19117,6 @@
    },
    "RecordMembers": {
     "type": "object",
-    "additionalProperties": false,
     "required": [
      "members",
      "served_count"
@@ -19127,7 +19126,6 @@
       "type": "array",
       "items": {
        "type": "object",
-       "additionalProperties": false,
        "required": [
         "ref"
        ],
@@ -19136,18 +19134,19 @@
          "type": "string",
          "pattern": "^dcid:.+"
         }
-       }
+       },
+       "additionalProperties": false
       }
      },
      "served_count": {
       "type": "integer",
       "minimum": 0
      }
-    }
+    },
+    "additionalProperties": false
    },
    "RecordInputs": {
     "type": "object",
-    "additionalProperties": false,
     "required": [
      "inputs"
     ],
@@ -19157,7 +19156,6 @@
       "minItems": 1,
       "items": {
        "type": "object",
-       "additionalProperties": false,
        "required": [
         "id",
         "content_version"
@@ -19174,14 +19172,15 @@
          "type": "string",
          "pattern": "^(cv|ocv)_[0-9a-f]{32}$"
         }
-       }
+       },
+       "additionalProperties": false
       }
      }
-    }
+    },
+    "additionalProperties": false
    },
    "RecordVerification": {
     "type": "object",
-    "additionalProperties": false,
     "required": [
      "outcome"
     ],
@@ -19209,10 +19208,24 @@
       "type": "string"
      },
      "execution_identity": {
-      "type": [
-       "object",
-       "string"
-      ]
+      "type": "object",
+      "required": [
+       "engine_version",
+       "frame_grammar_version",
+       "reduction_policy_version"
+      ],
+      "properties": {
+       "engine_version": {
+        "type": "string"
+       },
+       "frame_grammar_version": {
+        "type": "string"
+       },
+       "reduction_policy_version": {
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
      },
      "stored_execution_identity": {
       "type": "string"
@@ -19227,7 +19240,6 @@
       "type": "array",
       "items": {
        "type": "object",
-       "additionalProperties": false,
        "required": [
         "code"
        ],
@@ -19235,10 +19247,12 @@
         "code": {
          "type": "string"
         }
-       }
+       },
+       "additionalProperties": false
       }
      }
-    }
+    },
+    "additionalProperties": false
    },
    "StoredArtifact": {
     "type": "object",
