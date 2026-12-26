@@ -590,11 +590,17 @@ def evaluate[Known](
 
 def _stated_amounts(root: _Root, *, memberships: Memberships) -> Amounts | None:
     """`Memberships.stored` for `root`, not known, logged, where it cannot be read."""
+    frame, version = root.input.frame, root.ref.content_version
     try:
-        return memberships.stored(root.ref.content_version, root.input.frame, memberships.most_rows)
+        amounts = memberships.stored(version, frame, memberships.most_rows)
     except Exception:
         logger.warning("What an input adds up could not be read", exc_info=True)
         return FAILED
+    if amounts is not None and amounts.parts is None:
+        logger.warning(
+            "What the %d rows of the input %s add up is not known", frame.num_rows, version
+        )
+    return amounts
 
 
 class _Check[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](Protocol):
@@ -623,9 +629,23 @@ def _checked[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](
         logger.warning("What a result adds up could not be checked", exc_info=True)
         memberships.failed()
         return Checked(cut=Cut.AGAIN)
+    if checked.cut is not None and checked.found is None:
+        logger.warning(
+            "What a result adds up was not checked by %s: %s",
+            getattr(check, "__name__", check),
+            _why_unmade(amounts, checked.cut),
+        )
     if checked.cut is Cut.AGAIN:
         memberships.failed()
     return checked
+
+
+def _why_unmade(amounts: Amounts | None, cut: Cut) -> str:
+    """Why a check of `amounts` ended with nothing found, for a log."""
+    if amounts is None or amounts.parts is None:
+        return "the amounts are not known"
+    over = "its time was over or a read failed" if cut is Cut.AGAIN else "it is past a limit"
+    return f"{over}, with sums of {', '.join(map(str, amounts.sum_rows))} amounts"
 
 
 def _at_its_step[T: (CountedTwice, AddedOverYears, PartOfNoWhole)](

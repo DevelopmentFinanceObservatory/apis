@@ -691,7 +691,7 @@ class StoredVersions:
 
     def _coverage(self, version: Version) -> MemberCoverage | None:
         """What the release holds of the codes the definition of `version` selects, or of the base
-        it has the rows of (`_rows_of`)."""
+        it has the rows of (`StoredInputs.rows_of`)."""
         base = self.stored_inputs.rows_of(version)
         if self.coverage is None or self.groupby_index is None or base is None:
             return None

@@ -1860,6 +1860,10 @@ def _allowed(related: SeriesRelated, turned: _Turned) -> bool:
 
 _PAIRS_PER_CLOCK = 64
 """The pairs of series related between two looks at the clock."""
+_BLOCK = 8
+"""How many `stat_var` cells, next to each other by name, are related to as many others by one question
+(`SeriesFacts.relate_sums`), which settles every two of them where the blocks are apart. All the aid
+to a country in a year has 643 series and 207,000 pairs, of which 6,600 are related one by one."""
 _PAIRS_AFTER = 1_000
 """The most pairs of two sums related for a known relation once one that is not known is found."""
 
@@ -2021,32 +2025,72 @@ class _Kin:
         default_factory=lambda: {turned: {} for turned in _TURNED}, init=False
     )
     _asked: dict[int, int] = field(default_factory=dict, init=False)
+    _blocks: dict[int, frozenset[str]] = field(default_factory=dict, init=False)
+    _apart: dict[tuple[int, int], bool] = field(default_factory=dict, init=False)
     _found: dict[tuple[int, int], _Kinship] = field(default_factory=dict, init=False)
     _variables: dict[int, frozenset[str]] = field(default_factory=dict, init=False)
 
     def ask(self, mask: int) -> bool:
         """Whether two cells of `mask` may share amounts, or one with itself of two donors, each two
-        of them asked.
+        of them asked, alone or in two blocks that are apart.
 
         Raises:
             _CutShort: The time of the check is over.
         """
         if self.memberships.spent():
             raise _CutShort(Cut.AGAIN)
+        blocks: dict[int, int] = {}
+        for code in _bits(mask):
+            blocks[code // _BLOCK] = blocks.get(code // _BLOCK, 0) | 1 << code
         for code in _bits(mask):
             asked = self._asked.get(code, 0 if self.ways else 1 << code)
-            if (new := mask & ~asked) and self.memberships.spent():
+            if not (new := mask & ~asked):
+                continue
+            if self.memberships.spent():
                 raise _CutShort(Cut.AGAIN)
-            for other in _bits(new):
-                self._relate(*sorted((code, other)))
-                before = self._asked.get(other, 0 if self.ways else 1 << other)
-                self._asked[other] = before | 1 << code
+            at = code // _BLOCK
+            for beside, held in blocks.items():
+                if not (left := held & new):
+                    continue
+                # One question of two blocks costs as much as one of two cells, or more.
+                many = blocks[at].bit_count() * held.bit_count() >= _BLOCK
+                if many and at != beside and self._are_apart(at, beside):
+                    continue
+                for other in _bits(left):
+                    self._relate(*sorted((code, other)))
+                    before = self._asked.get(other, 0 if self.ways else 1 << other)
+                    self._asked[other] = before | 1 << code
             self._asked[code] = asked | new
         return any(
             held.get(code, 0) & mask
             for held in (self.met, *self.again.values())
             for code in _bits(mask)
         )
+
+    def _are_apart(self, one: int, other: int) -> bool:
+        """Whether every cell of one block shares nothing with any of another, by any of the
+        `ways`, each two blocks asked once.
+
+        Raises:
+            _CutShort: The time of the check is over.
+        """
+        key = min(one, other), max(one, other)
+        if key not in self._apart:
+            if self.memberships.spent():
+                raise _CutShort(Cut.AGAIN)
+            related = self.facts.relate_sums(*(self._of_block(each) for each in key))
+            self._apart[key] = related.relation is SeriesRelation.APART and not any(
+                _allowed(related, turned) for turned in _TURNED if turned[0] in self.ways
+            )
+        return self._apart[key]
+
+    def _of_block(self, block: int) -> frozenset[str]:
+        """The variables that the cells of a block add up. The code 0 is of no cell."""
+        if block not in self._blocks:
+            last = len(self.search.texts[STAT_VAR_COLUMN])
+            codes = range(max(block * _BLOCK, 1), min((block + 1) * _BLOCK, last + 1))
+            self._blocks[block] = frozenset().union(*map(self._added_up, codes))
+        return self._blocks[block]
 
     def pairs(self, mask: int, other: int) -> Iterator[tuple[int, int]]:
         """Each cell of `mask` with each of `other` it may share amounts with."""
@@ -2918,13 +2962,19 @@ class ShareCheck:
         self, part: _Search, whole: _Search, *, cells: pa.Array, sums: pa.Array
     ) -> Iterator[pa.Array]:
         """Which amounts of `part` their whole surely has, being one it adds or one of a series
-        inside that of one, alike in all else: a mask for each series of `whole` in turn, over the
-        amounts left by those before. A whole that takes anything away is left for `_of_share`."""
+        inside that of one, alike in all else: a mask for the series that both have, then one for each
+        series of `whole` in turn, over the amounts left by those before. The first leaves nothing
+        of a part whose every amount is in its whole, so no two series are related for it. A whole
+        that takes anything away is left for `_of_share`."""
         taken = array_kernel("not_equal", whole.column(_TAKEN), 0)
         less = whole.column(_CELL).filter(taken)
         sure = array_kernel("equal", whole.column(_DOUBT), 0)
         kept = array_kernel("is_in", whole.column(_CELL), value_set=less)
         whole = whole.of(array_kernel("and_not", sure, kept))
+        summed = sums.take(array_kernel("index_in", part.column(_CELL), value_set=cells))
+        held = _rows_among(part.with_column(_CELL, summed), whole, on=(_CELL, *self._names))
+        yield held
+        part = part.of(array_kernel("invert", held))
         for code in sorted(whole.held(STAT_VAR_COLUMN).values()):
             if not part.codes.num_rows:
                 return
@@ -2944,9 +2994,7 @@ class ShareCheck:
                 STAT_VAR_COLUMN, _number(code, count)
             )
             beside = whole.of(array_kernel("equal", whole.column(STAT_VAR_COLUMN), code))
-            both = replace(whole, codes=pa.concat_tables([near.codes, beside.codes]))
-            key = both.key(_CELL, *self._names)
-            same = array_kernel("is_in", key.slice(0, count), value_set=key.slice(count))
+            same = _rows_among(near, beside, on=(_CELL, *self._names))
             held = array_kernel(
                 "is_in", row_numbers(part.codes.num_rows), value_set=rows.filter(same)
             )
@@ -3240,6 +3288,14 @@ class ShareCheck:
             dimension=dimension,
             period=text(TIME_PERIOD_COLUMN, one[self._period_at]) or "",
         )
+
+
+def _rows_among(ones: _Search, others: _Search, *, on: Sequence[str]) -> pa.Array:
+    """Which rows of `ones` have the codes of a row of `others` in the columns `on`. The two are of
+    one search."""
+    count = ones.codes.num_rows
+    key = replace(ones, codes=pa.concat_tables([ones.codes, others.codes])).key(*on)
+    return array_kernel("is_in", key.slice(0, count), value_set=key.slice(count))
 
 
 def _on_relation(pair: tuple[str, str], related: SeriesRelated) -> _Lie:
