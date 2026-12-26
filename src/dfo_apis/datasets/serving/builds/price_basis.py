@@ -70,8 +70,8 @@ class NativePrices:
     of each statistical variable, and of each dataset of one series, which its sums are written
     under. `unsure_at` are the places at which it cannot be checked whether one of the series has the
     base year of others of its collection (`base_year_not_checked`). `not_amounts` is what the steps
-    under the frame give that is no amount of what their inputs are amounts of: a `share`, a
-    `quotient`, a relative `change` or a `position`. With one of them, a value with no unit is not
+    under the frame give that is no amount of what their inputs are amounts of, each by the word that
+    `analysis.builds.values.not_amounts` has for it. With one of them, a value with no unit is not
     known to be money. `stated` is the prices that the variables of a base version state, those of
     every variable but the ones listed beside it with their own. It names the units of that version's
     rows alone, so no union has it."""

@@ -16,6 +16,12 @@ from operator import or_
 from typing import Any
 
 from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_apis.datasets.analysis.builds.values import (
+    Makes,
+    call_makes,
+    not_amounts,
+    stored_result,
+)
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, read_amounts
 from dfo_apis.stores.database.stored_facts import Kind, VariableFacts, build_facts
@@ -49,7 +55,7 @@ class FrameFacts:
     def stored_prices(self) -> NativePrices:
         """`prices` as the version of the frame stores them. The per cent of a share is no native
         unit, whichever run divided."""
-        shared = "share" in self.prices.not_amounts
+        shared = not_amounts(Makes.SHARE) in self.prices.not_amounts
         return replace(self.prices, in_percent=self.prices.in_percent and not shared)
 
     def variables(
@@ -95,8 +101,9 @@ def holds_positions(version: Version | None) -> bool:
 def after(op_spec: Any, inputs: Collection[FrameFacts], *, name: str) -> FrameFacts:
     """What is known of the result of `op_spec`, whose id is `name`, from that of its `inputs`."""
     verb = op_spec.verb
+    makes = call_makes(op_spec)
     prices = reduce(or_, (each.prices for each in inputs))
-    if (gives := _not_amounts(op_spec)) is not None:
+    if (gives := not_amounts(makes)) is not None:
         prices = replace(prices, not_amounts=prices.not_amounts | {gives})
     found = FrameFacts(
         prices=replace(prices, stated=None),
@@ -104,21 +111,15 @@ def after(op_spec: Any, inputs: Collection[FrameFacts], *, name: str) -> FrameFa
     )
     name = bare_dcid(name)
     written = reduce(or_, (dict(each.written) for each in inputs))
-    kinds = reduce(_beside, (each.kinds for each in inputs))
+    beside = reduce(_beside, (each.kinds for each in inputs))
+    kinds = {ref: stored_result(makes, kind) for ref, kind in beside.items()}
     amount = _amount_of(found.native, name)
-    if gives == "position":
-        kinds = dict.fromkeys(kinds, "position")
-    elif gives is not None:
-        kinds = dict.fromkeys(kinds, "ratio")
-    elif verb in (Verb.GROWTH, Verb.RANK):
-        # The change in a position is none, and the amounts of a rank are no positions.
-        kinds = {ref: None if kind == "position" else kind for ref, kind in kinds.items()}
     if verb in _WRITING:
         every = set(kinds.values())
         one = every.pop() if len(every) == 1 else None
         if one is None and amount and not found.prices.not_amounts:
             one = "amount"
-        kinds = {name: None if one == "position" else one}
+        kinds = {name: one}
     return replace(found, written=written | amount, kinds=kinds)
 
 
@@ -126,21 +127,6 @@ def _amount_of(prices: NativePrices, ref: str) -> dict[str, SeriesAmount]:
     """The amount that the values of `ref`, computed from amounts at `prices`, are, by it. Empty for
     amounts of several kinds, or of a kind not known."""
     return {} if (amount := prices.declared) is None else {ref: amount}
-
-
-def _not_amounts(op_spec: Any) -> str | None:
-    """What `op_spec` gives where its values are other than amounts of what its inputs are amounts
-    of (`NativePrices.not_amounts`)."""
-    match op_spec.verb:
-        case Verb.SHARE_OF:
-            return "share"
-        case Verb.QUOTIENT_OF:
-            return "quotient"
-        case Verb.GROWTH if op_spec.change != "absolute":
-            return "change"
-        case Verb.RANK if op_spec.per_period and op_spec.limit is None:
-            return "position"
-    return None
 
 
 def _beside(

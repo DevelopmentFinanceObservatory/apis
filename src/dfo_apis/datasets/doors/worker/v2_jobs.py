@@ -138,8 +138,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, BinaryIO, Protocol, cast
 
-from dfo_analysis_engine.kernel.memberships import AtOneDate
-from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.refusal import AnalysisRefused, PeriodReversed, RefusalCode
 from dfo_apis.contract import largest_build
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
@@ -157,8 +156,7 @@ from dfo_apis.datasets.analysis.builds.build import (
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.shared_series import SharedAmountsRefused, of_an_input
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, ends_before_it_starts
-from dfo_apis.datasets.analysis.builds.variable_names import resolved_variables
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, step_at
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.doors.worker.step_refusals import (
@@ -241,7 +239,6 @@ from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
-from dfo_data_tools.indexes.code_index.model.series_relations import at_one_date as held_at
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
@@ -1004,13 +1001,12 @@ def _derived_outcome(
         )
         return None
     except AnalysisRefused as refused:
-        backwards = ends_before_it_starts(definition, refused)
-        if refused.code is RefusalCode.OP_SPEC_INVALID and not backwards:
+        if refused.code is RefusalCode.OP_SPEC_INVALID and not isinstance(refused, PeriodReversed):
             # The definition's steps passed `check_steps` when it was stored, so the call the
             # build made of them is at fault.
             raise
         lines = stored_inputs.lines(versions)
-        held = _held_at_one_date(versions, stored_inputs=stored_inputs)
+        held = stored_inputs.held_at_one_date(versions)
         if refused.code is RefusalCode.PLACE_LEVELS_MIXED and refused.verb == "rank":
             raise DefinitionNotBuildable(
                 levels_mixed_detail(
@@ -1040,25 +1036,6 @@ def _derived_outcome(
             raise
         job_store.fail(job.id, attempt=job.attempt_count, problem=withdrawn)
         return None
-
-
-def _held_at_one_date(
-    versions: Mapping[str, InputVersion], *, stored_inputs: StoredInputs
-) -> frozenset[str]:
-    """The inputs among `versions` with a variable whose amounts are held at one date, such as a
-    debt or a population, those that a stored calculation reads with them."""
-    if stored_inputs.code_index is None:
-        return frozenset()
-    kind = partial(held_at, index=stored_inputs.code_index)
-
-    def held(version_id: str) -> bool:
-        version = stored_inputs.version(version_id)
-        return any(map(held, version.inputs.values())) or any(
-            kind(variable) in (AtOneDate.MONEY, AtOneDate.PEOPLE)
-            for variable in resolved_variables(version)
-        )
-
-    return frozenset(name for name, version in versions.items() if held(version.version_id))
 
 
 def _past_guest_cap(job: Job, cost: TreeEstimate) -> bool:
@@ -2004,10 +1981,9 @@ def step_refused_problem(
     `definition`, the `lines` of its inputs and the `labels` of what it names
     (`step_refusals.step_refusal_detail`), with the inputs whose amounts are `at_one_date`. Where
     the definition says how to divide the totals of a ratio whose years a step adds, `next` stores
-    the definition that does (`step_refusals.ratio_of_totals`). A step whose period ends before it starts
-    (`tree.ends_before_it_starts`), the one invalid argument a build meets, is stored as the v2
-    problem it answers, with a cause of its own."""
-    backwards = refused.code is RefusalCode.OP_SPEC_INVALID
+    the definition that does (`step_refusals.ratio_of_totals`). A step whose period ends before it
+    starts (`PeriodReversed`), the one invalid argument a build meets, is stored as the v2 problem
+    it answers, with a cause of its own and the step and its years as `params`."""
     ceiling = refused.code is RefusalCode.FRAME_TOO_LARGE
     settled = ratio_of_totals(
         refused,
@@ -2025,8 +2001,8 @@ def step_refused_problem(
     return {
         "status": 422,
         **(
-            {"code": "derive_step_invalid", "cause": "period_ends_before_it_starts"}
-            if backwards
+            _period_reversed(refused, definition)
+            if isinstance(refused, PeriodReversed)
             else {"code": refused.code.value}
         ),
         "action": "fix",
@@ -2036,6 +2012,19 @@ def step_refused_problem(
             if settled is None
             else {"next": [{"method": "POST", "href": "/v2/datasets", "body": {"derive": settled}}]}
         ),
+    }
+
+
+def _period_reversed(refused: PeriodReversed, definition: Mapping[str, Any]) -> dict[str, object]:
+    step = None if refused.path is None else step_at(definition, refused.path)
+    return {
+        "code": "derive_step_invalid",
+        "cause": "period_ends_before_it_starts",
+        "params": {
+            **({} if step is None else {"step": step["as"]}),
+            "from": refused.start,
+            "to": refused.end,
+        },
     }
 
 

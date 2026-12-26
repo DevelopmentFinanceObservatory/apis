@@ -14,16 +14,18 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from dfo_analysis_engine.kernel.memberships import AtOneDate
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.measure_changes import SplicedRead, combined, spliced_read
 from dfo_apis.datasets.analysis.builds.tree import InputVersion
-from dfo_apis.datasets.analysis.builds.variable_names import naming_of
+from dfo_apis.datasets.analysis.builds.variable_names import naming_of, resolved_variables
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.v2_versions import Lineage, Naming, Version
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_data_tools.indexes.code_index.model.series_relations import at_one_date
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continued_series_of_trace,
@@ -152,6 +154,23 @@ class StoredInputs:
     @functools.cached_property
     def _lines_of_base(self) -> Callable[[Mapping[str, Any]], Lines]:
         return _base_lines(line_rules.variables_between_parties(self.code_index))
+
+    def held_at_one_date(self, versions: Mapping[str, InputVersion]) -> frozenset[str]:
+        """The inputs among `versions` with a variable whose amounts are held at one date, such as a
+        debt or a population, those that a stored calculation reads with them. None without a code
+        index."""
+        if self.code_index is None:
+            return frozenset()
+        kind = functools.partial(at_one_date, index=self.code_index)
+
+        def held(version_id: str) -> bool:
+            version = self.version(version_id)
+            return any(map(held, version.inputs.values())) or any(
+                kind(variable) in (AtOneDate.MONEY, AtOneDate.PEOPLE)
+                for variable in resolved_variables(version)
+            )
+
+        return frozenset(name for name, each in versions.items() if held(each.version_id))
 
     def spliced(self, version_id: str) -> Spliced:
         """What `version_id` reads of the spliced composites (`measure_changes`)."""

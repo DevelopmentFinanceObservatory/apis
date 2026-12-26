@@ -50,6 +50,13 @@ in this order:
      `latest`, since it ranks each line by its one whole span: cause `derived_input_unusable`.
    - a `rank`, a `share`, a relative `growth`, or an `aggregate` or `compare` that adds, over
      positions in a ranking (`Lines.ordinal`), which are no amounts: cause `derived_input_ordinal`.
+   - a step that uses ratios as no ratio may be used (`Lines.barred`), refused as the build would,
+     in its words: an `aggregate` or a `rank` that adds the years of a share, and an `aggregate`,
+     a `rank` or a `compare` that adds quotients, with cause `composed_unit_sum_unsupported`, and a
+     `share` that divides a quotient or a relative change, or divides by one, with cause
+     `quotient_of_side_unit_unsupported`. Whether a percentage that a dataset publishes is added
+     over years, and whether values that each stand for several years are, the build tells from the
+     rows.
    - a `rank` whose `partition_by` names a column its input lacks: cause `role_ambiguous`. One
      that names every key column leaves none to rank, as an input of one line does, and answers `400 request_invalid`.
    - an `aggregate` by or a `filter` on a column its input lacks (an `aggregate` directly over a
@@ -117,10 +124,14 @@ from typing import Any
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
+from dfo_analysis_engine.refusal import RefusalCode
 from dfo_apis.contract import input_bounds
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines
-from dfo_apis.datasets.analysis.builds.tree import StepRefused, check_steps
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, StepRefused, check_steps
+from dfo_apis.datasets.analysis.builds.values import Use
+from dfo_apis.datasets.doors.worker.step_refusals import ratio_detail, ratio_years_detail
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import (
@@ -616,6 +627,24 @@ def _check_lines(
         with runtime.request_scope():
             return runtime.definition_deps().code_index
 
+    def at_one_date() -> frozenset[str]:
+        """The inputs whose years do not add up, by the version each would be read at now. One
+        that has no version yet, or one that cannot be read, says nothing of it."""
+        versions = {}
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+            for name, value in document["inputs"].items():
+                dataset_id, version_id = tree.target(tx, value)
+                if version_id is None and (row := v2_versions.get_dataset(tx, dataset_id)):
+                    version_id = row.latest_version
+                if version_id is not None:
+                    versions[name] = InputVersion(dataset_id=dataset_id, version_id=version_id)
+        try:
+            return StoredInputs(store=runtime.store, code_index=code_index()).held_at_one_date(
+                versions
+            )
+        except InputUnreadable:
+            return frozenset()
+
     try:
         _check_steps(
             document,
@@ -624,6 +653,7 @@ def _check_lines(
             pointer=pointer,
             restored=restored,
             code_index=code_index,
+            at_one_date=at_one_date,
         )
     except _PartyUnstated as refused:
         if (request := _opened(refused, document, tree=tree)) is not None:
@@ -662,10 +692,13 @@ def _check_steps(
     pointer: str,
     restored: bool,
     code_index: Callable[[], CodeIndex],
+    at_one_date: Callable[[], Collection[str]] = frozenset,
 ) -> None:
     """The checks of the module docstring's steps 5 to 7 over the input lines `inputs`, which
     state each share's `match` in `document`. A `restored` definition states it
-    already. `code_index` gives the code index, read where an `aggregate` rolls up by level.
+    already. `code_index` gives the code index, read where an `aggregate` rolls up by level, and
+    `at_one_date` the inputs whose amounts are held at one date, read where a step adds the years of
+    a ratio.
 
     Raises:
         ProblemError: as the module docstring's steps 5 to 7 list, at the posted member.
@@ -698,6 +731,7 @@ def _check_steps(
                 column = step["where"]["column"]
                 if column not in (PERIOD, VALUE):
                     _check_column(column, source, name=step["input"], pointer=f"{at}/where/column")
+        _check_ratios(step, lines, document, at=at, at_one_date=at_one_date)
         lines[step["as"]] = line_rules.step_lines(step, lines)
     _check_tree(steps, pointer=pointer)
     try:
@@ -722,14 +756,8 @@ def _check_steps(
 
 def _check_amounts(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: str) -> None:
     """Refuse a `rank`, a `share`, a relative `growth` or a sum over positions in a ranking."""
-    if step["op"] not in ("rank", "share") and (step["op"], step.get("operation")) not in (
-        ("growth", "relative"),
-        ("aggregate", "sum"),
-        ("compare", "sum"),
-    ):
-        return
     for side in ("input", "of"):
-        if side in step and lines[step[side]].ordinal:
+        if side in step and lines[step[side]].ordinal and lines[step[side]].barred(step):
             raise ProblemError(
                 "derive_step_invalid",
                 cause="derived_input_ordinal",
@@ -740,6 +768,36 @@ def _check_amounts(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: s
                 ),
                 pointer=f"{at}/{side}",
             )
+
+
+def _check_ratios(
+    step: Mapping[str, Any],
+    lines: Mapping[str, Lines],
+    definition: Mapping[str, Any],
+    *,
+    at: str,
+    at_one_date: Callable[[], Collection[str]],
+) -> None:
+    """Refuse a step that adds or divides ratios that no build of it can (`Lines.barred`), as a build
+    refuses it. `step` is one of `definition`."""
+    for side in ("input", "of"):
+        if side not in step or not (barred := lines[step[side]].barred(step)):
+            continue
+        code = (
+            RefusalCode.QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED
+            if Use.DIVIDE in barred
+            else RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
+        )
+        raise ProblemError(
+            "derive_step_invalid",
+            cause=code.value,
+            detail=(
+                ratio_years_detail(step["as"], definition, at_one_date=at_one_date())
+                if Use.ADD_YEARS in barred
+                else ratio_detail(code, step)
+            ),
+            pointer=f"{at}/{side}",
+        )
 
 
 def _check_partition(step: Mapping[str, Any], source: Lines, *, at: str) -> None:

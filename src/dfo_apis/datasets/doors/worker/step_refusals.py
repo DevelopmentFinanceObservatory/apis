@@ -41,6 +41,8 @@ _AGGREGATE = "aggregate"
 # The verbs whose step has an `operation` that takes a mean.
 _REDUCING = frozenset({_AGGREGATE, "rank"})
 
+_OR_A_MEAN = ", or set the step's operation to mean"
+
 _NO_ROWS = (
     "{step} reads no rows: the step or input before it keeps none. Change that filter, or widen "
     "the input's window."
@@ -48,7 +50,7 @@ _NO_ROWS = (
 
 # What each refusal found and the change that settles it, by code. `{step}` names the step.
 _DETAILS: Mapping[RefusalCode, str] = {
-    # The one invalid argument a build meets (`tree.ends_before_it_starts`).
+    # The one invalid argument a build meets (`dfo_analysis_engine.refusal.PeriodReversed`).
     RefusalCode.OP_SPEC_INVALID: (
         "The period of {step} does not start before it ends, counted from the latest period of "
         "the inputs. Choose an earlier from, a later to, or an input with more years."
@@ -220,10 +222,13 @@ def step_refusal_detail(
     refusal = _marked(refused.refusal)
     step = None if refused.path is None else step_at(definition, refused.path)
     name = None if step is None else str(step["as"])
-    detail = _ratios_added(refusal, name, definition, at_one_date=at_one_date)
-    if detail is None:
-        detail = _step_detail(refusal, refused.verb, name, definition, lines=lines)
-    return _named(detail, labels)
+    if (
+        name is not None
+        and refusal.code is RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
+        and "periods" in refusal.fix
+    ):
+        return ratio_years_detail(name, definition, at_one_date=at_one_date)
+    return _named(_step_detail(refusal, refused.verb, name, definition, lines=lines), labels)
 
 
 def ratio_of_totals(
@@ -347,26 +352,23 @@ def _step_detail(
         expected=expected,
         period=refusal.fix.get("time_period", "one period"),
         pooled=_pooled_edit(name, definition),
-        mean=", or set the step's operation to mean" if verb in _REDUCING else "",
+        mean=_OR_A_MEAN if verb in _REDUCING else "",
     )
     return detail[0].upper() + detail[1:]
 
 
-def _ratios_added(
-    refusal: Refusal,
-    name: str | None,
-    definition: Mapping[str, Any],
-    *,
-    at_one_date: Collection[str],
-) -> str | None:
+def ratio_detail(code: RefusalCode, step: Mapping[str, Any]) -> str:
+    """Why the `step` of a definition cannot use the ratios it reads: it adds them up
+    (`composed_unit_sum_unsupported`) or divides them (`quotient_of_side_unit_unsupported`)."""
+    mean = _OR_A_MEAN if step["op"] in _REDUCING else ""
+    return _sentence(_DETAILS[code].format(step=f"the step {step['as']}", mean=mean))
+
+
+def ratio_years_detail(
+    name: str, definition: Mapping[str, Any], *, at_one_date: Collection[str]
+) -> str:
     """Why the step `name` cannot add several years of a ratio, and how to get the ratio of the
-    years together. `None` for any other refusal."""
-    if (
-        refusal.code is not RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
-        or name is None
-        or "periods" not in refusal.fix
-    ):
-        return None
+    years together. `at_one_date` are the inputs whose years do not add up either."""
     why = (
         f"The step {name} adds up a ratio over several years, and the sum is not the ratio of "
         "those years together."
@@ -921,4 +923,12 @@ def _sentence(text: str) -> str:
     return text[0].upper() + text[1:]
 
 
-__all__ = ["Labels", "column_word", "levels_mixed_detail", "step_refusal_detail"]
+__all__ = [
+    "Labels",
+    "column_word",
+    "levels_mixed_detail",
+    "ratio_detail",
+    "ratio_of_totals",
+    "ratio_years_detail",
+    "step_refusal_detail",
+]

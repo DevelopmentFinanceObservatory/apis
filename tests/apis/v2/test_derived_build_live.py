@@ -340,12 +340,11 @@ def test_routes_6_and_10_state_what_a_calculation_is_at_every_depth(rig, monkeyp
     assert states[0] == {"provider": "single", "recipient": "key"}
     assert states[1:] == [{"recipient": "key"}] * 3
     points = {"kind": "points", "spans": False, "one_period": False}
-    ratio = {"kind": "ratio", "spans": False, "one_period": False}
     assert [body["as_input"] for body, _count in chain] == [
         {**points, "depth": 0},
-        {**ratio, "values": "figures", "depth": 1},
-        {**ratio, "values": "positions", "depth": 2},
-        {**ratio, "values": "positions", "depth": 3},
+        {**points, "values": "shares", "depth": 1},
+        {**points, "values": "positions", "depth": 2},
+        {**points, "values": "positions", "depth": 3},
     ]
     assert len({count for _body, count in chain[1:]}) == 1
 
@@ -3059,6 +3058,35 @@ def test_a_fixed_input_that_expired_and_gives_other_figures_ends_a_new_calculati
     assert (answer.status_code, answer.json()["code"]) == (410, "version_expired"), answer.text
 
 
+def test_a_sum_of_the_years_of_a_ratio_is_refused_by_what_its_inputs_are_when_posted(rig):
+    """The people of a place are held at one date, which the version of their dataset says."""
+    _, aid = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    places = {code: {"typeOf": ("Country", "Place")} for code in ("country/GHA", "country/KEN")}
+    counted = dict.fromkeys(places, 10)
+    people = _population(rig, counted, places, stat_var="worldBank/SP_POP_TOTL")
+    by = {"recipient": "place"}
+    steps = [
+        {"as": "each", "op": "share", "input": "aid", "of": "people", "by": by},
+        {**_SUM, "input": "each", "by": ["recipient"], "period": "all"},
+    ]
+
+    def refused() -> dict:
+        derive = {"inputs": {"aid": aid, "people": people}, "steps": steps}
+        answer = rig.client.post("/v2/datasets", json={"derive": derive})
+        assert answer.status_code == 422, answer.text
+        assert not schema_errors("Problem", answer.json())
+        return answer.json()
+
+    before = refused()
+    assert _build(rig, people).status_code == 201
+    after = refused()
+
+    assert before["cause"] == after["cause"] == "composed_unit_sum_unsupported"
+    assert before["pointer"] == after["pointer"] == "/derive/steps/1/input"
+    assert "Add up aid and people over the same years" in before["detail"]
+    assert "held at one date" in after["detail"]
+
+
 def test_a_step_call_the_engine_finds_invalid_is_a_server_fault(rig, monkeypatch, caplog):
     base, _ = _recipients(rig, {"country/GHA": 1000})
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
@@ -3589,6 +3617,7 @@ def test_a_rank_that_starts_after_the_latest_year_names_its_period(rig):
         "period_ends_before_it_starts",
     )
     assert "Choose an earlier from" in problem["detail"]
+    assert problem["params"] == {"step": "top", "from": "2030", "to": "2016"}
 
 
 def test_a_dataset_that_names_no_place_ranks_and_shares_every_place(rig):
@@ -3721,6 +3750,8 @@ def test_a_growth_with_no_earlier_year_is_refused(rig, period):
     assert refused.status_code == 422, refused.text
     said = refused.json()
     assert (said["code"], said["cause"]) == ("derive_step_invalid", "period_ends_before_it_starts")
+    first = "2015" if period == {"to": 2015} else "2016"
+    assert said["params"] == {"step": "grown", "from": first, "to": first}
 
 
 def test_a_rebuild_of_a_derived_version_replaces_its_lost_file_and_rebuilds_its_expired_input(rig):

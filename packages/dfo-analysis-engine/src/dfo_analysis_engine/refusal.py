@@ -64,6 +64,7 @@ from dfo_analysis_engine.vocabulary.units import unit_json, unit_name
 __all__ = [
     "RETRY_MODE_BY_CODE",
     "AnalysisRefused",
+    "PeriodReversed",
     "Refusal",
     "RefusalCode",
     "RetryMode",
@@ -1471,3 +1472,23 @@ class AnalysisRefused(Exception):
     @property
     def code(self) -> RefusalCode:
         return self.refusal.code
+
+
+class PeriodReversed(AnalysisRefused):
+    """A `growth` or `rank` whose years are known by now, and whose window from `start` to `end`
+    does not run forward. Its refusal is the `op_spec_invalid` of any other argument a verb does
+    not take, and a caller that stated a year against the latest one tells the two apart by this
+    type."""
+
+    def __init__(
+        self,
+        refusal: Refusal,
+        *,
+        start: str,
+        end: str,
+        verb: str | None = None,
+        path: tuple[str, ...] | None = None,
+    ) -> None:
+        super().__init__(refusal, verb=verb, path=path)
+        self.start = start
+        self.end = end

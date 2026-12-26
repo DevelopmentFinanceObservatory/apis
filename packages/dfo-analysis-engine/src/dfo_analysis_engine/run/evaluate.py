@@ -42,6 +42,7 @@ from __future__ import annotations
 import copy
 import functools
 import logging
+import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -85,7 +86,7 @@ from dfo_analysis_engine.paired_verbs.share_of import (
     ShareOfResult,
     divided_amounts,
 )
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_analysis_engine.refusal import AnalysisRefused, PeriodReversed, Refusal
 from dfo_analysis_engine.run.amounts import (
     FAILED,
     added_over_years,
@@ -164,6 +165,7 @@ __all__ = [
 ]
 
 _ROLLING = "rolling"
+_YEAR = re.compile(r"[0-9]{4}")
 _ANCHOR_ROOTS = "anchor_roots"
 
 _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
@@ -871,6 +873,27 @@ def node_op_spec(
     return build_op_spec({**op_spec["parameters"], **pairs, "verb": op_spec.get("verb")})
 
 
+def _in_known_years(
+    op_spec: Mapping[str, Any], pairs: Mapping[str, Mapping[str, str]]
+) -> OpSpecVariant:
+    """`node_op_spec` of an `op_spec` whose window holds the years it runs on.
+
+    Raises:
+        PeriodReversed: The window of a `growth` does not end after its start, or that of a `rank`
+            ends before it.
+        AnalysisRefused: `op_spec_invalid`, for any other fault.
+    """
+    try:
+        return node_op_spec(op_spec, pairs)
+    except AnalysisRefused as refused:
+        start, end = (op_spec["parameters"].get(bound) for bound in WINDOW_BOUNDS)
+        if not all(isinstance(year, str) and _YEAR.fullmatch(year) for year in (start, end)):
+            raise
+        if start > end or (start == end and op_spec.get("verb") == Verb.GROWTH):
+            raise PeriodReversed(refused.refusal, start=start, end=end) from refused
+        raise
+
+
 # A well-formed pair `op_specs_parse` fills each input slot with. A run names each slot by the
 # frame it read or computed there, so the pair's value determines no parse.
 _SLOT_PAIR = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
@@ -1151,7 +1174,7 @@ class _Walk:
                 latest=self.policy.latest,
             )
         try:
-            built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
+            built = _in_known_years({**op_spec, "parameters": parameters}, pairs)
             if (rules := self.policy.rules) is not None and not _keeps_variables(built):
                 for slot, each in inputs.items():
                     if (refusal := rules.input_refused(each.frame, trees[slot])) is not None:

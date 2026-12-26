@@ -130,7 +130,7 @@ from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import group_rows
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
+from dfo_analysis_engine.refusal import AnalysisRefused, PeriodReversed, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, covering_amount, onto, summed_from
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_analysis_engine.run.missing_years import ZeroYears
@@ -2605,8 +2605,10 @@ def build_derived(
                 )
             # A year counted from the latest period is known, and checked, when the step runs.
             if isinstance(end, int) and int(start[:4]) >= end:
-                raise AnalysisRefused(
+                raise PeriodReversed(
                     Refusal.op_spec_invalid(detail=f"{step_name} ends at {end}, its first year"),
+                    start=start,
+                    end=str(end),
                     verb="growth",
                     path=path_to(definition, step_name),
                 )
