@@ -17,6 +17,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Collection, Iterator, Sequence
+from typing import NamedTuple
 
 from pydantic import ValidationError
 
@@ -68,7 +69,6 @@ from dfo_apis.search.reading.words.word_runs import (
     folded_words,
     holds_run,
     run_starts,
-    writes_words,
 )
 from dfo_apis.search.scope.sources import (
     match_source_words,
@@ -249,6 +249,22 @@ def _labelled_measure(
     return None
 
 
+class _WrittenAt(NamedTuple):
+    """Where a query first writes a name, and where the negation cue before it begins, `start`
+    itself where none is in reach (`stated_scope.negation_start`)."""
+
+    cue: int
+    start: int
+    end: int
+
+
+def _written_at(name: str, *, query: str) -> _WrittenAt | None:
+    found = re.search(rf"(?<!\w){re.escape(name)}(?!\w)", query, re.IGNORECASE)
+    if found is None:
+        return None
+    return _WrittenAt(negation_start(query, found.start()), found.start(), found.end())
+
+
 def _entity_exclusions(texts: Sequence[str], *, query: str) -> list[Exclusion]:
     """One exclusion per negation cue before the entities `query` leaves out, by their
     `texts`: its phrase runs from the cue before an entity's first occurrence
@@ -261,20 +277,19 @@ def _entity_exclusions(texts: Sequence[str], *, query: str) -> list[Exclusion]:
     phrases: dict[int, tuple[int, list[ExcludedItem]]] = {}
     unplaced: list[Exclusion] = []
     for text in texts:
-        found = re.search(rf"(?<!\w){re.escape(text)}(?!\w)", query, re.IGNORECASE)
-        cue = negation_start(query, found.start()) if found else 0
-        before = query[cue : found.start()] if found else ""
+        at = _written_at(text, query=query)
+        before = query[at.cue : at.start] if at else ""
         item = ExcludedItem(
             span=text,
             text=text,
             kind="organisation" if organisations_named(text) else "other",
             publisher=not DATA_WORDS.isdisjoint(folded_words(before)),
         )
-        if found is None:
+        if at is None:
             unplaced.append(Exclusion(phrase=text, items=[item]))
             continue
-        end, items = phrases.get(cue, (found.end(), []))
-        phrases[cue] = (max(end, found.end()), [*items, item])
+        end, items = phrases.get(at.cue, (at.end, []))
+        phrases[at.cue] = (max(end, at.end), [*items, item])
     return [
         *(
             Exclusion(phrase=query[start:end], items=items)
@@ -386,12 +401,16 @@ def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclu
                 )
             negated.add(normalize(phrase))
         excluded = [entity.text for entity in part.entities or () if entity.excluded]
-        # An organisation read as a source left out is a party all the same.
+        # An organisation read as a source left out is a party too where a cue leads to its name.
+        # With none in reach, as in "excluding data from the World Bank", it is a source alone.
         posted = dict.fromkeys(m.text for m in part.sources if m.polarity == "exclude" and m.text)
         sources = [
             name
             for name in posted
-            if name not in excluded and organisations_named(name) and writes_words(query, name)
+            if name not in excluded
+            and organisations_named(name)
+            and (at := _written_at(name, query=query)) is not None
+            and at.cue < at.start
         ]
         for exclusion in _entity_exclusions([*excluded, *sources], query=query):
             exclusions.setdefault(normalize(exclusion.phrase), exclusion)
