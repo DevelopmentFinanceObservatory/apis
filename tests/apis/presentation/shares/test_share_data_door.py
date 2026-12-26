@@ -24,6 +24,7 @@ from pydantic import SecretStr
 
 import dfo_apis.presentation.reads.retention as presentation_retention
 import dfo_apis.presentation.shares.slots as share_slots
+import dfo_apis.presentation.wire.drawing_refusal as drawing_refusal
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_apis.datasets.analysis.recipes.store import StoredRecipeInvalid
 from dfo_apis.datasets.render.retention import RetentionUnreadable
@@ -751,7 +752,7 @@ def test_a_live_slot_logs_the_code_of_the_refusal_that_left_it_stale(
         def raises(exc: Exception) -> None:
             raise LookupError("no status registered")
 
-        monkeypatch.setattr(share_slots, "classify_components_exception", raises)
+        monkeypatch.setattr(drawing_refusal, "classify_components_exception", raises)
         monkeypatch.setattr(share_slots, "classify_datasets_exception", raises)
         fields = {}
     share = door.share(door.card(), latest=True)

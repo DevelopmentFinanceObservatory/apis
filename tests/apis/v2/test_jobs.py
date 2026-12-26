@@ -33,10 +33,26 @@ _STATE: dict[str, OperationState] = {
 _AT = datetime(2026, 12, 16, 12, tzinfo=UTC)
 
 
-def test_v2_builds_keep_the_deployed_join_key():
+def test_v2_builds_keep_the_deployed_join_key(monkeypatch):
+    import subprocess
+    import sys
+
     from dfo_apis.v2.runtime import DatasetsRuntime
 
     assert DatasetsRuntime.build_rule == "dset_e9b13290142c8b50"
+    monkeypatch.setenv("DATASETS_SYNC_BUDGET_ROWS", "12345")
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+from dfo_apis.v2.runtime import DatasetsRuntime
+from dfo_apis.maintenance.upkeep import V2_BUILD_RULE
+assert DatasetsRuntime.build_rule == V2_BUILD_RULE == 'dset_cf72ef558194fd9c'
+""",
+        ],
+        check=True,
+    )
 
 
 def _job(status: str, *, read_at: datetime = _AT, **changes: object) -> Job:

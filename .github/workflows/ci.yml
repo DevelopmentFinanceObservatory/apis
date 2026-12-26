@@ -477,7 +477,7 @@ jobs:
       # by; a run that passed on a record has none. The shards' and the live
       # stores' timings stay in two files, because a live test also runs in a
       # shard, where it skips in no time. The counts are test-shard's matrix
-      # length and three suites for each of migrations.yml's shards, written out
+      # length and four suites for each of migrations.yml's shards, written out
       # because this job cannot read another job's matrix. The timings only
       # balance shards, so failing to save them fails no run.
       - name: Download the shards' durations
@@ -496,7 +496,7 @@ jobs:
           import json, pathlib, sys
           for target, pattern, count in (
               (".test_durations", "test-durations-*/.test_durations", 12),
-              (".live_durations", "live-durations-*/*.durations", 30),
+              (".live_durations", "live-durations-*/*.durations", 40),
           ):
               files = sorted(pathlib.Path().glob(pattern))
               if len(files) != count:

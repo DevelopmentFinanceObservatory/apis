@@ -1,3 +1,4 @@
+# A stripped image uses uvicorn --factory dfo_apis.app:create_v2_app for both services.
 # The release document job and Datasets worker stay in service.
 src/dfo_apis/graph/doors
 src/dfo_apis/presentation/doors

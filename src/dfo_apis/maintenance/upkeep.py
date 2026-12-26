@@ -23,6 +23,7 @@ from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.principals import ACCOUNT_LABEL_PATTERN
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
+from dfo_apis.datasets.execution.build_rule import V2_BUILD_RULE
 from dfo_apis.datasets.identities.dataset_ids import dataset_ids
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
@@ -80,7 +81,6 @@ from dfo_apis.datasets.serving.operations.dispatch import (
 from dfo_apis.datasets.serving.operations.jobs import (
     JOB_KINDS,
     KEEP_RETRY_AFTER,
-    V2_BUILD_RULE,
     LiveJobStore,
     rebuild_mode,
 )

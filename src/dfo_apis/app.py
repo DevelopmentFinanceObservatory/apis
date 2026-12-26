@@ -401,6 +401,11 @@ def _install_readiness(app: FastAPI) -> None:
         return Response(status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
+def create_v2_app() -> FastAPI:
+    """Zero-argument server factory for an image built without the public v1 packages."""
+    return create_app(with_doors=False)
+
+
 def create_app(*, with_doors: bool = True) -> FastAPI:
     """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
     `POST /internal/datasets/operations/{operation_id}/run` and its Presentation pass runners

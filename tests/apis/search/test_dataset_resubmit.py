@@ -75,7 +75,6 @@ from search.engine.region.facet_probe import facet_probe
 from search.engine.region.observations import dispatch as _observations_dispatch_mod
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
-from search.engine.v1.routes import DEGRADED_LEG_HEADER
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,
@@ -1146,7 +1145,7 @@ def test_a_parsed_entry_whose_error_was_swallowed_marks_the_answer_degraded(monk
         resp = _client().post("/api/search/resolve", json=_wire_request([entry]))
 
     assert resp.status_code == 200, resp.text
-    assert resp.headers[DEGRADED_LEG_HEADER] == "1"
+    assert resp.headers["X-Search-Degraded-Leg"] == "1"
     [logged] = lines
     assert logged["no_data_reasons"] == ["variable_not_resolved"]
     assert logged["degraded_leg"] is True

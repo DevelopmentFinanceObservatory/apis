@@ -312,14 +312,14 @@ if os.getenv("DFO_TEST_WITHOUT_V1") == "1":
 else:
     for folder in sys.argv[1:]:
         sys.modules[folder.removeprefix('src/').removesuffix('.py').replace('/', '.')] = None
-from dfo_apis.app import create_app
+from dfo_apis.app import create_v2_app
 from fastapi.testclient import TestClient
-client = TestClient(create_app(with_doors=False))
+client = TestClient(create_v2_app())
 paths = client.get('/v2/openapi.json').json()['paths']
 for route in ('/v2/graph/node', '/v2/search/resolve', '/v2/components', '/internal/graph/schema'):
     assert route in paths, route
 os.environ["DFO_WORKER_SURFACE"] = "true"
-worker = create_app(with_doors=False)
+worker = create_v2_app()
 assert "/internal/datasets/operations/{operation_id}/run" in worker.openapi()["paths"]
 from dfo_apis.maintenance.cli import build_parser
 assert build_parser().format_help()

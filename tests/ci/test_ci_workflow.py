@@ -119,13 +119,18 @@ def test_each_live_suite_splits_by_the_durations_ci_handed_to_the_run():
     assert ".live_durations" in handed["with"]["path"].split()
     assert not {"if", "continue-on-error"} & set(download)
     assert shards == list(range(1, len(shards) + 1))
-    assert len({name for _, name in suites}) == len(suites) == 3
+    assert len({name for _, name in suites}) == len(suites) == 4
     assert len([s for s in job["steps"] if "--splits" in s.get("run", "")]) == len(suites)
     for run, name in suites:
-        assert run.index(f"cp .live_durations {name}\n") < run.index("uv run pytest")
+        command = (
+            "uv run python .github/scripts/test_without_v1.py"
+            if name == "deletion.durations"
+            else "uv run pytest"
+        )
+        assert run.index(f"cp .live_durations {name}\n") < run.index(command)
         assert "--splits ${{ strategy.job-total }} --group " in run
         script = run[run.index("cp .live_durations") : run.index(" --splitting-algorithm")]
-        script = script.replace("cp .live_durations", "# ").replace("uv run pytest", "echo")
+        script = script.replace("cp .live_durations", "# ").replace(command, "echo")
         groups = [
             subprocess.run(
                 ["bash", "-c", _on_shard(script, shard, len(shards))],

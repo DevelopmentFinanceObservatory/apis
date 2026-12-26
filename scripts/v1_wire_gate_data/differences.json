@@ -4211,6 +4211,48 @@
     }
    ],
    "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/static/deployed/routes/GET ~1api~1search~1capabilities/endpoint",
+   "base": "search.engine.app.get_capabilities",
+   "head": "search.engine.v1.routes.get_capabilities",
+   "why": "The public Search handler moved into the v1 adapter. Its HTTP method, path, and response are unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/GET ~1api~1search~1catalogue/endpoint",
+   "base": "search.engine.app.get_catalogue",
+   "head": "search.engine.v1.routes.get_catalogue",
+   "why": "The public Search handler moved into the v1 adapter. Its HTTP method, path, and response are unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/GET ~1api~1search~1healthz/endpoint",
+   "base": "search.engine.app.get_health",
+   "head": "search.engine.v1.routes.get_health",
+   "why": "The public Search handler moved into the v1 adapter. Its HTTP method, path, and response are unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/GET ~1api~1search~1json-schema/endpoint",
+   "base": "search.engine.app.get_json_schema",
+   "head": "search.engine.v1.routes.get_json_schema",
+   "why": "The public Search handler moved into the v1 adapter. Its HTTP method, path, and response are unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/POST ~1api~1search~1options/endpoint",
+   "base": "search.engine.app.list_options",
+   "head": "search.engine.v1.routes.list_options",
+   "why": "The public Search handler moved into the v1 adapter. Its HTTP method, path, and response are unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/POST ~1api~1search~1resolve/endpoint",
+   "base": "search.engine.app.resolve",
+   "head": "search.engine.v1.routes.resolve",
+   "why": "The public Search handler moved into the v1 adapter. Its HTTP method, path, and response are unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/POST ~1api~1search~1stated-scope/endpoint",
+   "base": "search.engine.app.read_stated_scopes",
+   "head": "search.engine.v1.routes.read_stated_scopes",
+   "why": "The public Search handler moved into the v1 adapter. Its HTTP method, path, and response are unchanged."
   }
  ],
  "pending": []

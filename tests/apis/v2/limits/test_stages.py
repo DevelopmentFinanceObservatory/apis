@@ -257,7 +257,7 @@ _ANSWER_TREES = ("search/", "dfo_apis/search/", "dfo_apis/v2/answer/")
 # fails until it is an `ANSWER_PATHS` row or listed here.
 _OFF_THE_ANSWER = {
     # The v1 resolve door, which serves no route 4 answer.
-    ("search.engine.app:_resolve", "resolve_async"): 1,
+    ("search.engine.v1.routes:_resolve", "resolve_async"): 1,
     # Startup's own search, once per server start on Cloud Run. It answers no caller, so there
     # is no one to reserve spend for, and it runs unmetered.
     ("search.engine.app:_run_first_search", "resolve_async"): 1,
