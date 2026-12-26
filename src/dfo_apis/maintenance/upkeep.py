@@ -112,6 +112,7 @@ from dfo_apis.presentation.components.mapped_card import LiveCardCheck
 from dfo_apis.presentation.components.mapping import (
     Mapped,
     Outcome,
+    layout_counts,
     map_components,
     map_scheduled_components,
     mapping_enabled,
@@ -533,6 +534,7 @@ def run_recover(
         mapped_legacy_components=mapped.mapped,
         deferred_legacy_components=mapped.deferred,
         legacy_component_counts=outcome_counts(mapped.outcomes),
+        legacy_layout_counts=layout_counts(mapped.outcomes),
         legacy_components_left=mapped.next_after is not None,
         unfinished_takedowns="not checked" if unfinished is None else len(unfinished),
         failed_legacy_mapping=mapping_failed,
@@ -715,8 +717,9 @@ def map_components_command(
     never draws, has one `legacy_component_stays_on_v1` WARNING line with its
     `code` and its digest (`mapping.Outcome`), and the last line,
     `legacy_component_mapping_counts`, counts the ids of the whole run by result, code, kind and
-    mode, and those whose sources or warnings `/v2` states otherwise, each on its own
-    `legacy_component_states_differently` line. With
+    mode, those whose sources or warnings `/v2` states otherwise, each on its own
+    `legacy_component_states_differently` line, and the mapped shares by what became of their
+    arrangement, each that gave no layout on its own `legacy_component_without_layout` line. With
     `dry_run` the lines and the exit code are those of a real run, and nothing is written, the
     owner export included."""
     owners: dict[str, str | None] = {}
@@ -754,6 +757,14 @@ def map_components_command(
                                 code=outcome.code,
                                 detail=outcome.detail,
                             )
+                        if outcome.layout not in {None, "stored"}:
+                            emit(
+                                "legacy_component_without_layout",
+                                severity="WARNING",
+                                dry_run=dry_run,
+                                **outcome.named(),
+                                layout=outcome.layout,
+                            )
                         if outcome.stated:
                             emit(
                                 "legacy_component_states_differently",
@@ -777,6 +788,7 @@ def map_components_command(
                 dry_run=dry_run,
                 counts=outcome_counts(outcomes),
                 stated_differences=stated_counts(outcomes),
+                layouts=layout_counts(outcomes),
             )
             deferred = sum(outcome.result == "deferred" for outcome in outcomes)
             return deferred or int(result.next_after is not None)

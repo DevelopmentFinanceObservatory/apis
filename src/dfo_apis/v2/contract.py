@@ -18,6 +18,9 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from jsonschema import Draft202012Validator
+from jsonschema.protocols import Validator
+
 type Action = Literal["retry", "fix", "stop"]
 
 
@@ -70,6 +73,14 @@ def served_openapi_bytes(operations: Collection[tuple[str, str]]) -> bytes:
 def document() -> Mapping[str, Any]:
     """The packaged contract document, parsed."""
     return json.loads(openapi_bytes())
+
+
+@functools.cache
+def validator(name: str) -> Validator:
+    """The check of a value against the contract's schema `name`."""
+    return Draft202012Validator(
+        {"$ref": f"#/components/schemas/{name}", "components": document()["components"]}
+    )
 
 
 @functools.cache
