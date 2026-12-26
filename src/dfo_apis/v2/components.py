@@ -44,6 +44,7 @@ from dfo_apis.datasets.admission.principals import (
     Principals,
     granted_route_class,
 )
+from dfo_apis.datasets.analysis.builds.frame_facts import holds_positions
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.staleness import StaleReason, dataset_stale_reasons
 from dfo_apis.datasets.wire.shared_amounts import SharedAmountsCause
@@ -96,7 +97,6 @@ from dfo_apis.v2.component_render import (
     stating_ranks,
 )
 from dfo_apis.v2.contract import header_const
-from dfo_apis.v2.frame_rows import ordinal_of
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
 from dfo_apis.v2.problems import ProblemError
@@ -877,7 +877,7 @@ def _legacy(
     if selected.drawn_version is not None:
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = v2_versions.get_version(tx, selected.drawn_version)
-        projection = stating_ranks(projection, ordinal_of(runtime, version))
+        projection = stating_ranks(projection, holds_positions(version))
     raw = encoded(projection)
     if len(raw) > ROW_ENVELOPE_BYTES:
         raise limited("The legacy projection must fit in 2 MiB.")

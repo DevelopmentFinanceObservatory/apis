@@ -459,7 +459,8 @@ class Evaluation:
     `resolved_periods` is the latest period the rolling op-specs
     count from, `None` for a tree of fixed periods. `tree` is the tree as
     computed: each derived node with its `frame` pair and its canonical op-spec
-    over its inputs' pairs, and each root node with its root frame's pair.
+    over its inputs' pairs, and each root node with its root frame's pair. `known` is what the
+    policy's rules know of `frame` beyond its cells (`policy.Rules.after`).
     `steps` has every derived node's call, in `recipe.derived_nodes` order,
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
@@ -482,6 +483,7 @@ class Evaluation:
     shape: VerbResult = field(repr=False)
     summary: dict[str, Any] = field(repr=False)
     tree: dict[str, Any] = field(repr=False)
+    known: Any = field(default=None, repr=False)
     counted_twice: Checked[CountedTwice]
     added_over_years: Checked[AddedOverYears]
     part_of_no_whole: Checked[PartOfNoWhole]
@@ -521,9 +523,17 @@ def evaluate(
             )
             for index, root in roots.items()
         }
+    if (rules := policy.rules) is not None:
+        roots = {
+            index: replace(
+                root,
+                input=replace(root.input, known=rules.of_root(root.ref.content_version)),
+            )
+            for index, root in roots.items()
+        }
     periods = _latest_period(recipe, roots, asked=policy.asked)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
-    call, tree, carried = walk.derived(recipe)
+    call, tree, carried, known = walk.derived(recipe)
     checking = (
         replace(memberships, failed=functools.cache(memberships.failed))
         if memberships is not None
@@ -542,6 +552,7 @@ def evaluate(
         shape=call.shape,
         summary=call.summary(),
         tree=tree,
+        known=known,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
         counted_twice=_of_a_doubled_sum(twice, walk.amounts, memberships=checking),
@@ -1023,21 +1034,17 @@ class _Walk:
     reached: int = 0
 
     def _years_before(
-        self, op_spec: OpSpecVariant, inputs: Mapping[str, Input], trees: Mapping[str, Any], cv: str
+        self, op_spec: OpSpecVariant, inputs: Mapping[str, Input], pairs: Mapping[str, Any], cv: str
     ) -> dict[str, EarlyYears]:
-        """`EvaluatedStep.early_years` of `op_spec`, whose `inputs` `trees` computed and whose result is of
-        the content version `cv`."""
+        """`EvaluatedStep.early_years` of `op_spec`, whose `inputs` are the frames of `pairs` and
+        whose result is of the content version `cv`."""
         if (rules := self.policy.rules) is None:
             return {}
         rows: dict[PlaceYear, None] = {}
         for slot, side in inputs.items():
-            tree = trees[slot]
-            under = self.place_years.get(tree["frame"]["content_version"], ())
-            rows |= dict.fromkeys(
-                place_years(
-                    side.frame, under, read=lambda unit, tree=tree: rules.compared_unit(unit, tree)
-                )
-            )
+            under = self.place_years.get(pairs[slot]["content_version"], ())
+            read = functools.partial(rules.compared_unit, known=side.known)
+            rows |= dict.fromkeys(place_years(side.frame, under, read=read))
         self.place_years[cv] = tuple(rows)
         return years_before(op_spec, inputs, rows)
 
@@ -1080,10 +1087,12 @@ class _Walk:
             read = replace(read, frame=frame)
         return read, {period: named} if named else {}, without
 
-    def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
-        """`node` computed, its computed tree, and how its facts were copied from its roots'
-        (`Evaluation.carry`). Nodes are numbered as they are reached, before their inputs,
-        which is `recipe.derived_nodes` order."""
+    def derived(
+        self, node: Mapping[str, Any]
+    ) -> tuple[VerbCall, dict[str, Any], dict[str, Any], object]:
+        """`node` computed, its computed tree, how its facts were copied from its roots'
+        (`Evaluation.carry`), and what is known of it (`policy.Rules.after`). Nodes are numbered as
+        they are reached, before their inputs, which is `recipe.derived_nodes` order."""
         index = self.reached
         self.reached += 1
         inputs: dict[str, Input] = {}
@@ -1099,12 +1108,12 @@ class _Walk:
                 carries[slot] = {"root": child["root"]}
             else:
                 try:
-                    call, trees[slot], carries[slot] = self.derived(child)
+                    call, trees[slot], carries[slot], known = self.derived(child)
                 except AnalysisRefused as refused:
                     if refused.path is not None:
                         refused.path = (slot, *refused.path)
                     raise
-                inputs[slot] = call.as_input()
+                inputs[slot] = replace(call.as_input(), known=known)
                 pairs[slot] = pair(call.ref)
         op_spec = node["op_spec"]
         parameters: Mapping[str, Any] = op_spec["parameters"]
@@ -1181,7 +1190,7 @@ class _Walk:
                 else at_zero,
                 cells_short=call.cells_short,
                 unsure_at=call.unsure_at,
-                early_years=self._years_before(built, inputs, trees, call.ref.content_version),
+                early_years=self._years_before(built, inputs, pairs, call.ref.content_version),
             )
         )
         rule = call.carry_rule
@@ -1190,4 +1199,8 @@ class _Walk:
             # `call_verb`'s order: `frame_ref` first, then the other slots as the tree lists them.
             "inputs": [carries.pop("frame_ref"), *carries.values()],
         }
-        return call, tree, carried
+        known = None
+        if (rules := self.policy.rules) is not None:
+            by_slot = {slot: each.known for slot, each in inputs.items()}
+            known = rules.after(built, by_slot, name=call.ref.spec_id)
+        return call, tree, carried, known

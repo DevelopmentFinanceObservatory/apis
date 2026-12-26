@@ -258,7 +258,13 @@ class CellRules:
     def input_refused(self, _frame: Frame, _tree: Mapping[str, Any]) -> None:
         return None
 
-    def compared_unit(self, unit: UnitCell | None, _tree: Mapping[str, Any]) -> ComparedUnit:
+    def of_root(self, _content_version: str) -> None:
+        return None
+
+    def after(self, _op_spec: Any, _known_by_slot: Mapping[str, object], *, name: str) -> None:
+        return None
+
+    def compared_unit(self, unit: UnitCell | None, known: object) -> ComparedUnit:
         return ComparedUnit(key=unit)
 
     def zero_years(self, _tree: Mapping[str, Any]) -> None:

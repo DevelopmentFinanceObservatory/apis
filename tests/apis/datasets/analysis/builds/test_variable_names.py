@@ -37,7 +37,7 @@ from dfo_apis.presentation.components.mapped_card import (
 from dfo_apis.presentation.components.row_projection import read_enrichment
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.stored_facts import BuildFacts, written_variables
+from dfo_apis.stores.database.stored_facts import BuildFacts, VariableFacts
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.errors import StoredBytesMismatch
 from dfo_data_tools.assembler.core.ports import FrameRef
@@ -82,7 +82,11 @@ def _version(dataset: str, inputs: dict[str, str] | None = None, **facts: object
 
 def _wrote(steps: dict[str, str] | None) -> dict[str, BuildFacts]:
     """The fact of a version that records the step that wrote each variable of `steps`."""
-    return {"build": BuildFacts(variables=written_variables(steps=steps or {}, amounts={}))}
+    return {
+        "build": BuildFacts(
+            variables={ref: VariableFacts(step=step) for ref, step in (steps or {}).items()}
+        )
+    }
 
 
 class _Labels:

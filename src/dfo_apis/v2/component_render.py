@@ -12,8 +12,14 @@ from io import SEEK_END
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from dfo_apis.citations import cite_as
+from dfo_apis.datasets.analysis.builds.frame_facts import holds_positions
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.builds.price_basis import NativePrices, priced_unit
+from dfo_apis.datasets.serving.builds.price_basis import (
+    NativePrices,
+    priced_unit,
+    version_price_basis,
+    version_prices,
+)
 from dfo_apis.datasets.versions.manifests.description_facts import reader_warnings
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.components.mapped_card import draws_saved_card
@@ -38,7 +44,7 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version, Withdrawal, get_version, withdrawals_of
 from dfo_apis.v2.card_description import beside_rows, beside_warnings
 from dfo_apis.v2.contract import warning_severity
-from dfo_apis.v2.frame_rows import native_prices_of, ordinal_of, price_basis_of, served_rows
+from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import (
@@ -129,15 +135,14 @@ def version_payload(
     serves are route 11's JSON rows of them (`frame_rows.served_rows`, bounded
     on the projected rows without their variable names), read once the frame
     reader is free."""
-    prices = native_prices_of(runtime, version)
-    ordinal = ordinal_of(runtime, version)
+    ordinal = holds_positions(version)
     payload = stored_payload(
         runtime,
         version,
         kind=kind,
         state=state,
         revision=revision,
-        prices=prices,
+        prices=version_prices(version),
         describe_by=describe_by,
         ordinal=ordinal,
     )
@@ -149,7 +154,6 @@ def version_payload(
         version=version,
         component=component,
         names=names,
-        prices=prices,
     )
     if (description := payload.get("description")) is not None:
         payload["description"] = beside_rows(description, rows, calculation=bool(version.inputs))
@@ -186,7 +190,7 @@ def stored_payload(
     check that the selection draws a value, and the `names` the drawing gave their variables. A
     chart states the `prices` of its native units where they are given. With `describe_by`
     (`description_deadline`), the drawing of a `revision` also has the card's `description`,
-    where its version has one. `ordinal` says that the values are ranks (`frame_rows.ordinal_of`)."""
+    where its version has one. `ordinal` says that the values are ranks (`holds_positions`)."""
     select = state.get("select", {})
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
@@ -205,9 +209,7 @@ def stored_payload(
                 datasets=runtime.store,
                 enrichment=runtime.enrichment if revision is not None else None,
                 priced_unit=None if prices is None else partial(priced_unit, prices=prices),
-                price_basis=None
-                if prices is None
-                else price_basis_of(runtime, version, prices=prices),
+                price_basis=None if prices is None else version_price_basis(version),
                 stored_selection=revision is not None,
                 saved_on=saved_on(
                     revision.editing_state if revision is not None else state,
@@ -518,7 +520,7 @@ def attach_drawing(
                 rows = legacy.rows(component, frame)
             body["payload"] = {
                 "rows": served_rows(runtime, rows, version=version, component=component.id)
-            } | _ordinal(ordinal_of(runtime, version))
+            } | _ordinal(holds_positions(version))
     elif isinstance(version_id, str) and isinstance(source.get("dataset"), str):
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = _drawn_version(

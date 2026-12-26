@@ -310,6 +310,15 @@ def test_the_old_id_answers_308_on_route_10_to_the_kept_version(store, tmp_path:
     # The facts `pin_migration.pinned_facts` stores are in the stored form.
     [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", kept)
     assert not stored_facts_errors(stored), stored_facts_errors(stored)
+    # Its prices are worked out from the v1 record, and no reader works them out again.
+    assert stored["build"]["amounts"] == {
+        "prices": [None],
+        "series": [{"name": "dcid:MalariaGrantDisbursements", "sources": ["OECD_DAC2A"]}],
+        "amounts": [None],
+        "in_dollars": [None],
+        "in_constant_dollars": [None],
+        "places": [None],
+    }
     assert "release" not in facts
     # No codebook, so no bundle until `admin write-names` writes one.
     assert set(facts["files"]) == {"parquet", "frame", "csv", "xlsx"}

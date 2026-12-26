@@ -22,7 +22,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import RateCurrency, SeriesAmount
 
 FACTS_FORMAT = 2
 """The `facts_format` of every stored document."""
@@ -66,13 +66,72 @@ class CheckFacts(_Member):
     tried_at: datetime | None = None
 
 
+type Kind = Literal["amount", "ratio", "position"]
+"""What a calculation makes of the values of a variable: amounts, a share, a quotient or a relative
+change, or a position in a ranking, 1 being first."""
+
+
 class VariableFacts(_Member):
-    """A variable of the rows that a calculation wrote: the `step` of this version's definition
-    that wrote it, `None` where a version under it did, and the `amount` its values are, `None`
-    for one computed from amounts of several kinds, or of a kind not known."""
+    """A variable of the rows of a calculation: the `step` of this version's definition that wrote
+    it, `None` where a version under it did or its source has it, the `kind` of its values, `None`
+    where the steps do not tell, and the `amount` they are, `None` for one computed from amounts of
+    several kinds, or of a kind not known."""
 
     step: str | None = None
+    kind: Kind | None = None
     amount: SeriesAmount | None = None
+
+
+type Prices = Literal["current", "constant"]
+
+
+class SeriesFacts(_Member):
+    """A series of money: its `name` (`price_basis.native_prices`), and the `sources` it is from."""
+
+    name: str
+    sources: tuple[str, ...]
+
+
+class DeclaredFacts(_Member):
+    """The `variables` for whose series `amount` is declared."""
+
+    variables: tuple[str, ...]
+    amount: SeriesAmount
+
+
+class RateFacts(_Member):
+    """A native `unit` of no money, and the currency that the exchange rate in it converts `into`."""
+
+    unit: str | None = None
+    into: RateCurrency | None = None
+
+
+class StatedFacts(_Member):
+    """The prices that the `measurementQualifier` of a base version's variables states: `prices`
+    for every variable but those of `variables`, which has each one's own."""
+
+    prices: Prices | None = None
+    variables: Mapping[str, Prices | None] = {}
+
+
+class AmountsFacts(_Member):
+    """What is known of the native units of money of the rows, as `price_basis.NativePrices` has it.
+    Each list is sorted. A series is known by its dataset where no variable is."""
+
+    prices: tuple[Prices | None, ...] = ()
+    series: tuple[SeriesFacts | str, ...] = ()
+    amounts: tuple[SeriesAmount | None, ...] = ()
+    in_dollars: tuple[str | None, ...] = ()
+    in_constant_dollars: tuple[str | None, ...] = ()
+    places: tuple[str | None, ...] = ()
+    unnamed: bool = False
+    in_percent: bool = False
+    unsaid: tuple[SeriesFacts | str, ...] = ()
+    rates: tuple[RateFacts, ...] = ()
+    by_variable: tuple[DeclaredFacts, ...] = ()
+    unsure_at: tuple[str, ...] = ()
+    not_amounts: tuple[str, ...] = ()
+    stated: StatedFacts | None = None
 
 
 class BaseYearFacts(_Member):
@@ -84,29 +143,25 @@ class BaseYearFacts(_Member):
 
 
 class BuildFacts(_Member):
-    """What a build records and no route serves. A base version records none of it.
+    """What a build records and no route serves. A base version records its `amounts` alone.
 
     - `check`: how the check of its amounts ended.
-    - `variables`: the variables that calculations wrote, by id. The id names no series.
+    - `amounts`: what is known of the native units of money of its rows. A reader names the units by
+      it, and a calculation over the version starts from it (`frame_facts`).
+    - `variables`: every variable of a calculation's rows, by id.
     - `years_reported`: the years that a mean, a lowest value, a total over years or a growth
       counts as zero where a line has no row, empty where no step counts such a year. `None` where
       the rows with a value alone were read.
     - `sums_cover_years`: the period of a sum over years reaches over the years without a row that
       count as zero.
-    - `keeps_amounts`: every step of the version, and of those under it, gives amounts of what its
-      inputs are amounts of, so a value with no unit is one too. Where it is false, such a value
-      can be a ratio, a count or a position.
-    - `quotient_prices`: the prices of the native units of money that the rows divide, `None` where
-      they are several or not known. The rows state the two units and not their prices.
     - `base_year_unchecked`: the places of the caution on base years.
     """
 
     check: CheckFacts | None = None
+    amounts: AmountsFacts | None = None
     variables: Mapping[str, VariableFacts] = {}
     years_reported: ReportedYears | None = None
     sums_cover_years: bool = False
-    keeps_amounts: bool = False
-    quotient_prices: Literal["current", "constant"] | None = None
     base_year_unchecked: BaseYearFacts | None = None
 
     @property
@@ -118,16 +173,6 @@ class BuildFacts(_Member):
     def written_amounts(self) -> dict[str, SeriesAmount]:
         """What the values of each variable are amounts in, by the variable's id."""
         return {ref: each.amount for ref, each in self.variables.items() if each.amount is not None}
-
-
-def written_variables(
-    *, steps: Mapping[str, str], amounts: Mapping[str, SeriesAmount]
-) -> dict[str, VariableFacts]:
-    """`BuildFacts.variables` from the step that wrote each variable and the amount each one is."""
-    return {
-        ref: VariableFacts(step=steps.get(ref), amount=amounts.get(ref))
-        for ref in sorted(steps.keys() | amounts.keys())
-    }
 
 
 def stored_facts(
@@ -144,7 +189,7 @@ def stored_facts(
     warnings: Sequence[Mapping[str, object]] = (),
     resolved_periods: Mapping[str, object] | None = None,
     party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
-    build: BuildFacts | None = None,
+    build: BuildFacts,
 ) -> dict[str, object]:
     """The document a version stores. A member given as `None`, and `warnings` with none, is left
     out."""
@@ -166,7 +211,7 @@ def stored_facts(
     return {
         "facts_format": FACTS_FORMAT,
         **{name: value for name, value in members.items() if value is not None},
-        BUILD: (build or BuildFacts()).document,
+        BUILD: build.document,
     }
 
 
@@ -197,14 +242,20 @@ def build_facts(facts: Mapping[str, object]) -> BuildFacts:
 __all__ = [
     "BUILD",
     "FACTS_FORMAT",
+    "AmountsFacts",
     "BaseYearFacts",
     "BuildFacts",
     "CheckFacts",
+    "DeclaredFacts",
+    "Kind",
+    "Prices",
+    "RateFacts",
     "ReportedYears",
+    "SeriesFacts",
+    "StatedFacts",
     "StoredFactsError",
     "VariableFacts",
     "build_facts",
     "public_facts",
     "stored_facts",
-    "written_variables",
 ]

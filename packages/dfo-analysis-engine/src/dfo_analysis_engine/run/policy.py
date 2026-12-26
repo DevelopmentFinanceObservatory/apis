@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 
+from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Memberships
@@ -20,8 +21,21 @@ from dfo_analysis_engine.spec.steps import TotalMembers
 
 
 class Rules(Protocol):
-    """What a caller knows of the frames a tree reads. Each method is given a frame's node of the
+    """What a caller knows of the frames a tree reads. It states what it knows of a root (`of_root`)
+    and of the result of a step (`after`), in a value that the engine carries beside the frame
+    (`calls.Input.known`) and does not read. A method given a `tree` reads the frame's node of the
     computed tree (`evaluate.Evaluation.tree`), which says what made it."""
+
+    def of_root(self, content_version: str) -> object:
+        """What is known of the root frame of `content_version`."""
+        ...
+
+    def after(
+        self, op_spec: OpSpecVariant, known_by_slot: Mapping[str, Any], *, name: str
+    ) -> object:
+        """What is known of the result of `op_spec`, whose id is `name`, from what is known of the
+        frame in each of its slots."""
+        ...
 
     def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> Refusal | None:
         """The refusal of a step that puts the rows of `frame` under one key, as those of two
@@ -29,10 +43,10 @@ class Rules(Protocol):
         as a step's, except one that keeps each variable apart."""
         ...
 
-    def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
-        """`unit`, a cell of the frame, as every two-sided step compares it. By it a quotient of two
-        unlike units of money is refused, and a step that puts the local currencies of several
-        places into one figure (`kernel.compared_units`)."""
+    def compared_unit(self, unit: UnitCell | None, known: Any) -> ComparedUnit:
+        """`unit`, a cell of a frame of which `known` is known, as every two-sided step compares it.
+        By it a quotient of two unlike units of money is refused, and a step that puts the local
+        currencies of several places into one figure (`kernel.compared_units`)."""
         ...
 
     def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:

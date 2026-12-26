@@ -188,7 +188,7 @@ def call_verb(
     read = lacking = zeros = None
     if rules is not None:
         assert trees is not None, "a policy with rules reads the nodes that computed the inputs"
-        read = _reads_unit(rules, trees)
+        read = _reads_unit(rules, inputs)
         lacking = functools.partial(lacking_years, inputs, trees)
         zeros = rules.zero_years(trees["frame_ref"]) if counts_zero_years(op_spec) else None
     units = SideUnits(
@@ -274,8 +274,8 @@ def call_verb(
     return replace(call, unsure_at=units.verdict.unsure_at)
 
 
-def _reads_unit(rules: Rules, trees: Mapping[str, Mapping[str, Any]]) -> ReadsUnit:
-    return lambda cell, slot: rules.compared_unit(cell, trees[slot])
+def _reads_unit(rules: Rules, inputs: Mapping[str, Input]) -> ReadsUnit:
+    return lambda cell, slot: rules.compared_unit(cell, inputs[slot].known)
 
 
 def _in_one_currency(op_spec: AggregateOpSpec | RankOpSpec, frame: Input, read: ReadsUnit) -> Input:

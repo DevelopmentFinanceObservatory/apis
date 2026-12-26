@@ -12,13 +12,19 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.citations import cite_as
+from dfo_apis.datasets.serving.builds.price_basis import (
+    NativePrices,
+    read_amounts,
+    stored_amounts,
+    version_prices,
+)
 from dfo_apis.stores.database.stored_facts import (
     BuildFacts,
     CheckFacts,
     StoredFactsError,
+    VariableFacts,
     build_facts,
     stored_facts,
-    written_variables,
 )
 from dfo_apis.stores.database.v2_versions import RecordedFile, Version, VersionSource
 from dfo_apis.v2.citation_links import citation_router, prefers_html
@@ -94,14 +100,37 @@ def test_the_body_renders_the_trace_from_the_row_with_the_stored_marker():
     assert body["cite_as"] == f"{_SITE}/v/{_CV}" == cite_as(_CV, site=_SITE + "/")
 
 
+_LOCAL, _DOLLARS = (
+    SeriesAmount("local", "constant"),
+    SeriesAmount("USD", "constant", base_year=2015),
+)
+_KNOWN = NativePrices(
+    prices=frozenset({None, "constant"}),
+    series=frozenset({"spec_a", ("SV_a", frozenset({"dataset/x"}))}),
+    amounts=frozenset({None, _DOLLARS, _LOCAL}),
+    in_dollars=frozenset({None, "SV_c"}),
+    in_constant_dollars=frozenset({None}),
+    places=frozenset({None, "country/KEN"}),
+    unnamed=True,
+    in_percent=True,
+    unsaid=frozenset({"spec_b"}),
+    rates=frozenset({(None, None), ("Person", "USD")}),
+    by_variable=frozenset({("SV_a", _DOLLARS), ("SV_b", _DOLLARS), ("SV_d", _LOCAL)}),
+    unsure_at=frozenset({"country/JAM"}),
+    not_amounts=frozenset({"share"}),
+    stated=("current", frozenset({("dcid:SV_a", None), ("dcid:SV_b", "constant")})),
+)
+
+
 def test_the_body_has_every_stored_member_but_what_the_build_keeps_for_itself():
     kept = BuildFacts(
         check=CheckFacts(rules=1, tries=1, tried_under=2, tried_at=_AT),
-        variables=written_variables(
-            steps={"ops_a": "gap"}, amounts={"ops_b": SeriesAmount("local", "constant")}
-        ),
+        amounts=stored_amounts(_KNOWN),
+        variables={
+            "ops_a": VariableFacts(step="gap", kind="ratio"),
+            "ops_b": VariableFacts(amount=SeriesAmount("local", "constant")),
+        },
         years_reported={},
-        keeps_amounts=True,
     )
     document = stored_facts(
         rows_sha256="0" * 64, coverage={}, series=[], files={}, sentence="Aid", build=kept
@@ -113,6 +142,11 @@ def test_the_body_has_every_stored_member_but_what_the_build_keeps_for_itself():
     assert body["sentence"] == "Aid"
     assert stored.keys() - body.keys() == {"build"}
     assert build_facts(stored) == kept
+    assert version_prices(_version(facts=stored, manifest=None, inputs={})).by_variable == {
+        *_KNOWN.by_variable,
+        ("ops_b", SeriesAmount("local", "constant")),
+    }
+    assert read_amounts(build_facts(stored).amounts, dataset_id=_DATASET) == _KNOWN
 
 
 def test_a_derived_version_states_its_inputs_and_no_trace():
