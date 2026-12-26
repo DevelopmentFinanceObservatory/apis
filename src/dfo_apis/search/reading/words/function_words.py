@@ -132,6 +132,7 @@ INTERJECTION = re.compile(
 # is no cue.
 NEGATION_CUE = re.compile(
     rf"\b(?:not\b|{_NOT_OPENS}(?:no|never)\b|no\b(?!{_CLAUSE_CLOSE})|never\b(?!{_SENTENCE_CLOSE})|"
-    r"non|excluding|exclude|excludes|except|without|other\s+than|rather\s+than|excl)\b",
+    r"non|excluding|exclude|excludes|except|without|other\s+than|rather\s+than|excl|"
+    r"(?:everything|all)\s+but|(?:apart|aside)\s+from)\b",
     re.IGNORECASE,
 )

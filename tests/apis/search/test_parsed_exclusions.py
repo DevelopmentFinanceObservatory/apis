@@ -19,7 +19,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from search.engine.entry.interpreted import InterpretedPart
 from search.engine.entry.parsed import interpret_parts
-from search.engine.entry.parsed_fields import parsed_exclusions
+from search.engine.entry.parsed_fields import measure_left_out, parsed_exclusions
 from search.engine.region.state import CodeRule, PartExclusions
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
@@ -179,6 +179,44 @@ def test_what_the_parse_leaves_out_is_a_stretch_its_part_discloses(
     assert resubmitted.exclusions.requirements == read.exclusions.requirements
     assert resubmitted.bind_phrases == ()
     assert _dropped_warnings(resubmitted) == []
+
+
+@pytest.mark.parametrize(
+    ("query", "measure", "qualifiers", "left_out"),
+    [
+        ("everything but humanitarian aid to Kenya", "humanitarian aid", ["everything but"], True),
+        ("everything but humanitarian aid to Kenya", "aid", ["humanitarian"], True),
+        ("all but humanitarian aid to Kenya", "humanitarian aid", [], True),
+        ("aid to Kenya apart from debt relief", "debt relief", [], True),
+        ("aid to Kenya aside from the loans", "loans", [], True),
+        ("loans rather than grants to Kenya", "grants", [], True),
+        ("loans rather than grants to Kenya", "loans", [], False),
+        (
+            "everything but humanitarian aid to Kenya",
+            "aid",
+            ["everything but humanitarian aid"],
+            False,
+        ),
+        ("what does Kenya owe, excluding debt relief", "debt", ["excluding debt relief"], False),
+        ("excluding China, aid to Africa", "aid", [], False),
+        ("which countries received no aid in 2020", "aid", [], False),
+        ("countries without aid in 2020", "aid", [], False),
+        ("not net ODA to Kenya", "net ODA", ["not net"], False),
+    ],
+)
+def test_a_measure_the_question_leaves_out_is_found(
+    query: str, measure: str, qualifiers: list[str], left_out: bool
+) -> None:
+    assert measure_left_out(measure, qualifiers, query=query) is left_out
+
+
+def test_a_place_left_out_with_no_cue_before_it_is_disclosed() -> None:
+    """The name of a country is a label by itself, and no reason to drop it in silence."""
+    kenya = ParsedEntity(text="Kenya", role_text="destination", excluded=True)
+    part = ParsedPart(variable_text="aid", entities=[kenya])
+    read = parsed_exclusions([part], query="aid to Kenya")
+    assert read.text == "aid to ;"
+    assert [stretch.phrase for stretch in read.per_part[0].stretches] == ["Kenya"]
 
 
 def test_a_negated_qualifier_a_label_holds_with_the_measure_joins_it() -> None:

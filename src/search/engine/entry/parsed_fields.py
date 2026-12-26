@@ -46,7 +46,12 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
-from dfo_apis.search.reading.words.function_words import DATA_WORDS, NEGATION_CUE
+from dfo_apis.search.reading.words.function_words import (
+    DATA_WORDS,
+    FUNCTION_WORDS,
+    NEGATION_CUE,
+    NEGATORS,
+)
 from dfo_apis.search.reading.words.role_sets import asks_for_givers, giver_word
 from dfo_apis.search.reading.words.role_text import (
     breakdown_axis,
@@ -59,7 +64,12 @@ from dfo_apis.search.reading.words.unit_text import (
     names_unit_request,
     unit_members,
 )
-from dfo_apis.search.reading.words.word_runs import folded_words, holds_run, writes_words
+from dfo_apis.search.reading.words.word_runs import (
+    folded_words,
+    holds_run,
+    run_starts,
+    writes_words,
+)
 from dfo_apis.search.scope.sources import (
     match_source_words,
     normalise_source_text,
@@ -69,6 +79,7 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
@@ -172,6 +183,33 @@ def negated_words(phrase: str) -> str | None:
     phrase = phrase.strip()
     cue = NEGATION_CUE.match(phrase)
     return None if cue is None else phrase[cue.end() :].strip(" ,;:")
+
+
+_ASKED_ABOUT = (*NEGATORS, "without")
+"""The cues after which a question can be about the thing negated."""
+
+
+def measure_left_out(measure: str, qualifiers: Sequence[str], *, query: str) -> bool:
+    """Whether `query` writes `measure` only straight after a cue that leaves it out
+    (`stated_scope.negation_start`), so a part that measures it asks for what the question does
+    not want: "humanitarian aid" of "everything but humanitarian aid to Kenya". The words of its
+    `qualifiers` may stand between. "No aid", "not net ODA" and "countries without aid" ask
+    about what they negate (`_ASKED_ABOUT`). A reader that posts the exclusion as more words than the measure
+    read the two apart: "debt", "excluding debt relief"."""
+    words = folded_words(measure)
+    negated = [folded_words(negated_words(phrase) or "") for phrase in qualifiers]
+    if any(len(phrase) > len(words) and holds_run(phrase, words) for phrase in negated):
+        return False
+    beside = FUNCTION_WORDS.union(*map(folded_words, qualifiers))
+
+    def led(start: int) -> bool:
+        cue = NEGATION_CUE.match(query, negation_start(query, start), start)
+        if cue is None or cue[0].casefold() in _ASKED_ABOUT:
+            return False
+        return beside.issuperset(folded_words(query[cue.end() : start]))
+
+    starts = run_starts(folded_words(query), words)
+    return bool(starts) and all(led(word_tokens(query)[at].start) for at in starts)
 
 
 # "Provider", the word `/v2` has for every giver but a creditor, names a provider of care in health.

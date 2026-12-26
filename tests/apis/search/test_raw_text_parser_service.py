@@ -28,7 +28,7 @@ from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMin
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
-from search.engine.entry.parser_read import read_query
+from search.engine.entry.parser_read import MeasureLeftOut, read_query
 from search.engine.events import serialize_sse
 from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
 from tests.apis.search.support._binders import elected_reply
@@ -397,6 +397,35 @@ def test_an_unread_question_says_so_and_when_to_ask_again() -> None:
     assert spec.headers == {"Retry-After": "1"}
     problem = problem_of(QuestionUnread())
     assert (problem.code, problem.detail) == ("service_unavailable", QuestionUnread.detail)
+
+
+_EXCEPT = "everything but fertility rate in Kenya"
+
+
+@pytest.mark.parametrize("service", [True, False])
+def test_a_reading_of_what_the_question_leaves_out_is_refused(monkeypatch, service) -> None:
+    """The service's reading goes to the fallback, and the fallback's to the asker."""
+    _serve(monkeypatch, *([_ok(_target())] if service else []), url="http://p.test" * service)
+    llm = _ReadingLLM()
+    with pytest.raises(MeasureLeftOut) as caught:
+        asyncio.run(read_query(_EXCEPT, llm=llm, deadline=time.monotonic() + 5, routing=False))
+    assert len(llm.reads) == 1
+    spec, problem = classify_refusal(caught.value), problem_of(caught.value)
+    assert spec is not None
+    assert (spec.status, spec.code) == (400, problem.code) == (400, "request_invalid")
+    assert spec.detail == problem.detail == str(caught.value)
+    # The two doors name the question's field differently.
+    assert spec.pointer is problem.pointer is None
+    assert "leaves out fertility rate" in str(caught.value)
+
+
+def test_the_fallback_mends_a_reading_of_what_the_question_leaves_out(monkeypatch) -> None:
+    _serve(monkeypatch, _ok(_target()))
+    llm = _ReadingLLM(_target(parts=[{"measure": "population"}]))
+    read = asyncio.run(read_query(_EXCEPT, llm=llm, deadline=time.monotonic() + 5, routing=False))
+    assert read.fallback_reason == "refused"
+    assert read.request is not None
+    assert read.request.parts[0].variable_text == "population"
 
 
 _BAD_YEAR = {"kind": "point", "start": "120", "end": "120"}

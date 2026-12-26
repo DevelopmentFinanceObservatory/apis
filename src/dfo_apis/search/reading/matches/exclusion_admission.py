@@ -522,7 +522,9 @@ def _admit(
        is quoted as the query writes it.
     2. no occurrence lies inside a run of words the query uses as one code, measure or party
        label (`qualifier_match.label_runs`): "excluding debt relief" in "official development
-       assistance excluding debt relief" belongs to DAC2a's aid type 250.
+       assistance excluding debt relief" belongs to DAC2a's aid type 250. A phrase with no
+       negation cue, as a place read as left out where none stands before it, is blanked and
+       disclosed all the same: its own name is a label.
     3. something outlives the phrases stating the part's provider scope
        (`stated_scope.scope_phrase_spans`) and the noun each runs into (`_pieces`), whose
        reader takes the text: "not including multilateral flows" is that scope alone. Only
@@ -788,7 +790,7 @@ def _occurrences(
         if not phrase or len(phrase) >= len(normal):
             continue
         found = _find(phrase, normal)
-        if found:
+        if found and NEGATION_CUE.search(phrase):
             if labels is None:
                 labels = label_runs(normal, get_index(), get_measure_index())
             if any(lo <= s and e <= hi for s, e in found for lo, hi in labels):
