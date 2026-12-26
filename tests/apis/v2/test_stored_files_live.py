@@ -517,3 +517,127 @@ def test_derived_file_follows_pinned_root_to_its_v2_input_chain(store):  # noqa:
     response = client.get(path, headers=headers)
     assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
     assert len(signer.calls) == 1
+
+
+def test_derived_file_resolves_rendering_alias_and_checks_its_base(store):  # noqa: F811
+    from tests.apis.stores.database.test_saved_frames_live import _name_rendering
+
+    signer = _Signer()
+    ops = "ops_" + "7" * 32
+    version = "ocv_" + "8" * 32
+    with store.transaction() as tx:
+        _seed(tx)
+        _put(tx, 3, dataset=_OTHER)
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_DATASET, _cv(1), _OTHER, _cv(3), "rows_equal")
+        )
+        _name_rendering(tx, spec=_DATASET, name=9, base=1)
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, now())",
+            (ops, version, {"input_content_versions": [_cv(9)]}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) VALUES (%s, %s, %s, 'csv', %s, 'text/csv')",
+            (ops, version, _DIGEST, {"format": "csv"}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) VALUES (%s, %s, %s, 'replay', %s, now())",
+            (
+                ops,
+                version,
+                "rnf_" + "c" * 32,
+                {"roots": [{"dataset": {"spec_id": _DATASET, "content_version": _cv(9)}}]},
+            ),
+        )
+    client = _client(store, signer)
+    path = _path(dataset=ops, version=version)
+    headers = {"x-dfo-principal": "refresh"}
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"url": _URL}
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'removed', now())",
+            (_DATASET, _cv(1)),
+        )
+    response = client.get(path, headers=headers)
+    assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
+    assert len(signer.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("fault", "status", "code"),
+    [
+        ("wrong_origin", 404, "version_unknown"),
+        ("changes_rows", 404, "version_unknown"),
+        ("ambiguous", 404, "version_unknown"),
+        ("alias_revoked", 410, "version_withdrawn"),
+        ("mapped_withdrawn", 410, "version_withdrawn"),
+    ],
+)
+def test_rendering_alias_roots_fail_closed_on_invalid_or_withdrawn_inputs(
+    store,  # noqa: F811
+    fault,
+    status,
+    code,
+):
+    from tests.apis.stores.database.test_saved_frames_live import _name_rendering
+
+    signer = _Signer()
+    ops = "ops_" + "7" * 32
+    version = "ocv_" + "8" * 32
+    with store.transaction() as tx:
+        _seed(tx)
+        _put(tx, 3, dataset=_OTHER)
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_DATASET, _cv(1), _OTHER, _cv(3), "rows_equal")
+        )
+        _name_rendering(
+            tx,
+            spec=_DATASET,
+            name=9,
+            base=1,
+            rendering={"without_party_totals": True} if fault == "changes_rows" else None,
+        )
+        if fault == "ambiguous":
+            _put(tx, 4)
+            assert pinned_map.insert_pinned_mapping(
+                tx, pinned_map.PinnedMapping(_DATASET, _cv(9), _DATASET, _cv(4), "rows_equal")
+            )
+        if fault == "alias_revoked":
+            tx.execute(
+                "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, now())",
+                (_DATASET, _cv(9), version_body(_cv(9))),
+            )
+            tx.execute(
+                "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'removed', now())",
+                (_DATASET, _cv(9)),
+            )
+        if fault == "mapped_withdrawn":
+            tx.execute(
+                "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
+                (_cv(3),),
+            )
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, now())",
+            (ops, version, {"input_content_versions": [_cv(9)]}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) VALUES (%s, %s, %s, 'csv', %s, 'text/csv')",
+            (ops, version, _DIGEST, {"format": "csv"}),
+        )
+        root = _OTHER if fault == "wrong_origin" else _DATASET
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) VALUES (%s, %s, %s, 'replay', %s, now())",
+            (
+                ops,
+                version,
+                "rnf_" + "c" * 32,
+                {"roots": [{"dataset": {"spec_id": root, "content_version": _cv(9)}}]},
+            ),
+        )
+    response = _client(store, signer).get(
+        _path(dataset=ops, version=version), headers={"x-dfo-principal": "refresh"}
+    )
+    assert (response.status_code, response.json()["code"]) == (status, code)
+    assert signer.calls == []

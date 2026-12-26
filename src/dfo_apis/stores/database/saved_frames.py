@@ -106,7 +106,7 @@ def _spec_target(
         source = value
         versions.add(source)
     references = {(dataset, version) for version in versions}
-    if named is not None and not _columns_only(named["rendering"]):
+    if named is not None and not columns_only(named["rendering"]):
         return None, references
     ordered_versions = sorted(versions)
     rows = tx.fetch_all(
@@ -125,7 +125,7 @@ def _spec_target(
     return targets.pop(), references
 
 
-def _columns_only(rendering: object) -> bool:
+def columns_only(rendering: object) -> bool:
     """Additional metadata columns leave the underlying figures intact."""
     if not isinstance(rendering, Mapping) or rendering.keys() - {"columns"}:
         return False
