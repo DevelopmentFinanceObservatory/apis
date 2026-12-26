@@ -173,6 +173,23 @@ def _withdraw(version_id: str) -> None:
     )
 
 
+def test_a_takedown_prevents_serving_an_unbuilt_equivalent_version(store, tmp_path: Path):
+    from dfo_apis.v2.problems import ProblemError
+    from dfo_apis.v2.versions import version_states
+
+    rig = _rig(store, tmp_path)
+    _built(rig)
+    _withdraw(_REPLACEMENT)
+    named = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{_REPLACEMENT}")
+    assert (named.status_code, named.json()["code"]) == (410, "version_withdrawn")
+    with store.transaction() as tx:
+        states = version_states(tx, [_REPLACEMENT])
+        assert _REPLACEMENT not in states.versions
+        with pytest.raises(ProblemError) as refused:
+            states.available(dataset_id=rig.dataset, version_id=_REPLACEMENT)
+        assert refused.value.code == "version_withdrawn"
+
+
 @pytest.mark.parametrize("query", ["", "?format=csv"])
 def test_a_waiter_whose_version_is_withdrawn_before_it_answers_gets_the_410(
     store, tmp_path: Path, monkeypatch, query
