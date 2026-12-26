@@ -643,6 +643,8 @@
           "operations": [
             "DELETE /internal/presentation/shares/{id}",
             "DELETE /v2/components/{id}",
+            "GET /internal/datasets/records/{id}/members",
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/components/{id}/legacy/data",
@@ -664,6 +666,7 @@
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
             "POST /internal/search/restore",
@@ -1548,6 +1551,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/datasets/records/{id}/members",
             "GET /v2/datasets/{id}",
             "GET /v2/datasets/{id}/options",
             "GET /v2/datasets/{id}/versions",
@@ -2108,6 +2112,25 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "derived_membership_requires_version",
+      "classification": "refusal",
+      "definition": "The members of a calculation depend on the exact input versions.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/datasets/records/{id}/members"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -3305,6 +3328,8 @@
           "operations": [
             "DELETE /internal/presentation/shares/{id}",
             "DELETE /v2/components/{id}",
+            "GET /internal/datasets/records/{id}/members",
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -3330,6 +3355,7 @@
             "GET /internal/presentation/shares/{id}/slots/{slot}/data",
             "GET /internal/search/catalogue",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
@@ -3880,11 +3906,14 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/datasets/records/{id}/members",
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/download",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/files/{digest}",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/recipe",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
             "GET /v2/datasets/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/search/restore",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
@@ -4146,6 +4175,8 @@
           "operations": [
             "DELETE /internal/presentation/shares/{id}",
             "DELETE /v2/components/{id}",
+            "GET /internal/datasets/records/{id}/members",
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -4186,6 +4217,7 @@
             "GET /v2/jobs/{id}",
             "GET /v2/openapi.json",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
@@ -4533,6 +4565,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/datasets/records/{id}/members",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions"
           ],
@@ -5193,6 +5226,8 @@
           "operations": [
             "DELETE /internal/presentation/shares/{id}",
             "DELETE /v2/components/{id}",
+            "GET /internal/datasets/records/{id}/members",
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -5229,6 +5264,7 @@
             "GET /v2/graph/node/members",
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
@@ -7908,6 +7944,8 @@
           "operations": [
             "DELETE /internal/presentation/shares/{id}",
             "DELETE /v2/components/{id}",
+            "GET /internal/datasets/records/{id}/members",
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -7945,6 +7983,7 @@
             "GET /v2/graph/node/members",
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
@@ -9191,6 +9230,8 @@
           "operations": [
             "DELETE /internal/presentation/shares/{id}",
             "DELETE /v2/components/{id}",
+            "GET /internal/datasets/records/{id}/members",
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -9231,6 +9272,7 @@
             "GET /v2/jobs/{id}",
             "GET /v2/openapi.json",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
@@ -11313,6 +11355,8 @@
           "operations": [
             "DELETE /internal/presentation/shares/{id}",
             "DELETE /v2/components/{id}",
+            "GET /internal/datasets/records/{id}/members",
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -11343,6 +11387,7 @@
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
@@ -12078,6 +12123,7 @@
           "endpoint": "v2",
           "operations": [
             "DELETE /internal/presentation/shares/{id}",
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/download",
@@ -12092,6 +12138,7 @@
             "GET /v2/datasets/{id}/versions/{cv}",
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
             "POST /v2/components",
@@ -12115,6 +12162,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
@@ -12124,6 +12172,7 @@
             "GET /v2/datasets/{id}/versions/{cv}",
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
@@ -12165,6 +12214,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/download",
@@ -12179,6 +12229,7 @@
             "GET /v2/datasets/{id}/versions/{cv}",
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
@@ -12206,6 +12257,7 @@
           "endpoint": "v2",
           "operations": [
             "DELETE /internal/presentation/shares/{id}",
+            "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/components/{id}/legacy/data",
@@ -12224,6 +12276,7 @@
             "GET /v2/datasets/{id}/versions/{cv}",
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
             "POST /v2/components",

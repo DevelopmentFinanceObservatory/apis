@@ -59,6 +59,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.computed.analysis import AnalysisBackpressure, RunningAnalyses
+from dfo_apis.datasets.execution import verify as record_verification
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.render.renditions import Frame1PastDecodeBound
@@ -113,6 +114,7 @@ def _client(
 ) -> TestClient:
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: roots)
     monkeypatch.setattr(analysis_routes, "LiveRootSource", lambda **_: roots)
+    monkeypatch.setattr(record_verification, "LiveRootSource", lambda **_: roots)
     # `materialise_builds` sizes the ledger (`make_app`). The rest are settings fields.
     builds = settings.pop("materialise_builds", None)
     resolved = settings_with(DatasetsBuildSettings.from_env(), update=settings)
@@ -701,7 +703,7 @@ def test_a_verification_never_waits_for_ledger_bytes_in_any_slot_it_reaches(
             ):
                 raise AssertionError("the outside cap is held")
 
-        monkeypatch.setattr(analysis_routes, "verify_analysis", slot_like_an_unstored_render)
+        monkeypatch.setattr(record_verification, "verify_analysis", slot_like_an_unstored_render)
         held = ledger.try_reserve(ledger.build_charge, caller=CallerClass.outside)
         assert held is not None
         try:
@@ -1774,7 +1776,7 @@ def test_a_verification_over_roots_past_the_root_row_bound_answers_with_no_reser
             lambda current: replace(bounds(current), max_root_rows=1),
         )
         monkeypatch.setattr(
-            analysis_routes,
+            record_verification,
             "analysis_bounds",
             lambda current: replace(bounds(current), max_root_rows=1),
         )

@@ -1,0 +1,146 @@
+"""Verify-granted record reads use the exact named versions, without a build."""
+
+from contextlib import nullcontext
+from types import SimpleNamespace
+from typing import cast
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.v2.mount import RequestLine
+from dfo_apis.v2.problems import install_problem_handlers
+from dfo_apis.v2.records import records_router
+from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
+from tests.apis.stores.database.live_database import live_database  # noqa: F401
+from tests.apis.stores.database.test_saved_frames_live import _put
+from tests.apis.stores.database.test_v2_versions_live import (
+    _DATASET,
+    _OTHER,
+    _cv,
+    _dataset,
+    pytestmark,  # noqa: F401
+    store,  # noqa: F401
+)
+
+_BASE = f"/internal/datasets/records/{_DATASET}"
+_DRAWN = f"{_BASE}/versions/{_cv(2)}"
+_VERIFY = {"x-dfo-principal": "verify"}
+
+
+def _client(db, *, verify=None, **options):
+    deps = SimpleNamespace(spec_reader=LiveSpecReader(store=db), deadline=None, **options)
+    runtime = cast(
+        DatasetsRuntime,
+        SimpleNamespace(
+            store=db,
+            verify_record=verify,
+            build_services=None,
+            definition_deps=lambda: deps,
+            request_scope=nullcontext,
+        ),
+    )
+    principals = Principals(
+        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("verify", Grant.verify))
+    )
+    app = FastAPI()
+    install_problem_handlers(app)
+    cell = RuntimeCell(runtime)
+    app.add_middleware(RequestLine, runtime=cell)
+    app.include_router(records_router(cell, principals=lambda: principals))
+    return TestClient(app)
+
+
+def test_all_record_operations_require_verify_before_a_lookup(store):  # noqa: F811
+    with _client(store) as client:
+        for method, path in (
+            ("GET", f"{_BASE}/members"),
+            ("GET", f"{_DRAWN}/inputs"),
+            ("POST", f"{_DRAWN}/verify"),
+        ):
+            assert client.request(method, path).status_code == 401
+            refused = client.request(method, path, headers={"x-dfo-principal": "refresh"})
+            assert refused.status_code == 403
+            assert refused.json()["code"] == "forbidden"
+        missing = client.get(f"{_BASE}/members", headers=_VERIFY)
+        assert missing.status_code == 404
+        assert missing.json()["code"] == "dataset_unknown"
+
+
+def test_inputs_include_the_drawn_version_and_owner_even_after_a_newer_read(store):  # noqa: F811
+    with store.transaction() as tx:
+        _dataset(tx)
+        _dataset(tx, _OTHER)
+        _put(tx, 1, dataset=_OTHER)
+        _put(tx, 2, inputs={"root": _cv(1)})
+        _put(tx, 3, dataset=_OTHER)
+    with _client(store) as client:
+        result = client.get(f"{_DRAWN}/inputs", headers=_VERIFY)
+        assert result.status_code == 200, result.text
+        assert result.headers["cache-control"] == "no-store"
+        assert result.json() == {"inputs": [{"id": _OTHER, "content_version": _cv(1)}]}
+        mismatch = client.get(f"{_BASE}/versions/{_cv(1)}/inputs", headers=_VERIFY)
+        assert mismatch.status_code == 404
+        assert mismatch.json()["code"] == "version_unknown"
+
+
+def test_members_read_all_registered_variables_without_a_build(store):  # noqa: F811
+    from dfo_apis.datasets.identities.adapter import build_identity_document
+    from dfo_apis.datasets.identities.shape import resolve_shape
+    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+    from dfo_apis.stores.specs.identity import recompute_identity
+    from dfo_apis.stores.specs.registry import LiveSpecRegistry
+    from dfo_data_tools.indexes.code_index.model.shared import get_index
+    from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+    from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+
+    ref = "MalariaGrantDisbursements"
+    graph = FakeMintGraphReader(
+        arcs={
+            ref: {
+                "typeOf": ("StatisticalVariable",),
+                "observationProperties": ("recipient",),
+                "measuredProperty": ("amount",),
+            }
+        }
+    )
+    shape = resolve_shape("dcid:" + ref, graph=graph)
+    document = build_identity_document(shape, scope=None)
+    spec_id = recompute_identity(document).spec_id
+    LiveSpecRegistry(store=store).register_definition(
+        identity_definition=document, schema_version=1, supplied_spec_id=spec_id
+    )
+    with _client(
+        store,
+        graph=graph,
+        enumerator=MemberEnumerator(),
+        code_index=get_index(),
+        settings=DatasetsBuildSettings(),
+    ) as client:
+        response = client.get(f"/internal/datasets/records/{spec_id}/members", headers=_VERIFY)
+        assert response.status_code == 200, response.text
+        assert response.json() == {"members": [{"ref": "dcid:" + ref}], "served_count": 1}
+
+
+def test_the_protected_verifier_does_not_substitute_a_different_pair(store):  # noqa: F811
+    from dfo_apis.datasets.analysis.runner.requests import RootRecipeMissing
+
+    with store.transaction() as tx:
+        _dataset(tx)
+        _put(tx, 1)
+        _put(tx, 2, inputs={"source": _cv(1)})
+    calls = []
+
+    def compare(*, spec_id, content_version, **_):
+        calls.append((spec_id, content_version))
+        raise RootRecipeMissing(
+            spec_id=spec_id, content_version=content_version, reason="no recipe"
+        )
+
+    with _client(store, verify=compare) as client:
+        assert client.post(f"{_BASE}/versions/{_cv(3)}/verify", headers=_VERIFY).status_code == 404
+        refused = client.post(f"{_DRAWN}/verify", headers=_VERIFY)
+        assert calls == [(_DATASET, _cv(2))]
+        assert refused.status_code == 404, refused.text
+        assert refused.json()["code"] == "version_unknown"

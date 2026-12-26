@@ -39,6 +39,7 @@ _COMMON = {"lift", "register", "write"}
 _BY_MIGRATION = {
     "datasets/analysis/builds/build.py": {"has_version"},
     "datasets/analysis/builds/version_descriptions.py": {"get_descriptions", "withdrawals_of"},
+    "datasets/execution/verify.py": {"get_withdrawal", "withdrawals_of"},
     "datasets/analysis/roots/recorded.py": {"read_version_state"},
     "datasets/doors/minting/heads.py": {"read_stored_heads"},
     "datasets/doors/stored/description.py": {"get_withdrawal"},

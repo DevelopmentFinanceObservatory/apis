@@ -48,10 +48,12 @@ from dfo_apis.datasets.analysis.builds.tree import (
     reads_two_roots,
 )
 from dfo_apis.datasets.analysis.runner.computing import (
+    DEFAULT_BOUNDS,
     Permit,
     compute_analysis,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
+    AnalysisBounds,
     AnalysisTooLarge,
 )
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
@@ -87,6 +89,7 @@ def read_inputs_again(
     *,
     permit: Permit = nullcontext,
     ledger: ByteLedger | None = None,
+    bounds: AnalysisBounds = DEFAULT_BOUNDS,
 ) -> None:
     """Compute each derived version among `versions` again from its definition and the inputs it
     recorded, for what its rows add up. That is every one where a step of `definition` checks it,
@@ -95,8 +98,10 @@ def read_inputs_again(
     so what its rows add up is not known, and the result says that it could not be checked. The rows
     of the sums that a `growth` of `definition` reads are kept too (`Shared.sums`)."""
     summed = _summed(source, changed_inputs(definition["steps"]), versions)
-    _read_amounts(source, definition, versions, summed=summed, permit=permit, ledger=ledger)
-    _read_sums(source, summed, permit=permit, ledger=ledger)
+    _read_amounts(
+        source, definition, versions, summed=summed, permit=permit, ledger=ledger, bounds=bounds
+    )
+    _read_sums(source, summed, permit=permit, ledger=ledger, bounds=bounds)
 
 
 def _summed(
@@ -118,6 +123,7 @@ def _read_sums(
     *,
     permit: Permit,
     ledger: ByteLedger | None,
+    bounds: AnalysisBounds,
 ) -> None:
     """Keep the rows of the sums that each of the versions `summed` is. One that no run has computed
     again is computed over records of its own, by which no step of the calculation is judged."""
@@ -125,7 +131,7 @@ def _read_sums(
         apart = replace(source, shared=Shared())
         version = source.version(version_id)
         named = {"": InputVersion(dataset_id=version.dataset_id, version_id=version_id)}
-        _read_again(apart, named, summed={version_id}, permit=permit, ledger=ledger)
+        _read_again(apart, named, summed={version_id}, permit=permit, ledger=ledger, bounds=bounds)
         source.shared.sums[version_id] = apart.shared.sums.get(version_id)
 
 
@@ -137,11 +143,12 @@ def _read_amounts(
     summed: Collection[str],
     permit: Permit,
     ledger: ByteLedger | None,
+    bounds: AnalysisBounds,
 ) -> None:
     """`read_inputs_again` for what the rows add up. The runs keep the rows of the sums `summed`."""
     if compares_amounts(definition, versions, inputs=source.stored_inputs):
         source.compares = source.compares or reads_two_roots(definition)
-        _read_again(source, versions, summed=summed, permit=permit, ledger=ledger)
+        _read_again(source, versions, summed=summed, permit=permit, ledger=ledger, bounds=bounds)
         return
     # No step adds, and what one takes away holds no difference, so nothing is checked. A value
     # can still rest on two measures of a dataset that its input was made from, or may be made
@@ -158,7 +165,7 @@ def _read_amounts(
         )
     }
     if spliced:
-        _read_again(source, spliced, summed=summed, permit=permit, ledger=ledger)
+        _read_again(source, spliced, summed=summed, permit=permit, ledger=ledger, bounds=bounds)
     for version in versions.values():
         if version.version_id not in source.shared.computed_again:
             source.shared.computed_again[version.version_id] = None
@@ -172,6 +179,7 @@ def _read_again(
     summed: Collection[str],
     permit: Permit,
     ledger: ByteLedger | None,
+    bounds: AnalysisBounds,
 ) -> None:
     for version_id in sorted({version.version_id for version in versions.values()}):
         if version_id in source.shared.computed_again or not source.version(version_id).inputs:
@@ -183,6 +191,7 @@ def _read_again(
                 states_sums=version_id in summed,
                 permit=permit,
                 ledger=ledger,
+                bounds=bounds,
             )
             source.shared.computed_again[version_id] = again
             if version_id in summed:
@@ -195,6 +204,8 @@ def _read_again(
             InputUnreadable,
             RollupNotSummableError,
         ) as exc:
+            if source.strict_replay:
+                raise
             if version_id in summed:
                 source.shared.sums[version_id] = None
             logger.warning(
@@ -209,6 +220,7 @@ def _computed_again(
     states_sums: bool,
     permit: Permit,
     ledger: ByteLedger | None,
+    bounds: AnalysisBounds,
 ) -> ComputedAgain | None:
     """`version`, an input of what `built` reads, computed over a separate source, with the rows of
     the sums it is where it `states_sums`. `None` where each of its rows is the one amount it counts.
@@ -230,8 +242,8 @@ def _computed_again(
         states_sums=states_sums,
     )
     summed = _summed(source, added_inputs(steps), versions) if states_sums else frozenset[str]()
-    _read_again(source, versions, summed=summed, permit=permit, ledger=ledger)
-    _read_sums(source, summed, permit=permit, ledger=ledger)
+    _read_again(source, versions, summed=summed, permit=permit, ledger=ledger, bounds=bounds)
+    _read_sums(source, summed, permit=permit, ledger=ledger, bounds=bounds)
     if (
         len(versions) == 1
         and all(map(keeps_rows, steps))
@@ -247,17 +259,21 @@ def _computed_again(
             return None
     if any(name not in recorded.growth_from for name, *_ in growth_inputs(definition)):
         raise InputUnreadable(f"version {version.version_id} records no growth start")
+    request = derived_request(
+        definition,
+        versions=versions,
+        lines=lines,
+        growth_from=recorded.growth_from,
+        period=recorded.period,
+    )
+    if source.strict_replay and request.anchor_roots:
+        raise InputUnreadable(f"version {version.version_id} records no latest period")
     return compute_analysis(
-        derived_request(
-            definition,
-            versions=versions,
-            lines=lines,
-            growth_from=recorded.growth_from,
-            period=recorded.period,
-        ),
+        request,
         source=source,
         permit=permit,
         ledger=ledger,
+        bounds=bounds,
         memberships=replace(source.memberships, with_result=True),
         beside=built.held_bytes,
         then=lambda computed: ComputedAgain(

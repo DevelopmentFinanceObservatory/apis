@@ -1579,6 +1579,8 @@
                   "enum": [
                     "DELETE /internal/presentation/shares/{id}",
                     "DELETE /v2/components/{id}",
+                    "GET /internal/datasets/records/{id}/members",
+                    "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
                     "GET /internal/graph/names",
                     "GET /internal/graph/nodes",
                     "GET /internal/graph/schema",
@@ -1619,6 +1621,7 @@
                     "GET /v2/jobs/{id}",
                     "GET /v2/openapi.json",
                     "PATCH /v2/components/{id}",
+                    "POST /internal/datasets/records/{id}/versions/{cv}/verify",
                     "POST /internal/graph/schema/check",
                     "POST /internal/presentation/shares",
                     "POST /internal/presentation/shares/{id}/snapshot",

@@ -11,6 +11,7 @@ import pytest
 
 from dfo_apis.datasets.analysis.builds import stored_inputs
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
+from dfo_apis.datasets.analysis.runner.requests import AnalysisTooLarge
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from tests.apis.v2.support import facts_of
 
@@ -112,3 +113,14 @@ def test_every_version_under_one_is_listed_once_and_walked_once(store, monkeypat
         assert [each.version_id for each in inputs.under("top")] == ["top", "low", "mid", "gone"]
 
     assert sorted(walked) == ["gone", "low", "mid", "top"]
+
+
+def test_a_lineage_budget_refuses_before_reading_the_level(store):
+    inputs = StoredInputs(store=cast(Any, store), code_index=None)
+
+    with pytest.raises(AnalysisTooLarge) as refused:
+        inputs.read(["top"], max_versions=2)
+
+    assert refused.value.code == "over_ceiling"
+    assert refused.value.count == 3
+    assert store.read == ["transaction", ["top"]]

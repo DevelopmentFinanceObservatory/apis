@@ -202,6 +202,8 @@ class StoredVersions:
     latest_asked: LatestAsked | None = None
     # Whether the run gives the rows of the sums its result is (`inputs_again`).
     states_sums: bool = False
+    # Verification requires proof of a nested replay. A build may record uncertainty instead.
+    strict_replay: bool = False
     shared: Shared = field(default_factory=Shared)
     run: Run = field(default_factory=Run, init=False)
 

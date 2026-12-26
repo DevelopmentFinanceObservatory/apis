@@ -789,6 +789,10 @@
    "status": 422,
    "action": "fix"
   },
+  "derived_membership_requires_version": {
+   "status": 422,
+   "action": "fix"
+  },
   "member_not_resolvable": {
    "status": 422,
    "action": "fix"
@@ -6551,6 +6555,275 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/StoredArtifact"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/datasets/records/{id}/members": {
+   "get": {
+    "operationId": "getRecordMembers",
+    "tags": [
+     "internal"
+    ],
+    "summary": "List the served statistical variables",
+    "description": "Resolves all members under the bound catalogue without building data. For a calculation, read the inputs of the exact version instead.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the verify grant",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/DatasetPathId"
+     }
+    ],
+    "x-problem-codes": [
+     "capacity_exhausted",
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "dataset_unknown",
+     "member_not_resolvable",
+     "derived_membership_requires_version",
+     "identity_quarantined",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "List the served statistical variables.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RecordMembers"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "422": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/datasets/records/{id}/versions/{cv}/inputs": {
+   "get": {
+    "operationId": "getRecordInputs",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Read the inputs of one recorded calculation",
+    "description": "Lists direct inputs at their recorded versions. An archived input may have no known owner.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the verify grant",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/DatasetPathId"
+     },
+     {
+      "$ref": "#/components/parameters/VersionIdPath"
+     }
+    ],
+    "x-problem-codes": [
+     "capacity_exhausted",
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_unknown",
+     "version_expired",
+     "version_replaced",
+     "version_withdrawn",
+     "identity_quarantined",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "Read the inputs of one recorded calculation.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RecordInputs"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/datasets/records/{id}/versions/{cv}/verify": {
+   "post": {
+    "operationId": "verifyRecord",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Check a recorded calculation",
+    "description": "Recomputes the named version using its recorded inputs and compares the output without publishing a new version.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the verify grant",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/DatasetPathId"
+     },
+     {
+      "$ref": "#/components/parameters/VersionIdPath"
+     }
+    ],
+    "x-problem-codes": [
+     "capacity_exhausted",
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_unknown",
+     "version_expired",
+     "version_replaced",
+     "version_withdrawn",
+     "identity_quarantined",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "Check a recorded calculation.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RecordVerification"
         }
        }
       }
@@ -18752,6 +19025,131 @@
        ]
       }
      ]
+    }
+   },
+   "RecordMembers": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "members",
+     "served_count"
+    ],
+    "properties": {
+     "members": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "ref"
+       ],
+       "properties": {
+        "ref": {
+         "type": "string",
+         "pattern": "^dcid:.+"
+        }
+       }
+      }
+     },
+     "served_count": {
+      "type": "integer",
+      "minimum": 0
+     }
+    }
+   },
+   "RecordInputs": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "inputs"
+    ],
+    "properties": {
+     "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "id",
+        "content_version"
+       ],
+       "properties": {
+        "id": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "pattern": "^(spec|ops)_[0-9a-f]{32}$"
+        },
+        "content_version": {
+         "type": "string",
+         "pattern": "^(cv|ocv)_[0-9a-f]{32}$"
+        }
+       }
+      }
+     }
+    }
+   },
+   "RecordVerification": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "outcome"
+    ],
+    "properties": {
+     "outcome": {
+      "type": "string",
+      "enum": [
+       "same",
+       "different",
+       "rendering_unproven",
+       "not_stored",
+       "roots_unavailable"
+      ]
+     },
+     "frame_content_version": {
+      "type": "string"
+     },
+     "stored_frame_content_version": {
+      "type": "string"
+     },
+     "output_digest": {
+      "type": "string"
+     },
+     "stored_output_digest": {
+      "type": "string"
+     },
+     "execution_identity": {
+      "type": [
+       "object",
+       "string"
+      ]
+     },
+     "stored_execution_identity": {
+      "type": "string"
+     },
+     "refusal_code": {
+      "type": "string"
+     },
+     "refusal_reason": {
+      "type": "string"
+     },
+     "unavailable_roots": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "code"
+       ],
+       "properties": {
+        "code": {
+         "type": "string"
+        }
+       }
+      }
+     }
     }
    },
    "StoredArtifact": {

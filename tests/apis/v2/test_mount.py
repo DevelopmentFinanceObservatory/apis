@@ -384,7 +384,10 @@ def test_the_operations_are_unreachable_with_their_groups_unmounted() -> None:
     ("groups", "prefixes"),
     [
         ([RouteGroup.SERVICE], {PRESENTATION_PREFIX}),
-        ([RouteGroup.DATASETS], {PRESENTATION_PREFIX, CITATION_PREFIX}),
+        (
+            [RouteGroup.DATASETS],
+            {PRESENTATION_PREFIX, CITATION_PREFIX, "/internal/datasets/records/"},
+        ),
         ([RouteGroup.COMPONENTS], {PRESENTATION_PREFIX}),
         ([RouteGroup.GRAPH], {GRAPH_PREFIX}),
         ([RouteGroup.SEARCH, RouteGroup.JOBS], {"/internal/search/"}),
@@ -432,6 +435,7 @@ def test_the_operation_routers_join_by_name_while_their_groups_mount(monkeypatch
     assert {route.path for route in app.state.offered_routes} == {
         "/internal/presentation/catalogue",
         "/internal/presentation/dataset_drawing",
+        "/internal/presentation/records",
         "/internal/presentation/stored_files",
         "/internal/presentation/citation",
     }
