@@ -430,7 +430,6 @@ def _one_row_facts() -> dict[str, object]:
             fields={},
             files=files,
             release="f" * 64,
-            resolved=None,
             build=BuildFacts(rules=BUILD_RULES),
         )
 

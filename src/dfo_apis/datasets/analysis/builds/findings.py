@@ -1,13 +1,14 @@
 """What a build of a derived version finds that its reader is told: one class for each caution.
 
-A `Finding` holds facts, the members its sentence names (`refs`) and how it is worded (`stated`). It
-also says whether the check of a calculation covers the same caution of an input (`own_check`), so
-that the input's is left out. The build collects its findings in the order in which a reader gets
-them, reads the names of all their members once, and words them once (`worded`). The version stores
-the warnings, and what each states as data (`stored_facts.Caution`).
+A `Finding` holds facts, the members its sentence names (`refs`), how it is worded (`stated`) and
+what the version stores of it for a rule to read (`facts`). `OWN_CHECKS` says of which kinds the
+check of a calculation covers the same caution of an input, so that the input's is left out. The
+build collects its findings in the order in which a reader gets them, reads the names of all their
+members once, and words them once (`worded`). The version stores the warnings, and what each states
+as data (`stored_facts.Caution`).
 
-A new caution is a class here and an entry in the list of `build.build_derived`. The function that
-finds it in an evaluation stands beside its class.
+A new caution is a `FindingKind`, a class here and an entry in the list of `build.build_derived`. The
+function that finds it in an evaluation stands beside its class.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from dfo_apis.datasets.analysis.builds.shared_series import (
     Fault,
     SeriesCheck,
     SeriesWords,
+    cause_of,
     fault_stated,
     series_faults,
     step_of,
@@ -68,7 +70,7 @@ from dfo_apis.datasets.wire.warnings import (
     currency_not_yet_shared_message,
     reporters_summed_message,
 )
-from dfo_apis.stores.database.stored_facts import Caution, FindingFacts
+from dfo_apis.stores.database.stored_facts import Caution, FindingFacts, FindingKind, ZeroFacts
 from dfo_data_tools.description.records.steps import SimpleUnit
 from dfo_data_tools.description.text.lead_text import value_words
 from dfo_data_tools.description.text.steps_text import mid_sentence
@@ -114,10 +116,8 @@ class Finding(ABC):
     """A finding, with the `code` and the `severity` of its warning."""
 
     code: ClassVar[str]
-    kind: ClassVar[str] = ""
-    """What the version stores the finding as, where several kinds have the `code`."""
+    kind: ClassVar[FindingKind]
     severity: ClassVar[str] = "warn"
-    own_check: ClassVar[OwnCheck] = "never"
 
     @property
     def refs(self) -> Sequence[str]:
@@ -127,7 +127,7 @@ class Finding(ABC):
     @property
     def facts(self) -> FindingFacts:
         """The finding as the version stores it."""
-        return FindingFacts(kind=self.kind or self.code)
+        return FindingFacts(kind=self.kind)
 
     @abstractmethod
     def stated(self, words: Words) -> Stated: ...
@@ -144,6 +144,7 @@ class StoredFault(Finding):
 
     cause: str
     code = UNIT_NOT_AS_STATED
+    kind = FindingKind.STORED_FAULT
     severity = UNIT_NOT_AS_STATED_SEVERITY
 
     @property
@@ -162,9 +163,8 @@ class BaseYearNotChecked(Finding):
     places: tuple[str, ...]
     two_series: bool
     code = AMOUNTS_OVERLAP
-    kind = "base_year_not_checked"
+    kind = FindingKind.BASE_YEAR_NOT_CHECKED
     severity = AMOUNTS_OVERLAP_SEVERITY
-    own_check = "always"
 
     @property
     def refs(self) -> Sequence[str]:
@@ -186,8 +186,8 @@ class BeforeTheEuro(Finding):
 
     until: Mapping[str, int]
     code = CURRENCY_NOT_YET_SHARED
+    kind = FindingKind.CURRENCY_NOT_YET_SHARED
     severity = CURRENCY_NOT_YET_SHARED_SEVERITY
-    own_check = "always"
 
     @property
     def refs(self) -> Sequence[str]:
@@ -207,7 +207,13 @@ class SeriesFault(Finding):
     fault: Fault
     step: str
     code = AMOUNTS_OVERLAP
+    kind = FindingKind.SERIES_FAULT
     severity = AMOUNTS_OVERLAP_SEVERITY
+
+    @property
+    def facts(self) -> FindingFacts:
+        cause = cause_of(self.fault).value if self.fault.certain else None
+        return FindingFacts(kind=self.kind, cause=cause)
 
     def stated(self, words: Words) -> Stated:
         return fault_stated(self.fault, step=self.step, words=words.series)
@@ -219,7 +225,7 @@ class SeriesNotChecked(Finding):
 
     check: SeriesCheck
     code = AMOUNTS_OVERLAP
-    kind = "series_not_checked"
+    kind = FindingKind.SERIES_NOT_CHECKED
     severity = AMOUNTS_OVERLAP_SEVERITY
 
     def stated(self, words: Words) -> Stated:
@@ -269,7 +275,7 @@ class TotalsLeftOut(Finding):
     input: str
     cut: TotalsCut
     code = "members_left_out"
-    kind = "totals_left_out"
+    kind = FindingKind.TOTALS_LEFT_OUT
 
     @property
     def refs(self) -> Sequence[str]:
@@ -298,7 +304,7 @@ class PartiesLeftOut(Finding):
     parties: tuple[str, ...]
 
     code = "members_left_out"
-    kind = "parties_left_out"
+    kind = FindingKind.PARTIES_LEFT_OUT
 
     @property
     def refs(self) -> Sequence[str]:
@@ -386,7 +392,7 @@ class KeysLeftOut(Finding):
     of_named: tuple[tuple[str, int, int], ...] = ()
 
     code = "members_left_out"
-    kind = "keys_left_out"
+    kind = FindingKind.KEYS_LEFT_OUT
 
     @property
     def refs(self) -> list[str]:
@@ -428,11 +434,17 @@ class YearsLacking(Finding):
     again: bool = False
 
     code = "date_coverage_partial"
+    kind = FindingKind.YEARS_LACKING
 
     @property
     def refs(self) -> list[str]:
         """Every member a warning of these years names."""
         return [member for key in self.keys for member in key]
+
+    @property
+    def facts(self) -> FindingFacts:
+        zero = ZeroFacts(step=self.step, one_year=self.zero_year is not None)
+        return FindingFacts(kind=self.kind, as_zero=zero if self.as_zero else None)
 
     def stated(self, words: Words) -> Stated:
         alone = bool(self.keys) and len(self.keys[0]) == 1
@@ -571,6 +583,7 @@ class CellsShort(Finding):
     years: bool
 
     code = "combinations_missing"
+    kind = FindingKind.CELLS_SHORT
 
     def stated(self, words: Words) -> Stated:
         params = {
@@ -624,7 +637,7 @@ class NewerPeriod(Finding):
 
     resolved: Mapping[str, Any]
     code = "date_coverage_partial"
-    kind = "newer_period"
+    kind = FindingKind.NEWER_PERIOD
 
     @property
     def refs(self) -> Sequence[str]:
@@ -660,8 +673,7 @@ class CodesLacking(Finding):
 
     absent: AbsentCodes
     code = "coverage_below_scope"
-    kind = CODES_WITHOUT_DATA
-    own_check = "codes"
+    kind = FindingKind.CODES_LACKING
 
     @property
     def refs(self) -> Sequence[str]:
@@ -718,7 +730,11 @@ class MeasuresInOne(Finding):
 
     mixed: MeasuresMixed
     code = MEASURES_MIXED
-    own_check = "measures"
+    kind = FindingKind.MEASURES_MIXED
+
+    @property
+    def facts(self) -> FindingFacts:
+        return FindingFacts(kind=self.kind, spans_known=bool(self.mixed.spans))
 
     def stated(self, words: Words) -> Stated:
         params, spans = measures_params(self.mixed), self.mixed.spans
@@ -738,6 +754,7 @@ class PlacesOverlap(Finding):
     covering: CoveringAmount | None = None
     basis: NativeBasis | None = None
     code = PLACES_OR_DONORS_OVERLAP
+    kind = FindingKind.PLACES_OVERLAP
     severity = DATASETS_WARNING_CATALOGUE[PLACES_OR_DONORS_OVERLAP][2]
 
     @property
@@ -800,6 +817,7 @@ class ReportersAdded(Finding):
     """A value adds what several organisations report."""
 
     code = REPORTERS_SUMMED
+    kind = FindingKind.REPORTERS_SUMMED
     severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED][2]
 
     def stated(self, words: Words) -> Stated:
@@ -819,7 +837,7 @@ class InputsNotChecked(Finding):
 
     names: tuple[str, ...]
     code = AMOUNTS_OVERLAP
-    kind = "inputs_not_checked"
+    kind = FindingKind.INPUTS_NOT_CHECKED
     severity = AMOUNTS_OVERLAP_SEVERITY
 
     def stated(self, words: Words) -> Stated:
@@ -835,12 +853,14 @@ class InputsNotChecked(Finding):
         return replace(caution, warning={**caution.warning, "inputs": sorted(self.names)})
 
 
-OWN_CHECKS: Mapping[str, OwnCheck] = {
-    each.kind or each.code: each.own_check
-    for each in Finding.__subclasses__()
-    if each.own_check != "never"
+OWN_CHECKS: Mapping[FindingKind, OwnCheck] = {
+    FindingKind.BASE_YEAR_NOT_CHECKED: "always",
+    FindingKind.CURRENCY_NOT_YET_SHARED: "always",
+    FindingKind.CODES_LACKING: "codes",
+    FindingKind.MEASURES_MIXED: "measures",
 }
-"""The `own_check` of each kind that a check of the calculation can cover."""
+"""When the check of a calculation covers a caution of an input, by its kind, and `never` for any
+other."""
 
 
 def worded(findings: Iterable[Finding], words: Words) -> list[Caution]:

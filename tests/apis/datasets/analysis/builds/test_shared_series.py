@@ -43,6 +43,7 @@ from dfo_apis.datasets.wire.shared_amounts import (
     share_unchecked_message,
     years_unchecked_message,
 )
+from dfo_apis.stores.database.stored_facts import Caution, FindingKind
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -154,15 +155,22 @@ def _words(
     )
 
 
-def _stated(
+def _found(
     evaluation: Evaluation, definition: dict[str, Any], held: dict[str, tuple[str, list]], *, asked
-) -> list[Any]:
-    """The warnings that a build of `evaluation` has of its series."""
+) -> list[Caution]:
+    """The cautions that a build of `evaluation` has of its series."""
     words = _words(definition, held)
     found = series_findings(
         evaluation, definition=definition, asked=asked, several=several_series(words.held)
     )
-    return [each.warning for each in worded(found, Words(fields={}, series=words))]
+    return worded(found, Words(fields={}, series=words))
+
+
+def _stated(
+    evaluation: Evaluation, definition: dict[str, Any], held: dict[str, tuple[str, list]], *, asked
+) -> list[Any]:
+    """The warnings of those cautions."""
+    return [each.warning for each in _found(evaluation, definition, held, asked=asked)]
 
 
 def _cautions(steps: list[dict[str, Any]], held: dict[str, tuple[str, list]]) -> list[Any]:
@@ -400,7 +408,11 @@ def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
     ],
 )
 def test_a_version_with_a_fault_says_so_in_the_names_of_its_series(steps, held, said, members):
-    [warning] = _cautions(steps, held)
+    evaluation, definition = _evaluated(steps, held)
+    asked = Asked(years=True, share=True)
+    [caution] = _found(evaluation, definition, held, asked=asked)
+    warning, finding = caution.warning, caution.finding
+    _names_its_amounts(warning)
 
     assert (warning["code"], warning["severity"]) == ("amounts_overlap", "warn")
     assert said in warning["detail"]
@@ -409,8 +421,12 @@ def test_a_version_with_a_fault_says_so_in_the_names_of_its_series(steps, held, 
     assert [each["id"] for each in warning["params"]["members"]] == members
     assert warning["params"]["inputs"] == sorted(held)
     # A new version is refused for a certain fault alone.
-    certain = "cause" in warning["params"]
-    assert certain == bool(certain_faults(_evaluated(steps, held)[0]))
+    faults = certain_faults(_evaluated(steps, held)[0])
+    assert ("cause" in warning["params"]) == bool(faults)
+    assert (finding.kind, finding.cause) == (
+        FindingKind.SERIES_FAULT,
+        warning["params"].get("cause"),
+    )
 
 
 def test_the_cautions_of_one_version_put_the_certain_first_then_series_before_years():

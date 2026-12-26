@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import pytest
 
 from dfo_apis.datasets.analysis.builds.calculation_facts import calculation_facts
+from dfo_apis.stores.database.stored_facts import BuildFacts, FindingFacts, FindingKind, ZeroFacts
 from dfo_apis.stores.database.v2_versions import Naming, Version
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from tests.apis.v2.support import facts_of
@@ -123,7 +124,7 @@ _TOTAL = {"as": "total", "op": "aggregate", "input": "aid", "by": [], "period": 
 _SKIPPED = ", skipping absent values."
 
 
-def _sentence(*steps, warnings=()):
+def _sentence(*steps, warnings=(), findings=()):
     """The sentence of a calculation over aid of two providers and aid of 76, which have one
     title. A definition that names no provider leaves the rows no column of them."""
     version = Version(
@@ -133,7 +134,7 @@ def _sentence(*steps, warnings=()):
         read_at=_AT,
         release="rel_1",
         release_read_at=_AT,
-        facts=facts_of(warnings=list(warnings)),
+        facts=facts_of(warnings=list(warnings), build=BuildFacts(findings=findings)),
         files={},
         manifest=None,
         inputs={"aid": _CV_AID, "all": _CV_GNI},
@@ -242,9 +243,9 @@ def test_a_sentence_says_what_the_last_step_did(steps, said):
 
 
 def test_an_average_that_counts_an_absent_year_as_zero_skips_none():
-    params = {"step": "total", "counted_as_zero": True}
-    warning = {"code": "date_coverage_partial", "params": params}
+    warning = {"code": "date_coverage_partial", "params": {}}
+    zero = FindingFacts(kind=FindingKind.YEARS_LACKING, as_zero=ZeroFacts(step="total"))
 
-    said = _sentence(_TOTAL | {"operation": "mean"}, warnings=[warning])
+    said = _sentence(_TOTAL | {"operation": "mean"}, warnings=[warning], findings=(zero,))
 
     assert said == "Took the average of gross ODA from 2015 to 2022."

@@ -23,10 +23,12 @@ read once:
 - `citation` lists every cited source of v1's citation (`manifest.build_citation`) with its
   processing level, licence and publisher's page.
 - `dimensions` lists v1's coverage dimensions (`coverage.coverage_model`).
-- `resolved_periods` records the period a `latest` read served and the variables it left out.
 - `preview` has the first 50 rows, each role as its label (its node id where none was read).
 - `party_totals_left_out`, on a version of a definition that leaves party totals out, names each
   party the build's cut left out of some rows, with its label, empty when it left none out.
+
+`resolved_period_facts` gives the period a `latest` read served and the variables it left out, which
+the build stores in the row's `resolved_periods` (`stored_facts.served_periods`).
 
 Labels and units are read once, by `read_build_fields`, in the build, and stored with the
 facts, so the facts never change after the build. The named files' enrichment columns read the
@@ -881,7 +883,6 @@ def version_facts(
     fields: EntityFields,
     files: Mapping[FileFormat, RecordedFile],
     release: str,
-    dependencies: Dependencies,
     prices: NativePrices,
     continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
@@ -915,7 +916,6 @@ def version_facts(
         files=files_facts(files),
         dimensions=dimension_facts(manifest),
         warnings=warnings,
-        resolved_periods=resolved_period_facts(dependencies, fields=fields),
         party_totals_left_out=None
         if party_totals_left_out is None
         else [{"id": ref, "label": _label(fields, ref)} for ref in party_totals_left_out],
@@ -946,6 +946,7 @@ __all__ = [
     "preview_rows",
     "read_build_fields",
     "read_entity_fields",
+    "resolved_period_facts",
     "role_columns",
     "series_entries",
     "trace_facts",

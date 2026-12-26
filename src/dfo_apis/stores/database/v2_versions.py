@@ -826,7 +826,8 @@ def restate(
     periods: Mapping[str, object] | None = None,
 ) -> None:
     """Make `statement` what the version of the locked `row` states of its figures, and `periods`,
-    where given, the `resolved_periods` that a rebuild of it reads under. It is the one write that
+    where given, the `resolved_periods` that a rebuild of it reads under and a reader gets
+    (`stored_facts.served_periods`). It is the one write that
     changes a stored version without a build of its files: the rows, the files and the facts bound
     to them stay (`stored_facts.Statement`). `row` is as the caller read it under its lock
     (`lock_version`)."""

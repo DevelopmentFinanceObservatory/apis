@@ -10,8 +10,8 @@ from typing import get_args
 import pytest
 
 from dfo_apis.contract import caveat_severity
-from dfo_apis.datasets.versions.manifests.description_steps import with_warning_codes
 from dfo_apis.presentation.components.card_description import CardDescriber
+from dfo_apis.stores.database.stored_facts import BuildFacts, FindingFacts, FindingKind, ZeroFacts
 from dfo_data_tools.assembler.mint.provenance import WARNINGS_AS_CAVEATS
 from dfo_data_tools.description.records.card_facts import UnitWords
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact
@@ -40,7 +40,16 @@ _VARIABLE, _KENYA = "SV_drawn", "country/KEN"
 
 
 def _card(
-    *steps, unit=None, units=(), caveats=(), warnings=(), trace=None, opening=(), marked=(), made=()
+    *steps,
+    unit=None,
+    units=(),
+    caveats=(),
+    warnings=(),
+    trace=None,
+    opening=(),
+    marked=(),
+    made=(),
+    zeros=None,
 ):
     """The description of a card of one series in `unit`, which its rows call `units`. `steps` make
     it a card of a calculation, and `made` are those of a dataset."""
@@ -54,14 +63,17 @@ def _card(
             schema_version=SCHEMA_VERSION,
         )
     )
-    record = with_warning_codes(
-        record, trace=trace or {}, codes={warning["code"] for warning in warnings}
-    )
+    findings = tuple(FindingFacts(kind=FindingKind.YEARS_LACKING, as_zero=zeros) for _ in warnings)
     describer = CardDescriber(
         reads=None,
         component_id="",
         revision=1,
-        version=SimpleNamespace(facts=facts_of(), manifest=None, inputs={}, dataset_id="spec_0"),
+        version=SimpleNamespace(
+            facts=facts_of(warnings=list(warnings), build=BuildFacts(findings=findings)),
+            manifest={"trace": trace or {}},
+            inputs={},
+            dataset_id="spec_0",
+        ),
         warnings=warnings,
         severity=caveat_severity,
         frame=lambda: None,
@@ -332,15 +344,15 @@ def test_a_wrong_unit_is_the_first_caveat_beside_the_unit_the_description_names(
 
 
 @pytest.mark.parametrize(
-    ("params", "silent"),
+    ("zeros", "silent"),
     [
-        ({}, set()),
-        ({"counted_as_zero": True}, {"aggregate", "share", "quotient"}),
-        ({"counted_as_zero": True, "zero_year": 2015}, {"aggregate"}),
+        (None, set()),
+        (ZeroFacts(step="total"), {"aggregate", "share", "quotient"}),
+        (ZeroFacts(step="change", one_year=True), {"aggregate"}),
     ],
     ids=["left-out", "in-a-total", "at-an-end-of-a-change"],
 )
-def test_no_step_says_that_it_leaves_out_a_year_that_counts_as_zero(params, silent):
+def test_no_step_says_that_it_leaves_out_a_year_that_counts_as_zero(zeros, silent):
     """A share of a total has a value where one side has no figure. A sum of two series has not."""
     sides = {"numerator": "s1", "denominator": "gni"}
     steps = _card(
@@ -348,7 +360,8 @@ def test_no_step_says_that_it_leaves_out_a_year_that_counts_as_zero(params, sile
         Step(id="s1", op="aggregate", input="s0"),
         *(Step(id=f"s{n}", op=op, inputs=sides) for n, op in ((2, "share"), (3, "quotient"))),
         Step(id="s4", op="sum", inputs={"left": "s1", "right": "s1"}),
-        warnings=[_warning("date_coverage_partial", **params)],
+        warnings=[_warning("date_coverage_partial")],
+        zeros=zeros,
     )["steps"]
 
     says = {step["op"] for step in steps if "both report" in step["text"]}

@@ -72,7 +72,7 @@ def _stored_validator() -> jsonschema.Draft202012Validator:
     base = "#/components/schemas/VersionFactsBase/properties/"
     written = ("data_built_at", "release", "sentence", "rows_sha256", "coverage", "series")
     written += ("series_total", "unit", "preview", "citation", "dimensions", "warnings")
-    written += ("resolved_periods", "party_totals_left_out", "amounts_unit")
+    written += ("party_totals_left_out", "amounts_unit")
     digest = {
         "type": "object",
         "additionalProperties": False,

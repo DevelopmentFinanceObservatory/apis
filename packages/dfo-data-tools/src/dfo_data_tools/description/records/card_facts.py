@@ -24,15 +24,17 @@ class CardFacts:
 
     `units` are the words that the drawn rows have for their units, `None` for a unit with none.
     `warnings` has the caveat, a `kind`, a `text` and a `severity`, that states each warning of the
-    version, by its code: a fact of that kind, or with that code (`CaveatFact.code`), is stated by
-    it. `unit_faults`
-    are those that say that the figures are not in the unit stated for them. `severity` is how
-    grave any other kind of caveat is. `zero_years` are the ids of the record's steps that count a
-    year without a figure as zero."""
+    version, by its code: a caveat of the record of that kind, or with that code, is stated by it.
+    `caveat_codes` has the code of the warning that states the same as each caveat of the record under
+    another name than its kind, in the record's order, `None` for one with no such warning, and
+    nothing where none is known. `unit_faults` are those that say that the figures are not in the
+    unit stated for them. `severity` is how grave any other kind of caveat is. `zero_years` are the
+    ids of the record's steps that count a year without a figure as zero."""
 
     severity: Callable[[str], str]
     units: Collection[UnitWords | None] = ()
     warnings: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    caveat_codes: Sequence[str | None] = ()
     unit_faults: Sequence[Mapping[str, Any]] = ()
     zero_years: Collection[str] = ()
 

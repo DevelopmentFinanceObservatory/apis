@@ -76,6 +76,7 @@ from dfo_apis.stores.database.stored_facts import (
     CheckFacts,
     VariableFacts,
     public_facts,
+    served_periods,
 )
 from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
 from dfo_apis.stores.database.version_id import base_version_id
@@ -1388,7 +1389,8 @@ def test_a_latest_composite_of_one_line_builds_the_year_its_data_reaches(
     assert _rows(store, objects, first.result_version) == [("2021", 100.0)]
     assert _rows(store, objects, newer.result_version) == [("2022", 100.0)]
     assert rebuilt.result_version == first.result_version
-    resolved = _version(store, newer.result_version).facts["resolved_periods"]
+    resolved = served_periods(_version(store, newer.result_version).resolved_periods)
+    assert resolved is not None
     assert (resolved["period"], resolved["rule"]) == ("2022", "latest")
 
 

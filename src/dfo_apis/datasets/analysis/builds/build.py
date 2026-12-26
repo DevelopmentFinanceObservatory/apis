@@ -34,7 +34,7 @@ as recorded, and records the rule and the lines left out as the version recorded
 run under a given period resolves none (`resolution`). A tree with a `growth` start the build
 chose and no relative period, such as a `growth` to a year, records the starts alone
 (`{"from": ...}`),
-and its facts state those starts alone as its `resolved_periods`. The `cv_` hashes the
+and a reader gets those starts alone as its `resolved_periods`. The `cv_` hashes the
 dataset, the rows, every input's `cv_` and the period, rule and starts
 (`version_id.derived_version_id`).
 
@@ -165,16 +165,9 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
     summed_codes,
 )
 from dfo_apis.datasets.analysis.builds.absent_years import (
-    RECEIVED,
-    Codes,
-    Runs,
+    BaseYears,
     base_read,
     counted_years,
-    publisher_variables,
-    reported_with,
-    runs,
-    with_codes,
-    years_in,
 )
 from dfo_apis.datasets.analysis.builds.base_years import places_unchecked
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
@@ -207,7 +200,6 @@ from dfo_apis.datasets.analysis.builds.findings import (
 from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
-    MEASURES_MIXED,
     MeasuresMixed,
     combined,
     measures_mixed,
@@ -226,6 +218,7 @@ from dfo_apis.datasets.analysis.builds.result_measures import (
 from dfo_apis.datasets.analysis.builds.share_amounts import ShareAmounts, share_amounts
 from dfo_apis.datasets.analysis.builds.shared_series import (
     Asked,
+    CertainFault,
     SeriesWords,
     certain_faults,
     faulty_input,
@@ -361,7 +354,6 @@ from dfo_apis.datasets.versions.manifests.contributors import recorded_contribut
 from dfo_apis.datasets.versions.manifests.description_facts import CONVERSION_GAP_CODES
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
-from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP
 from dfo_apis.datasets.wire.warnings import (
     UNIT_NOT_AS_STATED_CODES,
 )
@@ -373,7 +365,8 @@ from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
     BuildFacts,
     Caution,
-    ReportedYears,
+    FindingKind,
+    YearsReported,
     build_facts,
     cautions_of,
     findings_of,
@@ -400,7 +393,6 @@ from dfo_data_tools.indexes.code_index.views.additivity import is_ratio
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_digest
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.indexes.series_coverage.schema import FIRST_YEAR_COLUMN, LAST_YEAR_COLUMN
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
@@ -587,7 +579,7 @@ class Recorded:
     growth_from: Mapping[str, str] = field(default_factory=dict)
     document: Mapping[str, Any] = field(default_factory=dict)
     version_id: str | None = None
-    years_reported: ReportedYears | None = None
+    years_reported: Mapping[str, YearsReported] | None = None
 
     @classmethod
     def of(cls, version: Version | None) -> Recorded:
@@ -648,8 +640,8 @@ def derived_definition(stored: StoredDefinition | None) -> dict[str, Any] | None
     return definition if "steps" in definition else None
 
 
-_WRONG_UNIT: Mapping[str, str] = {"cause": RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value}
-_ADDED_RATIOS: Mapping[str, str] = {"cause": RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value}
+_WRONG_UNIT = RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value
+_ADDED_RATIOS = RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
 
 
 @dataclass(kw_only=True)
@@ -702,11 +694,12 @@ class StoredVersions:
     # How the reader of a run asks for its latest period.
     latest_asked: LatestAsked | None = None
     # The years donors reported that a rebuild repeats, `None` for a build that reads the coverage.
-    recorded_years: ReportedYears | None = None
+    recorded_years: Mapping[str, YearsReported] | None = None
     # The graph release that `coverage` is of.
     release: str | None = None
-    # The years donors reported that the averages of a run read (`zero_years`).
-    years_reported: dict[str, dict[str, Runs]] = field(default_factory=dict, init=False)
+    # The years by which a run counts those without a row of each base version (`zero_years`),
+    # `None` for a base that has none counted.
+    base_years: dict[str, BaseYears | None] = field(default_factory=dict, init=False)
     # Whether a step compares units by their cells alone (`build_derived`).
     units_as_stated: bool = False
     coverage: Callable[[], CoverageIndex] | None = None
@@ -781,6 +774,11 @@ class StoredVersions:
                 for read in of.values()
             }.values()
         )
+
+    @property
+    def years_reported(self) -> dict[str, YearsReported]:
+        """The years that the steps of a run read of each base version, for a rebuild to repeat."""
+        return {ref: each.stated for ref, each in self.base_years.items() if each is not None}
 
     @functools.cached_property
     def overlap_reads(self) -> BuildReads:
@@ -1071,28 +1069,28 @@ class StoredVersions:
     def is_calculation(self, dataset_id: str) -> bool:
         return bool(self._definition(dataset_id).get("steps"))
 
-    def certain_fault(
-        self, version_id: str, wrong_units: bool
-    ) -> tuple[str, Mapping[str, Any]] | None:
-        """The dataset and the caution of the first version that surely counts amounts twice, or that is a
+    def certain_fault(self, version_id: str, wrong_units: bool) -> CertainFault | None:
+        """The fault of the first version that surely counts amounts twice, or that is a
         calculation of amounts in unlike units or of several years of a ratio (`stored_fault`),
         of `version_id` and those it was computed from, and `None` where none says so. With
         `wrong_units`, a base version whose figures are not in the unit it asks for is one too
         (`stored_amounts_caution`)."""
         version = self.version(version_id)
         if wrong_units and (caution := stored_amounts_caution(version)) is not None:
-            return version.dataset_id, {**caution, "params": _WRONG_UNIT}
+            return CertainFault(version.dataset_id, _WRONG_UNIT, str(caution["detail"]))
         for caution in cautions_of(version.facts):
-            warning = caution.warning
-            if "inputs" in warning:
+            finding, warning = caution.finding, caution.warning
+            if finding.passed_on:
                 continue
-            if warning["code"] in UNIT_NOT_AS_STATED_CODES and (version.inputs or wrong_units):
-                ratios = caution.finding.cause == _ADDED_RATIOS["cause"]
-                params = _ADDED_RATIOS if ratios else _WRONG_UNIT
-                return version.dataset_id, {**warning, "params": params}
-            counted_twice = warning["code"] == AMOUNTS_OVERLAP
-            if counted_twice and (warning.get("params") or {}).get("cause"):
-                return version.dataset_id, warning
+            if finding.kind is FindingKind.SERIES_FAULT and finding.cause is not None:
+                return CertainFault(
+                    version.dataset_id, finding.cause, warning["detail"], warning["params"]
+                )
+            of_units = finding.kind is FindingKind.STORED_FAULT
+            if of_units or (wrong_units and warning["code"] in UNIT_NOT_AS_STATED_CODES):
+                # A reader of the version is refused for all unlike units under one cause.
+                cause = _ADDED_RATIOS if finding.cause == _ADDED_RATIOS else _WRONG_UNIT
+                return CertainFault(version.dataset_id, cause, warning["detail"])
         for each in sorted(set(version.inputs.values())):
             if (found := self.certain_fault(each, wrong_units)) is not None:
                 return found
@@ -1157,7 +1155,7 @@ class StoredVersions:
         if not self._may_mix([version_id]):
             return not self.stored_inputs.spliced(version_id).base_gone
         return version_id not in self.not_read_again and not any(
-            each.finding.kind == MEASURES_MIXED and "spans" not in each.warning["params"]
+            each.finding.kind is FindingKind.MEASURES_MIXED and not each.finding.spans_known
             for each in own
         )
 
@@ -1780,76 +1778,34 @@ class StoredVersions:
         warnings = cast("Sequence[Mapping[str, Any]]", version.facts.get("warnings") or ())
         if any(warning["code"] in CONVERSION_GAP_CODES for warning in warnings):
             return None
-        recorded = (
-            None if self.recorded_years is None else self.recorded_years.get(version.version_id)
-        )
-        if self.recorded_years is not None and recorded is None:
+        if (years := self._years_of(version)) is None:
             return None
-        index, refs = self.groupby_index, resolved_variables(version)
-        variables = reported_with(refs, index)
-        if not variables:
-            return None
-        coverage = self.coverage
-        found = self.years_reported.setdefault(version.version_id, {})
-
-        def reported(donors: frozenset[str]) -> frozenset[int]:
-            key = " ".join(sorted(donors))
-            if key not in found:
-                found[key] = (
-                    [list(run) for run in recorded.get(key, ())]
-                    if recorded is not None
-                    else runs(
-                        coverage().years_held(
-                            variables=variables, bound={"donor": donors} if donors else {}
-                        )
-                        & coverage().years_held(variables=list(map(bare_dcid, refs)))
-                    )
-                )
-            return years_in(found[key])
-
         to = cast("Mapping[str, Any]", version.facts.get("coverage") or {}).get("to")
-
-        under_codes = with_codes(refs, index)
-
-        def in_use(codes: Codes) -> frozenset[int] | None:
-            if (under := under_codes(codes)) is None:
-                return None
-            held, key = under
-            if key not in found:
-                found[key] = (
-                    [list(run) for run in recorded.get(key, ())]
-                    if recorded is not None
-                    else runs(coverage().years_held(variables=held))
-                )
-            return years_in(found[key])
-
-        @functools.cache
-        def spans() -> dict[str, tuple[int, int]]:
-            held = coverage().grouped(by=("recipient",), variables=publisher_variables(refs, index))
-            return {
-                row["recipient"]: (row[FIRST_YEAR_COLUMN], row[LAST_YEAR_COLUMN])
-                for row in held.to_pylist()
-            }
-
-        def received(recipients: frozenset[str]) -> tuple[int, int] | None:
-            for each in recipients:
-                if (key := RECEIVED + each) not in found:
-                    span = spans().get(each, ()) if recorded is None else ()
-                    held = [span] if span else (recorded or {}).get(key, ())
-                    found[key] = [list(run) for run in held]
-            years = [found[RECEIVED + each] for each in recipients]
-            if not years or not all(years):
-                return None
-            return min(run[0][0] for run in years), max(run[-1][1] for run in years)
-
         return counted_years(
             read,
             self._definition(version.dataset_id),
-            reported=functools.cache(reported),
-            in_use=functools.cache(in_use),
-            received=functools.cache(received),
+            reported=functools.cache(years.reported),
+            in_use=functools.cache(years.in_use),
+            received=functools.cache(years.received),
             newest=None if version.release == self.release else int(to or 0),
         )
+
+    def _years_of(self, version: Version) -> BaseYears | None:
+        """The years of the base `version` that a step counts by, as the version being rebuilt
+        recorded them, or else by the coverage. `None` where that version counted none of it, or
+        where its amounts are not declared to read a year without a row as zero."""
+        assert self.groupby_index is not None and self.coverage is not None
+        version_id = version.version_id
+        if version_id not in self.base_years:
+            refs = resolved_variables(version)
+            if self.recorded_years is None:
+                found = BaseYears.covered(refs, index=self.groupby_index, coverage=self.coverage)
+            elif (record := self.recorded_years.get(version_id)) is not None:
+                found = BaseYears.recorded(refs, index=self.groupby_index, record=record)
+            else:
+                found = None
+            self.base_years[version_id] = found
+        return self.base_years[version_id]
 
     def is_ratio(self, unit: UnitCell) -> bool:
         """Whether the values in `unit` are ratios (`additivity.is_ratio`), which a step may not add
@@ -2661,16 +2617,14 @@ def build_derived(
             first = not v2_versions.has_version(tx, job.dataset)
         for name, version in sorted(versions.items()):
             if (found := source.certain_fault(version.version_id, first)) is not None:
-                dataset_id, caution = found
                 measure = dataset_measure(
-                    dataset_id, definition_of=stored_inputs.definition, index=deps.code_index
+                    found.dataset_id, definition_of=stored_inputs.definition, index=deps.code_index
                 )
                 raise faulty_input(
-                    caution,
-                    dataset_id=dataset_id,
+                    found,
                     input_name=name,
                     measure=measure,
-                    calculated=source.is_calculation(dataset_id),
+                    calculated=source.is_calculation(found.dataset_id),
                 )
 
     def refuse_certain_faults(evaluation: Evaluation) -> None:
@@ -2937,7 +2891,6 @@ def build_derived(
             fields=row_fields,
             files=files,
             release=release.release_id,
-            resolved=resolved,
             continuing=continuing,
             price_basis=prices.named_basis(),
             quotient_prices=prices.one,
@@ -3223,7 +3176,6 @@ def derived_facts(
     fields: Mapping[str, Mapping[str, str]],
     files: Mapping[Any, Any],
     release: str,
-    resolved: Mapping[str, Any] | None,
     continuing: Sequence[ContinuedSeries] = (),
     price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None,
     warnings: Sequence[Mapping[str, object]] = (),
@@ -3234,8 +3186,7 @@ def derived_facts(
 ) -> dict[str, object]:
     """The facts of a derived version (`stored_facts`), read from its frame. They state the rows,
     the first, latest, lowest and highest values of every line, and the span of its periods. They state
-    the preview, the files and the resolved periods, with every `growth` start the
-    build chose. A row `continuing` admits folds into the `series` entry it continues and into
+    the preview and the files. A row `continuing` admits folds into the `series` entry it continues and into
     `series_total` (`facts.folded_series`). `price_basis` gives that of its native units of money
     by `stat_var` (`NativePrices.named_basis`), and `quotient_prices` that of the sides of its
     quotients. `party_totals_left_out` are the group totals its
@@ -3270,11 +3221,6 @@ def derived_facts(
         ),
         preview=preview,
         files=files_facts(files),
-        resolved_periods=None
-        if resolved is None
-        else {
-            key: resolved[key] for key in ("period", "rule", "left_out", "from") if key in resolved
-        },
         warnings=warnings,
         party_totals_left_out=party_totals_left_out,
         has_amounts=share is not None,

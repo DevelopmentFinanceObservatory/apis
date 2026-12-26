@@ -156,7 +156,10 @@ def passed_on(
     codes = {each.warning["code"] for each in own} | {entry["code"] for entry, _ in found.values()}
     repeated = {what for each in own if (what := _what(each.warning)) is not None}
     return [
-        Caution({**entry, "detail": text, "inputs": sorted(set(names))}, finding)
+        Caution(
+            {**entry, "detail": text, "inputs": sorted(set(names))},
+            finding.model_copy(update={"passed_on": True}),
+        )
         for (_, text), (entry, finding, names) in merged.items()
         if _what(entry) not in repeated
         # A value that adds reporters says already that the rows have several.
