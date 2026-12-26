@@ -397,17 +397,23 @@ def test_quarantined_mapped_identity_never_signs_the_original_file(store):  # no
     assert signer.calls == []
 
 
-def test_a_blocked_unmapped_dataset_cannot_sign_its_old_file(store):  # noqa: F811
+def test_a_blocked_sibling_does_not_hide_a_sound_old_file(store):  # noqa: F811
     signer = _Signer()
     with store.transaction() as tx:
         _seed(tx)
+        _put(tx, 9, digest="sha256:" + "e" * 64)
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'test')",
+            (_cv(9),),
+        )
         tx.execute(
             "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) VALUES (%s, %s, 'version_withdrawn', 'test')",
-            (_DATASET, _cv(1)),
+            (_DATASET, _cv(9)),
         )
     response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
-    assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
-    assert signer.calls == []
+    assert response.status_code == 200, response.text
+    assert response.json() == {"url": _URL}
+    assert [call[0] for call in signer.calls] == [_DIGEST]
 
 
 @pytest.mark.parametrize(
@@ -754,3 +760,25 @@ def test_local_media_links_need_the_configured_emulator(store, monkeypatch):  # 
     assert local.status_code == 200 and local.json() == {"url": url}
     monkeypatch.setattr(__name__ + "._URL", base + "/api/search")
     assert client.get(_path(), headers=headers).status_code == 503
+
+
+def test_a_replaced_saved_file_names_the_readable_successor(store):  # noqa: F811
+    signer = _Signer()
+    with store.transaction() as tx:
+        _seed(tx)
+        _put(tx, 3, digest="sha256:" + "c" * 64)
+        _put(tx, 4, digest="sha256:" + "d" * 64)
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_DATASET, _VERSION, _DATASET, _cv(3), "rows_equal")
+        )
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+            "VALUES (%s, 'test', 'replaced', %s)",
+            (_cv(3), _cv(4)),
+        )
+    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    assert (response.status_code, response.json()["code"]) == (410, "version_replaced")
+    assert response.json()["next"] == [
+        {"method": "GET", "href": f"/v2/datasets/{_DATASET}/versions/{_cv(4)}"}
+    ]
+    assert signer.calls == []

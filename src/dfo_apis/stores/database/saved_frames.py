@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from dfo_apis.stores.database import dataset_blocks, ops_proofs, pinned_map
+from dfo_apis.stores.database import ops_proofs, pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 
 _SPEC = re.compile(r"spec_[0-9a-f]{32}\Z")
@@ -53,8 +53,11 @@ def recorded_inputs(tx: Transaction, saved: SavedFrame) -> dict[str, FrameInput]
 class SavedFrameRefusal:
     """The known state preventing an exact reference from being served."""
 
-    code: Literal["version_withdrawn", "identity_quarantined", "version_expired"]
+    code: Literal[
+        "version_withdrawn", "version_replaced", "identity_quarantined", "version_expired"
+    ]
     target: tuple[str, str] | None = None
+    withdrawal: v2_versions.Withdrawal | None = None
 
 
 _WITHDRAWN = SavedFrameRefusal("version_withdrawn")
@@ -154,6 +157,18 @@ def resolve_saved_frame(
     if _SPEC.fullmatch(dataset_id) and _CV.fullmatch(version_id):
         target, references = _spec_target(tx, pair)
         if pinned_map.withdrawn_references(tx, references):
+            if target is not None:
+                withdrawal = v2_versions.get_withdrawal(tx, target[1])
+                if (
+                    withdrawal is not None
+                    and withdrawal.replaced_by is not None
+                    and not pinned_map.withdrawn_references(
+                        tx, references, exclude_withdrawal=withdrawal.version_id
+                    )
+                ):
+                    return SavedFrameRefusal(
+                        "version_replaced", target=target, withdrawal=withdrawal
+                    )
             return _WITHDRAWN
     elif _OPS.fullmatch(dataset_id) and _OCV.fullmatch(version_id):
         if refusal := drawing_refusal(tx, pair):
@@ -288,12 +303,13 @@ def _available_frame(
         (version,),
     )
     if any(row["withdrawn"] for row in rows):
+        withdrawal = v2_versions.get_withdrawal(tx, version)
+        if withdrawal is not None and withdrawal.replaced_by is not None:
+            return SavedFrameRefusal("version_replaced", target=target, withdrawal=withdrawal)
         return _WITHDRAWN
     datasets = {original, dataset} | {
         value for row in rows if isinstance(value := row["dataset_id"], str)
     }
-    if dataset_blocks.refusing_block(tx, dataset, also=datasets) is not None:
-        return _WITHDRAWN
     if _quarantined(tx, datasets):
         return _QUARANTINED
     root = next(row for row in rows if row["id"] == version)

@@ -177,7 +177,7 @@ def revoke_pairs(tx: Transaction, pairs: Sequence[tuple[str, str, str]]) -> set[
 
 
 def withdrawn_references(
-    tx: Transaction, references: Set[VersionReference]
+    tx: Transaction, references: Set[VersionReference], *, exclude_withdrawal: str | None = None
 ) -> set[VersionReference]:
     """The `references` that name a withdrawn version. A `cv_` is withdrawn when it has a
     `withdrawal` row. A v1 pair is when the pair, or the version it groups or cuts, is revoked
@@ -188,7 +188,9 @@ def withdrawn_references(
     found: set[VersionReference] = set()
     if versions:
         rows = tx.fetch_all(
-            "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s)", (versions,)
+            "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s) "
+            "AND version_id IS DISTINCT FROM %s",
+            (versions, exclude_withdrawal),
         )
         found.update(cast(str, row["version_id"]) for row in rows)
     if pairs:
@@ -218,9 +220,10 @@ def withdrawn_references(
                 JOIN datasets.withdrawal w ON w.version_id = m.new_version
                 WHERE m.old_version = h.held_version
                 AND (m.old_dataset = h.id OR m.dataset_id = h.id)
+                AND w.version_id IS DISTINCT FROM %s
             )
             """,
-            (list(datasets), list(old_versions)),
+            (list(datasets), list(old_versions), exclude_withdrawal),
         )
         found.update((cast(str, row["dataset"]), cast(str, row["version"])) for row in rows)
     return found

@@ -23,6 +23,7 @@ from dfo_apis.stores.artifacts.signing import (
     emulator_media_path,
 )
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import saved_frames
 from dfo_apis.stores.dataset_records.saved_file_inputs import FileRefusal, read_saved_file
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_apis.stores.specs.errors import IdentityQuarantined, SpecRegistryError
@@ -30,6 +31,7 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import RuntimeCell
 from dfo_apis.v2.service import first_party_route_class
+from dfo_apis.v2.versions import saved_frame_replacement_problem
 from dfo_apis.v2.work import page_handler
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
@@ -102,6 +104,8 @@ def _resolve(runtime, *, dataset_id: str, version_id: str, digest: str | None) -
                 now=now,
                 select=select_download if digest is None else None,
             )
+            if isinstance(result, saved_frames.SavedFrameRefusal):
+                raise saved_frame_replacement_problem(tx, result)
 
         # Signing can call IAM. Release the database connection first.
         if isinstance(result, FileRefusal):

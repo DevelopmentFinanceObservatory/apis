@@ -9,6 +9,7 @@ from typing import Any
 from dfo_analysis_engine.definition.periods import bound_offset, stated_period
 from dfo_apis.stores.database.saved_frames import SavedFrame, recorded_inputs
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.v2.problems import ProblemError
 
@@ -40,10 +41,13 @@ def frame_timing(tx: Transaction, saved: SavedFrame) -> dict[str, object]:
     blocked, stored = read_stored_definitions(tx, datasets)
     if blocked or len(stored) != len(datasets):
         raise ProblemError("version_unknown")
+    if any(value.identity_version not in {"spec1", "2"} for value in stored.values()):
+        raise ProblemError("version_unknown")
     definitions = {
-        dataset: json.loads(value.identity_bytes)
+        dataset: public_definition(dict(value.identity))
+        if value.identity_version == "spec1"
+        else json.loads(value.identity_bytes)
         for dataset, value in stored.items()
-        if value.identity_version == "2"
     }
     periods: set[int] = set()
     sources: set[str] = set()
