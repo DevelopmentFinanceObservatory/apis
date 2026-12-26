@@ -1,0 +1,813 @@
+"""What a build of a derived version finds that its reader is told: one class for each caution.
+
+A `Finding` holds facts, the members its sentence names (`refs`) and how it is worded (`stated`). It
+also says whether the check of a calculation covers the same caution of an input (`own_check`), so
+that the input's is left out. The build collects its findings in the order in which a reader gets
+them, reads the names of all their members once, and words them once (`worded`). The version stores
+the warnings, and what each states as data (`stored_facts.Caution`).
+
+A new caution is a class here and an entry in the list of `build.build_derived`. The function that
+finds it in an evaluation stands beside its class.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Any, ClassVar, Literal, cast
+
+from dfo_analysis_engine.kernel.memberships import CountedTwice
+from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation, KeyPairs
+from dfo_apis.datasets.analysis.builds import lines as line_rules
+from dfo_apis.datasets.analysis.builds import reader_words
+from dfo_apis.datasets.analysis.builds.absent_codes import AbsentCodes
+from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
+from dfo_apis.datasets.analysis.builds.measure_changes import (
+    MEASURES_MIXED,
+    MeasuresMixed,
+    measures_params,
+)
+from dfo_apis.datasets.analysis.builds.reader_words import Sides, listed
+from dfo_apis.datasets.analysis.builds.shared_series import (
+    Asked,
+    Fault,
+    SeriesCheck,
+    SeriesWords,
+    fault_stated,
+    series_faults,
+    step_of,
+    unmade_checks,
+)
+from dfo_apis.datasets.analysis.builds.tree import step_names, steps_running
+from dfo_apis.datasets.analysis.counted_twice import counted_twice_message
+from dfo_apis.datasets.serving.builds.facts import CODES_WITHOUT_DATA
+from dfo_apis.datasets.serving.operations.amounts_check import stored_fault
+from dfo_apis.datasets.wire.shared_amounts import (
+    AMOUNTS_OVERLAP,
+    AMOUNTS_OVERLAP_SEVERITY,
+    base_year_unchecked_message,
+    series_unchecked_message,
+    share_unchecked_message,
+    years_unchecked_message,
+)
+from dfo_apis.datasets.wire.warnings import (
+    CURRENCY_NOT_YET_SHARED,
+    CURRENCY_NOT_YET_SHARED_SEVERITY,
+    DATASETS_WARNING_CATALOGUE,
+    PLACES_OR_DONORS_OVERLAP,
+    REPORTERS_SUMMED,
+    UNIT_NOT_AS_STATED,
+    UNIT_NOT_AS_STATED_SEVERITY,
+    currency_not_yet_shared_message,
+    reporters_summed_message,
+)
+from dfo_apis.stores.database.stored_facts import Caution, FindingFacts
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import ANY_AXIS, PartyRow
+from dfo_data_tools.materialise.vocabulary.named_members import (
+    MAX_NAMED_MEMBERS,
+    key_params,
+    labelled,
+    newer_period_warning,
+)
+
+type OwnCheck = Literal["never", "always", "codes", "measures"]
+"""When a calculation's own check covers a caution of an input: where it could check the codes that
+its sums over the input add up, or the measures of the input's rows, always, or never."""
+
+type Stated = tuple[str, Mapping[str, object] | None]
+"""The sentence of a finding, and the `params` of its warning."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Words:
+    """What the sentences of a build call things: `fields` has the names that the graph gives, by
+    id, and `series` what a reader calls the inputs and their series."""
+
+    fields: Mapping[str, Mapping[str, str]]
+    series: SeriesWords
+
+    @property
+    def sides(self) -> Sides:
+        return self.series.sides
+
+    @property
+    def codes(self) -> CodeIndex:
+        return self.series.codes
+
+    def node(self, ref: str) -> dict[str, str]:
+        return labelled(ref, self.fields)
+
+
+@dataclass(frozen=True)
+class Finding(ABC):
+    """A finding, with the `code` and the `severity` of its warning."""
+
+    code: ClassVar[str]
+    kind: ClassVar[str] = ""
+    """What the version stores the finding as, where several kinds have the `code`."""
+    severity: ClassVar[str] = "warn"
+    own_check: ClassVar[OwnCheck] = "never"
+
+    @property
+    def refs(self) -> Sequence[str]:
+        """The members whose names `stated` needs."""
+        return ()
+
+    @property
+    def facts(self) -> FindingFacts:
+        """The finding as the version stores it."""
+        return FindingFacts(kind=self.kind or self.code)
+
+    @abstractmethod
+    def stated(self, words: Words) -> Stated: ...
+
+    def caution(self, words: Words) -> Caution:
+        detail, params = self.stated(words)
+        warning = {"code": self.code, "severity": self.severity, "detail": detail}
+        return Caution({**warning, **({"params": params} if params else {})}, self.facts)
+
+
+@dataclass(frozen=True)
+class StoredFault(Finding):
+    """A stored version, built again, has the fault `cause` that refuses a new calculation."""
+
+    cause: str
+    code = UNIT_NOT_AS_STATED
+    severity = UNIT_NOT_AS_STATED_SEVERITY
+
+    @property
+    def facts(self) -> FindingFacts:
+        return stored_fault(self.cause).finding
+
+    def stated(self, words: Words) -> Stated:
+        return stored_fault(self.cause).warning["detail"], None
+
+
+@dataclass(frozen=True)
+class BaseYearNotChecked(Finding):
+    """The base year of the series combined at `places` cannot be checked, of which there are
+    `two_series` or more (`base_years.places_unchecked`)."""
+
+    places: tuple[str, ...]
+    two_series: bool
+    code = AMOUNTS_OVERLAP
+    kind = "base_year_not_checked"
+    severity = AMOUNTS_OVERLAP_SEVERITY
+    own_check = "always"
+
+    @property
+    def refs(self) -> Sequence[str]:
+        return self.places
+
+    @property
+    def facts(self) -> FindingFacts:
+        return FindingFacts(kind=self.kind, places=self.places)
+
+    def stated(self, words: Words) -> Stated:
+        names = sorted(words.node(place)["label"] for place in self.places)
+        return base_year_unchecked_message(listed(names), two_series=self.two_series), None
+
+
+@dataclass(frozen=True)
+class BeforeTheEuro(Finding):
+    """Euro amounts of years before a place used it are taken together with others. `until` has the
+    last such year of each place (`currency_years.last_years_before`)."""
+
+    until: Mapping[str, int]
+    code = CURRENCY_NOT_YET_SHARED
+    severity = CURRENCY_NOT_YET_SHARED_SEVERITY
+    own_check = "always"
+
+    @property
+    def refs(self) -> Sequence[str]:
+        return [*self.until]
+
+    def stated(self, words: Words) -> Stated:
+        places = [{**words.node(place), "until": year} for place, year in self.until.items()]
+        named = sorted(f"{each['label']} (until {each['until']})" for each in places)
+        return currency_not_yet_shared_message(listed(named)), {"places": places}
+
+
+@dataclass(frozen=True)
+class SeriesFault(Finding):
+    """The step `step` counts the amounts of its series twice, or may. The names it needs are those
+    of a refusal of the same `fault` (`shared_series.named_refs`)."""
+
+    fault: Fault
+    step: str
+    code = AMOUNTS_OVERLAP
+    severity = AMOUNTS_OVERLAP_SEVERITY
+
+    def stated(self, words: Words) -> Stated:
+        return fault_stated(self.fault, step=self.step, words=words.series)
+
+
+@dataclass(frozen=True)
+class SeriesNotChecked(Finding):
+    """The check `check` of what the figures count twice could not be made."""
+
+    check: SeriesCheck
+    code = AMOUNTS_OVERLAP
+    kind = "series_not_checked"
+    severity = AMOUNTS_OVERLAP_SEVERITY
+
+    def stated(self, words: Words) -> Stated:
+        match self.check:
+            case "series":
+                return series_unchecked_message(), None
+            case "years":
+                return years_unchecked_message(), None
+            case "share":
+                return share_unchecked_message(), None
+
+
+def series_findings(
+    evaluation: Evaluation, *, definition: Mapping[str, Any], asked: Asked, several: bool
+) -> list[Finding]:
+    """Each fault of a series in `evaluation`, then each check that could not be made and says
+    something of what the calculation does (`asked`). Where one series is combined, and not
+    `several`, its amounts can overlap by their place or party alone, which `PlacesOverlap` says."""
+    return [
+        *(
+            SeriesFault(fault, step_of(fault, evaluation=evaluation, definition=definition))
+            for fault in series_faults(evaluation)
+        ),
+        *(
+            SeriesNotChecked(check)
+            for check in unmade_checks(evaluation, asked)
+            if several or check != "series"
+        ),
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class TotalsCut:
+    """The group totals a read of an input version left out: how many `rows`, the `parties` they
+    name, sorted, and the `periods` in which a line had no other row
+    (`party_totals.periods_without_rows`)."""
+
+    rows: int
+    parties: tuple[str, ...]
+    periods: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class TotalsLeftOut(Finding):
+    """The read of the input `input` left out the group totals `cut`."""
+
+    input: str
+    cut: TotalsCut
+    code = "members_left_out"
+    kind = "totals_left_out"
+
+    @property
+    def refs(self) -> Sequence[str]:
+        return self.cut.parties
+
+    def stated(self, words: Words) -> Stated:
+        params: dict[str, object] = {
+            "members": [words.node(party) for party in self.cut.parties],
+            "kind": "total",
+            "rows": self.cut.rows,
+            "input": self.input,
+            **({"periods_without_rows": list(self.cut.periods)} if self.cut.periods else {}),
+        }
+        return reader_words.totals_cut_text(params, sides=words.sides), params
+
+
+@dataclass(frozen=True)
+class PartiesLeftOut(Finding):
+    """The rows of flow parties one step of a tree left out: the engine verb it ran, the kind of
+    the parties, the role they are on, how many rows, and each party, sorted."""
+
+    verb: str
+    left_out: Literal["total", "residual"]
+    role: str
+    rows: int
+    parties: tuple[str, ...]
+
+    code = "members_left_out"
+    kind = "parties_left_out"
+
+    @property
+    def refs(self) -> Sequence[str]:
+        return self.parties
+
+    def stated(self, words: Words) -> Stated:
+        """The `params` name the step where one step alone runs the verb."""
+        names = steps_running(words.series.definition, self.verb)
+        params: dict[str, object] = {
+            "members": [words.node(party) for party in self.parties],
+            "kind": self.left_out,
+            "rows": self.rows,
+            **({"step": names[0]} if len(names) == 1 else {}),
+        }
+        return reader_words.parties_text(params), params
+
+
+_LEFT_OUT_KINDS: Mapping[str, Literal["total", "residual"]] = {
+    "party_total": "total",
+    "party_residual": "residual",
+}
+
+
+def parties_left_out(steps: Iterable[EvaluatedStep]) -> list[PartiesLeftOut]:
+    """What each of `steps` left out of its flow roles (`EvaluatedStep.exclusions`), each once: a
+    step two others read is computed twice, and both sides of a share can read one input."""
+    found: dict[PartiesLeftOut, None] = {}
+    for step in steps:
+        for record in step.exclusions.records:
+            if (kind := _LEFT_OUT_KINDS.get(record.reason)) is None or record.parties is None:
+                continue
+            (role,) = record.entities
+            entry = PartiesLeftOut(
+                verb=step.verb,
+                left_out=kind,
+                role=role,
+                rows=record.row_count,
+                parties=record.parties,
+            )
+            found[entry] = None
+    return list(found)
+
+
+def left_out_totals(steps: Iterable[EvaluatedStep]) -> dict[str, frozenset[str]]:
+    """The group totals that `steps` left out (`parties_left_out`), by role."""
+    found: dict[str, frozenset[str]] = {}
+    for each in parties_left_out(steps):
+        if each.left_out == "total":
+            found[each.role] = found.get(each.role, frozenset()) | {*each.parties}
+    return found
+
+
+# The `kind` a `members_left_out` warning states for each reason of the engine.
+_KINDS: Mapping[DropReason, str] = {
+    "unmatched_key": "unmatched",
+    "period_unmatched": "period_unmatched",
+    "zero_denominator": "zero_denominator",
+    "some_periods_unmatched": "some_periods_unmatched",
+    "some_zero_denominators": "some_zero_denominators",
+    "first_year_missing": "first_year_missing",
+    "last_year_missing": "last_year_missing",
+    "no_rate": "no_rate",
+    "no_figure_in_period": "no_figure_in_period",
+    "unit_unbound": "unit_missing",
+    "level_unknown": "level_unknown",
+}
+
+
+@dataclass(frozen=True)
+class KeysLeftOut(Finding):
+    """What the step `step` leaves out of its input `input` for `reason`
+    (`evaluate.DroppedKeys`): how many keys, the first `MAX_NAMED_MEMBERS`, the `members` a warning
+    lists, and the `rows` where the step keeps other rows of a key. The members are the keys', or for
+    keys of several columns those no row of the step names. `other` is the step's `of`, where it has
+    one. `of_named` counts the keys by the member a reader names (`EvaluatedStep.of_named`)."""
+
+    step: str
+    input: str
+    other: str | None
+    count: int
+    keys: tuple[tuple[str, ...], ...]
+    members: tuple[str, ...]
+    reason: DropReason
+    rows: int | None = None
+    of_named: tuple[tuple[str, int, int], ...] = ()
+
+    code = "members_left_out"
+    kind = "keys_left_out"
+
+    @property
+    def refs(self) -> list[str]:
+        """Every member a warning of these keys names."""
+        named = (member for member, _, _ in self.of_named)
+        return [*self.members, *named, *(member for key in self.keys for member in key)]
+
+    def stated(self, words: Words) -> Stated:
+        """Keys of several columns are stated as `combinations`, and `members` then names those with
+        no row at all. A finding that names no member states its rows alone."""
+        params = {
+            **key_params(self.count, self.keys, self.members, words.fields),
+            "kind": _KINDS[self.reason],
+            "step": self.step,
+            "input": self.input,
+            **({} if self.rows is None else {"rows": self.rows}),
+        }
+        named = [(words.node(ref)["label"], out, of) for ref, out, of in self.of_named]
+        return reader_words.keys_text(params, sides=words.sides, of_named=named), params
+
+
+@dataclass(frozen=True)
+class YearsLacking(Finding):
+    """The step `step` makes one value of `asked` years, `present` of which have a figure, and
+    `count` keys of its input `input` have one in only some of those: the first
+    `MAX_NAMED_MEMBERS` are `keys`. With `as_zero`, the years they lack count as zero, and those
+    are among the `present`. `zero_year` is a year that counts as zero for `keys`: the first or last
+    of a change, or the one year a step reads. `again` says that a finding before it, of the same
+    figure of the same inputs, states that such years count as zero."""
+
+    step: str
+    input: str
+    asked: int
+    present: int
+    count: int
+    keys: tuple[tuple[str, ...], ...]
+    as_zero: bool = False
+    zero_year: int | None = None
+    again: bool = False
+
+    code = "date_coverage_partial"
+
+    @property
+    def refs(self) -> list[str]:
+        """Every member a warning of these years names."""
+        return [member for key in self.keys for member in key]
+
+    def stated(self, words: Words) -> Stated:
+        alone = bool(self.keys) and len(self.keys[0]) == 1
+        params = {
+            **key_params(self.count, self.keys, self.refs if alone else (), words.fields),
+            "step": self.step,
+            "input": self.input,
+            "years": self.asked,
+            "years_present": self.present,
+            **({"counted_as_zero": True} if self.as_zero else {}),
+            **({} if self.zero_year is None else {"zero_year": self.zero_year}),
+        }
+        return reader_words.years_text(params, sides=words.sides, again=self.again), params
+
+    def zeros_of(self, words: Words) -> tuple[str, frozenset[str]] | None:
+        """The figure that counts years without aid as zero, such as an average, and the inputs it
+        is made of. `None` where the finding is of no such figure."""
+        if not self.as_zero or self.zero_year is not None:
+            return None
+        made = reader_words.made_of_years(words.sides.steps, self.step)
+        return made, words.series.inputs_of(self.input)
+
+
+def _evaluated_steps(
+    evaluation: Evaluation, definition: Mapping[str, Any]
+) -> Iterator[tuple[Mapping[str, Any], EvaluatedStep]]:
+    """Each step of `evaluation` with the step of `definition` it computes. A step two others read
+    is computed twice."""
+    names = step_names(definition, evaluation.tree)
+    steps = {step["as"]: step for step in definition["steps"]}
+    for evaluated in evaluation.steps:
+        yield steps[names[evaluated.node]], evaluated
+
+
+def _is_group(party: PartyRow | None) -> bool:
+    """Whether every dataset that lists `party` has it as a total or a residual."""
+    return party is not None and "party" not in (party.kinds_over(ANY_AXIS) or {party.kind})
+
+
+def keys_left_out(
+    evaluation: Evaluation,
+    *,
+    definition: Mapping[str, Any],
+    parties: Mapping[str, PartyRow] | None = None,
+) -> list[KeysLeftOut]:
+    """What each step of `evaluation` left out of its inputs with no predicate, period or limit of
+    the step asking it to (`EvaluatedStep.dropped_keys`), once for each step, side and reason. A
+    group of `parties`, a total or a residual, sits at no level of place, so none is named as one
+    whose level is not known."""
+    found: dict[tuple[str, str, str], KeysLeftOut] = {}
+    for step, evaluated in _evaluated_steps(evaluation, definition):
+        for dropped in evaluated.dropped_keys:
+            if dropped.reason == "level_unknown":
+                known = tuple(
+                    key for key in dropped.keys if not _is_group((parties or {}).get(key[0]))
+                )
+                if not known:
+                    continue
+                dropped = replace(dropped, keys=known)
+            side, other = ("input", "of") if dropped.slot == "data" else ("of", "input")
+            keys = dropped.keys[:MAX_NAMED_MEMBERS]
+            alone = bool(keys) and len(keys[0]) == 1
+            found[step["as"], side, dropped.reason] = KeysLeftOut(
+                step=step["as"],
+                input=step[side],
+                other=step.get(other),
+                count=len(dropped.keys),
+                keys=keys,
+                members=tuple(member for (member,) in keys)
+                if alone
+                else dropped.without_rows[:MAX_NAMED_MEMBERS],
+                reason=dropped.reason,
+                rows=dropped.rows,
+                of_named=evaluated.of_named if dropped.reason == "no_figure_in_period" else (),
+            )
+    return list(found.values())
+
+
+def _member_keys(keys: Sequence[KeyPairs]) -> tuple[tuple[str, ...], ...]:
+    """The members of the first `MAX_NAMED_MEMBERS` of `keys`, none for a key of no column."""
+    return tuple(tuple(member for _, member in key) for key in keys[:MAX_NAMED_MEMBERS] if key)
+
+
+def years_lacking(
+    evaluation: Evaluation, *, definition: Mapping[str, Any], lines: Mapping[str, Lines]
+) -> list[YearsLacking]:
+    """The steps of `evaluation` that make one value of several years (`lines.years_operation`)
+    and lack a figure in some of them (`EvaluatedStep.years_held`), each once. `lines` are those of
+    each input. A step over values of several years each, such as a mean of every country's peak,
+    asks for no years (`Lines.spans`). A mean that counts years without a row as zero
+    (`absent_years`) has an entry of its own for them, and a change between two years one for each
+    year that counts so. So has a step over the latest year alone."""
+    over = line_rules.tree_lines(definition["steps"], lines)
+    found: dict[tuple[str, bool | str], YearsLacking] = {}
+    for step, evaluated in _evaluated_steps(evaluation, definition):
+        for year, at_zero in evaluated.keys_at_zero.items():
+            found[step["as"], year] = YearsLacking(
+                step=step["as"],
+                input=step["input"],
+                asked=2 if step["op"] == "growth" else 1,
+                present=2 if step["op"] == "growth" else 1,
+                count=len(at_zero),
+                keys=_member_keys(at_zero),
+                as_zero=True,
+                zero_year=int(year),
+            )
+        held = evaluated.years_held
+        if held is None or years_operation(step) is None or over[step["input"]].spans:
+            continue
+        for keys, as_zero in ((held.zeros, True), (held.short, False)):
+            if not keys and (as_zero or held.present == held.asked):
+                continue
+            found[step["as"], as_zero] = YearsLacking(
+                step=step["as"],
+                input=step["input"],
+                asked=held.asked,
+                present=held.present,
+                count=len(keys),
+                keys=_member_keys(keys),
+                as_zero=as_zero,
+            )
+    return list(found.values())
+
+
+@dataclass(frozen=True)
+class CellsShort(Finding):
+    """The step `step` was served though its input `input` has a figure in only `present` of the
+    `expected` combinations of `columns`, the words of the step's columns that count, and of years
+    where `years` is set."""
+
+    step: str
+    input: str
+    present: int
+    expected: int
+    columns: tuple[str, ...]
+    years: bool
+
+    code = "combinations_missing"
+
+    def stated(self, words: Words) -> Stated:
+        params = {
+            "step": self.step,
+            "input": self.input,
+            "present": self.present,
+            "expected": self.expected,
+        }
+        text = reader_words.cells_text(
+            params, sides=words.sides, columns=self.columns, years=self.years
+        )
+        return text, params
+
+
+def _counted_columns(step: Mapping[str, Any], source: Lines) -> tuple[str, ...]:
+    """The columns whose combinations the coverage of `step` over `source` counts, sorted. A code
+    column, the engine's `stat_var_<axis>`, is none of them."""
+    if step["op"] == "rank":
+        return tuple(sorted(source.names - source.slots))
+    left_out = {line_rules.PERIOD} | source.slots | (source.codes if source.base else frozenset())
+    items = line_rules.by_items(step)
+    return tuple(sorted(item for item in items if isinstance(item, str) and item not in left_out))
+
+
+def cells_short(
+    evaluation: Evaluation, *, definition: Mapping[str, Any], lines: Mapping[str, Lines]
+) -> list[CellsShort]:
+    """The steps of `evaluation` served below the coverage floor (`EvaluatedStep.cells_short`),
+    each once. `lines` are those of each input."""
+    over = line_rules.tree_lines(definition["steps"], lines)
+    return list(
+        {
+            step["as"]: CellsShort(
+                step=step["as"],
+                input=step["input"],
+                present=grid.present,
+                expected=grid.expected,
+                columns=_counted_columns(step, over[step["input"]]),
+                years=years_operation(step) is None,
+            )
+            for step, evaluated in _evaluated_steps(evaluation, definition)
+            if (grid := evaluated.cells_short) is not None
+        }.values()
+    )
+
+
+@dataclass(frozen=True)
+class NewerPeriod(Finding):
+    """The latest period of `resolved`, the resolved periods of the version, is before one that some
+    of its members lack."""
+
+    resolved: Mapping[str, Any]
+    code = "date_coverage_partial"
+    kind = "newer_period"
+
+    @property
+    def refs(self) -> Sequence[str]:
+        return [member for key in self.resolved["newer"]["without"] for member in key]
+
+    def stated(self, words: Words) -> Stated:
+        warning = newer_period_warning(self.resolved, fields=words.fields)
+        return str(warning["detail"]), cast("Mapping[str, object]", warning["params"])
+
+
+MAX_ABSENT = 5
+"""The most codes, and the most parties without them, that `CodesLacking` names."""
+
+
+def _most[K](counts: Counter[K]) -> list[tuple[K, int]]:
+    """The first `MAX_ABSENT` of `counts`, the most frequent first."""
+    return sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:MAX_ABSENT]
+
+
+def _kind_of_codes(codes: Iterable[str], code_index: CodeIndex) -> str:
+    """What a reader calls `codes`: types of aid where each is one."""
+    rows = [code_index.code_by_dcid(code) for code in codes]
+    kinds = {
+        None if row is None else code_index.declarations[row.code_system].plain_name for row in rows
+    }
+    return "types of aid" if kinds == {"aid type"} else "categories"
+
+
+@dataclass(frozen=True)
+class CodesLacking(Finding):
+    """A result adds codes up and lacks some of them (`absent`). Its warning has the codes and the
+    parties without them, those that lack the most first, and how many there are."""
+
+    absent: AbsentCodes
+    code = "coverage_below_scope"
+    kind = CODES_WITHOUT_DATA
+    own_check = "codes"
+
+    @property
+    def refs(self) -> Sequence[str]:
+        return [party for key, _ in _most(self.absent.parties) for party in key]
+
+    def stated(self, words: Words) -> Stated:
+        absent, code_index = self.absent, words.codes
+
+        def code_label(code: str) -> str:
+            row = code_index.code_by_dcid(code)
+            return code if row is None else row.label
+
+        codes = [{"id": code, "label": code_label(code)} for code, _ in _most(absent.codes)]
+        parties = absent.parties
+        if len({len(key) for key in parties}) > 1:
+            # Two sums name the parties of different roles, so each party stands alone.
+            alone = Counter(member for key in parties for member in {*key})
+            parties = Counter({(member,): count for member, count in alone.items()})
+        keys = [[words.node(member) for member in key] for key, _ in _most(parties)]
+        named: dict[str, object] = (
+            {"places": [node for (node,) in keys]} if len(keys[0]) == 1 else {"combinations": keys}
+        )
+        whom = listed(
+            [" with ".join(node["label"] for node in reversed(key)) for key in keys],
+            total=len(parties),
+        )
+        what = listed([code["label"] for code in codes], total=len(absent.codes))
+        several = _kind_of_codes(absent.codes, code_index)
+        if len(absent.codes) == 1 or len(parties) == 1:
+            have = "has" if len(absent.codes) == 1 else "have"
+            lacking = f"{what} {have} no figure for {whom} in one or more years"
+        else:
+            # Which of the parties lacks which of the codes would be a list of pairs.
+            lacking = (
+                "some of them have no figure for some places or donors in one or more years. The "
+                f"{several} are {what}. The places or donors are {whom}"
+            )
+        detail = (
+            f"Some totals add up several {several}, and {lacking}. "
+            "There may have been nothing to report, or an amount may be missing from the total."
+        )
+        return detail, {
+            "reasons": [CODES_WITHOUT_DATA],
+            "codes": codes,
+            "code_count": len(absent.codes),
+            **named,
+            "count": len(parties),
+        }
+
+
+@dataclass(frozen=True)
+class MeasuresInOne(Finding):
+    """Figures of the version rest on two measures of one dataset (`mixed`)."""
+
+    mixed: MeasuresMixed
+    code = MEASURES_MIXED
+    own_check = "measures"
+
+    def stated(self, words: Words) -> Stated:
+        params, spans = measures_params(self.mixed), self.mixed.spans
+        data, _ = words.sides.all_of(self.mixed.inputs)
+        changes = bool(spans) and all(span.change for span in spans)
+        return reader_words.measures_text(params, data=data, changes=changes), params
+
+
+@dataclass(frozen=True)
+class PlacesOverlap(Finding):
+    """A value counts the two places or parties of `found` twice, or one member of theirs more than
+    once. `None` says that the check could not be made, and gives no params."""
+
+    found: CountedTwice | None
+    code = PLACES_OR_DONORS_OVERLAP
+    severity = DATASETS_WARNING_CATALOGUE[PLACES_OR_DONORS_OVERLAP][2]
+
+    @property
+    def refs(self) -> Sequence[str]:
+        found = self.found
+        return [] if found is None else [ref for ref in (*found.refs, found.member) if ref]
+
+    def stated(self, words: Words) -> Stated:
+        if (found := self.found) is None:
+            return counted_twice_message(None), None
+        params: dict[str, object] = {}
+        if found.refs:
+            params["members"] = [words.node(ref) for ref in dict.fromkeys(found.refs)]
+        if found.member is not None:
+            params["shared"] = words.node(found.member)
+        if found.in_some_years is not None:
+            params["in_some_years_of"] = found.in_some_years
+        if found.period:
+            params["period"] = found.period
+        names = {
+            ref: label for ref in self.refs if (label := words.fields.get(ref, {}).get("label"))
+        }
+        return counted_twice_message(replace(found, names=names), with_refs=False), params
+
+
+@dataclass(frozen=True)
+class ReportersAdded(Finding):
+    """A value adds what several organisations report."""
+
+    code = REPORTERS_SUMMED
+    severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED][2]
+
+    def stated(self, words: Words) -> Stated:
+        return reporters_summed_message(), None
+
+
+def adds_reporters(evaluation: Evaluation) -> bool:
+    """Whether a value of a step of `evaluation` adds the rows of two or more reporting
+    organisations (`EvaluatedStep.reporters_summed`)."""
+    return any(step.reporters_summed >= 2 for step in evaluation.steps)
+
+
+@dataclass(frozen=True)
+class InputsNotChecked(Finding):
+    """The amounts of the inputs `names` were checked under earlier rules and wait to be checked
+    again (`InputVersion.unchecked`)."""
+
+    names: tuple[str, ...]
+    code = AMOUNTS_OVERLAP
+    kind = "inputs_not_checked"
+    severity = AMOUNTS_OVERLAP_SEVERITY
+
+    def stated(self, words: Words) -> Stated:
+        data, one = words.sides.all_of(self.names)
+        detail = (
+            f"It could not be checked whether {data} {'counts' if one else 'count'} the same "
+            "amounts twice, so the figure may count some amounts twice."
+        )
+        return detail, None
+
+    def caution(self, words: Words) -> Caution:
+        caution = super().caution(words)
+        return replace(caution, warning={**caution.warning, "inputs": sorted(self.names)})
+
+
+OWN_CHECKS: Mapping[str, OwnCheck] = {
+    each.kind or each.code: each.own_check
+    for each in Finding.__subclasses__()
+    if each.own_check != "never"
+}
+"""The `own_check` of each kind that a check of the calculation can cover."""
+
+
+def worded(findings: Iterable[Finding], words: Words) -> list[Caution]:
+    """The caution of each of `findings`. That the average, the lowest value or the total of an
+    input counts a year without aid as zero is said once, and a later finding of the same names its
+    members."""
+    said: set[object] = set()
+    cautions: list[Caution] = []
+    for finding in findings:
+        if isinstance(finding, YearsLacking) and (zeros := finding.zeros_of(words)) is not None:
+            finding = replace(finding, again=zeros in said)
+            said.add(zeros)
+        cautions.append(finding.caution(words))
+    return cautions

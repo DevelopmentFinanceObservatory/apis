@@ -3,24 +3,17 @@
 At some places nothing served tells whether two series in constant local currency are at the prices
 of one year (`series_prices.base_year_not_checked`). A step that combines them there is computed, and
 its version has one caution, which names every such place of its own steps and of the calculations it
-reads (`stored_facts.BuildFacts.base_year_unchecked`).
+reads (`findings.BaseYearNotChecked`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from typing import Any
+from collections.abc import Iterable
 
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
-from dfo_apis.datasets.analysis.builds.reader_words import listed
 from dfo_apis.datasets.frames.groupby import bare_dcid
-from dfo_apis.datasets.wire.shared_amounts import (
-    AMOUNTS_OVERLAP,
-    AMOUNTS_OVERLAP_SEVERITY,
-    base_year_unchecked_message,
-)
-from dfo_apis.stores.database.stored_facts import BaseYearFacts, build_facts
+from dfo_apis.stores.database.stored_facts import cautions_of
 from dfo_apis.stores.database.v2_versions import Version
 
 
@@ -32,7 +25,7 @@ def places_unchecked(
     (`each_place_alone`) and names it, those are the places that have rows."""
     found = frozenset[str]().union(
         *(step.unsure_at for step in evaluation.steps),
-        *(stated.places for version in inputs if (stated := _stated(version))),
+        *(each.finding.places for version in inputs for each in cautions_of(version.facts)),
     )
     if found and each_place_alone and PLACE_ROLE in evaluation.frame.columns:
         rows = evaluation.frame.table.column(PLACE_ROLE).unique().to_pylist()
@@ -40,30 +33,4 @@ def places_unchecked(
     return sorted(found)
 
 
-def base_year_caution(
-    places: Sequence[str], *, fields: Mapping[str, Mapping[str, str]], two_series: bool
-) -> dict[str, object]:
-    """The `AMOUNTS_OVERLAP` warning of a version that combines series at `places`."""
-    names = sorted(fields.get(place, {}).get("label") or place for place in places)
-    return {
-        "code": AMOUNTS_OVERLAP,
-        "severity": AMOUNTS_OVERLAP_SEVERITY,
-        "detail": base_year_unchecked_message(listed(names), two_series=two_series),
-    }
-
-
-def is_base_year_caution(warning: Mapping[str, Any], version: Version) -> bool:
-    """Whether `warning`, of `version`, is its caution of a base year."""
-    stated = _stated(version)
-    return stated is not None and warning["detail"] == stated.detail
-
-
-def _stated(version: Version) -> BaseYearFacts | None:
-    return build_facts(version.facts).base_year_unchecked
-
-
-__all__ = [
-    "base_year_caution",
-    "is_base_year_caution",
-    "places_unchecked",
-]
+__all__ = ["places_unchecked"]

@@ -15,10 +15,10 @@ from dfo_analysis_engine.kernel.memberships import Amounts, CountedRows, Divisor
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
 from dfo_apis.datasets.analysis.builds import measure_changes
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
+from dfo_apis.datasets.analysis.builds.findings import MeasuresInOne, worded
 from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MeasuresMixed,
-    measure_warnings,
     measures_mixed,
     spliced_read,
 )
@@ -29,7 +29,7 @@ from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.types import YearPeriod
-from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
+from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store, warnings_of, words_of
 from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _dataset, _enrichment
 from tests.apis.datasets.analysis.builds.test_tree import _counts, _uk_headline_aid
@@ -156,12 +156,15 @@ def _stated(
     source.read_inputs_again(definition, versions)
     evaluation = source.computed(origin, steps, states_result=True)
     sides = Sides(definition["steps"], dict.fromkeys(origin, measure))
-    own = measure_warnings(source.measures_mixed(evaluation, versions), sides=sides)
+    mixed = map(MeasuresInOne, source.measures_mixed(evaluation, versions))
+    own = worded(mixed, words_of(sides))
     years = {version.version_id: ALL_YEARS for version in versions.values()}
     passed = source.passed_on(
         definition, versions=versions, lines=lines, own=own, sides=sides, years=years
     )
-    return cast(Any, [each for each in (*own, *passed) if each["code"] == "measures_mixed"])
+    return cast(
+        Any, [each.warning for each in (*own, *passed) if each.finding.kind == "measures_mixed"]
+    )
 
 
 def _spans(warnings: Sequence[Mapping[str, Any]]) -> list[tuple[int, int]]:
@@ -366,7 +369,7 @@ def test_components_that_declare_one_measure_are_not_two(monkeypatch):
 
 
 def _warned(mixed: list[MeasuresMixed]) -> list[dict[str, object]]:
-    return measure_warnings(mixed, sides=Sides([], {}))
+    return warnings_of(map(MeasuresInOne, mixed), sides=Sides([], {}))
 
 
 def _mixed(amounts: Amounts) -> list[MeasuresMixed]:
@@ -449,7 +452,7 @@ def test_a_dataset_of_one_measure_says_nothing():
 def test_what_an_input_says_stands_where_it_cannot_be_computed_again(step, named, measure):
     [mixed] = _mixed(NOT_KNOWN)
     sides = Sides([], {"a": measure})
-    [caution] = measure_warnings([replace(mixed, inputs=("a",))], sides=sides)
+    [caution] = warnings_of([MeasuresInOne(replace(mixed, inputs=("a",)))], sides=sides)
     source = _source(
         stored={"e": ("a", None)}, warnings={"e": [caution]}, gone="" if named else "a"
     )
@@ -486,8 +489,7 @@ def test_a_window_of_one_measure_drops_a_warning_that_two_may_mix(window, warned
     versions = {origin: _version(origin)}
     evaluation = cast(Any, SimpleNamespace(amounts=NOT_KNOWN, frame=_two_donors()))
 
-    own = measure_warnings(source.measures_mixed(evaluation, versions), sides=Sides([], {}))
-    assert bool(own) is warned
+    assert bool(source.measures_mixed(evaluation, versions)) is warned
 
     step = {**_RANK, "input": origin, "period": 2022}
     assert bool(_stated(source, origin, [step])) is (warned and origin != "a")

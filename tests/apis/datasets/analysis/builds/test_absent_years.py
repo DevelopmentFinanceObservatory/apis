@@ -10,9 +10,13 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.analysis.builds import build, reader_words
+from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.absent_years import RECEIVED, runs, with_codes, years_in
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
+from dfo_apis.datasets.analysis.builds.findings import (
+    NewerPeriod,
+    years_lacking,
+)
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
@@ -22,7 +26,7 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
+from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store, warnings_of
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
@@ -187,8 +191,8 @@ def _evaluated(
         memberships=read.memberships,
     )
     evaluation = computed.evaluation
-    warnings = build.years_warnings(
-        build.years_lacking(evaluation, definition=definition, lines=lines),
+    warnings = warnings_of(
+        years_lacking(evaluation, definition=definition, lines=lines),
         sides=Sides(definition["steps"], {}),
         fields={},
     )
@@ -331,8 +335,8 @@ def test_a_named_donor_has_the_latest_year_it_reported_in(steps, until, period, 
     assert (resolved.newer and (resolved.newer.period, resolved.newer.without)) == (
         newer and (newer, ((_KOR,),))
     )
-    [warning] = build.years_warnings(
-        build.years_lacking(built, definition=definition, lines=lines),
+    [warning] = warnings_of(
+        years_lacking(built, definition=definition, lines=lines),
         sides=Sides(definition["steps"], {}),
         fields={},
     )
@@ -342,7 +346,7 @@ def test_a_named_donor_has_the_latest_year_it_reported_in(steps, until, period, 
     document = build.resolution(resolved, recorded=build.Recorded(), growth_from={}, left_out=[])
     if newer:
         assert document is not None
-        late = build.newer_period_warning(document, fields={})
+        [late] = warnings_of([NewerPeriod(document)], sides=Sides([], {}))
         assert not schema_errors("Warning", late)
         assert [each["id"] for each in late["params"]["members"]] == [_KOR]
         repeated = build.Recorded(period=period, document=document)
@@ -538,7 +542,7 @@ def test_a_total_divides_by_one_over_the_years_its_side_counts_as_zero(
     zeros = [each["params"] for each in warnings if each["params"].get("counted_as_zero")]
     assert {each["step"] for each in zeros} == {"part", "whole"}
     assert {(each["years"], each["years_present"]) for each in zeros} == {(len(years), len(years))}
-    details = [str(each["detail"]) for each in reader_words.zero_years_said_once(warnings)]
+    details = [str(each["detail"]) for each in warnings]
     assert " ".join(details).count("counts a year with no recorded aid as zero") == 1
     assert all(_AGO in detail for detail in details)
 

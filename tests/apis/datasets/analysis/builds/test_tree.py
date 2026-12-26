@@ -32,6 +32,7 @@ from dfo_apis.datasets.analysis.builds.build import (
     parties_left_out,
     summed_amounts,
 )
+from dfo_apis.datasets.analysis.builds.findings import keys_left_out
 from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines, output_lines
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.tree import (
@@ -377,7 +378,7 @@ def test_the_latest_year_of_a_pair_is_one_that_half_the_places_have_on_both_side
     assert found is not None
     assert (found.period, found.rule) == (year, "half1")
     assert build._lines_left_out(evaluation, versions) == [{"label": place} for place in late]
-    dropped = build.keys_left_out(evaluation, definition=definition)
+    dropped = keys_left_out(evaluation, definition=definition)
     assert {ref for each in dropped for ref in each.refs} >= {*late}
 
 

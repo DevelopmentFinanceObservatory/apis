@@ -8,11 +8,11 @@ from typing import Any
 import pytest
 
 from dfo_apis.datasets.analysis.builds.lines import Lines
-from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
 from dfo_apis.datasets.serving.builds.wrong_figures import wrong_figures_cautions
 from dfo_apis.datasets.wire.warnings import reporters_summed_message
+from tests.apis.datasets.analysis.builds._inputs import passed_warnings
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
@@ -64,7 +64,7 @@ def _passed(
     definition = canonical_definition(
         {"identity_version": 2, "inputs": inputs, "steps": list(steps)}
     )
-    found = passed_on(
+    found = passed_warnings(
         definition,
         lines=dict.fromkeys(inputs, _PLACES),
         cautions=cautions,
@@ -378,28 +378,27 @@ def test_two_faults_of_the_same_two_series_are_both_stated():
     assert _passed({"a": [divides]}, _rank(), own=(divides,)) == []
 
 
-@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
-def test_a_caution_stored_before_it_had_amounts_is_the_one_stated_since(order):
-    debt = {"id": "Debt", "label": "Debt"}
-    base = {"code": "amounts_overlap", "severity": "warn", "detail": "Divides Debt in Kenya."}
-    stored = {**base, "params": {"members": [debt], "check": "share"}}
-    params = {"members": [debt, debt], "amounts": ["Debt in Kenya"], "check": "share"}
-    since = {**base, "params": params}
-    elsewhere = {
-        **base,
-        "detail": "Divides Debt in Nigeria.",
-        "params": {**params, "amounts": ["Debt in Nigeria"]},
-    }
-    old, new = order
-
-    [warning] = _passed({old: [stored], new: [since]}, _pair_of("a", "b"))
-    assert (warning["inputs"], warning["params"]) == (["a", "b"], params)
-    # Another place is another caution, and each keeps its own amounts.
-    both = _passed({old: [stored, elsewhere], new: [since]}, _pair_of("a", "b"))
-    assert [(each["inputs"], each["params"]["amounts"]) for each in both] in (
-        [(["a", "b"], ["Debt in Kenya"]), ([old], ["Debt in Nigeria"])],
-        [([old], ["Debt in Nigeria"]), (["a", "b"], ["Debt in Kenya"])],
+def test_a_caution_of_shared_amounts_in_another_place_is_another():
+    kenya, nigeria = (
+        {
+            "code": "amounts_overlap",
+            "severity": "warn",
+            "detail": f"Divides Debt in {place}.",
+            "params": {
+                "members": [{"id": "Debt", "label": "Debt"}] * 2,
+                "amounts": [f"Debt in {place}"],
+                "check": "share",
+            },
+        }
+        for place in ("Kenya", "Nigeria")
     )
+
+    stated = _passed({"a": [kenya, nigeria], "b": [kenya]}, _pair_of("a", "b"))
+
+    assert [(each["inputs"], each["params"]["amounts"]) for each in stated] == [
+        (["a", "b"], ["Debt in Kenya"]),
+        (["a"], ["Debt in Nigeria"]),
+    ]
 
 
 def test_a_caution_of_shared_amounts_is_stated_once_and_without_the_names_an_input_gave_its_own():

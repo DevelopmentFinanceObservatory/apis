@@ -17,17 +17,22 @@ from dfo_analysis_engine.kernel.memberships import (
     SeriesRelation,
 )
 from dfo_analysis_engine.run.evaluate import Evaluation
+from dfo_apis.datasets.analysis.builds.findings import (
+    Words,
+    series_findings,
+    worded,
+)
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import (
     Asked,
     SeriesWords,
-    cautions,
     certain_faults,
     named_refs,
     of_places,
     open_again,
     refused,
     series_faults,
+    several_series,
     unlisted_series,
 )
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
@@ -149,10 +154,20 @@ def _words(
     )
 
 
+def _stated(
+    evaluation: Evaluation, definition: dict[str, Any], held: dict[str, tuple[str, list]], *, asked
+) -> list[Any]:
+    """The warnings that a build of `evaluation` has of its series."""
+    words = _words(definition, held)
+    found = series_findings(
+        evaluation, definition=definition, asked=asked, several=several_series(words.held)
+    )
+    return [each.warning for each in worded(found, Words(fields={}, series=words))]
+
+
 def _cautions(steps: list[dict[str, Any]], held: dict[str, tuple[str, list]]) -> list[Any]:
     evaluation, definition = _evaluated(steps, held)
-    words = _words(definition, held)
-    found = cautions(evaluation, words=words, asked=Asked(years=True, share=True))
+    found = _stated(evaluation, definition, held, asked=Asked(years=True, share=True))
     for each in found:
         _names_its_amounts(each)
     return found
@@ -413,7 +428,7 @@ def _ended(**checks: Checked[Any]) -> Evaluation:
 
 def _cautions_of(evaluation: Evaluation, held: dict[str, tuple[str, list]], asked: Asked) -> list:
     _, definition = _evaluated([_pair("both", "a", "b")], held)
-    return cautions(evaluation, words=_words(definition, held), asked=asked)
+    return _stated(evaluation, definition, held, asked=asked)
 
 
 _ONE = {"a": (_DEBT, _KENYA), "b": (_DEBT, _KENYA)}

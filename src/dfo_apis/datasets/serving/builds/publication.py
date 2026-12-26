@@ -894,9 +894,9 @@ def _settled_with(stored: Mapping[str, object], built: Mapping[str, object]) -> 
     """What the `stored` facts state, with the cautions of figures listed as wrong that the `built`
     ones have. They come from the declared list, which a build that left the rest open read too."""
     settled, now = Statement.of(stored), Statement.of(built)
-    listed = [each for each in now.warnings if each["code"] == FIGURES_DIFFER]
-    others = [each for each in settled.warnings if each["code"] != FIGURES_DIFFER]
-    return replace(settled, warnings=[*others, *listed])
+    listed = [each for each in now.cautions if each.finding.kind == FIGURES_DIFFER]
+    others = [each for each in settled.cautions if each.finding.kind != FIGURES_DIFFER]
+    return replace(settled, cautions=[*others, *listed])
 
 
 def _working_expiry(tx: Transaction, *, built: BuiltVersion, now: datetime) -> datetime:

@@ -24,6 +24,14 @@ from dfo_apis.datasets.analysis.builds.build import (
     half_start,
     resolution,
 )
+from dfo_apis.datasets.analysis.builds.findings import (
+    TotalsCut,
+    TotalsLeftOut,
+    cells_short,
+    keys_left_out,
+    parties_left_out,
+    years_lacking,
+)
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
@@ -39,7 +47,7 @@ from dfo_apis.v2.contract import warning_params
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds._inputs import inputs_of, no_store
+from tests.apis.datasets.analysis.builds._inputs import inputs_of, no_store, warnings_of
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
@@ -481,9 +489,7 @@ def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dic
         tuple(row[key] for key in keys): pytest.approx(row["value"])
         for row in frame.table.to_pylist()
     }
-    warnings = build.left_out_warnings(
-        build.parties_left_out(evaluation.steps), definition=definition, fields={}
-    )
+    warnings = warnings_of(parties_left_out(evaluation.steps), sides=_sides(definition))
     return figures, warnings
 
 
@@ -575,8 +581,8 @@ def test_a_step_counts_the_members_one_side_alone_has(step, left_out):
         {"as": "s", "input": "us", "of": "uk", **step},
     )
 
-    warnings = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition),
+    warnings = warnings_of(
+        keys_left_out(evaluation, definition=definition),
         sides=_sides(definition),
         fields={"country/KEN": {"label": "Kenya"}},
     )
@@ -630,8 +636,8 @@ def test_a_member_both_sides_have_in_no_common_year_is_told_from_one_with_no_mat
         _FLOW, flows, *steps, {"as": "s", "input": "us", "of": "uk", **step}
     )
 
-    warnings = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
+    warnings = warnings_of(
+        keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
 
     assert [
@@ -664,8 +670,8 @@ def test_a_member_a_quotient_would_divide_by_zero_is_named():
         _FLOW, flows, *steps, {**share, "match": "keyed", "operation": "quotient"}
     )
 
-    [warning] = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
+    [warning] = warnings_of(
+        keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     params = warning["params"]
 
@@ -685,8 +691,8 @@ def test_a_combination_left_out_names_no_member_that_keeps_other_rows():
     both = {"as": "s", "op": "compare", "input": "a", "of": "part"}
     evaluation, definition = _evaluated(_FLOW, flows, part, both)
 
-    [warning] = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
+    [warning] = warnings_of(
+        keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     params = warning["params"]
 
@@ -713,15 +719,15 @@ def test_a_total_a_share_leaves_out_of_its_of_input_is_no_unmatched_member(opera
     evaluation, definition = _evaluated(_FLOW, flows, kept, share)
 
     assert evaluation.frame.table.num_rows == 1
-    assert [entry.parties for entry in build.parties_left_out(evaluation.steps)] == [
+    assert [entry.parties for entry in parties_left_out(evaluation.steps)] == [
         ("DACCountriesTotal",)
     ]
-    assert build.keys_left_out(evaluation, definition=definition) == []
+    assert keys_left_out(evaluation, definition=definition) == []
 
 
 def _left_out(evaluation: Evaluation, definition: dict[str, Any]) -> list[dict]:
-    warnings = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
+    warnings = warnings_of(
+        keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     for warning in warnings:
         assert not schema_errors("Warning", warning)
@@ -897,8 +903,8 @@ def test_a_value_of_several_years_is_served_and_says_which_years_are_missing(
     ]
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, {"as": "s", "input": "a", **step})
-    warnings = build.years_warnings(
-        build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)),
+    warnings = warnings_of(
+        years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)),
         sides=_sides(definition),
         fields={},
     )
@@ -948,8 +954,8 @@ def test_a_step_served_with_under_half_of_its_combinations_says_so(step, present
         roles = _FLOW
 
     evaluation, definition = _evaluated(roles, flows, {"as": "s", "input": "a", **step})
-    warnings = build.cells_warnings(
-        build.cells_short(evaluation, definition=definition, lines=_lines(roles)),
+    warnings = warnings_of(
+        cells_short(evaluation, definition=definition, lines=_lines(roles)),
         sides=_sides(definition),
     )
 
@@ -993,9 +999,9 @@ def test_a_rank_counts_the_pairs_that_have_a_figure_and_the_years_that_anyone_ha
     rank = {"as": "s", "op": "rank", "input": "a", "by": "value", "period": "all"}
 
     evaluation, definition = _evaluated(_FLOW, flows, {**rank, "per_period": True})
-    short = build.cells_short(evaluation, definition=definition, lines=_lines(_FLOW))
+    short = cells_short(evaluation, definition=definition, lines=_lines(_FLOW))
 
-    [warning] = build.cells_warnings(short, sides=_sides(definition))
+    [warning] = warnings_of(short, sides=_sides(definition))
     assert warning["params"] == {"step": "s", "input": "a", "present": 3, "expected": 9}
     assert "of donor, recipient, and year" in str(warning["detail"])
 
@@ -1023,7 +1029,7 @@ def test_a_code_that_a_member_has_nothing_under_is_no_gap(years, full, op):
 
     def cells(**stated: Any) -> list[tuple[int, int, tuple[str, ...]]]:
         evaluation, definition = _evaluated(roles, flows, step | stated, lines=lines)
-        short = build.cells_short(evaluation, definition=definition, lines=lines)
+        short = cells_short(evaluation, definition=definition, lines=lines)
         return [(found.present, found.expected, found.columns) for found in short]
 
     if full:
@@ -1044,7 +1050,7 @@ def test_an_aggregate_with_one_row_a_line_by_its_columns_has_no_floor_and_no_cau
     evaluation, definition = _evaluated(_RECIPIENT, _SPARSE_YEARS, step)
 
     assert evaluation.frame.num_rows == 3
-    assert build.cells_short(evaluation, definition=definition, lines=_lines(_RECIPIENT)) == []
+    assert cells_short(evaluation, definition=definition, lines=_lines(_RECIPIENT)) == []
 
 
 def test_data_of_every_second_year_names_only_the_member_that_missed_a_round():
@@ -1057,7 +1063,7 @@ def test_data_of_every_second_year_names_only_the_member_that_missed_a_round():
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, rank)
 
-    [found] = build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
+    [found] = years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
     assert (found.asked, found.present, found.keys) == (5, 3, (("country/NGA",),))
 
 
@@ -1067,7 +1073,7 @@ def test_a_value_of_years_every_member_has_carries_no_caution():
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, rank)
 
-    assert build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)) == []
+    assert years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)) == []
 
 
 @pytest.mark.parametrize("shared", [False, True], ids=["peaks", "shares-of-peaks"])
@@ -1088,7 +1094,7 @@ def test_a_mean_of_each_members_peak_lacks_no_years(shared):
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, *steps)
 
-    lacking = build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
+    lacking = years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
     # The peaks come from 2015 and 2019, and no member has a figure between them.
     assert [entry.step for entry in lacking] == ["peaks"]
 
@@ -1125,7 +1131,7 @@ def test_a_mean_of_amounts_over_each_members_peak_lacks_no_years(divided):
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, *steps)
 
-    lacking = build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
+    lacking = years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
     assert "m" not in {entry.step for entry in lacking}
 
 
@@ -1808,8 +1814,8 @@ def test_a_version_1_recipe_reads_the_group_totals_unless_its_root_left_them_out
 
 @pytest.mark.parametrize("periods", [(), ("1968", "1969")])
 def test_the_warning_of_a_cut_names_its_totals_and_its_lost_years(periods):
-    [warning] = build.cut_warnings(
-        {"a": build.TotalsCut(rows=2, parties=("DACCountriesTotal",), periods=periods)},
+    [warning] = warnings_of(
+        [TotalsLeftOut("a", TotalsCut(rows=2, parties=("DACCountriesTotal",), periods=periods))],
         sides=_NO_SIDES,
         fields={"DACCountriesTotal": {"label": "DAC countries"}},
     )
@@ -1879,8 +1885,8 @@ def test_a_place_with_no_type_is_asked_for_again_and_named_where_it_has_none(bef
     # The check of missing codes reads the same types, and asks no third time.
     assert source._at_level(["country/SSD", "country/UGA"], "Country") == {"country/UGA"}
     assert types.asked == [["DACAfrica", "country/SSD", "country/UGA"]]
-    [warning] = build.keys_left_out_warnings(
-        build.keys_left_out(
+    [warning] = warnings_of(
+        keys_left_out(
             evaluation, definition=definition, parties=current_release().views.code_index.parties
         ),
         sides=_sides(definition),

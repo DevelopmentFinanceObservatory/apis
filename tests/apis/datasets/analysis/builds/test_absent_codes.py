@@ -19,7 +19,11 @@ from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.absent_codes import AbsentCodes, passes
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
+from dfo_apis.datasets.analysis.builds.findings import (
+    CodesLacking,
+)
 from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import certain_faults
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import (
@@ -37,7 +41,10 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds._inputs import no_store
+from tests.apis.datasets.analysis.builds._inputs import (
+    no_store,
+    warnings_of,
+)
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
@@ -845,8 +852,11 @@ def test_the_caution_of_absent_codes_names_five_and_counts_the_rest():
     codes = Counter({f"Code{at}": 9 - at for at in range(7)})
     absent = AbsentCodes(codes=codes, parties=Counter({("country/KEN",): 1}))
 
-    warning = build.absent_codes_warning(
-        absent, fields={"country/KEN": {"label": "Kenya"}}, code_index=_ledger_index()
+    [warning] = warnings_of(
+        [CodesLacking(absent)],
+        sides=Sides([], {}),
+        fields={"country/KEN": {"label": "Kenya"}},
+        codes=_ledger_index(),
     )
 
     assert not schema_errors("Warning", warning)
@@ -890,10 +900,11 @@ def test_codes_and_parties_are_listed_apart_where_some_pairs_have_a_figure(parti
     )
     labels = {"KEN": "Kenya", "GHA": "Ghana", "USA": "USA"}
 
-    warning = build.absent_codes_warning(
-        AbsentCodes(codes=Counter(list(names)), parties=Counter(parties)),
+    [warning] = warnings_of(
+        [CodesLacking(AbsentCodes(codes=Counter(list(names)), parties=Counter(parties)))],
+        sides=Sides([], {}),
         fields={f"country/{code}": {"label": label} for code, label in labels.items()},
-        code_index=cast(Any, named),
+        codes=named,
     )
 
     assert not schema_errors("Warning", warning)
