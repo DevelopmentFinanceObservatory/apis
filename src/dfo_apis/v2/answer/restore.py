@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -57,22 +57,19 @@ class SavedSearch(BaseModel):
         except ValidationError:
             raise ProblemError("request_invalid", detail="Invalid saved search.") from None
 
-    def apply(self, response: ResolveResponse) -> ResolveRequest:
-        """Replay the whole answer together. Only the fresh question can supply its origin."""
-        stale = ProblemError(
-            "request_invalid",
-            detail="The saved edits no longer match the question.",
-            pointer="/edits",
-        )
+    def apply(self, response: ResolveResponse) -> tuple[ResolveRequest | None, list[int]]:
+        """Replay the matching edits together and report the original indices we skipped."""
         if not isinstance(response, Resolution):
-            raise stale
+            return None, [edit.part for edit in self.edits]
         entries = [part.entry for part in response.parts]
+        stale = []
         for edit in self.edits:
             if (
                 edit.part >= len(entries)
                 or response.parts[edit.part].variable_text != edit.variable_text
             ):
-                raise stale
+                stale.append(edit.part)
+                continue
             current = entries[edit.part]
             entry = edit.entry
             if isinstance(current, ResubmitIdentityEntry) and isinstance(
@@ -81,12 +78,33 @@ class SavedSearch(BaseModel):
                 changes = {name: getattr(entry, name) for name in entry.model_fields_set}
                 entry = current.model_copy(update=changes)
             entries[edit.part] = entry
+        if len(stale) == len(self.edits):
+            return None, stale
+        # The engine needs every entry to rebuild the combined answer. Never drop
+        # a part or shift the saved indices if the fresh reading cannot be replayed.
         if None in entries:
-            raise stale
+            return None, [edit.part for edit in self.edits]
         try:
             posted = DatasetResubmitInput.model_validate(
                 {"entries": entries, "raw_query": self.query}
             )
-            return ResolveRequest(input=posted)
+            return ResolveRequest(input=posted), stale
         except ValidationError:
-            raise stale from None
+            raise ProblemError(
+                "request_invalid", detail="Invalid saved edits.", pointer="/edits"
+            ) from None
+
+
+def warn_stale_edits(answer: dict[str, Any], stale: list[int]) -> None:
+    """Attach the warning to the part, or the answer if the part disappeared."""
+    parts = answer["parts"]
+    for index in stale:
+        holder = parts[index] if index < len(parts) else answer
+        holder.setdefault("warnings", []).append(
+            {
+                "code": "saved_edit_stale",
+                "severity": "warn",
+                "detail": f"The saved edit for part {index + 1} no longer matches the question.",
+                "params": {"part_index": index},
+            }
+        )
