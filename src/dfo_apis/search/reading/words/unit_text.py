@@ -695,6 +695,22 @@ def currencies_named(text: str) -> tuple[str, ...]:
     return classify(tokenise(normalise(text))).currencies
 
 
+# Data Commons and the World Bank write "local currency units" as these letters.
+_LOCAL_CURRENCY_UNITS = "lcu"
+
+
+def local_currency_named(text: str) -> tuple[bool, PricesKind | None]:
+    """Whether `text`, which may say more than a unit, asks for each place's own currency
+    ("local currency", "LCU"), and the one price basis it names."""
+    tokens = tokenise(normalise(text))
+    outcome = classify(tokens)
+    prices = set(outcome.price_bases)
+    return (
+        "beside" in outcome.role_currency_mentions or _LOCAL_CURRENCY_UNITS in tokens,
+        cast("PricesKind", prices.pop()) if len(prices) == 1 else None,
+    )
+
+
 def names_unit_request(text: str) -> bool:
     """Whether `bind_unit_text` binds `text` with no entity roles bound: it names a
     currency, a price basis, or a year beside a currency or "prices", and nothing the
@@ -702,6 +718,29 @@ def names_unit_request(text: str) -> bool:
     basis). `split_unit_phrases` hands such a phrase on as the part's unit text. Any
     other phrase stays a dropped phrase."""
     return isinstance(_parse(text, bound_roles=frozenset()), _Assembled)
+
+
+@dataclass(frozen=True, slots=True)
+class UnitMembers:
+    """What a unit phrase names: a currency's ISO code, a price basis and a base year, each
+    None where the phrase names none."""
+
+    currency: str | None
+    prices: str | None
+    base_year: int | None
+
+
+def unit_members(text: str) -> UnitMembers | None:
+    """The members `text` names as a unit request (`names_unit_request`), None where it is
+    none. A year in one is the base year of its prices."""
+    if not names_unit_request(text):
+        return None
+    read = classify(tokenise(normalise(text)))
+    return UnitMembers(
+        currency=next(iter(read.currencies), None),
+        prices=next(iter(read.price_bases), None),
+        base_year=next(iter(read.years), None),
+    )
 
 
 def split_unit_phrases(phrases: Sequence[str]) -> tuple[str | None, list[str]]:

@@ -2165,7 +2165,7 @@ def post_components(ctx: Ctx) -> Response:
         body["warnings"] = [
             {
                 "code": "not_kept",
-                "severity": "warn",
+                "severity": "info",
                 "detail": (
                     f"Made without a token, this component keeps nothing. Version {drawn['drawn_on']['version']} expires on "
                     f"{expires[:10]}. A signed-in caller's component keeps it."

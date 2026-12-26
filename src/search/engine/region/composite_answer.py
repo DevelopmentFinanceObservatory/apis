@@ -93,7 +93,9 @@ from dfo_apis.search.render.observations import (
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.download import composite_facts
 from dfo_apis.search.retrieval.plans.held_back import window_held_back
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.budgets.concurrency import (
     bounded_semaphore,
     create_owned_task,
@@ -113,7 +115,6 @@ from dfo_apis.search.scope.composite import (
     compose_observations,
     served_components,
 )
-from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -216,7 +217,7 @@ def composite_served(identity: BaseIdentity, *, reads: ComponentReads) -> list[S
     (`scope.composite.served_components`), read through `reads.catalogue` and the component's facts, outside any source scope on the part. The answer the
     composite is minted as (`scope.composite.CompositeMint`) and its preview read these same
     components."""
-    facts = ScopeFacts(index=get_index(), coverage=reads.coverage)
+    facts = composite_facts(reads.coverage, catalogue=current_conversion_catalogue())
     document = identity.model_dump(mode="json", exclude_none=True)
     with bound_catalogue(reads.catalogue):
         return served_components(document, facts=facts)

@@ -13,7 +13,7 @@ import pytest
 from dfo_descriptions import operations, schema_dir
 from pydantic import TypeAdapter
 
-from dfo_data_tools.description.records.facts import ComposedVariable
+from dfo_data_tools.description.records.facts import CaveatFact, ComposedVariable
 from dfo_data_tools.description.records.steps import (
     Choice,
     ComposedUnit,
@@ -26,6 +26,7 @@ from dfo_data_tools.description.records.steps import (
     VersionRef,
 )
 from dfo_data_tools.description.records.stored import LONG_TEXT_MAX_LENGTH
+from dfo_data_tools.description.text.blocks import Words, caveats
 from dfo_data_tools.description.text.caveats_text import caveat_text
 from dfo_data_tools.description.text.citation import (
     FIGURE_CHANGING_OPS,
@@ -33,6 +34,7 @@ from dfo_data_tools.description.text.citation import (
     citation_line,
 )
 from dfo_data_tools.description.text.steps_text import (
+    PartyNouns,
     composed_names,
     describe_steps,
     name_computed,
@@ -46,6 +48,7 @@ from dfo_data_tools.description.words.vocabulary import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, MeasureIndex
+from dfo_data_tools.platform.vocabulary.roles import RoleNoun
 
 _STEPS = TypeAdapter(list[Step])
 
@@ -1469,3 +1472,198 @@ def test_a_conversion_names_whose_prices_deflated_it(basis: dict[str, str], into
         unit=SimpleUnit(currency="USD", prices="constant", base_year=2023, **basis),
     )
     assert _texts([step]) == [f"Converted the values to {into}."]
+
+
+_PARTY = RoleNoun(singular="provider", plural="providers", preposition="from")
+_PLACE = RoleNoun(singular="country", plural="countries", preposition="in")
+_FLOW = {"financingProvider": _PARTY}
+_BOTH = {**_FLOW, "financingRecipient": None}
+_PAIR = {"financingRecipient": RoleNoun("recipient", "recipients", "to"), **_FLOW}
+_FROM_GBR = {"column": "financingProvider", "values": ["dcid:country/GBR"]}
+
+
+def _counting(op: str, *, read: object = "s1", **members: Any) -> Step:
+    sided = "inputs" if isinstance(read, dict) else "input"
+    return Step.model_validate({"id": "s2", "op": op, sided: read, "policy": "p", **members})
+
+
+def _summing(*entities: int, by: tuple[str, ...] = (), **members: Any) -> Step:
+    covered = [{"period": f"{2018 + n}", "entities": each} for n, each in enumerate(entities)]
+    params = {"aggregation": "sum", "group_by": [*by, "time_period"]}
+    return _counting("aggregate", params=params, period_coverage=covered, **members)
+
+
+def _keeping(*predicates: dict[str, Any]) -> Step:
+    return _counting("filter", params={"predicates": list(predicates)})
+
+
+@pytest.mark.parametrize(
+    ("step", "roles", "said", "before"),
+    [
+        (_summing(62, 72), _FLOW, "covers 62 to 72 providers.", "covers 62 to 72 entities."),
+        (_summing(62), {"observationAbout": _PLACE}, "covers 62 countries.", "62 entities."),
+        (_summing(62), _BOTH, "covers 62 entities.", "covers 62 entities."),
+        (_summing(62, 72), _PAIR, "62 to 72 pairs of provider and recipient.", "72 entities."),
+        (
+            _counting("rank", params={"rank_by": list(_PAIR)}),
+            _PAIR,
+            "Ranked pairs of provider and recipient by gross ODA disbursements.",
+            "Ranked entities by gross ODA disbursements.",
+        ),
+        (
+            _counting("share", read={"numerator": "s1", "denominator": "s1"}),
+            _PAIR,
+            "the share of each pair of provider and recipient in the total of gross ODA "
+            "disbursements for each year.",
+            "each entity's share of the total of gross ODA disbursements for each year.",
+        ),
+        (
+            _summing(62),
+            {**_PAIR, "observationAbout": _PLACE},
+            "covers 62 entities.",
+            "covers 62 entities.",
+        ),
+        (_summing(62), {"observationAbout": None}, "covers 62 entities.", "covers 62 entities."),
+        (_summing(62), None, "covers 62 entities.", "covers 62 entities."),
+        (
+            _summing(9, by=("financingRecipient",)),
+            _BOTH,
+            "total covers 9 providers.",
+            "total covers 9 entities.",
+        ),
+        (_summing(1), {}, "skipping absent values.", "covers 1 entity."),
+        (
+            _summing(1, left_out=[{"reason": "unit_unbound", "count": 2, "of": "entity_periods"}]),
+            {},
+            "covers 1 entity; 2 values left out that declare no unit.",
+            "covers 1 entity; 2 values left out that declare no unit.",
+        ),
+        (_counting("growth", kept={"entities": 1}), {}, "last year.", "last year: 1 entity kept."),
+        (_counting("growth", kept={"entities": 5}), _FLOW, "5 providers kept.", "5 entities kept."),
+        (
+            _counting(
+                "growth",
+                kept={"entities": 1},
+                left_out=[{"reason": "unmatched_key", "count": 2, "of": "entities"}],
+            ),
+            _FLOW,
+            "1 of 3 providers kept; 2 left out with no match on the other side.",
+            "1 of 3 entities kept; 2 left out with no match on the other side.",
+        ),
+        (
+            _counting(
+                "sum",
+                read={"left": "s1", "right": "s1"},
+                params={"on": {"financingProvider": "financingProvider"}},
+                kept={"entities": 5},
+            ),
+            _BOTH,
+            "report: 5 providers kept.",
+            "report: 5 entities kept.",
+        ),
+        (_keeping(_FROM_GBR), _FLOW, "for United Kingdom.", "that meet 1 condition."),
+        (
+            _keeping(
+                {"column": "financingProvider", "values": ["country/GBR", "country/FRA"]},
+                {"column": "time_period", "op": "ge", "operand": "2019"},
+            ),
+            _FLOW,
+            "for United Kingdom and France and from 2019.",
+            "that meet 2 conditions.",
+        ),
+        (
+            _keeping(
+                {"column": "financingProvider", "values": [f"country/A{n}" for n in range(4)]}
+            ),
+            _FLOW,
+            "for 4 providers.",
+            "that meet 1 condition.",
+        ),
+        (
+            _keeping({"column": "time_period", "values": ["2018", "2020"]}),
+            _FLOW,
+            "for 2018 and 2020.",
+            "that meet 1 condition.",
+        ),
+        (
+            _keeping({"column": "value", "op": "gt", "operand": 10}),
+            _FLOW,
+            "above 10.",
+            "above 10.",
+        ),
+        (_keeping(*[_FROM_GBR] * 4), _FLOW, "meet 4 conditions.", "meet 4 conditions."),
+        (
+            _counting("select", params={"window": {"start": "2018/2022", "end": "2018/2022"}}),
+            _FLOW,
+            ", 2018/2022.",
+            ", 2018/2022 to 2018/2022.",
+        ),
+    ],
+)
+def test_a_v2_sentence_says_what_it_counts_and_keeps(
+    step: Step, roles: dict[str, RoleNoun | None] | None, said: str, before: str
+) -> None:
+    """`before` is the sentence without `parties`, that of `/api`."""
+    vocabulary = _vocabulary({"country/GBR": "United Kingdom", "country/FRA": "France"})
+    read = {} if roles is None else {_ODA.content_version: roles}
+
+    def worded(parties: PartyNouns | None) -> str:
+        served = describe_steps(
+            [_retrieve("s1", _ODA), step], vocabulary, grain="year", parties=parties
+        ).served
+        assert served is not None
+        return str(served[1]["text"])
+
+    assert worded(read).endswith(said)
+    assert worded(None).endswith(before)
+
+
+@pytest.mark.parametrize(
+    ("under", "said"),
+    [
+        (_keeping(_FROM_GBR), "covers 9 recipients."),
+        (_counting("aggregate", params={"group_by": ["financingRecipient"]}), "9 recipients."),
+        (
+            _counting("rank", params={"rank_by": ["financingProvider"]}),
+            "9 pairs of provider and recipient.",
+        ),
+        (
+            _counting(
+                "share",
+                read={"numerator": "s1", "denominator": "s1"},
+                params={"numerator_by": ["financingRecipient"]},
+            ),
+            "covers 9 recipients.",
+        ),
+        (_counting("join", read={"left": "s1", "right": "s1"}), "covers 9 entities."),
+    ],
+    ids=["one-provider-kept", "providers-added", "both-kept", "shares-of-recipients", "unknown"],
+)
+def test_a_count_follows_the_roles_that_the_steps_under_it_leave(under: Step, said: str) -> None:
+    roles = {**_FLOW, "financingRecipient": RoleNoun("recipient", "recipients", "to")}
+    top = _summing(9).model_copy(update={"id": "s3", "input": "s2"})
+
+    served = describe_steps(
+        [_retrieve("s1", _ODA), under, top],
+        _vocabulary(),
+        grain="year",
+        parties={_ODA.content_version: roles},
+    ).served
+
+    assert served is not None and str(served[2]["text"]).endswith(said)
+
+
+def test_a_caveat_counts_the_parties_its_step_names() -> None:
+    step = _counting(
+        "growth",
+        kept={"entities": 1},
+        left_out=[{"reason": "unmatched_key", "count": 2, "of": "entities"}],
+    )
+    fact = CaveatFact(kind="coverage_gap", step="s2")
+    worded = []
+    for parties in ({_ODA.content_version: _FLOW}, None):
+        words = Words(vocabulary=_vocabulary(), evidence={}, parties=parties)
+        [caveat] = caveats([fact], words, steps=[_retrieve("s1", _ODA), step], grain="year")
+        worded.append(caveat["text"])
+
+    assert [text.split(" left out")[0] for text in worded] == ["2 providers", "2 entities"]

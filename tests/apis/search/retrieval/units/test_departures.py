@@ -623,6 +623,54 @@ def test_a_summed_group_counts_its_members_alone_and_names_the_residuals_it_bind
     )
 
 
+@pytest.mark.parametrize(
+    ("named_alone", "asked", "entities"),
+    [
+        pytest.param(frozenset(), "Africa", (), id="bound by the region"),
+        pytest.param(
+            frozenset({("destination", "DACAfricaUnallocated")}),
+            "Africa, unallocated by country (DAC), Africa",
+            ("Africa, unallocated by country (DAC)",),
+            id="named by the request",
+        ),
+    ],
+)
+def test_a_residual_beside_a_named_region_departs_only_where_the_request_named_it(
+    named_alone, asked, entities
+):
+    """Africa beside Ukraine binds Africa's residual buckets on a role with no group. An
+    unserved bucket is no place the request named, unless it named the bucket itself."""
+    bound = {
+        "country/GHA": "Ghana",
+        "country/KEN": "Kenya",
+        "country/UKR": "Ukraine",
+        "DACAfricaUnallocated": "Africa, unallocated by country (DAC)",
+    }
+    spec = served_spec()
+    resolved = (
+        spec.resolved.model_copy(
+            update={
+                "entities": [
+                    ResolvedEntity(ref=dcid, label=label, role="destination")
+                    for dcid, label in bound.items()
+                ]
+            }
+        )
+        .stating_unserved((("destination", "DACAfricaUnallocated"), ("destination", "country/KEN")))
+        .stating_named_sets(
+            (("destination", _AFRICA_GROUP, frozenset({"country/GHA", "country/KEN"})),),
+            named_alone,
+        )
+    )
+
+    (fact,) = spec_departure_facts(spec.model_copy(update={"resolved": resolved}), operations=())
+
+    assert (fact.code, fact.asked, fact.entities) == ("entity_unavailable", asked, entities)
+    assert [(held.label, held.size, held.entities) for held in fact.sets] == [
+        ("Africa", 2, ("Kenya",))
+    ]
+
+
 def test_a_group_with_no_node_names_the_residuals_of_the_total_its_role_keeps():
     """A resolver group ("Asia (DAC)") has no node to find its total by, so the role reading
     it as members keeps the total aside (`ResolvedSpec.group_totals`). CRS publishes every

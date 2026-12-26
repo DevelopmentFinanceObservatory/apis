@@ -157,7 +157,7 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.basis import identity_basis_record
 from dfo_apis.search.scope.axes.provider import elect_latest_window
-from dfo_apis.search.scope.axes.region import region_groups
+from dfo_apis.search.scope.axes.region import region_groups, stored_region_groups
 from dfo_apis.search.scope.build import build_part_scope, refusal_error
 from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
@@ -966,7 +966,7 @@ async def handle(
         )
         # A compiled scope may switch the region's reading, so its groups are restated.
         groups = (
-            None
+            stored_region_groups(read, index=get_index())
             if posted is None
             else posted.entity_groups
             if scope is None or posted.entity_groups is None

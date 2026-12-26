@@ -41,6 +41,7 @@ from dfo_apis.datasets.analysis.runner.planning import recipe_body
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisTooLarge,
     DerivedRoot,
+    LatestAsked,
     LocatedRoot,
     RecipeFrozen,
     RecipeNotMigrated,
@@ -132,6 +133,7 @@ class _Reread(_Frames):
 
     moved: dict[str, Frame] | None = None
     moves: int = 0
+    latest_asked: LatestAsked | None = None
 
     def read(self, root: LocatedRoot) -> Frame:
         self.reads.append(root.dataset.spec_id)
@@ -165,6 +167,23 @@ def test_check_2_gives_one_digest_for_the_legacy_tree_and_its_definition():
     assert legacy.startswith("out_")
     # Both runs read the mapped datasets at their heads, never the legacy roots.
     assert sorted(set(source.reads)) == [A2, B2]
+
+
+def test_a_recipe_is_proven_at_its_own_latest_year_where_its_definition_names_places():
+    """One of the two places stops in 2019, so a build of the definition would count from there."""
+    rows = [
+        ("country/KEN", "2019", 4.0),
+        ("country/KEN", "2020", 1.0),
+        ("country/UGA", "2019", 9.0),
+    ]
+    source = _Reread(frames={A2: _frame(rows), B2: _frame(rows)})
+    source.latest_asked = LatestAsked(named=dict.fromkeys((A2, B2), frozenset({"destination"})))
+
+    legacy, candidate = rows_digests(
+        _PAIR, _legacy_recipe(), _proven_definition(), inputs=_INPUTS, source=_stored(source)
+    )
+
+    assert legacy == candidate
 
 
 def test_an_input_is_mapped_with_its_one_year_and_its_group_totals(monkeypatch):

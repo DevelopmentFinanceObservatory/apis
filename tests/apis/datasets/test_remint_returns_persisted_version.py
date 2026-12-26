@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import json
 import zipfile
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 
@@ -25,7 +26,7 @@ from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite, WrittenVersion
-from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE, with_rebuilt_warnings
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import Tier
@@ -39,6 +40,7 @@ from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.text.citation import citation_line
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -283,6 +285,42 @@ def test_a_remint_of_a_stored_version_keeps_the_warnings_on_record(
     # A version's facts are fixed at its mint, so a re-mint serves the warnings on record.
     assert "un_system_unavailable" not in [w["code"] for w in first.json()["warnings"]]
     assert second.json()["warnings"] == first.json()["warnings"]
+
+
+def test_a_remint_states_that_the_figures_are_not_in_the_unit_asked_for(
+    version_store, monkeypatch: pytest.MonkeyPatch
+):
+    """The checks of the unit read the definition as one that asks for GDP in purchasing-power
+    dollars as current US dollars, which a new dataset cannot ask for."""
+    stat_vars = ["dcid:RemintOtherAmounts"]
+    client, _ = _client(version_store=version_store, stat_vars=stat_vars, arcs=_arcs(stat_vars))
+    states = serve.other_amounts_caution
+    unit = FacetBinding(state="request", request=UnitRequest(currency="USD", prices="current"))
+    ppp = {"stat_var": "dcid:worldBank/NY_GDP_MKTP_PP_CD", "facet_bindings": {"unit": unit}}
+
+    def minted() -> dict:
+        response = client.post("/api/datasets", json=_bundled(stat_vars))
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    first = minted()
+    monkeypatch.setattr(
+        serve,
+        "other_amounts_caution",
+        lambda requests, shape: states([replace(each, **ppp) for each in requests], shape),
+    )
+    second, third = minted(), minted()
+
+    [stated] = [each for each in second["warnings"] if each not in first["warnings"]]
+    assert (stated["code"], stated["severity"]) == ("unit_not_as_stated", "degraded")
+    assert "read worldBank/NY_GDP_MKTP_CD" in stated["message"]
+    before = _stored_fields(first)
+    assert _stored_fields(second) == before | {"warnings": [*first["warnings"], stated]}
+    assert _stored_fields(_snapshot(client, second)) == _stored_fields(second)
+    assert third["warnings"] == second["warnings"]
+
+    monkeypatch.setattr(serve, "other_amounts_caution", states)
+    assert _stored_fields(minted()) == before
 
 
 @pytest.mark.parametrize(
@@ -1106,3 +1144,13 @@ def test_a_head_hit_under_the_same_settings_serves_the_linked_bundle(
     assert [bundle["artifact_digest"] for bundle in _bundle_entries(got.json())] == [
         minted_bundle["artifact_digest"]
     ]
+
+
+@pytest.mark.parametrize("code", ["unit_not_as_stated", "unit_conversion_unavailable"])
+def test_a_rebuilt_unit_warning_takes_the_place_of_one_stored_under_either_code(code):
+    other = {"code": "empty_result", "message": "No rows."}
+    rebuilt = {"code": "unit_not_as_stated", "message": "In another unit."}
+
+    stored = [{"code": code, "message": "As before."}, other]
+
+    assert with_rebuilt_warnings(stored, [rebuilt]) == [rebuilt, other]

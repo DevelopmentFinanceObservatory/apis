@@ -41,25 +41,41 @@ import functools
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
-from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, UnitCell, unit_cell_from_json
+from dfo_frame_grammar.grammar import (
+    STAT_VAR_COLUMN,
+    TIME_PERIOD_COLUMN,
+    UnitCell,
+    unit_cell_from_json,
+)
 from pydantic import TypeAdapter, ValidationError
 
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
-from dfo_analysis_engine.kernel.columnar import no_sets
+from dfo_analysis_engine.kernel.columnar import distinct, in_periods, no_sets
 from dfo_analysis_engine.kernel.common import (
     Exclusions,
     FloorGrid,
     GapReason,
     KeyPairs,
+    Units,
     entity_roles,
 )
-from dfo_analysis_engine.kernel.compared_units import ComparedUnit
-from dfo_analysis_engine.kernel.keys import YearsHeld
+from dfo_analysis_engine.kernel.compared_units import (
+    ComparedUnit,
+    SharedPlaces,
+    places_unlike,
+    places_unsure,
+)
+from dfo_analysis_engine.kernel.keys import (
+    YearsHeld,
+    ZeroYears,
+    keys_without_row,
+    with_members_at_zero,
+)
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     Amounts,
@@ -81,7 +97,12 @@ from dfo_analysis_engine.run.amounts import (
     counted_twice,
     part_of_no_whole,
 )
-from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
+from dfo_analysis_engine.run.anchor import (
+    Asked,
+    ResolvedPeriods,
+    latest_period,
+    named_columns_under,
+)
 from dfo_analysis_engine.run.artifact import Exclusion
 from dfo_analysis_engine.run.calls import (
     DEFAULT_COVERAGE_FLOOR,
@@ -97,17 +118,20 @@ from dfo_analysis_engine.run.calls import (
     carry,
     refused_parameter,
 )
-from dfo_analysis_engine.run.checked_calls import ADDING, call_verb
+from dfo_analysis_engine.run.checked_calls import ADDING, call_verb, shared_places
 from dfo_analysis_engine.run.engine_refusals import CompositeComponent
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (
     WINDOW_BOUNDS,
     AggregateOpSpec,
+    FilterOpSpec,
+    GrowthOpSpec,
     OpSpecRequestVariant,
     OrderedThresholdPredicateRequest,
     ParameterInvalid,
     Populations,
+    RankOpSpec,
     RelativeYear,
     RollingRef,
     Verb,
@@ -116,12 +140,12 @@ from dfo_analysis_engine.spec.op_spec import (
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populations
 from dfo_analysis_engine.spec.steps import Step, TotalMembers
-from dfo_analysis_engine.verbs.aggregate import AggregateResult
+from dfo_analysis_engine.verbs.aggregate import ZERO_YEAR_AGGREGATIONS, AggregateResult
 from dfo_analysis_engine.verbs.compare import CompareResult
 from dfo_analysis_engine.verbs.filter import FilterResult
 from dfo_analysis_engine.verbs.growth import GrowthResult
 from dfo_analysis_engine.verbs.join import JoinResult
-from dfo_analysis_engine.verbs.rank import RankResult
+from dfo_analysis_engine.verbs.rank import RankResult, year_in_window
 from dfo_analysis_engine.verbs.sum_of import SumOfResult
 
 __all__ = [
@@ -177,6 +201,10 @@ type ComparesUnits = Callable[[UnitCell | None, Mapping[str, Any]], ComparedUnit
 frame's node of the computed tree (`Evaluation.tree`), which says what made it."""
 
 
+type CountsZeroYears = Callable[[Mapping[str, Any]], ZeroYears | None]
+"""The years without a row that a step over years of the frame a computed tree gives counts as zero."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class Policy:
     """How a tree is evaluated.
@@ -207,7 +235,15 @@ class Policy:
     state. `compared_unit` reads each unit as every two-sided step compares it, and has a quotient
     of two unlike units of money refused, and a step that puts the local currencies of several places
     into one figure (`kernel.compared_units`). `None` compares the cells as they are and divides any
-    pair."""
+    pair. `zero_years` gives, for the computed tree of the input of a mean or lowest value over
+    years, or of a change between two, the years without a row that it counts as zero
+    (`kernel.keys.ZeroYears`), and `None` for an input whose missing rows say nothing. `None`
+    counts none. In the latest period a step that reads it alone has a row of zero for each named
+    place or party it counts as zero for. `is_ratio` says of a unit whether its values are ratios,
+    and has a step that adds several years of them into one value refused, with the periods in the
+    refusal's `fix`, whatever steps are between it and the ratio. `None` refuses a sum of composed
+    units alone (`composed_unit_sum_unsupported`). `asked` says how a reader asked for the latest
+    period (`anchor.Asked`), and `None` leaves it to the recipe's rule."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -219,6 +255,9 @@ class Policy:
     states_coverage: bool = False
     input_refused: InputRefused | None = None
     compared_unit: ComparesUnits | None = None
+    zero_years: CountsZeroYears | None = None
+    is_ratio: Callable[[UnitCell], bool] | None = None
+    asked: Asked | None = None
 
     def __post_init__(self) -> None:
         if self.sums_by_members and self.input_refused is None:
@@ -458,7 +497,8 @@ class EvaluatedStep:
     it left out of its inputs with nobody asking it to (`dropped_keys`). `years_held` states how
     much of the years behind its values its rows have, where it makes one value of several years
     (`kernel.keys.YearsHeld`). `cells_short` is the grid of a step served below the coverage floor
-    (`calls.VerbCall.cells_short`)."""
+    (`calls.VerbCall.cells_short`). `unsure_at` are the places at which it takes two amounts together
+    that may be in two units (`kernel.compared_units.places_unsure`)."""
 
     node: int
     verb: str
@@ -471,7 +511,9 @@ class EvaluatedStep:
     exclusions: Exclusions = field(default_factory=Exclusions, repr=False)
     dropped_keys: tuple[DroppedKeys, ...] = field(default=(), repr=False)
     years_held: YearsHeld | None = field(default=None, repr=False)
+    keys_at_zero: Mapping[str, tuple[KeyPairs, ...]] = field(default_factory=dict, repr=False)
     cells_short: FloorGrid | None = None
+    unsure_at: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -547,7 +589,7 @@ def evaluate(
             )
             for index, root in roots.items()
         }
-    periods = _latest_period(recipe, roots)
+    periods = _latest_period(recipe, roots, asked=policy.asked)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
     call, tree, carried = walk.derived(recipe)
     checking = (
@@ -709,10 +751,13 @@ def _root_indices(tree: Mapping[str, Any]) -> Iterator[int]:
 
 
 def latest_period_of(
-    tree: Mapping[str, Any], input_frames: Mapping[int, RootFrame]
+    tree: Mapping[str, Any],
+    input_frames: Mapping[int, RootFrame],
+    *,
+    asked: Asked | None = None,
 ) -> ResolvedPeriods | None:
-    """The latest period `evaluate` counts the rolling op-specs of `tree` from, `None` for a
-    tree of fixed periods. Only the roots the period is taken over are admitted.
+    """The latest period `evaluate` counts the rolling op-specs of `tree` from under a policy with
+    `asked`, `None` for a tree of fixed periods. Only the roots the period is taken over are admitted.
 
     Raises:
         AnalysisRefused: `rolling_populations_differ`, `op_spec_invalid` for populations that
@@ -720,7 +765,7 @@ def latest_period_of(
         ValueError: A root the period is taken over has no frame.
     """
     reached = (node["root"] for node in anchor_roots_of(tree))
-    return _latest_period(tree, _admitted_roots(reached, input_frames))
+    return _latest_period(tree, _admitted_roots(reached, input_frames), asked=asked)
 
 
 def _admitted_roots(
@@ -746,7 +791,9 @@ def _admitted_roots(
     return admitted
 
 
-def _latest_period(tree: Mapping[str, Any], roots: Mapping[int, _Root]) -> ResolvedPeriods | None:
+def _latest_period(
+    tree: Mapping[str, Any], roots: Mapping[int, _Root], *, asked: Asked | None
+) -> ResolvedPeriods | None:
     """The latest period of a rolling `tree`, `None` for a tree of fixed periods."""
     stated: list[Any] = []
     for node in derived_nodes(tree):
@@ -767,7 +814,7 @@ def _latest_period(tree: Mapping[str, Any], roots: Mapping[int, _Root]) -> Resol
         reached.setdefault(
             (root.ref.spec_id, root.ref.content_version), (root.ref.spec_id, root.input)
         )
-    return latest_period(populations, list(reached.values()))
+    return latest_period(populations, list(reached.values()), asked=asked)
 
 
 def _anchored(
@@ -970,6 +1017,76 @@ def _holds_relative_year(op_spec: OpSpecRequestVariant, *, besides: frozenset[st
     return any(isinstance(value, RelativeYear) for value in (*bounds, *values))
 
 
+def _counts_zero_years(op_spec: OpSpecVariant) -> bool:
+    return isinstance(op_spec, GrowthOpSpec) or (
+        isinstance(op_spec, AggregateOpSpec | RankOpSpec)
+        and op_spec.aggregation in ZERO_YEAR_AGGREGATIONS
+    )
+
+
+def _years_added(op_spec: OpSpecVariant, frame: Frame) -> list[str]:
+    """The periods of `frame` that `op_spec` reads, where it adds two of them or more into one value.
+    Empty for any other call, and for one that names a column `frame` lacks."""
+    if not isinstance(op_spec, AggregateOpSpec | RankOpSpec) or op_spec.aggregation != "sum":
+        return []
+    if isinstance(op_spec, AggregateOpSpec):
+        keys = {*op_spec.group_by}
+    else:
+        keys = {*op_spec.rank_by, *op_spec.partition_by}
+        if op_spec.per_period:
+            keys.add(TIME_PERIOD_COLUMN)
+    table = frame.table
+    if TIME_PERIOD_COLUMN in keys or not keys <= {*table.column_names}:
+        return []
+    periods = distinct(table, TIME_PERIOD_COLUMN)
+    if (
+        isinstance(op_spec, RankOpSpec)
+        and op_spec.window_start is not None
+        and op_spec.window_end is not None
+    ):
+        start, end = int(op_spec.window_start), int(op_spec.window_end)
+        periods = [
+            period for period in periods if year_in_window(period, start_year=start, end_year=end)
+        ]
+        table = table.filter(in_periods(table, periods))
+    if len(periods) < 2:
+        return []
+    lines = table.group_by([*keys]).aggregate([(TIME_PERIOD_COLUMN, "count_distinct")])
+    counts = cast("list[int]", lines.column(f"{TIME_PERIOD_COLUMN}_count_distinct").to_pylist())
+    return periods if max(counts) > 1 else []
+
+
+def _refuse_ratios_added(
+    op_spec: OpSpecVariant, frame: Frame, *, is_ratio: Callable[[UnitCell], bool]
+) -> None:
+    """Refuse `composed_unit_sum_unsupported` for an `op_spec` that adds several years of ratios."""
+    if not (periods := _years_added(op_spec, frame)):
+        return
+    units = Units.of(frame.table).declared()
+    if units and all(map(is_ratio, units)):
+        raise AnalysisRefused(
+            Refusal.composed_unit_sum_unsupported(verb=op_spec.verb, unit=units[0], periods=periods)
+        )
+
+
+def _one_period(op_spec: OpSpecVariant) -> str | None:
+    """The one period whose rows a `rank` or `filter` keeps, `None` where it keeps those of others."""
+    if isinstance(op_spec, RankOpSpec):
+        return op_spec.window_end if op_spec.window_start == op_spec.window_end else None
+    if isinstance(op_spec, FilterOpSpec):
+        return next(
+            (
+                str(each.value)
+                for each in op_spec.predicates
+                if each.kind == "ordered_threshold"
+                and each.column == TIME_PERIOD_COLUMN
+                and each.op == "eq"
+            ),
+            None,
+        )
+    return None
+
+
 @dataclass(kw_only=True)
 class _Walk:
     roots: Mapping[int, _Root]
@@ -984,6 +1101,39 @@ class _Walk:
         they are not known and a step above takes a difference, so it may be one itself."""
         amounts = self.roots[root].input.amounts
         return amounts is not None and (taken or amounts.parts is not None)
+
+    def _named_at_zero(
+        self, op_spec: OpSpecVariant, read: Input, tree: Mapping[str, Any]
+    ) -> tuple[Input, dict[str, tuple[KeyPairs, ...]], tuple[DroppedKeys, ...]]:
+        """`read`, the input `tree` computed, with a row of zero in the latest period for each line
+        of a named place or party that has no row there, where `op_spec` reads that period alone
+        and the period counts as zero for the line (`Policy.zero_years`), and the named by it. Beside them
+        are the named that a filter to that period alone leaves out, which have no row in it."""
+        asked, count = self.policy.asked, self.policy.zero_years
+        if asked is None:
+            return read, {}, ()
+        period = asked.period if self.periods is None else self.periods.period
+        if period is None or _one_period(op_spec) != period:
+            return read, {}, ()
+        columns = named_columns_under(tree, read.frame.columns, asked.named)
+        if not columns:
+            return read, {}, ()
+        frame, named = read.frame, ()
+        if count is not None and (zeros := count(tree)) is not None:
+            frame, named = with_members_at_zero(frame, zeros, members_by=columns, year=period)
+        without: tuple[DroppedKeys, ...] = ()
+        alone = isinstance(op_spec, FilterOpSpec) and len(op_spec.predicates) == 1
+        if alone and (lacking := keys_without_row(frame.table, columns, year=period)):
+            keys = tuple(tuple(member for _, member in key) for key in lacking)
+            members = tuple(member for (member,) in keys) if len(columns) == 1 else ()
+            without = (
+                DroppedKeys(
+                    slot="data", keys=keys, without_rows=members, reason="no_figure_in_period"
+                ),
+            )
+        if named:
+            read = replace(read, frame=frame)
+        return read, {period: named} if named else {}, without
 
     def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
         """`node` computed, its computed tree, and how its facts were copied from its roots'
@@ -1029,12 +1179,28 @@ class _Walk:
             units[slot] = self.policy.compared_unit(cell, trees[slot])
             return units[slot]
 
+        def two_sides() -> tuple[ComparedUnit, ComparedUnit, SharedPlaces] | None:
+            """The two sides that `units` has, with the places at which the call takes them
+            together, `None` where it compared none."""
+            if len(units) != 2:
+                return None
+            second = next(slot for slot in units if slot != "frame_ref")
+            between = functools.partial(shared_places, built, inputs["frame_ref"], inputs[second])
+            return units["frame_ref"], units[second], between
+
         try:
             built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
             if (refused_by := self.policy.input_refused) and not _keeps_variables(built):
                 for slot, each in inputs.items():
                     if (refusal := refused_by(each.frame, trees[slot])) is not None:
                         raise AnalysisRefused(replace(refusal, fix={**refusal.fix, "slot": slot}))
+            if self.policy.is_ratio is not None:
+                _refuse_ratios_added(
+                    built, inputs["frame_ref"].frame, is_ratio=self.policy.is_ratio
+                )
+            inputs["frame_ref"], at_zero, without = self._named_at_zero(
+                built, inputs["frame_ref"], trees["frame_ref"]
+            )
             call = call_verb(
                 built,
                 inputs,
@@ -1051,6 +1217,9 @@ class _Walk:
                 compared_unit=None if self.policy.compared_unit is None else compared,
                 with_amounts=memberships is not None and memberships.check,
                 most_amounts=None if memberships is None else memberships.most_rows,
+                zeros=self.policy.zero_years(trees["frame_ref"])
+                if self.policy.zero_years is not None and _counts_zero_years(built)
+                else None,
             )
         except AnalysisRefused as refused:
             if refused.code is RefusalCode.CROSS_FRAME_UNIT_UNBOUND and self.policy.compared_unit:
@@ -1070,11 +1239,23 @@ class _Walk:
                         and any(each.of_place for each in units.values())
                     )
                 )
+                unlike = others = frozenset[str]()
+                if (sides := two_sides()) is not None:
+                    one, other, between = sides
+                    unlike = places_unlike(one, other, between)
+                    others = between(one.place, other.place) - unlike
+                # Two series that are no one unit at a place are paired at one place already.
+                apart = apart and not unlike
                 mixed = refused.code is RefusalCode.UNIT_HETEROGENEOUS
-                if apart or (not mixed and all(each.money for each in units.values())):
+                if apart or unlike or (not mixed and all(each.money for each in units.values())):
                     found = {
                         "sides": {slot: dict(each.about) for slot, each in units.items()},
                         **({"places_apart": True} if apart else {}),
+                        **(
+                            {"unlike_at": sorted(unlike), "alike_elsewhere": bool(others)}
+                            if unlike
+                            else {}
+                        ),
                     }
                     fix = {**refused.refusal.fix, **found}
                     refused.refusal = replace(refused.refusal, fix=fix)
@@ -1108,11 +1289,16 @@ class _Walk:
                         exclusions=call.result.exclusions,
                         sides=call.sides,
                     )
-                ),
+                )
+                + without,
                 years_held=call.result.years_held
                 if isinstance(call.result, AggregateResult | RankResult)
                 else None,
+                keys_at_zero=call.result.keys_at_zero
+                if isinstance(call.result, GrowthResult)
+                else at_zero,
                 cells_short=call.cells_short,
+                unsure_at=frozenset() if (sides := two_sides()) is None else places_unsure(*sides),
             )
         )
         rule = call.carry_rule

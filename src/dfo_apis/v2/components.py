@@ -89,11 +89,14 @@ from dfo_apis.v2.component_render import (
     attach_drawing,
     attach_saved_history,
     component_draw_scope,
+    description_deadline,
     encoded,
     limited,
     mark_withdrawn_history,
+    stating_ranks,
 )
 from dfo_apis.v2.contract import header_const
+from dfo_apis.v2.frame_rows import ordinal_of
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
 from dfo_apis.v2.problems import ProblemError
@@ -606,6 +609,7 @@ def _get(
         presentation_view and revision is not None
     )
     preview = ComponentPreview() if format_ == "png" else None
+    describe_by = description_deadline() if format_ == "json" else None
     tag = attach_drawing(
         body,
         selected,
@@ -613,6 +617,7 @@ def _get(
         legacy_frames=legacy_frames,
         frozen_revision=frozen_revision,
         preview=preview,
+        describe_by=describe_by,
     )
     if tag:
         tags.append(tag)
@@ -621,8 +626,8 @@ def _get(
             _state_staleness([body], runtime=runtime)
         mark_withdrawn_history([body], store=runtime.store)
         # A saved chart is a projection of the original draw, never an edit validator.
-        raw = encoded(_response_body(body, chart=True))
-        if not _fits(raw, counted=lambda: encoded(_counted_body(body))):
+        raw = _json_within_bound(_response_body(body, chart=True))
+        if raw is None:
             raise limited("The component projection must fit in 2 MiB.")
         result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
         result.headers.update(window.headers())
@@ -669,6 +674,7 @@ def _get(
                     runtime=runtime,
                     legacy_frames=legacy_frames,
                     saved=item if frozen else None,
+                    describe_by=describe_by,
                 )
             except ProblemError as exc:
                 if exc.code not in {
@@ -744,9 +750,9 @@ def _get(
             media_type = "image/png"
             fits = len(raw_body) <= ROW_ENVELOPE_BYTES
         case _:
-            raw_body, media_type = encoded(_response_body(body)), "application/json"
-            fits = _fits(raw_body, counted=lambda: encoded(_counted_body(body)))
-    if not fits:
+            raw_body, media_type = _json_within_bound(_response_body(body)), "application/json"
+            fits = raw_body is not None
+    if raw_body is None or not fits:
         raise limited("The component response must fit in 2 MiB. Read its items separately.")
     result = cached_response(
         request,
@@ -769,6 +775,28 @@ def _fits(raw: bytes, *, counted: Callable[[], bytes]) -> bool:
     return len(raw) <= ROW_ENVELOPE_BYTES or len(counted()) <= ROW_ENVELOPE_BYTES
 
 
+def _json_within_bound(response: dict[str, Any]) -> bytes | None:
+    """`response` as JSON, `None` where it is over the 2 MiB bound (`_fits`). A page over it leaves
+    out the descriptions of its items, the last item's first, until the rest fits, so no card or
+    row is refused for a description. The bound does not count the description of one component
+    read by itself, which is always sent."""
+    items = [item for item in response.get("items", ()) if isinstance(item, dict)]
+    described = [item for item in items if "description" in item]
+    while True:
+        raw = encoded(response)
+        if len(raw) <= ROW_ENVELOPE_BYTES:
+            return raw
+        counted = _counted_body(response)
+        counted.pop("description", None)
+        over = len(encoded(counted)) - ROW_ENVELOPE_BYTES
+        if over <= 0:
+            return raw
+        if not described:
+            return None
+        while over > 0 and described:
+            over -= len(encoded(described.pop().pop("description")))
+
+
 def _counted_body(body: Mapping[str, Any]) -> dict[str, Any]:
     """`body` with the rows it and its expanded items draw cut to the members the bound counts
     (`selection.counted_row`)."""
@@ -786,8 +814,10 @@ def _counted_body(body: Mapping[str, Any]) -> dict[str, Any]:
 def _item_bytes(item: Mapping[str, Any]) -> int:
     """At most the bytes the bound counts of what `item` adds to an expanded page's response: its
     encoding without the drawn chart, which `_response_body` drops, and without its rows'
-    variable names (`_counted_body`), and with its separator."""
+    variable names (`_counted_body`), and with its separator. A description is not counted: it is
+    left out of a response it does not fit in (`_json_within_bound`)."""
     counted = _counted_body(item)
+    counted.pop("description", None)
     if isinstance(payload := counted.get("payload"), dict):
         counted["payload"] = {k: v for k, v in payload.items() if k != "chart"}
     return len(encoded(counted)) + 1
@@ -844,6 +874,10 @@ def _legacy(
     projection = legacy_card_projection(runtime.store, selected, record)
     if projection is None:
         raise _missing()
+    if selected.drawn_version is not None:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+            version = v2_versions.get_version(tx, selected.drawn_version)
+        projection = stating_ranks(projection, ordinal_of(runtime, version))
     raw = encoded(projection)
     if len(raw) > ROW_ENVELOPE_BYTES:
         raise limited("The legacy projection must fit in 2 MiB.")

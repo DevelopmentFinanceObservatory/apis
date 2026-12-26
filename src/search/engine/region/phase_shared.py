@@ -7,7 +7,7 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.families.shape import identity_shape_for
+from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
 from dfo_apis.search.families.values.bound_values import (
     on_ratio_class,
     read_held_families,
@@ -57,6 +57,7 @@ from dfo_apis.search.retrieval.units.unit_refs import satisfies as unit_satisfie
 from dfo_apis.search.runtime.degraded_reads import carry, recording_degraded_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_unit
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.recipes import (
@@ -312,8 +313,17 @@ def own_base_year(
 
 def candidate_unit(state: ResolveState, cand: _Candidate) -> IdentityUnitRequest | None:
     """The unit request `cand` is served under: its own where it takes another base year than
-    the part's (`own_base_year`), else the part's."""
+    the part's (`own_base_year`), else the part's. None for one declared in the unit asked for,
+    which answers as it is (`asks_for_declared_unit`)."""
+    if cand.as_declared:
+        return None
     return state.unit_request if cand.unit is None else unit_request_of(cand.unit)
+
+
+def candidate_unit_bound(state: ResolveState, cand: _Candidate) -> BoundUnitRequest | None:
+    """The part's bound unit, `None` for a candidate that answers without it
+    (`_Candidate.as_declared`)."""
+    return None if cand.as_declared else state.bound_unit_outcome
 
 
 def unit_conversion_refusal(
@@ -373,6 +383,32 @@ def unit_conversion_refusal(
     )
 
 
+def asks_for_declared_unit(state: ResolveState, shape: ShapeDraft) -> bool:
+    """Whether the leg asks for the unit that the series of `shape` is declared in
+    (`declared_unit`), so that the series answers as it is. Where the words name no base year, any
+    declared one is what they ask for. On route 4 of `/v2` alone, as `own_base_year` is."""
+    unit = state.unit_request
+    if unit is None or not settles_base_years():
+        return False
+    declared = declared_unit((shape.pop_type_dcid, shape.meas_prop_dcid))
+    if declared is None:
+        return False
+    asked = unit.model_dump(exclude_none=True)
+    if (state.unit_request_basis or {}).get("base_year") == "declared_default":
+        asked["base_year"] = declared["base_year"]
+    return asked == declared
+
+
+def drop_unit_request(state: ResolveState) -> None:
+    """Have the leg read as if no unit were asked."""
+    state.unit_request = None
+    state.bound_unit_outcome = None
+    state.unit_facet_filter = None
+    state.bound_facet_axes = {}
+    state.unit_request_basis = None
+    state.unit_elected_selections = None
+
+
 def withdraw_typed_unit(state: ResolveState, exc: UnitConversionRefusal) -> bool:
     """Whether the leg answers without its unit request instead of refusing it, for a unit
     election refused for conversion (`UNIT_CONVERSION_REFUSALS`).
@@ -388,12 +424,7 @@ def withdraw_typed_unit(state: ResolveState, exc: UnitConversionRefusal) -> bool
     if not state.unit_text_best_effort or state.unit_text is None:
         return False
     stated = _answer_states_unit_text(state)
-    state.unit_request = None
-    state.bound_unit_outcome = None
-    state.unit_facet_filter = None
-    state.bound_facet_axes = {}
-    state.unit_request_basis = None
-    state.unit_elected_selections = None
+    drop_unit_request(state)
     if stated:
         return True
     warning = Warning(

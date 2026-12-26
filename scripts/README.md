@@ -238,13 +238,13 @@ By hand, when `tests/data_tools/indexes/origin_catalogue/serving/test_fixture.py
 
 ## `series_prices.py`
 
-Writes `packages/dfo-data-tools/src/dfo_data_tools/indexes/origin_catalogue/tables/data/series_prices.toml`: the currency and the prices of the amounts of money whose variables do not state them in the graph, the collection whose base year each shares, and the publisher's name of each series whose name in the graph states another base year. It reads the titles in one origin catalogue build, the World Bank's own list of its World Development Indicators, and the packaged taxonomy.
+Writes `packages/dfo-data-tools/src/dfo_data_tools/indexes/origin_catalogue/tables/data/series_prices.toml`: the currency and the prices of the amounts of money whose variables do not state them in the graph, the collection whose base year each shares, the places whose series in constant local currency have no one base year, and the publisher's name of each series whose name in the graph states another base year. It reads the titles in one origin catalogue build, the World Bank's own list of its World Development Indicators, the packaged taxonomy, and the served values of every country, for which it needs `SEARCH_GRAPH_BASE` and `SEARCH_GRAPH_TOKEN`, as the script below does.
 
 ```bash
-uv run python scripts/series_prices.py <catalogue build directory> <World Bank list>
+uv run --env-file .env python scripts/series_prices.py <catalogue build directory> <World Bank list>
 ```
 
-At each graph release, run the check. It compares the served values of every series at constant prices with its pair at current prices, and fails where the series of one collection no longer share a base year, as after the World Bank rebases some of them. It also fails where the graph no longer gives a series listed as misnamed the name listed for it: write the file again, and the entry goes. It needs `SEARCH_GRAPH_BASE` and `SEARCH_GRAPH_TOKEN`, as the script below does.
+At each graph release, run the check. It compares the served values of every series at constant prices with its pair at current prices in every country, and fails where the series of one collection no longer share a base year, as after the World Bank rebases some of them. In local currency it fails where a place that the file does not list has no one base year, and where a listed one has: write the file again and read the difference. A place has no one base year where no year is proven, where two series or more share another year, or where more than two are 1% or further from their pair in the base year. It also fails where the graph no longer gives a series listed as misnamed the name listed for it: write the file again, and the entry goes.
 
 ```bash
 uv run --env-file .env python scripts/series_prices.py --check

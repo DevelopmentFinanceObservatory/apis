@@ -16,7 +16,7 @@ import pytest
 
 from dfo_apis.datasets.versions.storage.version_store import (
     fill_year_coverage,
-    refresh_reporter_verdict,
+    refresh_rebuilt_warnings,
 )
 from dfo_apis.maintenance.upkeep import run_rewrite_warnings
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -63,6 +63,11 @@ _OLD_WITHHELD: StoredWarning = {
     "code": "withheld_by_registry",
     "severity": "warn",
     "message": old_withheld("Rate", ONE_WITHHELD),
+}
+_IN_ANOTHER_UNIT: StoredWarning = {
+    "code": "unit_not_as_stated",
+    "severity": "degraded",
+    "message": "Its figures are in purchasing-power dollars.",
 }
 
 
@@ -419,10 +424,10 @@ def _wait_for_a_lock_wait(live_store, *, seconds: float = 30.0) -> None:
 
 
 def test_a_reporter_verdict_refresh_keeps_a_warning_rewrite_committed_under_it(live_store):
-    """A rewrite of a row's warnings holds the row while a mint's `refresh_reporter_verdict`
+    """A rewrite of a row's warnings holds the row while a mint's `refresh_rebuilt_warnings`
     reads it. The refresh waits for the rewrite to commit and reads the rewritten warnings, so
-    it writes its verdict beside the rewrite in the column and the body, and the rewrite is
-    kept."""
+    it writes its verdict, and the warning of the unit asked for, beside the rewrite in the column
+    and the body, and the rewrite is kept."""
     subject = f"spec_verdict_{uuid4().hex}"
     _insert(live_store, subject, warnings=[_OLD_WITHHELD])
     rewritten = [new_withheld("Rate", ONE_WITHHELD)]
@@ -436,7 +441,7 @@ def test_a_reporter_verdict_refresh_keeps_a_warning_rewrite_committed_under_it(l
             coverage={},
             citation={},
             trace={},
-            warnings=[_COMBINED_TWO],
+            warnings=[_COMBINED_TWO, _IN_ANOTHER_UNIT],
         ),
     )
     failures: list[BaseException] = []
@@ -444,7 +449,7 @@ def test_a_reporter_verdict_refresh_keeps_a_warning_rewrite_committed_under_it(l
     def refresh() -> None:
         try:
             with live_store.transaction() as tx:
-                refresh_reporter_verdict(tx, record)
+                refresh_rebuilt_warnings(tx, record)
         except BaseException as exc:  # Carried to the test thread, which asserts on it.
             failures.append(exc)
 
@@ -467,5 +472,5 @@ def test_a_reporter_verdict_refresh_keeps_a_warning_rewrite_committed_under_it(l
 
     assert not refreshing.is_alive() and failures == []
     ((_xmin, column, body),) = _rows(live_store, [subject]).values()
-    assert column == [*rewritten, _COMBINED_TWO]
-    assert cast(dict, body)["warnings"] == [*rewritten, _COMBINED_TWO]
+    assert column == [*rewritten, _COMBINED_TWO, _IN_ANOTHER_UNIT]
+    assert cast(dict, body)["warnings"] == column

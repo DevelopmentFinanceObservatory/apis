@@ -49,8 +49,9 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping, Sequence, Set
-from dataclasses import dataclass
-from typing import cast
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
@@ -68,7 +69,7 @@ from dfo_data_tools.assembler.mint.provenance import (
     lineage_only,
     warning_caveats,
 )
-from dfo_data_tools.assembler.mint.selection import selection_facts
+from dfo_data_tools.assembler.mint.selection import in_stated_units, selection_facts
 from dfo_data_tools.assembler.mint.source_refs import renamed_source_refs, source_dcids, source_refs
 from dfo_data_tools.description.records.facts import CaveatFact, DescriptionRecord, SelectionFacts
 from dfo_data_tools.description.records.steps import VersionRef
@@ -93,12 +94,19 @@ class DescribedRevision:
     """The card revision a description describes, and where its words come from.
 
     `live` marks a render, whose description includes `rendering: "live"` and the frame it drew
-    on, and is stored nowhere."""
+    on, and is stored nowhere. `v2` marks a card of `/v2`, whose description links the routes
+    there. `names` are the words the version's build gave the datasets its steps name, by id, which
+    a calculation's steps read in place of any other: two datasets of one title are told apart in
+    them. `stored_names` are those it read for anything else, by dcid, which name what has no name
+    today, marked `at_mint`."""
 
     vocabulary_source: VocabularySource
     component_id: str
     revision: int
     live: bool = False
+    v2: bool = False
+    names: Mapping[str, str] = field(default_factory=dict)
+    stored_names: Mapping[str, str] = field(default_factory=dict)
 
 
 def with_card_description(
@@ -150,8 +158,22 @@ def with_card_description(
         return minted
     component = cast("Mapping[str, object]", renamed_source_refs(minted.component, names))
     vocabulary = _card_vocabulary(
-        vocabulary=described.vocabulary_source.current(), resolved_frame=resolved_frame
+        vocabulary=described.vocabulary_source.current(),
+        resolved_frame=resolved_frame,
+        names=described.names,
     )
+    stored = {
+        ref: name
+        for ref, name in described.stored_names.items()
+        # A label that repeats its dcid is no name.
+        if vocabulary.label(ref) in (None, ref) and vocabulary.unit_noun(ref) is None
+    }
+    if stored:
+        vocabulary = _card_vocabulary(
+            vocabulary=vocabulary,
+            resolved_frame=resolved_frame,
+            names={**described.names, **stored},
+        )
     frame_ref = resolved_frame.frame_ref
     frame = (
         VersionRef(id=frame_ref.spec_id, content_version=frame_ref.content_version)
@@ -200,6 +222,8 @@ def with_card_description(
             warnings=warning_caveats(minted.provenance),
             inputs=resolved_frame.input_records,
             marked=marked,
+            v2=described.v2,
+            stated=in_stated_units(selection, series=series, resolved_frame=resolved_frame),
         )
     else:
         return minted
@@ -207,8 +231,21 @@ def with_card_description(
         minted,
         component=component,
         provenance=lineage_only(minted.provenance),
-        description=description,
+        description=_marked_at_mint(description, stored) if stored else description,
     )
+
+
+def _marked_at_mint(served: Any, stored: Mapping[str, str]) -> Any:
+    """`served` with `at_mint` on each reference that has its name from `stored`."""
+    if isinstance(served, list):
+        return [_marked_at_mint(each, stored) for each in served]
+    if not isinstance(served, dict):
+        return served
+    marked = {name: _marked_at_mint(each, stored) for name, each in served.items()}
+    ref = served.get("ref", served.get("stat_var"))
+    if isinstance(ref, str) and ref in stored and served.get("label") == stored[ref]:
+        marked["at_mint"] = True
+    return marked
 
 
 def lead_periods(minted: MintedComponent, *, member: str) -> dict[str, frozenset[str]]:
@@ -284,7 +321,12 @@ def _change_left_out_caveats(minted: MintedComponent) -> list[CaveatFact]:
     return [CaveatFact(kind="change_left_out", periods=list(change.periods), reason=change.reason)]
 
 
-def _card_vocabulary(*, vocabulary: Vocabulary, resolved_frame: ResolvedFrame) -> Vocabulary:
+def _card_vocabulary(
+    *,
+    vocabulary: Vocabulary,
+    resolved_frame: ResolvedFrame,
+    names: Mapping[str, str] = MappingProxyType({}),
+) -> Vocabulary:
     """`vocabulary` with the frame's labels, its variables' descriptions
     (`ResolvedFrame.descriptions`) and its cited sources' document facts added where it names
     none, built through `build_vocabulary` under the graph generation and catalogue build the
@@ -294,7 +336,7 @@ def _card_vocabulary(*, vocabulary: Vocabulary, resolved_frame: ResolvedFrame) -
     frame has (`ResolvedFrame.input_records`) is labelled by its title in those words
     (`version_title`), as the Datasets description door labels it. Where the frame labels a
     variable under its `dcid:` ref and its bare dcid, the bare one is the variable's own name, and
-    the other says what the rows have of it, such as ranks."""
+    the other says what the rows have of it, such as ranks. `names` go before every other label."""
     given = resolved_frame.labels
     labels = {ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in given.items()} | {
         ref: label for ref, label in given.items() if not ref.startswith(STAT_VAR_REF_PREFIX)
@@ -333,4 +375,4 @@ def _card_vocabulary(*, vocabulary: Vocabulary, resolved_frame: ResolvedFrame) -
         for held in resolved_frame.input_records
         if (title := version_title(held, described)) is not None
     }
-    return built(labels | titles) if titles else described
+    return built(labels | titles | dict(names)) if titles or names else described

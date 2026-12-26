@@ -71,6 +71,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import (
     COVERAGE_ROLE_AXES,
     SeriesSelection,
 )
+from dfo_data_tools.indexes.series_coverage.reads.series_years import KeptYears
 from dfo_data_tools.indexes.series_coverage.schema import (
     DONOR_COLUMN,
     RECIPIENT_COLUMN,
@@ -377,13 +378,18 @@ def counted_rows(plan: ReadPlan, elected: Mapping[str, int] | None) -> frozenset
 
 
 def answer_headline(
-    plan: ReadPlan, coverage_index: CoverageIndex, *, date_request: DateRequest | None
+    plan: ReadPlan,
+    coverage_index: CoverageIndex,
+    *,
+    date_request: DateRequest | None,
+    kept_years: KeptYears | None = None,
 ) -> Headline | None:
     """The headline of a role-bearing plan: the latest year its served rows reach inside its
     years clipped to the years the request names (`DateRequest.window`), with that year's
     counts, and under `latest` the year the read elected (`latest_election`), with the
     counts of the observation groups with data in that year. The rows a conversion leaves out
-    (`ReadPlan.omitted`) count for nothing. The clip keeps the count inside the years the
+    (`ReadPlan.omitted`) count for nothing, nor do the years `kept_years` leaves out of a
+    group. The clip keeps the count inside the years the
     headline names: a span counted back from now that keeps its request reads every span it
     may settle on (`dates.read_window`), years before the ones it names. Under `latest` it
     states the observation groups with no value in the served year
@@ -411,6 +417,7 @@ def answer_headline(
         first_year=first,
         last_year=last,
         elected=elected,
+        kept_years=kept_years,
     )
     if headline is None or elected is None:
         return headline
@@ -497,10 +504,11 @@ def headline_from_coverage_index(
     last_year: int | None = None,
     elected: Mapping[str, int] | None = None,
     latest_read: LatestRead | None = None,
+    kept_years: KeptYears | None = None,
 ) -> Headline | None:
     """Build the exact latest-year headline for `variables` under `bound`, counting only the
     `served` rows inside `[first_year, last_year]` less the `excluded` `(variable, role,
-    dcid)` rows, so the headline names the year the preview's points reach. A `latest`
+    dcid)` rows and the years `kept_years` leaves out of a group, so the headline names the year the preview's points reach. A `latest`
     read passes the year each variable `elected` (`CoverageIndex.headline`), and once it has
     read, what it observed in `latest_read`, keyed by `(variable, recipient, donor)`.
     Exclude groups the preview read but did not serve from that year's counts. Compute
@@ -528,6 +536,7 @@ def headline_from_coverage_index(
         elected=elected,
         include=named_window.opt_in if named_window is not None else frozenset(),
         latest_read=latest_read,
+        kept_years=kept_years,
     )
     if result is None:
         return None

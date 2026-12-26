@@ -183,8 +183,8 @@ STATED_CHOICE_NOT_APPLIED = "stated_choice_not_applied"
 # The app has loaded no conversion catalogue yet, so a currency answer states no
 # unit_conversion offer. The null says nothing about whether it converts.
 UNIT_CONVERSION_UNAVAILABLE = "unit_conversion_unavailable"
-# A unit request's conversion tables cover only part of the years the answer serves, so the
-# answer shows the longest run they cover (`convertibility.unit_request_period`). It
+# A unit request's conversion tables convert only part of the answer's rows, so the answer
+# shows the run converting the most years (`convertibility.unit_request_period`). It
 # discloses a `year_unavailable` departure.
 DATE_COVERAGE_PARTIAL = "date_coverage_partial"
 # An answer to a question naming two or more currencies of an exchange rate states which

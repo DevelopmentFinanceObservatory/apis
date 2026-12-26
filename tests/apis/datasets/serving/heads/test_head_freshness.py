@@ -85,6 +85,7 @@ from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.materialise.frames.content_version import recipe_dependency_fingerprint
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
@@ -396,6 +397,28 @@ def test_a_revoked_head_is_not_confirmed_by_an_unchanged_source(
 
     assert rig.materialisation_runs() - runs == builds
     assert (rig.transport.requests > 0) == bool(builds)
+
+
+@pytest.mark.parametrize("revoked", [False, True], ids=["readable", "revoked"])
+def test_a_unit_that_only_renames_the_figures_is_built_again_for_a_readable_version_alone(
+    version_store, monkeypatch, revoked: bool
+):
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    runs = rig.materialisation_runs()
+
+    def refuse(_stored, _requests):
+        raise RecipeNotDeclaredError("exemplar", cause="nominal_undeclared")
+
+    monkeypatch.setattr(current, "refuse_relabelled", refuse)
+    if revoked:
+        _revoke_head(rig, minted.content_version)
+    rig.clock.at += _MAX_AGE + timedelta(seconds=1)
+
+    with pytest.raises(RecipeNotDeclaredError) if revoked else nullcontext():
+        rig.serve()
+
+    assert rig.materialisation_runs() - runs == (not revoked)
 
 
 @pytest.mark.parametrize("state", ["full-list", "scope-unsettled", "old-donor-membership"])

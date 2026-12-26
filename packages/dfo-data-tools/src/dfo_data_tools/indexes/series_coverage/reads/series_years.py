@@ -82,6 +82,12 @@ class SeriesYears:
         columns = (key_values(self.key_rows[column]) for column in SERIES_COLUMNS)
         return list(zip(*columns, strict=True))
 
+    def held_variables(self) -> frozenset[str]:
+        """The variables of the observation groups."""
+        column = self.key_rows.combine_chunks()[VARIABLE_COLUMN]
+        dictionary = cast("pa.DictionaryArray", column.chunk(0)).dictionary
+        return frozenset(decode_codes(dictionary, np.unique(dictionary_codes(column))))
+
     def year_bits(self) -> list[int]:
         """Each observation group's year mask as one integer, word `w` at bit `64 * w`, in order."""
         bits = [0] * self.series
@@ -104,6 +110,26 @@ class SeriesRead:
     firsts: np.ndarray
     row_masks: np.ndarray
     row_keys: np.ndarray
+
+
+def _party_pairs(rows: pa.Table) -> tuple[list[tuple[str, str]], np.ndarray]:
+    """The distinct `(recipient, donor)` pairs of `rows`, from its dictionary columns, and each
+    row's position among them."""
+    rows = rows.combine_chunks()
+    recipient = cast("pa.DictionaryArray", rows[RECIPIENT_COLUMN].chunk(0))
+    donor = cast("pa.DictionaryArray", rows[DONOR_COLUMN].chunk(0))
+    width = len(donor.dictionary)
+    codes, positions = np.unique(
+        dictionary_codes(rows[RECIPIENT_COLUMN]).astype(np.int64) * width
+        + dictionary_codes(rows[DONOR_COLUMN]),
+        return_inverse=True,
+    )
+    pairs = zip(
+        decode_codes(recipient.dictionary, codes // width),
+        decode_codes(donor.dictionary, codes % width),
+        strict=True,
+    )
+    return list(pairs), positions.reshape(-1)
 
 
 def series_codes(table: pa.Table) -> np.ndarray:
@@ -146,32 +172,88 @@ def keeping(
 ) -> SeriesYears | None:
     """`found` with each observation group's years narrowed to `kept_years`, less the observation group left
     with none. None when none is left."""
-    masks = found.masks.copy()
-    by_pair: dict[tuple[str, str], np.ndarray | None] = {}
-    for i, (_variable, recipient, donor) in enumerate(found.keys()):
-        pair = (recipient, donor)
-        if pair not in by_pair:
-            years = kept_years(recipient, donor)
-            by_pair[pair] = (
-                None
-                if years is None
-                else np.array(
-                    horizon.masks_from_years(
-                        y for y in years if horizon.epoch_year <= y <= horizon.max_year
-                    ),
-                    dtype=np.uint64,
-                )
-            )
-        if (mask := by_pair[pair]) is not None:
-            masks[i] &= mask
+    return _narrowed(found, found.masks & kept_masks(found.key_rows, kept_years, horizon=horizon))
+
+
+def kept_masks(rows: pa.Table, kept_years: KeptYears, *, horizon: YearHorizon) -> np.ndarray:
+    """The `(rows, mask_words)` year masks `kept_years` keeps of each row of `rows`, from its
+    recipient and provider. Asked once per distinct pair of them."""
+    pairs, positions = _party_pairs(rows)
+    every = np.full(horizon.mask_words, np.iinfo(np.uint64).max, dtype=np.uint64)
+    masks_by_years: dict[frozenset[int], np.ndarray] = {}
+    kept = np.empty((len(pairs), horizon.mask_words), dtype=np.uint64)
+    for i, (recipient, donor) in enumerate(pairs):
+        years = kept_years(recipient, donor)
+        if years is None:
+            kept[i] = every
+            continue
+        held = frozenset(years)
+        if (mask := masks_by_years.get(held)) is None:
+            mask = masks_by_years[held] = _year_mask(held, horizon)
+        kept[i] = mask
+    return kept[positions]
+
+
+def within_years(
+    found: SeriesYears, years: Collection[int], *, horizon: YearHorizon
+) -> SeriesYears | None:
+    """`found` with each observation group's years narrowed to `years`, less the observation
+    groups left with none. None when none is left."""
+    return _narrowed(found, found.masks & _year_mask(years, horizon))
+
+
+def _year_mask(years: Collection[int], horizon: YearHorizon) -> np.ndarray:
+    return np.array(
+        horizon.masks_from_years(y for y in years if horizon.epoch_year <= y <= horizon.max_year),
+        dtype=np.uint64,
+    )
+
+
+def _narrowed(found: SeriesYears, masks: np.ndarray) -> SeriesYears | None:
     held = masks.any(axis=1)
     if not held.any():
         return None
+    if held.all():
+        return SeriesYears(masks=masks, key_rows=found.key_rows, variables=found.variables)
     return SeriesYears(
         masks=masks[held],
         key_rows=found.key_rows.filter(pa.array(held)),
         variables=found.variables,
     )
+
+
+def groups_by_year(found: SeriesYears, *, horizon: YearHorizon) -> dict[int, int]:
+    """How many observation groups of `found` have data in each year, by year, in order."""
+    counts: dict[int, int] = {}
+    for word, any_group in enumerate(np.bitwise_or.reduce(found.masks, axis=0).tolist()):
+        for bit in range(MASK_WORD_BITS):
+            if any_group >> bit & 1:
+                held = (found.masks[:, word] >> np.uint64(bit)) & np.uint64(1)
+                counts[horizon.epoch_year + MASK_WORD_BITS * word + bit] = int(held.sum())
+    return counts
+
+
+def years_by_pair(
+    found: SeriesYears, *, horizon: YearHorizon
+) -> dict[tuple[str, str], frozenset[int]]:
+    """The years any observation group of each (recipient, provider) pair of `found` has data
+    in."""
+    pairs, positions = _party_pairs(found.key_rows)
+    order = np.argsort(positions, kind="stable")
+    starts = np.searchsorted(positions[order], np.arange(len(pairs)))
+    masks = np.bitwise_or.reduceat(found.masks[order], starts, axis=0)
+    decoded: dict[tuple[int, ...], frozenset[int]] = {}
+    years: dict[tuple[str, str], frozenset[int]] = {}
+    for pair, words in zip(pairs, map(tuple, masks.tolist()), strict=True):
+        if words not in decoded:
+            decoded[words] = frozenset(
+                horizon.epoch_year + MASK_WORD_BITS * word + bit
+                for word, value in enumerate(words)
+                for bit in range(value.bit_length())
+                if value >> bit & 1
+            )
+        years[pair] = decoded[words]
+    return years
 
 
 def kept_facets(

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from time import monotonic
 from typing import TYPE_CHECKING, Literal, Protocol, Self, cast
 
+from dfo_frame_grammar import STAT_VAR_COLUMN, UNIT_COLUMN, unit_cell_from_json
 from pyarrow import ArrowInvalid
 
 from dfo_apis.datasets.analysis.builds.variable_names import variable_labels
@@ -22,6 +23,7 @@ from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
 from dfo_data_tools.assembler.core.errors import AssemblerRefusal, ReleaseMismatch
+from dfo_data_tools.assembler.core.frame_view import hashable_cell
 from dfo_data_tools.assembler.core.ports import (
     TRANSIENT_FRAME_REASONS,
     FrameRef,
@@ -432,7 +434,9 @@ class LiveCardCheck:
         led: bool = True,
     ) -> Mapping[str, object]:
         """The payload of the `/v2` drawing, whose rows a read can serve within its bounds, its
-        labels as `led` says (`draw_chart`)."""
+        labels as `led` says (`draw_chart`). Its units are named as v1 names them, without the
+        prices that a read adds, and a unit that a read would name as another defers the card
+        (`_check_units`)."""
         from dfo_apis.presentation.components.chart import chart_intent, draw_chart
 
         live = self._open()
@@ -487,8 +491,30 @@ class LiveCardCheck:
             raise MappingDeferred(
                 "frame_unread", f"the frame of {version.version_id} is not stored"
             ) from exc
+        self._check_units(record, chart.rows, version=version)
         public = chart.at_revision(component_id="comp_" + "0" * 26, revision=1).public()
         return cast("Mapping[str, object]", public["resolved_payload"])
+
+    def _check_units(
+        self, record: RevisionRecord, rows: Iterable[Mapping[str, object]], *, version: Version
+    ) -> None:
+        """Defer the card where a read of `version` gives the unit of one of its `rows` another
+        currency or other prices than the unit states (`names_another_unit`)."""
+        from dfo_apis.datasets.serving.builds.native_units import names_another_unit
+        from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
+
+        basis_of = version_price_basis(version, self._open().code_index, datasets=self._datasets)
+        units = {
+            (hashable_cell(row.get(UNIT_COLUMN)), row.get(STAT_VAR_COLUMN)): row.get(UNIT_COLUMN)
+            for row in rows
+        }
+        for (_, stat_var), unit in units.items():
+            cell = None if unit is None else unit_cell_from_json(unit)
+            if names_another_unit(cell, basis_of(stat_var)):
+                raise MappingDeferred(
+                    "units_differ",
+                    f"{_named(record)} states a unit that {version.version_id} names as another",
+                )
 
 
 def _named(record: RevisionRecord) -> str:

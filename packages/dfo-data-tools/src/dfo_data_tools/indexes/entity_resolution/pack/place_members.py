@@ -155,6 +155,19 @@ def past_countries(policy: MembershipPolicy, ref: str) -> frozenset[str]:
     return left - (declared_countries(policy, ref) or frozenset())
 
 
+def all_stated(policy: MembershipPolicy, ref: str) -> bool:
+    """Whether the policy states every country in the group or region `ref` today."""
+    if ref not in policy:
+        return False
+    membership = policy.get(ref)
+    return not any(membership.gap(projection) for projection in COUNTRY_PROJECTIONS)
+
+
+def all_that_left(policy: MembershipPolicy, ref: str) -> frozenset[str] | None:
+    """`past_countries`, `None` where others may have left `ref` (`PlaceMembers.may_lack`)."""
+    return None if ref in place_members().may_lack else past_countries(policy, ref)
+
+
 def join_days(policy: MembershipPolicy, ref: str) -> Mapping[str, str] | None:
     """The day each present member of the group `ref` joined, an ISO date, without the members the
     policy has no day for. `None` where it dates no member of `ref`. A region has the days of the

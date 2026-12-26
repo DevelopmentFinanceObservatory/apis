@@ -138,6 +138,8 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.download import (
     answer_years,
+    composite_years,
+    converted_headline,
     download_facts,
     download_years,
     window_free,
@@ -158,14 +160,18 @@ from dfo_apis.search.retrieval.plans.read_plan import (
     unserved_entities,
     unserved_members,
 )
-from dfo_apis.search.retrieval.units.conversion import counted_conversion
+from dfo_apis.search.retrieval.units.conversion import counted_conversion, served_facet_keys
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.departures import members_left_out
 from dfo_apis.search.retrieval.units.rate_years import request_rate_years
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.axes.basis import identity_window
 from dfo_apis.search.scope.axes.provider import provider_total_code
-from dfo_apis.search.scope.axes.region import policy_members, without_residuals
+from dfo_apis.search.scope.axes.region import (
+    policy_members,
+    region_residuals,
+    without_residuals,
+)
 from dfo_apis.search.scope.axes.sector import sector_concept
 from dfo_apis.search.scope.sources import SourceScope, admitted_refs, source_label
 from dfo_data_tools.description.text.blocks import ranked_values
@@ -401,10 +407,17 @@ def spec_named_groups(spec: Spec) -> tuple[NamedGroup, ...]:
             dcid=group.ref,
             member_dcids=members,
             entity_type=group.entity_type,
-            named_alone=frozenset((r, d) for r, d in alone if r == role and d in members),
+            named_alone=frozenset(
+                (r, d)
+                for r, d in alone
+                if r == role and d in members | region_residuals(group, members, get_index())
+            ),
             total=total(role, group),
             group_id=group.group_id,
             whole_of=tuple(group.whole_of or ()),
+            # A set that is all a role binds names the role, unless its parties are reported
+            # apart (`role_entity_groups`).
+            reported_apart=members == set(entities.get(role, ())) and role not in groups_by_role,
         )
         for role, group, members in spec.resolved.named_sets
     ]
@@ -464,9 +477,10 @@ def role_entity_groups(
     (`whole_reading.total_label`). A group read as a whole population states the classes it
     covers (`EntityGroup.whole_of`). A role whose entities were capped, widened or edited
     reads as its members instead. Of groups with the same members, one with a node wins over one
-    without, then the first by dcid, then label, whatever order the request named them in.
+    without, then the first by dcid, then label, whatever order the request named them in. A
+    group whose parties are reported apart (`NamedGroup.reported_apart`) names no role.
     """
-    groups = tuple(groups)
+    groups = tuple(group for group in groups if not group.reported_apart)
     result: dict[str, EntityGroup] = {}
     for role, dcids in _dcids_by_role(entities).items():
         group = _role_group(groups, role, dcids)
@@ -1799,12 +1813,29 @@ def build_spec(
     provenance = (facets or {}).get("provenance")
     download: DownloadFacts | None = None
     years_with_data: YearsWithData | None = None
+    conversion_catalogue = current_conversion_catalogue()
+    free = window_free(plan) if plan is not None else None
     if composite is not None:
         download = composite.download()
+        asked = composite.identity.facets
+        converts = isinstance((asked or {}).get("unit"), IdentityFacetValueRequest)
+        # The units the rows convert from are those of the plan's facets.
+        if scope_settled and (not converts or (free is not None and served_facet_keys(free))):
+            years_with_data = composite_years(
+                composite,
+                conversion=counted_conversion(free, asked, catalogue=conversion_catalogue),
+                catalogue=conversion_catalogue,
+            )
     elif plan is not None:
-        conversion_catalogue = current_conversion_catalogue()
         conversion = counted_conversion(plan, identity_doc.facets, catalogue=conversion_catalogue)
         if coverage_index is not None:
+            headline = converted_headline(
+                headline,
+                plan,
+                coverage_index,
+                window=identity_window(identity_doc),
+                conversion=conversion,
+            )
             # A definition leaving party totals out downloads the rows a build of it keeps.
             totals = definition_party_totals(identity_doc)
             download = download_facts(
@@ -1824,7 +1855,6 @@ def build_spec(
                 ),
                 scope_settled=scope_settled,
             )
-        free = window_free(plan)
         if free is not None and scope_settled:
             years_with_data = answer_years(
                 free,
@@ -1949,6 +1979,7 @@ def build_spec(
         )
         .stating_group_totals(role_group_totals(named_groups, hashed_entities))
         .stating_data_years(years)
+        .stating_components(composite.components() if composite is not None else ())
         .stating_held_members(stat_vars_with_points(plan) if composite is None else frozenset())
         .stating_continued(
             composite is None and serves_continuation(_previewed(plan, preview_years))

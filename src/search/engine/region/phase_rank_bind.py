@@ -13,6 +13,7 @@ from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import asdict, dataclass, field, fields, replace
+from itertools import pairwise
 from typing import Literal, NamedTuple
 
 from dfo_apis.search.binding.bind import (
@@ -270,8 +271,16 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_axis_for_text,
 )
+from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.events import Event, EventSink, FrameEvent
+from search.engine.purpose_words import (
+    code_name_words,
+    following_words,
+    names_of,
+    other_name_pairs,
+    purpose_only_words,
+)
 from search.engine.region.admissibility import (
     draft_evidence,
     judge_measure_and_roles,
@@ -1324,6 +1333,8 @@ _COPIED_FIELDS = frozenset(
         "slot_defaults",
         "query_qualifiers",
         "would_refuse",
+        "headline_providers",
+        "headline_phrases",
         "word_verdicts",
         "stated_word_ratings",
         "coverage_judged",
@@ -4211,19 +4222,120 @@ def _code_span_reach(
 # The code system of the sectors and purposes of aid.
 _PURPOSE_SYSTEM = "crsPurpose"
 
+# The code system of the types of flow, whose names' words ask for a flow, and the words that
+# do beside them: "food aid", "budget support", and "public aid" for official aid.
+_FLOW_SYSTEM = "crsTypeOfFlow"
+_FLOW_WORDS = frozenset({"aid", "support", "public"})
+_SECTOR_NOUN = fold_word("sector")
 
-@functools.lru_cache(maxsize=4)
-def _purpose_only_words(index: CodeIndex) -> frozenset[str]:
-    """The folded words that the names of purpose codes hold and no name of another code
-    system does: "secondary", and neither "bilateral" nor "development"."""
+# Words in the names of purposes that people say of any aid ("international aid", "the aid
+# budget", "aid levels"). Alone they name no sector, so the binder's rating decides them. Directly
+# before "sector" they name one: "aid to the financial sector".
+_GENERAL_WORDS = frozenset(
+    fold_word(word)
+    for word in (
+        "activities", "allocable", "analysis", "budget", "combined", "cost", "countries",
+        "delivery", "developing", "developmental", "distribution", "equivalent", "financial",
+        "fund", "geographical", "government", "growth", "implementation", "international",
+        "large", "level", "measure", "net", "operation", "payment", "profile", "program",
+        "programme", "project", "provision", "purpose", "reduction", "relating", "resource",
+        "scheme", "small", "source", "state", "transfer", "use", "world",
+    )
+)  # fmt: skip
+
+
+@functools.lru_cache(maxsize=64)
+def _purpose_words(
+    index: CodeIndex, other_systems: frozenset[str], datasets: frozenset[str]
+) -> frozenset[str]:
+    """The folded words that the names of purpose codes hold, less those that ask for a flow,
+    `FUNCTION_WORDS`, `CONNECTIVES`, and the words of each code of `other_systems` that a shape
+    of `datasets` can bind (`bindable_codes`)."""
+    bindable = bindable_codes(index, datasets=datasets) if other_systems else frozenset()
+    words = code_name_words(index)
     purposes: set[str] = set()
-    others: set[str] = set()
+    others = {fold_word(word) for word in FUNCTION_WORDS | CONNECTIVES | _FLOW_WORDS}
     for row in index.codes:
-        held = purposes if row.code_system == _PURPOSE_SYSTEM else others
-        held.update(
-            fold_word(word) for text in (row.label, *row.synonyms) for word in words_of(text)
-        )
-    return frozenset(purposes - others - {fold_word(word) for word in FUNCTION_WORDS})
+        if row.code_system == _PURPOSE_SYSTEM:
+            held = purposes
+        elif row.code_system == _FLOW_SYSTEM or (
+            row.code_system in other_systems and row.dcid in bindable
+        ):
+            held = others
+        else:
+            continue
+        held.update(word for text in names_of(row) for word in words[text])
+    return frozenset(purposes - others)
+
+
+# The noun of the DAC's terms for all that moves to a country: "total resource flows".
+_FLOW_NOUN = fold_word("flows")
+
+
+def _other_term_words(state: ResolveState, index: CodeIndex) -> frozenset[str]:
+    """The folded words of the variable that belong to a term of another kind than a sector:
+
+    - two words that stand together in a name of another code system (`other_name_pairs`):
+      "budget support", "multilateral organisations". Neither says it alone.
+    - a word a dataset declares for a kind of party (`DatasetDeclaration.stated_words`,
+      `party_words`): "bilateral", and "multilaterals" in "aid to multilaterals".
+    - a noun for a party or a place (`class_noun_axis`): "donors".
+    - a word directly before "flows" that no purpose's name opens with (`following_words`), so
+      that alone it says no sector: "resource" in "total resource flows"."""
+    words = {
+        fold_word(declared.word)
+        for dataset in index.datasets.values()
+        for declared in (*dataset.stated_words, *dataset.party_words)
+    }
+    tokens = word_tokens(state.variable)
+    words |= {fold_word(token.text) for token in tokens if class_noun_axis(token.text)}
+    folded = [fold_word(token.text) for token in tokens]
+    following, together = following_words(index), other_name_pairs(index)
+    for pair in pairwise(folded):
+        if pair in together:
+            words.update(pair)
+        elif pair[1] == _FLOW_NOUN and pair[0] in following:
+            words.add(pair[0])
+    return frozenset(words)
+
+
+def _sector_words(state: ResolveState, shape: ShapeDraft, index: CodeIndex) -> frozenset[str]:
+    """The folded words that name a sector on `shape` (`_purpose_words`), less those the
+    variable says as part of another term (`_other_term_words`) or of any aid
+    (`_GENERAL_WORDS`). Only a shape of the
+    aid tables has any, one with a slot on a code system of the index. A table with no sectors
+    states its measure by the names of its own codes, so their words name none there:
+    "multilateral organisations" on DAC1."""
+    systems = {slot.property_dcid for slot in shape.slot_keys} & index.codes_by_system.keys()
+    if not systems:
+        return frozenset()
+    if _PURPOSE_SYSTEM in systems:
+        named = _purpose_words(index, frozenset(), frozenset())
+    else:
+        datasets = frozenset(shape_datasets(shape, index))
+        named = _purpose_words(index, frozenset(systems), datasets)
+    folded = [fold_word(token.text) for token in word_tokens(state.variable)]
+    before_sector = {word for word, after in pairwise(folded) if after == _SECTOR_NOUN}
+    return named - _other_term_words(state, index) - (_GENERAL_WORDS - before_sector)
+
+
+# The codes a refusal names for the words of a sector.
+_CLOSEST_SECTORS = 3
+
+
+def _closest_sectors(words: Iterable[str], index: CodeIndex) -> list[GraphRef]:
+    """The purpose codes whose names have the most of `words`, sectors before the purposes
+    within them, at most `_CLOSEST_SECTORS`: 140 for "water supply"."""
+    asked = [*words]
+    shared = [
+        (len(index.words_shared(row.dcid, asked)), row)
+        for row in index.codes_by_system.get(_PURPOSE_SYSTEM, ())
+    ]
+    most = max((count for count, _ in shared), default=0)
+    rows = [row for count, row in shared if count == most] if most else []
+    shortest = min((len(row.code or "") for row in rows), default=0)
+    closest = [row for row in rows if len(row.code or "") == shortest]
+    return [GraphRef(ref=row.dcid, label=row.label) for row in closest[:_CLOSEST_SECTORS]]
 
 
 def _unread_runs(
@@ -4232,6 +4344,7 @@ def _unread_runs(
     code_spans: Sequence[QualifierSpan],
     ranges: Sequence[_RangeReader],
     words: Sequence[_WordReader],
+    sectors: AbstractSet[str] = frozenset(),
 ) -> _Reading:
     """The runs of the variable's words that no reader in `ranges` or `words` and no
     connective between two of `code_spans` covers, and no date phrase forms
@@ -4244,7 +4357,9 @@ def _unread_runs(
     A member's name does not read a word that narrows the sector it stands before
     (`narrows_sector`). The names of all education's series hold "secondary", and "secondary
     education aid" asks for less than they count. The word after a sector is read, as "care"
-    in "health care aid".
+    in "health care aid". Nor does it read a word of `sectors` (`_sector_words`) beside no
+    sector: the recalled members of all aid can share "reconstruction", which no answer of
+    all aid applies.
 
     A code span reaches over adjacent words that occur in the label or a synonym of every
     code it names (`_code_span_reach`), so they are read and the span's neighbours
@@ -4264,7 +4379,7 @@ def _unread_runs(
 
     def narrows_sector(position: int, word: str) -> bool:
         """Whether `word` stands directly before a sector's words and is a word of purpose
-        names alone (`_purpose_only_words`), as "secondary" in "secondary education"."""
+        names alone (`purpose_only_words`), as "secondary" in "secondary education"."""
         after = code_span_at(position + 1)
         return (
             after is not None
@@ -4272,8 +4387,12 @@ def _unread_runs(
                 isinstance(row, CodeRow) and row.code_system == _PURPOSE_SYSTEM
                 for row in after.rows
             )
-            and fold_word(word) in _purpose_only_words(get_index())
+            and fold_word(word) in purpose_only_words(get_index())
         )
+
+    def names_sector(position: int, word: str) -> bool:
+        """Whether `word` is one of `sectors` and does not follow a code's words."""
+        return fold_word(word) in sectors and code_span_at(position - 1) is None
 
     def reader_of(position: int) -> str | None:
         token = tokens[position]
@@ -4284,7 +4403,10 @@ def _unread_runs(
             return "code"
         word = token.text.casefold()
         for name, reads in words:
-            if reads(word) and not (name == "measure" and narrows_sector(position, word)):
+            if reads(word) and not (
+                name == "measure"
+                and (narrows_sector(position, word) or names_sector(position, word))
+            ):
                 return name
         if (
             word in CONNECTIVES
@@ -4730,7 +4852,9 @@ def _coverage_reading(
     answer lacks (`_uncarried_measure_words`), ``"stated"`` when the binder rates the
     word's fit with the measure at `SearchSettings.stated_word_bar` or above
     (`ResolveState.stated_word_ratings`), ``"unrated"`` when it gives the word no rating,
-    which counts as stated, and ``"unread"`` when it rates it below, else ``"unread"``."""
+    which counts as stated, and ``"unread"`` when it rates it below, else ``"unread"``. A
+    word that names a sector (`_sector_words`) is read by a code, or by the names of the
+    members the read served, alone: the binder can rate "environment" as stated by all aid."""
     index = get_index()
     variable = state.variable
     shape = state.shape_draft
@@ -4744,6 +4868,11 @@ def _coverage_reading(
     code_spans = [span for span in spans if any(isinstance(row, CodeRow) for row in span.rows)]
     code_spans += _chosen_spans(state, index)
     free = _free_readers(state, shape, tokens, spans, index)
+    measure_words = _member_measure_words(state)
+    served = served_member_names(state).values()
+    sectors = _sector_words(state, shape, index)
+    if served and None not in served:
+        sectors -= measure_words or frozenset()
     headline = headline_positions(tokens) if waits_for_the_scope(shape) else ()
     ranges: list[_RangeReader] = [
         free.reading,
@@ -4758,7 +4887,9 @@ def _coverage_reading(
             [
                 (requirement.term.start, requirement.term.end)
                 for requirement in value_requirements(state, recorded)
-                if requirement.term.start is not None and requirement.term.end is not None
+                if requirement.term.start is not None
+                and requirement.term.end is not None
+                and sectors.isdisjoint(map(fold_word, words_of(requirement.term.text)))
             ],
         ),
         free.form,
@@ -4786,7 +4917,6 @@ def _coverage_reading(
         *(choice.code_dcid for choice in state.menu_choices),
     }
     applied = _unnamed_bound_code_words(state.bindings, named, index, shape.value_labels or {})
-    measure_words = _member_measure_words(state)
     reading = _unread_runs(
         variable,
         tokens,
@@ -4799,6 +4929,7 @@ def _coverage_reading(
             free.count,
             free.role,
         ],
+        sectors,
     )
     verdicts = dict(reading.verdicts)
     ratings = state.stated_word_ratings
@@ -4818,13 +4949,14 @@ def _coverage_reading(
                 )
             )
             continue
-        # A word beside no code naming a measure value the answer does not include is unread
-        # whatever the binder would rate it. Any other is unread only on the binder's
-        # rating, on a shape with a named member. Each stretch of unread words is one
+        # A word beside no code naming a measure value the answer does not include, or a
+        # sector, is unread whatever the binder would rate it. Any other is unread only on the
+        # binder's rating, on a shape with a named member. Each stretch of unread words is one
         # record.
         unread: list[tuple[int, int]] = []
         for position in range(run.first, run.last + 1):
-            if position not in measure_values:
+            sector = fold_word(tokens[position].text) in sectors
+            if position not in measure_values and not sector:
                 if measure_words is None:
                     continue
                 rating = ratings.get(tokens[position].text.casefold())
@@ -4837,13 +4969,17 @@ def _coverage_reading(
                 unread.append((position, position))
         for first, last in unread:
             start, end = tokens[first].start, tokens[last].end
+            words = [tokens[position].text for position in range(first, last + 1)]
+            named_sectors = _closest_sectors(
+                (word for word in words if fold_word(word) in sectors), index
+            )
             records.append(
                 _uncovered_record(
                     variable[start:end],
                     start,
                     end,
                     (),
-                    _run_measure_values(measure_values, first, last),
+                    [*_run_measure_values(measure_values, first, last), *named_sectors],
                 )
             )
 
@@ -5160,6 +5296,7 @@ def _nominated_words(state: ResolveState, shape: ShapeDraft) -> tuple[str, ...]:
             free.base,
         ],
         [free.conversational, ("measure", _measure_reader(words)), free.count, free.role],
+        _sector_words(state, shape, get_index()),
     )
     return tuple(
         dict.fromkeys(

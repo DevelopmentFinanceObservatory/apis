@@ -652,6 +652,14 @@ def test_no_data_phrase_no_observations_no_concept_no_axis_falls_back_to_plain_p
             id="unbound-form",
         ),
         pytest.param(
+            "malaria",
+            [GraphRef(ref="CRSPurposeCode12262", label="malaria control")],
+            "unbound",
+            '"malaria" names a category the search could not apply to this query. '
+            'The closest sector is "malaria control".',
+            id="part-of-a-sector",
+        ),
+        pytest.param(
             "untied",
             [],
             "no_vocabulary",

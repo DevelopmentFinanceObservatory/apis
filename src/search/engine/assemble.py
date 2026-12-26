@@ -238,7 +238,8 @@ class ScopeNotServedError(ValueError):
 
 def with_scope_choices(spec: Spec, scope: PartScope) -> Spec:
     """Attach how the part was counted under ``resolved.scope_choices``. The scope's compiled
-    record is ``spec`` itself, a composite's stating the years each component serves. A
+    record is ``spec`` itself, a composite's stating the years each component serves once
+    converted (`ResolvedSpec.components`). A
     scope compiling any other identity raises `ScopeNotServedError`: its choices describe
     that identity's rows. Such a scope never reaches assembly: the producers of a single
     answer refuse it (`region.result.unserved_scope_refusal`), and a same-shape merge whose
@@ -256,6 +257,9 @@ def with_scope_choices(spec: Spec, scope: PartScope) -> Spec:
     # does.
     conversion = spec.resolved.unit_conversion
     served = with_deflation_basis(scope, None if conversion is None else conversion.deflation_basis)
+    if spec.resolved.components:
+        compiled = served.compiled.model_copy(update={"components": list(spec.resolved.components)})
+        served = served.model_copy(update={"compiled": compiled})
     update: dict[str, object] = {"scope_choices": served}
     alternatives = spec.resolved.alternative_measures
     if alternatives is not None:
@@ -682,6 +686,7 @@ def build_no_data_part(
     source_terms: list[str] | None = None,
     ambiguous_sources: list[AmbiguousSourceGroup] | None = None,
     qualifier_terms: list[ResolvedQualifier] | None = None,
+    without_headline: Sequence[str] = (),
     unbound_sources: list[ResolvedQualifier] | None = None,
     scope: ScopeSources | None = None,
     unit_alternatives: list[UnitAlternative] | None = None,
@@ -732,6 +737,7 @@ def build_no_data_part(
     rests on, whose sentence it words. ``members_in_words`` is whether the asker typed the
     question (`RegionResult.members_in_words`), which words the next step of a refused set,
     and ``role_sets`` the sets it names by a role word (`role_sets_sentence`).
+    ``without_headline`` names the parties a refusal of "headline" says have none.
     ``qualifier_terms`` are the category terms of a ``qualifier_not_bound`` outcome, and
     ``unbound_sources`` the sources it could not bind. ``NoData.unbound_qualifiers`` lists
     both, terms first. ``scope`` names the sources an outcome the request reached was read
@@ -841,6 +847,7 @@ def build_no_data_part(
         ambiguous_candidates=ambiguous_candidates,
         ambiguous_roles=ambiguous_roles,
         qualifier_terms=qualifier_terms,
+        without_headline=without_headline,
         source_terms=source_terms,
         scope=scope,
         denominator=denominator,
@@ -888,6 +895,7 @@ def build_no_data_part(
                 ambiguous_roles=ambiguous_roles,
                 elected_stat_vars=elected_stat_vars,
                 qualifier_terms=qualifier_terms,
+                without_headline=without_headline,
                 source_terms=source_terms,
                 scope=scope,
                 denominator=denominator,

@@ -8,7 +8,8 @@ rows that store the text as a name join resolvekit's candidates. A listed-name g
 candidates and records whether each lists the text as its name, an alias or a code. A group
 phrase resolves only as a whole: through its listed name, a curated query alias, or a
 wording alias generated from the group's names (`group_wordings`). One retry strips a leading
-article and trailing punctuation.
+article and trailing punctuation, and one the words that count a group's members, "every
+country in Africa" (`_counted_members`).
 
 A top survivor the group registry has resolves as a `Group`: the registry confirms it and
 its members, so no graph read does. Other survivors map to dcids. Misses use the
@@ -95,6 +96,7 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from dfo_data_tools.platform.runtime.executor import run_in_executor_with_context
+from dfo_data_tools.platform.vocabulary.whole_sets import QUANTIFIERS
 
 _CONFIRM_PROPERTIES = ("typeOf", "name")
 _MAX_NEAR_MATCHES = 3
@@ -135,6 +137,44 @@ def without_article_and_punctuation(text: str) -> str:
     stripped = _LEADING_ARTICLE_RE.sub("", text)
     stripped = _TRAILING_PUNCTUATION_RE.sub("", stripped)
     return stripped.strip()
+
+
+# "every", "each one of the", "all 27", "54": what counts the members a wording names.
+_COUNTED_RE = re.compile(
+    rf"(?P<every>(?:{'|'.join(sorted(QUANTIFIERS))})\s+(?:one\s+)?(?:of\s+)?)?"
+    r"(?:the\s+)?(?:(?P<count>\d+)\s+)?(?P<wording>\D.*)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+# The nouns of `group_wordings.WORDINGS`, by their singular: "every African country".
+_PLURALS = {
+    "country": "countries",
+    "economy": "economies",
+    "nation": "nations",
+    "state": "states",
+    "member": "members",
+    "donor": "donors",
+    "creditor": "creditors",
+    "lender": "lenders",
+}
+
+
+def _uncounted(text: str) -> tuple[str, int | None] | None:
+    """`text` without the words that ask for each member of a set, its nouns in the plural, and
+    the number it gives: "countries in Africa" and 54 of "each of the 54 countries in Africa".
+    None where no such word or number opens it."""
+    match = _COUNTED_RE.fullmatch(without_article_and_punctuation(text))
+    if match is None or not (match["every"] or match["count"]):
+        return None
+    words = match["wording"].split()
+    # Of "member state" and "donor country" the last noun takes the plural.
+    plural = [
+        _PLURALS.get(word.casefold(), word)
+        if after.casefold() not in _PLURALS and after.casefold() not in _PLURALS.values()
+        else word
+        for word, after in zip(words, [*words[1:], ""], strict=True)
+    ]
+    return " ".join(plural), None if match["count"] is None else int(match["count"])
 
 
 # Curated query aliases keyed by `_normalize_key`. Entries correct bundled pack name conflicts
@@ -286,13 +326,41 @@ def group_hit(shared: ResolverPack, candidate: CandidateSummary) -> _GroupHit | 
     )
 
 
+def _counted_members(shared: ResolverPack, text: str, context: ResolutionContext) -> _Listed:
+    """What `text` names where words that ask for each member open it, and the rest is a wording
+    that reads as a set's members: Africa for "every country in Africa". Empty where the rest is
+    no such wording, and where the text gives a number that is not the set's count, since "10
+    countries in Africa" are not its members."""
+    if (uncounted := _uncounted(text)) is None:
+        return ()
+    wording, count = uncounted
+    survivors, _, reading = resolve_text_survivors(shared, wording, context)
+    if reading != "members":
+        return ()
+    if count is not None and count != _member_count(shared, survivors[0][0]):
+        return ()
+    return survivors
+
+
+def _member_count(shared: ResolverPack, candidate: CandidateSummary) -> int | None:
+    """How many members the group or region `candidate` names has, None where it records none."""
+    if (group := group_hit(shared, candidate)) is not None:
+        return len(group.members)
+    dcid = identity_to_dcid(candidate.entity_id)
+    if dcid is None or dcid not in shared.policy:
+        return None
+    members = shared.policy.get(dcid).members()
+    return None if isinstance(members, NotRecorded) else len(members)
+
+
 def resolve_batch_job(
     shared: ResolverPack, code_index: KindIndex | None, texts: Sequence[str]
 ) -> list[GateOutcome]:
     """Resolve and gate the batch on the shared resolver's single worker.
 
     Retry each miss once with a leading article and trailing punctuation stripped, so "the EU"
-    and "the G7 countries." resolve as "EU" and "G7 countries". A top survivor the group
+    and "the G7 countries." resolve as "EU" and "G7 countries". Read one that still misses by
+    the members it counts (`_counted_members`). A top survivor the group
     registry has includes the registry's group. Any other text follows ordinary hit assembly."""
     context = ResolutionContext(entity_types=ADMITTED_TYPES)
     outcomes: list[GateOutcome] = []
@@ -302,6 +370,8 @@ def resolve_batch_job(
             retry_text = without_article_and_punctuation(text)
             if retry_text and retry_text != text:
                 survivors, _, reading = resolve_text_survivors(shared, retry_text, context)
+        if not survivors and (counted := _counted_members(shared, text, context)):
+            survivors, reading = counted, "members"
         candidates = tuple(candidate for candidate, _ in survivors)
         outcomes.append(
             GateOutcome(

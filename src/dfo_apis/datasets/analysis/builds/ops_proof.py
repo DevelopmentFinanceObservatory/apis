@@ -428,7 +428,9 @@ def rows_digests(
         versions=versions,
         lines=by_name,
     )
+    # A recipe counts its latest period without the names a definition lists.
     reading = source.reading(definition, lines=by_name)
+    reading.latest_asked = None
     reading.read_inputs_again(definition, versions)
     return legacy, compute(request, reading)
 

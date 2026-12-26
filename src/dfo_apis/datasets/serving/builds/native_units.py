@@ -180,6 +180,33 @@ def _restated(side: UnitPart, basis: NativeBasis | None) -> dict[str, object] | 
     return None
 
 
+def names_another_unit(cell: object, basis: NativeBasis | None) -> bool:
+    """Whether `basis` makes of `cell` another unit than the cell names by itself: another
+    currency, or other prices or another base year than it states. Prices or a base year that the
+    cell leaves out are none, nor is the unit of a cell that has none. A quotient names another
+    unit where one of its sides does."""
+    if isinstance(cell, StatVarPart):
+        return False
+    if isinstance(cell, ComposedUnit):
+        return any(names_another_unit(side, basis) for side in _sides(cell))
+    if isinstance(cell, str):
+        cell = bare_dcid(cell)
+    named, known = native_parts(cell, None), native_parts(cell, basis)
+    if named is None or known is None:
+        return False
+    return (
+        _money_of(named) != _money_of(known)
+        or named.price_basis not in (None, known.price_basis)
+        or named.base_year not in (None, known.base_year)
+    )
+
+
+def _money_of(parts: UnitParts) -> str:
+    """The currency of `parts`, one word for every unit of purchasing-power dollars, and the unit
+    itself where it is of no currency."""
+    return parts.currency or ("international" if is_purchasing_power(parts.unit) else parts.unit)
+
+
 def is_ratio(unit: ComposedUnit, basis: NativeBasis | None) -> bool:
     """Whether the quotient `unit` divides money by money in the same unit, so that its values have
     none: one currency at current prices, or at constant ones of one base year deflated by the same
@@ -191,7 +218,7 @@ def is_ratio(unit: ComposedUnit, basis: NativeBasis | None) -> bool:
 def _only_asked_for(cell: object, basis: NativeBasis | None) -> bool:
     """Whether `cell` is a unit that a definition asked for and no conversion made. None converts
     an amount declared in purchasing-power dollars or at constant prices
-    (`price_basis.refuse_other_amounts`), so its figures are the declared ones."""
+    (`other_amounts.refuse_other_amounts`), so its figures are the declared ones."""
     return (
         isinstance(cell, UnitRequest)
         and basis is not None
@@ -233,6 +260,7 @@ __all__ = [
     "RATIO",
     "NativeBasis",
     "is_ratio",
+    "names_another_unit",
     "native_label",
     "native_parts",
     "quotient_label",

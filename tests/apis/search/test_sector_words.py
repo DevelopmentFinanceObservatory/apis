@@ -234,6 +234,30 @@ _EDUCATION = "education, level unspecified"
         ("GDP of Kenya for my essay on education", _part("GDP"), "GDP", [], []),
         ("Population of Kenya for a project on forests", _part("population"), "population", [], []),
         ("GDP of Kenya in PPP dollars", _part("GDP"), "GDP", [], []),
+        # A word that names a sector before "sector" alone is written with it, wherever the
+        # reader put it.
+        ("Agricultural aid to Kenya", _part("agricultural aid"), "agricultural sector aid", [], []),
+        ("Transport aid to Kenya", _part("aid"), "Transport sector aid", [], []),
+        (
+            "Trade aid to Kenya",
+            _part("aid", qualifiers=["Trade"]),
+            "aid",
+            [],
+            ["Trade sector"],
+        ),
+        # A part of a sector's name that the reader left out is said.
+        ("Water supply aid to Kenya", _part("aid"), "aid", [], ["Water supply"]),
+        ("Foreign aid to Kenya", _part("aid"), "aid", [], []),
+        # Not one that other codes' names hold, nor one within a longer name.
+        ("Financial aid to Kenya", _part("financial aid"), "financial aid", [], []),
+        (
+            "Capacity building aid to Kenya",
+            _part("capacity building aid"),
+            "capacity building aid",
+            [],
+            [],
+        ),
+        ("Trade balance of Kenya", _part("trade balance"), "trade balance", [], []),
     ],
 )
 def test_a_lone_part_reads_the_sectors_the_query_writes(
@@ -720,9 +744,31 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
                 ("Aid to Kenya, 12220", "Kenya", "12220"),
                 ("Aid to Kenya in 120", "Kenya", "120"),
                 ("120 aid to Kenya", "Kenya", "120"),
+                ("Aid for 120 Kenya 2020", "Kenya", "120"),
                 ("Aid to Algeria (130) in 2020", "Algeria", "130"),
-                ("Aid to recipient code 236 in 2020", "Kenya", "236"),
-                ("Aid from donor code 110 to Kenya", "Kenya", "110"),
+            )
+        ),
+        # So is another system's number, which the reader's own code does not make a sector.
+        *(
+            (query, [_part("aid", *codes, places=("Algeria",))], [kept], [said])
+            for query, codes, kept, said in (
+                ("Aid to Algeria (130) in 2020", ["130"], [], ("purpose code 130",)),
+                ("Aid to recipient code 236", ["236"], [], ("recipient code 236",)),
+                ("Aid to recipient code 236", [], [], ("recipient code 236",)),
+                (
+                    "Aid to the recipient with code 236",
+                    [],
+                    [],
+                    ("recipient with code 236",),
+                ),
+                ("Aid by donor 110 to Algeria", ["110"], [], ("donor 110",)),
+                ("Aid through channel code 41000 for 110", ["110"], ["110"], ()),
+                # The query writes the number, or its name, for a sector too.
+                ("Aid to Algeria (130) for 130", ["130"], ["130"], ()),
+                ("Education aid to Algeria (110)", ["110"], ["110"], ()),
+                ("Aid to Algeria for health code 120", ["120"], ["120"], ()),
+                ("Aid to Algeria, OECD code 120", ["120"], ["120"], ()),
+                ("Aid to 151 in Algeria", ["151"], ["151"], ()),
             )
         ),
         # A number that counts is no code.
@@ -751,6 +797,8 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
                 "Aid to Kenya for 120 million people",
                 "Aid to Kenya for $120",
                 "Aid to Kenya for 120 $",
+                "Aid of USD 120 to Kenya",
+                "Aid to Kenya for USD 120",
                 "Aid to Kenya for 999",
                 "Aid of 120 to Kenya",
                 "The 120 aid projects of Kenya",
@@ -771,6 +819,100 @@ def test_a_code_the_reader_leaves_out_is_posted_or_said(query, parts, codes, una
     for part, own in zip(reading.parts, parts, strict=True):
         if own.variable_text in {"employment", "exports"}:
             assert part.qualifiers == own.qualifiers
+
+
+@pytest.mark.parametrize(
+    ("query", "parts", "entities"),
+    [
+        ("Aid from donor code 5", [("aid", ())], [[("donor code 5", "origin")]]),
+        (
+            "Aid by provider code: 918 in 2020",
+            [("aid", ())],
+            [[("provider code: 918", "origin")]],
+        ),
+        ("GDP of country code 404", [("GDP", ())], [[("country code 404", None)]]),
+        ("Aid to partner code 248", [("aid", ())], [[("partner code 248", None)]]),
+        # It is one of the part that it stands with.
+        (
+            "World population and aid to recipient code 236",
+            [("population", ()), ("aid", ())],
+            [[], [("recipient code 236", "destination")]],
+        ),
+        # A place that the reader states stands.
+        ("Aid to Kenya, recipient code 248", [("aid", ("Kenya",))], [[("Kenya", None)]]),
+        # Neither the code of something else, nor a number without the word "code".
+        *(
+            (query, [("aid", ())], [[]])
+            for query in (
+                "Aid for purpose code 230",
+                "Aid for sector code 230",
+                "Aid through channel code 41000",
+                "Aid for project code 12220",
+                "Aid, OECD code 120",
+                "Aid by donor 110",
+                "Aid by recipient code 2020",
+                "Aid by donor code in 2020",
+                "Aid by donor code, 120",
+                "Aid with a country code 120 million",
+            )
+        ),
+    ],
+)
+def test_the_code_of_a_party_the_reader_leaves_out_is_a_place(query, parts, entities) -> None:
+    parts = [_part(measure, places=places) for measure, places in parts]
+    claimed = [claimed_words([part], entities=False) for part in parts]
+    read = with_written_codes(parts, query=query, claimed=claimed, index=get_index())
+    assert [
+        [(entity.text, entity.role_text) for entity in part.entities or ()] for part in read
+    ] == entities
+
+
+@pytest.mark.parametrize(
+    ("query", "places", "code"),
+    [
+        ("Aid from Germany to recipient code 236", {"Germany": "origin"}, "recipient code 236"),
+        ("German aid to recipient code 236 for 15120", {"Germany": "origin"}, "recipient code 236"),
+        ("Aid from Germany to country code 404", {"Germany": "origin"}, "country code 404"),
+        ("Aid from donor code 5 to Kenya", {"Kenya": "destination"}, "donor code 5"),
+        (
+            "Aid from Germany to Kenya and to recipient code 236",
+            {"Germany": "origin", "Kenya": "destination"},
+            "recipient code 236",
+        ),
+        # A second code, after the one the reader states.
+        (
+            "Aid from donor code 5 to recipient code 236",
+            {"donor code 5": "origin"},
+            "recipient code 236",
+        ),
+        # The code of the place beside it, one the reader states, and no party's.
+        (
+            "Aid from Germany to Kenya (recipient code 248)",
+            {"Germany": "origin", "Kenya": "destination"},
+            None,
+        ),
+        (
+            "Aid from Germany to recipient code 236",
+            {"Germany": "origin", "recipient code 236": "destination"},
+            None,
+        ),
+        (
+            "Aid from Germany to Kenya for 15120",
+            {"Germany": "origin", "Kenya": "destination"},
+            None,
+        ),
+        ("Aid from Germany for project code 236", {"Germany": "origin"}, None),
+    ],
+)
+def test_the_code_of_a_party_stands_beside_the_other_party(query, places, code) -> None:
+    entities = [{"text": text, "role": role} for text, role in places.items()]
+    target = Target.model_validate(
+        {"kind": "resolution", "parts": [{"measure": "aid"}], "entities": entities}
+    )
+    request, _ = _request(target, query=query, routing=False, route_record=None)
+    (part,) = request.parts
+    assert [entity.text for entity in part.entities or ()] == [*places, *([code] if code else [])]
+    assert part.purpose_codes == (["15120"] if "15120" in query else [])
 
 
 def test_the_door_posts_the_code_a_reader_leaves_out() -> None:

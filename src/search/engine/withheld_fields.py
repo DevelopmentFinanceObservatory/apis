@@ -527,6 +527,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
             "_unserved_entities": (),
             "_unserved_members": (),
             "_data_years": None,
+            "_components": (),
             "_held_members": frozenset(),
             "_continued": False,
             "_component_continued": (),

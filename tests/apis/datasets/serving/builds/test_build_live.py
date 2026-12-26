@@ -5,7 +5,6 @@ directory bucket, and every v2 row in the live tables. No v1 row or artefact is 
 from __future__ import annotations
 
 import contextlib
-import copy
 import functools
 import gc
 import hashlib
@@ -28,7 +27,6 @@ from fastapi.testclient import TestClient
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
-from dfo_apis.datasets.analysis.builds.build import derived_facts
 from dfo_apis.datasets.doors.worker import app as worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
@@ -36,7 +34,7 @@ from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds import publication, publisher_names
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, STORED_FILE_FORMATS, trace_facts
+from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,
     CSV_FILE,
@@ -47,7 +45,6 @@ from dfo_apis.datasets.serving.builds.files import (
 from dfo_apis.datasets.serving.builds.publication import (
     VERSION_LIFETIME,
     WORKING_OBJECT_LIFETIME,
-    BuiltVersion,
     DatasetNotRegistered,
     Published,
     Refused,
@@ -62,6 +59,10 @@ from dfo_apis.datasets.serving.operations.jobs import (
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.versions.manifests import stored_description, version_descriptions
+from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
+from dfo_apis.datasets.wire.records.versions import DESCRIPTION_BUILD_FAILED_MARKER
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -70,30 +71,36 @@ from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.description.text import compose
 from dfo_data_tools.indexes.binding.release import (
-    bound_release_or_none,
-    bound_served_release,
     current_release,
 )
-from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from dfo_data_tools.release.serving.service import get_release_service
-from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.doors.minting import test_mint_composite as composite_mint
 from tests.apis.datasets.serving.builds._support import (
+    _ACTIVATION,
+    _ESTIMATE,
     _STAT_VAR,
     REFRESH_DATE,
     DirectoryObjects,
+    _built,
+    _claimed,
     build_deps,
     publish_registered,
     register_definition,
 )
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_fixture
 from tests.apis.datasets.test_materialise_semaphore import _swapping_release
+from tests.apis.datasets.versions.manifests.test_description_record import _family_raw, _mint
+from tests.apis.search.support._harness import MATERIALISE_BASE_URL
+from tests.apis.search.v2_identity.test_composite_rate_gap import answered
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -110,7 +117,6 @@ pytestmark = [
 
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
 _CONTRACT = Path(__file__).resolve().parents[5] / "contract" / "identity-v2"
-_ESTIMATE = Estimate(rows=2, requests=1)
 
 # The v1 tables a v1 build writes. A v2 build leaves every one empty.
 _V1_TABLES = (
@@ -147,22 +153,6 @@ _FIRST_DEFERRED_AN_HOUR_AGO = (
     "UPDATE datasets.operation SET resume_state = jsonb_set(resume_state, "
     "'{swap_deferred_since}', to_jsonb(now() - interval '1 hour')) WHERE id = %s"
 )
-
-
-def _claimed(
-    jobs: LiveJobStore, dataset: str, *, mode: str = "latest", build_rule: str = "r1"
-) -> Job:
-    job, _ = jobs.create_or_join(
-        kind="build",
-        dataset=dataset,
-        mode=mode,
-        build_rule=build_rule,
-        estimate=_ESTIMATE,
-        inline=False,
-    )
-    claimed = jobs.claim(job.id, submission_count=job.submission_count)
-    assert claimed is not None
-    return claimed
 
 
 def _build_warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
@@ -216,6 +206,19 @@ def _working_expiry(version: v2.Version) -> datetime:
         [recorded.object_name for recorded in version.files.values()],
     )
     return min(version.built_at + VERSION_LIFETIME, registered + WORKING_OBJECT_LIFETIME)
+
+
+def _descriptions(store, *version_ids: str) -> dict[str, Any]:
+    with store.transaction() as tx:
+        return dict(v2.get_descriptions(tx, version_ids))
+
+
+def _described(dataset: str, version_id: str, name: str, *inputs: DescriptionRecord):
+    """A stored description that has `name` for its title, over the short records `inputs`."""
+    record = _mint(_family_raw())
+    evidence = record.evidence.model_copy(update={"title": name})
+    named = {"id": dataset, "content_version": version_id, "evidence": evidence}
+    return StoredDescription(record.model_copy(update=named), inputs)
 
 
 def _dataset(store, dataset_id: str) -> v2.Dataset:
@@ -684,58 +687,6 @@ def test_an_upload_a_takedown_tombstones_fails_and_the_build_answers_withdrawn(
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
 
 
-_ACTIVATION = 10
-_BUILT_FILES = {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")}
-
-
-def _built_facts() -> dict[str, object]:
-    """A copy of `_one_row_facts` that a test can change."""
-    return copy.deepcopy(_one_row_facts())
-
-
-@functools.cache
-def _one_row_facts() -> dict[str, object]:
-    """The facts a production writer (`build.derived_facts`) stores for a one-row frame, so a
-    `_built` version reads on route 10 as a built one does. The writer records both stored
-    files and reads the bound release's code index; a call from a test's own thread binds the
-    release the session's release service serves."""
-    frame = frame_of_rows(
-        ("stat_var", "financingRecipient", "time_period", "value", "unit"),
-        [("dcid:SV", "country/KEN", "2024", 1.0, "USD")],
-    )
-    files = {
-        file_format: RecordedFile(object_name=f"cv/job.1/data.{file_format}", bytes=1, sha256="0")
-        for file_format in STORED_FILE_FORMATS
-    }
-    bound = bound_release_or_none() is not None
-    with contextlib.nullcontext() if bound else bound_served_release(get_release_service()):
-        return derived_facts(
-            lambda: iter([frame]),
-            rows_sha256="0" * 64,
-            fields={},
-            files=files,
-            release="f" * 64,
-            resolved=None,
-        )
-
-
-def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
-    return BuiltVersion(
-        **{
-            "dataset_id": dataset,
-            "version_id": "cv_" + "a" * 32,
-            "read_at": read_at,
-            "release": "f" * 64,
-            "release_read_at": read_at,
-            "activation": _ACTIVATION,
-            "files": _BUILT_FILES,
-            "facts": _built_facts(),
-            "sources": (),
-            **fields,
-        }
-    )
-
-
 @pytest.mark.parametrize("named_by", ["inputs", "uncut_versions"])
 def test_a_withdrawn_input_refuses_a_derived_version(store, jobs, named_by):
     """The version that a definition without party totals cuts counts as an input."""
@@ -1127,6 +1078,56 @@ def test_a_refused_build_fails_the_job_with_the_synchronous_problem(store, jobs,
     assert objects.names() == []
 
 
+def test_a_composite_whose_dropped_year_has_no_rate_is_built_and_described(
+    store, jobs, objects, monkeypatch
+):
+    """CRS has 2019 and the imputed table does not, so the composite drops 2019 and its missing
+    riyal rate. The build keeps 2020 and 2021, and Search describes those years. Without a rate
+    for 2021, which it serves, both refuse."""
+    identity = composite_mint.riyal_identity()
+    spec_id = recompute_identity(identity).spec_id
+    deps = build_deps(store)
+    deps.registry.register_definition(
+        identity_definition=identity, schema_version=1, supplied_spec_id=spec_id
+    )
+    for rate_years, serves in (((2020, 2021), True), ((2019, 2020), False)):
+        graph, transport, coverage = composite_mint.riyal_reads(rate_years)
+        job = _claimed(jobs, spec_id)
+        run_build_job(
+            job=job,
+            job_store=jobs,
+            deps=replace(
+                deps,
+                graph=graph,
+                sdmx=SdmxClient(base_url=MATERIALISE_BASE_URL, transport=transport),
+                enrichment=EnrichmentLookup(graph),
+                coverage=coverage,
+                rate_cache=RateTableCache(),
+            ),
+            services=BuildServices(store=store, objects=objects),
+        )
+        final = jobs.get(job.id)
+        part = answered(
+            monkeypatch,
+            BaseIdentity.model_validate(identity),
+            service=coverage,
+            rated={"USD": frozenset({2019, 2020, 2021}), "SAR": frozenset(rate_years)},
+            described=True,
+        )
+        assert part.status == ("definite" if serves else "no_data"), part
+        if serves:
+            assert (final.status, final.problem) == ("succeeded", None)
+            version = _version(store, final.result_version)
+            rows = pq.read_table(objects.root / version.files["parquet"].object_name)
+            built = {period[:4] for period in rows["time_period"].to_pylist()}
+            described = {str(year.year) for year in part.spec.resolved.headline.recent_years}
+            assert built == described == {"2020", "2021"}
+        else:
+            assert final.status == "failed"
+            assert final.problem["code"] == "rate_coverage_gap"
+            assert part.no_data.reason == "rate_coverage_gap"
+
+
 def test_an_older_read_publishes_without_moving_the_latest_version(store, jobs):
     dataset = register_definition(build_deps(store))
     now = datetime.now(UTC)
@@ -1304,9 +1305,50 @@ def _facts_and_csv_sha256(store, objects, final: Job) -> tuple[str, str]:
     return hashlib.sha256(digest).hexdigest(), objects.sha256(version.files["csv"].object_name)
 
 
-def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(store, jobs, objects):
-    final = _build(store, jobs, objects, _claimed(jobs, register_definition(build_deps(store))))
+@pytest.mark.parametrize("fault", [None, "mint_record", "describe", "over_the_limit"])
+def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(
+    store, jobs, objects, monkeypatch, caplog, fault
+):
+    """The build stores its description record beside facts and files that do not change by it. A
+    record that cannot be made or is over the limit leaves the version without one and logs one
+    line."""
+    dataset = register_definition(build_deps(store))
 
+    def fail(*_args, **_options):
+        raise ValueError("no record")
+
+    if fault == "mint_record":
+        monkeypatch.setattr(version_descriptions, "mint_record", fail)
+    elif fault == "describe":
+        monkeypatch.setattr(version_descriptions.MintDescriber, "describe", fail)
+    elif fault == "over_the_limit":
+        monkeypatch.setattr(stored_description, "MAX_BYTES", 1)
+
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert final.status == "succeeded" and final.result_version is not None
+    version = _version(store, final.result_version)
+    assert version.version_id == base_version_id(
+        dataset_id=dataset, rows_sha256=str(version.facts["rows_sha256"])
+    )
+    failures = [
+        r
+        for r in caplog.records
+        if DESCRIPTION_BUILD_FAILED_MARKER in r.getMessage()
+        or r.name == stored_description.__name__
+    ]
+    assert len(failures) == (0 if fault is None else 1)
+    stored = _descriptions(store, version.version_id)
+    if fault is None:
+        description = StoredDescription.read(stored[version.version_id])
+        assert description is not None and description.inputs == ()
+        record = description.record
+        assert (record.id, record.content_version) == (dataset, version.version_id)
+        assert record.variables is not None and record.series.rows == 2
+        assert record.evidence.title == version.facts.get("sentence")
+        assert record.evidence.sources
+    else:
+        assert stored == {}
     digests = _facts_and_csv_sha256(store, objects, final)
     assert digests == _FACTS_AND_CSV_SHA256["plain"]
 
@@ -1582,6 +1624,48 @@ def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
     }
     with store.transaction() as tx:
         assert v2.version_sources(tx, _A) == list(sources)
+
+
+def test_a_rewritten_version_takes_the_description_of_its_new_build(store, jobs):
+    """A build with none leaves the one the row has. An unexpired row takes a description where it
+    has none, and stays as it was in all else."""
+    dataset = register_definition(build_deps(store))
+    start = datetime.now(UTC) - timedelta(days=1)
+    expired = "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s"
+    unbuilt = "UPDATE datasets.v2_version SET release = NULL WHERE id = %s"
+    titles = []
+    for hour, (name, before) in enumerate(
+        [
+            (None, None),
+            ("filled", None),
+            ("live", None),
+            ("refreshed", expired),
+            (None, expired),
+            ("live", None),
+            ("completed", unbuilt),
+        ]
+    ):
+        if before is not None:
+            _sql(before, _A)
+        described = None if name is None else _described(dataset, _A, name)
+        read_at = start + timedelta(hours=hour)
+        row = None if hour == 0 else _version(store, _A)
+        outcome = publish_registered(
+            store,
+            job=_claimed(jobs, dataset),
+            built=_built(dataset, read_at=read_at, description=described),
+            serving=None,
+        )
+        assert isinstance(outcome, Published)
+        if name in ("filled", "live"):
+            assert not outcome.inserted and not outcome.refreshed
+            assert _version(store, _A) == row
+            failed = "SELECT kind FROM datasets.operation WHERE state = 'failed'"
+            assert _sql(failed) == []
+        stored = _descriptions(store, _A).get(_A)
+        titles.append(stored and stored["record"]["evidence"]["title"])
+
+    assert titles == [None, "filled", "filled", "refreshed", "refreshed", "refreshed", "completed"]
 
 
 @pytest.mark.parametrize("flips", [False, True], ids=["swap-still-running", "swap-ends"])

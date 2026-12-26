@@ -67,14 +67,16 @@ it or after it:
    files are copied there first (`copy_to_pinned`). A transaction that finds such a row before they
    are copied rolls back, copies them and runs again. The pinned copies are registered first
    (`write_grants.register`), and a registration or a copy refused for a withdrawal leaves the
-   refusal to the transaction that follows. Any other unexpired row stays as it was. So publishing
+   refusal to the transaction that follows. Any other unexpired row stays as it was, but for a
+   description it lacks (`v2_versions.fill_description`). So publishing
    is idempotent on the `cv_`. A refresh and a repair fail the version's live file jobs, which read
    the replaced CSV, with `jobs.FILES_REPLACED` in the same transaction
    (`jobs.fail_live_file_jobs`), so a running attempt records nothing and step 8 inserts fresh ones.
    An existing row is locked before the rewrite, and the lock returns its withdrawal
    (`v2_versions.lock_version`), so a takedown that committed while publication waited on the lock
    refuses the version as step 2 does. A row that stays as it was takes one warning of the build, that
-   its figures are not in the unit they are labelled with. A version issued again takes this build whole: its
+   its figures are not in the unit asked for, and loses one that the build does not give. A version
+   issued again takes this build whole: its
    withdrawal moves to the history (`takedown_causes.end`), and an unexpired row, whose files are
    tombstones and whose facts lost their figures, is replaced as one with a lost object is.
 5. `version_source`: when the row was inserted, rewritten or completed, the source revisions
@@ -129,6 +131,7 @@ from typing import NamedTuple, cast
 
 from dfo_apis.datasets.identities.dataset_ids import build_block
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
+from dfo_apis.datasets.serving.builds.price_basis import WRITTEN_AMOUNTS
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
@@ -149,7 +152,8 @@ from dfo_apis.datasets.serving.operations.jobs import (
     insert_pass_job,
 )
 from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
-from dfo_apis.datasets.wire.warnings import UNIT_CONVERSION_UNAVAILABLE
+from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
+from dfo_apis.datasets.wire.warnings import UNIT_NOT_AS_STATED_CODES
 from dfo_apis.stores.artifacts.named import NamedCopies, ObjectNameTaken
 from dfo_apis.stores.database import (
     component_live,
@@ -197,6 +201,8 @@ class BuiltVersion:
     facts state when the data were built only while the rows still have it. `manifest` is the v1
     manifest facts the build described (`snapshot.manifest_facts_document`), which
     Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`.
+    `description` is the record of how the version was made, which cards drawn from it are described
+    from, and sits outside both too. It is `None` where none could be made.
     `scope_unsettled` says whether the build took the countries with data because a read of the
     full list of places timed out or failed (`Dependencies.scope_unsettled`). `uncut_versions` are
     the ids the rows had before a definition that leaves party totals out cut them, under the
@@ -218,6 +224,7 @@ class BuiltVersion:
     inputs: Mapping[str, str] = field(default_factory=dict)
     inputs_built_at: Mapping[str, datetime] = field(default_factory=dict)
     manifest: Mapping[str, object] | None = None
+    description: StoredDescription | None = None
     scope_unsettled: bool = False
     uncut_versions: tuple[str, ...] = ()
     cut: bool = False
@@ -867,6 +874,11 @@ def _write_version(
     version's withdrawal when a takedown committed while this waited on the row lock. A
     refresh or a repair fails the version's live file jobs in the same transaction.
 
+    Each of the four writes stores the build's description. A rewrite with none leaves the one the
+    row has, since the equal `cv_` proves equal rows, but a version issued again after its
+    withdrawal keeps nothing stored before it. A row that stays as it was takes the build's
+    description where it has none, which counts as no write.
+
     Raises:
         _PinnedCopyNeeded: The row to repair is kept and `copied` is false.
     """
@@ -898,7 +910,10 @@ def _write_version(
         manifest=built.manifest,
         expires_at=_working_expiry(tx, built=built, now=now),
     )
+    description = None if built.description is None else built.description.document()
     if v2_versions.insert_version(tx, version):
+        if description is not None:
+            v2_versions.put_description(tx, built.version_id, description)
         return _Written(inserted=True)
     row, withdrawal = v2_versions.lock_version(tx, built.version_id)
     if withdrawal is not None:
@@ -921,20 +936,36 @@ def _write_version(
         fail_live_file_jobs(tx, version_id=built.version_id, problem=FILES_REPLACED)
     if not any(written):
         _state_unit_caution(tx, row, facts=facts)
+        _state_written_amounts(tx, row, facts=facts)
+        if description is not None:
+            v2_versions.fill_description(tx, built.version_id, description)
+    elif description is not None or issued_again:
+        v2_versions.put_description(tx, built.version_id, description)
     return written
+
+
+def _state_written_amounts(
+    tx: Transaction, row: v2_versions.Version, *, facts: Mapping[str, object]
+) -> None:
+    """State on the locked `row`, which keeps its own facts, what a build's `facts` say its
+    computed variables are amounts in (`price_basis.WRITTEN_AMOUNTS`), where it says nothing or
+    something else. The rows are the same, so what the build found holds of them."""
+    now = facts.get(WRITTEN_AMOUNTS)
+    if now is not None and now != row.facts.get(WRITTEN_AMOUNTS):
+        v2_versions.state_facts(tx, row.version_id, {WRITTEN_AMOUNTS: now})
 
 
 def _state_unit_caution(
     tx: Transaction, row: v2_versions.Version, *, facts: Mapping[str, object]
 ) -> None:
     """State on the locked `row`, which keeps its own facts, the warning of a build's `facts` that its
-    figures are not in the unit they are labelled with (`price_basis.other_amounts_caution`), in
-    place of the one it has."""
+    figures are not in the unit asked for (`other_amounts.other_amounts_caution`), in place of the one
+    it has, which goes where the build gives none."""
     stated = cast("list[Mapping[str, object]]", row.facts.get("warnings") or [])
     built = cast("list[Mapping[str, object]]", facts.get("warnings") or [])
-    now = [each for each in built if each["code"] == UNIT_CONVERSION_UNAVAILABLE]
-    before = [each for each in stated if each["code"] == UNIT_CONVERSION_UNAVAILABLE]
-    if now and now != before and not row.inputs:
+    now = [each for each in built if each["code"] in UNIT_NOT_AS_STATED_CODES]
+    before = [each for each in stated if each["code"] in UNIT_NOT_AS_STATED_CODES]
+    if now != before and not row.inputs:
         others = [each for each in stated if each not in before]
         v2_versions.state_facts(tx, row.version_id, {"warnings": [*others, *now]})
 

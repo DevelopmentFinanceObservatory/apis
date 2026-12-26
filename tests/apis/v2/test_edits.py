@@ -14,7 +14,13 @@ import pytest
 from dfo_spec_kit.identity import mint_spec_id
 
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
-from dfo_apis.v2.edits import apply_edit, changes_shape, edited_definition, public_base
+from dfo_apis.v2.edits import (
+    apply_edit,
+    changes_shape,
+    edited_definition,
+    public_base,
+    without_declared_unit,
+)
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import checked_options
 from tests.apis.v2.support import schema_errors
@@ -278,6 +284,54 @@ def test_an_edit_stores_as_a_new_definition_of_its_result():
     stored = edited_definition(_BASE, edit, base_id="spec_base", rules=_rules())
 
     assert stored == prepare_definition(apply_edit(_BASE, edit), rules=_rules())
+
+
+def _constant(year: int, currency: str = "USD") -> dict[str, Any]:
+    return {"currency": currency, "prices": "constant", "base_year": year}
+
+
+_CURRENT_DOLLARS = {"currency": "USD", "prices": "current"}
+
+
+@pytest.mark.parametrize(
+    ("shape", "unit", "kept"),
+    [
+        ({"measure": "worldBank/NY_GDP_MKTP_KD"}, _constant(2015), False),
+        ({"measure": "worldBank/NY_GDP_MKTP_KD"}, _constant(2020), True),
+        ({"measure": "worldBank/NY_GDP_MKTP_KD"}, _constant(2015, "EUR"), True),
+        ({"measure": "worldBank/NY_GDP_MKTP_KD"}, _CURRENT_DOLLARS, True),
+        ({"variable": "worldBank/NY_GDP_PCAP_KD"}, _constant(2015), False),
+        (
+            {"measure": "value", "population_type": "undata/unido/SERIES-NA_GDPCOD"},
+            _constant(2020),
+            False,
+        ),
+        # Purchasing-power dollars are not US dollars.
+        ({"measure": "worldBank/NY_GDP_MKTP_PP_KD"}, _constant(2021), True),
+        ({"measure": "worldBank/NY_GDP_MKTP_PP_KD"}, _constant(2021, "international"), True),
+        # A conversion gives current US dollars, and a definition that asks for them keeps its id.
+        ({"measure": "worldBank/NY_GDP_MKTP_CD"}, _CURRENT_DOLLARS, True),
+        (_MEASURE, _constant(2015), True),
+    ],
+)
+def test_the_unit_that_a_series_is_declared_in_is_not_stored(shape, unit, kept):
+    asked = {"identity_version": 2, "shape": shape, "unit": unit}
+
+    stored = without_declared_unit(asked)
+
+    assert stored == (asked if kept else {"identity_version": 2, "shape": shape})
+
+
+@pytest.mark.parametrize("stored_with", [{}, {"unit": _constant(2015)}], ids=["none", "its-unit"])
+def test_an_edit_into_the_unit_of_the_series_leaves_the_dataset_it_is_of(stored_with):
+    shape = {"measure": "worldBank/NY_GDP_MKTP_KD", "population_type": "EconomicActivity"}
+    base = {"identity_version": 2, "shape": {**shape, "stat_type": "measuredValue"}, **stored_with}
+    base_id, canonical = prepare_definition(base, rules=_rules())
+
+    edit = {"set": {"unit": _constant(2015)}}
+
+    stored = edited_definition(json.loads(canonical), edit, base_id=base_id, rules=_rules())
+    assert stored == (base_id, canonical)
 
 
 @pytest.mark.parametrize(

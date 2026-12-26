@@ -98,6 +98,7 @@ from dfo_data_tools.indexes.series_coverage.reads.series_years import (
     facet_years,
     keeping,
     kept_facets,
+    kept_masks,
     series_codes,
 )
 from dfo_data_tools.indexes.series_coverage.schema import (
@@ -939,6 +940,7 @@ class CoverageIndex:
         elected: Mapping[str, int] | None = None,
         include: frozenset[str] = frozenset(),
         latest_read: LatestRead | None = None,
+        kept_years: KeptYears | None = None,
     ) -> Headline | None:
         """Count indexed observations, groups and distinct dcids by role.
 
@@ -967,7 +969,8 @@ class CoverageIndex:
         and unit are collapsed (`dfo_data_tools.materialise.frames.facet_collapse`). The wire format keeps
         `observations` and `series` separate as `"N observations across M series"`.
         `role_counts` omits roles absent from all active rows. `HeldBackCut.cut` filters
-        partial periods and projected facets unless enabled in `include`.
+        partial periods and projected facets unless enabled in `include`. `kept_years` limits
+        each group's years as in `series_years`.
 
         A read that served its elected year passes `latest_read` (`LatestRead`).
         Groups read but absent from the result count as missing in that year. For
@@ -1002,6 +1005,8 @@ class CoverageIndex:
         rows, masks = self._cut.cut(rows, mask_matrix(rows, self._horizon), include)
         if rows.num_rows == 0:
             return None
+        if kept_years is not None:
+            masks = masks & kept_masks(rows, kept_years, horizon=self._horizon)
         window = window_words(self._horizon, first_year=first_year, last_year=last_year)
         combined = np.bitwise_or.reduce(masks, axis=0) & window
         if not combined.any():

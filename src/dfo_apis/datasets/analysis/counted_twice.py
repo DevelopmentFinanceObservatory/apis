@@ -41,12 +41,14 @@ from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.run.evaluate import Evaluation, RootFrame
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 from dfo_apis.datasets.analysis.place_overlaps import (
+    Group,
     JoinDays,
     PlaceOverlaps,
     first_day,
     in_all_from,
     is_country,
     overlap_from,
+    with_the_inner,
 )
 from dfo_apis.datasets.wire.warnings import places_or_donors_overlap_message
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
@@ -340,6 +342,7 @@ class _Parties:
 
     codes: CodeIndex
     _days: dict[str, JoinDays] = field(default_factory=dict, init=False)
+    _groups: dict[str, Group] = field(default_factory=dict, init=False)
     _inside: dict[str, frozenset[str]] = field(default_factory=dict, init=False)
     _reached: dict[str, frozenset[str] | None] = field(default_factory=dict, init=False)
     _left: dict[tuple[str, str, frozenset[str]], frozenset[str]] = field(
@@ -347,18 +350,41 @@ class _Parties:
     )
 
     def shared_in(self, one: str, other: str, shared: str, period: str) -> PlaceOverlap | None:
-        """`dfo_analysis_engine.kernel.memberships.SharedIn` for two parties."""
-        days = self._join_days(one), self._join_days(other)
-        if days == (None, None):
-            return PlaceOverlap(places=(one, other), shared=shared)
-        inside, beside = (total_members(self.codes, ref) or frozenset() for ref in (one, other))
-        return overlap_from(
-            (one, days[0]),
-            (other, days[1]),
-            {*inside, one} & {*beside, other},
-            start=first_day(period),
-            shared=shared,
+        """`dfo_analysis_engine.kernel.memberships.SharedIn` for two parties. A total whose every
+        member is in the other is what the two share (`with_the_inner`), and else a country before
+        an unallocated amount."""
+        start = first_day(period)
+        group, beside = self._group(one), self._group(other)
+        both = {*group.members, one} & {*beside.members, other}
+        if shared not in (one, other):
+            shared = min(both, key=lambda ref: (not is_country(ref), ref), default=shared)
+        if group.days is None and beside.days is None:
+            overlap = PlaceOverlap(places=(one, other), shared=shared)
+        else:
+            overlap = overlap_from(
+                (one, group.days), (other, beside.days), both, start=start, shared=shared
+            )
+        return with_the_inner(overlap, one=group, other=beside, start=start)
+
+    def _group(self, ref: str) -> Group:
+        """What is known of the members of `ref`, none for a party that is no total."""
+        from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
+            all_stated,
+            all_that_left,
         )
+        from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
+        if ref not in self._groups:
+            row, members = self.codes.parties.get(ref), total_members(self.codes, ref)
+            group, policy = None if row is None else row.totals, shared_membership_policy()
+            self._groups[ref] = Group(
+                ref=ref,
+                members=members or frozenset(),
+                days=self._join_days(ref),
+                left=None if group is None else all_that_left(policy, group),
+                complete=group is not None and members is not None and all_stated(policy, group),
+            )
+        return self._groups[ref]
 
     def left_over(
         self, one: str, other: str, taken: Collection[str], period: str | None

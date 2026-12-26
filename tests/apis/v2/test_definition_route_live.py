@@ -231,6 +231,28 @@ def test_an_identity_version_2_definition_the_registry_alone_stores_is_known_on_
     ) == [("2",)]
 
 
+def test_the_unit_that_a_series_is_declared_in_stores_the_dataset_without_one(client: TestClient):
+    plain = {
+        "identity_version": 2,
+        "shape": {
+            "measure": "worldBank/NY_GDP_MKTP_KD",
+            "population_type": "EconomicActivity",
+            "stat_type": "measuredValue",
+        },
+        "window": {"kind": "all"},
+    }
+    unit = {"currency": "USD", "prices": "constant", "base_year": 2015}
+    stored = client.post("/v2/datasets", json={"definition": plain})
+    assert stored.status_code == 201, stored.text
+
+    asked = client.post("/v2/datasets", json={"definition": {**plain, "unit": unit}})
+
+    assert (asked.status_code, asked.json()["id"]) == (200, stored.json()["id"]), asked.text
+    # A stored id names the definition it was made from.
+    restore = _self_hashed(_canonical({**plain, "unit": unit})[1])
+    assert client.post("/v2/datasets", json=restore).json()["id"] == restore["id"]
+
+
 def test_a_definition_without_party_totals_is_stored_left_out(client: TestClient):
     response = client.post("/v2/datasets", json={"definition": {**_FLOW, "family": "test-flow"}})
 

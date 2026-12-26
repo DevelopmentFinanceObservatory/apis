@@ -40,7 +40,7 @@ from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import contract, schema_errors
 from tests.apis.v2.token_support import install_signer
 
 NOTE = "comp_" + "0" * 25 + "1"
@@ -553,6 +553,8 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
     store.heads[NOTE]["owner_kind"] = "guest"
     [warning] = client.get(f"/v2/components/{NOTE}").json()["warnings"]
     assert warning["code"] == "not_kept" and "params" not in warning
+    declared = contract()["x-warning-codes"]["not_kept"]
+    assert warning["severity"] == declared["severity"] == "info"
 
 
 @pytest.mark.parametrize(
@@ -1100,7 +1102,9 @@ def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
         2: [{**variable, "time_period": "2024", "value": 27, "label": "Uganda"}],
     }
 
-    def draw(body, component, *, runtime, legacy_frames, frozen_revision=False, preview=None):
+    def draw(
+        body, component, *, runtime, legacy_frames, frozen_revision=False, preview=None, describe_by
+    ):
         # The legacy frame reader uses the bound catalogue in this worker thread.
         assert current_catalogue() is catalogue
         assert preview is None
@@ -1363,3 +1367,19 @@ def test_the_origin_of_a_refusal_whose_causes_form_a_cycle_is_the_last_new_one()
     first, second = ValueError(), KeyError()
     first.__cause__, second.__cause__ = second, first
     assert _origin(first) is second
+
+
+def test_a_response_over_the_bound_leaves_out_descriptions_from_its_last_card():
+    """The rows and the cards stay, and a response that is over without any description is refused."""
+    from dfo_apis.v2 import components
+
+    third = "x" * (components.ROW_ENVELOPE_BYTES // 3)
+    page = {"items": [{"id": n, "title": third[:9], "description": {"t": third}} for n in range(4)]}
+
+    kept = json.loads(components._json_within_bound(page))
+
+    assert [item["id"] for item in kept["items"]] == [0, 1, 2, 3]
+    assert ["description" in item for item in kept["items"]] == [True, True, False, False]
+    assert components._json_within_bound({"title": third * 4, "description": {}}) is None
+    # One component read by itself keeps its description whatever its size.
+    assert "description" in json.loads(components._json_within_bound({"description": third * 4}))

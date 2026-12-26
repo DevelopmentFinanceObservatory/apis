@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any, cast
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity.core import IdentityError
+from pydantic import MISSING
 
 from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, by_items, by_words, is_level
 from dfo_apis.datasets.analysis.builds.reader_words import DATA
@@ -49,6 +50,7 @@ from dfo_apis.datasets.serving.builds.price_basis import series_prices
 from dfo_apis.datasets.serving.builds.publisher_names import LabelLookup, PublisherNames
 from dfo_apis.stores.database.v2_versions import Naming, Version, get_namings
 from dfo_apis.stores.specs.definition import public_definition
+from dfo_apis.stores.specs.derived import bound_offset
 from dfo_apis.stores.specs.errors import SpecRegistryError
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import bound_codes, registry_projection
@@ -521,6 +523,88 @@ def written_labels(
     return labels
 
 
+@dataclass(frozen=True)
+class CalculationWords:
+    """What the stored definitions say of a calculation.
+
+    `titles` is what each base dataset under it is called, by dataset id, and `labels` the graph's
+    name of each member its filters keep, by dcid. `steps` are its steps and those of every
+    calculation under it, down to the base datasets, in one list whose last step gives its rows.
+    No step has a count or a unit, which no definition states. They are `None` where a `growth`
+    starts or ends at a period that only a build knows."""
+
+    titles: Mapping[str, str]
+    labels: Mapping[str, str]
+    steps: Sequence[Step] | None
+
+
+def calculation_words(
+    version: Naming,
+    *,
+    datasets: DatasetStore,
+    enrichment: LabelLookup,
+    deadline: float | None,
+) -> CalculationWords | None:
+    """The words of the calculation `version`, from the names `written_labels` gives. `None` where
+    a version or a definition under it is not stored.
+
+    Raises:
+        As `written_labels`.
+    """
+    with datasets.transaction(deadline=deadline) as tx:
+        versions, definitions = _read_lineage(tx, version, also=())
+    if version.version_id not in versions:
+        return None
+    calculation = _Calculation(versions, definitions)
+    last = calculation.output(version.version_id).step
+    named = _base_titles(calculation, enrichment=enrichment, deadline=deadline)
+    bases = {row.dataset_id for row in versions.values() if not row.inputs}
+    return CalculationWords(
+        titles={ref: name for ref, name in named.items() if ref in bases},
+        labels={ref: name for ref, name in named.items() if ref not in bases},
+        steps=_steps_under(last, calculation.steps),
+    )
+
+
+def _steps_under(last: str, steps: Sequence[Step]) -> list[Step] | None:
+    """The step `last` of `steps` and those it reads, directly or through others, in their order,
+    each with the parameters its sentence reads. `None` where the sentence of a `growth` would
+    lack its periods."""
+    by_id = {step.id: step for step in steps}
+    under: set[str] = set()
+    unread = [last]
+    while unread:
+        step = by_id[unread.pop()]
+        if step.id not in under:
+            under.add(step.id)
+            given = [step.input] if step.inputs is MISSING else list(step.inputs.values())
+            unread += [each for each in given if isinstance(each, str)]
+    described = []
+    for step in steps:
+        if step.id not in under:
+            continue
+        params = {} if step.params is MISSING else dict(step.params)
+        stated = json.loads(str(params.pop("stated", "{}")))
+        if step.op == "growth":
+            period = stated.get("period", {})
+            start, end = period.get("from"), period.get("to")
+            if any(each is None or bound_offset(each) is not None for each in (start, end)):
+                return None
+            change = "absolute" if stated.get("operation") == "difference" else "relative"
+            params |= {"change": change, "start": str(start), "end": str(end)}
+        elif step.op == "rank":
+            params["order"] = "ascending" if stated.get("order") == "asc" else "descending"
+            if isinstance(stated.get("limit"), int):
+                params["limit"] = stated["limit"]
+        updated: dict[str, Any] = {"params": params or MISSING}
+        if step.op == "compare" and step.inputs is not MISSING:
+            # Each side of a comparison is stated, also where no filter narrows it to a party.
+            held = {} if step.sides is MISSING else step.sides
+            updated["sides"] = {role: held.get(role, {}) for role in step.inputs}
+        described.append(step.model_copy(update=updated))
+    return described
+
+
 def _leads(ref: str, output: _Output, calculation: _Calculation) -> tuple[str, ...]:
     """The words that say what the values under `ref`, a variable that no step of two sides wrote,
     are of it (`lead_of`). None where the rows can have it in two ways. A base whose trace names no
@@ -744,7 +828,9 @@ def _read_lineage(
 
 __all__ = [
     "CALCULATED",
+    "CalculationWords",
     "as_label",
+    "calculation_words",
     "facts_ids",
     "family_name",
     "frame_codes",

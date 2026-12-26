@@ -462,16 +462,19 @@ MEASURE_BASIS_CONVENTIONS: tuple[BasisConvention, ...] = (
 
 @dataclass(frozen=True)
 class HeadlineWords:
-    """The words that name the OECD's headline, and the one line it counts.
+    """The words that name the OECD's headline, the one line it counts, and the lines that add
+    up to it.
 
     `word` names it alone or before one of `nouns`. The headline is a provider's total of
     `line`, a (property, code) pair, on the basis the `shape` rows of
-    `MEASURE_BASIS_CONVENTIONS` give the asked years."""
+    `MEASURE_BASIS_CONVENTIONS` give the asked years. `parts` are the codes of the lines on the
+    same property that split it, bilateral and multilateral ODA."""
 
     word: str
     nouns: frozenset[str]
     shape: PartShape
     line: tuple[str, str]
+    parts: tuple[str, ...]
 
 
 OECD_HEADLINE = HeadlineWords(
@@ -479,6 +482,7 @@ OECD_HEADLINE = HeadlineWords(
     nouns=frozenset({"figure", "number"}),
     shape="donor_only",
     line=("dac1AidType", DAC1_TOTAL_ODA),
+    parts=(DAC1_BILATERAL_ODA, DAC1_MULTILATERAL_ODA),
 )
 
 # A named provider's total of a CRS sector, or of a part the CRS serves for a recipient, counts

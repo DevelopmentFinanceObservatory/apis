@@ -34,7 +34,9 @@ from dfo_apis.search.render.parts.departures import departure_tokens
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.render.phrases.what import lower_first_word
 from dfo_apis.search.render.tokens import SENTENCE_ENDS, heading_tokens, possessive_suffix
+from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
+from dfo_data_tools.indexes.code_index.tokens import words_of
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
@@ -52,6 +54,9 @@ _NAME_A_SOURCE = "Try a publisher or dataset name, or leave the source out."
 
 # The next step a source_code_not_held or source_code_shares_variable refusal gives.
 _ASK_IN_WORDS = "Ask for the indicator in words."
+
+# The start of the id of a CRS purpose code, a sector or a purpose within one.
+_PURPOSE_CODE_PREFIX = "CRSPurposeCode"
 
 # A no_observations verdict covers the indicators the search read, and says no more. A phrase
 # naming only the indicator says "matching", since those may have data for other years or places.
@@ -331,6 +336,7 @@ def no_data_phrase(
     ambiguous_roles: Sequence[RoleAxis | None] | None = None,
     elected_stat_vars: list[GraphRef] | None = None,
     qualifier_terms: list[ResolvedQualifier] | None = None,
+    without_headline: Sequence[str] = (),
     source_terms: list[str] | None = None,
     scope: ScopeSources | None = None,
     source_code_refusal: SourceCodeRefusal | None = None,
@@ -343,6 +349,8 @@ def no_data_phrase(
 
     ``variable_term`` and ``entity_terms`` contain extracted text, which may
     be normalised or translated. Strip terms and ignore blank entity entries.
+    ``without_headline`` names the parties, such as a multilateral organisation, that alone
+    keep "headline" from the answer: the OECD publishes no headline figure for them.
     Variable terms are quoted for variable_not_resolved,
     denominator_not_available, no_matching_slice, binding_mismatch, and
     role_incompatible. Entity terms are quoted and joined for
@@ -406,6 +414,11 @@ def no_data_phrase(
         if concept:
             return f"No matching data for {concept} {_IN_THE_INDICATORS_CHECKED}."
         return NO_DATA_PHRASES["no_observations"]
+    if reason == "qualifier_not_bound" and without_headline:
+        return (
+            "Only donor countries and the EU Institutions have a headline figure. "
+            f"There is none for {join_labels(list(without_headline))}."
+        )
     if reason == "qualifier_not_bound" and qualifier_terms:
         unbound = [q for q in qualifier_terms if q.disposition == "unbound"]
         if unbound:
@@ -413,7 +426,8 @@ def no_data_phrase(
             verb = "name" if len(unbound) != 1 else "names"
             noun = "categories" if len(unbound) != 1 else "a category"
             verdict = f"{joined} {verb} {noun} the search could not apply to this query."
-            return " ".join([verdict, *_held_by_sentences(unbound)])
+            closest = _closest_sectors_sentence(unbound)
+            return " ".join([verdict, *closest, *_held_by_sentences(unbound)])
         no_vocabulary = [q.text for q in qualifier_terms if q.disposition == "no_vocabulary"]
         if no_vocabulary:
             joined = join_labels([f'"{t}"' for t in no_vocabulary])
@@ -508,6 +522,24 @@ def _not_resolved_phrase(terms: Sequence[str], *, members_in_words: bool) -> str
                 'the role it plays to open_roles, such as "donor" or "recipient".'
             )
     return " ".join(sentences)
+
+
+def _closest_sectors_sentence(terms: Sequence[ResolvedQualifier]) -> list[str]:
+    """The sentence naming the sectors closest to `terms` (`ResolvedQualifier.named`): "malaria
+    control" for "malaria", and "education" for "secondary" beside it. None for a term that is a
+    sector's own label."""
+    labels = [
+        ref.label
+        for term in terms
+        for ref in term.named
+        if ref.ref.startswith(_PURPOSE_CODE_PREFIX)
+        and ref.label
+        and [*map(fold_word, words_of(term.text))] != [*map(fold_word, words_of(ref.label))]
+    ]
+    if not labels:
+        return []
+    names = join_labels([f'"{label}"' for label in dict.fromkeys(labels)])
+    return [f"The closest {'sector is' if len({*labels}) == 1 else 'sectors are'} {names}."]
 
 
 def _held_by_sentences(unbound: Sequence[ResolvedQualifier]) -> list[str]:
@@ -784,6 +816,7 @@ def no_data_message(
     ambiguous_roles: Sequence[RoleAxis | None] | None = None,
     elected_stat_vars: list[GraphRef] | None = None,
     qualifier_terms: list[ResolvedQualifier] | None = None,
+    without_headline: Sequence[str] = (),
     source_terms: list[str] | None = None,
     scope: ScopeSources | None = None,
     denominator: NoDataDenominator | None = None,
@@ -812,6 +845,7 @@ def no_data_message(
         ambiguous_roles=ambiguous_roles,
         elected_stat_vars=elected_stat_vars,
         qualifier_terms=qualifier_terms,
+        without_headline=without_headline,
         source_terms=source_terms,
         scope=scope,
         source_code_refusal=source_code_refusal,
@@ -1155,6 +1189,7 @@ def no_data_sentence_plan(
     ambiguous_candidates: list[str] | None = None,
     ambiguous_roles: Sequence[RoleAxis | None] | None = None,
     qualifier_terms: list[ResolvedQualifier] | None = None,
+    without_headline: Sequence[str] = (),
     source_terms: list[str] | None = None,
     scope: ScopeSources | None = None,
     denominator: NoDataDenominator | None = None,
@@ -1244,6 +1279,7 @@ def no_data_sentence_plan(
             ambiguous_candidates=ambiguous_candidates,
             ambiguous_roles=ambiguous_roles,
             qualifier_terms=qualifier_terms,
+            without_headline=without_headline,
             source_terms=source_terms,
             scope=scope,
             denominator=denominator,
@@ -1279,6 +1315,7 @@ def _no_data_verdict_plan(
     ambiguous_candidates: list[str] | None,
     ambiguous_roles: Sequence[RoleAxis | None] | None,
     qualifier_terms: list[ResolvedQualifier] | None,
+    without_headline: Sequence[str],
     source_terms: list[str] | None,
     scope: ScopeSources | None,
     denominator: NoDataDenominator | None,
@@ -1319,6 +1356,7 @@ def _no_data_verdict_plan(
                     entity_groups=entity_groups,
                     role_axis=role_axis,
                     qualifier_terms=qualifier_terms,
+                    without_headline=without_headline,
                     scope=scope,
                 )
             )
@@ -1384,6 +1422,7 @@ def _no_data_verdict_plan(
                 ambiguous_roles=ambiguous_roles,
                 elected_stat_vars=elected_stat_vars,
                 qualifier_terms=qualifier_terms,
+                without_headline=without_headline,
                 source_terms=source_terms,
                 scope=scope,
                 source_code_refusal=source_code_refusal,

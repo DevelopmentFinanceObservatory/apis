@@ -1803,6 +1803,65 @@ def test_amounts_in_the_currency_of_a_place_are_taken_together_at_one_place(
     assert caught.value.refusal.fix["places_apart"] is True
 
 
+@pytest.mark.parametrize("verb", ["compare", "sum_of", "share_of", "quotient_of"])
+@pytest.mark.parametrize(
+    ("series", "at", "unlike", "elsewhere"),
+    [
+        (("one", "other"), {_KENYA}, [_KENYA], True),
+        (("one", "other"), {_KENYA, _GHANA}, [_GHANA, _KENYA], False),
+        (("one", "one"), {_KENYA}, None, None),
+        (("one", "other"), {"country/JAM"}, None, None),
+    ],
+)
+def test_two_series_are_refused_at_the_places_where_they_are_no_one_unit(
+    verb: str, series: tuple[str, str], at: set[str], unlike: list[str] | None, elsewhere: bool
+) -> None:
+    roots = {
+        index: RootFrame(
+            ref=ref,
+            frame=Frame.build(
+                role_keys=["observationAbout"],
+                rows=[
+                    {
+                        "stat_var": f"dcid:{index}",
+                        "observationAbout": place,
+                        "time_period": "2020",
+                        "value": 2.0,
+                    }
+                    for place in (_KENYA, _GHANA)
+                ],
+            ),
+        )
+        for index, ref in enumerate((_ROOT, _OTHER_ROOT))
+    }
+    ratio = verb in ("share_of", "quotient_of")
+    pairs = {"observationAbout": "observationAbout"}
+    parameters: dict[str, Any] = {"on": pairs}
+    if ratio:
+        parameters = {"numerator_by": ["observationAbout"], "denominator_by": pairs}
+    second = "denominator_frame_ref" if ratio else "right_frame_ref"
+    tree = _node(verb, {"frame_ref": _root(0), second: _root(1)}, **parameters)
+
+    def compared(_cell: Any, side: Any) -> ComparedUnit:
+        return ComparedUnit(
+            key="local",
+            money=True,
+            by_place=True,
+            apart_at=frozenset(at),
+            series=series[side["root"]],
+        )
+
+    policy = Policy(compared_unit=compared)
+    if unlike is None:
+        assert evaluate(tree, roots, policy=policy).frame.num_rows
+        return
+    with pytest.raises(AnalysisRefused) as caught:
+        evaluate(tree, roots, policy=policy)
+    assert caught.value.refusal.fix["unlike_at"] == unlike
+    assert caught.value.refusal.fix["alike_elsewhere"] is elsewhere
+    assert "places_apart" not in caught.value.refusal.fix
+
+
 @pytest.mark.parametrize(
     ("verb", "parameters", "places", "refused"),
     [

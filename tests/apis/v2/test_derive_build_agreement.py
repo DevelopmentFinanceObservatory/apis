@@ -11,16 +11,19 @@ from collections import Counter
 from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.doors.worker import step_refusals
+from dfo_apis.datasets.doors.worker import step_refusals, v2_jobs
+from dfo_apis.datasets.doors.worker.v2_jobs import step_refused_problem
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
 from dfo_apis.v2.edit_checks import check_buildable
@@ -341,6 +344,9 @@ _UNCHECKED = Memberships(
 
 class _Asked(_Frames):
     """The frames of a build whose variables are in no code index, so no two are two measures."""
+
+    units_as_stated = False
+    is_ratio = StoredVersions.is_ratio
 
     def input_refused(self, *_: object) -> None:
         return None
@@ -1314,3 +1320,172 @@ def test_a_share_is_told_of_a_map_only_where_the_of_input_has_a_column_for_it(of
 
     assert problem is not None and problem.detail is not None
     assert ("maps" in problem.detail) == (of == "h")
+
+
+def _amounts(stat_var: str, by_year: dict[int, tuple[float, float]]) -> object:
+    """An amount of each recipient a year."""
+    return frame_of_rows(
+        ("stat_var", "recipient", "time_period", "value", "unit"),
+        [
+            (stat_var, code, str(year), value, "USD")
+            for year, values in by_year.items()
+            for code, value in zip(_RECIPIENTS, values, strict=True)
+        ],
+    )
+
+
+# The first year of the whole has no part, and no year of the two has one ratio.
+_PARTS = {
+    **_FRAMES,
+    _VERSIONS["a"].version_id: _amounts("dcid:A", {2019: (1.0, 4.0), 2020: (90.0, 10.0)}),
+    _VERSIONS["b"].version_id: _amounts(
+        "dcid:B", {2018: (500.0, 500.0), 2019: (10.0, 10.0), 2020: (380.0, 500.0)}
+    ),
+}
+_PART = _share("b", operation="share", match="pooled")
+_ALL_YEARS = _over(_total(period="all"), "q")
+_KEPT = _over(_filter({"column": "period", "comparison": ">=", "value": 2019}), "q")
+_POOLED = {"country/KEN": 91 / 900 * 100, "country/UGA": 14 / 900 * 100}
+
+
+def _values(steps: list[dict], source: _Frames, checks: Memberships | None) -> dict[str, float]:
+    """The value of each recipient, by the last of `steps` over `source`."""
+    problem, document = _route_5(steps)
+    assert problem is None
+    request = derived_request(document, versions=_VERSIONS, lines=_LINES)
+    frame = compute_analysis(request, source=source, memberships=checks).evaluation.frame
+    return {row["recipient"]: row["value"] for row in frame.table.to_pylist()}
+
+
+def _refused_sum(steps: list[dict], **stated: object) -> dict:
+    """The problem that a build of `steps` over `_PARTS` stores."""
+    problem, document = _route_5(steps)
+    assert problem is None
+    refused = _build(document, frames=_PARTS)
+    assert refused is not None
+    return step_refused_problem(
+        refused, definition=document, lines=_LINES, labels=lambda _: {}, **stated
+    )
+
+
+@pytest.mark.parametrize(
+    ("steps", "totals"),
+    [
+        pytest.param([_PART, _ALL_YEARS], _POOLED, id="aggregate"),
+        pytest.param([_PART, _KEPT, _over(_ALL_YEARS, "f")], _POOLED, id="through-a-filter"),
+        pytest.param([_PART, _over(_rank("all"), "q")], _POOLED, id="rank"),
+        pytest.param([_PART, _over(_rank({"last": 2}), "q")], _POOLED, id="rank-of-the-last-years"),
+        pytest.param(
+            [{**_PART, "match": "keyed"}, _ALL_YEARS],
+            {"country/KEN": 91 / 390 * 100, "country/UGA": 14 / 510 * 100},
+            id="each-by-its-own",
+        ),
+        pytest.param(
+            [{**_PART, "operation": "quotient"}, _ALL_YEARS],
+            {name: share / 100 for name, share in _POOLED.items()},
+            id="quotient",
+        ),
+    ],
+)
+def test_a_ratio_added_over_years_is_refused_with_the_ratio_of_the_totals(steps, totals):
+    problem = _refused_sum(steps)
+
+    assert problem["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    (request,) = problem["next"]
+    settled = request["body"]["derive"]
+    assert settled["inputs"].keys() == {"a", "b"}
+    assert settled["steps"][-1]["as"] == steps[-1]["as"]
+    assert _values(settled["steps"], _Asked(_PARTS), _UNCHECKED) == pytest.approx(totals)
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        pytest.param(
+            {**_over(_rank("all"), "q"), "per_period": True, "limit": 2}, id="through-a-rank"
+        ),
+        pytest.param(
+            {
+                **_filter({"column": "value", "comparison": ">", "value": 1}),
+                "input": "q",
+                "as": "r",
+            },
+            id="through-a-filter-on-the-ratio",
+        ),
+    ],
+)
+def test_a_ratio_chosen_among_others_is_refused_with_no_request(between):
+    problem = _refused_sum([_PART, between, _over(_ALL_YEARS, "r")])
+
+    assert problem["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    assert "next" not in problem
+
+
+def test_a_ratio_of_amounts_held_at_one_date_is_refused_with_no_sum_of_their_years():
+    problem = _refused_sum([_PART, _ALL_YEARS], at_one_date={"b"})
+
+    assert "next" not in problem
+    assert "Read one year" in problem["detail"]
+
+
+def test_an_input_is_held_at_one_date_by_what_a_stored_calculation_reads(monkeypatch):
+    def version(*variables: str, **inputs: str) -> SimpleNamespace:
+        trace = {"resolved_stat_vars": [{"ref": f"dcid:{each}"} for each in variables]}
+        return SimpleNamespace(inputs=inputs, manifest={"trace": trace})
+
+    rows = {
+        _VERSIONS["a"].version_id: version("worldBank/NY_GDP_MKTP_CD"),
+        _VERSIONS["b"].version_id: version(under="debt"),
+        "debt": version("worldBank/DT_DOD_DECT_CD"),
+    }
+    monkeypatch.setattr(v2_jobs.v2_versions, "get_version", lambda _tx, ref: rows[ref])
+    versions = {name: _VERSIONS[name] for name in ("a", "b")}
+
+    held = v2_jobs._held_at_one_date(None, versions, code_index=load_index(INDEX_FIXTURE))
+
+    assert held == {"b"}
+
+
+def test_a_per_cent_that_an_input_holds_is_not_added_over_years():
+    per_cent = frame_of_rows(
+        ("stat_var", "recipient", "time_period", "value", "unit"),
+        [("dcid:A", "country/KEN", str(year), 10.0, "Percent") for year in (2019, 2020)],
+    )
+    _, document = _route_5([_total(period="all")])
+
+    refused = _build(document, frames={**_FRAMES, _VERSIONS["a"].version_id: per_cent})
+
+    assert refused is not None
+    assert refused.code is RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        pytest.param([_PART, {**_over(_total(), "q"), "by": "period"}], id="recipients-of-a-year"),
+        *(
+            pytest.param([_PART, {**_ALL_YEARS, "operation": operation}], id=operation)
+            for operation in ("mean", "max", "min")
+        ),
+        pytest.param([_PART, {**_over(_rank("all"), "q"), "operation": "mean"}], id="rank-by-mean"),
+        pytest.param(
+            [
+                _PART,
+                _over(_filter({"column": "period", "comparison": "=", "value": 2020}), "q"),
+                _over(_ALL_YEARS, "f"),
+            ],
+            id="one-year",
+        ),
+    ],
+)
+def test_ratios_of_one_year_add_up_and_those_of_several_have_a_mean(steps):
+    problem, document = _route_5(steps)
+
+    assert problem is None
+    assert _build(document, frames=_PARTS) is None
+
+
+def test_a_source_that_names_no_ratios_adds_the_years_of_a_share():
+    added = _values([_PART, _ALL_YEARS], _Frames(_PARTS), None)
+
+    assert added["country/KEN"] == pytest.approx((1 / 20 + 90 / 880) * 100)

@@ -101,6 +101,7 @@ from dfo_analysis_engine.kernel.common import (
     ResolvedUnitAndFacets,
     available_entity_columns,
     combine_exclusions,
+    entity_roles,
     facet_columns,
     frame_keeping_role_types,
     grid_columns,
@@ -117,14 +118,16 @@ from dfo_analysis_engine.kernel.common import (
     validate_entity_columns,
     without_party_totals_within,
 )
-from dfo_analysis_engine.kernel.keys import YearsHeld, keys_of, years_held
+from dfo_analysis_engine.kernel.keys import YearsHeld, ZeroYears, keys_of, years_held, zero_years
 from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
 from dfo_analysis_engine.verbs.aggregate import (
     AGGREGATIONS,
+    ZERO_YEAR_AGGREGATIONS,
     NonFiniteAggregateResultError,
     UnsupportedAggregationError,
     reduce,
     refuse_sum_over_composed_unit,
+    zeros_by_key,
 )
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_KINDS,
@@ -740,6 +743,7 @@ def _reduced_cell_value(
     rank_by: Sequence[str],
     available: Sequence[str],
     aggregation: str | None,
+    zeros: int = 0,
 ) -> float:
     """One cell's ranked value: its one member's raw value when
     `aggregation` is `None` and there's exactly one member, `reduce`'s
@@ -753,7 +757,7 @@ def _reduced_cell_value(
         if len(values) > 1:
             raise RankAmbiguousEntityError(rank_by=rank_by, available=available)
         return values[0]
-    reduced, _ = reduce(values, period_codes, aggregation=aggregation)
+    reduced, _ = reduce(values, period_codes, aggregation=aggregation, zeros=zeros)
     if not math.isfinite(reduced):
         raise NonFiniteAggregateResultError(group_key=entity_key_map, aggregation=aggregation)
     return reduced
@@ -1204,10 +1208,12 @@ def reduce_rank(
     limit: int | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
     measure_additive: bool | None = None,
+    zeros: ZeroYears | None = None,
 ) -> RankResult:
     """The ranking of `window`, the window `rank_window` read from `checked`: each
     entity's rows reduced with `aggregation`, ranked, and cut to `limit`, counting
-    `overlapping_reporters` as `run_rank` does. `measure_additive` is whether the
+    `overlapping_reporters` as `run_rank` does. A `mean` or `min` over years counts the years of `zeros`
+    that a line of an entity has no row in. `measure_additive` is whether the
     reduced values add across entities, which `RankResult.entities_summable` states
     with the ranked columns (`entities_summable`). Raises
     `RankAmbiguousEntityError` and `NonFiniteAggregateResultError` as `run_rank` documents.
@@ -1220,6 +1226,18 @@ def reduce_rank(
     entity_members, periods_in_window = window.entity_members, window.periods_in_window
     entity_coverage = window.entity_coverage
     entity_present_periods = window.entity_present_periods
+    asked = (
+        None
+        if window.window_start is None or window.window_end is None
+        else (int(window.window_start), int(window.window_end))
+    )
+    of_lines, asked = zero_years(
+        table,
+        dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *entity_columns)),
+        zeros if aggregation in ZERO_YEAR_AGGREGATIONS and not per_period else None,
+        window=asked,
+    )
+    zeros_of = zeros_by_key(of_lines, key_names)
 
     ranking: Ranking
     if per_period:
@@ -1244,6 +1262,7 @@ def reduce_rank(
                 rank_by=rank_by,
                 available=available,
                 aggregation=aggregation,
+                zeros=len(zeros_of.get(tuple(zip(key_names, key, strict=True)), ())),
             )
             for key in entity_keys
         ]
@@ -1378,9 +1397,8 @@ def reduce_rank(
         else years_held(
             table,
             entity_columns,
-            window=None
-            if window.window_start is None or window.window_end is None
-            else (int(window.window_start), int(window.window_end)),
+            window=asked,
+            zeros=of_lines,
         ),
     )
 

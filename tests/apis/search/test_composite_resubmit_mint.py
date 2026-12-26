@@ -24,10 +24,12 @@ from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
 )
+from dfo_apis.search.models.spec.coverage import YearsWithData
 from dfo_apis.search.models.spec.scope import Entry
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
+    IdentityWindowRange,
 )
 from dfo_data_tools.indexes.code_index.model.composites import table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
@@ -272,6 +274,25 @@ def test_a_fresh_answer_equals_a_resubmit_of_its_definition(
 
     assert again.spec.spec_id == fresh.spec.spec_id
     assert answer(again.spec, again) == answer(fresh.spec, fresh)
+
+
+@pytest.mark.parametrize("door", ["question", "dataset"])
+def test_a_composite_states_the_years_its_components_have_outside_its_window(
+    door: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The snapshot has 2019 to 2021, also where the dataset posted back asks for 2020 alone."""
+    patched_coverage(monkeypatch, HELD)
+    answered = resolve_fresh("H2", held=HELD)
+    if door == "dataset":
+        one_year = IdentityWindowRange(kind="range", start_year=2020, end_year=2020)
+        identity = answered.spec.definition.identity
+        answered = resolve_resubmit(
+            identity.model_copy(update={"requested_window": one_year}), held=HELD
+        )
+        assert answered.spec.definition.identity.requested_window == one_year
+
+    years = answered.spec.resolved.years_with_data
+    assert years == YearsWithData(start_year=2019, end_year=2021)
 
 
 def test_a_streamed_fresh_composite_launches_none_of_its_table_s_probes(

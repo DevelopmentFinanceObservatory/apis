@@ -64,11 +64,15 @@ def test_registry_holds_26_base_sources_and_14_un_agencies() -> None:
     assert {agency.provenance: agency.segment for agency in registry.un_system} == _UN_SEGMENTS
 
 
+_CAUSE = "The file gives thousands where the unit says people."
+
+
 def _summed(
     *series: str,
     source: str = "dc/s/WorldBank",
     provenance: str = "dc/base/WB",
     reason: str = "archive_copies_summed",
+    cause: str | None = None,
     exclusions: str = "",
     header: bool = True,
 ) -> str:
@@ -77,7 +81,8 @@ def _summed(
     entry = f'[[base]]\nsource = "{source}"\nlabel = "{source}"\n{exclusions}' if header else ""
     return entry + (
         f'[[base.series_exclusions]]\nprovenance = "{provenance}"\nreason = "{reason}"\n'
-        f"series = {json.dumps(series)}\n"
+        + ("" if cause is None else f"cause = {json.dumps(cause)}\n")
+        + f"series = {json.dumps(series)}\n"
     )
 
 
@@ -267,6 +272,15 @@ def _alias(refs: str | list[str], *names: str) -> str:
             r"series_exclusions\.0\.provenance",
         ),
         (_summed("worldBank/A", reason="other") + _UN, r"series_exclusions\.0\.reason"),
+        (_summed("worldBank/A", reason="wrong_at_source") + _UN, "needs a `cause`"),
+        (_summed("worldBank/A", cause=_CAUSE) + _UN, "no other reason takes one"),
+        *(
+            (
+                _summed("worldBank/A", reason="wrong_at_source", cause=cause) + _UN,
+                r"series_exclusions\.0\.cause",
+            )
+            for cause in ("", " ", "Wrong.", "It counts households")
+        ),
         (
             _summed(
                 "worldBank/A",
@@ -432,6 +446,13 @@ def _alias(refs: str | list[str], *names: str) -> str:
 def test_parse_registry_refuses_malformed_entries(toml: str, message: str) -> None:
     with pytest.raises(RegistryError, match=message):
         parse_registry(toml.encode("utf-8"))
+
+
+def test_a_series_wrong_at_its_source_is_excluded_with_its_cause() -> None:
+    toml = _summed("worldBank/A", reason="wrong_at_source", cause=_CAUSE) + _UN
+    registry = parse_registry(toml.encode("utf-8"))
+    assert registry.base[0].series_exclusions[0].cause == _CAUSE
+    assert registry.excluded_series() == {"worldBank/A": frozenset({"dc/base/WB"})}
 
 
 def test_parse_registry_accepts_a_minimal_registry() -> None:

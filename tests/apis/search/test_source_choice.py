@@ -986,6 +986,9 @@ def test_an_exclusion_publishing_none_of_the_recalled_shapes_warns_and_is_never_
 
     assert [w.code for w in warnings] == (["query_qualifier_dropped"] if warns else [])
     assert all(f'"{words}"' in w.message for w in warnings)
+    # An organisation's money can be in the figure though it publishes none of the data.
+    organisation = words in {"World Bank", "Global Fund", "Gavi"}
+    assert all(("money" in w.message) is organisation for w in warnings)
     named = _unbound_terms(
         RegionResult(
             variable_text="aid",

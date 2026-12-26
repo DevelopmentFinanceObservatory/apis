@@ -34,8 +34,8 @@ late loses its earlier rows and shortens no other provider's run. The answer nam
 The offer lists each currency the recipe's exchange-rate table lists with the years each
 price basis converts: the longest run of consecutive years, inside the years the answer
 serves (`download.window`), whose rows convert (`longest_run`). A unit request whose tables
-cover only part of the answer's years shows that run (`conversion_period`), as the offer
-states it. The offer also states the base years the tables accept for every served entity
+convert only part of the answer shows the run with the most rows that convert
+(`conversion_period`). The offer also states the base years the tables accept for every served entity
 and declare (`RecipeTables.base_year_min` to `base_year_max`), and the national currency of
 each role bound to one entity, among the offered currencies.
 
@@ -395,7 +395,26 @@ def counted_conversion(
     recipe = next(iter(recipes)) if len(recipes) == 1 else None
     if catalogue is None or recipe is None or None in natives:
         return UNDECIDED
-    roles = plan_roles(plan)
+    return recipe_conversion(
+        request,
+        recipe,
+        roles=plan_roles(plan),
+        natives=frozenset(code for code in natives if code is not None),
+        catalogue=catalogue,
+    )
+
+
+def recipe_conversion(
+    request: IdentityUnitRequest,
+    recipe: ConversionRecipe,
+    *,
+    roles: tuple[str, ...],
+    natives: frozenset[str],
+    catalogue: ConversionCatalogue,
+) -> CountedConversion | Literal["undecided"]:
+    """The rows `request` keeps of rows with graph roles `roles` that `recipe` converts from
+    `natives`. `UNDECIDED` when `roles` place no single deflator role or no role the target
+    names."""
     try:
         deflator_role = (
             resolve_deflator_role(recipe, declared_roles=roles)
@@ -412,7 +431,7 @@ def counted_conversion(
     return CountedConversion(
         tables=catalogue.tables[recipe.recipe_id],
         recipe=recipe,
-        natives=frozenset(code for code in natives if code is not None),
+        natives=natives,
         base_year=request.base_year,
         deflator_role=deflator_role,
         target_role=target_role,
@@ -586,8 +605,8 @@ def converting_window(rows: Collection[int], lacking: Collection[int]) -> YearRu
     them, the latest of equally many, or None when every one is `lacking`. A year without a
     row reads no rate, so it neither breaks the window nor starts or ends it.
 
-    A menu's edit and a refusal both offer this window (`_currency`,
-    `rate_years.request_rate_gap`)."""
+    A menu's edit, a refusal and the period a unit request shows all read this window
+    (`_currency`, `rate_years.request_rate_gap`, `conversion_period`)."""
     runs: list[list[int]] = [[]]
     for year in sorted(set(rows)):
         if year in lacking:
@@ -601,8 +620,8 @@ def converting_window(rows: Collection[int], lacking: Collection[int]) -> YearRu
 @dataclass(frozen=True)
 class ConversionPeriod:
     """The years a unit request shows of an answer whose conversion tables leave some of
-    its served years out: `years`, the longest run of years inside `served` whose rows
-    convert, and `limited_by`, the table that leaves the other years out (the exchange
+    its served years out: `years`, the run of years inside `served` that converts the most
+    years with a row, and `limited_by`, the table that leaves the other years out (the exchange
     rates whenever they do)."""
 
     served: YearRun
@@ -615,16 +634,29 @@ class ConversionPeriod:
         return TimeWindow(start_year=self.years[0], end_year=self.years[1])
 
 
-def conversion_period(*, served: YearRun, converted: ConvertedYears) -> ConversionPeriod | None:
-    """The period a unit request shows of an answer serving `served`, given the years whose
-    rows convert (`ConversionAvailability.converted_years`). None when they are every
-    served year, or none, which the conversion then refuses."""
-    needed = frozenset(range(served[0], served[1] + 1))
-    run = longest_run(needed & converted.years)
-    if run is None or run == served:
+def conversion_period(
+    *, served: YearRun, rows: frozenset[int], converted: ConvertedYears
+) -> ConversionPeriod | None:
+    """The period a unit request shows of an answer serving `served` with a row in each year
+    of `rows`, given the years whose rows convert (`ConversionAvailability.converted_years`):
+    the window of the most `rows` that convert (`converting_window`), with the years beside
+    it both tables cover. A missing deflator only leaves rows out, so a year without a row
+    needs none. Every year needs its rates, since another component of a composite can have a
+    row where `rows` has none. None when every row converts, or none does, which the
+    conversion then refuses."""
+    needed = frozenset(year_span(served))
+    unrated = needed - converted.rates
+    window = converting_window(rows | unrated, unrated | (rows - converted.deflators))
+    if window is None or window == served:
         return None
+    first, last = window
+    covered = needed & converted.years
+    while first - 1 in covered:
+        first -= 1
+    while last + 1 in covered:
+        last += 1
     limited_by: ConversionTable = "deflators" if needed <= converted.rates else "exchange_rates"
-    return ConversionPeriod(served=served, years=run, limited_by=limited_by)
+    return ConversionPeriod(served=served, years=(first, last), limited_by=limited_by)
 
 
 def served_prices(spec: Spec) -> PriceBasis | None:

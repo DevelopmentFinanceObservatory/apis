@@ -56,6 +56,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisResult,
     AnalysisStores,
     AnalysisTooLarge,
+    DerivedRoot,
     LocatedRoot,
     ResolvedRoot,
     RootSource,
@@ -201,12 +202,14 @@ class PreparedAnalysis:
     """A request planned and resolved, no frame read: its working tree, its roots at the
     versions they are read at, and its request key. `latest` is the engine's policy, true only
     for a `latest: true` request: a `"stored"` request runs as a request naming the versions
-    it resolved to does."""
+    it resolved to does. `stored_recipe` says that the request is a derived root alone, so its
+    tree is a stored recipe computed again."""
 
     working: dict[str, Any]
     resolved: tuple[ResolvedRoot, ...]
     latest: bool
     key: str
+    stored_recipe: bool = False
 
 
 def prepare_analysis(
@@ -237,7 +240,13 @@ def prepare_analysis(
             latest=latest,
             overlapping=request_policy(source.code_index, resolved),
         )
-    return PreparedAnalysis(working=working, resolved=tuple(resolved), latest=latest, key=key)
+    return PreparedAnalysis(
+        working=working,
+        resolved=tuple(resolved),
+        latest=latest,
+        key=key,
+        stored_recipe=isinstance(request.tree, DerivedRoot),
+    )
 
 
 def stored_heads(prepared: PreparedAnalysis) -> list[StoredHead]:
@@ -520,6 +529,7 @@ def _stored_run(
         bounds=bounds,
         latest=prepared.latest,
         enrichment=stores.enrichment,
+        adds_ratios=prepared.stored_recipe,
     )
     evaluation, roots = computed.evaluation, computed.roots
     refuse_pins_without_basis(evaluation.tree)

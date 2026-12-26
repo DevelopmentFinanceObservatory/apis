@@ -26,7 +26,8 @@ from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     write_canonical_frame,
 )
-from tests.apis.datasets.serving.builds.test_build_live import _built_facts, _sql
+from tests.apis.datasets.serving.builds._support import _built_facts
+from tests.apis.datasets.serving.builds.test_build_live import _sql
 from tests.apis.datasets.serving.builds.test_dataset_block_live import (
     _count_rows,
     _describe,

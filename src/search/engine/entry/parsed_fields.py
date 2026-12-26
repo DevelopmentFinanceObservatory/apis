@@ -18,10 +18,13 @@ import dataclasses
 import re
 from collections.abc import Collection, Iterator, Sequence
 
+from pydantic import ValidationError
+
 from dfo_apis.search.models.doors.request import (
     ParsedDate,
     ParsedEntity,
     ParsedPart,
+    ParsedUnit,
     SourceMention,
 )
 from dfo_apis.search.models.parts.envelope import Warning
@@ -51,7 +54,9 @@ from dfo_apis.search.reading.words.role_text import (
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_text import (
     currencies_named,
+    local_currency_named,
     names_unit_request,
+    unit_members,
 )
 from dfo_apis.search.reading.words.word_runs import folded_words, holds_run
 from dfo_apis.search.scope.sources import (
@@ -99,6 +104,28 @@ def extracted_dates(dates: Sequence[ParsedDate], *, current_year: int) -> list[E
                 recent, _ = parse_time_text(f"last {date.years} years", current_year=current_year)
                 out.extend(recent)
     return out
+
+
+def with_local_currency(parts: Sequence[ParsedPart], *, query: str) -> list[ParsedPart]:
+    """`parts`, a reader's, each in its places' own currency where `query` asks for that and the
+    reading gives no part a currency (`unit_text.local_currency_named`). A part with no currency
+    answers in the default one, and nothing says that the question named another. The price basis
+    is the reading's, else the one that `query` names."""
+    named, prices = local_currency_named(query)
+    if not named or any(part.unit is not None and part.unit.currency for part in parts):
+        return list(parts)
+    return [
+        part.model_copy(
+            update={
+                "unit": ParsedUnit(currency="local", prices=prices)
+                if part.unit is None
+                else part.unit.model_copy(
+                    update={"currency": "local", "prices": part.unit.prices or prices}
+                )
+            }
+        )
+        for part in parts
+    ]
 
 
 def with_price_basis(part: ParsedPart) -> ParsedPart:
@@ -387,6 +414,57 @@ def with_currency_qualifier(part: ParsedPart, *, unclaimed: Sequence[str]) -> Pa
     )
 
 
+def with_unit_qualifiers(part: ParsedPart, *, current_year: int) -> ParsedPart:
+    """`part` with each qualifier that states only its unit, or its unit and its time, read as
+    those: "latest year, in euros" on a part that asks for the latest year asks for euros. Such
+    a qualifier leaves the list, and its unit joins the posted one. One with any other words, a
+    time the part does not post, or a unit at odds with the posted one stays, and so does
+    "current" alone, which says when and no price basis."""
+    if part.unit_text is not None:
+        return part
+    dates = (
+        extracted_dates(part.dates, current_year=current_year)
+        if part.dates
+        else parse_time_text(part.time_text or "", current_year=current_year)[0]
+    )
+    unit, kept = part.unit, []
+    for phrase in part.qualifiers:
+        joined = _unit_stated(phrase, unit, dates=dates, current_year=current_year)
+        if joined is None:
+            kept.append(phrase)
+        else:
+            unit = joined
+    if len(kept) == len(part.qualifiers):
+        return part
+    return part.model_copy(update={"unit": unit, "qualifiers": kept})
+
+
+def _unit_stated(
+    phrase: str, unit: ParsedUnit | None, *, dates: Sequence[ExtractedDate], current_year: int
+) -> ParsedUnit | None:
+    """`unit` with the members `phrase` states, None where the phrase is more than a unit and
+    `dates`, or states another value of a member `unit` has."""
+    posted = {} if unit is None else unit.model_dump(exclude_none=True)
+    stated: dict[str, object] = {}
+    for piece in filter(None, map(str.strip, phrase.split(","))):
+        if piece.casefold() == "current" or (members := unit_members(piece)) is None:
+            if not dates or parse_time_text(piece, current_year=current_year)[0] != list(dates):
+                return None
+            continue
+        for name, value in dataclasses.asdict(members).items():
+            if value is None:
+                continue
+            if posted.get(name, value) != value or stated.get(name, value) != value:
+                return None
+            stated[name] = value
+    if not stated:
+        return None
+    try:
+        return ParsedUnit.model_validate({**posted, **stated})
+    except ValidationError:
+        return None
+
+
 def without_unmatched_sources(part: ParsedPart) -> tuple[ParsedPart, tuple[str, ...]]:
     """`part` without the included source mentions whose words name no admitted source
     (`sources.match_source_words`), and those words. A reader's mention is soft, as the
@@ -439,7 +517,7 @@ PURPOSE_PHRASE = "purpose code"
 
 
 # What follows a number that is an amount: "120 million", "151%".
-_SCALE = re.compile(
+SCALE = re.compile(
     r"[\s-]*(?:%|(?:hundred|thousand|million|billion|trillion|percent|per cent|[kmb]|[mbt]n)s?\b)",
     re.IGNORECASE,
 )
@@ -451,7 +529,7 @@ def code_numbers(query: str, code: str, index: CodeIndex) -> Iterator[tuple[int,
     amount ("120 million") write no code."""
     for run in re.finditer(r"\d+(?:[.,]\d+)*", query):
         listed = run[0].split(",")
-        if code not in listed or _SCALE.match(query, run.end()):
+        if code not in listed or SCALE.match(query, run.end()):
             continue
         thousands = re.fullmatch(r"\d{1,3}(?:,\d{3})+", run[0])
         if not thousands or all(index.code_by_code(PURPOSE_SYSTEM, n) for n in listed):

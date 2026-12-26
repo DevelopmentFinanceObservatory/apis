@@ -197,11 +197,19 @@ def keys_text(params: Mapping[str, Any], *, sides: Sides) -> str:
         if names:
             what += f" for {names}"
     are = "is" if size == 1 else "are"
-    why = _why(params["kind"], mine=mine, other=other, one=size == 1, period=sides.period)
+    ranked = any(step["as"] == params["step"] and step["op"] == "rank" for step in sides.steps)
+    why = _why(
+        params["kind"],
+        mine=mine,
+        other=other,
+        one=size == 1,
+        period=sides.period,
+        ranked=ranked,
+    )
     return f"{what} {are} left out, because {why}."
 
 
-def _why(kind: str, *, mine: str, other: str, one: bool, period: str) -> str:
+def _why(kind: str, *, mine: str, other: str, one: bool, period: str, ranked: bool) -> str:
     them, they, have = ("it", "it", "has") if one else ("them", "they", "have")
     match kind:
         case "unmatched":
@@ -224,7 +232,8 @@ def _why(kind: str, *, mine: str, other: str, one: bool, period: str) -> str:
                 "change sign"
             )
         case "no_figure_in_period":
-            return f"{they} {have} no figure for the {period}s ranked"
+            read = f"{period}s ranked" if ranked else f"{period} kept"
+            return f"{they} {have} no figure for the {read}"
         case "unit_missing":
             return f"{they} {'states' if one else 'state'} no unit, and other figures do"
         case "level_unknown":
@@ -234,9 +243,26 @@ def _why(kind: str, *, mine: str, other: str, one: bool, period: str) -> str:
 
 
 def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
-    """A value made of several years, some of which have no figure."""
+    """A value made of several years, some of which have no figure, or count as zero."""
     asked, present, side = params["years"], params["years_present"], sides.called(params["input"])
     of = "" if side == DATA else f" of {side}"
+    if (year := params.get("zero_year")) is not None:
+        text = f"The change{of} counts" if asked > 1 else f"The figures{of} count"
+        text += f" {year} as zero"
+        if not params.get("count"):
+            return f"{text}, a year with no recorded aid."
+        have = "has" if params["count"] == 1 else "have"
+        return f"{text} for {_members(params)}, which {have} no recorded aid in that year."
+    if params.get("counted_as_zero"):
+        lowest = any(
+            each["as"] == params["step"] and each.get("operation") == "min" for each in sides.steps
+        )
+        made = "lowest value" if lowest else "average"
+        text = f"The {made}{of} counts a year with no recorded aid as zero."
+        if params.get("count"):
+            have = "has" if params["count"] == 1 else "have"
+            text += f" {_members(params)} {have} no recorded aid in some of the years."
+        return text
     text = f"One value{of} is made of {_counted(asked, 'year')}"
     if present < asked:
         text += f", and only {present:,} of them {'has' if present == 1 else 'have'} figures"
@@ -245,6 +271,15 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
         have = "has" if count == 1 else "have"
         text += f" {_members(params)} {have} figures for only some of the years with data."
     return text
+
+
+def newer_period_text(params: Mapping[str, Any]) -> str:
+    """The latest period where some of the places or parties a reader names lack a newer one."""
+    have = "has" if params["count"] == 1 else "have"
+    return (
+        f"The latest year here is {params['latest_period']}, because {_members(params)} {have} no "
+        f"figure for {params['newer_period']}."
+    )
 
 
 def cells_text(
@@ -316,6 +351,7 @@ __all__ = [
     "keys_text",
     "listed",
     "measures_text",
+    "newer_period_text",
     "parties_text",
     "period_word",
     "sentence",

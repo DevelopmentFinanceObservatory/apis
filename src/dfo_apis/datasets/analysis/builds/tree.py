@@ -47,7 +47,10 @@ rolling population over (`dfo_analysis_engine.spec.rolling.rolling_roots`). Wher
 two of them by columns, the engine counts each pair once, with the periods both sides have
 (`dfo_analysis_engine.spec.rolling.anchor_populations`). An input read
 beside such a step, such as a span joined to a `growth` of an annual input, has no period the
-anchor counts and stays out of it. Each is counted without the code columns an `aggregate` over it
+anchor counts and stays out of it. An input that a step matches, year by year, with a side counted
+from the latest period does count (`latest_asked`), so the period is one the pairs have. Where no
+period is, it counts from the side with the relative period alone. Places and parties a reader names
+(`Lines.named`) are counted in the newest period every one of them has, where one is. Each is counted without the code columns an `aggregate` over it
 names (`codes`), and without those a derived input was broken down by (`Lines.broken_down`), so a
 definition and the same steps stored apart count one year where the stored steps keep every line
 beside those codes. A stored `filter`, `rank` or sum over a party counts its latest year over the
@@ -90,7 +93,9 @@ from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines, engine
 from dfo_apis.datasets.analysis.runner.requests import (
     SLOTS,
     AnalysisRequest,
+    LatestAsked,
 )
+from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.derived import bound_offset
 
 _THRESHOLDS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
@@ -148,9 +153,11 @@ def derived_request(
     lines: Mapping[str, Lines],
     growth_from: Mapping[str, str] | None = None,
     period: str | None = None,
+    counts_pairs: bool = False,
 ) -> AnalysisRequest:
     """The request that computes the canonical derived `definition` over the input `versions`,
-    whose lines are `lines` by input name, as the module docstring describes."""
+    whose lines are `lines` by input name, as the module docstring describes. `counts_pairs` says
+    that its latest period reads the `partners` of `latest_asked` too, as a build does."""
     builder = _Builder(
         definition=definition,
         versions=versions,
@@ -162,8 +169,68 @@ def derived_request(
     body: dict[str, Any] = {"tree": builder.node(last), "latest": False}
     if builder.rolling and period is None:
         anchored = set().union(*(builder.upstream(name) for name in builder.rolling))
+        if counts_pairs:
+            anchored |= _partners(definition, builder.lines)
         body["anchor_roots"] = [builder.root(name, anchors=True) for name in sorted(anchored)]
     return AnalysisRequest.model_validate(body)
+
+
+def latest_asked(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) -> LatestAsked:
+    """How the canonical derived `definition`, whose inputs' lines are `lines`, asks for its latest
+    period."""
+    ids = {
+        name: value if isinstance(value, str) else value["dataset"]
+        for name, value in definition["inputs"].items()
+    }
+    axes = {word: "place" if word == "place" else axis for axis, word in ROLES.items()}
+    named: dict[str, frozenset[str]] = {}
+    for name, dataset_id in ids.items():
+        listed = frozenset(axes[word] for word in lines[name].named)
+        named[dataset_id] = named.get(dataset_id, frozenset()) | listed
+    partners = _partners(definition, line_rules.tree_lines(definition["steps"], lines))
+    return LatestAsked(named=named, partners=frozenset(ids[name] for name in partners))
+
+
+def _partners(definition: Mapping[str, Any], lines: Mapping[str, Lines]) -> set[str]:
+    """The inputs of `definition` that a step matches, year by year, with a side that counts a
+    period from the latest one, and that no such period is stated over. Every step between such an
+    input and that step keeps its years. `lines` are those of every input and step by name."""
+    steps = {step["as"]: step for step in definition["steps"]}
+
+    def under(name: str) -> list[Mapping[str, Any]]:
+        if (step := steps.get(name)) is None:
+            return []
+        return [
+            step,
+            *(each for side in ("input", "of") if side in step for each in under(step[side])),
+        ]
+
+    def inputs(name: str) -> set[str]:
+        return {
+            step[side]
+            for step in under(name)
+            for side in ("input", "of")
+            if side in step and step[side] not in steps
+        } or {name}
+
+    def keeps_years(step: Mapping[str, Any]) -> bool:
+        if step["op"] == "filter":
+            return step["where"]["column"] not in (line_rules.PERIOD, line_rules.VALUE)
+        return step["op"] not in ("rank", "growth") and line_rules.years_operation(step) is None
+
+    def by_year(name: str) -> bool:
+        return lines[name].kind != "span" and not lines[name].spans
+
+    found: set[str] = set()
+    for step in steps.values():
+        if "of" not in step or not (by_year(step["input"]) and by_year(step["of"])):
+            continue
+        for one, other in ((step["input"], step["of"]), (step["of"], step["input"])):
+            if any(map(line_rules.relative_periods, under(one))) and all(
+                map(keeps_years, under(other))
+            ):
+                found |= inputs(other)
+    return found
 
 
 def check_steps(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) -> None:
@@ -225,7 +292,11 @@ def subtree_request(
     steps = definition["steps"]
     upto = next(index for index, step in enumerate(steps) if step["as"] == name)
     return derived_request(
-        {**definition, "steps": steps[: upto + 1]}, versions=versions, lines=lines, period=period
+        {**definition, "steps": steps[: upto + 1]},
+        versions=versions,
+        lines=lines,
+        period=period,
+        counts_pairs=True,
     )
 
 

@@ -12,7 +12,7 @@ import math
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from functools import partial
+from functools import cache, partial
 from itertools import product
 from typing import TYPE_CHECKING, Protocol
 
@@ -37,7 +37,11 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.words.dates import DateRequest
-from dfo_apis.search.retrieval.download import deflator_omissions
+from dfo_apis.search.retrieval.download import (
+    EntityYears,
+    composite_deflator_omissions,
+    deflator_omissions,
+)
 from dfo_apis.search.retrieval.plans.elected_dataset import (
     NO_DATASETS,
     ElectedDatasets,
@@ -59,6 +63,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
 )
 from dfo_apis.search.retrieval.plans.read_plan import (
     dated_without_complete_dates,
+    read_years,
     served_dates,
     serves_nothing,
 )
@@ -87,10 +92,12 @@ from dfo_apis.search.retrieval.units.rate_years import (
 )
 from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_unsettled_scope
 from dfo_apis.search.runtime.errors import GraphInfraError, RateGap
+from dfo_apis.search.scope.composite import served_groups, unconverted_components
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.materialise.conversion.member_conversion import (
     MemberConversionDecision,
     ServedBlock,
@@ -136,6 +143,8 @@ if TYPE_CHECKING:
     from dfo_apis.search.render.facts.departure_fact import DepartureFact
     from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
     from dfo_apis.search.retrieval.materialise.results import Materialised
+    from dfo_apis.search.scope.composite import CompositeMint
+    from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 
 logger = logging.getLogger(__name__)
 
@@ -622,6 +631,40 @@ def _bulk_member_rows(candidates: Sequence[RoleFacetCandidate], years: YearBound
     return rows
 
 
+def composite_rows(composite: CompositeMint) -> _ServedRows:
+    """The rows `composite` converts, one block per year and pair of role names: each
+    component's observation groups in the years the composite keeps of it
+    (`composite.served_components`), which the build settles by the same rule
+    (`dfo_data_tools.materialise.run.composite.stacked_years`). Rows the conversion leaves
+    out are among them, so the check states what it leaves out, and refuses where it leaves
+    no row (`_coverage`). A composite left no year has those it would serve unconverted."""
+    served = [replace(item, kept=None) for item in composite.served]
+    if not any(item.served for item in served):
+        served = unconverted_components(composite.identity, composite.facts)
+    parties: dict[tuple[int, RoleNames], tuple[set[str], set[str]]] = {}
+    for item in served:
+        groups = served_groups(item, composite.facts)
+        names = groups.role_names
+        if names is None:
+            continue
+        for (recipient, donor), years in groups.pairs.items():
+            for year in years:
+                donors, recipients = parties.setdefault((year, names), (set(), set()))
+                donors.add(donor)
+                recipients.add(recipient)
+    return {
+        served_block(
+            year,
+            {
+                role: entities - {ABSENT_ENTITY}
+                for role, entities in ((names.donor, donors), (names.recipient, recipients))
+                if role is not None
+            },
+        )
+        for (year, names), (donors, recipients) in parties.items()
+    }
+
+
 def _served_keys(plan: ReadPlan) -> dict[str, dict[_FacetKey, Callable[[], _ServedRows]]]:
     """Each `StatVar`'s facet keys `plan` serves rows under (`rate_years.served_keys`), each
     with the expansion of those rows (`_ServedRows`), which runs only for a key whose rows
@@ -803,15 +846,17 @@ def _coverage(
     sdmx: MaterialiseSdmxClient,
     rate_cache: RateTableCache | None,
     deadline: float | None,
+    rows: Callable[[], _ServedRows] | None = None,
 ) -> UnitCoverage:
-    """`unit_coverage` over the years `plan`'s facets state."""
+    """`unit_coverage` over the years `plan`'s facets state, or over `rows` where given."""
     groups: dict[MemberConversionDecision, tuple[list[str], _ServedRows]] = {}
     decision_refusal: tuple[str, UnitCoverageRefusal] | None = None
     # Rows no conversion reads survive as served. Their keys expand only when an
     # omission makes survival decide the outcome.
     native: list[Callable[[], _ServedRows]] = []
     for sv, by_key in _served_keys(plan).items():
-        for key, role_years in by_key.items():
+        for key, plan_rows in by_key.items():
+            role_years = plan_rows if rows is None else rows
             selections = facet_selections(elected.get(sv, ()), key)
             if selections is None:
                 native.append(role_years)
@@ -888,6 +933,7 @@ def unit_coverage(
     rate_cache: RateTableCache | None,
     dated_facets: DatedFacetReader | None = None,
     deadline: float | None = None,
+    composite: CompositeMint | None = None,
 ) -> UnitCoverage:
     """The first `StatVar`, in plan order, whose served rows the elected conversion cannot
     convert, with its refusal, and the rows the conversion omits.
@@ -925,6 +971,11 @@ def unit_coverage(
     remaining observation group or pair reaches), and the check runs over that plan (`_omit_then_check`),
     so a member whose rows all bound an omitted entity is never checked. One pass suffices:
     the remaining rows bind no entity left to omit.
+
+    An answer minted as `composite` is checked over the composite's rows (`composite_rows`),
+    since `plan` reads one table over every year asked. That table can have a year the
+    composite drops, which needs no rate, and lack one another component has. Its build
+    refuses on the same years (`dfo_data_tools.materialise.run.composite.compose_components`).
     """
     if plan is None or not elected:
         return UnitCoverage()
@@ -937,6 +988,7 @@ def unit_coverage(
         sdmx=sdmx,
         rate_cache=rate_cache,
         deadline=deadline,
+        rows=None if composite is None else cache(partial(composite_rows, composite)),
     )
     if isinstance(plan, BulkPlan) or plan.years == "latest":
         omissions = _plan_omissions(
@@ -951,6 +1003,7 @@ def unit_coverage(
         not (rate_gap or coverage.omitted_entities)
         or not isinstance(plan, PairPlan)
         or dated_facets is None
+        or composite is not None
     ):
         return coverage
     dated = _dated_plan(plan, dated_facets, deadline=deadline)
@@ -1144,9 +1197,11 @@ def convertible_answer(
     deadline: float | None,
     date_request: DateRequest | None,
     coverage_index: CoverageIndex,
+    composite: CompositeMint | None = None,
 ) -> tuple[FilteredAnswer, UnitCoverage]:
     """The answer `filtered` serves once its elected conversion has run, with what that
-    conversion does to its rows (`unit_coverage`).
+    conversion does to its rows, or to those of the `composite` it is minted as
+    (`unit_coverage`).
 
     When the conversion leaves out the rows of entities no currency names and the rest
     convert, the plan drops them (`ReadPlan.omitting`) and the coverage and headline are
@@ -1168,6 +1223,7 @@ def convertible_answer(
         rate_cache=rate_cache,
         dated_facets=dated_facets,
         deadline=deadline,
+        composite=composite,
     )
     if coverage.refusal is not None or not coverage.omitted:
         return filtered, coverage
@@ -1187,6 +1243,7 @@ def unit_request_period(
     *,
     declared_roles: tuple[str, ...],
     catalogue: ConversionCatalogue | None,
+    composite: CompositeMint | None = None,
 ) -> ConversionPeriod | None:
     """The period `unit_request` shows of the answer `plan` serves under its elected units,
     when the conversion tables cover only part of the plan's served years
@@ -1198,9 +1255,14 @@ def unit_request_period(
     the rows the elected units convert (`_reads_tables`). The offers read the same
     availability, so a period never starts before a year they state.
 
+    A deflator missing between the first and the last year that converts leaves out single
+    rows, which the answer names (`deflator_omission_departure`), so the period keeps the years
+    on both sides of it. Those years are read from the plan's rows, or from the `composite` the
+    answer is minted as (`CompositeMint.years`).
+
     None when the plan serves `latest` or no dated year, its facets name no single recipe or
     a unit outside a currency, no catalogue is loaded, the request's base-year terms are
-    missing, or the tables cover every served year or none. In each of those cases the
+    missing, or the tables convert every row or none. In each of those cases the
     conversion runs, or refuses, without a narrowed period."""
     if catalogue is None or plan is None or plan.years == "latest":
         return None
@@ -1217,7 +1279,12 @@ def unit_request_period(
     )
     if converted is None:
         return None
-    return conversion_period(served=served, converted=converted)
+    rows = read_years(plan)
+    kept = sorted(rows & converted.deflators) if composite is None else composite.years
+    if kept:
+        inside = frozenset(range(kept[0], kept[-1] + 1))
+        converted = replace(converted, deflators=converted.deflators | inside)
+    return conversion_period(served=served, rows=rows, converted=converted)
 
 
 def accepted_base_years(
@@ -1254,12 +1321,13 @@ def rate_gap(
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None = None,
     *,
     whole: bool = False,
+    composite: CompositeMint | None = None,
 ) -> RateGap | None:
     """What the conversion tables lack for `unit_request`, refused on the answer `mat` reads,
     and what converts instead (`rate_years.request_rate_gap`). `whole` is whether the answer
     reads every year of its window, as a stored definition does
-    (`promote_ground.keeps_every_year`). None where it is unknown, as for
-    `accepted_base_years`."""
+    (`promote_ground.keeps_every_year`), and `composite` the one it is minted as, whose years
+    are then those read. None where it is unknown, as for `accepted_base_years`."""
     plan, catalogue = mat.read_plan, current_conversion_catalogue()
     if catalogue is None or plan is None or unit_request is None:
         return None
@@ -1270,6 +1338,7 @@ def rate_gap(
         whole=whole,
         declared_roles=survivor_declared_roles(mat),
         catalogue=catalogue,
+        years=None if composite is None else frozenset(composite.years),
     )
 
 
@@ -1374,7 +1443,31 @@ def deflator_omission_departure(
         return warning, deflator_omission_undecided_fact()
     if plan is None or catalogue is None or not isinstance(conversion, CountedConversion):
         return None
-    omitted = deflator_omissions(plan, coverage_index, conversion)
+    return _omission_departure(
+        deflator_omissions(plan, coverage_index, conversion), catalogue=catalogue
+    )
+
+
+def composite_omission_departure(
+    composite: CompositeMint, *, catalogue: ConversionCatalogue | None
+) -> tuple[Warning, DepartureFact] | None:
+    """`deflator_omission_departure` for an answer minted as `composite`, over the rows of
+    every component (`download.composite_deflator_omissions`): the table the answer read can
+    lack a row another component has."""
+    if catalogue is None:
+        return None
+    return _omission_departure(
+        composite_deflator_omissions(composite.identity, composite.facts, catalogue=catalogue),
+        catalogue=catalogue,
+    )
+
+
+def _omission_departure(
+    omitted: Mapping[str, EntityYears], *, catalogue: ConversionCatalogue
+) -> tuple[Warning, DepartureFact] | None:
+    """The warning and the fact for the rows `omitted` names, None when it names none. An
+    entity that keeps no row states the years its deflators cover, so the text names the
+    years they lack."""
     if not omitted:
         return None
     built = deflator_missing_omitted_warning(
@@ -1385,7 +1478,7 @@ def deflator_omission_departure(
     names = catalogue.entity_names
     fact = deflator_omission_fact(
         [
-            (names[entity], tuple(sorted(years.lost)), tuple(sorted(years.kept)))
+            (names[entity], tuple(sorted(years.lost)), tuple(sorted(years.kept or years.covered)))
             for entity, years in ranked
             if entity in names
         ],

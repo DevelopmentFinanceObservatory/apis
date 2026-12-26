@@ -42,14 +42,16 @@ from dfo_data_tools.description.records.steps import (
     VersionRef,
 )
 from dfo_data_tools.description.text.caveats_text import caveat_text
+from dfo_data_tools.description.text.steps_text import PartyNouns
 from dfo_data_tools.description.words.vocabulary import MeasureWords, Vocabulary, named_source
 from dfo_data_tools.description.words.world_bank import world_bank_definition
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.runtime.config import emits_v2_paths
-from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, RoleNoun, axis_for_role
 from dfo_data_tools.platform.wire.links import source_documentation_path
 
 type Wire = dict[str, Any]
@@ -88,21 +90,27 @@ class Words:
 
     A label is today's, from `vocabulary`; else the one stored with the fact or as evidence,
     marked `at_mint`; else the dcid itself, with a gap naming the label. `family` words the
-    two parties of a flow.
+    two parties of a flow. With `v2` the description links the routes of `/v2`, which serve the
+    versions stored there, and `parties` (`party_nouns`) gives its steps the sentences of `/v2`.
     """
 
     vocabulary: Vocabulary
     evidence: Mapping[str, str]
     family: FlowFamily | None = None
     gaps: list[str] = field(default_factory=list)
+    v2: bool = False
+    parties: PartyNouns | None = None
 
     @classmethod
-    def for_record(cls, record: DescriptionRecord, vocabulary: Vocabulary) -> Words:
+    def for_record(
+        cls, record: DescriptionRecord, vocabulary: Vocabulary, *, v2: bool = False
+    ) -> Words:
         """The words of `record`'s description: its evidence labels and flow family."""
         return cls(
             vocabulary=vocabulary,
             evidence={label.ref: label.label for label in record.evidence.labels or []},
             family=record.variables.family if record.variables is not None else None,
+            v2=v2,
         )
 
     def gap(self, path: str) -> None:
@@ -182,9 +190,13 @@ class Words:
             wire["definition"] = text
         return wire
 
-    def property(self, prop: str, path: str) -> Wire:
+    def property(self, prop: str, path: str, *, values: Collection[str] = ()) -> Wire:
         """A served reference to a property: a flow role by its family's noun, a constraint
-        or measure axis by its noun, else by its label."""
+        or measure axis by its noun, else by its label. Under `/v2` a place that fills no flow
+        role is a "country" where `values`, all that the property has here, are countries, else a
+        "place"."""
+        if self.v2 and prop == PLACE_PROPERTY:
+            return {"ref": prop, "label": (_place_noun(values) or _PLACE).singular}
         if (axis := axis_for_role(prop)) is not None:
             return {"ref": prop, "label": self.vocabulary.roles(self.family).noun(axis).singular}
         if (noun := self.vocabulary.axis_name(prop)) is not None:
@@ -280,7 +292,9 @@ def fixed_values(
     fixed = [item for item in variables.fixed if item.property not in named]
     return [
         {
-            "property": words.property(item.property, f"about.fixed.{n}.property"),
+            "property": words.property(
+                item.property, f"about.fixed.{n}.property", values=[item.value]
+            ),
             "value": words.defined_ref(item.value, f"about.fixed.{n}.value"),
         }
         for n, item in enumerate(fixed)
@@ -460,10 +474,14 @@ def drawn(record: DescriptionRecord, selection: SelectionFacts, words: Words) ->
     variables declare on their index rows includes the publisher codes of the observation group
     with data for it (`source_codes`). The lists are limited to `DRAWN_VALUES_BUDGET_BYTES`
     (`_within_budget`)."""
-    held = {
-        dimension.property: {value.value for value in dimension.values}
+    recorded = {
+        dimension.property: dimension
         for dimension in (record.variables.dimensions or [] if record.variables else [])
         if dimension.values is not None
+    }
+    held = {
+        prop: {value.value for value in dimension.values or ()}
+        for prop, dimension in recorded.items()
     }
     taken: dict[str, dict[str, None]] = {prop: {} for prop in held}
     for series in selection.series:
@@ -484,6 +502,7 @@ def drawn(record: DescriptionRecord, selection: SelectionFacts, words: Words) ->
                     prop,
                     list(taken[prop]),
                     of=len(held[prop]),
+                    known=_all_values(recorded[prop]),
                     words=words,
                     path=f"about.drawn.dimensions.{n}",
                     coded={
@@ -508,14 +527,15 @@ def _drawn_dimension(
     codes: Sequence[str],
     *,
     of: int,
+    known: Collection[str],
     words: Words,
     path: str,
     coded: Mapping[str, list[Wire]],
 ) -> Wire:
     """A drawn dimension at `path`, its values each with its definition and the publisher
-    codes `coded` gives it."""
+    codes `coded` gives it. `known` are all the values of the dimension, where they are recorded."""
     dimension: Wire = {
-        "property": words.property(prop, f"{path}.property"),
+        "property": words.property(prop, f"{path}.property", values=known),
         "count": len(codes),
         "of": of,
     }
@@ -877,8 +897,8 @@ def _read_inputs(record: DescriptionRecord, variable: str | None) -> set[str]:
 
 def input_source(version: InputVersion, words: Words, *, path: str) -> Wire:
     """A computed version's input as a source at `path`: its id as `ref`, its label, its
-    content version and the link to its description. An input whose id is unknown has
-    `ref: null` with a gap and no link."""
+    content version and the link to its description, which on `/v2` is the version itself. An input
+    whose id is unknown has `ref: null` with a gap and no link."""
     source: Wire = {
         "ref": version.id,
         **words.input_label(version, path),
@@ -887,7 +907,8 @@ def input_source(version: InputVersion, words: Words, *, path: str) -> Wire:
     if version.id is None:
         words.gap(f"{path}.ref")
     else:
-        source["description"] = f"{version_link(version.id, version.content_version)}/description"
+        link = version_link(version.id, version.content_version, v2=words.v2)
+        source["description"] = link if words.v2 else f"{link}/description"
     return source
 
 
@@ -999,13 +1020,57 @@ def source_entry(source: SourceEvidence, *, series: int | None, words: Words, pa
         "publisher": words.known(_publisher(source.ref, words.vocabulary), f"{path}.publisher"),
         "licence": words.known(source.licence, f"{path}.licence"),
         "series": words.known(series, f"{path}.series"),
-        "documentation": documentation_link(source.ref),
+        "documentation": documentation_link(source.ref, v2=words.v2),
     }
 
 
-def documentation_link(ref: str) -> str:
+PLACE_PROPERTY: Final = "observationAbout"
+"""The property naming the place a variable without flow roles is about."""
+
+_COUNTRY = RoleNoun(singular="country", plural="countries", preposition="in")
+_PLACE = RoleNoun(singular="place", plural="places", preposition="in")
+
+
+def _place_noun(places: Collection[str]) -> RoleNoun | None:
+    """What `places` are where every one is a country, `None` where one is not or none is listed."""
+    return _COUNTRY if places and all(each.startswith(COUNTRY_PREFIX) for each in places) else None
+
+
+def _all_values(dimension: DimensionFacts) -> list[str]:
+    """The values of `dimension`, none where its record does not list every one."""
+    return [] if dimension.partial else [each.value for each in dimension.values or ()]
+
+
+def party_nouns(records: Iterable[DescriptionRecord], vocabulary: Vocabulary) -> PartyNouns:
+    """The noun of each role that several parties fill in the version of each of `records`, by its
+    content version: that of the flow family for a party of a flow, as `Words.property` names it,
+    and "country" for a place where every one is a country. Where the parties were not counted, the
+    roles are those that the definition leaves open. A record that states neither is left out."""
+    nouns: dict[str, dict[str, RoleNoun | None]] = {}
+    for record in records:
+        variables = record.variables
+        dimensions = () if variables is None else variables.dimensions or ()
+        held = {each.property: _all_values(each) for each in dimensions}
+        counts = record.series.entities_by_role
+        if counts is not None:
+            roles = [count.role for count in counts if count.entities > 1]
+        elif held:
+            roles = [prop for prop in held if prop == PLACE_PROPERTY or axis_for_role(prop)]
+        else:
+            continue
+        wording = vocabulary.roles(None if variables is None else variables.family)
+        nouns[str(record.content_version)] = {
+            role: wording.noun(axis)
+            if (axis := axis_for_role(role)) is not None
+            else _place_noun(held.get(role, ()))
+            for role in roles
+        }
+    return nouns
+
+
+def documentation_link(ref: str, *, v2: bool = False) -> str:
     """The Graph API route of the document of the source `ref` names."""
-    return source_documentation_path(ref, v2=emits_v2_paths())
+    return source_documentation_path(ref, v2=v2 or emits_v2_paths())
 
 
 def source_name(source: SourceEvidence, words: Words) -> str:
@@ -1239,7 +1304,12 @@ def caveats(
         if fact.reason is not MISSING:
             caveat["reason"] = fact.reason
         caveat["text"] = caveat_text(
-            caveat, steps=steps, vocabulary=words.vocabulary, grain=grain, family=words.family
+            caveat,
+            steps=steps,
+            vocabulary=words.vocabulary,
+            grain=grain,
+            family=words.family,
+            parties=words.parties,
         )
         served.append(caveat)
     return served
@@ -1248,16 +1318,19 @@ def caveats(
 # Links
 
 
-def version_link(id: str, content_version: str) -> str:
-    """The route of a version's data."""
+def version_link(id: str, content_version: str, *, v2: bool = False) -> str:
+    """The route of a version's data, that of `/v2` with `v2`."""
+    if v2:
+        return f"/v2/datasets/{id}/versions/{content_version}"
     return f"/api/datasets/{id}/{content_version}"
 
 
-def data_link(record: DescriptionRecord) -> str:
+def data_link(record: DescriptionRecord, *, v2: bool = False) -> str:
     """The route of a version's data: the Datasets snapshot for a dataset version, the
-    Presentation frame for a computed version, which no Datasets route serves."""
-    if record.computed is None:
-        return version_link(record.id, record.content_version)
+    Presentation frame for a computed version, which no Datasets route of `/api` serves. With `v2`
+    both are versions of `/v2`."""
+    if v2 or record.computed is None:
+        return version_link(record.id, record.content_version, v2=v2)
     return f"/api/presentation/frames/{record.id}/{record.content_version}"
 
 

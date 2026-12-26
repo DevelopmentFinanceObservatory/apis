@@ -37,6 +37,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
     EXCHANGE_RATE_DIRECTION,
     OBSERVATIONS_WITHDRAWN,
+    ROLE_SCOPE_DEFAULTED,
     UN_SYSTEM_UNAVAILABLE,
     WITHDRAWAL_CHECK_FAILED,
 )
@@ -81,6 +82,8 @@ there are more."""
 _SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
 """Each scope choice provenance as the `settled_by` of the axis's active option."""
 OPEN_AXIS_VALUES = 10
+_NAMED_BY_WORDS = frozenset({"text_recognized", "declared_grouping"})
+"""The provenances (`BindingProvenance`) of a slot value the question's words name."""
 
 _AXIS_KIND = {
     "where": "place",
@@ -449,6 +452,8 @@ def _part(
         # The answer's guides that apply to this part's dataset, most specific first.
         _put(out, "guides", res.get("skills"))
     assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
+    if flagged:
+        assumed |= _unasked(p, res)
     measure_asked = words_named_measure(res, (p.get("asked") or {}).get("measure"))
     unnamed = _unnamed_wholes(p)
     tokens = _tokens(plan, assumed, res, measure_asked=measure_asked, unnamed=unnamed)
@@ -716,6 +721,27 @@ def _sentence_names(
     }
     unstated = _unstated(res, named, reported, measure_asked=measure_asked, unnamed=unnamed)
     return _total_of(out + unstated, res)
+
+
+def _unasked(p: Mapping[str, Any], res: Mapping[str, Any]) -> set[str]:
+    """The `binding_ref` of each choice in the reading a refused part states (`res`) that its
+    question did not name. A refused part lists no assumptions, so these are read from the
+    reading itself: each slot value no word of the question names ("social infrastructure and
+    services" for "aid for schools"), each side a `role_scope_defaulted` warning reads whole, and
+    the period where the question limits none."""
+    filters = (res.get("trace") or {}).get("slot_filters") or []
+    unasked = {
+        _slot_key(f)
+        for f in filters
+        if f["key"]["axis"] == "how" and f.get("refs") and f["provenance"] not in _NAMED_BY_WORDS
+    }
+    unasked |= {
+        f"{axis}:"
+        for w in p.get("warnings") or []
+        if w["code"] == ROLE_SCOPE_DEFAULTED and (axis := (w.get("params") or {}).get("axis"))
+    }
+    slots = [s for s in res.get("slots") or [] if s["key"]["axis"] == "when"]
+    return unasked | {_slot_key(s) for s in slots if s["binding"]["kind"] == "unbound"}
 
 
 def _unnamed_wholes(p: Mapping[str, Any]) -> frozenset[str]:
@@ -1009,7 +1035,7 @@ def _component_warnings(res: Mapping[str, Any]) -> list[dict]:
     components. The engine does not say which components."""
     stat_vars = res.get("stat_vars") or {}
     return [
-        {"code": code, "severity": _severity(code)}
+        {"code": code, "severity": contract.warning_severity(code)}
         for code in ("sums_components", "splices_components")
         if stat_vars.get(code)
     ]
@@ -1248,7 +1274,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     `observation_count` as its rows, exact when the coverage is. Where the place check did not
     settle (`_unsettled`) the dataset has more places and rows than the reading, so neither
     is stated, and `from` and `to` come from a stated window alone, since the served members'
-    dates are the countries' only."""
+    dates are the countries' only. `years_with_data` is left out there for the same reason."""
     cov = res.get("coverage") or {}
     download = res.get("download")
     head = res.get("headline") or {}
@@ -1263,7 +1289,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     if missing := head.get("missing_year"):
         span = _span(missing["start_year"], missing["end_year"])
         held.append(f"{span} (latest year of {missing['series']} series)")
-    gaps = (res.get("years_with_data") or {}).get("gaps_known")
+    years = res.get("years_with_data") or {}
     return _compact(
         {
             "kind": cov.get("kind"),
@@ -1282,9 +1308,20 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
                 }
                 for h in runs
             ],
-            "gaps_known": gaps,
+            "gaps_known": years.get("gaps_known"),
+            "years_with_data": {} if _unsettled(res) else _years_with_data(years),
         }
     )
+
+
+def _years_with_data(years: Mapping[str, Any]) -> dict[str, Any]:
+    """The years the part's series hold data in, whatever window it reads, from the engine's
+    `YearsWithData`. `gap_years` is stated wherever the gaps are known, empty where there are
+    none."""
+    if not years:
+        return {}
+    gaps = {"gap_years": years.get("gap_years") or []} if years.get("gaps_known") else {}
+    return {"from": years["start_year"], "to": years["end_year"], **gaps}
 
 
 def _places(res: Mapping[str, Any]) -> int | None:
@@ -1567,10 +1604,6 @@ def dataset_warnings(items: Iterable[Mapping[str, Any]], dataset_id: str) -> lis
     return _warnings(items, dataset_id)
 
 
-def _severity(code: str) -> str:
-    return contract.document()["x-warning-codes"][code]["severity"]
-
-
 def _loose_match(res: Mapping[str, Any]) -> list[dict]:
     """`loose_match` for a reading matched on a weak or missing retrieval score: the engine
     grades it `medium`, or `low` beside a rival. The only admissible reading with data and a
@@ -1580,7 +1613,10 @@ def _loose_match(res: Mapping[str, Any]) -> list[dict]:
     label = res.get("measure_label") or (res.get("shape") or {}).get("label")
     params = {"label": label} if label else None
     return [
-        _compact({"code": "loose_match", "severity": _severity("loose_match")} | {"params": params})
+        _compact(
+            {"code": "loose_match", "severity": contract.warning_severity("loose_match")}
+            | {"params": params}
+        )
     ]
 
 
@@ -1668,7 +1704,11 @@ def _per_series_variables(res: Mapping[str, Any]) -> tuple[dict[str, str], bool]
 
 
 def _member_warning(code: str, members: list[dict[str, str]]) -> dict[str, Any]:
-    return {"code": code, "severity": _severity(code), "params": {"members": members}}
+    return {
+        "code": code,
+        "severity": contract.warning_severity(code),
+        "params": {"members": members},
+    }
 
 
 # ---------------------------------------------------------------- alternatives

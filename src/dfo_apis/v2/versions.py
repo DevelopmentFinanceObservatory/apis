@@ -49,9 +49,15 @@ from datetime import UTC, datetime
 from typing import Any
 
 from dfo_apis.citations import cite_as
+from dfo_apis.datasets.analysis.builds.base_years import BASE_YEAR_UNCHECKED
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY
 from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
-from dfo_apis.datasets.serving.builds.price_basis import KEEPS_AMOUNTS, QUOTIENT_PRICES
+from dfo_apis.datasets.serving.builds.price_basis import (
+    KEEPS_AMOUNTS,
+    QUOTIENT_PRICES,
+    WRITTEN_AMOUNTS,
+)
+from dfo_apis.datasets.serving.builds.unstated_parties import YEARS_REPORTED
 from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
@@ -63,6 +69,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionSource
+from dfo_apis.v2 import contract
 from dfo_apis.v2.problems import ProblemError
 
 # The members a route takes from the row or renders at read. The writers also store `release`
@@ -70,7 +77,15 @@ from dfo_apis.v2.problems import ProblemError
 _ROW_MEMBERS = ("id", "dataset", "built_at", v2_versions.DATA_BUILT_AT, "release", "files")
 
 # The stored facts no route serves.
-_KEPT_BACK = (AMOUNTS_CHECK, KEEPS_AMOUNTS, QUOTIENT_PRICES, WRITTEN_BY)
+_KEPT_BACK = (
+    AMOUNTS_CHECK,
+    BASE_YEAR_UNCHECKED,
+    KEEPS_AMOUNTS,
+    QUOTIENT_PRICES,
+    WRITTEN_AMOUNTS,
+    WRITTEN_BY,
+    YEARS_REPORTED,
+)
 
 # Members of a version's body that the stored facts never hold.
 _RENDERED_ONLY = frozenset({"trace", "inputs"})
@@ -232,6 +247,8 @@ def version_facts(
     if version.release is not None:
         body["release"] = version.release
     body.update((k, v) for k, v in version.facts.items() if k not in (*_ROW_MEMBERS, *_KEPT_BACK))
+    if "warnings" in body:
+        body["warnings"] = stated_warnings(body["warnings"])
     if "series" in body:
         series = _series(version)
         end = series_from + SERIES_PAGE_SIZE
@@ -252,6 +269,19 @@ def version_facts(
     body |= retention(version)
     body["cite_as"] = cite_as(version.version_id, site=site)
     return body
+
+
+def stated_warnings(warnings: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The `warnings` of a version's stored facts, each in the severity that the contract declares
+    for its code, whatever the build or the `/api` record it was kept from stored. A code that the
+    contract does not declare keeps the stored one."""
+    declared = contract.warning_codes()
+    return [
+        {**warning, "severity": contract.warning_severity(warning["code"])}
+        if warning["code"] in declared
+        else dict(warning)
+        for warning in warnings
+    ]
 
 
 def _data_built_at(value: datetime | None) -> dict[str, str]:

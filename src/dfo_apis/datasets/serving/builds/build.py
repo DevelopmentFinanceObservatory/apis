@@ -21,7 +21,8 @@ freed before the reservation's bytes go back to the ledger. Publication then run
 value alone: `publication.refuse_withdrawn` for a withdrawn `cv_`, else
 `publication.publish_version` with the v1 manifest facts the description gives, encoded as
 v1's version record stores them (`snapshot.manifest_facts_document`), which Presentation's v1
-doors load the version from.
+doors load the version from, and with the version's description record under its `cv_`
+(`BuiltVersion.description`).
 
 A version 2 definition stating `party_totals: left_out` is cut as v1 cuts a `without_party_totals`
 rendering (`dfo_apis.datasets.frames.party_totals`): for each open party role of the query
@@ -96,10 +97,7 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import lost_files
-from dfo_apis.datasets.serving.builds.price_basis import (
-    other_amounts_caution,
-    version_price_basis,
-)
+from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -111,11 +109,13 @@ from dfo_apis.datasets.serving.builds.publication import (
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
+from dfo_apis.datasets.serving.reads.other_amounts import other_amounts_caution
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     raw_fetch_guard,
 )
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
+from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.datasets.wire.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
@@ -535,8 +535,10 @@ def _build_version(
         continuing=continued_series_of_trace(trace),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )
-    if (caution := other_amounts_caution(requests)) is not None:
+    shape = cast("Mapping[str, object]", query.identity.get("shape") or {})
+    if (caution := other_amounts_caution(requests, shape)) is not None:
         facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), caution]
+    record = described.record
     return BuiltVersion(
         dataset_id=job.dataset,
         version_id=version_id,
@@ -553,6 +555,11 @@ def _build_version(
         ),
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
+        description=(
+            None
+            if record is None
+            else StoredDescription(record.model_copy(update={"content_version": version_id}))
+        ),
         scope_unsettled=dependencies.scope_unsettled,
         uncut_versions=uncut_versions,
         cut=cut,

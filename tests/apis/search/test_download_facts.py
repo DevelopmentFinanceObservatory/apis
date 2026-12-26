@@ -25,9 +25,15 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.words.dates import DateRequest
-from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
+from dfo_apis.search.retrieval.download import (
+    answer_years,
+    converted_headline,
+    download_facts,
+    window_free,
+)
 from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.plans import plan_series
+from dfo_apis.search.retrieval.plans.coverage import answer_headline
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import (
     BulkPlan,
@@ -504,6 +510,9 @@ def _invariant_plan(
             "late-range": DateRequest(
                 window=TimeWindow(start_year=2010, end_year=2012), latest=False
             ),
+            "early-range": DateRequest(
+                window=TimeWindow(start_year=2001, end_year=2004), latest=False
+            ),
             "latest": DateRequest(window=None, latest=True),
         }[window]
     )
@@ -659,6 +668,59 @@ def _held(stated: YearsWithData | None) -> frozenset[int]:
     if stated is None:
         return frozenset()
     return _years(stated.start_year, stated.end_year) - set(stated.gap_years or ())
+
+
+@pytest.mark.parametrize("kind", ["per_pair", "bulk"])
+def test_a_converted_headline_counts_the_rows_the_download_does(search_settings, kind: str) -> None:
+    """France's flows of 2002 to 2004 have no deflator in 2002, so the headline counts no
+    observation in it, as the download serves none."""
+    plan, index = _invariant_plan(kind, "early-range", search_settings)
+    window = TimeWindow(start_year=2001, end_year=2004)
+    conversion = counted_conversion(
+        plan, _UNITS["constant-dollars"], catalogue=_CONVERSION_CATALOGUE
+    )
+    stated = answer_headline(plan, index, date_request=DateRequest(window=window, latest=False))
+    assert stated is not None
+
+    converted = converted_headline(stated, plan, index, window=window, conversion=conversion)
+
+    download = download_facts(
+        plan, index, requested_window=window, conversion=conversion, provenance=None
+    )
+    assert [year.observations for year in stated.recent_years] == [1, 1, 1]
+    assert converted is not None
+    assert {year.year: year.observations for year in converted.recent_years} == {
+        2004: 1,
+        2003: 1,
+        2002: 0,
+    }
+    assert download.rows == 2
+    assert (converted.named_window, converted.year_named) == (window, True)
+
+
+@pytest.mark.parametrize("kind", ["per_pair", "bulk"])
+def test_a_converted_latest_headline_counts_the_rows_the_download_does(
+    monkeypatch: pytest.MonkeyPatch, search_settings, kind: str
+) -> None:
+    """France and Germany both have flows in 2006, the year a `latest` answer elects, and
+    Germany has no deflator in it. The headline keeps the year and counts France's row alone."""
+    flows = [("f1", donor, [2005, 2006]) for donor in (_FRA, _DEU)]
+    monkeypatch.setitem(globals(), "_FLOWS", flows)
+    plan, index = _invariant_plan(kind, "latest", search_settings)
+    conversion = counted_conversion(
+        plan, _UNITS["constant-dollars"], catalogue=_CONVERSION_CATALOGUE
+    )
+    stated = answer_headline(plan, index, date_request=DateRequest(window=None, latest=True))
+    assert stated is not None
+    assert (stated.year, stated.observations) == (2006, 2)
+
+    converted = converted_headline(stated, plan, index, window="latest", conversion=conversion)
+
+    download = download_facts(
+        plan, index, requested_window="latest", conversion=conversion, provenance=None
+    )
+    assert converted is not None
+    assert (converted.year, converted.observations, download.rows) == (2006, 1, 1)
 
 
 _INVARIANT_YEARS = range(1988, 2024)

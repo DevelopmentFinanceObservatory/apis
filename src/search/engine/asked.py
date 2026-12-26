@@ -96,6 +96,7 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDir
 from dfo_apis.search.retrieval.units.departures import direction_inferred, served_datasets
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.basis import entry_measure
+from dfo_apis.search.scope.axes.region import region_residuals
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     NETTING_BASIS_SLOT,
@@ -458,7 +459,8 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
             named_alone=sorted(
                 dcid
                 for alone_role, dcid in spec.resolved.named_alone
-                if alone_role == role and dcid in members
+                if alone_role == role
+                and dcid in members | region_residuals(group, members, get_index())
             ),
         )
         for role, group, members in spec.resolved.named_sets
@@ -660,9 +662,10 @@ def refuse_unworded_readings(question: AskedQuestion, *, pointer: str) -> None:
 def _with_named_sets(spec: Spec, recorded: Sequence[AskedSet]) -> Spec:
     """`spec` naming each set of `recorded` whose every member the recorded role of its
     identity binds, and none at its node, as the first answer's Spec named it
-    (`spec_build.role_named_sets`, `ResolvedSpec.named_sets`), with the members the
-    question also named individually. Reattaching the set records its named members even if the rebuilt Spec serves
-    some of them without values. A Spec that names
+    (`spec_build.role_named_sets`, `ResolvedSpec.named_sets`), with the members,
+    and the residuals bound beside them, the question also named individually. Reattaching
+    the set records its named members even if the rebuilt Spec serves some of them without
+    values. A Spec that names
     sets already, or one whose identity binds no recorded set whole, is returned as it is."""
     if spec.resolved.named_sets or not recorded:
         return spec
@@ -674,7 +677,8 @@ def _with_named_sets(spec: Spec, recorded: Sequence[AskedSet]) -> Spec:
         members = frozenset(item.members)
         if members <= bound and (item.group.ref is None or item.group.ref not in bound):
             sets.append((item.role, item.group, members))
-            alone |= {(item.role, dcid) for dcid in item.named_alone if dcid in members}
+            held = members | region_residuals(item.group, members, get_index())
+            alone |= {(item.role, dcid) for dcid in item.named_alone if dcid in held}
     if not sets:
         return spec
     return spec.model_copy(

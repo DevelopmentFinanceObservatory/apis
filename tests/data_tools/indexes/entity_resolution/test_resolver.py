@@ -200,6 +200,12 @@ def test_other_region_style_queries_resolve_without_a_table_entry(
         ("Sub-Saharan African countries", "SubSaharanAfrica", "subregion"),
         ("Latin American countries", "LatinAmericaAndCaribbean", "subregion"),
         ("African nations", "africa", "continent"),
+        # So does one opened by words that ask for each member, or by their number.
+        ("every country in Africa", "africa", "continent"),
+        ("each of the 54 countries in Africa", "africa", "continent"),
+        ("54 countries in Africa", "africa", "continent"),
+        ("all 54 African countries", "africa", "continent"),
+        ("any country in Sub-Saharan Africa", "SubSaharanAfrica", "subregion"),
     ],
 )
 def test_a_region_wording_resolves_to_the_regions_members(
@@ -214,6 +220,26 @@ def test_a_region_wording_resolves_to_the_regions_members(
 
     assert isinstance(result, Resolved), (text, result)
     assert (result.entity.dcid, result.entity.kind, result.reading) == (dcid, kind, "members")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "10 countries in Africa",
+        "every landlocked country in Africa",
+        "every country in Kenya",
+        "every DAC country",
+        "every country",
+        "54 countries",
+    ],
+)
+def test_counting_words_name_no_members_of_another_set(shared_resolver, text: str):
+    """Another number, a narrower set, a set that reads as itself, and no set at all."""
+    resolver = EntityResolver(graph=FakeGraphLookup(nodes={}), shared=shared_resolver)
+
+    (result,) = _run(resolver.resolve([text]))
+
+    assert isinstance(result, NotFound), (text, result)
 
 
 def _resolve_each_on_shared_thread(resolver, texts):
@@ -855,6 +881,8 @@ def test_a_dac_region_resolves_to_the_group_its_total_is_paired_with(
         ("G20 members", "G20", "members"),
         ("members of the EU", "European Union", "members"),
         ("EU member countries", "European Union", "members"),
+        ("every EU member state", "European Union", "members"),
+        ("the 27 EU countries", "European Union", "members"),
         ("OECD member countries", "OECD", "members"),
         ("low-income countries (LICs)", "Low income", "entity"),
         ("countries in the G7", "G7", "entity"),

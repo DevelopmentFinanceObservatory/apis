@@ -604,7 +604,7 @@ Then open an issue in that repository with the variable, place, period, wrong va
 
 A takedown closes stored tables, one at a time, and the next question with another place or year publishes the wrong figure again. An exclusion closes the series itself. Use it when both of these hold:
 
-- Data Commons loads the variable, not DFO: the provenance's id starts with `dc/base/`. Data that DFO loads is corrected in its pipeline.
+- Data Commons loads the variable, not DFO: the provenance's id starts with `dc/base/`. Data that DFO loads is corrected in its pipeline. A series of the UN System Data Commons, whose provenance starts with `undata/p/`, cannot go on this list. For one of those, keep to takedowns and tell the people who maintain the API.
 - The variable is wrong as a whole. **An exclusion takes away every place and every year of it from that source**, the right figures too. For one wrong figure in a sound series, keep to takedowns.
 
 The list is `series_exclusions` in [`registry.toml`](../packages/dfo-data-tools/src/dfo_data_tools/indexes/origin_catalogue/tables/data/registry.toml), which is part of the API's image. So an exclusion takes a pull request and a deploy:
@@ -614,13 +614,14 @@ The list is `series_exclusions` in [`registry.toml`](../packages/dfo-data-tools/
    ```toml
    [[base.series_exclusions]]
    provenance = "dc/base/WorldBankDatasets"
-   reason = "archive_copies_summed"
+   reason = "wrong_at_source"
+   cause = "The publisher's file gives thousands of people where the unit says people."
    series = [
-     "worldBank/VC_IDP_TOCV",
+     "worldBank/EXAMPLE_SERIES",
    ]
    ```
 
-   `reason` takes one value, `archive_copies_summed`: the publisher's file adds up several copies of each figure. For any other fault, the people who maintain the API first add a value to `SeriesFault` in `tables/registry.py`, with what it means.
+   Use `wrong_at_source`, and state in `cause` what is wrong, in one sentence that ends with a full stop. The tests refuse an entry without it. No answer shows the sentence, but the repository is public, so name no person in it. The other reason, `archive_copies_summed`, takes no `cause`: it is for a World Bank file that adds up several copies of each figure.
 
 2. Merge and deploy. From then on Search offers the variable from that source nowhere, and a build that finds no other data for it is refused with `excluded_by_registry`. The same variable from another admitted source is still served. A stored version is no longer its dataset's current answer.
 3. Do step 3 of this guide again, since another image serves. Then list the stored versions that still have the figures. The command changes nothing:
@@ -883,6 +884,102 @@ A takedown overwrites the files of `/v2` versions. Soft delete keeps the old byt
 ```sh
 gcloud storage rm "gs://BUCKET/OBJECT"
 ```
+
+This needs `storage.objects.delete` on the bucket, which a project owner can grant. In the pinned bucket soft delete still keeps the bytes for 90 days. The working bucket has no soft delete.
+
+### Text that stays in the database
+
+A takedown leaves the words of an `/api` card (`cmp_...`) in the presentation database: its title, its first sentence with the figures, and its caveats. They are in `resolved_payload` and `stored_intent` of `presentation.component_revision`, and a copy is in `legacy_payload` of the chart's `/v2` revisions. No route gives them out while the version is closed. They stay so that the cards in shares can come back [if the takedown was a mistake](#if-the-takedown-was-a-mistake).
+
+Erase them only when the law or a person's private data requires it. **This ends the way back for the card**, and for each removed share that showed it. Do not free the version with `--reissue` afterwards, because the card would then open empty.
+
+1. Finish the takedown first, with `old_cards` at 0. Then remove each share in `share_ids` that shows the card, with `take-down-share` as in step 8. The API hides a share's copy of a card's title by comparing the two, so a share that stays would show the title again. The statements skip what a public share still shows.
+2. Ask a project owner to run the statements. They need the owner of the tables, the database user `$NAMESPACE-presentation-migrator`. Its password is the secret `$NAMESPACE-presentation-migrator-password`, and the instance has no public address, so the session must come from inside the project's network. The takedown job's own user is refused.
+3. In the `presentation` database, list the cards that drew the version, and how many of their revisions did:
+
+   ```sql
+   SELECT component_id, count(*) FROM presentation.component_revision
+   WHERE stored_intent -> 'frame_ref' ->> 'content_version' = 'cv_VERSION' GROUP BY component_id;
+   ```
+
+4. Run this for each card, with its id in place of `cmp_CARD` and the closed version in place of `cv_VERSION`. A card that is still open is left as it is. It clears:
+   - the card's revisions on that version. Its revisions on other versions stay, with their titles, because shares can still show them
+   - the chart's copy on `/v2`, with all its revisions, because the takedown closed that copy as a whole
+   - the title and content of each removed share that showed one of the cleared revisions
+
+   ```sql
+   BEGIN;
+   CREATE TEMP TABLE erased ON COMMIT DROP AS
+   SELECT r.component_id, r.revision FROM presentation.component_revision r
+   WHERE r.component_id = 'cmp_CARD'
+     AND r.stored_intent -> 'frame_ref' ->> 'content_version' = 'cv_VERSION'
+     AND EXISTS (
+         SELECT 1 FROM presentation.v2_component_map m
+         JOIN presentation.v2_component c ON c.id = m.comp_id
+         WHERE m.old_id = r.component_id AND c.withdrawn_at IS NOT NULL)
+     AND NOT EXISTS (
+         SELECT 1 FROM presentation.share_slot s
+         JOIN presentation.share h ON h.id = s.share_id AND h.deleted_at IS NULL
+         WHERE s.component_id = r.component_id AND s.component_revision = r.revision
+           AND s.revision = (SELECT max(revision) FROM presentation.share_revision WHERE share_id = h.id));
+   CREATE TEMP TABLE erased_share ON COMMIT DROP AS
+   SELECT DISTINCT h.id FROM presentation.share h
+   JOIN presentation.share_slot s ON s.share_id = h.id
+   JOIN erased e ON e.component_id = s.component_id AND e.revision = s.component_revision
+   WHERE h.deleted_at IS NOT NULL;
+   CREATE TEMP TABLE erased_copy ON COMMIT DROP AS
+   SELECT c.id FROM presentation.v2_component c
+   WHERE c.withdrawn_at IS NOT NULL AND (
+       c.id IN (SELECT comp_id FROM presentation.v2_component_map
+                WHERE old_id IN (SELECT component_id FROM erased UNION SELECT id FROM erased_share))
+       OR c.id IN (SELECT r.component_id FROM presentation.v2_component_revision r JOIN erased e
+                   ON r.editing_state ->> 'legacy_component_id' = e.component_id
+                   AND r.editing_state ->> 'legacy_revision' = e.revision::text));
+   UPDATE presentation.component_revision r
+   SET stored_intent = jsonb_strip_nulls(jsonb_build_object(
+           'type', stored_intent -> 'type', 'frame_ref', stored_intent -> 'frame_ref')),
+       resolved_payload = '{}', series_coordinates = NULL
+   FROM erased e WHERE r.component_id = e.component_id AND r.revision = e.revision;
+   UPDATE presentation.v2_component_revision
+   SET editing_state = jsonb_strip_nulls(jsonb_build_object(
+           'kind', editing_state -> 'kind', 'legacy_component_id', editing_state -> 'legacy_component_id',
+           'legacy_revision', editing_state -> 'legacy_revision'))
+   WHERE component_id IN (SELECT id FROM erased_copy);
+   UPDATE presentation.share SET title = NULL, payload = NULL
+   WHERE id IN (SELECT id FROM erased_share);
+   DELETE FROM presentation.component_write
+   WHERE component_id IN (SELECT id FROM erased_copy)
+     AND state IN ('settled', 'refunded', 'withdrawn');
+   ```
+
+   Nothing is final yet. Compare the four counts, in this order:
+   - the first `UPDATE`: the card's count from point 3. If it is lower, an id is wrong, the card is still open, or a public share still shows a revision
+   - the second `UPDATE`: at least 1
+   - the third `UPDATE`: the number of removed shares that showed the card on that version, which can be 0
+   - the `DELETE`: any number, because these records expire after 35 days
+
+   If they are right, make it final. This cannot be undone:
+
+   ```sql
+   COMMIT;
+   ```
+
+   If one is wrong, or a statement failed, leave everything as it was:
+
+   ```sql
+   ROLLBACK;
+   ```
+
+5. Delete the files of the `/api` version, [as above](#files-that-stay-in-the-buckets).
+
+Copies remain in three places. Automated backups, and the logs that restore the database to a point in time, keep the text until they expire, and a backup made by hand keeps it until somebody deletes it. These commands show how long, and which backups exist:
+
+```sh
+gcloud sql instances describe "$NAMESPACE-platform-postgres" --project="$PROJECT_ID" --format='yaml(settings.backupConfiguration)'
+gcloud sql backups list --instance="$NAMESPACE-platform-postgres" --project="$PROJECT_ID"
+```
+
+After a restore from such a backup, erase the text again. The facts behind the first sentence stay in `datasets.description_record`, in the datasets database. A Studio conversation that made or showed the card keeps its own record in `ai`'s database. The statements above reach neither.
 
 ### Import an old table of a blocked dataset
 

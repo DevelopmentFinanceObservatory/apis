@@ -38,7 +38,10 @@ from dfo_data_tools.materialise.frames.statistics import (
     fold_series_figures,
     summarise_series,
 )
-from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_entries
+from dfo_data_tools.materialise.vocabulary.continued_series import (
+    ContinuedSeries,
+    continued_series_of_entries,
+)
 from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, declared_role_for
@@ -84,6 +87,7 @@ WARNING_DESTINATIONS: Mapping[str, WarningRoute] = {
     "official_donors_read": WarningRoute("warning", "warnings"),
     "places_or_donors_overlap": WarningRoute("warning", "warnings"),
     "amounts_overlap": WarningRoute("warning", "warnings"),
+    "unit_not_as_stated": WarningRoute("warning", "warnings"),
     "observation_attributes_in_notes": WarningRoute("warning", "warnings"),
     "members_deduplicated": WarningRoute("retired", None),
 }
@@ -555,12 +559,17 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
     `FIGURES_UNORDERED_EVENT`, only for a frame longer than `FIGURES_SLICE_ROWS`; a shorter
     frame folds in one pass before group detection runs), and group detection reads the
     `stat_var` and role columns of the whole frame."""
+    return series_figures(frame, continuing=continued_series_of_entries(lineage.continuations))
+
+
+def series_figures(frame: Frame, *, continuing: Sequence[ContinuedSeries]) -> SeriesFigures:
+    """`frame_figures` of any version's frame, under the continuations `continuing`."""
     return fold_series_figures(
         (
             compute_series_statistics_table(part)
             for part in series_slices(frame, rows=FIGURES_SLICE_ROWS)
         ),
-        continuing=continued_series_of_entries(lineage.continuations),
+        continuing=continuing,
     )
 
 

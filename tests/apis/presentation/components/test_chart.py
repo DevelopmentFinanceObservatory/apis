@@ -38,6 +38,7 @@ _COMPONENT = "comp_" + "3" * 26
 _TIME = datetime(2026, 12, 12, tzinfo=UTC)
 _VAR = "dcid:Count_Person"
 _ETH = "country/ETH"
+_GHA = "country/GHA"
 _KEN = "country/KEN"
 
 
@@ -409,6 +410,30 @@ def test_png_bars_follow_the_resolved_value_order() -> None:
         assert image.getpixel((744, 140)) != (21, 104, 102)
 
 
+@pytest.mark.parametrize(
+    ("intent", "ordinal", "drawn"),
+    [
+        ({}, True, [1, 2, 3]),
+        ({"select": {"recipient": [_ETH, _GHA, _KEN]}}, True, [1, 2, 3]),
+        ({"order": {"by": "value", "direction": "descending"}}, True, [3, 2, 1]),
+        ({}, False, [3, 2, 1]),
+        ({"select": {"recipient": [_ETH, _GHA, _KEN]}}, False, [2, 3, 1]),
+    ],
+)
+def test_a_bar_chart_of_ranks_has_rank_1_first_unless_it_states_an_order(intent, ordinal, drawn):
+    stream, version = source((_ETH, "2023", 2), (_GHA, "2023", 3), (_KEN, "2023", 1))
+
+    drawing = draw_chart(stream, version=version, kind="bar", intent=intent, ordinal=ordinal)
+
+    public = drawing.at_revision(component_id=_COMPONENT, revision=1).public()
+    series = public["resolved_payload"]["component"]["series"]
+    assert [each["points"][0]["value"] for each in series] == drawn
+    if not intent:
+        [default] = public["fact_summary"]["defaults"]
+        assert ("rank 1 first" in default["detail"]) == ordinal
+        assert ("largest first" in default["detail"]) != ordinal
+
+
 def test_a_line_can_list_recipients_in_a_frame_with_two_variables() -> None:
     stream, version = source(
         (_ETH, "2020", 10), (_KEN, "2020", 20), variables=(_VAR, "dcid:Count_Household")
@@ -756,6 +781,59 @@ def test_a_card_states_the_prices_it_is_told_and_no_others(kind, unit, prices, s
     assert drawn(priced_unit=partial(priced_unit, prices=told)) == stated
     # The doors of /api and the check of a saved card against v1 pass nothing.
     assert drawn() == unit
+
+
+@pytest.mark.parametrize(
+    ("unit", "prices", "label"),
+    [
+        ("CurrencyUSD", "current", "Current US dollars"),
+        ("CurrencyUSD", None, "US dollars"),
+        (
+            {
+                "currency": "USD",
+                "prices": "constant",
+                "base_year": 2022,
+                "deflation_basis": "donor",
+            },
+            None,
+            "Constant 2022 US dollars, donor prices",
+        ),
+        (_IN_DOLLARS, "current", "Ratio"),
+        ("Person", None, "People"),
+    ],
+)
+def test_a_picker_and_a_table_name_a_unit_as_the_rows_do(unit, prices, label) -> None:
+    names = {"CurrencyUSD": "US Dollar", "Person": "People"}
+
+    class Labels:
+        def lookup(self, refs, *, deadline):
+            return {ref: {"label": names[ref]} for ref in refs if ref in names}
+
+    def named(price_basis=None, **drawing):
+        stream, version = source((_ETH, "2020", 10), unit=unit)
+        view = frame_view(stream, version=version, enrichment=Labels(), price_basis=price_basis)
+        [text] = next(one["values"] for one in view["dimensions"] if one["name"] == "unit")
+        stream.seek(0)
+        intent = {"select": {"unit": text}}
+        chart = draw_chart(
+            stream,
+            version=version,
+            kind="table",
+            intent=intent,
+            enrichment=Labels(),
+            price_basis=price_basis,
+            **drawing,
+        )
+        public = chart.at_revision(component_id=_COMPONENT, revision=1).public()
+        [row] = public["resolved_payload"]["component"]["rows"]
+        return view["labels"].get(text), row["dimensions"]["unit"]
+
+    told = NativePrices(prices=frozenset({prices}))
+    read = named(told.basis_of, priced_unit=partial(priced_unit, prices=told))
+    assert read == (label, label)
+    # The check of a saved card against v1 passes no basis and compares the graph's name.
+    if isinstance(unit, str):
+        assert named() == (names[unit], names[unit])
 
 
 def test_a_card_and_its_rows_name_both_sides_of_a_quotients_unit() -> None:

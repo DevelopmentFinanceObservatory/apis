@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from contextlib import nullcontext
+from dataclasses import asdict
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitCell, UnitRequest
 
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds import build
+from dfo_apis.datasets.analysis.builds.base_years import BASE_YEAR_UNCHECKED, places_unchecked
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
 from dfo_apis.datasets.analysis.builds.lines import Lines
@@ -24,21 +28,27 @@ from dfo_apis.datasets.serving.builds import price_basis
 from dfo_apis.datasets.serving.builds.native_units import (
     NativeBasis,
     is_ratio,
+    names_another_unit,
     native_label,
     quotient_label,
 )
 from dfo_apis.datasets.serving.builds.price_basis import (
     KEEPS_AMOUNTS,
+    WRITTEN_AMOUNTS,
     NativePrices,
     native_prices,
-    other_amounts_caution,
     priced_unit,
-    refuse_other_amounts,
     version_price_basis,
     version_prices,
 )
+from dfo_apis.datasets.serving.reads.other_amounts import (
+    other_amounts_caution,
+    refuse_other_amounts,
+    stored_amounts_caution,
+)
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
+    SeriesAmount,
     declared_amount,
     in_current_dollars,
 )
@@ -127,7 +137,12 @@ def _version(
     )
 
 
-def _built(
+def _built(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+    """The rows of `_evaluated`."""
+    return _evaluated(*args, **kwargs).frame.table.to_pylist()
+
+
+def _evaluated(
     monkeypatch: pytest.MonkeyPatch,
     units: tuple[UnitCell | None, UnitCell | None],
     *steps: dict[str, Any],
@@ -136,8 +151,8 @@ def _built(
     places: tuple[str | tuple[str, ...], str | tuple[str, ...]] = ("country/KEN", "country/KEN"),
     populations: tuple[str, str] = ("", ""),
     role: str = _PLACE,
-) -> list[dict[str, Any]]:
-    """The rows of the calculation of `steps` over 10 in the first of `units` and 4 in the second,
+) -> Evaluation:
+    """The calculation of `steps` over 10 in the first of `units` and 4 in the second,
     whose statistical variables are `measures` and have the measurement `qualifiers`, each at its one
     of `places` in the column `role`."""
     definition = {
@@ -189,7 +204,7 @@ def _built(
     except AnalysisRefused as refused:
         refused.args = (step_refusal_detail(refused, definition, lines=_LINES),)
         raise
-    return computed.evaluation.frame.table.to_pylist()
+    return computed.evaluation
 
 
 def _two(step: dict[str, Any]) -> dict[str, Any]:
@@ -227,6 +242,18 @@ def test_amounts_in_unlike_units_are_refused_with_the_unit_to_state(
     assert edit in str(refused.value)
     # The edit the detail names is one that builds.
     assert _built(monkeypatch, (_CURRENT, _CURRENT), *steps)
+
+
+@pytest.mark.parametrize("ratio", [_SHARE, _QUOTIENT], ids=["share", "quotient"])
+def test_the_years_of_a_ratio_of_two_stored_datasets_are_not_added(monkeypatch, ratio):
+    years = {"as": "s", "op": "aggregate", "input": "r", "by": [], "period": "all"}
+    units = (_CURRENT, _CURRENT)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(monkeypatch, units, _two(ratio), {**years, "operation": "sum"})
+
+    assert refused.value.code is RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
+    assert _built(monkeypatch, units, _two(ratio), {**years, "operation": "mean"})
 
 
 @pytest.mark.parametrize(
@@ -572,6 +599,177 @@ def test_local_currency_is_one_unit_at_one_place_alone(monkeypatch, step, totals
     assert "Pair the two sides by place" in str(refused.value)
     paired = {**_two(step), "by": ["place"], "match": "keyed"}
     assert len(_built(monkeypatch, (unit, unit), paired, **of_one, **both)) == 4
+
+
+_JAMAICA = "country/JAM"
+_LOCAL_REAL = {"qualifiers": ("", ""), "measures": (_EXPORTS + "KN", _OUTPUT + "KN")}
+
+
+@pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
+@pytest.mark.parametrize("totals", [False, True], ids=["rows", "without-the-place"])
+def test_a_place_with_no_one_base_year_has_one_unit_with_the_same_series_alone(
+    monkeypatch, step, totals
+):
+    """Jamaica's exports are at the prices of one year, and its output at those of another."""
+    steps = [_two(step)]
+    if totals:
+        steps = [*_TOTALS, {**_two(step), "input": "a_total", "of": "b_total"}]
+
+    def built(ends: str, *, output: str = _OUTPUT, unit: str | None = None):
+        of = {"qualifiers": ("", ""), "measures": (output + ends, _OUTPUT + ends)}
+        return _built(monkeypatch, (unit, unit), *steps, **of, places=(_JAMAICA, _JAMAICA))
+
+    with pytest.raises(AnalysisRefused) as refused:
+        built("KN", output=_EXPORTS)
+
+    assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    names = ("a_total", "b_total") if totals else ("a", "b")
+    dollars = f"read {_EXPORTS}KD for {names[0]} and {_OUTPUT}KD for {names[1]}"
+    assert dollars in str(refused.value).replace("Read", "read")
+    assert "read both sides in current local currency" in str(refused.value)
+    assert "leave out" not in str(refused.value).lower()
+    # Each edit it names builds, and so does the series with itself.
+    assert len(built("KD", output=_EXPORTS)) == 2
+    assert len(built("CN", output=_EXPORTS)) == 2
+    assert len(built("KN")) == 2
+
+
+@pytest.mark.parametrize("kept", ["a", "b"])
+def test_a_place_with_no_one_base_year_is_named_and_left_out_of_a_pairing(monkeypatch, kept):
+    held = ("country/GHA", _JAMAICA, "country/KEN", "country/PNG")
+    paired = {**_two(_PER_PLACE)}
+
+    def built(*steps, places=(held, held)):
+        return _built(monkeypatch, (None, None), *steps, **_LOCAL_REAL, places=places)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        built(paired)
+
+    assert f"Leave out {_JAMAICA} and country/PNG with a filter step" in str(refused.value)
+    others = {"column": "place", "in": ["country/GHA", "country/KEN"]}
+    keeps = {"as": "others", "op": "filter", "input": kept, "where": others}
+    side = "input" if kept == "a" else "of"
+    assert len(built(keeps, {**paired, side: "others"})) == 4
+    # A place that one side alone has is in no pair.
+    assert len(built(paired, places=(held, ("country/GHA", "country/KEN")))) == 4
+    of_one = {**keeps, "where": {"column": "place", "in": [_JAMAICA]}}
+    with pytest.raises(AnalysisRefused) as refused:
+        built(of_one, {**paired, side: "others"})
+    assert "Leave out" not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("exports", "place", "offered"),
+    [
+        (_EXPORTS, "country/JAM", True),
+        (_EXPORTS, "country/USA", True),
+        (_EXPORTS, "country/PNG", False),
+        (_EXPORTS, "country/ERI", False),
+        ("worldBank/NV_AGR_TOTL_", "country/PNG", True),
+    ],
+)
+def test_a_refusal_offers_constant_dollars_only_where_both_series_have_them(
+    monkeypatch, exports, place, offered
+):
+    of_two = {"qualifiers": ("", ""), "measures": (exports + "KN", _OUTPUT + "KN")}
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(monkeypatch, (None, None), _two(_QUOTIENT), **of_two, places=(place, place))
+
+    assert ("in constant US dollars" in str(refused.value)) is offered
+    assert "read both sides in current local currency" in str(refused.value).replace("Read", "read")
+
+
+_VENEZUELA, _FARMING = "country/VEN", "worldBank/NV_AGR_TOTL_"
+
+
+@pytest.mark.parametrize("step", [_SHARE, _DIFFERENCE])
+def test_two_series_per_person_are_compared_by_the_base_years_of_their_amounts(monkeypatch, step):
+    """No step divides one ratio by another as a quotient, whatever their units."""
+    people = StatVarPart("dcid:Count_Person")
+
+    def built(first: str, place: str) -> Evaluation:
+        series = (first + "KN", _OUTPUT + "KN")
+        units = tuple(ComposedUnit(StatVarPart(f"dcid:{each}"), people) for each in series)
+        of = {"qualifiers": ("", ""), "measures": series, "places": (place, place)}
+        return _evaluated(monkeypatch, units, _two(step), **of)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        built(_EXPORTS, _JAMAICA)
+
+    assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
+    assert "read both sides in current local currency" in str(refused.value).replace("Read", "read")
+    for first, place, unsure in (
+        (_OUTPUT, _JAMAICA, []),
+        (_EXPORTS, "country/KEN", []),
+        (_EXPORTS, _VENEZUELA, []),
+        (_FARMING, _VENEZUELA, [_VENEZUELA]),
+    ):
+        found = built(first, place)
+        assert places_unchecked(found, inputs=[], each_place_alone=False) == unsure
+
+
+@pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
+@pytest.mark.parametrize("totals", [False, True], ids=["rows", "without-the-place"])
+@pytest.mark.parametrize(("place", "part"), [(_VENEZUELA, _FARMING), ("country/AFG", _EXPORTS)])
+def test_two_series_whose_base_year_cannot_be_checked_combine_and_name_the_place(
+    monkeypatch, step, totals, place, part
+):
+    """Venezuela's exports and its output are shown to have one base year, and its farming is not."""
+    steps = [_two(step)]
+    if totals:
+        steps = [*_TOTALS, {**_two(step), "input": "a_total", "of": "b_total"}]
+
+    def unchecked(first: str, second: str, at: str = place) -> list[str]:
+        of = {"qualifiers": ("", ""), "measures": (first, second)}
+        found = _evaluated(monkeypatch, (None, None), *steps, **of, places=(at, at))
+        assert found.frame.num_rows == 2
+        return places_unchecked(found, inputs=[], each_place_alone=False)
+
+    assert unchecked(part + "KN", _OUTPUT + "KN") == [place]
+    assert unchecked(_EXPORTS + "KN", _OUTPUT + "KN", _VENEZUELA) == []
+    for same_unit in ((_OUTPUT + "KN", _OUTPUT + "KN"), (part + "CN", _OUTPUT + "CN")):
+        assert unchecked(*same_unit) == []
+    assert unchecked(_EXPORTS + "KN", _OUTPUT + "KN", "country/KEN") == []
+
+
+def test_a_place_that_no_row_rests_on_is_not_named(monkeypatch):
+    places = ("country/GHA", "country/KEN", _VENEZUELA)
+    others = {"column": "place", "in": ["country/GHA", "country/KEN"]}
+    keeps = {"as": "others", "op": "filter", "input": "r", "where": others}
+
+    of = {"qualifiers": ("", ""), "measures": (_FARMING + "KN", _OUTPUT + "KN")}
+
+    def unchecked(*steps, alone: bool, inputs=()):
+        found = _evaluated(monkeypatch, (None, None), *steps, **of, places=(places, places))
+        return places_unchecked(found, inputs=inputs, each_place_alone=alone)
+
+    assert unchecked(_two(_PER_PLACE), alone=True) == [_VENEZUELA]
+    assert unchecked(_two(_PER_PLACE), keeps, alone=True) == []
+    # A rank among the places rests on those that a later step leaves out.
+    assert unchecked(_two(_PER_PLACE), keeps, alone=False) == [_VENEZUELA]
+    stored = cast(
+        "Version", SimpleNamespace(facts={BASE_YEAR_UNCHECKED: {"places": ["country/KEN"]}})
+    )
+    assert unchecked(_two(_PER_PLACE), alone=True, inputs=[stored]) == ["country/KEN", _VENEZUELA]
+
+
+def test_a_change_in_per_cent_and_a_ratio_of_one_series_have_no_base_year(monkeypatch):
+    changes = [{**_GROWTH, "as": f"{name}_g", "input": name} for name in "ab"]
+    compared = {**_two(_DIFFERENCE), "input": "a_g", "of": "b_g"}
+    places = (_JAMAICA, _JAMAICA)
+    assert _built(monkeypatch, (None, None), *changes, compared, **_LOCAL_REAL, places=places)
+
+    exports, output = (StatVarPart(f"dcid:{each}") for each in _LOCAL_REAL["measures"])
+    amount = SeriesAmount("local", "constant", "World Development Indicators")
+    native = NativePrices(
+        prices=frozenset({"constant"}),
+        series=frozenset({"Exports"}),
+        amounts=frozenset({amount}),
+        places=frozenset({_JAMAICA}),
+    )
+    people = StatVarPart("dcid:Count_Person")
+    assert not compared_unit(ComposedUnit(exports, output), native=native).apart_at
+    assert _JAMAICA in compared_unit(ComposedUnit(exports, people), native=native).apart_at
 
 
 @pytest.mark.parametrize("step", [_QUOTIENT, _SHARE])
@@ -1740,6 +1938,162 @@ def test_a_unit_that_would_only_rename_the_figures_is_refused(series, are):
     assert error.value.cause == "nominal_undeclared"
     assert f"{series} is in {are}, which" in str(error.value)
     assert caution is not None
-    assert str(caution["detail"]).startswith(f"The figures are in {are}, not in")
+    # A card shows the unit of the series, and a file stored earlier the one asked for.
+    assert "label" not in str(caution["detail"])
+    assert "asks for current US dollars, which this series" in str(caution["detail"])
+    assert f"Its figures are in {are}." in str(caution["detail"])
     dollars = in_current_dollars(series)
     assert (f"read {dollars}" in str(error.value)) is (dollars is not None)
+
+
+def _computed(dataset_id: str, inputs: dict[str, str], written: dict[str, SeriesAmount]) -> Version:
+    """A stored version computed from `inputs`, which records what its variables are amounts in."""
+    amounts = json.loads(json.dumps({ref: asdict(amount) for ref, amount in written.items()}))
+    return Version(
+        version_id="cv_computed",
+        dataset_id=dataset_id,
+        built_at=_BUILT,
+        read_at=_BUILT,
+        release=None,
+        release_read_at=_BUILT,
+        facts={WRITTEN_AMOUNTS: amounts},
+        files={},
+        inputs=inputs,
+    )
+
+
+def test_a_variable_a_calculation_wrote_is_in_the_unit_of_what_it_is_computed_from(monkeypatch):
+    """A join keeps the rows of two steps, whose ids name no series, and of a calculation that a
+    dataset of its own already holds."""
+
+    def root(name: str) -> dict[str, Any]:
+        return {"root": name, "frame": {"content_version": name}}
+
+    def step(verb: str, written: str, *over: dict[str, Any]) -> dict[str, Any]:
+        inputs = dict(zip(("a", "b"), over, strict=False))
+        return {"op_spec": {"verb": verb}, "frame": {"spec_id": written}, "inputs": inputs}
+
+    source = StoredVersions(
+        store=None,  # ty: ignore[invalid-argument-type]
+        reads={},
+        enrichment=None,  # ty: ignore[invalid-argument-type]
+        groupby_index=None,
+    )
+    source.versions |= _MIXED
+    real = source.amounts_written(step("compare", "ops_real", root("cv_real"), root("cv_real")))
+    source.versions["cv_inner"] = _computed("spec_inner", {"a": "cv_ppp"}, real)
+    ppp = step("quotient_of", "ops_ppp", root("cv_ppp"), root("cv_people"))
+    usd = step("quotient_of", "ops_usd", root("cv_usd"), root("cv_people"))
+    both = step("compare", "ops_both", root("cv_ppp"), root("cv_usd"))
+    tree = step(
+        "join",
+        "ops_join",
+        step("join", "ops_j", ppp, usd),
+        step("join", "ops_k", both, root("cv_inner")),
+    )
+
+    written = source.amounts_written(tree)
+    inputs = ["cv_ppp", "cv_usd", "cv_real", "cv_people"]
+    top = _computed("spec_top", {name: name for name in inputs}, written)
+    monkeypatch.setattr(price_basis, "described_under", lambda _tx, _ids, **_: _MIXED)
+    datasets: Any = SimpleNamespace(transaction=lambda *, deadline: nullcontext())
+    read = version_prices(top, None, datasets=datasets)
+    of_build = source.amounts_basis(inputs, keeps_amounts=False, written=written)
+
+    stated = {ref: priced_unit("USDollar", f"dcid:{ref}", prices=read) for ref in written}
+    assert stated == {
+        "ops_ppp": _PPP_NOW,
+        "ops_usd": {"currency": "USD", "prices": "current"},
+        "ops_real": _REAL_DOLLARS,
+        "spec_inner": _PPP_NOW,
+    }
+    assert priced_unit("USDollar", "dcid:ops_both", prices=read) is None
+    assert all(of_build(ref) == read.basis_of(ref) for ref in written)
+
+
+def test_the_unit_that_a_series_is_in_already_is_not_refused():
+    unit = FacetBinding(state="request", request=AskedUnit("USD", "constant", 2015))
+    asked = MaterialisationRequest(
+        stat_var=f"dcid:{_REAL_GDP}",
+        role_bindings={},
+        declared_roles=(_PLACE,),
+        facet_bindings={"unit": unit},
+        window=RequestedWindow(kind="all"),
+    )
+
+    refuse_other_amounts([asked])
+
+
+def test_a_refused_unit_names_the_base_year_of_a_series_declared_by_its_population_type():
+    unit = FacetBinding(state="request", request=AskedUnit("USD", "constant", 2015))
+    asked = MaterialisationRequest(
+        stat_var="dcid:undata/unido/NA_GDPCOD",
+        role_bindings={},
+        declared_roles=(_PLACE,),
+        facet_bindings={"unit": unit},
+        window=RequestedWindow(kind="all"),
+    )
+    shape = {"measure": "value", "population_type": "undata/unido/SERIES-NA_GDPCOD"}
+
+    with pytest.raises(RecipeNotDeclaredError) as error:
+        refuse_other_amounts([asked], shape)
+
+    assert "SERIES-NA_GDPCOD is in US dollars at constant 2020 prices" in str(error.value)
+    # A version stored before the refusal says the same of its figures, at its build and later.
+    facets = {"unit": {"request": {"currency": "USD", "prices": "constant", "base_year": 2015}}}
+    stored = SimpleNamespace(
+        inputs={},
+        manifest={
+            "definition": {"identity": {"shape": shape, "facets": facets}},
+            "trace": {"resolved_stat_vars": [{"ref": asked.stat_var}]},
+        },
+    )
+    for caution in (
+        other_amounts_caution([asked], shape),
+        stored_amounts_caution(cast(Version, stored)),
+    ):
+        assert caution is not None
+        assert "Its figures are in US dollars at constant 2020 prices." in str(caution["detail"])
+
+
+@pytest.mark.parametrize(("year", "warned"), [(2015, False), (2020, True)])
+def test_a_stored_dataset_that_asks_for_the_unit_of_its_series_has_no_caution(year, warned):
+    unit = FacetBinding(state="request", request=AskedUnit("USD", "constant", year))
+    asked = MaterialisationRequest(
+        stat_var=f"dcid:{_REAL_GDP}",
+        role_bindings={},
+        declared_roles=(_PLACE,),
+        facet_bindings={"unit": unit},
+        window=RequestedWindow(kind="all"),
+    )
+
+    assert (other_amounts_caution([asked]) is not None) is warned
+
+
+_ASKED = UnitRequest(currency="USD", prices="constant", base_year=2021)
+
+
+@pytest.mark.parametrize(
+    ("cell", "basis", "another"),
+    [
+        ("USDollar", NativeBasis("current", currency="USD"), False),
+        ("USDollar", NativeBasis("constant", 2015, "USD"), False),
+        ("dcid:USDollar", NativeBasis("current", currency="international"), True),
+        ("InternationalDollar", NativeBasis("constant", 2021, "international"), False),
+        ("CR_USD_K", NativeBasis("current", currency="USD"), False),
+        ("Percent", NativeBasis("current"), False),
+        (None, NativeBasis("current", currency="USD", unnamed=True), False),
+        ("USDollar", None, False),
+        (_ASKED, NativeBasis("current", currency="USD"), False),
+        (_ASKED, NativeBasis("constant", 2015, "USD"), True),
+        (_ASKED, NativeBasis("constant", 2021, "local"), True),
+        (UnitRequest(currency="USD", prices="current"), NativeBasis("constant", 2015, "USD"), True),
+        (
+            ComposedUnit(numerator="USDollar", denominator=StatVarPart(stat_var="dcid:Count")),
+            NativeBasis("current", currency="international"),
+            True,
+        ),
+    ],
+)
+def test_a_basis_names_another_unit_only_where_it_contradicts_the_cell(cell, basis, another):
+    assert names_another_unit(cell, basis) is another

@@ -488,19 +488,24 @@ class DescriptionRecord(Stored):
         if not same_version_family(id=self.id, content_version=self.content_version):
             raise ValueError(f"{self.id} cannot carry content version {self.content_version}")
         is_spec = self.id.startswith("spec_")
-        if is_spec != (self.variables is not None) or is_spec == (self.computed is not None):
-            raise ValueError("a spec_ record holds variables, an ops_ record holds computed")
+        # A calculation that `/v2` stores is a `spec_` version that holds `computed`.
+        if (self.variables is None) == (self.computed is None) or (
+            self.variables is not None and not is_spec
+        ):
+            raise ValueError(
+                "a record holds either variables or computed, and an ops_ record holds computed"
+            )
         if (
             self.variables is not None
             and self.variables.dimensions is not None
             and self.index_stamp is None
         ):
             raise ValueError("dimension facts name the code index they were derived through")
-        if (is_spec or self.steps is not None) and (
+        if (self.computed is None or self.steps is not None) and (
             self.caveats is None or self.evidence.labels is None
         ):
             raise ValueError(
-                "only an ops_ record whose steps are unknown holds unknown caveats or labels"
+                "only a calculation whose steps are unknown holds unknown caveats or labels"
             )
         if self.steps_after_unknown is not MISSING and (
             self.steps is not None or not self.steps_after_unknown

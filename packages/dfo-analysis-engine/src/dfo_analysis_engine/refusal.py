@@ -1073,7 +1073,13 @@ class Refusal:
 
     @classmethod
     def composed_unit_sum_unsupported(
-        cls, *, verb: str, unit: UnitCell, side: str | None = None, sums_a_cell: bool = False
+        cls,
+        *,
+        verb: str,
+        unit: UnitCell,
+        side: str | None = None,
+        sums_a_cell: bool = False,
+        periods: Sequence[str] = (),
     ) -> Self:
         """`verb` was asked to add values in `unit`, a composed unit. `side`
         is the side that resolved to it (`left` or `right` for `sum_of`,
@@ -1082,8 +1088,22 @@ class Refusal:
         `sums_a_cell` is whether `side` computes over one row per key and
         period and refuses only a cell with several, as a `share_of`
         side does; the message then names the `<side>_entity`,
-        `numerator_by` and `denominator_by` arguments that leave one row."""
+        `numerator_by` and `denominator_by` arguments that leave one row.
+        `periods` are the periods that a verb with one input was asked to add."""
         fix: dict[str, Any] = {"verb": verb, "unit": unit_json(unit)}
+        if periods:
+            return cls(
+                code=RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED,
+                message=(
+                    f'{verb} with aggregation="sum" adds values in unit {_quoted_unit(unit)}, a '
+                    f"ratio, over the periods {periods[0]} to {periods[-1]}, and the sum is not "
+                    "the ratio of those periods together. For that ratio, total each of the two "
+                    "amounts it divides over the periods with aggregate, then divide the one "
+                    'total by the other with quotient_of. Or retry with aggregation="mean", '
+                    '"max" or "min".'
+                ),
+                fix={**fix, "periods": list(periods)},
+            )
         if side is None:
             what = f'{verb} with aggregation="sum" adds values'
             instead = 'Retry with aggregation="mean", "max" or "min"'

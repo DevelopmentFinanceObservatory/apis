@@ -754,6 +754,58 @@ def test_a_flagged_no_data_part_states_its_elected_reading() -> None:
     assert part["refusal"]["code"] == "qualifier_not_bound"
 
 
+_CRS_PURPOSE = {
+    "axis": "how",
+    "property": {"ref": "crsPurpose", "label": "CRS purpose"},
+    "label": "sector",
+}
+_WHEN = {"axis": "when", "label": "time window"}
+_YEARS = {"kind": "value", "value": {"ref": None, "value_kind": "literal", "literal": "2015/2020"}}
+
+
+@pytest.mark.parametrize(
+    ("provenance", "when", "warned", "origin"),
+    [
+        ("binder", {"kind": "unbound"}, True, "assumed"),
+        ("text_recognized", _YEARS, False, "asked"),
+        ("declared_grouping", _YEARS, False, "asked"),
+    ],
+)
+def test_a_flagged_no_data_part_marks_what_its_question_did_not_name_as_assumed(
+    provenance: str, when: dict[str, Any], warned: bool, origin: str
+) -> None:
+    """ "Aid for schools to Kenya" reads social infrastructure from every provider in every
+    year. A refused part lists no assumptions, so its tokens and names alone say which of
+    these the question named."""
+    response = _offline("nd-06")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    part_v1 = wire["parts"][0]
+    resolved = part_v1["no_data"]["flagged_match"]["resolved"]
+    sector = {"ref": "CRSPurposeCode100", "label": "social infrastructure and services"}
+    resolved["trace"]["slot_filters"] = [
+        {"key": _CRS_PURPOSE, "binding_kind": "value", "refs": [sector]}
+        | {"provenance": provenance}
+    ]
+    resolved["slots"] = [{"key": _WHEN, "binding": when}]
+    resolved["sentence_plan"] = [
+        {"kind": "slot", "text": "Kenya", "axis": "where", "binding_ref": "where:"}
+        | {"role": "destination", "entity_refs": ["country/KEN"]},
+        {"kind": "slot", "text": "75 providers", "role": "origin", "binding_ref": "origin:"},
+        {"kind": "slot", "text": sector["label"], "axis": "how"}
+        | {"property_dcid": "crsPurpose", "binding_ref": "how:crsPurpose"},
+        {"kind": "slot", "text": "1975 to 2025", "axis": "when", "binding_ref": "when:"},
+    ]
+    part_v1["warnings"] = [
+        {"code": "role_scope_defaulted", "severity": "info", "message": "Every provider."}
+        | {"params": {"axis": "origin"}}
+    ] * warned
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    stated = {"where:": "asked", "origin:": origin, "how:crsPurpose": origin, "when:": origin}
+    assert {t["about"]: t["origin"] for t in part["tokens"] if "about" in t} == stated
+    assert {n["about"]: n["origin"] for n in part["names"] if "about" in n} == stated
+
+
 def test_a_part_that_elected_nothing_states_its_refusal() -> None:
     """A reading flagged as the nearest one, with none elected, is not the part's: the
     sentence is the refusal's and the part names no dataset."""
@@ -2649,6 +2701,44 @@ def test_each_held_back_run_is_stated_by_its_years_kind_and_source() -> None:
         }
         for partial, served in [(False, False), (True, True)]
     ]
+
+
+@pytest.mark.parametrize(
+    ("years", "scope", "stated"),
+    [
+        (
+            {"start_year": 1960, "end_year": 2024, "gap_years": [1991], "gaps_known": True},
+            {},
+            {"from": 1960, "to": 2024, "gap_years": [1991]},
+        ),
+        (
+            {"start_year": 1960, "end_year": 2024, "gaps_known": True},
+            {},
+            {"from": 1960, "to": 2024, "gap_years": []},
+        ),
+        (
+            {"start_year": 1960, "end_year": 2024, "gaps_known": False},
+            {},
+            {"from": 1960, "to": 2024},
+        ),
+        ({"start_year": 1960, "end_year": 2024, "gaps_known": True}, {"unsettled": "limit"}, None),
+        (None, {}, None),
+    ],
+    ids=["gaps", "no-gaps", "gaps-unknown", "places-unsettled", "years-unknown"],
+)
+def test_a_part_of_one_year_states_the_years_its_series_hold(
+    years: dict[str, Any] | None, scope: dict[str, Any], stated: dict[str, Any] | None
+) -> None:
+    window = {"start_year": 2020, "end_year": 2020}
+    coverage = _projected(
+        {
+            "coverage": _EXACT_COVERAGE | {"window": window},
+            "years_with_data": years,
+            "scope": scope,
+        }
+    )["coverage"]
+    assert (coverage["from"], coverage["to"]) == (2020, 2020)
+    assert coverage.get("years_with_data") == stated
 
 
 def _registry_group(group: dict[str, Any], registry: bool) -> str:

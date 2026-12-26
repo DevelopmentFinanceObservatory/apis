@@ -265,6 +265,14 @@ def _givers_not_marked(fact: DepartureFact, shows_data: bool) -> str:
     return text
 
 
+def _set_text(size: int, group: EntityGroup, noun: str | None) -> str:
+    """Count the members of a set asked for (`labels.group_text`), a party read through its
+    agencies by their `noun`: "the 7 United States agencies"."""
+    if noun is None:
+        return group_text(size, group)
+    return f"the {size} {group.label} {noun if size == 1 else plural_noun(noun)}"
+
+
 def _entity_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_data: bool) -> str:
     """The entities the data has no values for, by name. On a role the request named as
     a group, a count of the group as the heading names it (`labels.group_text`), since the
@@ -285,7 +293,7 @@ def _entity_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_
     sentences: list[str] = []
     if fact.group is not None and fact.group_size is not None:
         group = EntityGroup(ref=fact.group_dcid, label=fact.group)
-        members = group_text(fact.group_size, group)
+        members = _set_text(fact.group_size, group, fact.party_noun)
         sentences.append(f"The data holds no values{period} for {len(fact.entities)} of {members}.")
     elif fact.entities:
         named = "it" if len(fact.entities) == 1 else "them"
@@ -296,7 +304,9 @@ def _entity_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_
     if fact.sets:
         counts = [
             f"{len(members.entities)} of "
-            + group_text(members.size, EntityGroup(ref=members.dcid, label=members.label))
+            + _set_text(
+                members.size, EntityGroup(ref=members.dcid, label=members.label), members.noun
+            )
             for members in fact.sets
         ]
         if not fact.entities and fact.asked is not None:

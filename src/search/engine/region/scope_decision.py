@@ -587,7 +587,7 @@ _NOT_OFFERED_WHYS: Mapping[NotOfferedWhy, str] = {
     "all_providers": "the imputed multilateral line is never added to a total naming no donor",
     "basis": "the imputed multilateral line is not published on the answer's measure basis",
     "composite_not_servable": "the combined series cannot serve what the answer binds",
-    "constant_prices": "the imputed multilateral lines are not published at constant prices",
+    "constant_prices": "the combined series has no lines published at constant prices",
     "dataset": "the dataset publishes no total for that scope",
     "destination_bilateral": (
         "the destinations named receive bilateral flows alone, so that scope reads the same total"

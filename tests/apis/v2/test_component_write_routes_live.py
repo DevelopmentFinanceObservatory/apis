@@ -1,8 +1,10 @@
 """Component mutations over both migrated stores and the real intent ledger."""
 
+import functools
 import hashlib
 import json
 import logging
+import operator
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +20,10 @@ from fastapi import FastAPI
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.doors.deps import DepsCell
-from dfo_apis.datasets.serving.builds import expiry
+from dfo_apis.datasets.serving.builds import expiry, price_basis
+from dfo_apis.datasets.serving.builds.price_basis import NativePrices
+from dfo_apis.datasets.wire.shared_amounts import STORED_FAULTS
+from dfo_apis.datasets.wire.warnings import stored_fault_caution
 from dfo_apis.presentation.components import chart, component_pass, row_projection
 from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
@@ -44,6 +49,7 @@ from dfo_apis.v2.problems import ProblemError, include_routes
 from dfo_apis.v2.runtime import RuntimeCell
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
@@ -1390,6 +1396,116 @@ def test_an_empty_title_is_refused_and_a_null_one_removes_the_title(
     assert removed.status_code == 200 and "title" not in removed.json(), removed.text
 
 
+def test_a_card_and_its_drawings_have_one_description(store, presentation, tmp_path, monkeypatch):
+    """The public read, the drawing and the drawing of a saved revision each state it once, beside
+    the payload. Neither has it once the version is withdrawn."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    source = {"dataset": rig.dataset, "version": version}
+    body = {"kind": "line", "source": source, "select": {"intent": {}}}
+    made = client.post(_PATH, json=body, headers=owner)
+    assert made.status_code == 201, made.text
+    enrichment = rig.runtime.definition_deps().enrichment
+    rig = SimpleNamespace(runtime=replace(rig.runtime, enrichment=enrichment))
+    reader = _drawing_client(presentation, rig)
+    drawing = DRAWING_PATH.format(component_id=made.json()["id"])
+    reads = [made.headers["location"], drawing, f"{drawing}?revision=1"]
+
+    payload = component_render.version_payload
+
+    def summed(*args, **kwargs):
+        drawn = payload(*args, **kwargs)
+        drawn["description"]["caveats"].append({"kind": "reporters_summed", "text": "Summed."})
+        return drawn
+
+    monkeypatch.setattr(component_render, "version_payload", summed)
+    warning = {"code": "reporters_summed", "severity": "warn", "detail": "Added twice."}
+    ratios = stored_fault_caution(STORED_FAULTS["composed_unit_sum_unsupported"])
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{warnings}', %s::jsonb)",
+        json.dumps([warning, ratios]),
+    )
+
+    bodies = [reader.get(path, headers=_FIRST_PARTY).json() for path in reads]
+
+    first = bodies[0]["description"]["caveats"][0]
+    assert first == {
+        "kind": "unit_not_as_stated",
+        "text": ratios["detail"],
+        "severity": ratios["severity"],
+    }
+    repeated = {"kind": "reporters_summed", "text": "Added twice.", "severity": "warn"}
+    assert repeated in bodies[0]["description"]["caveats"]
+    assert not schema_errors("Description", bodies[0]["description"])
+    assert bodies[0]["description"]["describes"]["component_id"] == made.json()["id"]
+    assert all(each["description"] == bodies[0]["description"] for each in bodies)
+    assert not any("description" in each["payload"] for each in bodies)
+    with store.transaction() as tx:
+        v2_versions.insert_withdrawal(tx, version_id=version, withdrawn_by="t", reason="Down")
+    for path in reads:
+        assert "description" not in reader.get(path, headers=_FIRST_PARTY).json()
+
+
+def test_the_cards_of_a_page_share_one_wait_for_their_descriptions(
+    store, presentation, tmp_path, monkeypatch
+):
+    """A stored description is on every card, however long the drawings take. Where none is stored
+    and the graph does not answer the reads that make one, the page waits for it once and draws
+    every card, those after the wait without a description."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    source = {"dataset": rig.dataset, "version": version_fixtures._built(rig)["id"]}
+
+    def create(body):
+        made = client.post(_PATH, json={**body, "published": True}, headers=owner)
+        assert made.status_code == 201, made.text
+        return made.json()["id"]
+
+    line = {"kind": "line", "source": source, "select": {"intent": {}}}
+    cards = [create({**line, "title": f"Card {number}"}) for number in range(4)]
+    page = create({"kind": "page", "items": cards})
+
+    draw = chart.draw_chart
+
+    def slowly(*args, **kwargs):
+        time.sleep(0.2)
+        return draw(*args, **kwargs)
+
+    with monkeypatch.context() as slow:
+        slow.setattr(component_render, "_DESCRIPTION_READ_SECONDS", 0.1)
+        slow.setattr(chart, "draw_chart", slowly)
+        named = SimpleNamespace(
+            runtime=replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
+        )
+        answer = _drawing_client(presentation, named).get(f"{_PATH}/{page}?expand=items")
+    assert answer.status_code == 200, answer.text
+    assert all("description" in item for item in answer.json()["items"])
+
+    # A version built before descriptions were stored.
+    _sql("UPDATE datasets.v2_version SET description = NULL")
+    monkeypatch.setattr(component_render, "_DESCRIPTION_READ_SECONDS", 1.0)
+    waits = []
+
+    class Hangs:
+        def lookup(self, refs, *, deadline=None):
+            if deadline is None or deadline > time.monotonic() + 1:
+                return {}
+            waits.append(deadline)
+            time.sleep(max(0.0, deadline - time.monotonic()))
+            raise GraphReadError("no answer")
+
+    rig = SimpleNamespace(runtime=replace(rig.runtime, enrichment=Hangs()))
+    answer = _drawing_client(presentation, rig).get(f"{_PATH}/{page}?expand=items")
+
+    assert answer.status_code == 200, answer.text
+    items = answer.json()["items"]
+    assert [item["id"] for item in items] == cards
+    assert all(item["payload"]["rows"] for item in items)
+    assert ["description" in item for item in items] == [True, False, False, False]
+    assert len(waits) == 1
+
+
 def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, monkeypatch):
     """The view is part of the editing state alone. The rows, the drawing, the CSV and the image
     stay those of the kind, and a component without a view reads as if none existed."""
@@ -2607,7 +2723,9 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     drawn = drawing.get(drawing_url, headers={"x-dfo-principal": _REFRESH})
     assert drawn.status_code == 200, drawn.text
     assert drawn.headers["cache-control"] == "no-store"
-    assert drawn.json()["presentation"]["dimensions"]
+    view = drawn.json()["presentation"]
+    [units] = [each["values"] for each in view["dimensions"] if each["name"] == "unit"]
+    assert units and all(view["labels"][unit] != unit for unit in units)
     assert not schema_errors("VersionDrawing", drawn.json()), schema_errors(
         "VersionDrawing", drawn.json()
     )
@@ -2857,7 +2975,7 @@ def _publish_countries(store, rig, base, version, countries, *, warnings=None):
 
 def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, countries=None):
     """A native component of `kind`, and a v1 card of the same intent and drawing on the same
-    Parquet, in a live share (`livePage`) and a snapshot (`snapPage`), with the mapper's check
+    Parquet, whose units v1 names without their prices, in a live share (`livePage`) and a snapshot (`snapPage`), with the mapper's check
     over that Parquet. The Parquet has `countries` when given (`_publish_countries`). V1 renders
     on the frames put in `frames`."""
     from dfo_apis.presentation.components.mapped_card import LiveCardCheck, _Live, _RequiredLabels
@@ -2890,7 +3008,11 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
         assert answer.status_code == 200, answer.text
         return answer.json()
 
-    payload = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
+    shown = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
+    with monkeypatch.context() as patch:
+        patch.setattr(component_render, "price_basis_of", lambda *_, **__: None)
+        patch.setattr(component_render, "priced_unit", lambda *_, **__: None)
+        payload = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
     frame = {"version": version, "dataset": rig.dataset}
     saved = {"type": _MEMBERS[kind], "title": "Saved card", **intent}
     legacy._card_revision(presentation, 1, **frame, intent=saved)
@@ -2929,6 +3051,7 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
         read=read,
         drawing=drawing,
         payload=payload,
+        shown=shown,
         copies=copies,
         mapped=mapped,
         component=component,
@@ -2951,8 +3074,21 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
 ):
     from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 
+    def priced(currency):
+        amount = SeriesAmount(currency, "current")
+        known = NativePrices(prices=frozenset({"current"}), amounts=frozenset({amount}))
+        monkeypatch.setattr(price_basis, "native_prices", lambda *_: known)
+
+    priced("USD")
     case = _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent)
     client, payload, drawn = case.client, case.payload, case.payload["component"]
+    shown = case.shown["component"]
+    unit_at = {"table": ("rows", 0), "key_number": ()}.get(kind, ("series", 0))
+    v1_unit, v2_unit = (
+        functools.reduce(operator.getitem, unit_at, each)["unit"] for each in (drawn, shown)
+    )
+    assert v1_unit == "USD"
+    assert v2_unit in ("Current US dollars", {"currency": "USD", "prices": "current"})
     changed = {**drawn, "title": {**drawn["title"], "text": "Another title"}}
     refused = case.mapped({**payload, "component": changed})
     assert [outcome.code for outcome in refused.outcomes] == ["labels_differ"] * 3
@@ -2971,6 +3107,11 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
     assert payload["provenance"]["sources"]
     planned = case.mapped(unsourced, dry_run=True)
     assert [(o.result, o.stated) for o in planned.outcomes] == [("mapped", ("sources_differ",))] * 3
+    # A read would name the unit as one of another currency.
+    priced("international")
+    other = case.mapped(payload)
+    assert [outcome.code for outcome in other.outcomes] == ["units_differ"] * 3
+    priced("USD")
     result = case.mapped(payload)
     assert [(o.result, o.code, o.stated) for o in result.outcomes] == [("mapped", None, ())] * 3
 
@@ -2983,7 +3124,7 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
             assert read["select"] == case.native["select"] == {"intent": intent}
             assert read["payload"]["rows"] == rows != []
         chart = case.drawing(component_id)["payload"]["chart"]
-        assert chart["resolved_payload"]["component"] == drawn
+        assert chart["resolved_payload"]["component"] == shown
     revision = client.get(f"{_PATH}/{card}?revision=1").json()
     assert revision["select"] == {"intent": intent}
     for page in (live, snapshot):
@@ -3042,11 +3183,14 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
         assert drawn.json().get("warnings") == public.json().get("warnings")
         return public.json().get("warnings")
 
-    publish(first, [stale, overlap, unlisted])
+    # As a version kept from a v1 record has it.
+    projected = {"code": "deflator_projected", "severity": "info", "detail": "A projected rate."}
+    publish(first, [stale, overlap, unlisted, projected])
+    projected = projected | {"severity": "warn"}
     card = {"kind": "table", "source": {"dataset": rig.dataset}}
     live = client.post(_PATH, json=card, headers=guest).json()["id"]
     *of_version, not_kept = warnings(live)
-    assert (of_version, not_kept["code"]) == ([overlap, unlisted], "not_kept")
+    assert (of_version, not_kept["code"]) == ([overlap, unlisted, projected], "not_kept")
     note = client.post(_PATH, json={"kind": "note", "text": "Aid"}, headers=guest).json()["id"]
     notes = client.post(_PATH, json={"kind": "page", "items": [note]}, headers=guest).json()["id"]
     assert (warnings(note), warnings(notes)) == (None, None)
@@ -3054,9 +3198,9 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     kept = client.post(_PATH, json=fixed, headers=mint()).json()["id"]
     page = client.post(_PATH, json={"kind": "page", "items": [kept]}, headers=mint()).json()["id"]
 
-    assert warnings(kept) == [overlap, unlisted]
+    assert warnings(kept) == [overlap, unlisted, projected]
     (item,) = client.get(f"{_PATH}/{page}?expand=items").json()["items"]
-    assert item["warnings"] == [overlap, unlisted]
+    assert item["warnings"] == [overlap, unlisted, projected]
 
     publish(second, [summed])
     services = rig.runtime.build_services
@@ -3068,7 +3212,7 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     )
     assert switched == "switched"
     assert [one["code"] for one in warnings(live)] == ["reporters_summed", "not_kept"]
-    assert warnings(kept) == [overlap, unlisted]
+    assert warnings(kept) == [overlap, unlisted, projected]
 
 
 @pytest.mark.parametrize("gone", ["expired", "withdrawn", "lost"])
@@ -3397,6 +3541,14 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert old_share_read.status_code == 404
 
     assert reads[-1] == second_ref
+
+    assert "ordinal" not in saved["resolved_payload"]
+    with monkeypatch.context() as patch:
+        patch.setattr("dfo_apis.v2.frame_rows.holds_ranks", lambda *_, **__: True)
+        ranked = client.get(path, headers=_FIRST_PARTY).json()
+        shown = client.get(f"{_PATH}/{old_page}?expand=items").json()["items"][0]
+    assert ranked["resolved_payload"] == {**saved["resolved_payload"], "ordinal": True}
+    assert shown["payload"] == {"rows": first_rows, "ordinal": True}
 
     live_share = "LivePage"
     with presentation.transaction() as tx:

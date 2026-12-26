@@ -66,7 +66,8 @@ class UnservedMembers:
 
     `label`, `dcid` and `size` are the set's label, its node's dcid (`EntityGroup.ref`) and
     its member count, `asked` the request's words for it, and `entities` the names of
-    its members without values, in the answer's entity order.
+    its members without values, in the answer's entity order. `noun` names one member of a
+    party read through its agencies ("agency"), None for a set of places.
     """
 
     label: str
@@ -74,6 +75,7 @@ class UnservedMembers:
     size: int
     asked: str
     entities: tuple[str, ...]
+    noun: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,8 +13,10 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
+import httpx
 import pytest
 
 from dfo_apis.search.models.doors.request import (
@@ -52,6 +54,11 @@ from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.render.heading import LATEST_YEAR_LABEL
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.retrieval.materialise import role_resolve
+from dfo_apis.search.retrieval.units.conversion_catalogue import (
+    ConversionCatalogue,
+    RecipeTables,
+    bound_conversion_catalogue,
+)
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import composite as scope_composite
 from dfo_apis.search.scope.axes import provider, provider_options
@@ -68,6 +75,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.events import ObservationsEvent
 from search.engine.region import (
     candidates,
@@ -85,12 +93,15 @@ from tests.apis.search.scope.test_whole import assert_the_part_is_withdrawn_unde
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
+    MATERIALISE_BASE_URL,
     ObsFacetFixture,
     build_materialise_double,
     offline_events,
     offline_resolve,
+    walk_arcs,
 )
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM, arcs
+from tests.apis.search.test_promote_shape_sample import SampleReader
 from tests.apis.search.test_whole_total_bind_e2e import (
     ALL_RECIPIENTS,
     DAC2A,
@@ -103,6 +114,11 @@ from tests.apis.search.test_whole_total_bind_e2e import (
     whole_total_graph,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
+from tests.data_tools.materialise._rate_table_support import (
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
 pytestmark = pytest.mark.usefixtures(
@@ -166,7 +182,7 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> CoverageIndex:
 
 
 def patched_coverage(
-    monkeypatch: pytest.MonkeyPatch, held: dict[tuple[str, str, str], int]
+    monkeypatch: pytest.MonkeyPatch, held: dict[tuple[str, str, str], int], *, unit: str = "USD"
 ) -> CoverageIndex:
     return patch_coverage(
         monkeypatch,
@@ -174,7 +190,7 @@ def patched_coverage(
         role_names=dict.fromkeys(
             (DAC2A_MEMBER, _DAC2A_NET, DAC2A_ATTRIBUTED, *(sv for sv, _, _ in held)), NAMES
         ),
-        facet_metadata={"dac2a": FacetMetadata(provenance_id=DAC2A, unit="USD")},
+        facet_metadata={"dac2a": FacetMetadata(provenance_id=DAC2A, unit=unit)},
     )
 
 
@@ -194,7 +210,7 @@ def graph_with_parties():
     return graph
 
 
-def fake_sdmx(held: dict[tuple[str, str, str], int] = HELD) -> FakeSdmxClient:
+def fake_sdmx(held: dict[tuple[str, str, str], int] = HELD, *, unit: str = "USD") -> FakeSdmxClient:
     observations: dict[str, dict] = {}
     for (sv, donor, recipient), value in held.items():
         facet = Facet(
@@ -204,7 +220,7 @@ def fake_sdmx(held: dict[tuple[str, str, str], int] = HELD) -> FakeSdmxClient:
             dates=tuple(str(y) for y in YEARS),
             values=(float(value),) * len(YEARS),
             provenance_id=DAC2A,
-            unit="USD",
+            unit=unit,
             facet_id="dac2a",
         )
         key = (("financingProvider", donor), ("financingRecipient", recipient))
@@ -259,10 +275,16 @@ def ref(ref: str) -> dict[str, str]:
     return {"state": "value", "ref": ref}
 
 
-def resubmit_request(identity: BaseIdentity, *, observations: bool = False) -> ResolveRequest:
+def resubmit_request(
+    identity: BaseIdentity, *, observations: bool = False, scope_entries: list[Entry] | None = None
+) -> ResolveRequest:
     return ResolveRequest(
         input=DatasetResubmitInput(
-            entries=[ResubmitIdentityEntry(variable_text=VARIABLE, identity=identity)]
+            entries=[
+                ResubmitIdentityEntry(
+                    variable_text=VARIABLE, identity=identity, scope_entries=scope_entries
+                )
+            ]
         ),
         response_options=ResolveOptions(include_observations=observations),
     )
@@ -471,6 +493,12 @@ SCENARIOS: dict[str, Callable[[], ResolveRequest]] = {
         open_role="recipient",
         time_text="latest",
     ),
+    "H2-latest": lambda: fresh_request(
+        [FRANCE],
+        message="official development assistance from France including imputed multilateral",
+        open_role="recipient",
+        time_text="latest",
+    ),
     # A part naming no destination, read over `_AT_TOTAL`: France's ODA, and the top donors.
     "D2": lambda: fresh_request(
         [FRANCE], message="official development assistance from France", open_role=None
@@ -526,6 +554,193 @@ def test_a_fresh_answer_equals_a_resubmit_of_its_definition(
 
     assert again.spec.spec_id == fresh.spec.spec_id
     assert answer(again.spec, again) == answer(fresh.spec, fresh)
+
+
+def conversion_doubles(
+    graph: Any, *, rate_years: dict[str, set[int]], deflator_years: dict[str, set[int]]
+) -> tuple[ConversionCatalogue, dict[str, Any]]:
+    """The conversion catalogue in which each currency has a rate in `rate_years` and each
+    provider a deflator in `deflator_years`, and the clients a request over `graph` reads the
+    tables with."""
+    recipe = "ConversionRecipeDAC"
+    held = frozenset[int]().union(*deflator_years.values())
+    catalogue = ConversionCatalogue(
+        recipes=MappingProxyType(dict.fromkeys((DAC2A, BILATERAL, DAC2A_INCLUSIVE), recipe)),
+        tables=MappingProxyType(
+            {
+                recipe: RecipeTables(
+                    rate_years={code: frozenset(years) for code, years in rate_years.items()},
+                    deflator_years={
+                        dcid: frozenset(years) for dcid, years in deflator_years.items()
+                    },
+                    base_year_min=min(held),
+                    base_year_max=max(held),
+                )
+            }
+        ),
+        national_currencies=MappingProxyType({}),
+        default_base_year=2021,
+        entity_names=MappingProxyType({dcid: dcid for dcid in deflator_years}),
+    )
+    currencies = {f"Currency{code}": sorted(years) for code, years in rate_years.items()}
+    server = RateTableServer(
+        recipe_table_bodies(
+            recipe,
+            rates={dcid: dict.fromkeys(years, 1.0) for dcid, years in currencies.items()},
+            deflators={
+                dcid: dict.fromkeys(sorted(years), 100.0) for dcid, years in deflator_years.items()
+            },
+        ),
+        fallback=lambda _request: httpx.Response(404),
+    )
+    rate_arcs: dict[str, Any] = {}
+    for source in catalogue.recipes:
+        rate_arcs |= conversion_arcs(
+            recipe_id=recipe, provenance_id=source, currencies=list(currencies)
+        )
+    return catalogue, {
+        "materialise_graph": SampleReader(serve=False, arcs=walk_arcs(graph) | rate_arcs),
+        "materialise_sdmx": server.client(base_url=MATERIALISE_BASE_URL),
+        "rate_cache": RateTableCache(),
+    }
+
+
+def in_unit(request: ResolveRequest, unit_text: str) -> ResolveRequest:
+    """`request`, whose one part asks for its values in `unit_text`."""
+    (part,) = request.input.parts
+    asked = part.model_copy(update={"unit_text": unit_text})
+    return request.model_copy(update={"input": request.input.model_copy(update={"parts": [asked]})})
+
+
+def _converted(
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: str,
+    *,
+    unit_text: str,
+    rate_years: dict[str, set[int]],
+    deflator_years: set[int],
+) -> tuple[DefinitePart, DefinitePart]:
+    """The answer to `scenario` asked in `unit_text`, and to its definition posted back, where
+    France has a deflator in `deflator_years` (`conversion_doubles`)."""
+    patched_coverage(monkeypatch, HELD, unit="CurrencyUSD")
+    graph = graph_with_parties()
+    catalogue, clients = conversion_doubles(
+        graph, rate_years=rate_years, deflator_years={FRA: deflator_years}
+    )
+
+    def answered(request: ResolveRequest) -> DefinitePart:
+        return definite_part(
+            offline_resolve(
+                request,
+                graph=graph,
+                llm=ScriptedLLM(VARIABLE),
+                sdmx=fake_sdmx(unit="CurrencyUSD"),
+                **clients,
+            )
+        )
+
+    with bound_conversion_catalogue(catalogue):
+        fresh = answered(in_unit(SCENARIOS[scenario](), unit_text))
+        again = answered(resubmit_request(fresh.spec.definition.identity, scope_entries=[]))
+    return fresh, again
+
+
+@pytest.mark.parametrize(
+    ("scenario", "provenance", "roles"),
+    [
+        pytest.param("H1", BILATERAL, ["bilateral"], id="bilateral"),
+        pytest.param("H2", DAC2A_INCLUSIVE, ["bilateral", "imputed"], id="inclusive"),
+    ],
+)
+def test_constant_prices_keep_the_years_beside_a_deflator_gap_at_every_door(
+    scenario: str, provenance: str, roles: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Constant prices serve the scope the question states, the imputed line included. France's
+    deflators lack 2020 alone. The question keeps 2019 and 2021, as a resubmit of
+    its definition does, and names the year left out. The scope's components, the headline,
+    and the download count the same years."""
+    years = set(range(2015, 2025))
+    fresh, again = _converted(
+        monkeypatch,
+        scenario,
+        unit_text="constant 2021 US dollars",
+        rate_years={"USD": years},
+        deflator_years=years - {2020},
+    )
+
+    for answered in (fresh, again):
+        resolved = answered.spec.resolved
+        assert answered.spec.definition.identity.requested_window.model_dump(
+            mode="json", exclude_none=True
+        ) == {"kind": "range", "start_year": 2019, "end_year": 2021}
+        assert [year.year for year in resolved.headline.recent_years] == [2021, 2019]
+        assert resolved.download.window.model_dump(exclude_none=True) == {
+            "start_year": 2019,
+            "end_year": 2021,
+        }
+        assert resolved.facets["provenance"].ref == provenance
+        assert [c.role for c in resolved.scope_choices.compiled.components] == roles
+        assert "stated_choice_not_applied" not in {w.code for w in answered.warnings}
+        for component in resolved.scope_choices.compiled.components:
+            assert [tuple(span) for span in component.periods] == [(2019, 2019), (2021, 2021)]
+    assert shared_fields(again)["download"] == shared_fields(fresh)["download"]
+    left_out = [
+        [d.model_dump(mode="json") for d in answered.departures if d.code == "year_unavailable"]
+        for answered in (fresh, again)
+    ]
+    assert left_out[0] == left_out[1]
+    assert len(left_out[0]) == 1
+
+
+def test_a_plain_dataset_keeps_the_years_beside_a_deflator_gap_at_every_door(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """France's flows to all recipients read DAC2a itself, with no composite. The question
+    keeps 2019 and 2021 and names 2020, as its definition posted back does."""
+    years = set(range(2015, 2025))
+    fresh, again = _converted(
+        monkeypatch,
+        "H5",
+        unit_text="constant 2021 US dollars",
+        rate_years={"USD": years},
+        deflator_years=years - {2020},
+    )
+
+    left_out = []
+    for answered in (fresh, again):
+        resolved = answered.spec.resolved
+        assert (resolved.facets["provenance"].ref, resolved.download.rows) == (DAC2A, 2)
+        assert resolved.download.window.model_dump(exclude_none=True) == {
+            "start_year": 2019,
+            "end_year": 2021,
+        }
+        left_out.append(
+            [d.model_dump(mode="json") for d in answered.departures if d.code == "year_unavailable"]
+        )
+    assert again.spec.spec_id == fresh.spec.spec_id
+    assert left_out[0] == left_out[1]
+    assert len(left_out[0]) == 1
+
+
+@pytest.mark.parametrize("scenario", ["H1-latest", "H2-latest"])
+def test_the_latest_year_converts_though_an_older_year_has_no_rate(
+    scenario: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The euro has no rate for 2019, which a `latest` answer does not serve."""
+    years = set(range(2015, 2025))
+    fresh, again = _converted(
+        monkeypatch,
+        scenario,
+        unit_text="euros",
+        rate_years={"USD": years, "EUR": years - {2019}},
+        deflator_years=years,
+    )
+
+    for answered in (fresh, again):
+        assert answered.spec.resolved.headline.year == YEARS[-1]
+        assert "unit" in answered.spec.definition.identity.facets
+    assert again.spec.spec_id == fresh.spec.spec_id
+    assert shared_fields(again)["download"] == shared_fields(fresh)["download"]
 
 
 def shared_fields(part: DefinitePart) -> dict[str, Any]:

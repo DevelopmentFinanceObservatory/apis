@@ -260,6 +260,7 @@ def build_fact_summary(
     revision: int,
     changed: tuple[ChangedField, ...],
     catalog_version: str,
+    ordinal: bool = False,
 ) -> dict[str, object]:
     """Builds summaries from the resolved payload and its observation group coordinates.
 
@@ -359,20 +360,24 @@ def build_fact_summary(
             stored_intent=stored_intent, series_list=series_list, mixed_units=mixed_units
         ),
         "defaults": applied_defaults(
-            component=component, member=member, stored_intent=stored_intent
+            component=component, member=member, stored_intent=stored_intent, ordinal=ordinal
         ),
     }
     return _cap_tokens(summary=summary, token_cap=FACT_SUMMARY_TOKEN_CAP)
 
 
 def applied_defaults(
-    *, component: Mapping[str, object], member: str, stored_intent: Mapping[str, object]
+    *,
+    component: Mapping[str, object],
+    member: str,
+    stored_intent: Mapping[str, object],
+    ordinal: bool = False,
 ) -> list[dict[str, str]]:
     """The choices the component made where its intent left one open, each as the intent
     pointer it fills and a sentence saying how to narrow it.
 
     An entity-mode bar chart whose select does not list any values compared every value of its
-    category dimension, largest first unless the intent has an `order`, which
+    category dimension, largest first, or rank 1 first where the values are ranks (`ordinal`), unless the intent has an `order`, which
     `fact_summary.order` reports (`dfo_data_tools.assembler.intents.order`). The stored intent and payload both
     include what this reads, so a write and a later read agree, and `dfo_data_tools.assembler.pipeline.write`
     mints a new revision when a revise changes them."""
@@ -386,7 +391,7 @@ def applied_defaults(
     count = len(cast("Sequence[object]", component["series"]))
     drawn = f"all {count} of its values at {axis['period']}"
     if "order" not in stored_intent:
-        drawn += ", largest first"
+        drawn += ", rank 1 first" if ordinal else ", largest first"
     return [
         {
             "pointer": f"/select/{escape_pointer_segment(dimension)}",

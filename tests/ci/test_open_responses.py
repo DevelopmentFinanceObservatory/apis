@@ -209,6 +209,10 @@ _OPEN_BY_DESIGN: dict[str, tuple[str, ...]] = {
         "VersionFactsBaseExtensible/trace/conversions/items",
         "VersionFactsBaseExtensible/trace/facets/items",
     ),
+    "the members depend on the step's op": (
+        "DescriptionStep/options",
+        "DescriptionStep/params",
+    ),
     "a chart intent, whose versioned schema spec-kit publishes": (
         "ChartDrawing/stored_intent",
         "ComponentSelect/intent",
@@ -300,6 +304,7 @@ _UNREQUIRED_BY_DESIGN: dict[str, str] = {
     "Files": "a job result whose version row is gone states no files (jobs.job_result)",
     "DefinitionSet": _ECHOED,
     "DefinitionBase/facets": _ECHOED,
+    "DescriptionUnitSide": "a side is a unit, a currency or a variable, each with its own member",
     "AnswerContext": _ECHOED,
     "StoredDerivedV2_Interval": _ECHOED,
     "ComponentSelect": _ECHOED,

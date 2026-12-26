@@ -65,6 +65,7 @@ from dfo_data_tools.indexes.code_index.model.composites import provenance_datase
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import WholeMarker
+from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, RoleNoun, role_key_axis, role_wording
@@ -174,13 +175,15 @@ def idle_exclusion_words(scope: SourceScope | None) -> list[str]:
 
 def idle_exclusion_warning(words: str) -> Warning:
     """The `query_qualifier_dropped` warning that the exclusion `words` removed nothing, its
-    `params` the quoted words (`{exclusion}`), as an organisation warning's quote them."""
+    `params` the quoted words (`{exclusion}`), as an organisation warning's quote them. An
+    organisation can give or receive the money though it publishes none of the data."""
+    party = " Search did not take out any money it gives or receives."
     return Warning(
         code=QUERY_QUALIFIER_DROPPED,
         severity="degraded",
         message=(
             f'The requested exclusion "{words}" was not applied: no data this question reads '
-            "comes from it."
+            f"is published by it.{party if organisations_named(words) else ''}"
         ),
         params={"exclusion": words},
     )

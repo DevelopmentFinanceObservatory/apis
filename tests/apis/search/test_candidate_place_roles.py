@@ -2004,6 +2004,39 @@ def test_a_group_named_first_without_a_direction_takes_the_axis_its_partner_leav
     assert settled_place_roles(shape, bound).origin_dcids == [_DEU]
 
 
+@pytest.mark.parametrize(
+    ("open_axes", "reading"),
+    [
+        pytest.param({"destination"}, "members", id="its-own-side-is-open"),
+        pytest.param({"origin"}, "default", id="the-other-side-is-open"),
+        pytest.param({"destination", "origin"}, "default", id="both-sides-are-open"),
+        pytest.param(set(), "default", id="no-side-is-open"),
+    ],
+)
+def test_a_group_without_a_direction_reads_as_its_members_on_the_open_side_it_fills(
+    open_axes, reading
+) -> None:
+    """A part that asks for every recipient and names a group with no direction asks for the
+    group's members, as the group directed to the recipient side with its members asked for.
+    A group on the other side keeps its own reading, so aid to low income countries by donor
+    can bind their total, and so does a group where both sides are open."""
+    shape = _shape_for(
+        _economic_activity_arcs("Nominal", {}, ("financingProvider", "financingRecipient"))
+    )
+    beside = {} if "origin" in open_axes else {"Germany": "origin"}
+    state = _low_income_and_germany([_LOW_INCOME, *beside], beside)
+    state.undirected = UndirectedReading("destination", "complement")
+    state.open_axes = frozenset(open_axes)
+
+    bound = bind_place_roles(state, shape)
+
+    assert not isinstance(bound, str), bound
+    (group,) = bound.sets["destination"]
+    assert group.reading == reading
+    assert bool(bound.members_asked) == (reading == "members")
+    assert bound.open_axes == open_axes - {"destination"}
+
+
 _DEBTOR_ONLY_REQUIRED = frozenset({"financingProvider"})
 
 

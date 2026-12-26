@@ -157,7 +157,7 @@ def cite(
         "id": record.id,
         "content_version": record.content_version,
         "retrieved": prepared.isoformat(),
-        "data": data_link(record),
+        "data": data_link(record, v2=words.v2),
     }
     if inputs is not None:
         block["inputs"] = inputs

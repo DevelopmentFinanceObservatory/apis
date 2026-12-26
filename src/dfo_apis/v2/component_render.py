@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from io import SEEK_END
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.serving.builds.keeping import file_location
@@ -34,7 +36,9 @@ from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version, Withdrawal, get_version, withdrawals_of
-from dfo_apis.v2.frame_rows import native_prices_of, served_rows
+from dfo_apis.v2.card_description import beside_rows, beside_warnings
+from dfo_apis.v2.contract import warning_severity
+from dfo_apis.v2.frame_rows import native_prices_of, ordinal_of, price_basis_of, served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import (
@@ -43,6 +47,7 @@ from dfo_apis.v2.versions import (
     is_kept,
     rebuild_request,
     retention,
+    stated_warnings,
     version_href,
     wire_time,
 )
@@ -70,8 +75,17 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 
 if TYPE_CHECKING:
+    from dfo_frame_grammar import Frame
+
+    from dfo_apis.presentation.components.card_description import CardDescriber
     from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 
+# The time after which a response no longer reads descriptions. Its cards share it, and one drawn
+# after it has none.
+_DESCRIPTION_READ_SECONDS = 2.0
+# The largest Parquet whose rows a card counts for a version that stores no description. The counts
+# of a larger one are unknown.
+_COUNTED_BYTES = 2 * 1024 * 1024
 _ROWS_KINDS = frozenset({"line", "bar", "table", "key_number"})
 
 
@@ -108,6 +122,7 @@ def version_payload(
     kind: str,
     state: Mapping[str, Any],
     revision: ComponentRevision | None = None,
+    describe_by: float | None = None,
 ) -> dict[str, Any]:
     """Validate writes and render reads with the same bounded selector as live refresh. The
     selector and a chart's drawing read the Parquet's rows as stored; the rows the payload
@@ -115,6 +130,7 @@ def version_payload(
     on the projected rows without their variable names), read once the frame
     reader is free."""
     prices = native_prices_of(runtime, version)
+    ordinal = ordinal_of(runtime, version)
     payload = stored_payload(
         runtime,
         version,
@@ -122,6 +138,8 @@ def version_payload(
         state=state,
         revision=revision,
         prices=prices,
+        describe_by=describe_by,
+        ordinal=ordinal,
     )
     component = revision.id if revision is not None else None
     names = payload.pop("names", None)
@@ -133,7 +151,23 @@ def version_payload(
         names=names,
         prices=prices,
     )
-    return {**payload, "rows": rows}
+    if (description := payload.get("description")) is not None:
+        payload["description"] = beside_rows(description, rows, calculation=bool(version.inputs))
+    said = _ordinal(ordinal)
+    if (chart := payload.get("chart")) is not None:
+        payload["chart"] = stating_ranks(chart, ordinal)
+    return {**payload, "rows": rows} | said
+
+
+def stating_ranks(chart: Mapping[str, Any], ordinal: bool) -> dict[str, Any]:
+    """`chart` with `ordinal` stated in its `resolved_payload`, the document it is drawn from, which
+    a client can hold without the rows."""
+    return {**chart, "resolved_payload": {**chart["resolved_payload"], **_ordinal(ordinal)}}
+
+
+def _ordinal(ordinal: bool) -> dict[str, Any]:
+    """The member that says that the values are ranks, left out where they are not."""
+    return {"ordinal": True} if ordinal else {}
 
 
 def stored_payload(
@@ -144,11 +178,15 @@ def stored_payload(
     state: Mapping[str, Any],
     revision: ComponentRevision | None = None,
     prices: NativePrices | None = None,
+    describe_by: float | None = None,
+    ordinal: bool = False,
 ) -> dict[str, Any]:
     """`version_payload` before its rows are projected: the selected rows, a chart's drawn rows
     included (`row_projection.stored_rows`), as the Parquet stores them, which a write reads only to
     check that the selection draws a value, and the `names` the drawing gave their variables. A
-    chart states the `prices` of its native units where they are given."""
+    chart states the `prices` of its native units where they are given. With `describe_by`
+    (`description_deadline`), the drawing of a `revision` also has the card's `description`,
+    where its version has one. `ordinal` says that the values are ranks (`frame_rows.ordinal_of`)."""
     select = state.get("select", {})
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
@@ -167,6 +205,9 @@ def stored_payload(
                 datasets=runtime.store,
                 enrichment=runtime.enrichment if revision is not None else None,
                 priced_unit=None if prices is None else partial(priced_unit, prices=prices),
+                price_basis=None
+                if prices is None
+                else price_basis_of(runtime, version, prices=prices),
                 stored_selection=revision is not None,
                 saved_on=saved_on(
                     revision.editing_state if revision is not None else state,
@@ -176,6 +217,10 @@ def stored_payload(
                     # A read draws the version its component already stands on.
                     settled=revision is not None,
                 ),
+                describer=_describer(runtime, revision, stream, deadline=describe_by)
+                if describe_by is not None and revision is not None
+                else None,
+                ordinal=ordinal,
             )
             result: dict[str, Any] = {"rows": stored_rows(chart.rows)}
             if revision is not None:
@@ -184,6 +229,8 @@ def stored_payload(
                 ).public()
                 # A drawing made without the graph has read no name.
                 result["names"] = chart.names or None
+            if chart.description is not None:
+                result["description"] = chart.description
             return result
     except SelectionRejected as exc:
         raise _selection_problem(exc) from None
@@ -201,6 +248,42 @@ def stored_payload(
             detail="The frame is no longer stored. Rebuild the recorded version to read it again.",
             next_requests=[rebuild_request(version.dataset_id, version.version_id)],
         ) from None
+
+
+def description_deadline() -> float:
+    """When a response that starts now stops making the descriptions that its versions do not store,
+    for all its cards together."""
+    return time.monotonic() + _DESCRIPTION_READ_SECONDS
+
+
+def _describer(
+    runtime: DatasetsRuntime, revision: ComponentRevision, stream: BinaryIO, *, deadline: float
+) -> CardDescriber | None:
+    """The describer of `revision`. It reads a stored description by the request's own deadline and
+    makes none after `deadline`."""
+    if runtime.enrichment is None:
+        return None
+    from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
+    from dfo_apis.presentation.components.card_description import CardDescriber
+    from dfo_data_tools.materialise.output.formats import read_canonical_frame
+
+    reads = DescriptionReads(
+        datasets=runtime.store,
+        code_index=runtime.definition_deps().code_index,
+        enrichment=runtime.enrichment,
+        deadline=bounded_deadline(None),
+        make_by=bounded_deadline(deadline),
+    )
+
+    def frame() -> Frame | None:
+        if stream.seek(0, SEEK_END) > _COUNTED_BYTES:
+            return None
+        stream.seek(0)
+        return read_canonical_frame(stream.read())
+
+    return CardDescriber(
+        reads=reads, component_id=revision.id, revision=revision.revision, frame=frame
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -361,9 +444,26 @@ def attach_drawing(
     saved: ReadPageItem | None = None,
     frozen_revision: bool = False,
     preview: ComponentPreview | None = None,
+    describe_by: float | None = None,
 ) -> str | None:
     """Attach exactly the rows this revision draws, and the warnings of their version, and return
-    the drawn version's cache tag."""
+    the drawn version's cache tag. With `describe_by`
+    (`description_deadline`), attach the card's `description` too."""
+
+    def draw(version: Version) -> None:
+        payload = version_payload(
+            runtime,
+            version,
+            kind=component.kind,
+            state=body,
+            revision=component,
+            describe_by=describe_by,
+        )
+        description = payload.pop("description", None)
+        body["payload"] = payload
+        if description is not None:
+            body["description"] = description
+
     frozen = frozen_revision or saved is not None
     if not component.current and not frozen:
         return None
@@ -407,9 +507,7 @@ def attach_drawing(
                 raise ProblemError(
                     "version_expired", detail="The exact rows of this saved card are unavailable."
                 )
-            body["payload"] = version_payload(
-                runtime, version, kind=component.kind, state=body, revision=component
-            )
+            draw(version)
         elif component.kind in _ROWS_KINDS:
             legacy = legacy_frames()
             if legacy is None:
@@ -420,16 +518,14 @@ def attach_drawing(
                 rows = legacy.rows(component, frame)
             body["payload"] = {
                 "rows": served_rows(runtime, rows, version=version, component=component.id)
-            }
+            } | _ordinal(ordinal_of(runtime, version))
     elif isinstance(version_id, str) and isinstance(source.get("dataset"), str):
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = _drawn_version(
                 tx, dataset_id=source["dataset"], version_id=version_id, recorded=frozen
             )
         if component.kind in _ROWS_KINDS:
-            body["payload"] = version_payload(
-                runtime, version, kind=component.kind, state=body, revision=component
-            )
+            draw(version)
             if preview is not None and component.kind == "line" and "chart" not in body["payload"]:
                 from dfo_apis.presentation.components.chart import chart_manifest
                 from dfo_data_tools.assembler.core.frame_view import frame_continuation
@@ -447,13 +543,13 @@ def attach_drawing(
     drawn = body.get("drawn_on")
     if version is not None and drawn is not None and drawn["version"] == version.version_id:
         drawn.update(retention(version))
-    warnings = reader_warnings(version.facts) if version is not None else []
+    warnings = stated_warnings(reader_warnings(version.facts)) if version is not None else []
     # A legacy card can show rows that no stored version holds.
     keeps = is_kept(version) if version is not None else "payload" not in body
     if component.owner_kind in {None, "guest"} and not keeps:
         warning: dict[str, Any] = {
             "code": "not_kept",
-            "severity": "warn",
+            "severity": warning_severity("not_kept"),
             "detail": "This component does not keep its version.",
         }
         if version is not None and version.expires_at is not None:
@@ -464,6 +560,9 @@ def attach_drawing(
         warnings.append(warning)
     if warnings:
         body["warnings"] = warnings
+        if version is not None and (description := body.get("description")) is not None:
+            trace = cast("Mapping[str, Any]", (version.manifest or {}).get("trace") or {})
+            body["description"] = beside_warnings(description, warnings, trace=trace)
     if version is None:
         return None
     links = body.setdefault("links", {})

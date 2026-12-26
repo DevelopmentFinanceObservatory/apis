@@ -37,7 +37,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.builds import build, later_files, price_basis
+from dfo_apis.datasets.serving.builds import build, later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
@@ -58,6 +58,7 @@ from dfo_apis.datasets.serving.operations.task_client import (
     ENQUEUE_TIMEOUT_SECONDS,
     FakeTaskClient,
 )
+from dfo_apis.datasets.serving.reads import other_amounts
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
@@ -757,9 +758,11 @@ def _asked_in_us_dollars(monkeypatch: pytest.MonkeyPatch) -> None:
             for each in requests
         ]
 
-    for module, name in ((v2_jobs, "refuse_other_amounts"), (build, "other_amounts_caution")):
-        checks = getattr(price_basis, name)
-        monkeypatch.setattr(module, name, lambda requests, checks=checks: checks(asked(requests)))
+    for module, name in ((other_amounts, "refuse_other_amounts"), (build, "other_amounts_caution")):
+        checks = getattr(other_amounts, name)
+        monkeypatch.setattr(
+            module, name, lambda requests, *shape, checks=checks: checks(asked(requests), *shape)
+        )
 
 
 def test_purchasing_power_dollars_asked_for_as_us_dollars_refuse_at_the_estimate(
@@ -794,9 +797,7 @@ def test_a_dataset_that_has_a_version_keeps_its_figures_and_says_what_unit_they_
 
     assert again.status_code in (200, 201), again.text
     assert again.json()["id"] == stored
-    [caution] = [
-        each for each in again.json()["warnings"] if each["code"] == "unit_conversion_unavailable"
-    ]
+    [caution] = [each for each in again.json()["warnings"] if each["code"] == "unit_not_as_stated"]
     assert "purchasing-power dollars at current prices" in caution["detail"]
     assert "read worldBank/NY_GDP_MKTP_CD" in caution["detail"]
     assert not schema_errors("VersionFacts", again.json())
@@ -813,18 +814,29 @@ def test_each_refresh_leaves_one_warning_of_the_unit_in_todays_words(store, tmp_
         _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
         again = rig.post()
         assert again.is_success and again.json()["id"] == stored, again.text
-        warnings = again.json()["warnings"]
-        return [
-            each["detail"] for each in warnings if each["code"] == "unit_conversion_unavailable"
-        ]
+        warnings = again.json().get("warnings") or []
+        assert "unit_conversion_unavailable" not in [each["code"] for each in warnings]
+        return [each["detail"] for each in warnings if each["code"] == "unit_not_as_stated"]
 
+    _sql("UPDATE datasets.v2_version SET description = NULL")
     first = refreshed()
     assert len(first) == 1
+    assert _sql("SELECT description IS NOT NULL FROM datasets.v2_version") == [(True,)]
+    assert refreshed() == first
+    # A version from before the code has the warning under another one.
+    _sql(
+        "UPDATE datasets.v2_version SET facts = replace(facts::text, 'unit_not_as_stated', "
+        "'unit_conversion_unavailable')::jsonb"
+    )
     assert refreshed() == first
     monkeypatch.setattr(
-        build, "other_amounts_caution", lambda asked: {**(says(asked) or {}), "detail": "Reworded."}
+        build,
+        "other_amounts_caution",
+        lambda *asked: {**(says(*asked) or {}), "detail": "Reworded."},
     )
     assert refreshed() == ["Reworded."]
+    monkeypatch.setattr(build, "other_amounts_caution", lambda *_asked: None)
+    assert refreshed() == []
     assert _sql("SELECT files FROM datasets.v2_version") == [(before,)]
     assert _sql("SELECT 1 FROM datasets.operation WHERE state = 'failed'") == []
 
@@ -2253,6 +2265,26 @@ def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replac
         followed = rig.client.get(following["href"])
         assert followed.status_code == 200
         assert followed.json()["id"] == _REPLACEMENT
+
+
+def test_no_dataset_route_states_the_stored_description(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    dataset = f"/v2/datasets/{rig.dataset}"
+    reads = (dataset, f"{dataset}/versions", f"{dataset}/versions/{cv}")
+    reads = (*reads, f"{dataset}/versions/{cv}/data?format=json")
+    with store.transaction() as tx:
+        assert v2.get_descriptions(tx, [cv])[cv]["record"]
+    before = [rig.client.get(path).json() for path in reads]
+    with store.transaction() as tx:
+        v2.put_description(tx, cv, {"record": "words of the description"})
+
+    after = [rig.client.get(path) for path in reads]
+
+    assert [each.status_code for each in after] == [200] * len(reads)
+    assert [each.json() for each in after] == before
+    assert not any("words of the description" in each.text for each in after)
+    assert "words of the description" not in rig.post().text
 
 
 def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):

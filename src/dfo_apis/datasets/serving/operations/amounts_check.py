@@ -20,8 +20,8 @@ end is written by `record_unmade_check`, in the transaction that ends the job (`
 
 - A failure that a retry can clear counts a try. The version keeps the `rules` it was checked
   under, with `tried_under` and `tried_at` for the rules and the time of the try.
-- A rebuild refused for amounts in unlike units (`shared_amounts.UNLIKE_UNITS`) is the last one: the version
-  takes today's rules and a caution of those units. No new calculation reads such a
+- A rebuild refused for amounts in unlike units or for years of a ratio added up (`shared_amounts.STORED_FAULTS`) is
+  the last one: the version takes today's rules and a caution of that fault. No new calculation reads such a
   version (`StoredVersions.certain_fault`).
 - Any other failure, and a rebuild that gives another `cv_`, is the last one: the version takes
   today's rules and the caution that the check could not be made.
@@ -38,12 +38,12 @@ from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.wire.shared_amounts import (
     AMOUNTS_OVERLAP,
     AMOUNTS_OVERLAP_SEVERITY,
-    UNLIKE_UNITS,
+    STORED_FAULTS,
     certain_cause,
 )
 from dfo_apis.datasets.wire.warnings import (
-    UNIT_CONVERSION_UNAVAILABLE,
-    unlike_units_caution,
+    UNIT_NOT_AS_STATED_CODES,
+    stored_fault_caution,
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -142,13 +142,13 @@ def record_unmade_check(
         return
     stated = cast("list[Mapping[str, Any]]", row.facts.get("warnings") or [])
     cause = None if problem is None else certain_cause(problem)
-    if cause is not None and cause in UNLIKE_UNITS:
-        caution = unlike_units_caution(UNLIKE_UNITS[cause])
+    if cause is not None and cause in STORED_FAULTS:
+        caution = stored_fault_caution(STORED_FAULTS[cause])
         others = [
             each
             for each in stated
             if each["detail"] != _NOT_MADE["detail"]
-            and (each["code"] != UNIT_CONVERSION_UNAVAILABLE or "inputs" in each)
+            and (each["code"] not in UNIT_NOT_AS_STATED_CODES or "inputs" in each)
         ]
         check = AmountsCheck(rules=SHARED_AMOUNTS_RULES)
         v2_versions.state_facts(
