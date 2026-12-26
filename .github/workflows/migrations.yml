@@ -357,6 +357,7 @@ jobs:
             tests/apis/datasets/test_normalise_recipes_live.py \
             tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py \
             tests/apis/stores/database/test_v2_versions_live.py \
+            tests/apis/stores/database/test_saved_frames_live.py \
             tests/apis/stores/database/test_verify_compatible_live.py \
             tests/apis/stores/specs/test_held_digests_live.py \
             tests/apis/datasets/serving/operations/test_jobs_live.py \
@@ -364,6 +365,7 @@ jobs:
             tests/apis/datasets/serving/builds/test_build_crash_live.py \
             tests/apis/datasets/serving/builds/test_keeping_live.py \
             tests/apis/v2/test_versions_live.py \
+            tests/apis/v2/test_saved_frame_reference.py \
             tests/apis/datasets/serving/builds/test_dataset_block_live.py \
             tests/apis/datasets/serving/builds/test_takedown_closure_live.py \
             tests/apis/datasets/serving/builds/test_reissue_live.py \

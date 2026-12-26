@@ -27,7 +27,7 @@ import functools
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence, Set
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -52,7 +52,11 @@ from dfo_apis.datasets.shared_amounts import REFUSED_REASONS
 from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
 from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+from dfo_apis.presentation.reads.withdrawn import withdrawn_among
 from dfo_apis.presentation.shares.mapped_titles import closed_with_card, without_withdrawn_titles
+from dfo_apis.presentation.shares.visible import share_document, visible_share
+from dfo_apis.presentation.shares.withdrawn_cards import ShareWithheld
+from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound, frame_references
 from dfo_apis.presentation.store.v2_component_reads import (
     COMPONENT_ID,
     ComponentRevision,
@@ -66,7 +70,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
-from dfo_apis.stores.database.pinned_map import pinned_versions_under
+from dfo_apis.stores.database.pinned_map import VersionReference, pinned_versions_under
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs.errors import StoredBytesMismatch
 from dfo_apis.v2.builds import serving_release
@@ -525,6 +529,81 @@ def _fits(raw: bytes, *, counted: Callable[[], bytes]) -> bool:
     return len(raw) <= ROW_ENVELOPE_BYTES or len(counted()) <= ROW_ENVELOPE_BYTES
 
 
+def _withhold_search_parts(
+    document: dict[str, object],
+    withdrawn: Callable[[Set[VersionReference]], Set[VersionReference]],
+) -> None:
+    """Check all saved versions together and keep the original positions of surviving parts."""
+    payload = document["payload"]
+    if not isinstance(payload, Mapping):
+        raise missing()
+    groups = ("parts", "version_parts") if "version_parts" in payload else ("parts",)
+    by_position: dict[int, set[VersionReference]] = {}
+    for group in groups:
+        parts = payload.get(group)
+        if not isinstance(parts, list):
+            raise missing()
+        for part in parts:
+            if not isinstance(part, Mapping) or type(part.get("part_index")) is not int:
+                raise missing()
+            by_position.setdefault(part["part_index"], set()).update(
+                frame_references(part.get("spec_id"), part.get("content_version"))
+            )
+    references = {ref for refs in by_position.values() for ref in refs}
+    if not references or not (removed := withdrawn(references)):
+        return
+    lost = {index for index, refs in by_position.items() if not refs.isdisjoint(removed)}
+    # A live answer can also carry a pinned copy for older readers. Withdrawing
+    # that copy leaves the live reference subject to the current dataset check.
+    kept = dict(payload)
+    for group in groups:
+        kept[group] = [part for part in payload[group] if part["part_index"] not in lost]
+    if document["mode"] == "live" and "version_parts" in payload:
+        kept["version_parts"] = [
+            part
+            for part in payload["version_parts"]
+            if part["part_index"] not in lost or part.get("content_version") is None
+        ]
+        lost.difference_update(part["part_index"] for part in kept["version_parts"])
+    if lost:
+        document["withdrawn_parts"] = sorted(lost)
+    document["payload"] = kept
+
+
+@_bodiless
+def _stored_share(
+    *,
+    store: DatasetStore,
+    request: Request,
+    share_id: str,
+    window: Window,
+    runtime: DatasetsRuntime,
+) -> Response:
+    """Open a pre-component share. Authorisation never implies that its data still stands."""
+    if not re.fullmatch(r"[A-Za-z0-9]{8}", share_id):
+        raise missing()
+    shares = LiveShareStore(store=store)
+
+    def withdrawn(references: Set[VersionReference]) -> Set[VersionReference]:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+            return withdrawn_among(tx, references)
+
+    try:
+        shown = visible_share(
+            shares.read_share(share_id=share_id), store=shares, withdrawn=withdrawn
+        )
+    except ShareNotFound:
+        raise missing() from None
+    except ShareWithheld:
+        raise ProblemError("version_withdrawn") from None
+    document = share_document(shown, served=shares.snapshot_times(shown))
+    if shown.kind == "search":
+        _withhold_search_parts(document, withdrawn)
+    result = cached_response(request, encoded(document), CacheClass.NO_STORE)
+    result.headers.update(window.headers())
+    return result
+
+
 @_bodiless
 def _legacy(
     *,
@@ -779,6 +858,19 @@ def component_legacy_router(
     """`GET /internal/presentation/components/{id}/legacy?revision=`, admitting a principal
     of `principals` with the `refresh` grant."""
     router = APIRouter(route_class=first_party_route_class(principals))
+
+    @router.get("/internal/presentation/shares/{share_id}", include_in_schema=False)
+    async def get_stored_share(request: Request, share_id: str) -> Response:
+        runtime = datasets()
+        admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS)
+        return await run_read(
+            _stored_share,
+            store=presentation(),
+            request=request,
+            share_id=share_id,
+            window=admitted.window,
+            runtime=runtime,
+        )
 
     @router.get(LEGACY_PATH, include_in_schema=False)
     async def get_component_legacy(

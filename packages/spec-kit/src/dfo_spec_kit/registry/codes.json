@@ -53,11 +53,13 @@
           "operations": [
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
+            "GET /internal/presentation/shares/{id}",
             "GET /v2/components",
             "GET /v2/components/{id}",
             "GET /v2/datasets/{id}/options",
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "PATCH /v2/components/{id}",
+            "POST /internal/search/restore",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
@@ -433,6 +435,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -635,6 +638,8 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
+            "GET /internal/presentation/shares/{id}",
             "GET /v2/components",
             "GET /v2/components/{id}",
             "GET /v2/datasets/{id}",
@@ -644,6 +649,7 @@
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
+            "POST /internal/search/restore",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
@@ -690,6 +696,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -1499,6 +1506,7 @@
             "GET /v2/datasets/{id}/versions/{cv}",
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "PATCH /v2/components/{id}",
+            "POST /internal/search/restore",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
@@ -1526,6 +1534,7 @@
             "GET /v2/datasets/{id}/options",
             "GET /v2/datasets/{id}/versions",
             "PATCH /v2/components/{id}",
+            "POST /internal/search/restore",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
@@ -1914,6 +1923,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -2092,6 +2102,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -2434,6 +2445,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -2517,6 +2529,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -2569,6 +2582,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -2598,6 +2612,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -3138,6 +3153,7 @@
           "endpoint": "v2",
           "operations": [
             "GET /v2/datasets/{id}/options",
+            "POST /internal/search/restore",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
             "POST /v2/search/resolve"
@@ -3281,9 +3297,12 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
+            "GET /internal/presentation/shares/{id}",
             "GET /internal/search/catalogue",
             "PATCH /v2/components/{id}",
             "POST /internal/graph/schema/check",
+            "POST /internal/search/restore",
             "POST /internal/search/stated-scope",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
@@ -3830,7 +3849,9 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
             "GET /v2/datasets/{id}",
+            "POST /internal/search/restore",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
             "POST /v2/search/resolve"
@@ -4104,6 +4125,8 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
+            "GET /internal/presentation/shares/{id}",
             "GET /internal/search/catalogue",
             "GET /v/{cv}",
             "GET /v/{cv}/data",
@@ -4122,6 +4145,7 @@
             "GET /v2/openapi.json",
             "PATCH /v2/components/{id}",
             "POST /internal/graph/schema/check",
+            "POST /internal/search/restore",
             "POST /internal/search/stated-scope",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
@@ -4150,11 +4174,13 @@
             "DELETE /v2/components/{id}",
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
+            "GET /internal/presentation/shares/{id}",
             "GET /v2/components",
             "GET /v2/components/{id}",
             "GET /v2/datasets/{id}/options",
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "PATCH /v2/components/{id}",
+            "POST /internal/search/restore",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
@@ -4225,6 +4251,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
             "POST /v2/search/resolve"
@@ -4629,6 +4656,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "problem_details",
@@ -4765,6 +4793,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -4795,6 +4824,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -4825,6 +4855,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -4855,6 +4886,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -5061,6 +5093,8 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
+            "GET /internal/presentation/shares/{id}",
             "GET /v/{cv}",
             "GET /v/{cv}/data",
             "GET /v2/components/{id}",
@@ -5602,6 +5636,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -5931,6 +5966,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -6163,6 +6199,7 @@
           "endpoint": "v2",
           "operations": [
             "PATCH /v2/components/{id}",
+            "POST /internal/search/restore",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
@@ -6695,6 +6732,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -6936,6 +6974,7 @@
             "DELETE /v2/components/{id}",
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
+            "GET /internal/presentation/shares/{id}",
             "GET /v2",
             "GET /v2/components",
             "GET /v2/components/{id}",
@@ -6943,6 +6982,7 @@
             "GET /v2/jobs/{id}",
             "GET /v2/openapi.json",
             "PATCH /v2/components/{id}",
+            "POST /internal/search/restore",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
@@ -7745,6 +7785,8 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
+            "GET /internal/presentation/shares/{id}",
             "GET /internal/search/catalogue",
             "GET /v/{cv}/data",
             "GET /v2",
@@ -7760,6 +7802,7 @@
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
             "POST /internal/graph/schema/check",
+            "POST /internal/search/restore",
             "POST /internal/search/stated-scope",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
@@ -7822,6 +7865,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -8102,6 +8146,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
             "POST /v2/search/resolve"
@@ -8135,6 +8180,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -8271,6 +8317,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
             "POST /v2/search/resolve"
@@ -9011,6 +9058,8 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
+            "GET /internal/presentation/shares/{id}",
             "GET /internal/search/catalogue",
             "GET /v/{cv}",
             "GET /v/{cv}/data",
@@ -9029,6 +9078,7 @@
             "GET /v2/openapi.json",
             "PATCH /v2/components/{id}",
             "POST /internal/graph/schema/check",
+            "POST /internal/search/restore",
             "POST /internal/search/stated-scope",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
@@ -10051,6 +10101,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -10081,6 +10132,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -10111,6 +10163,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -10141,6 +10194,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -10171,6 +10225,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -10724,6 +10779,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -11114,6 +11170,8 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
+            "GET /internal/presentation/shares/{id}",
             "GET /internal/search/catalogue",
             "GET /v2/components",
             "GET /v2/components/{id}",
@@ -11122,6 +11180,7 @@
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
             "POST /internal/graph/schema/check",
+            "POST /internal/search/restore",
             "POST /internal/search/stated-scope",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
@@ -11242,6 +11301,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -11314,6 +11374,7 @@
           "endpoint": "v2",
           "operations": [
             "PATCH /v2/components/{id}",
+            "POST /internal/search/restore",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
@@ -11638,6 +11699,7 @@
           "endpoint": "v2",
           "operations": [
             "GET /v2/datasets/{id}/options",
+            "POST /internal/search/restore",
             "POST /v2/datasets/{id}/versions",
             "POST /v2/search/resolve"
           ],
@@ -11756,6 +11818,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/search/restore",
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
@@ -11851,6 +11914,7 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
             "GET /v2/components/{id}",
             "GET /v2/datasets/{id}/versions/{cv}",
             "GET /v2/datasets/{id}/versions/{cv}/data",
@@ -11929,6 +11993,7 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
             "GET /v/{cv}",
             "GET /v/{cv}/data",
             "GET /v2/components/{id}",
@@ -11965,6 +12030,8 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
+            "GET /internal/presentation/shares/{id}",
             "GET /v/{cv}",
             "GET /v/{cv}/data",
             "GET /v2/components/{id}",

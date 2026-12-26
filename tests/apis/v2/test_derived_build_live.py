@@ -4891,6 +4891,38 @@ def _fixed_derive(rig, *versions: tuple[str, str], follow: str | None = None) ->
     return _derived(rig, {"inputs": inputs, "steps": steps})
 
 
+def test_saved_frame_timing_uses_fixed_input_after_its_file_expires(rig):
+    from tests.apis.v2.test_saved_frame_reference import reference_client
+
+    base = _base(rig)
+    original = _build(rig, base).json()["id"]
+    derived = _fixed_derive(rig, (base, original))
+    held = _build(rig, derived).json()
+    window = rig.client.get(f"/v2/datasets/{base}").json()["definition"]["window"]
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        original,
+    )
+    client = reference_client(rig.store)
+    route = f"/internal/presentation/datasets/{derived}/versions/{held['id']}/reference"
+    headers = {"x-dfo-principal": "refresh"}
+    response = client.get(route, params={"expand": "timing"}, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "dataset": derived,
+        "version": held["id"],
+        "timing": {"window": window, "periods": [held["resolved_periods"]["period"]]},
+    }
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'test', 'test')",
+        original,
+    )
+    gone = client.get(route, params={"expand": "timing"}, headers=headers)
+    assert (gone.status_code, gone.json()["code"]) == (410, "version_withdrawn")
+
+
 def _operations() -> list[tuple]:
     return sorted(_sql("SELECT dataset, state FROM datasets.operation WHERE kind = 'build'"))
 
@@ -6716,3 +6748,28 @@ def test_a_withdrawn_dataset_leaves_nothing_in_a_description_made_from_the_rows(
                 tx, version_id=of_base, withdrawn_by="t", reason="Taken down"
             )
         assert reads.read([created["id"], of_base]) == {}
+
+
+@pytest.mark.parametrize(
+    ("explicit_end", "rank", "expected"),
+    [(True, False, ["2015"]), (False, False, ["2015", "2016"]), (False, True, ["2015", "2016"])],
+)
+def test_saved_frame_uses_recorded_growth_periods(rig, explicit_end, rank, expected):
+    from tests.apis.v2.test_saved_frame_reference import reference_client
+
+    step = {"as": "grown", "op": "growth", "input": "aid"}
+    if explicit_end:
+        step["period"] = {"to": 2016}
+    dataset = _derived(rig, {"inputs": {"aid": _base(rig)}, "steps": [step]})
+    if rank:
+        dataset = _derived(rig, {"inputs": {"change": dataset}, "steps": [_rank("change")]})
+    built = _build(rig, dataset)
+    assert built.status_code == 201, built.text
+    version = built.json()["id"]
+    response = reference_client(rig.store).get(
+        f"/internal/presentation/datasets/{dataset}/versions/{version}/reference",
+        params={"expand": "timing"},
+        headers={"x-dfo-principal": "refresh"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["timing"]["periods"] == expected

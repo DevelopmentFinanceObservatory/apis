@@ -113,8 +113,8 @@ _BY_MIGRATION = {
     "v2/component_edits.py": {"saved_frames"},
     "v2/component_page.py": {"historical_page_drawings"},
     "v2/component_render.py": {"withdrawals_of"},
-    "v2/components.py": {"withdrawals_of"},
-    "v2/datasets.py": {"get_withdrawal", "list_versions"},
+    "v2/components.py": {"withdrawals_of", "withdrawn_among"},
+    "v2/datasets.py": {"get_withdrawal", "list_versions", "saved_frames", "resolve_saved_frame"},
     "v2/derive.py": {"get_withdrawal"},
     "v2/mount.py": {"saved_frames"},
     "v2/versions.py": {
