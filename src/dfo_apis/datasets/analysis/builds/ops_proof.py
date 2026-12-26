@@ -70,7 +70,7 @@ from typing import Any
 
 import rfc8785
 from dfo_frame_grammar import Frame
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, UnitCell
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_analysis_engine.refusal import AnalysisRefused
@@ -307,6 +307,13 @@ class _RecipeSource:
 
     def recipe(self, **_: object) -> Mapping[str, Any]:
         return self.body
+
+    def is_ratio(self, unit: UnitCell) -> bool:
+        """False: version 1 stored recipes that add the years of a ratio."""
+        return False
+
+    def rules(self) -> None:
+        """None: version 1 computed its recipes by the cells of their frames."""
 
 
 type Compute = Callable[[AnalysisRequest, RootSource], str]

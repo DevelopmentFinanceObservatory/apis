@@ -26,7 +26,7 @@ The steps become these verbs, every column named in the engine's words (`engine_
   `stat_var_<role>` column its rolled-up root keeps.
 - `allow_sparse` on either is `allow_sparse_breakdowns`, which in a derived build takes the whole
   coverage floor from an `aggregate`. A `rank` has none there, and no step counts a code column
-  as coverage (`dfo_analysis_engine.run.evaluate.Policy.states_coverage`).
+  as coverage (`dfo_analysis_engine.run.policy.Policy`).
 - `share`: `share_of`, or `quotient_of` for `operation: "quotient"`, keyed on `by` per the
   step's `match`: `keyed` pairs each column on both sides, `pooled` divides by the total of `of`.
 - `growth`: `growth` per member of the input's role columns, `change` `absolute` for

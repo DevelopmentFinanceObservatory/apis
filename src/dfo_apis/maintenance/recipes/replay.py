@@ -70,6 +70,7 @@ from enum import StrEnum
 from typing import Any, cast
 
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitCell
 
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.calls import derive_frame_content_version
@@ -175,6 +176,13 @@ class StoredRootSource:
         """None: a replay computes a stored recipe's op-specs as stored, so a filter value
         on a breakdown column matches only the cells its root frames have as written."""
         return None
+
+    def is_ratio(self, unit: UnitCell) -> bool:
+        """False: a stored recipe is computed again with the steps it has."""
+        return False
+
+    def rules(self) -> None:
+        """None: a stored recipe is computed again with the steps it has, by the cells of its frames."""
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
         """The stored recipe of `{spec_id, content_version}`, or `None`. A recipe whose roots a

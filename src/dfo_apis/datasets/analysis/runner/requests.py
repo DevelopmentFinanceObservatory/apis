@@ -184,7 +184,7 @@ import logging
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from types import MappingProxyType
-from typing import Annotated, Any, Literal, Protocol, Self, cast, runtime_checkable
+from typing import Annotated, Any, Literal, Protocol, Self, cast
 
 import pyarrow as pa
 from dfo_client_contract.analysis_summary import (
@@ -213,10 +213,7 @@ from dfo_analysis_engine.kernel.columnar import (
     distinct_sets,
     no_sets,
 )
-from dfo_analysis_engine.kernel.compared_units import ComparedUnit
-from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Checked, CountedTwice
-from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
 from dfo_analysis_engine.run.anchor import ResolvedPeriods
 from dfo_analysis_engine.run.calls import (
@@ -226,6 +223,7 @@ from dfo_analysis_engine.run.evaluate import (
     EvaluatedStep,
     Evaluation,
 )
+from dfo_analysis_engine.run.policy import Rules
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
@@ -1190,6 +1188,28 @@ class LocatedRoot(ResolvedRoot):
         )
 
 
+@dataclass(frozen=True, kw_only=True)
+class LatestAsked:
+    """How the reader of an analysis asked for its latest period, by the `spec_id` of a dataset:
+    `named`, the axes on which it lists places or parties the reader names, and `partners`, the
+    datasets that a step matches with one counted from the latest period and that state no such
+    period themselves (`dfo_analysis_engine.run.anchor.Asked`). `period` is the latest period a
+    rebuild repeats."""
+
+    named: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    partners: frozenset[str] = frozenset()
+    period: str | None = None
+
+
+class SourceRules(Rules, Protocol):
+    """What a build of a derived version knows of the frames it reads (`policy.Rules`)."""
+
+    @property
+    def latest_asked(self) -> LatestAsked | None:
+        """How the reader asked for the latest period, `None` where nobody did."""
+        ...
+
+
 class RootSource(Protocol):
     """Where the runner reads its roots from (`analysis_roots.LiveRootSource`)."""
 
@@ -1251,64 +1271,14 @@ class RootSource(Protocol):
         """The stored recipe of a derived frame, or `None`."""
         ...
 
-
-@runtime_checkable
-class RefusesInputs(Protocol):
-    """A root source that says which rows no step may put under one key."""
-
-    def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> EngineRefusal | None:
-        """The refusal of a step that reads `frame`, which `tree` computed, `None` where it may
-        (`evaluate.Policy`)."""
-        ...
-
-
-@runtime_checkable
-class CountsAbsentYears(Protocol):
-    """A root source that says which years without a row a mean over years counts as zero."""
-
-    def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:
-        """The years of the frame `tree` computed, `None` where a missing row says nothing
-        (`evaluate.Policy`)."""
-        ...
-
-
-@dataclass(frozen=True, kw_only=True)
-class LatestAsked:
-    """How the reader of an analysis asked for its latest period, by the `spec_id` of a dataset:
-    `named`, the axes on which it lists places or parties the reader names, and `partners`, the
-    datasets that a step matches with one counted from the latest period and that state no such
-    period themselves (`dfo_analysis_engine.run.anchor.Asked`). `period` is the latest period a
-    rebuild repeats."""
-
-    named: Mapping[str, frozenset[str]] = field(default_factory=dict)
-    partners: frozenset[str] = frozenset()
-    period: str | None = None
-
-
-@runtime_checkable
-class AsksForLatest(Protocol):
-    """A root source that says how the reader asked for the latest period."""
-
-    @property
-    def latest_asked(self) -> LatestAsked | None: ...
-
-
-@runtime_checkable
-class KnowsRatios(Protocol):
-    """A root source that says which units are of ratios, whose years no step may add."""
-
     def is_ratio(self, unit: UnitCell) -> bool:
-        """Whether the values in `unit` are ratios (`evaluate.Policy`)."""
+        """Whether the values in `unit` are ratios, whose years no step may add
+        (`dfo_analysis_engine.run.policy.Policy`)."""
         ...
 
-
-@runtime_checkable
-class ComparesInputUnits(Protocol):
-    """A root source that says what the units of its rows are."""
-
-    def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
-        """`unit`, a cell of the frame `tree` computed, as a two-sided step compares it
-        (`evaluate.Policy`)."""
+    def rules(self) -> SourceRules | None:
+        """What a step of a derived version goes by. `None` for a run whose frames' own cells
+        decide, as every analysis of version 1 is."""
         ...
 
 

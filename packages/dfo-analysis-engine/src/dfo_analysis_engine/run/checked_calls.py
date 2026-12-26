@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from time import monotonic
-from typing import Any, assert_never, cast, overload
+from typing import Any, assert_never, overload
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel, unit_cells, unit_codes
@@ -18,7 +18,6 @@ from dfo_frame_grammar.grammar import (
     VALUE_COLUMN,
     StatVarPart,
     UnitCell,
-    parse_time_period,
 )
 
 from dfo_analysis_engine.identity.identity import (
@@ -28,7 +27,7 @@ from dfo_analysis_engine.identity.identity import (
 )
 from dfo_analysis_engine.kernel.columnar import distinct, no_sets, with_reporter_cells
 from dfo_analysis_engine.kernel.common import Exclusions, ExclusionSide, FloorGrid, entity_roles
-from dfo_analysis_engine.kernel.compared_units import PlaceCurrency, ReadsUnit, SideUnits
+from dfo_analysis_engine.kernel.compared_units import ReadsUnit, SideUnits
 from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.paired_verbs.paired import (
@@ -54,7 +53,6 @@ from dfo_analysis_engine.run.calls import (
     ADDITIVE_AGGREGATIONS,
     CALENDAR_YEAR,
     DEFAULT_COVERAGE_FLOOR,
-    DEFAULT_MAX_FRAME_ROWS,
     RESULT_FACTS_BUDGET_S,
     RESULT_FACTS_MAX_CELLS,
     SHAPE_FRAME_REF,
@@ -91,7 +89,7 @@ from dfo_analysis_engine.run.calls import (
     run_with_refusals,
     unchecked_move_facts,
 )
-from dfo_analysis_engine.run.engine_refusals import CompositeComponent
+from dfo_analysis_engine.run.engine_refusals import CompositeComponent, places_apart_refusal
 from dfo_analysis_engine.run.move_facts import (
     MoveFacts,
     PeriodFacts,
@@ -99,7 +97,15 @@ from dfo_analysis_engine.run.move_facts import (
     StatedCall,
     SummedRead,
 )
+from dfo_analysis_engine.run.policy import EXACT, Policy, Rules
 from dfo_analysis_engine.run.result import VerbResult, observed_shape
+from dfo_analysis_engine.run.step_places import (
+    at_one_place,
+    place_rows,
+    places_together,
+    shared_places,
+)
+from dfo_analysis_engine.run.step_years import counts_zero_years, lacking_years
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (
     AggregateOpSpec,
@@ -130,7 +136,6 @@ from dfo_analysis_engine.verbs.rank import (
     checked_rank_input,
     rank_window,
     reduce_rank,
-    year_in_window,
 )
 from dfo_analysis_engine.verbs.sum_of import SumOfResult, run_sum_of
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
@@ -149,40 +154,19 @@ def call_verb(
     op_spec: OpSpecVariant,
     inputs: Mapping[str, Input],
     *,
-    coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
-    max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS,
-    with_move_facts: bool = True,
-    overlapping_reporters: frozenset[str] = frozenset(),
+    policy: Policy = EXACT,
+    trees: Mapping[str, Mapping[str, Any]] | None = None,
     total_members: TotalMembers | None = None,
-    memberships: Memberships | None = None,
-    with_amounts: bool = False,
-    most_amounts: int | None = None,
-    states_coverage: bool = False,
-    compared_unit: ReadsUnit | None = None,
-    zeros: ZeroYears | None = None,
+    with_move_facts: bool = True,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
+    `policy` has the limits of the call and what the caller knows of its frames (`Policy`). `trees`
+    are the nodes that computed `inputs`, by slot, which a policy with `rules` needs.
+    `total_members` gives each party total's members, which a rank's step counts where it
+    leaves totals out of a role it ranks (`call_steps.call_step`), as `policy.total_members` does
+    by root.
     `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
     facts no caller reads.
-    `overlapping_reporters` names the member provenances (`reporting_organisation` cells)
-    whose accounts overlap, which `VerbCall.reporters_summed` counts.
-    `total_members` gives each party total's members, which a rank's step counts where it
-    leaves totals out of a role it ranks (`call_steps.call_step`).
-    `memberships` gives the parties inside each total, by which a sum over a flow role keeps its
-    totals or leaves them out (`kernel.party_totals`), and places of any level are added up. With
-    them a sum of rank positions is refused.
-    `None` reads the frame's party and place-type columns alone, and refuses what they do not
-    tell apart (`kernel.common`). `with_amounts` states what each value of the result adds up,
-    for the check of the last step's values (`run.amounts.counted_twice`), where that takes no
-    more than `most_amounts` rows.
-    `states_coverage` says that the caller states what a call lacks (`evaluate.Policy`): the
-    coverage floor then holds only for an `aggregate` that can add rows and does not set
-    `allow_sparse_breakdowns`, no `stat_var_<axis>` column is in the grid of any call, and `VerbCall.cells_short` has the grid of a call below it.
-    `compared_unit` reads a unit as the two sides of a step compare it, and refuses a quotient of
-    two unlike units of money (`kernel.compared_units`). `None` compares the cells as they are.
-    `zeros` gives the years without a row that a mean or lowest value over years, or a change
-    between two years, counts as zero (`kernel.keys`).
-    `None` counts none.
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -190,6 +174,10 @@ def call_verb(
     """
     check_slots(op_spec, inputs)
     first = inputs["frame_ref"]
+    rules, overlapping = policy.rules, policy.overlapping_reporters
+    checking = policy.memberships
+    # Without rules a frame's own columns tell its totals from their members.
+    memberships = None if rules is None else checking
     if memberships is not None and (
         isinstance(op_spec, SumOfOpSpec)
         or (isinstance(op_spec, AggregateOpSpec) and op_spec.aggregation == "sum")
@@ -197,34 +185,40 @@ def call_verb(
         require_measured([(f"the {slot}", frame) for slot, frame in inputs.items()])
     # A step that names no second slot reads both sides from the first.
     second = next((slot for slot in inputs if slot != "frame_ref"), "frame_ref")
+    read = lacking = zeros = None
+    if rules is not None:
+        assert trees is not None, "a policy with rules reads the nodes that computed the inputs"
+        read = _reads_unit(rules, trees)
+        lacking = functools.partial(lacking_years, inputs, trees)
+        zeros = rules.zero_years(trees["frame_ref"]) if counts_zero_years(op_spec) else None
     units = SideUnits(
-        compared_unit,
-        second,
-        at_one_place=functools.partial(_at_one_place, op_spec, first, inputs[second]),
+        read=read,
+        second=second,
+        at_one_place=functools.partial(at_one_place, op_spec, first, inputs[second]),
         shared_places=functools.partial(shared_places, op_spec, first, inputs[second]),
     )
-    if compared_unit is not None and isinstance(op_spec, AggregateOpSpec | RankOpSpec):
-        first = _in_one_currency(op_spec, first, compared_unit)
+    if read is not None and isinstance(op_spec, AggregateOpSpec | RankOpSpec):
+        first = _in_one_currency(op_spec, first, read)
     match op_spec:
         case AggregateOpSpec():
             outcome = _aggregate(
                 op_spec,
                 first,
-                coverage_floor=coverage_floor,
-                states_coverage=states_coverage,
-                overlapping=overlapping_reporters,
+                coverage_floor=policy.coverage_floor,
+                states_coverage=rules is not None,
+                overlapping=overlapping,
                 memberships=memberships,
                 zeros=zeros,
             )
         case GrowthOpSpec():
-            outcome = growth(op_spec, first, overlapping=overlapping_reporters, zeros=zeros)
+            outcome = growth(op_spec, first, overlapping=overlapping, zeros=zeros)
         case RankOpSpec():
             outcome = _rank(
                 op_spec,
                 first,
-                coverage_floor=coverage_floor,
-                states_coverage=states_coverage,
-                overlapping=overlapping_reporters,
+                coverage_floor=policy.coverage_floor,
+                states_coverage=rules is not None,
+                overlapping=overlapping,
                 memberships=memberships,
                 zeros=zeros,
             )
@@ -235,7 +229,7 @@ def call_verb(
                 op_spec,
                 first,
                 inputs.get("right_frame_ref", first),
-                overlapping=overlapping_reporters,
+                overlapping=overlapping,
                 units=units,
             )
         case ShareOfOpSpec():
@@ -243,179 +237,83 @@ def call_verb(
                 op_spec,
                 first,
                 inputs.get("denominator_frame_ref", first),
-                overlapping=overlapping_reporters,
+                overlapping=overlapping,
                 memberships=memberships,
                 units=units,
+                lacking=lacking,
             )
         case QuotientOfOpSpec():
             outcome = _quotient_of(
                 op_spec,
                 first,
                 inputs.get("denominator_frame_ref", first),
-                overlapping=overlapping_reporters,
+                overlapping=overlapping,
                 memberships=memberships,
                 units=units,
+                lacking=lacking,
             )
         case JoinOpSpec():
-            outcome = _join(op_spec, first, inputs["right_frame_ref"], max_rows=max_frame_rows)
+            outcome = _join(
+                op_spec, first, inputs["right_frame_ref"], max_rows=policy.max_frame_rows
+            )
         case _:
             assert_never(op_spec)
     # The first slot before the second, whatever order the tree lists them in.
     ordered = [first, *(frame for slot, frame in inputs.items() if slot != "frame_ref")]
-    return _finished(
+    call = _finished(
         op_spec,
         outcome,
         ordered,
         components=first.components,
-        facts_floor=coverage_floor if with_move_facts else None,
-        overlapping=overlapping_reporters,
+        facts_floor=policy.coverage_floor if with_move_facts else None,
+        overlapping=overlapping,
         total_members=total_members,
-        with_amounts=with_amounts,
-        most_amounts=most_amounts,
+        with_amounts=checking is not None and checking.check,
+        most_amounts=None if checking is None else checking.most_rows,
     )
+    return replace(call, unsure_at=units.verdict.unsure_at)
 
 
-def _in_one_currency(
-    op_spec: AggregateOpSpec | RankOpSpec, frame: Input, compared_unit: ReadsUnit
-) -> Input:
+def _reads_unit(rules: Rules, trees: Mapping[str, Mapping[str, Any]]) -> ReadsUnit:
+    return lambda cell, slot: rules.compared_unit(cell, trees[slot])
+
+
+def _in_one_currency(op_spec: AggregateOpSpec | RankOpSpec, frame: Input, read: ReadsUnit) -> Input:
     """`frame` for a step that puts the rows of several places into one figure, or ranks them
-    against each other. Where each is in the currency of its own place, and all of those are one
-    (`ComparedUnit.currencies`), its rows state that currency as their unit, so that the figure
-    does. Refused where they are not one, or one is not known, and where a row is of a year before
-    its place had it: the `fix` then has the year `shared_from` which every such place does."""
-    grouped = isinstance(op_spec, AggregateOpSpec)
-    keys = (op_spec.group_by if grouped else op_spec.partition_by) or ()
-    columns = frame.frame.columns
-    if PLACE_ROLE in keys or PLACE_ROLE not in columns or UNIT_COLUMN not in columns:
-        return frame
+    against each other (`places_together`). Where each is in the currency of its own place, and all
+    of those are one (`ComparedUnit.currencies`), its rows state that currency as their unit, so that
+    the figure does. Refused where they are not one, or one is not known, and where a row is of a
+    year before its place had it."""
     table = frame.frame.table
-    if len(table.column(PLACE_ROLE).unique()) < 2:
+    if not {PLACE_ROLE, UNIT_COLUMN} <= {*table.column_names}:
         return frame
     column = table.column(UNIT_COLUMN)
-    cells = set(unit_cells(column, unit_codes(column)))
-    read = {cell: compared_unit(cell, "frame_ref") for cell in cells}
-    units = [cell for cell, each in read.items() if each.by_place]
-    if not units:
+    units = {cell: read(cell, "frame_ref") for cell in unit_cells(column, unit_codes(column))}
+    by_place = [cell for cell, each in units.items() if each.by_place]
+    if not by_place:
         return frame
-    refusal = Refusal.unit_heterogeneous(
-        parameter="unit", units=[cell for cell in units if cell is not None]
-    )
-    first_years = _first_years(op_spec, table)
-    currencies = read[units[0]].currencies if len(cells) == 1 else {}
-    shared = {place: currencies.get(place) for place in first_years}
-    found = {None if each is None else each.unit for each in shared.values()}
-    if len(found) != 1 or None in found:
-        raise AnalysisRefused(refusal)
-    known = cast("dict[str, PlaceCurrency]", shared)
-    if early := {place for place, each in known.items() if first_years[place] < each.since}:
-        fix = {
-            "shared_from": max(known[place].since for place in early),
-            "places_before": sorted(early),
-        }
-        raise AnalysisRefused(replace(refusal, fix={**refusal.fix, **fix}))
-    stated = unit_cell_array(next(iter(known.values())).unit, table.num_rows)
+    unit = units[by_place[0]]
+    currencies = unit.currencies if len(units) == 1 else {}
+    rows = place_rows(table, currencies)
+    together = places_together(op_spec, {"frame_ref": frame}, rows)
+    if not together or len({row.place for row in rows}) < 2:
+        return frame
+    taken = {row for group in together.values() for row in group}
+    known = {row.place: currencies[row.place] for row in taken if row.place in currencies}
+    early = {row.place for row in taken if row.until is not None}
+    shared = {each.unit for each in known.values()}
+    one = len(shared) == 1 and len(known) == len({row.place for row in taken})
+    if early or not one:
+        raise AnalysisRefused(
+            places_apart_refusal(
+                [cell for cell in by_place if cell is not None],
+                side=unit,
+                early={place: known[place] for place in early} if one else {},
+            )
+        )
+    stated = unit_cell_array(shared.pop(), table.num_rows)
     stated_table = table.set_column(table.schema.get_field_index(UNIT_COLUMN), UNIT_COLUMN, stated)
     return replace(frame, frame=replace(frame.frame, table=stated_table))
-
-
-def _first_years(op_spec: AggregateOpSpec | RankOpSpec, table: pa.Table) -> dict[str, int]:
-    """The first year of each place in the rows of `table` that `op_spec` reads. The places outside
-    its window have none, and where it reads no row every place has its own."""
-    lines = table.select([PLACE_ROLE, TIME_PERIOD_COLUMN]).group_by(
-        [PLACE_ROLE, TIME_PERIOD_COLUMN]
-    )
-    rows = cast("list[dict[str, str]]", lines.aggregate([]).to_pylist())
-    if (
-        isinstance(op_spec, RankOpSpec)
-        and op_spec.window_start is not None
-        and op_spec.window_end is not None
-    ):
-        start, end = int(op_spec.window_start), int(op_spec.window_end)
-        rows = [
-            row
-            for row in rows
-            if year_in_window(row[TIME_PERIOD_COLUMN], start_year=start, end_year=end)
-        ] or rows
-    found: dict[str, int] = {}
-    for row in rows:
-        year = int(parse_time_period(row[TIME_PERIOD_COLUMN]).start[: len("YYYY")])
-        place = row[PLACE_ROLE]
-        found[place] = min(year, found.get(place, year))
-    return found
-
-
-def _at_one_place(
-    op_spec: OpSpecVariant,
-    first: Input,
-    second: Input,
-    first_place: str | None,
-    second_place: str | None,
-) -> bool:
-    """Whether `op_spec` takes its two sides together at one place: it pairs them by place, or the
-    rows of both are of one and the same. `first_place` and `second_place` are the place of a side
-    whose rows no longer name it."""
-    sides = places_of_sides(op_spec, first, second, first_place, second_place)
-    if sides is None:
-        return False
-    paired, one, other = sides
-    return paired or (len(one) == 1 and None not in one and one == other)
-
-
-def shared_places(
-    op_spec: OpSpecVariant,
-    first: Input,
-    second: Input,
-    first_place: str | None,
-    second_place: str | None,
-) -> frozenset[str]:
-    """The places at which `op_spec` takes its two sides together (`_at_one_place`): those that the
-    rows of both have where it pairs them by place, else the one place of both."""
-    sides = places_of_sides(op_spec, first, second, first_place, second_place)
-    if sides is None:
-        return frozenset()
-    paired, one, other = sides
-    if not paired and (len(one) != 1 or one != other):
-        return frozenset()
-    return frozenset(place for place in one & other if place is not None)
-
-
-def places_of_sides(
-    op_spec: OpSpecVariant,
-    first: Input,
-    second: Input,
-    first_place: str | None,
-    second_place: str | None,
-) -> tuple[bool, frozenset[str | None], frozenset[str | None]] | None:
-    """Whether `op_spec` pairs its two sides by place, and the places of each. `None` for a call that
-    has no two sides."""
-    match op_spec:
-        case CompareOpSpec() | SumOfOpSpec():
-            pairs, entities = op_spec.on, (op_spec.left_entity, op_spec.right_entity)
-        case ShareOfOpSpec() | QuotientOfOpSpec():
-            pairs = op_spec.denominator_by
-            entities = (op_spec.numerator_entity, op_spec.denominator_entity)
-        case _:
-            return None
-    one, other = (
-        _places(side.frame, binding(entity), stated=stated)
-        for side, entity, stated in zip(
-            (first, second), entities, (first_place, second_place), strict=True
-        )
-    )
-    return binding(pairs).get(PLACE_ROLE) == PLACE_ROLE, one, other
-
-
-def _places(
-    frame: Frame, entity: Mapping[str, str], *, stated: str | None
-) -> frozenset[str | None]:
-    """The places of the rows of `frame` that `entity` names, and `stated` where they name none."""
-    if PLACE_ROLE in entity:
-        found = {entity[PLACE_ROLE]}
-    elif PLACE_ROLE in frame.columns:
-        found = set(frame.table.column(PLACE_ROLE).unique().to_pylist())
-    else:
-        found = {stated}
-    return frozenset(None if place is None else place.removeprefix("dcid:") for place in found)
 
 
 def _finished(
@@ -1326,7 +1224,7 @@ def _slice_pair(
         "right_entity": binding(op_spec.right_entity),
         "left_pinned_unit": op_spec.left_unit,
         "right_pinned_unit": op_spec.right_unit,
-        "units_differ": units.differ,
+        "compare_units": units.compare,
         "overlapping_reporters": overlapping,
     }
     if op_spec.on:
@@ -1437,6 +1335,7 @@ def _share_of(
     overlapping: frozenset[str],
     memberships: Memberships | None,
     units: SideUnits,
+    lacking: Callable[[], dict[str, list[int]]] | None,
 ) -> Outcome:
     require_measured(
         [("the numerator frame_ref", numerator), ("the denominator frame_ref", denominator)]
@@ -1466,9 +1365,10 @@ def _share_of(
             overlapping_reporters=overlapping,
             memberships=memberships,
             summed=summed,
-            units_differ=units.differ,
+            compare_units=units.compare,
         ),
         [numerator, denominator],
+        lacking=lacking,
     )
     _refuse_ratio_sides(
         numerator,
@@ -1497,6 +1397,7 @@ def _quotient_of(
     overlapping: frozenset[str],
     memberships: Memberships | None,
     units: SideUnits,
+    lacking: Callable[[], dict[str, list[int]]] | None,
 ) -> Outcome:
     for side, frame in (("numerator", numerator), ("denominator", denominator)):
         require_measured([(f"the {side} frame_ref", frame)])
@@ -1524,9 +1425,10 @@ def _quotient_of(
             overlapping_reporters=overlapping,
             memberships=memberships,
             summed=summed,
-            units_clash=units.money_differs,
+            compare_units=units.compare_money,
         ),
         [numerator, denominator],
+        lacking=lacking,
     )
     # A side with no unit under an operation's `StatVar` names nothing a unit can.
     for side, part in (

@@ -17,6 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
+from dfo_frame_grammar.grammar import UnitCell
 
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
@@ -117,6 +118,12 @@ class _Frames:
         return self.frames[root.dataset.content_version]
 
     def recipe(self, **_: object) -> None:
+        return None
+
+    def is_ratio(self, _unit: UnitCell) -> bool:
+        return False
+
+    def rules(self) -> None:
         return None
 
 

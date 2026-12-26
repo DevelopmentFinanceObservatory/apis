@@ -33,6 +33,7 @@ from dfo_analysis_engine.run.checked_calls import (
     move_facts,
 )
 from dfo_analysis_engine.run.move_facts import MoveFacts, StatedCall
+from dfo_analysis_engine.run.policy import Policy
 
 _ODA = "dcid:Oda"
 _GNI = "dcid:GrossNationalIncome"
@@ -679,7 +680,7 @@ def test_a_fault_in_the_rows_refuses_ahead_of_the_coverage_floor(
         call_verb(
             build_op_spec({**arguments, "frame_ref": _FRAME_REF}),
             {"frame_ref": frame},
-            coverage_floor=floor,
+            policy=Policy(coverage_floor=floor),
         )
 
     assert refused.value.code == code
