@@ -303,18 +303,18 @@ def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapRe
     return replace(evaluation, counted_twice=Checked(replace(found, names=names), checked.cut))
 
 
-def counted_twice_message(found: CountedTwice | None, *, with_refs: bool = True) -> str:
-    """The words of the `places_or_donors_overlap` warning for `found`, or for a check that could not
-    be made where it is `None`, each place or donor by its
-    name with its ref, or without where not `with_refs`, and by its ref alone where `found` has no
-    name for it."""
+def counted_twice_message(found: CountedTwice | None) -> str:
+    """The words of the `places_or_donors_overlap` warning of `/api` for `found`, or for a check that
+    could not be made where it is `None`, each place or donor by its name with its ref, and by its
+    ref alone where `found` has no name for it. `/v2` has words of its own
+    (`shared_amounts.places_overlap_message`)."""
 
     if found is None:
         return places_or_donors_overlap_message([], shared=None, in_some_years=None, period="")
 
     def shown(ref: str) -> str:
         name = found.names.get(ref, ref)
-        return f"{name} ({ref})" if with_refs and name != ref else name
+        return f"{name} ({ref})" if name != ref else name
 
     return places_or_donors_overlap_message(
         [shown(ref) for ref in found.refs],

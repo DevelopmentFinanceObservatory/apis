@@ -39,6 +39,7 @@ from dfo_apis.datasets.wire.shared_amounts import (
     AMOUNTS_OVERLAP_SEVERITY,
     STORED_FAULTS,
     certain_cause,
+    figures_unchecked_message,
 )
 from dfo_apis.datasets.wire.warnings import (
     UNIT_NOT_AS_STATED_CODES,
@@ -62,8 +63,7 @@ _NOT_MADE = Caution(
     {
         "code": AMOUNTS_OVERLAP,
         "severity": AMOUNTS_OVERLAP_SEVERITY,
-        "detail": "It could not be checked whether the same amounts are counted twice, so the figure "
-        "may count some amounts twice.",
+        "detail": figures_unchecked_message(),
     },
     FindingFacts(kind=FindingKind.AMOUNTS_NOT_CHECKED),
 )

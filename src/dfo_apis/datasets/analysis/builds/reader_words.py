@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains
+from dfo_apis.datasets.wire.shared_amounts import GROUP_TOTAL_REASON
 from dfo_data_tools.materialise.vocabulary.named_members import NAMED, listed, members_text
 
 _NAMED_SPANS = 3
@@ -146,7 +147,7 @@ def totals_cut_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     reports is then in no amount, and neither is it in a growth or a share of their total."""
     text = (
         f"{sentence(sides.called(params['input']))} lists group totals, such as {members_text(params)}. "
-        "They are left out, because a group total can include amounts of the other parties. "
+        f"They are left out, because {GROUP_TOTAL_REASON}. "
         f"That leaves out {_figures(params['rows'])} of all it holds. "
         "A total of the remaining figures can come to less than a published one."
     )
@@ -162,8 +163,8 @@ def parties_text(params: Mapping[str, Any]) -> str:
     are = "is" if rows == 1 else "are"
     if params["kind"] == "total":
         return (
-            f"{_figures(rows)} for group totals, such as {names}, {are} left out, because the "
-            "figures beside them can include the same amounts."
+            f"{_figures(rows)} for group totals, such as {names}, {are} left out, because "
+            f"{GROUP_TOTAL_REASON}."
         )
     return (
         f"{_figures(rows)} of unallocated amounts, such as {names}, {are} left out, because they "

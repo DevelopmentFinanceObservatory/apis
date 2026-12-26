@@ -45,7 +45,6 @@ from dfo_apis.datasets.analysis.builds.shared_series import (
     unmade_checks,
 )
 from dfo_apis.datasets.analysis.builds.tree import step_names, steps_running
-from dfo_apis.datasets.analysis.counted_twice import counted_twice_message
 from dfo_apis.datasets.serving.builds.facts import CODES_WITHOUT_DATA, unit_text
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis, stated_unit
 from dfo_apis.datasets.serving.operations.amounts_check import stored_fault
@@ -55,6 +54,9 @@ from dfo_apis.datasets.wire.shared_amounts import (
     AMOUNTS_OVERLAP,
     AMOUNTS_OVERLAP_SEVERITY,
     base_year_unchecked_message,
+    inputs_unchecked_message,
+    own_figure_message,
+    places_overlap_message,
     series_unchecked_message,
     share_unchecked_message,
     years_unchecked_message,
@@ -768,7 +770,7 @@ class PlacesOverlap(Finding):
 
     def stated(self, words: Words) -> Stated:
         if (found := self.found) is None:
-            return counted_twice_message(None), None
+            return places_overlap_message(None), None
         params: dict[str, object] = {}
         if found.refs:
             params["members"] = [words.node(ref) for ref in dict.fromkeys(found.refs)]
@@ -779,9 +781,11 @@ class PlacesOverlap(Finding):
         if found.period:
             params["period"] = found.period
         names = {
-            ref: label for ref in self.refs if (label := words.fields.get(ref, {}).get("label"))
+            ref: label
+            for ref in self.refs
+            if (label := words.fields.get(ref, {}).get("label")) and label != ref
         }
-        detail = counted_twice_message(replace(found, names=names), with_refs=False)
+        detail = places_overlap_message(replace(found, names=names))
         if (covering := self.covering) is None:
             return detail, params
         member = words.node(covering.member)
@@ -792,9 +796,8 @@ class PlacesOverlap(Finding):
             **({} if unit is None else {"unit": unit}),
         }
         figure = _figure(covering, unit, basis=self.basis)
-        label = member["label"]
-        owner = f"{label}'" if label.endswith("s") else f"{label}'s"
-        own = f"{owner} own figure for {found.period}, {figure}, covers both."
+        name = names.get(covering.member, "")
+        own = own_figure_message(name, figure, period=found.period, role=found.dimension)
         return f"{own} {detail}", params
 
 
@@ -842,11 +845,7 @@ class InputsNotChecked(Finding):
 
     def stated(self, words: Words) -> Stated:
         data, one = words.sides.all_of(self.names)
-        detail = (
-            f"It could not be checked whether {data} {'counts' if one else 'count'} the same "
-            "amounts twice, so the figure may count some amounts twice."
-        )
-        return detail, None
+        return inputs_unchecked_message(data, one=one), None
 
     def caution(self, words: Words) -> Caution:
         caution = super().caution(words)

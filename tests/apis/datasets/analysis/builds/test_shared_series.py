@@ -356,7 +356,7 @@ def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
         pytest.param(
             [_pair("both", "a", "b")],
             {"a": (_DEBT, _KENYA), "b": ("Count_Unknown", _KENYA)},
-            "so the figure may count the same amounts twice",
+            "so the figure may count some amounts twice",
             [_DEBT, "Count_Unknown"],
             id="series",
         ),
@@ -370,7 +370,7 @@ def test_a_figure_added_to_itself_names_no_place_where_it_has_several():
         pytest.param(
             [_sum("total", "a", "place")],
             {"a": ("Count_Unknown", _KENYA)},
-            "so the figure may count the same amounts more than once",
+            "so the figure may count some amounts more than once",
             ["Count_Unknown"],
             id="years",
         ),
