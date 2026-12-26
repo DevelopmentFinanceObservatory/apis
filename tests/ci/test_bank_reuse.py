@@ -7,7 +7,7 @@ from tests.ci.test_passed_tree import _JOBS, _LOOKUP, passed_tree
 
 def test_external_bank_forces_test_shards(monkeypatch):
     assert _JOBS[_LOOKUP]["env"]["SEARCH_BANK_SHA256"] == "${{ vars.SEARCH_BANK_SHA256 }}"
-    for key in ("REPO", "REPO_ID", "DEFAULT_BRANCH", "RUN_ATTEMPT"):
+    for key in ("REPO", "REPO_ID", "BRANCH", "RUN_ATTEMPT"):
         monkeypatch.setenv(key, "1")
     monkeypatch.setenv("SEARCH_BANK_SHA256", "a" * 64)
     monkeypatch.setattr(passed_tree, "_head_tree", lambda: "tree")

@@ -24,20 +24,23 @@ jobs:
     # reachability of the real PSC-only instance -- see deploy/postgres.md
     # for that.
     #
-    # Each shard then runs its share of every live suite. pytest-split deals
-    # the tests out in turn, since no durations file is present. A shard has a
+    # Each shard then runs its share of every live suite. pytest-split weighs
+    # the tests by `.live_durations`, which ci.yml's `passed-tree` job hands to
+    # every shard of the run, and deals them out in turn when it is empty. Each
+    # suite splits by a copy of its own, which `--store-durations` rewrites with
+    # the timings of the tests that ran, for ci.yml's `test` job to merge. Ten
+    # shards hold about 300 seconds of tests each when balanced. A shard has a
     # server of its own and runs the first two suites one test at a time,
     # because some of their tests count waiting locks across the whole server
     # (`pg_locks`, `pg_stat_activity`) and some share the `presentation`
-    # database. Six shards end within the time ci.yml's slowest test shard
-    # takes. A skip fails its suite, apart from the retention suite's two
+    # database. A skip fails its suite, apart from the retention suite's two
     # named ones, which need no other service.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     services:
       postgres:
         # The multi-arch index digest of postgres:18. Dependabot updates
@@ -75,6 +78,11 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval
+
+      - name: Download the durations this run splits by
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shard-split-durations
 
       # The service container has no `datasets` database, runtime/worker
       # role or `reference_gate_reader` role (Terraform provisions all four
@@ -332,7 +340,9 @@ jobs:
           set -o pipefail
           : "${DFO_DATASET_STORE_LIVE_DSN:?this step needs DFO_DATASET_STORE_LIVE_DSN}"
           : "${DFO_PRESENTATION_STORE_LIVE_DSN:?this step needs DFO_PRESENTATION_STORE_LIVE_DSN}"
+          cp .live_durations dataset-store.durations
           uv run pytest -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
+            --durations-path=dataset-store.durations --store-durations --clean-durations \
             tests/apis/stores/database/test_answer_memo_live.py \
             tests/apis/stores/database/test_capped_place_lists_live.py \
             tests/apis/stores/database/test_definition_rows_live.py \
@@ -397,7 +407,9 @@ jobs:
           set -o pipefail
           : "${DFO_DATASET_STORE_LIVE_DSN:?this step needs DFO_DATASET_STORE_LIVE_DSN}"
           : "${DFO_PRESENTATION_STORE_LIVE_DSN:?this step needs DFO_PRESENTATION_STORE_LIVE_DSN}"
+          cp .live_durations component.durations
           uv run pytest -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
+            --durations-path=component.durations --store-durations --clean-durations \
             tests/apis/app/test_v2_without_v1_doors.py \
             tests/apis/datasets/test_component_retention_live.py \
             tests/apis/maintenance/test_command_bindings_live.py \
@@ -430,7 +442,9 @@ jobs:
           set -o pipefail
           : "${DFO_DATASET_STORE_LIVE_DSN:?the retention schedules need DFO_DATASET_STORE_LIVE_DSN}"
           : "${DFO_PRESENTATION_STORE_LIVE_DSN:?the slot schedules need DFO_PRESENTATION_STORE_LIVE_DSN}"
+          cp .live_durations retention.durations
           uv run pytest -q -rs -n auto --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
+            --durations-path=retention.durations --store-durations --clean-durations \
             tests/apis/retention/test_generated_schedules.py \
             tests/apis/retention/test_slot_schedules.py \
             tests/apis/retention/test_named_schedules.py \
@@ -441,6 +455,17 @@ jobs:
             echo "retention tests skipped for a reason this step does not name"
             exit 1
           fi
+
+      # The timings only balance later runs, so failing to save them fails no shard.
+      - name: Upload this shard's durations
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-durations-${{ matrix.shard }}
+          path: "*.durations"
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
 
   rollback-rehearsal:
     # Rehearses the first deploy of the head over a previous image and its rollback
