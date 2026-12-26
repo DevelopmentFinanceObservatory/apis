@@ -355,6 +355,7 @@ def run_probes(base: str, world: str) -> None:
             content=b'{"title": "x"}',
             headers=TOKEN | {"If-Match": tag, "Content-Type": "application/merge-patch+json"},
         )
+        call("POST", f"/v2/components/{cid}/fix", json={}, headers=patch)
         now = call("GET", f"/v2/components/{cid}", headers=TOKEN).headers["etag"]
         call("DELETE", f"/v2/components/{cid}", headers=TOKEN | {"If-Match": now})
         call("POST", "/v2/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})

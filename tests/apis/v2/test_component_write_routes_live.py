@@ -9,7 +9,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from threading import Barrier
 from types import SimpleNamespace
 
@@ -30,7 +30,6 @@ from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import provider, v2_versions
-from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.stores.database.stored_facts import BUILD_RULES
 from dfo_apis.stores.database.v2_versions import (
@@ -391,36 +390,32 @@ def test_a_create_replays_only_for_an_active_owner(
     assert _components(presentation) == before
 
 
-@pytest.mark.parametrize("withdrawals", [1, 2])
 def test_a_retry_that_overlaps_the_withdrawal_of_its_component_makes_a_new_one(
-    store, presentation, tmp_path, monkeypatch, withdrawals
+    store, presentation, tmp_path, monkeypatch
 ):
-    from dfo_apis.v2 import component_writes
+    from dfo_apis.presentation.components import write
 
     owner = install_signer(tmp_path, monkeypatch)()
     create = owner | {"Idempotency-Key": "a" * 16}
     client, _ = _writer_client(store, presentation, tmp_path)
     body = {"kind": "note", "title": "Saved"}
     first = client.post(_PATH, json=body, headers=create)
-    read, withdrawn = component_writes._plain, []
+    read, reads = write.stored_component, []
 
-    def withdraw_then_read(request, *, component_id, **kwargs):
-        if request.method == "POST" and len(withdrawn) < withdrawals:
-            path = f"{_PATH}/{component_id}"
-            withdrawn.append(component_id)
-            etag = client.get(path, headers=owner).headers["etag"]
-            assert client.delete(path, headers=owner | {"If-Match": etag}).status_code == 204
-        return read(request, component_id=component_id, **kwargs)
+    def withdraw_then_read(tx, component_id):
+        reads.append(component_id)
+        if len(reads) == 1:
+            gone = client.delete(
+                first.headers["location"], headers=owner | {"If-Match": first.headers["etag"]}
+            )
+            assert gone.status_code == 200, gone.text
+        return read(tx, component_id)
 
-    monkeypatch.setattr(component_writes, "_plain", withdraw_then_read)
+    monkeypatch.setattr(write, "stored_component", withdraw_then_read)
     retried = client.post(_PATH, json=body, headers=create)
-    assert withdrawn[0] == first.json()["id"]
-    if withdrawals == 2:
-        assert (retried.status_code, retried.json()["code"]) == (503, "service_unavailable")
-        retried = client.post(_PATH, json=body, headers=create)
     assert retried.status_code == 201, retried.text
-    assert retried.json()["id"] not in withdrawn
-    assert _component_count() == len(_components(presentation)) == 1 + withdrawals
+    assert reads == [first.json()["id"], first.json()["id"], retried.json()["id"]]
+    assert _component_count() == len(_components(presentation)) == 2
 
 
 def test_a_create_needs_one_well_formed_idempotency_key(store, presentation, tmp_path, monkeypatch):
@@ -560,11 +555,11 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
         assert created.status_code == 201, created.text
         path = created.headers["location"]
         assert len(created.content) > 1024
-        etag = created.headers["etag"]
-        assert _body_of(etag) == strong_etag(created.content)
         assert list(files.pinned.root.rglob("*.parquet"))
         saved = client.get(path, headers=owner)
-        assert saved.headers["etag"] == etag
+        etag = saved.headers["etag"]
+        assert created.headers["etag"] == _state_of(etag)
+        assert _body_of(etag) == strong_etag(saved.content)
         weak = _patch(client, path, {"title": "Edited"}, owner, etag=f"W/{etag}")
         assert (weak.status_code, weak.json()["code"], weak.headers["etag"]) == (
             412,
@@ -574,10 +569,9 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
         revised = _patch(client, path, {"title": "Edited"}, owner, etag=etag)
         assert revised.status_code == 200 and revised.json()["title"] == "Edited", revised.text
         etag = revised.headers["etag"]
-        assert _body_of(etag) == strong_etag(revised.content)
 
     with live_client(writes=False) as read_only:
-        assert read_only.get(path, headers=owner).headers["etag"] == etag
+        assert _state_of(read_only.get(path, headers=owner).headers["etag"]) == etag
         assert read_only.post(_PATH, json=body, headers=owner).status_code == 405
         assert read_only.delete(path, headers={**owner, "If-Match": etag}).status_code == 405
 
@@ -589,7 +583,7 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
             _state_of(etag),
         )
         assert stale.headers["cache-control"] == "no-store, no-transform"
-        assert client.delete(path, headers={**owner, "If-Match": etag}).status_code == 204
+        assert client.delete(path, headers={**owner, "If-Match": etag}).status_code == 200
         assert client.get(path).json()["code"] == "component_withdrawn"
 
 
@@ -605,11 +599,10 @@ def test_relayed_tokenless_create_is_published_ownerless_and_counted_by_address(
     assert first.status_code == 201, first.text
     # A note draws no version, so it has none to keep.
     assert first.json()["published"] and "warnings" not in first.json()
-    # The relay's ETag is the public digest, so the curator's first write meets the conflict
+    # A public read's ETag is the digest alone, so the curator's first write meets the conflict
     # and takes the validator from it.
-    first_try = _patch(
-        client, first.headers["location"], {"listed": True}, curator, etag=first.headers["etag"]
-    )
+    public = client.get(first.headers["location"]).headers["etag"]
+    first_try = _patch(client, first.headers["location"], {"listed": True}, curator, etag=public)
     assert first_try.status_code == 412
     listed = _patch(
         client,
@@ -622,9 +615,10 @@ def test_relayed_tokenless_create_is_published_ownerless_and_counted_by_address(
     with presentation.transaction() as tx:
         row = tx.fetch_one("SELECT owner, address_key FROM presentation.v2_component")
     assert row == {"owner": None, "address_key": ADDRESS}
-    assert _sql("SELECT caller_key, class, count FROM datasets.daily_count") == [
-        (ADDRESS, "component-tokenless", 1)
-    ]
+    counted = (
+        "SELECT caller_key, class, count FROM datasets.daily_count WHERE class <> 'read-heavy'"
+    )
+    assert _sql(counted) == [(ADDRESS, "component-tokenless", 1)]
 
 
 def test_owner_delete_validates_then_commits_a_durable_withdrawal(
@@ -637,10 +631,11 @@ def test_owner_delete_validates_then_commits_a_durable_withdrawal(
         _PATH, json={"kind": "note", "text": "A long note. " * 75}, headers=headers
     )
     assert created.status_code == 201, created.text
-    path, etag = created.headers["location"], created.headers["etag"]
-    assert len(created.content) > 1024
-    assert _body_of(etag) == strong_etag(created.content)
-    assert client.get(path, headers=headers).headers["etag"] == etag
+    path = created.headers["location"]
+    read = client.get(path, headers=headers)
+    etag = read.headers["etag"]
+    assert len(created.content) > 1024 and created.headers["etag"] == _state_of(etag)
+    assert _body_of(etag) == strong_etag(read.content)
     weak = client.delete(path, headers={**headers, "If-Match": f"W/{etag}"})
     assert (weak.status_code, weak.json()["code"]) == (412, "edit_conflict")
     assert client.delete(path, headers=headers).status_code == 428
@@ -652,8 +647,11 @@ def test_owner_delete_validates_then_commits_a_durable_withdrawal(
         current,
     )
     expected = {**headers, "If-Match": etag}
-    assert client.delete(path, headers=expected).status_code == 204
-    assert client.delete(path, headers=expected).status_code == 204
+    for _ in range(2):
+        gone = client.delete(path, headers=expected)
+        assert gone.status_code == 200, gone.text
+        assert gone.json() == created.json() | {"withdrawn": True}
+        assert schema_errors("ComponentStored", gone.json()) == []
     assert client.get(path).status_code == 410
     with presentation.transaction() as tx:
         row = tx.fetch_one("SELECT cause, released_at FROM presentation.component_withdrawal")
@@ -697,7 +695,7 @@ def test_recreating_a_withdrawn_component_starts_one_new_component_even_with_two
         client.delete(
             original_path, headers={**owner, "If-Match": first.headers["etag"]}
         ).status_code
-        == 204
+        == 200
     )
     reserve = component_retention.reserve
     concurrent = Barrier(2)
@@ -723,7 +721,7 @@ def test_recreating_a_withdrawn_component_starts_one_new_component_even_with_two
     withdrawn = client.delete(
         second.headers["location"], headers={**owner, "If-Match": second.headers["etag"]}
     )
-    assert withdrawn.status_code == 204, withdrawn.text
+    assert withdrawn.status_code == 200, withdrawn.text
     other = client.post(_PATH, json={**payload, "title": "Other body"}, headers=owner)
     assert other.status_code == 201 and other.json()["title"] == "Other body", other.text
 
@@ -764,7 +762,7 @@ def test_an_owner_can_withdraw_an_expired_drawing_with_a_fresh_validator(
         "edit_conflict",
         etag,
     )
-    assert client.delete(path, headers={**owner, "If-Match": old_etag}).status_code == 204
+    assert client.delete(path, headers={**owner, "If-Match": old_etag}).status_code == 200
     assert client.get(path, headers=owner).json()["code"] == "component_withdrawn"
 
 
@@ -796,9 +794,9 @@ def test_an_owner_revises_an_unavailable_drawing_with_its_withdrawal_validator(
 
     # The validator names the stored state, which the failed drawing left as it was.
     assert etag == _state_of(old_etag)
-    # A title edit stores. The drawing still fails, so the answer is 204 with no body.
+    # A title edit stores, since a write draws nothing it did not change.
     retitled = _patch(client, path, {"title": "Renamed"}, owner, etag=old_etag)
-    assert (retitled.status_code, retitled.content) == (204, b"")
+    assert retitled.status_code == 200
     assert retitled.headers["etag"] != etag
     stale = _patch(client, path, {"select": {"limit": 5}}, owner, etag=etag)
     assert (stale.status_code, stale.json()["current"]) == (412, retitled.headers["etag"])
@@ -810,7 +808,7 @@ def test_an_owner_revises_an_unavailable_drawing_with_its_withdrawal_validator(
     revised = _patch(client, path, {"select": {"limit": 5}}, owner, etag=etag)
     assert revised.status_code == 200, revised.text
     assert (revised.json()["revision"], revised.json()["select"]) == (3, {"limit": 5})
-    assert revised.headers["etag"] == client.get(path, headers=owner).headers["etag"]
+    assert revised.headers["etag"] == _state_of(client.get(path, headers=owner).headers["etag"])
 
 
 def test_a_write_refuses_a_selection_whose_projected_rows_its_read_would_refuse(
@@ -910,10 +908,10 @@ def test_an_owner_takes_a_component_down_while_its_label_read_fails(
 
     for write, created in ((delete, deleted), (unpublish, unpublished)):
         answer = drawless(write, created, created.headers["etag"])
-        assert answer.status_code == 204, answer.text
+        assert answer.status_code == 200, answer.text
         replay = drawless(write, created, created.headers["etag"])
         assert (replay.status_code, replay.headers.get("etag")) == (
-            204,
+            200,
             answer.headers.get("etag"),
         )
     assert unpublish(unpublished, "x").status_code == 412
@@ -937,7 +935,7 @@ def test_an_owner_takes_a_component_down_while_its_label_read_fails(
     public = client.get(read_first.headers["location"])
     assert (public.status_code, public.json()["code"]) == (503, "service_unavailable")
     assert "etag" not in public.headers and "current" not in public.json()
-    assert drawless(delete, read_first, read.headers["etag"]).status_code == 204
+    assert drawless(delete, read_first, read.headers["etag"]).status_code == 200
 
     # The component pass switching a drawing raises the stored state_seq.
     with presentation.transaction() as tx:
@@ -948,7 +946,7 @@ def test_an_owner_takes_a_component_down_while_its_label_read_fails(
     stale = drawless(delete, moved, moved.headers["etag"])
     assert (stale.status_code, stale.json()["code"]) == (412, "edit_conflict")
     assert stale.headers["etag"] == stale.json()["current"] != _state_of(moved.headers["etag"])
-    assert drawless(delete, moved, stale.json()["current"]).status_code == 204
+    assert drawless(delete, moved, stale.json()["current"]).status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -977,7 +975,8 @@ def test_a_new_selection_whose_labels_cannot_be_read_stores_nothing(
     assert refused.headers["cache-control"] == "no-store"
     assert "etag" not in refused.headers and "current" not in refused.json()
     after = client.get(path, headers=owner)
-    assert (after.status_code, after.headers["etag"], after.json()) == (200, etag, before.json())
+    assert after.status_code == 200 and _state_of(after.headers["etag"]) == etag
+    assert after.json() == before.json()
 
 
 def test_a_hidden_change_of_state_leaves_a_public_etag_alone(
@@ -1014,12 +1013,8 @@ class _HangingGraph:
         raise GraphDeadlineExceededError("the graph timed out")
 
 
-@pytest.mark.parametrize("late", [0.0, 2.5], ids=["at_its_deadline", "past_the_request"])
-def test_a_stored_change_answers_while_its_label_read_hangs(
-    store, presentation, tmp_path, monkeypatch, caplog, late
-):
-    """A label read that hangs costs a stored title edit its drawing and never its answer,
-    even when the read outlasts the request, and the log names the component."""
+def test_a_stored_change_reads_no_label(store, presentation, tmp_path, monkeypatch):
+    """A title edit answers what it stored, whatever the state of the label read."""
 
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
@@ -1027,20 +1022,17 @@ def test_a_stored_change_answers_while_its_label_read_hangs(
     table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
     created = client.post(_PATH, json=table, headers=owner)
     path, etag = created.headers["location"], created.headers["etag"]
-    monkeypatch.setattr(rig.runtime.definition_deps(), "enrichment", _HangingGraph(late))
-    monkeypatch.setattr(components, "PRESENTATION_COMPONENTS_TIMEOUT_SECONDS", 3.0)
-    with caplog.at_level(logging.WARNING, logger="dfo_apis.v2.component_writes"):
-        answer = _patch(client, path, {"title": "Stored"}, owner, etag=etag)
-    assert (answer.status_code, answer.content) == (204, b""), answer.text
-    assert _current_state(presentation, created.json()["id"])["title"] == "Stored"
-    (line,) = [r.getMessage() for r in caplog.records if "answered_undrawn" in r.getMessage()]
-    assert key_digest("component", created.json()["id"]) in line and "service_unavailable" in line
-    assert created.json()["id"] not in line
-
-    # The tag names the state now stored, so the owner's next write takes it.
-    monkeypatch.setattr(components, "PRESENTATION_COMPONENTS_TIMEOUT_SECONDS", 30.0)
-    hidden = _patch(client, path, {"published": False}, owner, etag=answer.headers["etag"])
-    assert hidden.status_code == 204, hidden.text
+    labels = _GraphDown(GraphReadError("the graph is down"))
+    monkeypatch.setattr(rig.runtime.definition_deps(), "enrichment", labels)
+    answer = _patch(client, path, {"title": "Stored"}, owner, etag=etag)
+    assert (answer.status_code, answer.json()["title"]) == (200, "Stored"), answer.text
+    fixed = _fix(client, path, owner, etag=answer.headers["etag"])
+    assert (fixed.status_code, fixed.json()["revision"]) == (200, 3), fixed.text
+    assert labels.reads == 0
+    for written in (created, answer, fixed):
+        assert schema_errors("ComponentStored", written.json()) == []
+        assert written.json()["drawn_on"].keys() == {"version", "since"}
+        assert {"payload", "links", "warnings", "history"}.isdisjoint(written.json())
 
 
 @pytest.mark.parametrize("late", [0.0, 1.0], ids=["at_its_deadline", "past_the_request"])
@@ -1066,43 +1058,35 @@ def test_an_owners_read_that_times_out_has_the_validator_a_takedown_needs(
         public = client.get(path)
         assert public.status_code == 503 and "etag" not in public.headers
     taken = client.delete(path, headers={**owner, "If-Match": current})
-    assert taken.status_code == 204, taken.text
+    assert taken.status_code == 200, taken.text
 
 
-@pytest.mark.parametrize(
-    ("module", "name", "error"),
-    [
-        ("dfo_apis.v2.components", "attach_drawing", PoolTimeoutError("no free connection")),
-        ("dfo_apis.v2.components", "attach_drawing", RuntimeError("the store failed")),
-        (
-            "dfo_apis.datasets.serving.builds.component_retention",
-            "settle",
-            RuntimeError("the store failed"),
-        ),
-    ],
-    ids=["draw_pool", "draw_store", "settlement"],
-)
 def test_no_failure_after_the_commit_turns_a_stored_write_into_an_error(
-    store, presentation, tmp_path, monkeypatch, module, name, error
+    store, presentation, tmp_path, monkeypatch, caplog
 ):
-    """Whatever fails once a write has committed, a title edit, an unpublish and a DELETE each
-    answer 204, and the edits' tag names the state they stored."""
+    """When the settlement fails once a write has committed, each write answers the state it
+    stored, and the log names the component by its digest."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, _ = _writer_client(store, presentation, tmp_path)
     created = client.post(_PATH, json={"kind": "note", "title": "First"}, headers=owner)
     path, etag = created.headers["location"], created.headers["etag"]
 
     def fails(*_args, **_kwargs):
-        raise error
+        raise RuntimeError("the store failed")
 
+    caplog.set_level(logging.WARNING, logger="dfo_apis.v2.component_writes")
     with monkeypatch.context() as broken:
-        broken.setattr(f"{module}.{name}", fails)
+        broken.setattr("dfo_apis.datasets.serving.builds.component_retention.settle", fails)
         for change in ({"title": "Second"}, {"published": False}):
             answer = _patch(client, path, change, owner, etag=etag)
-            assert (answer.status_code, answer.content) == (204, b""), answer.text
+            assert answer.status_code == 200, answer.text
             assert _current_state(presentation, created.json()["id"]).items() >= change.items()
+            assert answer.json().items() >= change.items()
             etag = answer.headers["etag"]
-        assert client.delete(path, headers={**owner, "If-Match": etag}).status_code == 204
+        assert client.delete(path, headers={**owner, "If-Match": etag}).status_code == 200
+    lines = [r.getMessage() for r in caplog.records if "answered_unsettled" in r.getMessage()]
+    assert len(lines) == 3 and created.json()["id"] not in "".join(lines)
+    assert all(key_digest("component", created.json()["id"]) in line for line in lines)
     assert client.get(path, headers=owner).json()["code"] == "component_withdrawn"
 
 
@@ -1111,7 +1095,7 @@ def test_a_replayed_edit_is_confirmed_only_while_its_state_stands(
 ):
     """An identical unpublish answers as the first did while the state it stored stands, 412
     with the current validator once the owner has republished, and 410 once the component is
-    withdrawn. A replayed DELETE still answers 204."""
+    withdrawn. A replayed DELETE still answers 200."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, _ = _writer_client(store, presentation, tmp_path)
     created = client.post(_PATH, json={"kind": "note", "title": "Kept"}, headers=owner)
@@ -1121,7 +1105,7 @@ def test_a_replayed_edit_is_confirmed_only_while_its_state_stands(
         return _patch(client, path, {"published": False}, owner, etag=first)
 
     hidden, again = unpublish(), unpublish()
-    assert (hidden.status_code, again.status_code) == (204, 204)
+    assert (hidden.status_code, again.status_code) == (200, 200)
     assert again.headers["etag"] == hidden.headers["etag"]
     shown = _patch(client, path, {"published": True}, owner, etag=hidden.headers["etag"])
     assert shown.status_code == 200, shown.text
@@ -1130,7 +1114,7 @@ def test_a_replayed_edit_is_confirmed_only_while_its_state_stands(
     current = _state_of(shown.headers["etag"])
     assert replay.headers["etag"] == replay.json()["current"] == current
     for _ in range(2):
-        assert client.delete(path, headers={**owner, "If-Match": current}).status_code == 204
+        assert client.delete(path, headers={**owner, "If-Match": current}).status_code == 200
     gone = unpublish()
     assert (gone.status_code, gone.json()["code"]) == (410, "component_withdrawn")
 
@@ -1138,7 +1122,7 @@ def test_a_replayed_edit_is_confirmed_only_while_its_state_stands(
 def test_a_retry_of_an_unsettled_write_answers_from_the_stored_state(
     store, presentation, tmp_path, monkeypatch
 ):
-    """A retry of a write that committed and has yet to settle answers 204 with the same tag
+    """A retry of a write that committed and has yet to settle answers 200 with the same tag
     when the settlement fails again, and 412 once another write has changed the state."""
     from dfo_apis.datasets.serving.builds import component_retention
 
@@ -1152,10 +1136,10 @@ def test_a_retry_of_an_unsettled_write_answers_from_the_stored_state(
 
     monkeypatch.setattr(component_retention, "settle", fails)
     first, retry = (_patch(client, path, {"title": "Second"}, owner, etag=etag) for _ in range(2))
-    assert (first.status_code, retry.status_code) == (204, 204), retry.text
+    assert (first.status_code, retry.status_code) == (200, 200), retry.text
     assert retry.headers["etag"] == first.headers["etag"]
     later = _patch(client, path, {"title": "Third"}, owner, etag=first.headers["etag"])
-    assert later.status_code == 204, later.text
+    assert later.status_code == 200, later.text
     stale = _patch(client, path, {"title": "Second"}, owner, etag=etag)
     assert (stale.status_code, stale.json()["code"]) == (412, "edit_conflict")
     assert stale.headers["etag"] == stale.json()["current"] == later.headers["etag"]
@@ -1216,7 +1200,7 @@ def test_a_curator_who_loses_a_race_to_a_takedown_gets_no_validator(
                 if takes == "unpublish"
                 else client.delete(path, headers={**owner, "If-Match": etag})
             )
-            assert taken.status_code == 204, taken.text
+            assert taken.status_code == 200, taken.text
         return write(**kwargs)
 
     monkeypatch.setattr(component_writes, "write_components", after_the_owner)
@@ -1256,7 +1240,7 @@ def test_a_write_takes_one_strong_tag_with_an_exact_state_part(
     ):
         assert (refused.status_code, refused.json()["code"]) == (412, "edit_conflict")
         assert refused.headers["etag"] == refused.json()["current"] == current
-    assert client.get(path, headers=owner).headers["etag"] == tag
+    assert _state_of(client.get(path, headers=owner).headers["etag"]) == tag
 
 
 @pytest.mark.parametrize(
@@ -1266,15 +1250,16 @@ def test_a_write_takes_one_strong_tag_with_an_exact_state_part(
         ("note", False, {"published": False}, 1),
         ("note", True, {"published": False, "text": "Edited"}, 1),
         ("page", True, {"published": False}, 0),
-        ("page", True, {"published": False, "fix": True}, 1),
+        ("page", True, None, 1),
     ],
-    ids=["takedown", "already_private", "with_text", "page_takedown", "page_with_fix"],
+    ids=["takedown", "already_private", "with_text", "page_takedown", "page_fix"],
 )
 def test_only_a_bare_takedown_of_a_published_component_is_not_counted(
     store, presentation, tmp_path, monkeypatch, kind, published, change, counted
 ):
     """`{"published": false}` alone on a published component is not in the daily count. The
-    same patch on a private one counts, and so does an unpublish with any other member."""
+    same patch on a private one counts, and so do an unpublish with any other member and a
+    fix."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     body = {"kind": "note", "text": "First"}
@@ -1291,8 +1276,11 @@ def test_only_a_bare_takedown_of_a_published_component_is_not_counted(
 
     before = count()
     path, etag = created.headers["location"], created.headers["etag"]
-    answer = _patch(client, path, change, owner, etag=etag)
-    assert answer.status_code == 204, answer.text
+    if change is None:
+        answer = _fix(client, path, owner, etag=etag)
+    else:
+        answer = _patch(client, path, change, owner, etag=etag)
+    assert answer.status_code == 200, answer.text
     assert count() - before == counted
 
 
@@ -1319,7 +1307,7 @@ def test_the_listed_scope_alone_curates_a_public_component(
     listed = _patch(client, path, {"listed": True}, curator, etag=tag)
     assert listed.status_code == 200 and listed.json()["listed"] is True, listed.text
     hidden = _patch(client, path, {"published": False}, owner, etag=listed.headers["etag"])
-    assert hidden.status_code == 204, hidden.text
+    assert hidden.status_code == 200, hidden.text
     private = _patch(client, path, {"listed": True}, curator, etag=hidden.headers["etag"])
     assert (private.status_code, private.json()["code"]) == (404, "not_found")
 
@@ -1329,16 +1317,16 @@ def test_the_listed_scope_alone_curates_a_public_component(
     [
         ("live component", 410),
         ("page of a live item", 410),
-        ("page of a fixed item", 204),
-        ("page pinned already", 204),
+        ("page of a fixed item", 200),
+        ("page pinned already", 200),
     ],
 )
-def test_an_unpublish_that_fixes_is_refused_only_for_what_it_fixes(
+def test_a_fix_is_refused_only_for_what_it_fixes(
     store, presentation, tmp_path, monkeypatch, shape, status
 ):
-    """On an expired version, `fix` beside an unpublish is refused when it fixes a live
+    """On an expired version, a fix of a private component is refused when it fixes a live
     component or a live item. An item that already names its version, or that the page has
-    pinned, leaves nothing to fix, so the unpublish stores."""
+    pinned, leaves nothing to fix, so the fix stores."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     version = rig.post().json()["id"]
@@ -1355,15 +1343,17 @@ def test_an_unpublish_that_fixes_is_refused_only_for_what_it_fixes(
         "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
         version,
     )
+    path = target.headers["location"]
+    hidden = _patch(client, path, {"published": False}, owner, etag=target.headers["etag"])
+    assert hidden.status_code == 200, hidden.text
     stored = _current_state(presentation, target.json()["id"])
-    change = {"published": False, "fix": True}
-    answer = _patch(client, target.headers["location"], change, owner, etag=target.headers["etag"])
+    answer = _fix(client, path, owner, etag=hidden.headers["etag"])
     assert answer.status_code == status, answer.text
     after = _current_state(presentation, target.json()["id"])
     if status == 410:
         assert answer.json()["code"] == "version_expired" and after == stored
     else:
-        assert after["published"] is False
+        assert after["published"] is False and answer.json()["revision"] == 3
 
 
 @pytest.mark.parametrize("shape", ["note", "table", "intent"])
@@ -1394,7 +1384,7 @@ def test_an_empty_title_is_refused_and_a_null_one_removes_the_title(
             "request_invalid",
             "/title",
         )
-    assert client.get(path, headers=owner).headers["etag"] == etag
+    assert _state_of(client.get(path, headers=owner).headers["etag"]) == etag
     removed = _patch(client, path, {"title": None}, owner, etag=etag)
     assert removed.status_code == 200 and "title" not in removed.json(), removed.text
 
@@ -1537,6 +1527,7 @@ def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, mo
     path = plain.headers["location"]
     assert "view" not in _current_state(presentation, plain.json()["id"])
     drawn, shown = chart(path), files(path)
+    rows = client.get(path).json()["payload"]
 
     etag = plain.headers["etag"]
     for view in ("table", "bar", "line"):
@@ -1544,7 +1535,7 @@ def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, mo
         assert patched.status_code == 200, patched.text
         assert (patched.json()["kind"], patched.json()["view"]) == ("line", view)
         assert not schema_errors("Component", patched.json())
-        assert patched.json()["payload"] == plain.json()["payload"]
+        assert client.get(path).json()["payload"] == rows
         assert chart(path) == (view, drawn[1])
         assert files(path) == shown
         etag = patched.headers["etag"]
@@ -1582,9 +1573,7 @@ def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, mo
         _PATH, json={**page, "snapshot": [{"revision": 1, "version": version}]}, headers=owner
     )
     assert (live.status_code, snapshot.status_code) == (201, 201), snapshot.text
-    fixed = _patch(
-        client, live.headers["location"], {"fix": True}, owner, etag=live.headers["etag"]
-    )
+    fixed = _fix(client, live.headers["location"], owner, etag=live.headers["etag"])
     assert fixed.status_code == 200, fixed.text
     current = client.get(copy.headers["location"], headers=owner)
     again = _patch(
@@ -1703,11 +1692,11 @@ def test_a_live_page_made_a_snapshot_keeps_its_layout_and_a_withdrawn_cards_plac
     gone = client.delete(
         notes[0].headers["location"], headers={**owner, "If-Match": notes[0].headers["etag"]}
     )
-    assert gone.status_code == 204, gone.text
+    assert gone.status_code == 200, gone.text
     live = client.get(path + "?expand=items").json()
     assert (live["items"][1], live["layout"]) == (items[1], _LAYOUT)
 
-    fixed = _patch(client, path, {"fix": True}, owner, etag=page.headers["etag"])
+    fixed = _fix(client, path, owner, etag=page.headers["etag"])
     assert fixed.status_code == 200, fixed.text
     saved = client.get(path + "?expand=items").json()
     assert (saved["revision"], saved["items"][1], saved["layout"]) == (2, items[1], _LAYOUT)
@@ -1734,7 +1723,7 @@ def test_a_page_inside_a_page_keeps_a_layout_of_its_own(store, presentation, tmp
         return page["layout"], page["items"][0]["layout"]
 
     assert layouts() == (_LAYOUT[1:], _LAYOUT)
-    fixed = _patch(client, path, {"fix": True}, owner, etag=outer.headers["etag"])
+    fixed = _fix(client, path, owner, etag=outer.headers["etag"])
     assert fixed.status_code == 200, fixed.text
     # The fixed page holds the inner page at the revision it was fixed on.
     current = client.get(inner.headers["location"], headers=owner)
@@ -1804,7 +1793,127 @@ def test_a_layout_that_does_not_fit_its_page_is_refused(
             pointer,
         )
     assert _components(presentation) == stored
-    assert client.get(path, headers=owner).headers["etag"] == etag
+    assert _state_of(client.get(path, headers=owner).headers["etag"]) == etag
+
+
+def _written(presentation) -> tuple[int, ...]:
+    """The number of components, revisions, page items and write intents stored."""
+    with presentation.transaction() as tx:
+        return tuple(
+            tx.fetch_one(f"SELECT count(*) AS n FROM presentation.{table}")["n"]
+            for table in (
+                "v2_component",
+                "v2_component_revision",
+                "v2_page_item",
+                "component_write",
+            )
+        )
+
+
+def test_a_repeated_page_create_makes_one_page_with_one_set_of_items(
+    store, presentation, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    kept = client.post(_PATH, json={"kind": "note", "text": "Before"}, headers=owner)
+    table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
+    hidden = {"kind": "note", "text": "Words", "published": False}
+    page = {
+        "kind": "page",
+        "title": "Aid",
+        "items": [table, kept.json()["id"], hidden],
+        "layout": _LAYOUT,
+        "snapshot": [{"revision": 1, "version": version}, {"revision": 1}, {"revision": 1}],
+    }
+    key = {"Idempotency-Key": "a-page-and-its-cards"}
+    made = client.post(_PATH, json=page, headers=owner | key)
+    assert made.status_code == 201, made.text
+    assert schema_errors("ComponentStored", made.json()) == []
+    assert (made.json()["live"], made.json()["layout"]) == (False, _LAYOUT)
+    assert "payload" not in made.json() and made.json()["items"][1] == kept.json()["id"]
+    written, counted = _written(presentation), _component_count()
+    assert written[:3] == (4, 4, 3) and counted == 4
+
+    again = client.post(_PATH, json=page, headers=owner | key)
+    assert (again.status_code, again.json()) == (200, made.json())
+    changed = {**page, "items": [{**table, "title": "Other"}, *page["items"][1:]]}
+    reused = client.post(_PATH, json=changed, headers=owner | key)
+    assert (reused.status_code, reused.json()["code"]) == (422, "idempotency_key_reused")
+    assert (_written(presentation), _component_count()) == (written, counted)
+
+    first, _, note = client.get(made.headers["location"] + "?expand=items", headers=owner).json()[
+        "items"
+    ]
+    assert first["payload"]["rows"] and first["revision"] == 1
+    note = client.get(f"{_PATH}/{made.json()['items'][2]}", headers=owner).json()
+    assert (note["text"], note["published"]) == ("Words", False)
+
+    # Another key asks for another page with items of its own, and so does the same key once its
+    # page is withdrawn.
+    path, etag = made.headers["location"], made.headers["etag"]
+    assert client.delete(path, headers=owner | {"If-Match": etag}).status_code == 200
+    seen = set(made.json()["items"])
+    for sent in ({"Idempotency-Key": "b" * 16}, key):
+        other = client.post(_PATH, json=page, headers=owner | sent)
+        assert other.status_code == 201, other.text
+        assert set(other.json()["items"]) & seen == {kept.json()["id"]}
+        seen |= set(other.json()["items"])
+
+
+@pytest.mark.parametrize("fails", ["item", "reserve", "commit"])
+def test_a_page_create_that_fails_leaves_no_item(store, presentation, tmp_path, monkeypatch, fails):
+    """A refused item, a refused count and a commit that fails after its first insert each leave
+    no component and no count, and the same request sent again makes the page."""
+    from dfo_apis.presentation.components import write
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    assert rig.post().status_code == 201
+    table = {"kind": "table", "source": {"dataset": rig.dataset}}
+    page = {"kind": "page", "items": [table, {"kind": "note", "text": "Words"}]}
+    headers = owner | {"Idempotency-Key": "a" * 16}
+    if fails == "item":
+        unknown = {**table, "source": {"dataset": "spec_" + "0" * 32}}
+        for item, pointer in (
+            (unknown, None),
+            ({"kind": "table"}, "/items/1"),
+            ({"kind": "page", "items": []}, "/items/1/kind"),
+            ({"kind": "note", "text": "Invalid\x1b"}, "/items/1/text"),
+            ({**table, "view": "bar"}, "/items/1/view"),
+        ):
+            refused = client.post(_PATH, json={**page, "items": [table, item]}, headers=headers)
+            assert refused.status_code in {400, 404}, refused.text
+            if pointer is not None:
+                assert refused.json()["pointer"] == pointer
+    elif fails == "reserve":
+        _sql(
+            "INSERT INTO datasets.daily_count (caller_key, class, day, count) "
+            "VALUES ('website-user', 'component', (now() AT TIME ZONE 'UTC')::date, 498)"
+        )
+        refused = client.post(_PATH, json=page, headers=headers)
+        assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+        assert _component_count() == 498
+        _sql("UPDATE datasets.daily_count SET count = 497 WHERE class = 'component'")
+    else:
+        insert, inserted = write._apply_edit, []
+
+        def fail_after_the_first(*args, **kwargs):
+            if inserted:
+                raise RuntimeError("the store failed")
+            inserted.append(True)
+            return insert(*args, **kwargs)
+
+        with monkeypatch.context() as broken:
+            broken.setattr(write, "_apply_edit", fail_after_the_first)
+            with pytest.raises(RuntimeError):
+                client.post(_PATH, json=page, headers=headers)
+        assert inserted
+    assert _written(presentation)[:3] == (0, 0, 0)
+    made = client.post(_PATH, json=page, headers=headers)
+    assert made.status_code in {200, 201}, made.text
+    assert _written(presentation)[:3] == (3, 3, 2)
+    assert _component_count() == (500 if fails == "reserve" else 3)
 
 
 def _current_state(presentation, component_id: str) -> dict:
@@ -1860,7 +1969,7 @@ def test_an_unpublish_stores_whatever_the_state_of_its_version(
     store, presentation, tmp_path, monkeypatch, error, unavailable, code
 ):
     """The retention check on the kept version applies to a published result only. An
-    unpublish on an expired or withdrawn version stores and answers 204 with the new
+    unpublish on an expired or withdrawn version stores and answers 200 with the new
     validator, a title beside it included, with the label read up, failing or timing out, and
     leaves the version's row and `hold` rows as they were. A title edit that leaves the
     component published is refused with nothing stored."""
@@ -1889,7 +1998,7 @@ def test_an_unpublish_stores_whatever_the_state_of_its_version(
         (renamed, {"published": False, "title": "Renamed"}),
     ):
         answer = patch(created, change)
-        assert (answer.status_code, answer.content) == (204, b""), answer.text
+        assert answer.status_code == 200, answer.text
         assert answer.headers["etag"] != _state_of(created.headers["etag"])
         assert _current_state(presentation, created.json()["id"]).items() >= change.items()
         assert client.get(created.headers["location"]).status_code == 404
@@ -1902,8 +2011,7 @@ def test_a_title_edit_of_an_intent_chart_stores_with_the_graph_up_or_down(
     store, presentation, tmp_path, monkeypatch, error, published
 ):
     """A title edit leaves a chart's rows as they are, so it stores whether or not the label
-    read answers. A published result answers 200 with the component, or 204 when it cannot be
-    drawn. An unpublish answers 204 and reads no label."""
+    read answers, and reads no label."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     version = version_fixtures._built(rig)["id"]
@@ -1920,13 +2028,10 @@ def test_a_title_edit_of_an_intent_chart_stores_with_the_graph_up_or_down(
         monkeypatch.setattr(rig.runtime.definition_deps(), "enrichment", labels)
     change = {"title": "New totals"} | ({} if published else {"published": False})
     answer = _patch(client, chart.headers["location"], change, owner, etag=chart.headers["etag"])
-    if published and labels is None:
-        assert (answer.status_code, answer.json()["title"]) == (200, "New totals"), answer.text
-    else:
-        assert (answer.status_code, answer.content) == (204, b""), answer.text
+    assert (answer.status_code, answer.json()["title"]) == (200, "New totals"), answer.text
     assert answer.headers["etag"][: 1 + STATE_HEX] != chart.headers["etag"][: 1 + STATE_HEX]
     assert _current_state(presentation, chart.json()["id"]).items() >= change.items()
-    if labels is not None and not published:
+    if labels is not None:
         assert labels.reads == 0
 
 
@@ -1951,7 +2056,7 @@ def test_an_unpublish_on_an_expired_version_leaves_its_retention_alone(
     released = client.delete(
         keeper.headers["location"], headers={**account, "If-Match": keeper.headers["etag"]}
     )
-    assert released.status_code == 204
+    assert released.status_code == 200
     _sql(
         "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
         version,
@@ -1977,17 +2082,17 @@ def test_an_unpublish_on_an_expired_version_leaves_its_retention_alone(
     hidden = _patch(
         client, guests.headers["location"], {"published": False}, guest, etag=guests.headers["etag"]
     )
-    assert hidden.status_code == 204, hidden.text
+    assert hidden.status_code == 200, hidden.text
     assert retention() == before
     expiry.mark_expired(store)
     marked = _sql("SELECT delete_marked_at FROM datasets.v2_version WHERE id = %s", version)
     assert marked[0][0] is not None
 
 
-def test_an_unpublish_that_fixes_a_page_keeps_its_drawings_until_a_takedown(
+def test_a_fix_of_a_private_page_keeps_its_drawings_until_a_takedown(
     store, presentation, tmp_path, monkeypatch
 ):
-    """An unpublish that freezes a page's items saves new drawings, so it keeps their versions.
+    """A fix that freezes a private page's items saves new drawings, so it keeps their versions.
     A title edit of the hidden page leaves those `hold` rows alone, and a takedown after it
     releases the page's `hold` row on the withdrawn version only."""
     from dfo_apis.presentation.components.withdraw import withdraw_drawn_on
@@ -2020,12 +2125,12 @@ def test_an_unpublish_that_fixes_a_page_keeps_its_drawings_until_a_takedown(
         return [holder in dataset._holders(store, version) for version in (withdrawn, surviving)]
 
     assert held() == [False, False]
-    hidden = _patch(
-        client, path, {"published": False, "fix": True}, owner, etag=page.headers["etag"]
-    )
-    assert hidden.status_code == 204, hidden.text
+    hidden = _patch(client, path, {"published": False}, owner, etag=page.headers["etag"])
+    assert hidden.status_code == 200 and held() == [False, False], hidden.text
+    fixed = _fix(client, path, owner, etag=hidden.headers["etag"])
+    assert fixed.status_code == 200, fixed.text
     assert held() == [True, True]
-    retitled = _patch(client, path, {"title": "Hidden"}, owner, etag=hidden.headers["etag"])
+    retitled = _patch(client, path, {"title": "Hidden"}, owner, etag=fixed.headers["etag"])
     assert retitled.status_code == 200, retitled.text
     assert held() == [True, True]
 
@@ -2059,6 +2164,11 @@ def _patch(client, url, patch, headers, *, etag=None):
     return client.patch(url, json=patch, headers=wire)
 
 
+def _fix(client, url, headers, *, etag=None, **body):
+    wire = headers if etag is None else {**headers, "If-Match": etag}
+    return client.post(f"{url}/fix", json=body, headers=wire)
+
+
 def test_a_revision_checks_the_validator_and_can_replay_the_same_edit(
     store, presentation, tmp_path, monkeypatch
 ):
@@ -2070,7 +2180,7 @@ def test_a_revision_checks_the_validator_and_can_replay_the_same_edit(
     assert _patch(client, path, {"text": "Second"}, headers).status_code == 428
     updated = _patch(client, path, {"text": "Second"}, headers, etag=etag)
     assert updated.status_code == 200 and updated.json()["revision"] == 2
-    assert updated.headers["etag"] == client.get(path, headers=headers).headers["etag"]
+    assert updated.headers["etag"] == _state_of(client.get(path, headers=headers).headers["etag"])
     assert _patch(client, path, {"text": "Second"}, headers, etag=etag).json()["revision"] == 2
     stale = _patch(client, path, {"text": "Other edit"}, headers, etag=etag)
     assert stale.status_code == 412
@@ -2138,7 +2248,7 @@ def test_editing_a_fallen_back_selection_queues_another_pass_to_the_head(
     revised = _patch(client, path, {"select": {"limit": 1}}, owner, etag=retitled.headers["etag"])
     assert revised.status_code == 200, revised.text
     assert revised.json()["drawn_on"]["version"] == current
-    assert revised.json()["drawn_on"]["retention"] == "kept"
+    assert client.get(path).json()["drawn_on"]["retention"] == "kept"
     assert "fallback" not in revised.json()["drawn_on"]
     with store.transaction() as tx:
         pending = tx.fetch_one(
@@ -2172,7 +2282,7 @@ def test_an_admin_changes_only_listed_and_unpublishing_hides_all_revisions(
     assert listed.status_code == 200 and listed.json()["listed"] is True
     assert listed.json()["title"] == "Published"
     hidden = _patch(client, path, {"published": False}, owner, etag=listed.headers["etag"])
-    assert hidden.status_code == 204
+    assert hidden.status_code == 200
     assert client.get(path, headers=owner).json()["listed"] is False
     assert client.get(path + "?revision=1").status_code == 404
     assert client.get(path + "?revision=1", headers=owner).json()["title"] == "Published"
@@ -2196,13 +2306,13 @@ def test_page_fix_pins_owned_live_items_in_one_batch_and_expands_the_frozen_revi
         headers=owner,
     )
     path, etag = page.headers["location"], page.headers["etag"]
-    fixed = _patch(client, path, {"fix": True}, owner, etag=etag)
+    fixed = _fix(client, path, owner, etag=etag)
     assert fixed.status_code == 200, fixed.text
     expanded = client.get(path + "?expand=items").json()["items"]
     assert (expanded[0]["revision"], expanded[0]["source"]["version"]) == (2, version)
-    assert expanded[0]["payload"]["rows"] == owned.json()["payload"]["rows"]
+    assert expanded[0]["payload"]["rows"]
     assert expanded[1]["revision"] == 1 and "version" not in expanded[1]["source"]
-    assert _patch(client, path, {"fix": True}, owner, etag=etag).json()["revision"] == 2
+    assert _fix(client, path, owner, etag=etag).json()["revision"] == 2
     owner_rows = _sql(
         "SELECT count FROM datasets.daily_count WHERE class = 'component' AND caller_key = %s",
         "website-user",
@@ -2249,49 +2359,62 @@ def test_strict_page_fix_rejects_live_items_and_stale_replays(
         _PATH, json={"kind": "note", "items": ["comp_" + "0" * 26]}, headers=owner
     )
     assert (malformed.status_code, malformed.json()["code"]) == (400, "request_invalid")
-    strict = {"fix": True, "require_snapshot": True}
-    assert client.post(_PATH, json={**page_body, **strict}, headers=owner).status_code == 400
+    for member in ({"fix": True}, {"require_snapshot": True}):
+        assert client.post(_PATH, json={**page_body, **member}, headers=owner).status_code == 400
     page = client.post(_PATH, json=page_body, headers=owner)
     assert page.status_code == 201, page.text
     path, etag = page.headers["location"], page.headers["etag"]
-    for invalid in ({"require_snapshot": True}, {"fix": True, "require_snapshot": False}):
+    for invalid in ({"fix": True}, {"require_snapshot": True}):
         assert _patch(client, path, invalid, owner, etag=etag).status_code == 400
+    for invalid in ({"require_snapshot": False}, {"title": "Fixed"}):
+        assert _fix(client, path, owner, etag=etag, **invalid).status_code == 400
+    assert _fix(client, path, owner).json()["code"] == "precondition_required"
     assert (
-        _patch(
-            client, owned.headers["location"], strict, owner, etag=owned.headers["etag"]
+        _fix(
+            client,
+            owned.headers["location"],
+            owner,
+            require_snapshot=True,
+            etag=owned.headers["etag"],
         ).status_code
         == 400
     )
 
     outside_path = outside.headers["location"]
     hidden = _patch(client, outside_path, {"published": False}, other, etag=outside.headers["etag"])
-    assert hidden.status_code == 204, hidden.text
+    assert hidden.status_code == 200, hidden.text
     assert client.get(path + "?expand=items").json()["items"][1] == outside_id
-    refused = _patch(client, path, strict, owner, etag=etag)
+    refused = _fix(client, path, owner, require_snapshot=True, etag=etag)
     assert (refused.status_code, refused.json()["pointer"]) == (400, "/require_snapshot")
-    assert client.get(path, headers=owner).headers["etag"] == etag
+    assert _state_of(client.get(path, headers=owner).headers["etag"]) == etag
     assert client.get(owned.headers["location"]).json()["revision"] == 1
 
     visible = _patch(client, outside_path, {"published": True}, other, etag=hidden.headers["etag"])
     assert visible.status_code == 200, visible.text
-    assert _patch(client, path, strict, owner, etag=etag).status_code == 400
-    selected = {**strict, "items": [owned_id]}
-    fixed = _patch(client, path, selected, owner, etag=etag)
-    assert fixed.status_code == 200 and fixed.json()["revision"] == 2, fixed.text
-    assert fixed.headers["etag"] == client.get(path, headers=owner).headers["etag"]
+    assert _fix(client, path, owner, require_snapshot=True, etag=etag).status_code == 400
+    chosen = _patch(client, path, {"items": [owned_id]}, owner, etag=etag)
+    assert chosen.status_code == 200, chosen.text
+    etag = chosen.headers["etag"]
+    fixed = _fix(client, path, owner, require_snapshot=True, etag=etag)
+    assert fixed.status_code == 200 and fixed.json()["revision"] == 3, fixed.text
+    assert schema_errors("ComponentStored", fixed.json()) == []
+    assert fixed.headers["etag"] == _state_of(client.get(path, headers=owner).headers["etag"])
     with presentation.transaction() as tx:
         saved = tx.fetch_one(
             "SELECT editing_state FROM presentation.v2_component_revision "
-            "WHERE component_id = %s AND revision = 2",
+            "WHERE component_id = %s AND revision = 3",
             (page.json()["id"],),
         )
     assert "require_snapshot" not in saved["editing_state"]
-    assert _patch(client, path, selected, owner, etag=etag).json()["revision"] == 2
+    again = _fix(client, path, owner, require_snapshot=True, etag=etag)
+    assert (again.status_code, again.json()) == (200, fixed.json())
+    # A fix with another body is another request, whose If-Match names a state that has gone.
+    assert _fix(client, path, owner, etag=etag).status_code == 412
 
     updated = _patch(client, path, {"items": [outside_id]}, owner, etag=fixed.headers["etag"])
     assert updated.status_code == 200, updated.text
     assert "since" in client.get(path + "?expand=items").json()["items"][0]["drawn_on"]
-    replay = _patch(client, path, selected, owner, etag=etag)
+    replay = _fix(client, path, owner, require_snapshot=True, etag=etag)
     assert (replay.status_code, replay.headers["etag"]) == (412, _state_of(updated.headers["etag"]))
 
 
@@ -2327,20 +2450,19 @@ def test_a_page_fix_succeeds_when_a_member_is_taken_down_after_the_batch_commits
     commit = write._commit_batch
 
     def take_down_after_commit(*args):
-        committed, recorded_here = commit(*args)
+        committed, recorded_here, read = commit(*args)
         if recorded_here and len(committed) == 3:
             with store.transaction() as tx:
                 v2_versions.insert_withdrawal(
                     tx, version_id=first, withdrawn_by="operator", reason="test_takedown"
                 )
-        return committed, recorded_here
+        return committed, recorded_here, read
 
     monkeypatch.setattr(write, "_commit_batch", take_down_after_commit)
     path, etag = page.headers["location"], page.headers["etag"]
-    strict = {"fix": True, "require_snapshot": True}
-    changed = _patch(client, path, strict, owner, etag=etag)
+    changed = _fix(client, path, owner, require_snapshot=True, etag=etag)
     assert changed.status_code == 200, changed.text
-    replay = _patch(client, path, strict, owner, etag=etag)
+    replay = _fix(client, path, owner, require_snapshot=True, etag=etag)
     assert replay.status_code == 200 and replay.headers["etag"] == changed.headers["etag"]
     expanded = client.get(path + "?expand=items").json()["items"]
     assert expanded[0] == card_ids[0]
@@ -2363,15 +2485,14 @@ def test_a_strict_page_fix_requires_nested_page_items_to_be_fixed(
     assert inner.status_code == 201, inner.text
     outer = client.post(_PATH, json={"kind": "page", "items": [inner.json()["id"]]}, headers=owner)
     assert outer.status_code == 201, outer.text
-    strict = {"fix": True, "require_snapshot": True}
     path, etag = outer.headers["location"], outer.headers["etag"]
-    refused = _patch(client, path, strict, owner, etag=etag)
+    refused = _fix(client, path, owner, require_snapshot=True, etag=etag)
     assert (refused.status_code, refused.json()["pointer"]) == (400, "/require_snapshot")
-    inner_fixed = _patch(
-        client, inner.headers["location"], strict, owner, etag=inner.headers["etag"]
+    inner_fixed = _fix(
+        client, inner.headers["location"], owner, require_snapshot=True, etag=inner.headers["etag"]
     )
     assert inner_fixed.status_code == 200, inner_fixed.text
-    outer_fixed = _patch(client, path, strict, owner, etag=etag)
+    outer_fixed = _fix(client, path, owner, require_snapshot=True, etag=etag)
     assert outer_fixed.status_code == 200, outer_fixed.text
 
 
@@ -2396,7 +2517,7 @@ def test_a_page_reads_live_exactly_when_a_strict_fix_of_the_same_items_is_refuse
     def fix(made, **options):
         path = f"{_PATH}/{made['id']}"
         etag = client.get(path, headers=owner).headers["etag"]
-        return _patch(client, path, {"fix": True, **options}, owner, etag=etag)
+        return _fix(client, path, owner, etag=etag, **options)
 
     card, outside = create(source)["id"], create(source, mint(sub="other"))["id"]
     assert "live" not in client.get(f"{_PATH}/{card}").json()
@@ -2415,7 +2536,6 @@ def test_a_page_reads_live_exactly_when_a_strict_fix_of_the_same_items_is_refuse
         assert made["live"] is before, name
         fixed = fix(made)
         assert fixed.status_code == 200 and fixed.json()["live"] is after, name
-        assert _body_of(fixed.headers["etag"]) == strong_etag(fixed.content)
         strict = fix(made, require_snapshot=True)
         assert strict.status_code == (400 if after else 200), (name, strict.text)
         reads = {
@@ -2444,7 +2564,7 @@ def test_a_page_reads_live_exactly_when_a_strict_fix_of_the_same_items_is_refuse
     for end, strict in ((unpublish, 200), (withdraw, 400)):
         note = create({"kind": "note", "text": end.__name__})
         holder, path = page(note["id"]), f"{_PATH}/{note['id']}"
-        assert end(path, client.get(path, headers=owner).headers["etag"]).status_code in {200, 204}
+        assert end(path, client.get(path, headers=owner).headers["etag"]).status_code == 200
         assert client.get(f"{_PATH}/{holder['id']}").json()["live"] is True, end.__name__
         assert fix(holder, require_snapshot=True).status_code == strict, end.__name__
 
@@ -2468,7 +2588,7 @@ def test_a_fix_of_a_page_snapshotted_in_v1_conflicts_until_the_map_records_its_f
     assert client.get(path, headers=owner).json()["live"] is True
     outer = client.post(_PATH, json={"kind": "page", "items": [page]}, headers=owner)
     holder = outer.headers["location"]
-    pinned = _patch(client, holder, {"fix": True}, owner, etag=outer.headers["etag"])
+    pinned = _fix(client, holder, owner, etag=outer.headers["etag"])
     assert pinned.status_code == 200, pinned.text
     LiveShareStore(store=presentation).snapshot_share(
         share_id="LivePage",
@@ -2479,21 +2599,24 @@ def test_a_fix_of_a_page_snapshotted_in_v1_conflicts_until_the_map_records_its_f
     snapshotted = client.get(path, headers=owner)
     assert snapshotted.json()["live"] is True
     etag = snapshotted.headers["etag"]
-    for patch in ({"fix": True}, {"fix": True, "require_snapshot": True}):
-        result = _patch(client, path, patch, owner, etag=etag)
+    for body in ({}, {"require_snapshot": True}):
+        result = _fix(client, path, owner, etag=etag, **body)
         assert (result.status_code, result.json()["code"]) == (412, "edit_conflict")
 
     assert legacy._map(presentation, store, copies).deferred == 0
     mapped = client.get(path, headers=owner)
     assert (mapped.json()["revision"], mapped.json()["live"]) == (2, False)
-    strict = {"fix": True, "require_snapshot": True}
-    fixed = _patch(client, path, strict, owner, etag=mapped.headers["etag"])
+    fixed = _fix(client, path, owner, require_snapshot=True, etag=mapped.headers["etag"])
     assert fixed.status_code == 200 and fixed.json()["live"] is False, fixed.text
     # The outer page holds revision 1, recorded with a live item, and both bodies say so.
     expanded = client.get(holder, params={"expand": "items"}).json()
     assert (expanded["live"], expanded["items"][0]["live"]) == (True, True)
-    refused = _patch(
-        client, holder, strict, owner, etag=client.get(holder, headers=owner).headers["etag"]
+    refused = _fix(
+        client,
+        holder,
+        owner,
+        require_snapshot=True,
+        etag=client.get(holder, headers=owner).headers["etag"],
     )
     assert (refused.status_code, refused.json()["pointer"]) == (400, "/require_snapshot")
 
@@ -2539,14 +2662,12 @@ def test_curating_an_ownerless_mapped_card_keeps_its_drawing(
     assert ("component", card) in dataset._holders(store, dataset._DERIVED)
 
 
-@pytest.mark.parametrize(
-    "change", [{"fix": True, "require_snapshot": True}, {"title": "First"}], ids=["fix", "title"]
-)
+@pytest.mark.parametrize("change", [None, {"title": "First"}], ids=["fix", "title"])
 def test_a_write_another_edit_follows_before_its_response_answers_the_state_it_stored(
     store, presentation, tmp_path, monkeypatch, change
 ):
-    """When another edit lands between a write's commit and its response, the answer is 204
-    with the validator of the state the write stored, which the later edit has made stale."""
+    """When another edit lands between a write's commit and its response, the answer is the state
+    the write stored and its validator, which the later edit has made stale."""
     from dfo_apis.v2 import component_writes
 
     owner = install_signer(tmp_path, monkeypatch)()
@@ -2570,43 +2691,15 @@ def test_a_write_another_edit_follows_before_its_response_answers_the_state_it_s
         return written
 
     monkeypatch.setattr(component_writes, "write_components", write_then_edit)
-    answer = _patch(client, path, change, owner, etag=page.headers["etag"])
-    assert (answer.status_code, answer.content) == (204, b""), answer.text
+    if change is None:
+        answer = _fix(client, path, owner, require_snapshot=True, etag=page.headers["etag"])
+    else:
+        answer = _patch(client, path, change, owner, etag=page.headers["etag"])
+    assert (answer.status_code, answer.json()["revision"]) == (200, 2), answer.text
     assert answer.headers["etag"] == _state_of(between[0])
     assert client.get(path, params={"revision": 2}, headers=owner).json()["revision"] == 2
     stale = _patch(client, path, {"title": "Unseen"}, owner, etag=answer.headers["etag"])
     assert (stale.status_code, stale.json()["code"]) == (412, "edit_conflict")
-
-
-def test_a_strict_page_fix_whose_read_back_cannot_draw_answers_its_stored_state(
-    store, presentation, tmp_path, monkeypatch
-):
-    """A strict fix confirms against the stored revision. When the read of the fixed page
-    then fails, the fix is stored and answers 204 with the page's new validator."""
-    from dfo_apis.v2 import component_writes
-
-    owner = install_signer(tmp_path, monkeypatch)()
-    client, rig = _writer_client(store, presentation, tmp_path)
-    assert rig.post().status_code == 201
-    card = client.post(
-        _PATH, json={"kind": "source", "source": {"dataset": rig.dataset}}, headers=owner
-    )
-    page = client.post(_PATH, json={"kind": "page", "items": [card.json()["id"]]}, headers=owner)
-    assert page.status_code == 201, page.text
-    path = page.headers["location"]
-
-    def unavailable(*_args, **_kwargs):
-        raise ProblemError("service_unavailable", detail="The read-back is unavailable.")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(component_writes, "_plain", unavailable)
-        fixed = _patch(
-            client, path, {"fix": True, "require_snapshot": True}, owner, etag=page.headers["etag"]
-        )
-    assert (fixed.status_code, fixed.content) == (204, b""), fixed.text
-    stored = client.get(path, headers=owner)
-    assert (stored.json()["revision"], stored.json()["live"]) == (2, False)
-    assert fixed.headers["etag"] == _state_of(stored.headers["etag"])
 
 
 def test_a_second_snapshot_of_an_edited_card_preserves_both_drawings(
@@ -2761,7 +2854,8 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     assert _sql("SELECT count(*) FROM datasets.daily_count WHERE class = 'component'") == [(0,)]
     response = client.post(_PATH, json={**body, "select": {"intent": {}}}, headers=headers)
     assert response.status_code == 201, response.text
-    card = response.json()
+    path = response.headers["location"]
+    card = client.get(path).json()
     assert not schema_errors("Component", card)
     assert "chart" not in card["payload"]
     drawing = _drawing_client(presentation, rig)
@@ -2776,12 +2870,10 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     assert chart["resolved_payload"]["component_id"] == card["id"]
     assert chart["resolved_payload"]["revision"] == 1
     assert card["payload"]["rows"]
-    path = response.headers["location"]
-    assert client.get(path).json() == card
     assert client.get(path + "?format=csv").status_code == 200
     updated = _patch(client, path, {"title": None}, headers, etag=response.headers["etag"])
     assert updated.status_code == 200, updated.text
-    assert "chart" not in updated.json()["payload"]
+    assert "chart" not in client.get(path).json()["payload"]
     redrawn = drawing.get(DRAWING_PATH.format(component_id=card["id"]), headers=_FIRST_PARTY)
     next_chart = redrawn.json()["payload"]["chart"]
     assert next_chart["resolved_payload"]["revision"] == 2
@@ -2793,7 +2885,7 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     assert saved.status_code == 200 and saved.json()["payload"]["chart"] == chart, saved.text
     assert saved.headers["cache-control"] == "no-store" and "etag" not in saved.headers
     hidden = _patch(client, path, {"published": False}, headers, etag=updated.headers["etag"])
-    assert hidden.status_code == 204
+    assert hidden.status_code == 200
     assert drawing.get(saved_url, headers=_FIRST_PARTY).status_code == 404
     owned = drawing.get(saved_url, headers=_FIRST_PARTY | headers)
     assert owned.json()["payload"]["chart"] == chart
@@ -2817,7 +2909,7 @@ def test_publishing_a_private_drawing_starts_public_history_at_publication(
     private = client.post(_PATH, json=source, headers=owner)
     assert private.status_code == 201, private.text
     path = private.headers["location"]
-    assert private.json()["history"][0]["revision"] == 1
+    assert client.get(path, headers=owner).json()["history"][0]["revision"] == 1
     assert client.get(path).status_code == 404
     public = _patch(client, path, {"published": True}, owner, etag=private.headers["etag"])
     assert public.status_code == 200, public.text
@@ -2861,8 +2953,9 @@ def test_a_valid_citation_is_permanent_and_the_signed_in_accounts_51st_is_refuse
         created = client.post(_PATH, json={**body, "title": f"Citation {i}"}, headers=headers)
         assert created.status_code == 201, created.text
         assert created.json()["kind"] == "citation"
-        assert created.json()["cite_as"].endswith(f"/v/{cv}")
-    url = created.json()["links"]["version"]
+    cited = client.get(created.headers["location"]).json()
+    assert cited["cite_as"].endswith(f"/v/{cv}")
+    url = cited["links"]["version"]
     facts = rig.client.get(url)
     assert facts.status_code == 200 and facts.json()["retention"] == "permanent"
     refused = client.post(_PATH, json={**body, "title": "Citation 51"}, headers=headers)
@@ -2872,7 +2965,7 @@ def test_a_valid_citation_is_permanent_and_the_signed_in_accounts_51st_is_refuse
     assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'cite'") == [(50,)]
     assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(50,)]
     path, etag = created.headers["location"], created.headers["etag"]
-    assert client.delete(path, headers={**headers, "If-Match": etag}).status_code == 204
+    assert client.delete(path, headers={**headers, "If-Match": etag}).status_code == 200
     assert rig.client.get(url).json()["retention"] == "permanent"
 
 
@@ -2897,7 +2990,7 @@ def test_website_citations_are_owned_by_the_website_and_have_no_daily_count(
     assert _patch(client, path, {"title": "ordinary user"}, mint(), etag=etag).status_code == 404
     revised = _patch(client, path, {"title": "updated"}, website, etag=etag)
     assert (revised.status_code, revised.json()["code"]) == (400, "request_invalid")
-    assert client.delete(path, headers={**website, "If-Match": etag}).status_code == 204
+    assert client.delete(path, headers={**website, "If-Match": etag}).status_code == 200
 
 
 def test_a_citation_needs_a_fixed_source_and_a_signed_in_or_first_party_owner(
@@ -2926,15 +3019,17 @@ def test_a_citation_needs_a_fixed_source_and_a_signed_in_or_first_party_owner(
             )
     assert _sql("SELECT count FROM datasets.daily_count WHERE class IN ('cite', 'component')") == []
     plain = client.post(_PATH, json={"kind": "source", "source": source}, headers=owner)
-    assert plain.status_code == 201 and "version" not in plain.json()["links"]
-    assert "cite_as" not in plain.json()
+    assert plain.status_code == 201, plain.text
+    read = client.get(plain.headers["location"]).json()
+    assert "version" not in read["links"] and "cite_as" not in read
     cited = _patch(
         client, plain.headers["location"], {"cite": True}, owner, etag=plain.headers["etag"]
     )
     assert (cited.status_code, cited.json()["code"]) == (400, "request_invalid")
     citation = client.post(_PATH, json=body, headers=owner)
     assert citation.status_code == 201, citation.text
-    assert citation.json()["links"]["version"].endswith(f"/versions/{cv}")
+    cited = client.get(citation.headers["location"]).json()
+    assert cited["links"]["version"].endswith(f"/versions/{cv}")
     assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'cite'") == [(1,)]
     path, etag = citation.headers["location"], citation.headers["etag"]
     for patch in ({"title": "Retitle"}, {"published": False}):
@@ -3050,7 +3145,7 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
         client=client,
         rig=rig,
         version=version,
-        native=native.json(),
+        native=client.get(native.headers["location"]).json(),
         read=read,
         drawing=drawing,
         payload=payload,
@@ -3200,6 +3295,8 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     live = client.post(_PATH, json=card, headers=guest).json()["id"]
     *of_version, not_kept = warnings(live)
     assert (of_version, not_kept["code"]) == ([overlap, unlisted, projected], "not_kept")
+    until = datetime.fromisoformat(not_kept["params"]["expires_at"])
+    assert f"until {until.day} {until:%B %Y}." in not_kept["detail"]
     note = client.post(_PATH, json={"kind": "note", "text": "Aid"}, headers=guest).json()["id"]
     notes = client.post(_PATH, json={"kind": "page", "items": [note]}, headers=guest).json()["id"]
     assert (warnings(note), warnings(notes)) == (None, None)
@@ -3608,7 +3705,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     hidden_page = _patch(
         client, live_path, {"published": False}, owner, etag=amended.headers["etag"]
     )
-    assert hidden_page.status_code == 204, hidden_page.text
+    assert hidden_page.status_code == 200, hidden_page.text
     alias = f"{_PATH}/{live_share}"
     assert client.get(alias, follow_redirects=False).status_code == 404
     redirected = client.get(alias, headers=owner, follow_redirects=False)
@@ -3679,10 +3776,9 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
         archived = client.get(url, headers=headers)
         assert archived.status_code == 200, archived.status_code
         assert reads[-1] == second_ref
-    fixed = _patch(
+    fixed = _fix(
         client,
         live_path,
-        {"fix": True},
         owner,
         etag=client.get(live_path, headers=owner).headers["etag"],
     )
@@ -3780,11 +3876,12 @@ def test_edit_of_mapped_snapshot_keeps_the_canonical_version(
     page = legacy.mapping.mapped_component_id(presentation, "oldOneAb")
     owner = install_signer(tmp_path, monkeypatch)()
     client, _ = _writer_client(store, presentation, tmp_path)
-    for patch in ({"title": "Saved"}, {"fix": True}):
-        path = f"{_PATH}/{page}"
-        updated = _patch(
-            client, path, patch, owner, etag=client.get(path, headers=owner).headers["etag"]
-        )
+    path = f"{_PATH}/{page}"
+    for write in (
+        functools.partial(_patch, client, path, {"title": "Saved"}),
+        functools.partial(_fix, client, path),
+    ):
+        updated = write(owner, etag=client.get(path, headers=owner).headers["etag"])
         assert updated.status_code == 200, updated.text
     with presentation.transaction() as tx:
         frames = tx.fetch_all(
@@ -3932,10 +4029,9 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
     if outcome != "rebuilt":
         # A fix of a page whose cards already have a fixed version pins them as they are.
         live_path = live.headers["location"]
-        pinned = _patch(
+        pinned = _fix(
             client,
             live_path,
-            {"fix": True},
             owner,
             etag=client.get(live_path, headers=owner).headers["etag"],
         )
@@ -3954,8 +4050,8 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
 
     patches = [
         ({"title": "Updated"}, owner),
-        ({"fix": True}, owner),
-        ({"fix": True, "require_snapshot": True}, owner),
+        ({}, owner),
+        ({"require_snapshot": True}, owner),
     ]
     if withdrawn:
         patches.append(
@@ -3963,7 +4059,10 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
         )
     for revision, (patch, headers) in enumerate(patches, start=2):
         before = client.get(path, headers=owner)
-        updated = _patch(client, path, patch, headers, etag=before.headers["etag"])
+        if patch.keys() <= {"require_snapshot"}:
+            updated = _fix(client, path, headers, etag=before.headers["etag"], **patch)
+        else:
+            updated = _patch(client, path, patch, headers, etag=before.headers["etag"])
         assert updated.status_code == 200, updated.text
         assert updated.json()["revision"] == revision
         projection = client.get(path, params={"expand": "items"}, headers=owner)

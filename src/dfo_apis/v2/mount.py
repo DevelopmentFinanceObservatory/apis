@@ -440,7 +440,6 @@ def build_v2_app(
                 component_writes_router(
                     presentation=presentation,
                     datasets=cell.get,
-                    legacy_frames=saved_frames,
                     allowed_origins=origins,
                 ),
             )

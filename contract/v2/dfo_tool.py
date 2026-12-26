@@ -956,9 +956,7 @@ def tool_run_steps(api: Api, args: dict) -> tuple[str, Any, dict | None]:
 
 
 def tool_chart(api: Api, args: dict) -> tuple[str, Any, dict | None]:
-    body: dict = {
-        k: args[k] for k in ("kind", "title", "text", "select", "items", "fix") if k in args
-    }
+    body: dict = {k: args[k] for k in ("kind", "title", "text", "select", "items") if k in args}
     if "dataset" in args:
         body["source"] = {
             "dataset": args["dataset"],
@@ -979,12 +977,17 @@ def tool_chart(api: Api, args: dict) -> tuple[str, Any, dict | None]:
             )
             err.body["next"] = [{"method": "GET", "href": f"/v2/components/{args['component']}"}]
             raise err
-        r = api.request(
-            "PATCH",
-            f"/v2/components/{args['component']}",
-            content=json.dumps(body).encode(),
-            headers={"If-Match": etag, "Content-Type": "application/merge-patch+json"},
-        )
+        here = f"/v2/components/{args['component']}"
+        if body or "fix" not in args:
+            r = api.request(
+                "PATCH",
+                here,
+                content=json.dumps(body).encode(),
+                headers={"If-Match": etag, "Content-Type": "application/merge-patch+json"},
+            )
+            etag = r.headers.get("etag", etag)
+        if "fix" in args and not (body and is_problem(r)):
+            r = api.request("POST", f"{here}/fix", json_body={}, headers={"If-Match": etag})
     else:
         # Each call makes its own component. The agent never sees the key.
         r = api.request(
@@ -993,6 +996,10 @@ def tool_chart(api: Api, args: dict) -> tuple[str, Any, dict | None]:
             json_body=body,
             headers={"Idempotency-Key": secrets.token_urlsafe(24)},
         )
+    if is_problem(r):
+        return render_problem(api, r.json()), r.json(), None
+    # A write answers the stored state; the read draws it.
+    r = api.request("GET", f"/v2/components/{r.json()['id']}")
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
     component = r.json()
@@ -1049,6 +1056,8 @@ def component_text(api: Api, component: dict, image: httpx.Response | None) -> s
     lines += [
         f"Warning {w['code']}: {w.get('detail', '')}" for w in component.get("warnings") or []
     ]
+    if any(w["code"] == "not_kept" for w in component.get("warnings") or []):
+        lines.append("A component made by a signed-in caller keeps its data.")
     lines.append(
         f"Revisions: {len(component.get('revisions', []))}. To revise, call chart with "
         f'"component": "{component["id"]}" and "revision": {component["revision"]}.'

@@ -13,8 +13,6 @@ A fixture with `"apply_edits": true` applies an edit (set, clear or both) to its
 when no `set_edits` rule matches, so roles merge by key as the contract design section 5 says. Route 4 answers
 the problem named in an `X-Mock-Fault` header (capacity_exhausted or model_unavailable) so a
 replay can see the two 503s of journey (i), which the mock has no load or model to cause.
-With `X-Mock-Fault: undrawn`, a PATCH that is stored answers the 204 the service sends when it
-cannot draw the new state.
 """
 
 from __future__ import annotations
@@ -2055,12 +2053,12 @@ def draw(ctx: Ctx, req: dict) -> tuple[dict | None, Response | None]:
     }, None
 
 
-def view_refusal(ctx: Ctx, kind: str, data: dict) -> Response | None:
+def view_refusal(ctx: Ctx, kind: str, data: dict, *, pointer: str = "") -> Response | None:
     """The refusal of a view on a kind other than line and bar."""
     if data.get("view") is None or kind in {"line", "bar"}:
         return None
     return ctx.problem(
-        "request_invalid", "Only a line or bar component takes a view.", pointer="/view"
+        "request_invalid", "Only a line or bar component takes a view.", pointer=f"{pointer}/view"
     )
 
 
@@ -2075,6 +2073,66 @@ def layout_refusal(ctx: Ctx, body: dict) -> Response | None:
             "request_invalid", "Give the layout one entry per page item.", pointer="/layout"
         )
     return None
+
+
+def stored(ctx: Ctx, component: dict, **kwargs: Any) -> Response:
+    """The answer to a write: the component as stored, without its drawing."""
+    view = component_view(ctx.world, component)
+    for name in ("payload", "warnings", "links", "cite_as"):
+        view.pop(name, None)
+    if drawn := view.get("drawn_on"):
+        view["drawn_on"] = {name: drawn[name] for name in ("version", "since", "fallback")}
+    if component.get("withdrawn"):
+        view["withdrawn"] = True
+    kwargs["headers"] = {
+        "ETag": withdrawal_validator(component),
+        "Cache-Control": f"{CACHE['no-store']}, no-transform",
+        **kwargs.get("headers", {}),
+    }
+    return ctx.json(view, **kwargs)
+
+
+def new_component(ctx: Ctx, data: dict, drawn: dict) -> dict:
+    """Store the component `data` asks for, drawn as `drawn`."""
+    owner = ctx.subject
+    ctx.world.component_seq += 1
+    cid = ulid("comp_", f"{ctx.world.name}/{ctx.world.component_seq}")
+    expires = drawn.pop("_expires", None)
+    body = {
+        "id": cid,
+        "kind": data["kind"],
+        "revision": 1,
+        **{
+            k: data[k]
+            for k in ("view", "title", "text", "source", "select", "items", "layout")
+            if k in data
+        },
+        **drawn,
+        "published": data.get("published", True),
+        "listed": data.get("listed", False),
+        "created_at": iso(NOW),
+    }
+    body.setdefault("links", {})["image"] = f"/v2/components/{cid}?format=png"
+    if data["kind"] == "citation":
+        vid = drawn["drawn_on"]["version"]
+        body["cite_as"] = cite_as(vid)
+        body["links"]["version"] = f"/v2/datasets/{data['source']['dataset']}/versions/{vid}"
+        ctx.world.cited.add(vid)
+    if not owner and drawn:
+        until = parse_iso(expires)
+        body["warnings"] = [
+            {
+                "code": "not_kept",
+                "severity": "info",
+                "detail": f"The data shown here is kept until {until.day} {until:%B %Y}.",
+                "params": {"version": drawn["drawn_on"]["version"], "expires_at": expires},
+            }
+        ]
+    component = {"id": cid, "owner": owner, "revision": 1, "revs": [body]}
+    ctx.world.components[cid] = component
+    if not owner:
+        ctx.world.components_today += 1
+    return component
 
 
 def post_components(ctx: Ctx) -> Response:
@@ -2119,74 +2177,36 @@ def post_components(ctx: Ctx) -> Response:
                 "Send a new key to create another component.",
             )
         replayed = ctx.world.components[made]
-        return ctx.json(
-            component_view(ctx.world, replayed),
-            headers={"Location": f"/v2/components/{made}"},
-            digest=True,
-            state=owner_state(ctx, replayed),
-        )
-    if not owner and ctx.world.components_today >= 50:
+        return stored(ctx, replayed, headers={"Location": f"/v2/components/{made}"})
+    inline = sum(isinstance(item, dict) for item in data.get("items", []))
+    if not owner and ctx.world.components_today + inline >= 50:
         return ctx.problem(
             "allowance_exhausted",
             "50 components a day for callers without a token.",
             retry_after=43200,
         )
-    for item in data.get("items", []):
-        if item not in ctx.world.components:
-            return ctx.problem("not_found", f"No component has the id {item}.")
+    drafts = []
+    for index, item in enumerate(data.get("items", [])):
+        if isinstance(item, str):
+            if item not in ctx.world.components:
+                return ctx.problem("not_found", f"No component has the id {item}.")
+            continue
+        drawn, bad = draw(ctx, item)
+        if bad := bad or view_refusal(ctx, item["kind"], item, pointer=f"/items/{index}"):
+            return bad
+        drafts.append((item, drawn))
     drawn, bad = draw(ctx, data)
     if bad:
         return bad
-    if owner and (bad := daily_write(ctx)):
+    if owner and (bad := daily_write(ctx, 1 + len(drafts))):
         return bad
-    ctx.world.component_seq += 1
-    cid = ulid("comp_", f"{ctx.world.name}/{ctx.world.component_seq}")
-    expires = drawn.pop("_expires", None)
-    body = {
-        "id": cid,
-        "kind": data["kind"],
-        "revision": 1,
-        **{
-            k: data[k]
-            for k in ("view", "title", "text", "source", "select", "items", "layout")
-            if k in data
-        },
-        **drawn,
-        "published": data.get("published", True),
-        "listed": data.get("listed", False),
-        "created_at": iso(NOW),
-    }
-    body.setdefault("links", {})["image"] = f"/v2/components/{cid}?format=png"
-    if citation:
-        vid = drawn["drawn_on"]["version"]
-        body["cite_as"] = cite_as(vid)
-        body["links"]["version"] = f"/v2/datasets/{data['source']['dataset']}/versions/{vid}"
-    if not owner and drawn:
-        body["warnings"] = [
-            {
-                "code": "not_kept",
-                "severity": "info",
-                "detail": (
-                    f"Made without a token, this component keeps nothing. Version {drawn['drawn_on']['version']} expires on "
-                    f"{expires[:10]}. A signed-in caller's component keeps it."
-                ),
-                "params": {"version": drawn["drawn_on"]["version"], "expires_at": expires},
-            }
-        ]
-    component = {"id": cid, "owner": owner, "revision": 1, "revs": [body]}
-    ctx.world.components[cid] = component
+    made_items = iter([new_component(ctx, item, drawing)["id"] for item, drawing in drafts])
+    if "items" in data:
+        data["items"] = [i if isinstance(i, str) else next(made_items) for i in data["items"]]
+    component = new_component(ctx, data, drawn)
+    cid, body = component["id"], component["revs"][0]
     ctx.world.creates[(owner, keys[0])] = (sent, cid)
-    if citation:
-        ctx.world.cited.add(drawn["drawn_on"]["version"])
-    if not owner:
-        ctx.world.components_today += 1
-    response = ctx.json(
-        component_view(ctx.world, component),
-        status=201,
-        headers={"Location": f"/v2/components/{cid}"},
-        digest=True,
-        state=owner_state(ctx, component),
-    )
+    response = stored(ctx, component, status=201, headers={"Location": f"/v2/components/{cid}"})
     if (
         ctx.world.fixture.get("components", {}).get("conflict_once")
         and not ctx.world.conflicted
@@ -2201,17 +2221,17 @@ def post_components(ctx: Ctx) -> Response:
     return response
 
 
-def daily_write(ctx: Ctx) -> Response | None:
-    """Count one component write of a signed-in subject by the day, or refuse it at the limit.
+def daily_write(ctx: Ctx, writes: int = 1) -> Response | None:
+    """Count the component writes of a signed-in subject by the day, or refuse them at the limit.
     The curator's token is first-party, which has no daily limit."""
     if ctx.curator:
         return None
     limit = SPEC["x-limits"]["signed-in"]["component_writes"]["day"]
-    if ctx.world.component_writes[ctx.subject] >= limit:
+    if ctx.world.component_writes[ctx.subject] + writes > limit:
         return ctx.problem(
             "allowance_exhausted", f"{limit} component writes a day.", retry_after=43200
         )
-    ctx.world.component_writes[ctx.subject] += 1
+    ctx.world.component_writes[ctx.subject] += writes
     return None
 
 
@@ -2330,7 +2350,7 @@ def token_refusal(ctx: Ctx) -> Response | None:
 
 
 def write_key(ctx: Ctx, id: str, patch: dict | None = None) -> tuple:
-    """What makes a PATCH or DELETE the same request as an earlier one."""
+    """What makes a PATCH, fix or DELETE the same request as an earlier one."""
     match = ctx.request.headers.get("if-match")
     return ctx.subject, ctx.request.method, id, match, canonical(by_value(patch or {}))
 
@@ -2419,29 +2439,24 @@ def has_live_item(world: World, items: list[str], pins: dict[str, int]) -> bool:
     return False
 
 
-def patched(ctx: Ctx, component: dict, patch: dict) -> Response:
-    """The answer to a stored `patch`: an unpublish, and a patch whose new state is not drawn,
-    answer 204 with no representation."""
-    undrawn = ctx.request.headers.get("x-mock-fault") == "undrawn"
-    if patch.get("published") is False or undrawn:
-        headers = {
-            "ETag": withdrawal_validator(component),
-            "Cache-Control": f"{CACHE['no-store']}, no-transform",
-        }
-        return Response(status_code=204, headers=ctx.headers("no-store", headers))
-    return ctx.json(component_view(ctx.world, component), digest=True, state=state_part(component))
-
-
 def patch_component(ctx: Ctx, id: str) -> Response:
+    return change_component(ctx, id, "ComponentPatch")
+
+
+def fix_component(ctx: Ctx, id: str) -> Response:
+    return change_component(ctx, id, "ComponentFixRequest")
+
+
+def change_component(ctx: Ctx, id: str, schema: str) -> Response:
     if bad := token_refusal(ctx):
         return bad
     data, bad = ctx.body_json()
     if bad:
         return bad
-    if (pointer := schema_errors(data, "ComponentPatch")) is not None:
+    if (pointer := schema_errors(data, schema)) is not None:
         return ctx.problem(
             "request_invalid",
-            "The patch does not match the component patch schema.",
+            f"The body does not match {schema}.",
             pointer=pointer,
         )
     if bad := listed_refusal(ctx, data):
@@ -2452,20 +2467,21 @@ def patch_component(ctx: Ctx, id: str) -> Response:
     kind = component["revs"][-1]["kind"]
     if kind == "citation":
         return ctx.problem("request_invalid", "A citation is not revised. DELETE removes it.")
-    if data.get("require_snapshot") and not (kind == "page" and data.get("fix")):
+    fix = schema == "ComponentFixRequest"
+    if data.get("require_snapshot") and kind != "page":
         return ctx.problem(
-            "request_invalid",
-            "Use require_snapshot with fix on a page.",
-            pointer="/require_snapshot",
+            "request_invalid", "Use require_snapshot on a page.", pointer="/require_snapshot"
         )
+    if fix and kind == "note":
+        return ctx.problem("request_invalid", "A note has no frame to fix.")
     if bad := unconditional(ctx):
         return bad
-    key = write_key(ctx, id, data)
+    key = (*write_key(ctx, id, data), schema)
     if (wrote := ctx.world.writes.get(key)) is not None:
         # The first request stored this change. It is confirmed only while it still stands.
         if wrote != state_part(component):
             return edit_conflict(ctx, component)
-        return patched(ctx, component, data)
+        return stored(ctx, component)
     if bad := stale(ctx, component):
         return bad
     body = copy.deepcopy(component["revs"][-1])
@@ -2476,7 +2492,7 @@ def patch_component(ctx: Ctx, id: str) -> Response:
         )
     if bad := view_refusal(ctx, body["kind"], data):
         return bad
-    fix, strict = data.pop("fix", False), data.pop("require_snapshot", False)
+    strict = data.pop("require_snapshot", False)
     if fix:
         fix_source(body)
     for k, v in data.items():
@@ -2541,7 +2557,7 @@ def patch_component(ctx: Ctx, id: str) -> Response:
     component["revision"] = body["revision"]
     stored_write(component)
     ctx.world.writes[key] = state_part(component)
-    return patched(ctx, component, data)
+    return stored(ctx, component)
 
 
 def delete_component(ctx: Ctx, id: str) -> Response:
@@ -2555,8 +2571,9 @@ def delete_component(ctx: Ctx, id: str) -> Response:
         if bad := withdrawn(ctx, component) or stale(ctx, component):
             return bad
         component["withdrawn"] = True
+        stored_write(component)
         ctx.world.writes[key] = state_part(component)
-    return Response(status_code=204, headers=ctx.headers("no-store"))
+    return stored(ctx, component)
 
 
 def list_components(ctx: Ctx) -> Response:
@@ -2700,6 +2717,7 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
         ("GET", rf"/components/{ID}", get_component),
         ("PATCH", rf"/components/{ID}", patch_component),
         ("DELETE", rf"/components/{ID}", delete_component),
+        ("POST", rf"/components/{ID}/fix", fix_component),
         ("POST", r"/mcp", post_mcp),
         ("GET", r"v/(?P<cv>[^/]+)", get_citation),
         ("GET", r"v/(?P<cv>[^/]+)/data", get_citation_data),
@@ -2722,13 +2740,14 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
 FIRST_PARTY_ORIGINS = frozenset({"https://developmentfinance.org"})
 ORIGIN_CHECKED = frozenset(
     {"post_answers", "post_versions", "post_components", "patch_component", "delete_component"}
-    | {"post_mcp"}
+    | {"fix_component", "post_mcp"}
 )
 BODY_MEDIA = {
     "post_answers": "application/json",
     "post_datasets": "application/json",
     "post_versions": "application/json",
     "post_components": "application/json",
+    "fix_component": "application/json",
     "post_mcp": "application/json",
     "patch_component": "application/merge-patch+json",
 }

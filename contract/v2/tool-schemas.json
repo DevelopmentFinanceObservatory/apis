@@ -2042,7 +2042,7 @@
           },
           "fix": {
             "const": true,
-            "description": "With component: turn a live component into a fixed one on the version it draws."
+            "description": "With component: turn a live component into a fixed one on the version it draws, after any other change of the call."
           },
           "component": {
             "type": "string",

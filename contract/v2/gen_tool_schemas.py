@@ -190,11 +190,12 @@ def chart() -> dict:
             "title": create["title"],
             "text": create["text"],
             "select": create["select"],
-            "items": described(create["items"], "Component ids, for a page."),
-            "fix": described(
-                patch["fix"],
-                "With component: turn a live component into a fixed one on the version it draws.",
-            ),
+            "items": described(patch["items"], "Component ids, for a page."),
+            "fix": {
+                "const": True,
+                "description": "With component: turn a live component into a fixed one on the "
+                "version it draws, after any other change of the call.",
+            },
             # not in openapi.yaml yet: a revision names the component and its revision, the
             # route names them in the path and If-Match
             "component": described(schema("ComponentId"), "A component you made, to revise it."),

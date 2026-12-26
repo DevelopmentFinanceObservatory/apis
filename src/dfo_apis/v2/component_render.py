@@ -552,9 +552,11 @@ def attach_drawing(
         warning: dict[str, Any] = {
             "code": "not_kept",
             "severity": warning_severity("not_kept"),
-            "detail": "This component does not keep its version.",
+            "detail": "The data shown here may stop being served.",
         }
         if version is not None and version.expires_at is not None:
+            until = version.expires_at.astimezone(UTC)
+            warning["detail"] = f"The data shown here is kept until {until.day} {until:%B %Y}."
             warning["params"] = {
                 "version": version.version_id,
                 "expires_at": wire_time(version.expires_at),

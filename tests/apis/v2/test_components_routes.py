@@ -553,6 +553,7 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
     store.heads[NOTE]["owner_kind"] = "guest"
     [warning] = client.get(f"/v2/components/{NOTE}").json()["warnings"]
     assert warning["code"] == "not_kept" and "params" not in warning
+    assert not any(char.isdigit() for char in warning["detail"])
     declared = contract()["x-warning-codes"]["not_kept"]
     assert warning["severity"] == declared["severity"] == "info"
 
@@ -1229,7 +1230,7 @@ def test_component_sample_requires_the_verify_grant_and_excludes_private_data():
     ]
 
 
-@pytest.mark.parametrize("method", ["post", "patch", "delete"])
+@pytest.mark.parametrize("method", ["post", "patch", "delete", "fix"])
 def test_a_foreign_origin_write_is_refused_before_it_counts_in_the_write_window(
     monkeypatch, method
 ):
@@ -1253,11 +1254,12 @@ def test_a_foreign_origin_write_is_refused_before_it_counts_in_the_write_window(
         component_writes.component_writes_router(
             presentation=Store,
             datasets=lambda: SimpleNamespace(),
-            legacy_frames=lambda: None,
             allowed_origins=["https://site.test"],
         ),
     )
     path = "/v2/components" if method == "post" else f"/v2/components/{NOTE}"
+    if method == "fix":
+        method, path = "post", f"{path}/fix"
     refused = TestClient(app).request(
         method.upper(), path, json={"kind": "note"}, headers={"Origin": "https://evil.test"}
     )
@@ -1335,7 +1337,6 @@ def test_a_refused_write_logs_why_without_the_callers_words(
         component_writes.component_writes_router(
             presentation=Store,
             datasets=lambda: runtime,
-            legacy_frames=lambda: None,
             allowed_origins=[],
         ),
     )

@@ -591,6 +591,7 @@ def test_component_writes_off_leave_the_write_methods_out_of_the_shared_path_ite
     assert paths["/v2/components"].keys() == {"get"}
     assert every["/v2/components/{id}"].keys() >= {"get", "patch", "delete"}
     assert paths["/v2/components/{id}"].keys() == {"get"}
+    assert "post" in every["/v2/components/{id}/fix"] and "/v2/components/{id}/fix" not in paths
     assert paths["/v2/components"]["get"] == every["/v2/components"]["get"]
 
 
