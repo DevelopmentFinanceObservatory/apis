@@ -236,6 +236,7 @@ def describe_card(
     words = Words.for_record(record, vocabulary, v2=card is not None)
     if card is not None:
         words.parties = blocks.party_nouns([record, *inputs], vocabulary)
+        words.counts = blocks.party_counts([record, *inputs], vocabulary)
     version_title, composed = _version_title(record, words)
     title = clipped(f"{version_title}, {_window(selection.window)}")
     selected = _selection_step(record, selection, label=version_title)
@@ -736,6 +737,7 @@ def _served_steps(
         family=words.family,
         evidence=words.evidence,
         parties=words.parties,
+        counts=words.counts,
         units={}
         if card is None or unit is None or record.computed is None
         else _unit_through(numbered.version, unit, said=next(iter(card.units), None)),

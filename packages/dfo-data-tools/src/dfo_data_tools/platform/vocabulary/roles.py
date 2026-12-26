@@ -146,6 +146,10 @@ class RoleNoun:
     preposition: str
 
 
+COUNTRY_NOUN = RoleNoun("country", "countries", preposition="in")
+"""The noun of places where every one is a country."""
+
+
 @dataclass(frozen=True, slots=True)
 class RoleWording:
     """The nouns and prepositions for both flow axes of one flow family.

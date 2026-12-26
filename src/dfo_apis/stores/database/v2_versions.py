@@ -1452,7 +1452,8 @@ class Naming:
     its dataset, the versions it read, the title its facts state, the step they record for each
     variable it wrote, and the `dcid:` variables that the trace of a base version resolved to.
     `citation` and `dimensions` are what the facts of a base version state of each
-    (`builds.calculation_facts`), `None` where they state none."""
+    (`builds.calculation_facts`), `None` where they state none, and `years` the first and last year
+    that its rows have, `None` where they are not known."""
 
     version_id: str
     dataset_id: str
@@ -1462,6 +1463,15 @@ class Naming:
     resolved: tuple[str, ...] = ()
     citation: Sequence[Mapping[str, object]] | None = None
     dimensions: Sequence[Mapping[str, object]] | None = None
+    years: tuple[int, int] | None = None
+
+
+def covered_years(coverage: object) -> tuple[int, int] | None:
+    """The first and last year that `coverage`, a member of a version's facts, states."""
+    if not isinstance(coverage, Mapping):
+        return None
+    first, last = coverage.get("from"), coverage.get("to")
+    return (first, last) if isinstance(first, int) and isinstance(last, int) else None
 
 
 def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming]:
@@ -1472,7 +1482,8 @@ def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming
         f"'{BUILD}', jsonb_strip_nulls(jsonb_build_object("
         f"'variables', facts #> '{{{BUILD},variables}}'))) AS recorded, "
         "manifest #> '{trace,resolved_stat_vars}' AS resolved, "
-        "facts -> 'citation' AS citation, facts -> 'dimensions' AS dimensions "
+        "facts -> 'citation' AS citation, facts -> 'dimensions' AS dimensions, "
+        "facts -> 'coverage' AS coverage "
         "FROM datasets.v2_version WHERE id = ANY(%s)",
         (list(version_ids),),
     )
@@ -1490,6 +1501,7 @@ def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming
             ),
             citation=cast("Sequence[Mapping[str, object]] | None", row["citation"]),
             dimensions=cast("Sequence[Mapping[str, object]] | None", row["dimensions"]),
+            years=covered_years(row["coverage"]),
         )
         for row in rows
     }

@@ -16,10 +16,17 @@ from typing import TYPE_CHECKING, Any
 
 from dfo_spec_kit.identity.core import IdentityError
 
-from dfo_apis.datasets.analysis.builds.lines import party_word
+from dfo_apis.datasets.analysis.builds.lines import (
+    PARTY_WORDS,
+    base_lines,
+    party_word,
+    variables_between_parties,
+)
 from dfo_apis.datasets.analysis.builds.variable_names import calculation_words, naming_of
 from dfo_apis.stores.specs.errors import SpecRegistryError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.description.text.steps_text import code_noun
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.vocabulary.roles import RoleNoun
 
 if TYPE_CHECKING:
@@ -32,6 +39,8 @@ logger = logging.getLogger(__name__)
 # The members of a preview row that are no column of the version (`facts.preview_facts`).
 _NOT_COLUMNS = frozenset({"period", "variable", "value"})
 _YEARS = "years"
+_PLACE = "place"
+_PLACE_NOUN = RoleNoun("place", "places", preposition="in")
 
 
 def calculation_facts(
@@ -45,7 +54,7 @@ def calculation_facts(
 
     naming = naming_of(version)
     try:
-        versions, _ = lineage(naming, also=())
+        versions, definitions = lineage(naming, also=())
         if version.version_id not in versions:
             return {}
         bases = [row for row in versions.values() if not row.inputs]
@@ -57,7 +66,16 @@ def calculation_facts(
         except GraphReadError as exc:
             logger.warning("sentence of %s unavailable: %s", version.version_id, type(exc).__name__)
             words = None
-        facts["sentence"] = None if words is None else words.sentence(_parties(bases))
+        if words is not None:
+            facts["sentence"] = words.sentence(
+                {
+                    base.version_id: _parties(base, definitions[base.dataset_id])
+                    for base in bases
+                    if base.dimensions is not None
+                },
+                counts={base.version_id: _counts(base) for base in bases},
+                zero_year=_counts_zero(version, definitions[version.dataset_id]["steps"][-1]["as"]),
+            )
     except (*STORE_FAILURES, SpecRegistryError, IdentityError, KeyError, ValueError) as exc:
         logger.warning("facts of %s unavailable: %s", version.version_id, type(exc).__name__)
         return {}
@@ -100,18 +118,46 @@ def _agreed(given: Sequence[Mapping[str, object]]) -> dict[str, object]:
     return {key: said for key, said in first.items() if all(o.get(key) == said for o in others)}
 
 
-def _parties(bases: Sequence[Naming]) -> dict[str, dict[str, RoleNoun | None]]:
-    """The noun of each party that a step can name (`lines.party_word`) and that has several
-    members in each of `bases`, by version id."""
-    return {
-        base.version_id: {
-            party_word(str(each["name"])): _noun(each.get("noun"))
-            for each in base.dimensions
-            if each["name"] != _YEARS and each.get("count") != 1
-        }
-        for base in bases
-        if base.dimensions is not None
+def _parties(base: Naming, definition: Mapping[str, Any]) -> dict[str, RoleNoun | None]:
+    """The noun of each column that a step over `base` can name and that has several members: a
+    party by its stored noun, a place, and a column of codes by the noun of what they are. A party
+    that the `definition` leaves unnamed is no column of its rows (`lines.Lines.unstated`)."""
+    index = current_release().views.code_index
+    lines = base_lines(definition, between_parties=variables_between_parties(index))
+    stated = {
+        party_word(str(each["name"])): each
+        for each in base.dimensions or ()
+        if each["name"] != _YEARS
     }
+    nouns: dict[str, RoleNoun | None] = {}
+    for key in lines.keys:
+        dimension = stated.get(key, {})
+        if key not in PARTY_WORDS:
+            nouns[key] = code_noun(index, key)
+        elif dimension.get("count") != 1:
+            place = _PLACE_NOUN if key == _PLACE else None
+            nouns[key] = _noun(dimension.get("noun")) or place
+    return nouns
+
+
+def _counts(base: Naming) -> dict[str, tuple[int, RoleNoun]]:
+    """How many members each party of `base` has whose noun is stored."""
+    return {
+        party_word(str(each["name"])): (count, noun)
+        for each in base.dimensions or ()
+        if isinstance(count := each.get("count"), int)
+        and (noun := _noun(each.get("noun"))) is not None
+    }
+
+
+def _counts_zero(version: Version, step: str) -> bool:
+    """Whether the `step` of `version` counts a year without a figure as zero, by its warnings."""
+    warnings = version.facts.get("warnings")
+    return any(
+        params.get("counted_as_zero") and params.get("step") == step
+        for each in (warnings if isinstance(warnings, Sequence) else ())
+        if isinstance(params := each.get("params"), Mapping)
+    )
 
 
 def _noun(stated: object) -> RoleNoun | None:
