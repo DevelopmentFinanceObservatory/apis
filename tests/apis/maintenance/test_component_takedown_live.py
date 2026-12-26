@@ -285,7 +285,9 @@ def test_takedown_reaches_derived_guest_and_tokenless_draws_and_tags_parent_page
         ),
     )
     component_ids = {row.component_id for row in (account, guest, tokenless)}
+    assert _holders(store, _DERIVED) >= {("component", held) for held in component_ids}
     impact = _takedown(store, copies, presentation)
+    assert not _holders(store, _DERIVED) & {("component", held) for held in component_ids}
     assert set(impact.components) == component_ids
     assert impact.pages == (page.component_id,)
     assert set(impact.tags) == {_INPUT, _DERIVED, page.component_id, *component_ids}
