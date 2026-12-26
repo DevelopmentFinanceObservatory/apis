@@ -89,7 +89,7 @@ def test_each_warning_has_the_severity_of_the_contract():
 def test_the_body_renders_the_trace_from_the_row_with_the_stored_marker():
     body = _body(_version())
 
-    assert body["facts_format"] == 2
+    assert body.keys().isdisjoint({"facts_format", "build"})
     assert body["trace"] == {
         "release": "rel_1",
         "sources": [{"source": "crs", "revision": "r9", "known_by": "release"}],

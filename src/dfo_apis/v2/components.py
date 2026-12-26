@@ -38,7 +38,7 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
 
-from dfo_apis.contract import code_rules, header_const
+from dfo_apis.contract import header_const
 from dfo_apis.datasets.admission.principals import (
     Grant,
     Principal,
@@ -95,7 +95,7 @@ from dfo_apis.v2.component_render import (
 )
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
-from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.problems import ProblemError, problem_body
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class, refuse_view
 from dfo_apis.v2.versions import dataset_ref, decode_page_token, encode_page_token, wire_time
@@ -134,11 +134,20 @@ _FRESHNESS_SECONDS = 1.0
 logger = logging.getLogger(__name__)
 
 
-def item_problem(problem: ProblemError, pointer: str) -> dict[str, str]:
-    """The contract's `ItemProblem` for the `problem` of the page item at `pointer`."""
-    rule = code_rules()[problem.code]
-    stated = {"pointer": pointer, "code": problem.code, "action": rule.action}
-    return stated if problem.cause is None else {**stated, "cause": problem.cause}
+_ITEM_PROBLEM = ("code", "action", "cause", "detail", "params", "next")
+
+
+def item_problem(problem: ProblemError, pointer: str) -> dict[str, Any]:
+    """The contract's `ItemProblem` for the `problem` of the page item at `pointer`: the members
+    of the problem that the item alone would answer (`problem_body`)."""
+    stated = problem_body(
+        problem.code,
+        detail=problem.detail,
+        cause=problem.cause,
+        params=problem.params,
+        next_requests=problem.next_requests,
+    )
+    return {"pointer": pointer} | {name: stated[name] for name in _ITEM_PROBLEM if name in stated}
 
 
 def component_href(component_id: str) -> str:

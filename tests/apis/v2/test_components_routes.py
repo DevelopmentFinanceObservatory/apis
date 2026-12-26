@@ -21,7 +21,7 @@ from PIL import Image
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.v2.callers import address_caller, v2_caller
-from dfo_apis.v2.component_writes import _request_key
+from dfo_apis.v2.component_writes import _items_refused, _request_key
 from dfo_apis.v2.components import (
     DRAWING_PATH,
     LEGACY_PATH,
@@ -1267,6 +1267,29 @@ def test_a_foreign_origin_write_is_refused_before_it_counts_in_the_write_window(
     assert admitted == []
 
 
+def _writes_client(monkeypatch, runtime):
+    """A client of the write routes on `runtime`, which admit every request."""
+    from fastapi import FastAPI
+
+    from dfo_apis.v2 import component_writes
+    from dfo_apis.v2.problems import include_routes, install_problem_handlers
+
+    class _Admission:
+        async def admit(self, request, work_class, **kwargs):
+            return SimpleNamespace(caller=None, window=None)
+
+    monkeypatch.setattr(component_writes, "_admission", lambda runtime: _Admission())
+    app = FastAPI()
+    install_problem_handlers(app)
+    include_routes(
+        app,
+        component_writes.component_writes_router(
+            presentation=Store, datasets=lambda: runtime, allowed_origins=[]
+        ),
+    )
+    return TestClient(app)
+
+
 @pytest.mark.parametrize(
     ("change", "code", "logged"),
     [
@@ -1304,10 +1327,7 @@ def test_a_foreign_origin_write_is_refused_before_it_counts_in_the_write_window(
 def test_a_refused_write_logs_why_without_the_callers_words(
     monkeypatch, caplog, method, change, code, logged
 ):
-    from fastapi import FastAPI
-
     from dfo_apis.v2 import component_writes
-    from dfo_apis.v2.problems import include_routes, install_problem_handlers
     from tests.apis.presentation.components.test_chart import source
 
     stream, version = source(
@@ -1320,26 +1340,12 @@ def test_a_refused_write_logs_why_without_the_callers_words(
         files=SimpleNamespace(open=lambda tier, name: nullcontext(stream)),
     )
 
-    class _Admission:
-        async def admit(self, request, work_class, **kwargs):
-            return SimpleNamespace(caller=None, window=None)
+    def write(*, runtime, payload, **_):
+        component_writes._check_selection(runtime, version, kind="bar", state=payload)
 
-    def write(*, runtime, payload=None, patch=None, **_):
-        component_writes._check_selection(runtime, version, kind="bar", state=payload or patch)
-
-    monkeypatch.setattr(component_writes, "_admission", lambda runtime: _Admission())
     monkeypatch.setattr(component_writes, "_create", write)
     monkeypatch.setattr(component_writes, "_revise", write)
-    app = FastAPI()
-    install_problem_handlers(app)
-    include_routes(
-        app,
-        component_writes.component_writes_router(
-            presentation=Store,
-            datasets=lambda: runtime,
-            allowed_origins=[],
-        ),
-    )
+    client = _writes_client(monkeypatch, runtime)
     body = {
         "kind": "bar",
         "title": "my secret title",
@@ -1350,7 +1356,7 @@ def test_a_refused_write_logs_why_without_the_callers_words(
     path = "/v2/components" if method == "POST" else f"/v2/components/{NOTE}"
     media = "application/json" if method == "POST" else "application/merge-patch+json"
     with caplog.at_level("INFO", logger=component_writes.__name__):
-        refused = TestClient(app).request(
+        refused = client.request(
             method, path, content=json.dumps(body), headers={"Content-Type": media}
         )
     assert refused.json()["code"] == code, refused.text
@@ -1360,6 +1366,25 @@ def test_a_refused_write_logs_why_without_the_callers_words(
     digest = None if method == "POST" else key_digest("component", NOTE)
     assert line == f"component_write_refused route={method} component_digest={digest} {logged}"
     assert "secret" not in caplog.text
+
+
+def test_a_refused_withdrawal_is_logged_as_the_other_writes_are(monkeypatch, caplog):
+    from dfo_apis.v2 import component_writes
+
+    def withdraw(**_):
+        raise ProblemError("precondition_required")
+
+    monkeypatch.setattr(component_writes, "_withdraw", withdraw)
+    client = _writes_client(monkeypatch, SimpleNamespace(request_scope=nullcontext))
+    with caplog.at_level("INFO", logger=component_writes.__name__):
+        assert client.delete(f"/v2/components/{NOTE}").status_code == 428
+    digest = key_digest("component", NOTE)
+    (line,) = [
+        record.getMessage() for record in caplog.records if record.name == component_writes.__name__
+    ]
+    assert line.startswith(
+        f"component_write_refused route=DELETE component_digest={digest} code=precondition_required"
+    )
 
 
 def test_the_origin_of_a_refusal_whose_causes_form_a_cycle_is_the_last_new_one():
@@ -1384,3 +1409,19 @@ def test_a_response_over_the_bound_leaves_out_descriptions_from_its_last_card():
     assert components._json_within_bound({"title": third * 4, "description": {}}) is None
     # One component read by itself keeps its description whatever its size.
     assert "description" in json.loads(components._json_within_bound({"description": third * 4}))
+
+
+@pytest.mark.parametrize(
+    ("codes", "lead"),
+    [
+        (("upstream_unavailable", "dataset_unknown", "not_found"), 1),
+        (("not_found", "upstream_unavailable"), 0),
+        (("deadline_exceeded", "upstream_unavailable"), 0),
+    ],
+)
+def test_a_refused_page_leads_with_a_fault_that_a_repeat_does_not_clear(codes, lead):
+    """A caller told to retry would meet the item to correct again."""
+    refusal = _items_refused({place: ProblemError(code) for place, code in enumerate(codes)})
+
+    assert (refusal.code, refusal.pointer) == (codes[lead], f"/items/{lead}")
+    assert [item["code"] for item in refusal.params["items"]] == [*codes]

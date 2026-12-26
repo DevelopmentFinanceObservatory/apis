@@ -5,10 +5,10 @@
 pin (`pin_migration.pinned_facts`). Publication adds the one member that only its transaction
 knows, `data_built_at`.
 
-The document holds `facts_format`, the members that routes 8 and 10 serve, and one member, `build`,
-that no route serves: what a build records for later builds and checks (`BuildFacts`).
-`public_facts` is the document without it, and `build_facts` reads it. Both refuse a document in
-another format.
+The document holds the members that routes 8 and 10 serve, and two that no route serves:
+`facts_format`, the number of this form, and `build`, what a build records for later builds and
+checks (`BuildFacts`). `public_facts` is the document without the two, and `build_facts` reads
+`build`. Both refuse a document in another format.
 
 A new private member is a field of `BuildFacts`. Its writer sets the field and its reader takes it
 from `build_facts`.
@@ -336,7 +336,8 @@ def public_facts(facts: Mapping[str, object]) -> dict[str, object]:
     Raises:
         StoredFactsError: `facts` are not in the form `FACTS_FORMAT`.
     """
-    return {name: value for name, value in _in_format(facts).items() if name != BUILD}
+    private = {"facts_format", BUILD}
+    return {name: value for name, value in _in_format(facts).items() if name not in private}
 
 
 def build_facts(facts: Mapping[str, object]) -> BuildFacts:

@@ -679,7 +679,6 @@ def facts(world: World, vid: str, entry: dict) -> dict:
     out = {
         "id": vid,
         "dataset": dataset_ref(sid),
-        "facts_format": 2,
         "cite_as": cite_as(vid),
         "built_at": entry["built_at"],
         "release": RELEASE,
@@ -2180,10 +2179,18 @@ def post_components(ctx: Ctx) -> Response:
         replayed = ctx.world.components[made]
         return stored(ctx, replayed, headers={"Location": f"/v2/components/{made}"})
     public = data.get("published", True)
-    checked = [page_draft(ctx, item, public=public) for item in data.get("items", [])]
-    if bad := items_refused(ctx, {n: fault for n, (_, _, fault) in enumerate(checked) if fault}):
+    drafts, drawings, faults = [], [], {}
+    for place, item in enumerate(data.get("items", [])):
+        draft, saved, fault = page_draft(ctx, item, public=public)
+        if fault is None and isinstance(draft, dict):
+            drawn, bad = draw(ctx, draft)
+            fault = json.loads(bad.body) if bad else None
+            drawings.append(drawn)
+        if fault is not None:
+            faults[place] = fault
+        drafts.append((draft, saved))
+    if bad := items_refused(ctx, faults):
         return bad
-    drafts = [(draft, saved) for draft, saved, _ in checked]
     inline = sum(isinstance(draft, dict) for draft, _ in drafts)
     if not owner and ctx.world.components_today + inline >= 50:
         return ctx.problem(
@@ -2191,14 +2198,6 @@ def post_components(ctx: Ctx) -> Response:
             "50 components a day for callers without a token.",
             retry_after=43200,
         )
-    drawings = []
-    for index, (draft, _) in enumerate(drafts):
-        if isinstance(draft, str):
-            continue
-        drawn, bad = draw(ctx, draft)
-        if bad:
-            return items_refused(ctx, {index: json.loads(bad.body)})
-        drawings.append(drawn)
     drawn, bad = draw(ctx, data)
     if bad:
         return bad
@@ -2235,8 +2234,8 @@ def post_components(ctx: Ctx) -> Response:
 
 
 def items_refused(ctx: Ctx, faults: dict[int, dict]) -> Response | None:
-    """The refusal of a page for the `faults` of its items by place: the first, with an ItemProblem
-    for each in params.items."""
+    """The refusal of a page for the `faults` of its items by place: the first that a repeat would
+    not clear, or else the first, with an ItemProblem for each in params.items."""
     if not faults:
         return None
     listed = [
@@ -2245,15 +2244,16 @@ def items_refused(ctx: Ctx, faults: dict[int, dict]) -> Response | None:
             "code": fault["code"],
             "action": REGISTRY[fault["code"]]["action"],
         }
-        | ({"cause": fault["cause"]} if "cause" in fault else {})
+        | {name: fault[name] for name in ("cause", "detail", "params", "next") if name in fault}
         for place, fault in faults.items()
     ]
-    first = next(iter(faults.values()))
+    lead = next((at for at, item in enumerate(listed) if item["action"] != "retry"), 0)
+    fault = [*faults.values()][lead]
     kept = ("code", "detail", "cause", "alternatives", "next")
     return ctx.problem(
-        **{name: first[name] for name in kept if name in first},
-        pointer=listed[0]["pointer"],
-        params={**first.get("params", {}), "items": listed},
+        **{name: fault[name] for name in kept if name in fault},
+        pointer=listed[lead]["pointer"],
+        params={**fault.get("params", {}), "items": listed},
     )
 
 
