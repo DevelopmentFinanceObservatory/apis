@@ -5005,6 +5005,8 @@ def test_an_anonymous_derived_build_deferred_for_its_input_waits_on_the_backgrou
 
     if cause == "built-elsewhere":
         _queued(rig, base, "user:" + "c" * 32)
+    builds = "SELECT coalesce(sum(count), 0)::int FROM datasets.daily_count WHERE class = 'build'"
+    [(counted,)] = _sql(builds)
     holder = threading.Thread(target=hold)
     holder.start()
     try:
@@ -5033,6 +5035,8 @@ def test_an_anonymous_derived_build_deferred_for_its_input_waits_on_the_backgrou
         assert (rig.tasks.enqueued, rig.tasks.queues) == ([(input_job.id, 1)], ["background"])
     assert _deliver(rig, input_job.id).status == "succeeded"
     assert _deliver(rig, derived_job.id).status == "succeeded"
+    # The caller asked for one build: its hand-off and its input's build are not counted.
+    assert _sql(builds) == [(counted + 1,)]
 
 
 def test_a_derived_build_deferred_for_its_input_meets_its_callers_queue_cap(rig):

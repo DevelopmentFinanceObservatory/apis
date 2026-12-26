@@ -23,6 +23,7 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 from jsonschema import ValidationError
 
+from dfo_apis.contract import code_rules, document, validator
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.component_retention import (
     ComponentWithdrawn,
@@ -76,7 +77,6 @@ from dfo_apis.v2.components import (
     validator_cache_control,
     withdrawal_validator,
 )
-from dfo_apis.v2.contract import code_rules, document, validator
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.known import dataset_unknown
 from dfo_apis.v2.limits.admission import Admission

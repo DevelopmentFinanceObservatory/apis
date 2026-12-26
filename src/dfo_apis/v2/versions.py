@@ -45,6 +45,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from dfo_apis import contract
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.serving.builds.facts import trace_facts
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -58,7 +59,6 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import build_facts, public_facts
 from dfo_apis.stores.database.v2_versions import Version, VersionSource
-from dfo_apis.v2 import contract
 from dfo_apis.v2.problems import ProblemError
 
 # The members a route takes from the row or renders at read. The writers also store `release`

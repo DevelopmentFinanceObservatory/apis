@@ -11,10 +11,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from dfo_apis.contract import openapi_bytes
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.runtime.config import Grant
 from dfo_apis.search.runtime.config import settings as search_settings
-from dfo_apis.v2.contract import openapi_bytes
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.service import CATALOGUE_PATH, ServedRelease
 from dfo_data_tools.release.serving.service import get_release_service, release_release_service

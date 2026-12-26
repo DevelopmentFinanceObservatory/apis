@@ -13,12 +13,12 @@ from decimal import Decimal
 
 import pytest
 
+from dfo_apis.contract import code_rules
 from dfo_apis.maintenance.upkeep import delete_aged_daily_counts
 from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.callers import Tier, V2Caller
-from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.limits import ledger as ledger_module
 from dfo_apis.v2.limits import spend as spend_module
 from dfo_apis.v2.limits.ledger import (
@@ -125,7 +125,7 @@ def test_a_settlement_and_a_release_after_the_request_deadline_still_write(ledge
     reservation = ledger.reserve(_SIGNED_IN, 5_000, parts=3, now=_NOON)
     with request_deadline(time.monotonic() - 1):
         ledger.settle(reservation, 1_000)
-        ledger.release_parts(_SIGNED_IN, 2, day=date(2026, 12, 14))
+        ledger.give_back(_SIGNED_IN, 2, day=date(2026, 12, 14))
     assert _spend(store, "other", "2026-12-14") == 1_000
     assert _spend(store, "total", "2026-12-14") == 1_000
     assert _count(store, _SIGNED_IN.key) == 1
@@ -244,11 +244,11 @@ def test_parts_released_leave_the_count_of_the_day_that_counted_them(ledger, sto
     from datetime import date, timedelta
 
     ledger.reserve(_SIGNED_IN, 1_000, parts=2, now=_NOON)
-    assert ledger.count_parts(_SIGNED_IN, 3, now=_NOON) == date(2026, 12, 14)
-    ledger.count_parts(_SIGNED_IN, 4, now=_NOON + timedelta(days=1))
-    ledger.release_parts(_SIGNED_IN, 4, day=date(2026, 12, 14))
+    assert ledger.take(_SIGNED_IN, 3, now=_NOON) == date(2026, 12, 14)
+    ledger.take(_SIGNED_IN, 4, now=_NOON + timedelta(days=1))
+    ledger.give_back(_SIGNED_IN, 4, day=date(2026, 12, 14))
     assert _count(store, _SIGNED_IN.key, day="2026-12-14") == 1
-    ledger.release_parts(_SIGNED_IN, 9, day=date(2026, 12, 14))
+    ledger.give_back(_SIGNED_IN, 9, day=date(2026, 12, 14))
     assert _count(store, _SIGNED_IN.key, day="2026-12-14") == 0
     assert _count(store, _SIGNED_IN.key, day="2026-12-15") == 4
 
@@ -405,7 +405,7 @@ def test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_tran
     assert _count(store, address) == 1_000
     with pytest.raises(CountExhausted):
         ledger.count(_ANONYMOUS, 1, now=_NOON)
-    assert ledger.release_parts(second, 1, day=reservation.day)
+    assert ledger.give_back(second, 1, day=reservation.day)
     assert _count(store, second.key) == 1
     assert _count(store, address) == 999
     window = ledger.count(first, 1, now=_NOON)

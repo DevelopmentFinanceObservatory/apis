@@ -227,7 +227,7 @@ class DatasetsRuntime:
 
     @property
     def admission(self) -> Admission:
-        """The admission of routes 5 and 8 over this runtime's callers, buckets and store."""
+        """The admission of routes 5, 8 and 11 over this runtime's callers, buckets and store."""
         return Admission(
             caller_of=self.caller_of,
             address_of=self.address_of,

@@ -37,6 +37,7 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
 
+from dfo_apis.contract import header_const
 from dfo_apis.datasets.admission.principals import (
     Grant,
     Principal,
@@ -91,7 +92,6 @@ from dfo_apis.v2.component_render import (
     mark_withdrawn_history,
     stating_ranks,
 )
-from dfo_apis.v2.contract import header_const
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
 from dfo_apis.v2.problems import ProblemError

@@ -19,8 +19,8 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 
+from dfo_apis.contract import document
 from dfo_apis.v2.callers import Tier, V2Caller
-from dfo_apis.v2.contract import document
 from dfo_apis.v2.limits.ledger import Window
 from dfo_apis.v2.problems import ProblemError
 

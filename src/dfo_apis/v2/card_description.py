@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, cast
 
+from dfo_apis.contract import caveat_severity
 from dfo_apis.datasets.serving.builds.native_units import PER, RATIO
 from dfo_apis.datasets.versions.manifests.description_facts import (
     CONVERSION_GAP_CODES,
@@ -14,7 +15,6 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
     WARNING_DESTINATIONS,
 )
 from dfo_apis.datasets.wire.warnings import UNIT_NOT_AS_STATED_CODES
-from dfo_apis.v2.contract import caveat_severity
 from dfo_data_tools.description.text.blocks import CAVEATS_MAX
 from dfo_data_tools.description.text.steps_text import BOTH_REPORT, SKIPS_ABSENT, singular_label
 

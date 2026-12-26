@@ -851,7 +851,7 @@ def test_each_candidate_of_an_ambiguous_name_is_v1s_own_answer_to_its_reading(ch
     sentence, `partial` dropped) each fail on their own, through the reading they change."""
     import jsonschema
 
-    from dfo_apis.v2 import contract
+    from dfo_apis import contract
 
     v1, v2, reasks = _changed_reading(change)
     assert [p["status"] for p in v2["parts"]] == ["candidates"]

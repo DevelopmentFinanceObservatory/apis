@@ -25,7 +25,7 @@ from collections.abc import Awaitable, Callable, Collection
 
 from fastapi import Request
 
-from dfo_apis.v2.contract import input_bounds
+from dfo_apis.contract import input_bounds
 from dfo_apis.v2.problems import ProblemError
 
 _OPEN = frozenset(b"[{")

@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from google.genai.types import GenerateContentConfig
@@ -17,10 +20,14 @@ from dfo_apis.search.runtime.clients.parser_fallback import SYSTEM_PROMPT
 from dfo_apis.search.runtime.config import SearchSettings
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.limits.stages import (
-    ANSWER_PATHS,
     QUERY_BYTES,
+    StageCalls,
+    _gemini_part,
+    _micros,
+    _query_read,
     answer_reserve_micros,
     answer_stages,
+    part_stages,
     query_read_input_tokens,
 )
 
@@ -118,6 +125,128 @@ def test_every_metered_call_site_is_a_stage_the_answer_reserves_for():
         "dfo_apis/search/runtime/clients/jev_client.py",
         "dfo_apis/search/binding/binders/gemini/decision.py",
     }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AnswerPath:
+    """One way an answer reaches a model: the `sites` calls `origin` (`module:function`) makes
+    to `calls`, reserved at admission or topped up before they are sent, and what one
+    occurrence costs at most under the settings (`micros`). A path `parser_service_top_up`
+    is reserved at admission with no parser service configured and topped up under one."""
+
+    name: str
+    origin: str
+    calls: str
+    reserved: Literal["admission", "top_up"]
+    stages: Callable[[SearchSettings], tuple[StageCalls, ...]]
+    sites: int = 1
+    parser_service_top_up: bool = False
+
+    def micros(self, settings: SearchSettings) -> int:
+        """The most one occurrence of the path costs under `settings`, for one part."""
+        return _micros(self.stages(settings))
+
+
+ANSWER_PATHS: tuple[AnswerPath, ...] = (
+    AnswerPath(
+        name="the answer's run",
+        origin="dfo_apis.v2.answer.route:_engine_answer",
+        calls="resolve_async",
+        reserved="admission",
+        stages=lambda settings: answer_stages(settings, parts=1),
+    ),
+    AnswerPath(
+        name="the query read, or the parser service's Gemini fallback",
+        origin="search.engine.entry.parser_read:read_query",
+        calls="read_with_gemini",
+        reserved="admission",
+        parser_service_top_up=True,
+        stages=lambda settings: (_query_read(settings),),
+    ),
+    AnswerPath(
+        name="the query read's second sample, where the first does not fit the contract",
+        origin="search.engine.entry.parser_read:_read_again",
+        calls="read_with_gemini",
+        reserved="top_up",
+        stages=lambda settings: (_query_read(settings),),
+    ),
+    AnswerPath(
+        name="a part's pass",
+        origin="search.engine.fanout:_stream_one_variable._run",
+        calls="resolve_variable",
+        reserved="admission",
+        stages=part_stages,
+    ),
+    AnswerPath(
+        name="a part's first reading, with or without party words",
+        origin="search.engine.region.pipeline:resolve_variable",
+        calls="attempt",
+        reserved="admission",
+        sites=2,
+        stages=part_stages,
+    ),
+    AnswerPath(
+        name="our pass",
+        origin="search.engine.region.pipeline:resolve_variable.attempt",
+        calls="_run_phases",
+        reserved="admission",
+        stages=part_stages,
+    ),
+    AnswerPath(
+        name="parts the read finds past those asked",
+        origin="dfo_apis.v2.limits.spend:RequestSpend.reserve",
+        calls="parts_found",
+        reserved="top_up",
+        sites=0,
+        stages=part_stages,
+    ),
+    AnswerPath(
+        name="a party reading's second attempt",
+        origin="search.engine.region.pipeline:resolve_variable",
+        calls="attempt",
+        reserved="top_up",
+        stages=part_stages,
+    ),
+    AnswerPath(
+        name="the UN gap-fill pass",
+        origin="search.engine.region.pipeline:_fill_gap",
+        calls="_run_phases",
+        reserved="top_up",
+        stages=part_stages,
+    ),
+    AnswerPath(
+        name="the default-after-others pass",
+        origin="search.engine.region.pipeline:_default_after_others",
+        calls="_run_phases",
+        reserved="top_up",
+        stages=part_stages,
+    ),
+    AnswerPath(
+        name="an ambiguous entity's candidate readings",
+        origin="dfo_apis.v2.answer.route:_engine_answer.run",
+        calls="resolve_async",
+        reserved="top_up",
+        stages=part_stages,
+    ),
+    AnswerPath(
+        name="the Jev binder's Gemini fallback for a part's bind",
+        origin="dfo_apis.search.binding.binders.fallback:FallbackBinder.bind",
+        calls="fallback.bind",
+        reserved="top_up",
+        stages=lambda settings: _gemini_part(settings, parts=1)[:2],
+    ),
+    AnswerPath(
+        name="the Jev binder's Gemini fallback for a part's words stated",
+        origin="dfo_apis.search.binding.binders.fallback:FallbackBinder.rate_words_stated",
+        calls="fallback.rate_words_stated",
+        reserved="top_up",
+        stages=lambda settings: _gemini_part(settings, parts=1)[2:],
+    ),
+)
+"""Every way a route 4 answer reaches a model. The parts found past those
+asked are a top-up with no call site of their own (`sites` 0). A part whose Jev bind fell
+back asks the decision model its move (`phase_rank_bind._judge_move`), priced on the bind
+row's fallback."""
 
 
 # The calls that send an answer's model calls: the engine's run, a part's pass and its

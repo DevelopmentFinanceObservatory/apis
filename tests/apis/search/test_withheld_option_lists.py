@@ -20,12 +20,12 @@ import jsonschema
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis import contract
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.described import PARTS
 from dfo_apis.v2.mount import RouteGroup, build_v2_app

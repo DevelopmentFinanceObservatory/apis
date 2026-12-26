@@ -21,11 +21,12 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from dfo_apis import contract
 from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
 from dfo_apis.search.models.doors.response import DefinitePart, Resolution
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.answer.projection import project, project_named
 from dfo_apis.v2.mount import RouteGroup, build_v2_app

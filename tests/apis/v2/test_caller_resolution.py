@@ -26,6 +26,7 @@ from pydantic import SecretStr
 from starlette.requests import Request
 
 import dfo_apis.v2 as v2_package
+from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.oidc import OidcRejected
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.runtime.config import PrincipalSource
@@ -38,7 +39,6 @@ from dfo_apis.v2.callers import (
     component_caller,
     v2_caller,
 )
-from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.config import CallerSettings
@@ -1447,7 +1447,7 @@ _ROUTES = {
     ("POST", "/v2/datasets/{dataset_id}/versions"): Site.ROUTE,
     ("GET", "/v2/datasets/{dataset_id}/versions"): None,
     ("GET", "/v2/datasets/{dataset_id}/versions/{version_id}"): None,
-    ("GET", "/v2/datasets/{dataset_id}/versions/{version_id}/data"): None,
+    ("GET", "/v2/datasets/{dataset_id}/versions/{version_id}/data"): Site.ROUTE,
     ("GET", "/v2/datasets/{dataset_id}/options"): Site.ROUTE,
     ("POST", "/v2/datasets"): Site.ROUTE,
     ("GET", "/v2/jobs/{job_id}"): Site.ROUTE,

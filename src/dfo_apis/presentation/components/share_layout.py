@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from math import inf
 from typing import Literal, NamedTuple, cast
 
+from dfo_apis import contract
 from dfo_apis.presentation.components.share_slots import (
     id_of,
     is_number,
@@ -27,7 +28,6 @@ from dfo_apis.presentation.components.share_slots import (
     shown_cards,
     strings_of,
 )
-from dfo_apis.v2 import contract
 
 type LayoutCode = Literal[
     "not_saved",

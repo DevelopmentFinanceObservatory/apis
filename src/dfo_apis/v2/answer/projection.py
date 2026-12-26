@@ -28,6 +28,7 @@ from urllib.parse import quote
 
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_apis import contract
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, SourceMention
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
@@ -51,7 +52,7 @@ from dfo_apis.search.retrieval.units.conversion import nearest_base_years, settl
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import edits, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import (
     Expanded,

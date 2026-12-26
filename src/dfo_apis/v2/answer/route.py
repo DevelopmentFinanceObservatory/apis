@@ -90,6 +90,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
+from dfo_apis.contract import code_rules, document
 from dfo_apis.datasets.admission.classes import (
     ANSWER_LIMIT,
     STREAM_LIMIT,
@@ -123,7 +124,6 @@ from dfo_apis.v2.answer.request_map import (
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, address_caller, publishes, v2_caller
 from dfo_apis.v2.checks import json_body
-from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.edit_checks import EditChecks
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import ANSWER_CLASS, READ_HEAVY_CLASS, SpendLedger

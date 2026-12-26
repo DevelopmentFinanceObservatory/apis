@@ -22,9 +22,9 @@ from fastapi.testclient import TestClient
 import dfo_apis.v2.answer.edits as answer_edits
 import dfo_apis.v2.definitions as definitions_module
 import search.engine.core as search_core
+from dfo_apis import contract
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.scope.axes.region import policy_members
-from dfo_apis.v2 import contract
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.admission import Admitted
 from dfo_apis.v2.limits.ledger import Window
