@@ -1,7 +1,7 @@
 {
  "approved_list_sha256": "7fc7705fa645a8aa3be703de883f6aa7a510923ec4a85b85482a74cf893c0993",
  "consumer": "contract",
- "contract_sha256": "4fb22d95f876a6e3268cc514988f3de1c08d51e6ff600d93c08df45d3f74eec4",
+ "contract_sha256": "8547ad5a2b2d63858d0364ad610446ee58c558a05e7a2b7a8c5506c2a2ae7eb8",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {

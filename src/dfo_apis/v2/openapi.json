@@ -5255,6 +5255,17 @@
      },
      {
       "$ref": "#/components/parameters/VersionIdPath"
+     },
+     {
+      "name": "expand",
+      "in": "query",
+      "description": "Include the relative years and source window recorded for this version.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "timing"
+       ]
+      }
      }
     ],
     "x-problem-codes": [
@@ -5301,6 +5312,35 @@
           "version": {
            "type": "string",
            "pattern": "^cv_[0-9a-f]{32}$"
+          },
+          "timing": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "periods",
+            "window"
+           ],
+           "properties": {
+            "periods": {
+             "type": "array",
+             "description": "Distinct years resolved by relative steps in this version and its inputs, in ascending order.",
+             "items": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+             }
+            },
+            "window": {
+             "description": "The original window when the calculation follows a single source, otherwise null.",
+             "anyOf": [
+              {
+               "$ref": "#/components/schemas/DefinitionBase/properties/window"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           }
           }
          }
         }

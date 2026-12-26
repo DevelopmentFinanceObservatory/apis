@@ -68,7 +68,7 @@ from dfo_apis.v2.component_access import (
     withdrawal_validator,
     writable_component,
 )
-from dfo_apis.v2.component_answers import prepare_answer
+from dfo_apis.v2.component_answers import prepare_answer, withdrawn_answers
 from dfo_apis.v2.component_edits import (
     checked_body,
     component_edit,
@@ -413,6 +413,8 @@ def _create_or_replay(
 
     def committed(written: WriteResult, after: StoredComponent) -> None:
         check_visible(after.revision, caller)
+        if written.replayed and withdrawn_answers(runtime.store, [after.revision]):
+            raise ProblemError("version_withdrawn")
         response = _state_answer(after, window=window, status=200 if written.replayed else 201)
         response.headers["Location"] = component_href(written.component_id)
         stored.response = response

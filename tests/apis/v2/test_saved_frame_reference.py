@@ -21,13 +21,7 @@ from tests.apis.stores.database.test_v2_versions_live import (
 )
 
 
-def test_reference_admits_refresh_and_returns_exact_pairs(store):  # noqa: F811
-    with store.transaction() as tx:
-        _dataset(tx)
-        _put(tx, 1)
-        assert pinned_map.insert_pinned_mapping(
-            tx, pinned_map.PinnedMapping(_OLD, _cv(2), _DATASET, _cv(1), "rows_equal")
-        )
+def reference_client(store) -> TestClient:  # noqa: F811
     runtime = cast(DatasetsRuntime, SimpleNamespace(store=store))
     principals = Principals(
         header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("publish", Grant.publish))
@@ -37,7 +31,17 @@ def test_reference_admits_refresh_and_returns_exact_pairs(store):  # noqa: F811
     cell = RuntimeCell(runtime)
     app.add_middleware(RequestLine, runtime=cell)
     app.include_router(drawing_router(cell, principals=lambda: principals))
-    client = TestClient(app, follow_redirects=False)
+    return TestClient(app, follow_redirects=False)
+
+
+def test_reference_admits_refresh_and_returns_exact_pairs(store):  # noqa: F811
+    with store.transaction() as tx:
+        _dataset(tx)
+        _put(tx, 1)
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_OLD, _cv(2), _DATASET, _cv(1), "rows_equal")
+        )
+    client = reference_client(store)
 
     def path(dataset: str, version: str) -> str:
         return REFERENCE_PATH.format(dataset_id=dataset, version_id=version)
