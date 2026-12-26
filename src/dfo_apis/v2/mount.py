@@ -139,8 +139,10 @@ class OperationDeps:
     read_principals: Principals | None = None
 
     def first_party_reads(self) -> Principals:
-        """Search and Graph accept first-party reads without starting the Datasets runtime."""
-        return self.read_principals or self.principals()
+        """Use the running service's grants, or standalone grants for Search and Graph alone."""
+        if self.read_principals is not None and not self.cell.is_set:
+            return self.read_principals
+        return self.principals()
 
     def principals(self) -> Principals:
         """The Datasets runtime's principals.
