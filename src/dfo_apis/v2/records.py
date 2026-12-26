@@ -29,16 +29,15 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     legacy_build_definition,
 )
 from dfo_apis.datasets.versions.storage.description_store import read_description
-from dfo_apis.datasets.wire.codes.materialise import MemberNotResolvable
+from dfo_apis.datasets.wire.codes.materialise import MemberNotResolvable, SpecNotExportable
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.database.saved_frames import drawing_refusal
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
-from dfo_apis.stores.specs.errors import IdentityQuarantined, SpecRegistryError
+from dfo_apis.stores.specs.errors import SpecRegistryError
 from dfo_apis.stores.specs.inputs import recorded_inputs
 from dfo_apis.v2.caching import CacheClass, cached_response
-from dfo_apis.v2.datasets import served_definition
-from dfo_apis.v2.known import dataset_unknown
+from dfo_apis.v2.known import DefinitionQuarantined, record_definition
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.service import first_party_route_class
@@ -55,9 +54,7 @@ def _members(runtime: DatasetsRuntime, dataset_id: str) -> dict[str, Any]:
         deps = runtime.definition_deps()
         try:
             with runtime.store.transaction(deadline=deps.deadline) as tx:
-                stored = served_definition(tx, dataset_id).stored
-            if stored is None:
-                raise dataset_unknown(dataset_id)
+                stored = record_definition(tx, dataset_id)
             if "steps" in stored.identity:
                 raise ProblemError("derived_membership_requires_version")
             resolved = resolve_definition_members(
@@ -71,9 +68,9 @@ def _members(runtime: DatasetsRuntime, dataset_id: str) -> dict[str, Any]:
                 ),
                 elects_latest=stored.identity_version == "2",
             )
-        except (MemberNotResolvable, DefinitionNotBuildable):
+        except (MemberNotResolvable, DefinitionNotBuildable, SpecNotExportable):
             raise ProblemError("member_not_resolvable") from None
-        except IdentityQuarantined:
+        except DefinitionQuarantined:
             raise ProblemError("identity_quarantined") from None
         except SpecRegistryError:
             raise ProblemError("service_unavailable") from None
