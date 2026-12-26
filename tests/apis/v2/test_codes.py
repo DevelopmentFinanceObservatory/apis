@@ -19,8 +19,9 @@ from dfo_apis.datasets.serving.operations.jobs import (
     TOO_MANY_ROWS,
 )
 from dfo_apis.v2.codes import (
+    DERIVE_STEP,
+    DERIVE_STEP_CODES,
     RETIRED_BUILD_CODES,
-    RETIRED_V1_CODES,
     V1_TO_V2,
     error_body,
     stored_problem,
@@ -29,6 +30,57 @@ from dfo_apis.v2.codes import (
 from dfo_apis.v2.contract import code_rules, document
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec
+
+# Every current code the code table retires. No `/v2` route answers one.
+RETIRED_V1_CODES = frozenset(
+    {
+        "artifact_not_found",
+        "capability_unavailable",
+        "children_anchor_ambiguous",
+        "children_anchor_required",
+        "column_not_droppable",
+        "column_unknown",
+        "definition_not_reproducible",
+        "directional_children_unsupported",
+        "door_not_implemented",
+        "exact_binding_unsupported",
+        "excel_illegal_character",
+        "frame_expired",
+        "frame_not_refreshable",
+        "frame_not_served",
+        "mixed_peers_anchor_types",
+        "observations_unavailable",
+        "operation_failed",
+        "over_ceiling",
+        "pivot_not_homogeneous",
+        "pivot_not_unique",
+        "pivot_over_cell_cap",
+        "pivot_over_column_cap",
+        "provider_ambiguous",
+        "publish_conflict",
+        "publish_not_permitted",
+        "recipe_frozen",
+        "recipe_not_found",
+        "recipe_not_migrated",
+        "refresh_not_permitted",
+        "release_mismatch",
+        "render_target_mismatch",
+        "rendering_not_recorded",
+        "resolution_ambiguous",
+        "shape_mismatch",
+        "share_id_taken",
+        "share_import_not_permitted",
+        "share_not_convertible",
+        "share_not_replaceable",
+        "skill_not_found",
+        "skill_resource_not_found",
+        "unsupported_children_anchor_type",
+        "unsupported_peers_anchor_type",
+        "unsupported_schema_version",
+        "verify_not_permitted",
+        "version_required",
+    }
+)
 
 
 @pytest.mark.parametrize(("v1", "v2"), sorted(V1_TO_V2.items()))
@@ -108,6 +160,10 @@ def test_dataset_unknown_names_the_definition_post() -> None:
     assert body["next"] == [
         {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
     ]
+
+
+def test_the_contract_lists_every_derive_step_code_as_a_cause() -> None:
+    assert set(document()["x-problem-registry"][DERIVE_STEP]["causes"]) >= DERIVE_STEP_CODES
 
 
 @pytest.mark.parametrize("code", ["join_output_collision", "growth_gap_year", "several_members"])

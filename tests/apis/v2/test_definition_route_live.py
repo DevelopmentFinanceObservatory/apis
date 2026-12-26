@@ -738,7 +738,7 @@ def test_a_derive_nests_three_deep_and_no_deeper(client: TestClient):
 
     assert problem["pointer"] == "/derive/inputs/deep"
     fixed = {"dataset": third, "version": "cv_" + "1" * 32}
-    _problem(client.post("/v2/datasets", json=_derive({"deep": fixed})), 404, "dataset_unknown")
+    _problem(client.post("/v2/datasets", json=_derive({"deep": fixed})), 404, "version_unknown")
 
 
 @pytest.mark.parametrize("restore", [True, False], ids=["restore", "derive"])
@@ -812,7 +812,7 @@ def _fixed_restore(client: TestClient, store: LiveDatasetStore) -> tuple[str, st
         ("input-unknown", 404, "dataset_unknown", "/definition/inputs/a/dataset"),
         ("input-quarantined", 409, "identity_quarantined", "/definition/inputs/a/dataset"),
         ("version-withdrawn", 410, "version_withdrawn", "/definition/inputs/a/version"),
-        ("version-gone", 404, "dataset_unknown", "/definition/inputs/a/version"),
+        ("version-gone", 404, "version_unknown", "/definition/inputs/a/version"),
     ],
 )
 def test_a_trusted_restore_of_a_derive_is_refused_once_its_input_is(
@@ -875,7 +875,7 @@ def test_a_trusted_restore_of_a_derive_reads_no_alias_row_added_after_its_store(
         (
             {"dataset": "BASE", "version": "cv_" + "e" * 32},
             404,
-            "dataset_unknown",
+            "version_unknown",
             "/derive/inputs/a/version",
         ),
         (
@@ -930,7 +930,7 @@ def test_an_input_the_daily_delete_removes_before_the_store_is_refused(
 
     response = client.post("/v2/datasets", json=_derive({"a": value}))
 
-    problem = _problem(response, 404, "dataset_unknown")
+    problem = _problem(response, 404, "version_unknown" if fixed else "dataset_unknown")
     assert problem["pointer"] == ("/derive/inputs/a/version" if fixed else "/derive/inputs/a")
 
 
@@ -960,7 +960,7 @@ def test_a_restore_names_the_original_version_when_its_pin_disappears_before_sto
     monkeypatch.setattr(definitions, "store_definition", expired_then_stored)
     response = client.post("/v2/datasets", json=body)
 
-    problem = _problem(response, 404, "dataset_unknown")
+    problem = _problem(response, 404, "version_unknown")
     assert problem["pointer"] == "/definition/inputs/a/version"
     assert problem["detail"] == f"{version} is not stored."
 

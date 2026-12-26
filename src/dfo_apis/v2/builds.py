@@ -8,14 +8,14 @@
    On a miss, a definition row an answer stored (`stores.database.definition_rows`) is
    promoted (`promote_definition`, `stored_dataset`), the one promotion any route makes. A
    promotion whose derived definition names an input the store does not have answers
-   `404 dataset_unknown`.
+   `404 dataset_unknown`, or `404 version_unknown` for the version of a fixed input.
    Without one the request answers
    `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For a body
    `{"rebuild": "cv_..."}` the named version is read first, and a withdrawn or replaced one
    answers its `410` at the pointer `/rebuild`. The
    rebuild runs under the dataset its row records, which the path names or the id map moved
    to the path's dataset, so the `next` of an expired version under a moved dataset rebuilds it
-   after the `308`. A named version with no row of either answers `404 dataset_unknown`.
+   after the `308`. A named version with no row of either answers `404 version_unknown`.
 2. The dataset's `last_used_at` moves to now when it is a day or more old
    (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
    builds, in a separate transaction, so a request answered with a `410` records it too and a
@@ -227,10 +227,16 @@ from dfo_apis.stores.specs.registry import (
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
-from dfo_apis.v2.known import KnownDataset, dataset_stands, dataset_unknown, registered_dataset
+from dfo_apis.v2.known import (
+    KnownDataset,
+    dataset_stands,
+    dataset_unknown,
+    missing_input_code,
+    registered_dataset,
+)
 from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS, ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
-from dfo_apis.v2.versions import withdrawal_problem
+from dfo_apis.v2.versions import version_unknown, withdrawal_problem
 from dfo_apis.v2.work import blocking, class_full
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -752,8 +758,9 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry has
             other bytes at, a retryable `503 service_unavailable` when the registry or the
             store does not answer, the `410` of a withdrawn fixed input
-            (`versions.withdrawal_problem`), and `404 dataset_unknown` naming the input when a
-            version 2 definition is derived and an input is not stored.
+            (`versions.withdrawal_problem`), and a `404` naming the input
+            (`known.missing_input_code`) when a version 2 definition is derived and an input is
+            not stored.
     """
     try:
         with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
@@ -781,7 +788,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
             raise withdrawal_problem(tx, withdrawn.withdrawal) from None
     except InputMissing as missing:
         raise ProblemError(
-            "dataset_unknown",
+            missing_input_code(missing),
             detail=f"Input {missing.name} of {dataset_id} names {missing.input_id}, which is not "
             "stored.",
             next_requests=[DEFINITION_POST],
@@ -957,7 +964,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
     dataset's use is recorded.
 
     Raises:
-        ProblemError: the `410` of a withdrawn or replaced version, and `404 dataset_unknown`
+        ProblemError: the `410` of a withdrawn or replaced version, and `404 version_unknown`
             when the version has no row under either dataset.
         DatasetMoved: as `stored_dataset`, for a version with no such row under a moved id.
     """
@@ -978,11 +985,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
             v2_versions.touch_dataset(tx, named.dataset_id, throttle=LAST_USED_THROTTLE)
         return named
     stored_dataset(runtime.store, dataset_id)
-    raise ProblemError(
-        "dataset_unknown",
-        detail=f"Version {version_id} of {dataset_id} is no longer stored.",
-        next_requests=[DEFINITION_POST],
-    )
+    raise version_unknown(version_id, dataset_id, pointer="/rebuild")
 
 
 def serving_release(runtime: DatasetsRuntime) -> ServingRelease:

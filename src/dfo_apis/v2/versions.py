@@ -141,6 +141,31 @@ def data_href(dataset_id: str, version_id: str, file_format: str) -> str:
     return f"{version_href(dataset_id, version_id)}/data?format={file_format}"
 
 
+def version_unknown(
+    version_id: str,
+    dataset_id: str | None = None,
+    *,
+    moved_to: str | None = None,
+    pointer: str | None = None,
+) -> ProblemError:
+    """The `404 version_unknown` problem of a request that names `version_id`, which no row
+    records under `dataset_id`, the dataset the request names if it names one. `moved_to` is
+    the dataset the id map moved `dataset_id` to, which `next` then reads."""
+    detail = f"No version {version_id}"
+    if dataset_id is not None:
+        detail += f" of {dataset_id}"
+    if moved_to is not None:
+        detail += f", which moved to {moved_to}"
+    return ProblemError(
+        "version_unknown",
+        detail=f"{detail}.",
+        pointer=pointer,
+        next_requests=None
+        if moved_to is None
+        else [{"method": "GET", "href": dataset_href(moved_to)}],
+    )
+
+
 def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
     """The ready request that rebuilds `version_id`: a version request whose body names it."""
     return {
@@ -342,8 +367,8 @@ def available_version(tx: Transaction, *, dataset_id: str, version_id: str) -> V
     """The version `version_id` of `dataset_id` when it is available.
 
     Raises:
-        ProblemError: `410` for a withdrawn, replaced or expired version, and `404 not_found`
-            for an id with no row of this dataset.
+        ProblemError: `410` for a withdrawn, replaced or expired version, and `404
+            version_unknown` for an id with no row of this dataset.
     """
     version = v2_versions.get_version(tx, version_id)
     if version is not None and version.dataset_id != dataset_id:
@@ -352,7 +377,7 @@ def available_version(tx: Transaction, *, dataset_id: str, version_id: str) -> V
     if problem is not None:
         raise problem
     if version is None:
-        raise ProblemError("not_found", detail=f"No version {version_id} of {dataset_id}.")
+        raise version_unknown(version_id, dataset_id)
     return version
 
 
@@ -401,6 +426,7 @@ __all__ = [
     "version_href",
     "version_problem",
     "version_ref",
+    "version_unknown",
     "wire_time",
     "withdrawal_problem",
 ]

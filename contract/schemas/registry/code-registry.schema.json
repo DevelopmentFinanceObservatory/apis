@@ -1601,6 +1601,7 @@
                     "GET /v2/openapi.json",
                     "PATCH /v2/components/{id}",
                     "POST /v2/components",
+                    "POST /v2/components/{id}/fix",
                     "POST /v2/datasets",
                     "POST /v2/datasets/{id}/versions",
                     "POST /v2/mcp",

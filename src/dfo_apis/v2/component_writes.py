@@ -88,7 +88,12 @@ from dfo_apis.v2.limits.ledger import (
 )
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
-from dfo_apis.v2.versions import available_version, rebuild_request, version_problem
+from dfo_apis.v2.versions import (
+    available_version,
+    rebuild_request,
+    version_problem,
+    version_unknown,
+)
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
@@ -511,8 +516,8 @@ def _write_errors(runtime: DatasetsRuntime, stored: StoredAnswer) -> Generator[N
         raise component_count_problem(refused) from None
     except ComponentWithdrawn as exc:
         raise ProblemError("component_withdrawn", headers={"Cache-Tag": exc.component_id}) from None
-    except keeping.VersionUnknown:
-        raise ProblemError("dataset_unknown", detail="The source version is unavailable.") from None
+    except keeping.VersionUnknown as exc:
+        raise version_unknown(exc.version_id) from None
     except (keeping.VersionExpired, keeping.VersionWithdrawn) as exc:
         # A takedown that reaches the settlement of a stored change withdraws its component.
         stored.response = None

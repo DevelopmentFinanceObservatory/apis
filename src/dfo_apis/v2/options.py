@@ -6,27 +6,31 @@ alternatives use (`AlternativeScope.axis`). Each item states its `kind`: `entity
 `provider`, `recipient` and `place` axes, `facet` on `source`, `unit` and `method`,
 `currency`, `base_year`, and `slot` on a constraint slot (`item_kind`).
 
+Every item has `edits`, the changes it offers (`_offer`), each with its `label`, the `change` it
+makes and the route 5 edit ready to post. `set` makes the option what the dataset has on the axis.
+`add` and `remove` change an entity role's members by one. An edit that states a unit names its
+`prices`. An edit route 5 refuses is left out, so an item with nothing to offer has none.
+
 - `provider`, `recipient` and `place` list the entities on that role axis
-  (`stores.specs.definition.ROLES`) with data. They are the options the version 1 options
-  door lists for the dataset's identity (`search.engine.app.role_options`). For a bound role
-  they are the bound entity's peers. For an open role they are every entity on the axis,
-  with its coverage over the dataset's window and no parent. A flow-axis option counts only
-  the facets the dataset's unit and method bindings admit, the facets its edit reads. Every
-  item has the edit that binds the role to it alone: `add` on an entity the role does not
-  bind and `remove` on one it binds. The page has `clear`, the edit that leaves the role
-  unstated. Every one is a route 5 edit, absent where route 5 refuses it or the item's
-  coverage is unknown. These roles read the stored identity (`described.described_identity`)
-  and run the options door's coverage once. A definition that states a unit is
-  described beside it, since the engine can refuse one no entity can serve.
+  (`stores.specs.definition.ROLES`) with data. They are the options the version 1 options door
+  lists for the dataset's identity (`search.engine.app.role_options`). For a bound role they are
+  the bound entity's peers. For an open role they are every entity on the axis, with its
+  coverage over the dataset's window and no parent. A flow-axis option counts only the facets
+  the dataset's unit and method bindings admit, the facets its edits read. An item offers the
+  edit that binds the role to it alone, and one that adds it to the role's members or removes
+  it. It offers none while its coverage is unknown. The page has `clear`, the edit that leaves
+  the role unstated, absent where route 5 refuses it. These roles read the stored identity
+  (`described.described_identity`) and run the options door's coverage once. A definition that
+  states a unit is described beside it, since the engine can refuse one no entity can serve.
 - `source`, `unit` and `method` list the facet options on provenance, unit and measurement
   method.
 - `currency` lists the currencies the part's unit conversion converts to
   (`ResolvedSpec.unit_conversion`). `base_year` with `currency` lists the base years a
-  constant-price request in that currency converts at, with the route 5 edit that states
-  it as the definition's `unit` and `active` true on the unit in force (`unit_in_force`).
+  constant-price request in that currency converts at, with the edit that states it as the
+  definition's `unit` and `active` true on the unit in force (`unit_in_force`).
 - Any other value is the property id of one of the dataset's constraint slots. It lists that
   slot's options with `rows`, `rows_exact`, `parent` and, on an option counted with rows,
-  the route 5 edit that binds the slot to the option's code (`set.slots`).
+  the edit that binds the slot to the option's code (`set.slots`).
 
 Every role but an entity role lists from the dataset's described part (`described_part`). A
 constraint slot asks for option coverage, which counts its options. A facet, `currency` and
@@ -124,6 +128,7 @@ from dfo_apis.v2.answer.projection import (
     rate_gap_facts,
     refusal_code,
     unit_in_force,
+    unit_label,
 )
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.codes import DERIVE_STEP, DERIVE_STEP_CODES
@@ -596,13 +601,13 @@ async def entity_listing(
 
     The options are those the version 1 options door lists for the dataset's identity
     (`role_options`) with coverage, less those whose coverage does not find data in the
-    dataset's window. The listing is cut where the door's result was transient or
-    degraded. Every item has the edit of the dataset that picks it and the edit that adds it
-    to the role's members or removes it (`_entity_edit`). An option whose coverage is unknown
-    is listed with no edit, since it may have no data. A place the door's peers scope cannot
-    anchor on (`UNANCHORED_PEERS`) lists none, as a cut listing, since the role is one the
-    dataset takes. `slots` gives the property ids of the dataset's constraint slots, read
-    only for the refusal that lists the roles the dataset takes.
+    dataset's window. The listing is cut where the door's result was transient or degraded.
+    Every item has the edits that pick it and that add it to the role's members or remove it
+    (`_entity_edits`). An option whose coverage is unknown is listed with no edit, since it may
+    have no data. A place the door's peers scope cannot anchor on (`UNANCHORED_PEERS`) lists
+    none, as a cut listing, since the role is one the dataset takes. `slots` gives the property
+    ids of the dataset's constraint slots, read only for the refusal that lists the roles the
+    dataset takes.
 
     Raises:
         ProblemError: `request_invalid` with `parameter` `axis` when the dataset's variables
@@ -642,8 +647,13 @@ async def entity_listing(
                 aliases=runtime.runtime_rules().aliases,
             )
         return [
-            _item(o, with_counts=False)
-            | (_entity_edit(described.dataset_id, base, role, o) if o.coverage is not None else {})
+            _item(
+                o,
+                _entity_edits(described.dataset_id, base, role, o)
+                if o.coverage is not None
+                else [],
+                with_counts=False,
+            )
             for o in shown
         ]
 
@@ -718,14 +728,14 @@ def role_listing(
 ) -> RoleListing:
     """The options `role`, any role but an entity role (`entity_listing`), lists on `part`,
     the part of dataset `base_id`, whose public definition is `base`
-    (`identity_entry.base_definition`). With no `base`, no item has an `edit`. The listing is
+    (`identity_entry.base_definition`). With no `base`, no item has an edit. The listing is
     whole. `DescribedPart.cuts` says whether a read behind the role's menu was cut.
 
     A constraint-slot item counted with rows has the edit that binds the slot to its code
-    (`_slot_edit`), also when the page leaves those rows out, and one left uncounted has none,
+    (`_slot_edits`), also when the page leaves those rows out, and one left uncounted has none,
     since it may have no data. The rows are left out where the part's place check did not
     settle (`ResolvedScope.unsettled`), since they count the countries alone. A facet item
-    has no edit form in route 5, so it has no `edit`. A `currency` item and a `base_year`
+    has no edit form in route 5, so its `edits` are empty. A `currency` item and a `base_year`
     item of `currency` have the edits that state their unit (`currency_items`,
     `base_year_items`).
 
@@ -767,7 +777,7 @@ def role_listing(
         return RoleListing(
             options=_named(options),
             cut=False,
-            decorate=lambda shown: [_item(o, with_counts=False) for o in shown],
+            decorate=lambda shown: [_item(o, [], with_counts=False) for o in shown],
         )
     slots = _slot_properties(part)
     if role not in slots:
@@ -792,8 +802,11 @@ def role_listing(
         options=_named(options),
         cut=False,
         decorate=lambda shown: [
-            _item(o, with_counts=settled)
-            | (_slot_edit(base_id, base, role, o) if o.value.ref.ref in counted else {})
+            _item(
+                o,
+                _slot_edits(base_id, base, role, o) if o.value.ref.ref in counted else [],
+                with_counts=settled,
+            )
             for o in shown
         ],
         axis=("slot", role),
@@ -826,7 +839,8 @@ def currency_items(
     currency of `shown`, a page of them. `id` is the ISO 4217 code, `label` the noun, `roles`
     the public roles whose one bound entity has it as national currency
     (`role_currencies`). `current` and `constant` are the price bases it converts at
-    (`_current`, `_constant`). The item is `active` where it is the currency and price basis of
+    (`_current`, `_constant`), and `edits` states each as the dataset's unit
+    (`_conversion_edits`). A price basis is `active` where it is the currency and price basis of
     `in_force` (`unit_in_force`). No conversion lists none."""
     if conversion is None:
         return []
@@ -838,12 +852,19 @@ def currency_items(
         item: dict[str, Any] = {"id": currency.code, "label": currency.noun}
         if currency.code in roles:
             item["roles"] = sorted(roles[currency.code])
-        if (current := _current(currency, base_id=base_id, base=base)) is not None:
-            item["current"] = current | {"active": _active(in_force, currency.code, "current")}
-        constant = _constant(currency, conversion.default_base_year, base_id=base_id, base=base)
-        if constant is not None:
-            item["constant"] = constant | {"active": _active(in_force, currency.code, "constant")}
-        items.append(item)
+        offers: list[dict[str, Any]] = []
+        for prices, offer in (
+            ("current", _current(currency)),
+            ("constant", _constant(currency, conversion.default_base_year)),
+        ):
+            if offer is None:
+                continue
+            item[prices] = offer | {"active": _active(in_force, currency.code, prices)}
+            unit = {"currency": currency.code, "prices": prices}
+            if "base_year" in offer:
+                unit["base_year"] = offer["base_year"]
+            offers += _conversion_edits(base_id, base, currency, unit)
+        items.append(item | {"edits": offers})
     return items
 
 
@@ -878,9 +899,9 @@ def base_year_items(
     years: Sequence[int] | None = None,
 ) -> list[dict[str, Any]]:
     """One item per base year of `code` (`base_years`), or per year of `years`, a page of
-    them. `id` and `label` are the year, and `edit` is the edit that states constant prices in
-    `code` at that base year (`_conversion_edit`). `active` is true on the base year of `in_force` (`unit_in_force`) where it
-    states constant prices in `code`.
+    them. `id` and `label` are the year, and `edits` has the one that states constant prices in
+    `code` at that base year (`_conversion_edits`). `active` is true on the base year of
+    `in_force` (`unit_in_force`) where it states constant prices in `code`.
 
     Raises:
         ProblemError: `request_invalid` when `conversion` does not convert to `code`.
@@ -893,10 +914,17 @@ def base_year_items(
     currency = next(c for c in conversion.currencies if c.code == code)
     active_year = (in_force or {}).get("base_year") if _active(in_force, code, "constant") else None
     return [
-        {"id": str(year), "label": str(year), "active": year == active_year}
-        | _conversion_edit(
-            base_id, base, currency, {"currency": code, "prices": "constant", "base_year": year}
-        )
+        {
+            "id": str(year),
+            "label": str(year),
+            "active": year == active_year,
+            "edits": _conversion_edits(
+                base_id,
+                base,
+                currency,
+                {"currency": code, "prices": "constant", "base_year": year},
+            ),
+        }
         for year in years
     ]
 
@@ -909,45 +937,29 @@ def _active(in_force: Mapping[str, Any] | None, code: str, prices: str) -> bool:
     )
 
 
-def _current(
-    currency: ConversionCurrency, *, base_id: str, base: Mapping[str, Any] | None
-) -> dict[str, Any] | None:
-    """The current-price offer of `currency`: the years it shows, the dataset's years its
-    rates lack and the edit that states it (`_conversion_edit`), or `None` when no closed run
-    of years converts (`_years`)."""
+def _current(currency: ConversionCurrency) -> dict[str, Any] | None:
+    """The current-price offer of `currency`: the years it shows and the dataset's years its
+    rates lack, or `None` when no closed run of years converts (`_years`)."""
     coverage = _years(currency.current_shown)
     if coverage is None:
         return None
-    unit = {"currency": currency.code, "prices": "current"}
-    return (
-        {"coverage": coverage}
-        | _without_rate(currency.current_unrated)
-        | _conversion_edit(base_id, base, currency, unit)
-    )
+    return {"coverage": coverage} | _without_rate(currency.current_unrated)
 
 
-def _constant(
-    currency: ConversionCurrency,
-    default_base_year: int,
-    *,
-    base_id: str,
-    base: Mapping[str, Any] | None,
-) -> dict[str, Any] | None:
+def _constant(currency: ConversionCurrency, default_base_year: int) -> dict[str, Any] | None:
     """The constant-price offer of `currency`: the years it shows, the dataset's years whose
     own currency has no rate, the base year a question that names none takes
     (`conversion.settled_base_year`), and every base year that converts, as spans
-    (`base_years` lists the same years). It also has the edit that states it at that base year (`_conversion_edit`). `None` when no
-    closed run of years (`_years`) or no base year converts."""
+    (`base_years` lists the same years). `None` when no closed run of years (`_years`) or no
+    base year converts."""
     coverage = _years(currency.constant_shown)
     base_year = settled_base_year(currency.base_years, default_base_year)
     if coverage is None or base_year is None:
         return None
-    unit = {"currency": currency.code, "prices": "constant", "base_year": base_year}
     return (
         {"coverage": coverage}
         | _without_rate(currency.constant_unrated)
         | {"base_years": edits.year_spans(currency.base_years), "base_year": base_year}
-        | _conversion_edit(base_id, base, currency, unit)
     )
 
 
@@ -966,20 +978,28 @@ def _years(window: TimeWindow | None) -> dict[str, int] | None:
     return {"from": window.start_year, "to": window.end_year}
 
 
-def _conversion_edit(
+def _offer(
+    label: str, edit: dict[str, Any], *, change: str = "set", prices: str | None = None
+) -> dict[str, Any]:
+    """One of an item's `edits`: the `label` a reader picks it by, what it does to the axis,
+    the `prices` of a unit it states, and the route 5 edit."""
+    offer = {"label": label, "change": change, "edit": edit}
+    return offer if prices is None else offer | {"prices": prices}
+
+
+def _conversion_edits(
     base_id: str,
     base: Mapping[str, Any] | None,
     currency: ConversionCurrency,
     unit: Mapping[str, Any],
-) -> dict[str, Any]:
-    """`{"edit": ...}` for the edit that states `unit`, a unit in `currency`, as the
-    definition's unit, with the years that convert where a rate is missing
-    (`edits.conversion_edit`). `{}` with no `base`, or where route 5 or a build refuses it, the
-    unit `base` already states included."""
+) -> list[dict[str, Any]]:
+    """The edit that states `unit`, a unit in `currency`, as the definition's unit, with the
+    years that convert where a rate is missing (`edits.conversion_edit`). None with no `base`,
+    or where route 5 or a build refuses it, the unit `base` already states included."""
     current = unit["prices"] == "current"
     coverage = _years(currency.current_shown if current else currency.constant_shown)
     if base is None or coverage is None:
-        return {}
+        return []
     edit = edits.conversion_edit(
         base_id,
         base,
@@ -987,38 +1007,41 @@ def _conversion_edit(
         years=(coverage["from"], coverage["to"]),
         unrated=currency.current_unrated if current else currency.constant_unrated,
     )
-    return {} if isinstance(edit, edits.EditRefused) else {"edit": edit}
+    if isinstance(edit, edits.EditRefused):
+        return []
+    return [_offer(unit_label(unit, currency.noun), edit, prices=unit["prices"])]
 
 
-def _slot_edit(
+def _slot_edits(
     base_id: str, base: Mapping[str, Any] | None, prop: str, option: SlotOption
-) -> dict[str, Any]:
-    """`{"edit": ...}` for the edit of `base_id` that binds the constraint slot `prop` to the
-    code `option` names (`edits.slot_edit`, checked as route 5 applies it), or `{}` with no
-    `base`, for the code `base` binds already, or where route 5 refuses it."""
+) -> list[dict[str, Any]]:
+    """The edit of `base_id` that binds the constraint slot `prop` to the code `option` names
+    (`edits.slot_edit`, checked as route 5 applies it). None with no `base`, for the code `base`
+    binds already, or where route 5 refuses it."""
     ref = option.value.ref
     assert ref is not None  # `_named` keeps only options with a node
     edit = None if base is None else edits.slot_edit(base_id, base, prop, ref.ref)
-    return {} if edit is None else {"edit": edit}
+    return [] if edit is None else [_offer(ref.label, edit)]
 
 
-def _entity_edit(
+def _entity_edits(
     base_id: str, base: Mapping[str, Any] | None, role: str, option: SlotOption
-) -> dict[str, Any]:
-    """`{"edit": ...}` for the edit of `base_id` that binds `role` to the entity `option`
-    alone (`edits.option_edit`, which the answer's scope alternatives use), clearing the role
-    from `open_roles` when `base` leaves it open. It also has `add` or `remove`, the edit that adds
-    the entity to the role's members or removes it (`edits.member_toggle_edits`). Both are
-    absent where route 5 refuses it, and all are with no `base`. The edits read `base`, the
-    identity version 2 definition route 5 edits."""
+) -> list[dict[str, Any]]:
+    """The edit of `base_id` that binds `role` to the entity `option` alone
+    (`edits.option_edit`, which the answer's scope alternatives use), clearing the role from
+    `open_roles` when `base` leaves it open, then the one that adds the entity to the role's
+    members or removes it (`edits.member_toggle_edits`). Each is left out where route 5 refuses
+    it, and both with no `base`, the identity version 2 definition route 5 edits."""
     ref = option.value.ref
     assert ref is not None  # `_named` keeps only options with a node
     if base is None:
-        return {}
+        return []
     binding = {"kind": "side", "role": role, "refs": [ref.ref]}
     edit = edits.option_edit(base_id, base, binding)
-    toggles = edits.member_toggle_edits(base_id, base, role, ref.ref)
-    return ({} if edit is None else {"edit": edit}) | toggles
+    offers = [] if edit is None else [_offer(ref.label, edit)]
+    for change, toggle in edits.member_toggle_edits(base_id, base, role, ref.ref).items():
+        offers.append(_offer(f"{change.capitalize()} {ref.label}", toggle, change=change))
+    return offers
 
 
 def _slot_properties(part: Part) -> set[str]:
@@ -1030,7 +1053,8 @@ def _slot_properties(part: Part) -> set[str]:
     return {key.property.ref for key in keys if key.property is not None}
 
 
-def _item(option: SlotOption, *, with_counts: bool) -> dict[str, Any]:
+def _item(option: SlotOption, offers: list[dict[str, Any]], *, with_counts: bool) -> dict[str, Any]:
+    """The `OptionItem` of `option`, whose `edits` are `offers`."""
     ref = option.value.ref
     assert ref is not None  # `_named` keeps only options with a node
     item: dict[str, Any] = {"id": ref.ref, "label": ref.label}
@@ -1044,7 +1068,7 @@ def _item(option: SlotOption, *, with_counts: bool) -> dict[str, Any]:
             item["rows_exact"] = option.served_rows_exact
     if option.parent is not None:
         item["parent"] = option.parent
-    return item
+    return item | {"edits": offers}
 
 
 def _named(options: Sequence[SlotOption]) -> list[SlotOption]:

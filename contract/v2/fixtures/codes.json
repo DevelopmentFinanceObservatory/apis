@@ -4,6 +4,7 @@
  "forbidden": "This caller cannot do this.",
  "not_found": "Nothing has this id, or the id does not follow its grammar.",
  "dataset_unknown": "The dataset's definition expired or was never stored. Store the definition again with POST /v2/datasets to get the same id.",
+ "version_unknown": "No version of this dataset has this id. GET /v2/datasets/{id}/versions lists the versions it has.",
  "method_not_allowed": "The route does not take this method.",
  "version_expired": "The version passed its 30 days and nothing kept it. The next request rebuilds it; the rebuild returns the same version id when the data have not changed.",
  "version_replaced": "The version was corrected. The next request reads the correction.",

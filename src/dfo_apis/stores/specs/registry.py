@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
-from typing import Protocol, cast
+from typing import Literal, Protocol, cast
 
 from dfo_spec_kit import identity
 
@@ -206,12 +206,21 @@ def _register_in(
 
 class InputMissing(Exception):
     """The derived definition `store_v2_definition` was given names an input the store does
-    not have: `name` is the input's name and `input_id` the dataset or version id it names."""
+    not have: `name` is the input's name and `input_id` the dataset or version id it names.
+    `member` is the member of a fixed input that names it, and `None` for an input that is a
+    dataset id alone."""
 
-    def __init__(self, *, name: str, input_id: str) -> None:
+    def __init__(
+        self,
+        *,
+        name: str,
+        input_id: str,
+        member: Literal["dataset", "version"] | None = None,
+    ) -> None:
         super().__init__(f"input {name!r} names {input_id}, which is not stored")
         self.name = name
         self.input_id = input_id
+        self.member = member
 
 
 class InputWithdrawn(InputMissing):
@@ -221,7 +230,7 @@ class InputWithdrawn(InputMissing):
     has no `410` for it answers it as `InputMissing`."""
 
     def __init__(self, *, name: str, input_id: str, withdrawal: Withdrawal) -> None:
-        super().__init__(name=name, input_id=input_id)
+        super().__init__(name=name, input_id=input_id, member="version")
         self.withdrawal = withdrawal
 
 
@@ -287,9 +296,9 @@ def _lock_inputs(tx: Transaction, original: Mapping[str, str | dict[str, str]]) 
             if named[name] in missing:
                 raise InputMissing(name=name, input_id=value)
         else:
-            for field in ("version", "dataset"):
-                if fixed[name][field] in missing:
-                    raise InputMissing(name=name, input_id=value[field])
+            for member in ("version", "dataset"):
+                if fixed[name][member] in missing:
+                    raise InputMissing(name=name, input_id=value[member], member=member)
     for dataset_id in datasets:
         touch_dataset(tx, dataset_id, throttle=timedelta(0))
 

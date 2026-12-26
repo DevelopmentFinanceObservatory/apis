@@ -52,6 +52,7 @@ from tests.apis.search.test_v2_dataset_options import (
     rig,  # noqa: F401  (fixture)
 )
 from tests.apis.v2.answer.test_route import Definitions, Ledger, _services, call
+from tests.apis.v2.options_support import edit_of
 from tests.apis.v2.support import fake_graph_checks
 
 _CRS_PROPERTIES = [
@@ -192,7 +193,7 @@ def test_route_7_edits_name_the_posted_dataset_at_its_identity_version(
     base = base_definition(read)
     assert base == json.loads(open_donor_v2.identity_bytes)
     for donor in donors:
-        edit = donor["edit"]
+        edit = edit_of(donor)
         assert edit == {
             "base": stored.spec_id,
             "set": {"roles": {"provider": [donor["id"]]}},
@@ -240,7 +241,7 @@ def test_route_7_lists_the_peers_of_a_bound_role_at_either_identity_version(
         (_GTM, {"from": 2019, "to": 2021}),
         (_KEN, {"from": 2019, "to": 2020}),
     ]
-    assert recipients[1]["edit"] == {
+    assert edit_of(recipients[1]) == {
         "base": stored.spec_id,
         "set": {"roles": {"recipient": [_KEN]}},
     }

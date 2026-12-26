@@ -13,7 +13,7 @@ in this order:
    them, and a quarantined one `409 identity_quarantined`. The version of a fixed
    input must have a row of that dataset. An old `cv_` the pinned map maps under the input's
    dataset (`pinned_map.pinned_version_under`) is replaced by the kept version and its
-   dataset. Any other answers `404 dataset_unknown` at the
+   dataset. Any other answers `404 version_unknown` at the
    input's `version`. A dataset known only by the definition row an answer stored
    (`KnownDefinition.registered` false) is promoted into the registry
    (`builds.promote_definition`) once every check has passed, since the stored derive names
@@ -141,7 +141,7 @@ from dfo_apis.v2.datasets import between_parties, stored_definition
 from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
 from dfo_apis.v2.problems import ProblemError, next_request
 from dfo_apis.v2.runtime import DatasetsRuntime
-from dfo_apis.v2.versions import withdrawal_problem
+from dfo_apis.v2.versions import version_unknown, withdrawal_problem
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -215,7 +215,7 @@ class _Tree:
             recorded = recorded_inputs(tx, version_id)
             if recorded.keys() != inputs.keys():
                 raise ProblemError(
-                    "dataset_unknown", detail=f"Version {version_id} lacks a recorded input."
+                    "version_unknown", detail=f"Version {version_id} lacks a recorded input."
                 )
             self.recorded[version_id] = recorded
         return self.recorded[version_id]
@@ -427,7 +427,7 @@ def _fixed_version(
 
     Raises:
         ProblemError: at `pointer`, the `410` of a withdrawn or replaced version
-            (`versions.withdrawal_problem`), and `404 dataset_unknown` for any other version
+            (`versions.withdrawal_problem`), and `404 version_unknown` for any other version
             with no row.
     """
     withdrawal = v2_versions.get_withdrawal(tx, version_id)
@@ -440,11 +440,7 @@ def _fixed_version(
     kept = None if mapping is None else v2_versions.get_version(tx, mapping.new_version)
     if kept is not None:
         return kept.dataset_id, kept.version_id
-    raise ProblemError(
-        "dataset_unknown",
-        detail=f"Version {version_id} of {dataset_id} is not stored.",
-        pointer=pointer,
-    )
+    raise version_unknown(version_id, dataset_id, pointer=pointer)
 
 
 def _check_depth(

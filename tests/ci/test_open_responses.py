@@ -434,7 +434,10 @@ _ALWAYS_SENT: dict[str, frozenset[str]] = {
     "JobSucceeded": frozenset({"kind", "dataset", "progress", "created_at"}),
     "JobFailed": frozenset({"kind", "dataset", "progress", "created_at"}),
     "JobOther": frozenset({"kind", "dataset", "progress", "created_at"}),
-    "OptionBaseYear": frozenset({"active"}),
+    **dict.fromkeys(
+        ("OptionEntity", "OptionFacet", "OptionSlot", "OptionCurrency"), frozenset({"edits"})
+    ),
+    "OptionBaseYear": frozenset({"active", "edits"}),
     "Component": frozenset({"revisions", "published", "listed", "created_at"}),
 }
 
