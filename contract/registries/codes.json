@@ -11122,6 +11122,7 @@
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
             "POST /internal/graph/schema/check",
+            "POST /internal/search/stated-scope",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",

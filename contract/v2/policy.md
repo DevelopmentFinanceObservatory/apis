@@ -28,7 +28,7 @@ Generated from `openapi.yaml` by `policy.py`.
 | `POST /v2/mcp` | no-store | — | request_invalid, payload_too_large, forbidden, rate_limited, internal_error, service_unavailable, unsupported_media_type |
 | `GET /v/{cv}` | short | — | not_found, version_unknown, version_withdrawn, version_replaced, internal_error, service_unavailable |
 | `GET /v/{cv}/data` | short | — | request_invalid, not_found, version_unknown, version_withdrawn, version_replaced, internal_error, service_unavailable |
-| `POST /internal/search/stated-scope` | no-store | — | request_invalid, forbidden, internal_error, service_unavailable |
+| `POST /internal/search/stated-scope` | no-store | — | request_invalid, unauthenticated, forbidden, internal_error, service_unavailable |
 | `GET /internal/presentation/catalogue` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
 | `GET /internal/presentation/components/{id}/drawing` | no-store | — | request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, version_unknown, component_withdrawn, version_expired, version_replaced, version_withdrawn, binding_invalid, select_limit_exceeded, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable |
 | `GET /internal/presentation/components/{id}/legacy` | no-store | — | request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, version_unknown, component_withdrawn, version_expired, version_replaced, version_withdrawn, select_limit_exceeded, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable |

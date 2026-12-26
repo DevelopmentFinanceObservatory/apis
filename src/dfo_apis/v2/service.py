@@ -33,6 +33,7 @@ from fastapi.routing import APIRoute
 
 from dfo_apis.contract import document, input_bounds
 from dfo_apis.datasets.admission.principals import (
+    Grant,
     Principal,
     Principals,
     granted_route_class,
@@ -119,18 +120,20 @@ def refuse_view(request: Request) -> None:
         )
 
 
-def first_party_route_class(principals: Callable[[], Principals]) -> type[APIRoute]:
+def first_party_route_class(
+    principals: Callable[[], Principals], *, grant: Grant = Grant.refresh
+) -> type[APIRoute]:
     """The route class of the first-party operations: each request is admitted by
     `callers.admit_operation` over the principals `principals` returns, before FastAPI reads
     the request.
 
     Raises:
         ProblemError: `401 unauthenticated` for a request with no principal proof, and
-            `403 forbidden` for a proof without the `refresh` grant.
+            `403 forbidden` for a proof without the requested grant.
     """
 
     def check(request: Request) -> Principal:
-        return admit_operation(request, principals=principals())
+        return admit_operation(request, principals=principals(), grant=grant)
 
     return granted_route_class(check)
 

@@ -2828,6 +2828,8 @@ def get_search_catalogue(ctx: Ctx) -> Response:
 
 
 def stated_scope(ctx: Ctx) -> Response:
+    if ctx.request.headers.getlist("x-dfo-principal") != [REFRESH_PRINCIPAL]:
+        return ctx.problem("unauthenticated", "This operation needs a first-party principal proof.")
     return ctx.problem("forbidden", "The sample caller has no publish grant.")
 
 

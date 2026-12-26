@@ -101,7 +101,8 @@ def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
     assert reading["total"] is True
     assert control.headers["cache-control"] == "no-store"
     denied = client.post(path, content=b"invalid JSON")
-    assert (denied.status_code, denied.json()["code"]) == (403, "forbidden")
+    expected = (401, "unauthenticated") if path.startswith("/internal/") else (403, "forbidden")
+    assert (denied.status_code, denied.json()["code"]) == expected
     assert path not in client.get("/openapi.json").json()["paths"]
     assert client.post("/api/search/stated-scope", json=body, headers=accepted).status_code == 404
 
@@ -264,6 +265,11 @@ def test_graph_explorer_can_authenticate_without_a_dataset_runtime(monkeypatch):
     monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "reader")
     client = TestClient(entry.create_app(with_doors=False))
+    for route in ("/internal/graph/nodes", "/internal/graph/names"):
+        absent = client.get(route)
+        assert (absent.status_code, absent.json()["code"]) == (401, "unauthenticated")
+        malformed = client.get(route, headers={"x-dfo-principal": "reader"})
+        assert (malformed.status_code, malformed.json()["code"]) == (400, "request_invalid")
     path = "/internal/graph/schema/check"
     refused = client.post(path, content=b"invalid")
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")

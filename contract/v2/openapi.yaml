@@ -1681,11 +1681,11 @@ paths:
       operationId: readStatedScope
       tags: [internal]
       summary: Read stated scope and years from the planner's texts
-      description: Requires the publish grant. Missing or insufficient proof answers 403 before body validation. Each text is bounded by the service's question character limit. Entries refer to the normalised text.
+      description: Requires the publish grant. Missing proof answers 401 and insufficient grants answer 403 before body validation. Each text is bounded by the service's question character limit. Entries refer to the normalised text.
       x-internal: true
       x-cache-class: no-store
       x-caller: first-party principal proof with the publish grant
-      x-problem-codes: [request_invalid, forbidden, internal_error, service_unavailable]
+      x-problem-codes: [request_invalid, unauthenticated, forbidden, internal_error, service_unavailable]
       requestBody:
         required: true
         content:
@@ -1708,6 +1708,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/StatedScopeReadings" }
         "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "500": { $ref: "#/components/responses/ProblemRetry" }

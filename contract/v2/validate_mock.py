@@ -347,7 +347,9 @@ def run_probes(base: str, world: str) -> None:
         assert call("GET", catalogue, headers=proof).status_code == 200
         place = call("GET", catalogue, headers=proof, params={"place": "country/KEN"})
         assert place.status_code == 200 and place.json()["counts"]["variables"] == 1
-        call("POST", "/internal/search/stated-scope", json={"texts": []})
+        scope = "/internal/search/stated-scope"
+        assert call("POST", scope, json={"texts": []}).status_code == 401
+        assert call("POST", scope, headers=proof, json={"texts": []}).status_code == 403
         call("GET", "/v2/graph/node", params={"name": "Kenya"})
         call("GET", "/v2/graph/node", params={"kind": "place"})
         call("GET", "/v2/graph/node/detail", params={"id": "country/KEN"})

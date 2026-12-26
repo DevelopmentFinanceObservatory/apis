@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
-from dfo_apis.datasets.admission.principals import Grant, Principal, Principals, granted_route_class
+from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.models.stated_scope import StatedScopeRequest
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
@@ -55,13 +55,7 @@ STATED_SCOPE_PATH = "/internal/search/stated-scope"
 def scope_router(principals: Callable[[], Principals]) -> APIRouter:
     """Check the planner's publish grant before reading any posted text."""
 
-    def check(request: Request) -> Principal:
-        principal = principals().parse(request)
-        if Grant.publish not in principal.grants:
-            raise ProblemError("forbidden", detail="This caller may not use this operation.")
-        return principal
-
-    router = APIRouter(route_class=granted_route_class(check))
+    router = APIRouter(route_class=first_party_route_class(principals, grant=Grant.publish))
 
     @router.post(STATED_SCOPE_PATH, include_in_schema=False)
     def stated_scope(body: StatedScopeRequest) -> Response:

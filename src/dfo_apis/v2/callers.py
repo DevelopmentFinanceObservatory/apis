@@ -430,18 +430,19 @@ def resolved_caller(state: Mapping[str, object]) -> V2Caller | None:
     return None
 
 
-def admit_operation(request: Request, *, principals: Principals) -> Principal:
-    """Admit `request` to a first-party operation under `/internal/presentation/` or
-    `/internal/graph/`, returning its principal: the Datasets principal proof `principals`
+def admit_operation(
+    request: Request, *, principals: Principals, grant: Grant = Grant.refresh
+) -> Principal:
+    """Admit `request` to an internal operation, returning its principal: the Datasets principal proof `principals`
     reads by `DATASETS_PRINCIPAL_SOURCE`, the `x-dfo-principal` secret or the
-    `x-dfo-service-token`, must hold the `refresh` grant. No relay header or visitor token
+    `x-dfo-service-token`, must hold the requested grant. No relay header or visitor token
     admits. The component drawing reads its visitor afterwards, through the route admission
     (`resolve` at `Site.ROUTE`).
 
     Raises:
         ProblemError: `401 unauthenticated` for a request with no principal proof that passes
             its check (no secret that matches a configured one, or no verified service account),
-            and `403 forbidden` for a proof without the `refresh` grant.
+            and `403 forbidden` for a proof without the requested grant.
     """
     principal = principals.parse(request)
     proved = (
@@ -453,8 +454,8 @@ def admit_operation(request: Request, *, principals: Principals) -> Principal:
         raise ProblemError(
             "unauthenticated", detail="This operation needs a first-party principal proof."
         )
-    if Grant.refresh not in principal.grants:
-        raise ProblemError("forbidden", detail="This operation needs the refresh grant.")
+    if grant not in principal.grants:
+        raise ProblemError("forbidden", detail=f"This operation needs the {grant} grant.")
     return principal
 
 

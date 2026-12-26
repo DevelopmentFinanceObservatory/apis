@@ -224,7 +224,7 @@ def operation_router(name: str, deps: OperationDeps) -> APIRouter:
 
             if deps.graph_deps is None:
                 raise RuntimeError("the internal graph operations need the Graph surface")
-            return internal_graph_router(deps.graph_deps, principals=deps.principals)
+            return internal_graph_router(deps.graph_deps, principals=deps.first_party_reads)
         case "citation":
             from dfo_apis.v2.citation_links import citation_router
             from dfo_data_tools.platform.runtime.config import PublicSiteSettings
