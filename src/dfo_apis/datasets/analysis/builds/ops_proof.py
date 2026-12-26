@@ -390,7 +390,9 @@ def _with_left_out(body: dict[str, Any], *, source: StoredVersions) -> dict[str,
         return body
     for node in nodes:
         parameters = node["op_spec"]["parameters"]
-        parameters["leave_out"] = with_coverage(parameters["leave_out"], covers(data_roots(node)))
+        parameters["leave_out"] = with_coverage(
+            parameters["leave_out"], covers(data_roots(node)), grouped=parameters["group_by"]
+        )
     return body
 
 

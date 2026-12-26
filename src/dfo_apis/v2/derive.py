@@ -65,8 +65,8 @@ in this order:
      `lines.Lines.codes`), a `join` or `compare` by a
      column a side lacks, a `compare` that states no `by` whose sides have different key
      columns, and one whose `by` leaves out a key column of a side: cause `role_ambiguous`.
-   - an `aggregate` whose `leave_out` names a column that it does not add across: cause
-     `role_ambiguous`. One that names a code the code index does not list: cause
+   - an `aggregate` whose `leave_out` names a column that it does not read by its members:
+     cause `role_ambiguous`. One that names a code the code index does not list: cause
      `left_out_member_absent`, which a build answers for a name with no row.
    - a `share` by a column its input lacks, a keyed one over an `of` with no such column, and
      one that states no `match` where its lines leave two readings (`lines.share_match`): cause
@@ -131,7 +131,7 @@ from dfo_analysis_engine.definition import lines as line_rules
 from dfo_analysis_engine.definition.lines import PARTY_WORDS, VALUE, Lines
 from dfo_analysis_engine.definition.periods import PERIOD, bound_offset
 from dfo_analysis_engine.definition.values import Use
-from dfo_analysis_engine.kernel.common import summed_columns
+from dfo_analysis_engine.kernel.common import member_columns
 from dfo_analysis_engine.refusal import RefusalCode
 from dfo_apis.contract import input_bounds
 from dfo_apis.datasets.analysis.builds import base_definitions
@@ -913,23 +913,23 @@ def _check_aggregate(
 def _check_left_out(
     step: Mapping[str, Any], source: Lines, *, at: str, code_index: Callable[[], CodeIndex]
 ) -> None:
-    """Refuse a `leave_out` of a column that the sum does not add across by its members, as the
-    engine does (`summed_columns`), and one of a code that the code index does not list."""
+    """Refuse a `leave_out` of a column that the sum neither adds up nor lists by its members, as the
+    engine does (`member_columns`), and one of a code that the code index does not list."""
     pointer = f"{at}/leave_out"
     slots = source.slots | source.codes
     named = source.names | source.codes if source.base else source.names
-    added = summed_columns(
+    read = member_columns(
         {line_rules.engine_column(word, slots=slots) for word in named},
         {line_rules.engine_column(word, slots=slots) for word in line_rules.by_words(step)},
     )
     for entry in step.get("leave_out", ()):
         word, values = entry["column"], entry["values"]
-        if line_rules.engine_column(word, slots=slots) not in added:
+        if line_rules.engine_column(word, slots=slots) not in read:
             _check_column(word, source, name=step["input"], pointer=pointer)
             raise ProblemError(
                 "derive_step_invalid",
                 cause="role_ambiguous",
-                detail=f"{step['as']} does not add up the members of {word}, so none is left out.",
+                detail=f"{step['as']} does not read {word} by its members, so none is left out.",
                 pointer=pointer,
             )
         if word in PARTY_WORDS or word not in (index := code_index()).declarations:

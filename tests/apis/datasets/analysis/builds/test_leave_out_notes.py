@@ -118,6 +118,17 @@ def test_the_years_that_a_member_left_out_has_no_figure_for_are_named() -> None:
     )
 
 
+def test_a_list_without_a_member_notes_nothing_of_it() -> None:
+    """Each line is its own provider's figure, whatever the member left out has or lacks."""
+    rows = [(provider, _KEN, year, 1.0) for provider in (_IDA, _FRA) for year in (2019, 2020)]
+
+    warnings = _warnings(
+        [*rows, (_USA, _KEN, 2019, 1.0)], [_USA], [_KEN], by=["period", "provider"]
+    )
+
+    assert warnings == []
+
+
 def _warnings(
     rows: list[tuple[str, str, int, float]],
     left_out: list[str],

@@ -14,6 +14,8 @@ from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.calls import build_op_spec
 from dfo_analysis_engine.run.evaluate import Evaluation, Policy, RootFrame, evaluate
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.op_spec import AggregateOpSpec
+from dfo_analysis_engine.verbs.aggregate import run_aggregate
 from dfo_analysis_engine.verbs.leave_out import Covered, Covers, with_coverage
 
 _ROOT = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "1" * 32)
@@ -267,6 +269,116 @@ def test_a_sum_leaves_out_all_a_name_covers(
     assert {gap.reason for gap in step.step.left_out} <= {"party_total"}
 
 
+@pytest.mark.parametrize(
+    ("frame", "column", "name", "covered", "cells", "kept"),
+    [
+        pytest.param(
+            _donors(
+                _member("dcid:USA", "2023", 100),
+                *(_member("dcid:FRA", year, 1) for year in ("2024", "2025")),
+                *(_member("dcid:GBR", year, 10) for year in ("2024", "2025")),
+                *(_total("dcid:DAC", year, 111, whole="true") for year in ("2024", "2025")),
+                *(
+                    ("dcid:Unallocated", year, 2, "residual", "residual", "false")
+                    for year in ("2024", "2025")
+                ),
+            ),
+            _DONOR,
+            "dcid:USA",
+            Covered(),
+            {"dcid:FRA", "dcid:GBR", "dcid:DAC", "dcid:Unallocated"},
+            {"periods": 2, "left_out_refs": 1},
+            id="a-donor-beside-a-total-that-includes-it",
+        ),
+        pytest.param(
+            _donors(
+                _US,
+                _UK,
+                _FRANCE,
+                _total("dcid:G7Total", "2024", 110, whole="false"),
+                _total("dcid:DAC", "2024", 111, whole="false"),
+            ),
+            _DONOR,
+            "dcid:G7",
+            Covered(
+                refs=_G7_MEMBERS,
+                held_by=frozenset({"dcid:G7Total"}),
+                group=True,
+                classes=dict.fromkeys(_G7_MEMBERS, "official"),
+            ),
+            {"dcid:FRA", "dcid:DAC"},
+            {"periods": 1, "left_out_refs": 3, "left_out_groups": 1},
+            id="a-group-goes-with-its-own-total",
+        ),
+        pytest.param(
+            _cells(_SECTOR, ("A01", "2024", 1), ("A", "2024", 3), ("998", "2024", 3)),
+            _SECTOR,
+            "A01",
+            Covered(held_by=frozenset({"A"}), unstated=frozenset({"998"})),
+            {"A", "998"},
+            {"periods": 1, "left_out_refs": 1},
+            id="a-code-beside-its-parents-row",
+        ),
+        pytest.param(
+            _cells(_PLACE, ("dcid:africa", "2024", 9), ("dcid:country/KEN", "2024", 4)),
+            _PLACE,
+            "dcid:country/KEN",
+            Covered(),
+            {"dcid:africa"},
+            {"periods": 1, "left_out_refs": 1},
+            id="places-with-no-types",
+        ),
+    ],
+)
+def test_a_sum_that_lists_a_column_lists_every_member_but_those_named(
+    frame: Frame, column: str, name: str, covered: Covered, cells: set[str], kept: dict[str, int]
+) -> None:
+    """Each row is its own cell's figure, so a total stays beside those it includes, and a
+    member not listed is reported as no gap. The stored sum lists the same rows again."""
+    covers = _covering({name: covered})
+    listed = {"group_by": [column, "time_period"]}
+    stated = with_coverage([{"column": column, "values": [name]}], covers, grouped=[column])
+    first = _run(frame, column, [name], covers, leave_out=stated, **listed)
+    replayed = _run(frame, column, [name], _NONE, leave_out=stated, **listed)
+
+    for evaluation in (first, replayed):
+        assert set(evaluation.frame.table.column(column).to_pylist()) == cells
+        (step,) = evaluation.steps
+        assert step.leaving_out is not None and step.step is not None
+        assert (step.leaving_out.groups_left_empty, step.leaving_out.cells_kept) == ((), ())
+        assert step.step.kept == {
+            "groups": evaluation.frame.num_rows,
+            "entities": len(cells),
+            **kept,
+        }
+
+
+def test_a_year_or_a_gap_of_a_member_not_listed_lowers_no_coverage() -> None:
+    """The one figure of the United States is alone in its year, which fills half the grid."""
+    frame = _donors(_UK, _FRANCE, _member("dcid:USA", "2023", 100))
+    stated = with_coverage([{"column": _DONOR, "values": ["dcid:USA"]}], _NONE, grouped=[_DONOR])
+    op_spec = build_op_spec(
+        {
+            "verb": "aggregate",
+            "frame_ref": _ROOT.model_dump(mode="json"),
+            "aggregation": "sum",
+            "group_by": [_DONOR, "time_period"],
+            "leave_out": stated,
+        }
+    )
+    assert isinstance(op_spec, AggregateOpSpec)
+
+    result = run_aggregate(
+        frame,
+        group_by=op_spec.group_by,
+        aggregation="sum",
+        leave_out=op_spec.leave_out,
+        covers=_NONE,
+    )
+
+    assert (result.expected_cell_count, result.present_cell_count) == (2, 2)
+
+
 def _yearly(evaluation: Evaluation) -> dict[str, float]:
     rows = evaluation.frame.table
     periods, values = rows.column("time_period"), rows.column("value")
@@ -507,14 +619,24 @@ def test_two_sums_of_one_variable_join_only_where_they_leave_out_the_same_member
             id="a-mean",
         ),
         pytest.param(
+            _donors(_US, _UK, _total("dcid:G7", "2024", 110, whole="false")),
+            _DONOR,
+            ["dcid:G7"],
+            _covering({"dcid:G7": Covered(group=True, held_by=frozenset({"dcid:G7"}))}),
+            {"group_by": [_DONOR]},
+            "left_out_group_without_members",
+            {"member": "dcid:G7", "group": "dcid:G7"},
+            id="a-listed-group-whose-members-would-stay-listed",
+        ),
+        pytest.param(
             _donors(_US, _UK),
             _DONOR,
-            ["dcid:USA"],
+            ["dcid:JPN"],
             _NONE,
             {"group_by": [_DONOR]},
-            "op_spec_invalid",
-            {},
-            id="a-grouped-column",
+            "left_out_member_absent",
+            {"member": "dcid:JPN"},
+            id="a-listed-member-with-no-row",
         ),
         pytest.param(
             _donors(_US, _UK),

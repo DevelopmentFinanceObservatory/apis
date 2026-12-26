@@ -1,6 +1,6 @@
 """Identity of ordered analysis steps over live datasets and fixed versions."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from typing import Annotated, Any, Literal, NotRequired, get_args
 from unicodedata import normalize
 
@@ -135,6 +135,7 @@ class Rank(Step):
 class LeftOut(Closed):
     """The members of a column that a sum leaves out, by name."""
 
+    # They leave each total, or the lines where the step's `by` names the column too.
     # What each covered is a fact of each version (`stored_facts.LeftOutFacts`).
     column: ColumnName
     values: Annotated[list[CategoryCode], Field(min_length=1, max_length=MAX_LEFT_OUT_VALUES)]
@@ -409,14 +410,12 @@ def _canonical_aggregate(step: dict, *, index: int, aliases: Mapping[str, str]) 
             member="by",
         )
     step["by"] = [groups[role] for role in sorted(groups)]
-    _canonical_leave_out(step, groups=groups, index=index, aliases=aliases)
+    _canonical_leave_out(step, index=index, aliases=aliases)
 
 
-def _canonical_leave_out(
-    step: dict, *, groups: Collection[str], index: int, aliases: Mapping[str, str]
-) -> None:
-    """The one form of what `step`, which groups by `groups`, leaves out: an entry for each column,
-    in column order, with each member once by its bare id. Left out where it names nothing."""
+def _canonical_leave_out(step: dict, *, index: int, aliases: Mapping[str, str]) -> None:
+    """The one form of what `step` leaves out: an entry for each column, in column order, with each
+    member once by its bare id. Left out where it names nothing."""
 
     def refuse(message: str) -> StepInvalid:
         return StepInvalid(message, step=index, member="leave_out")
@@ -433,11 +432,6 @@ def _canonical_leave_out(
     if "period" in by_column:
         raise refuse(
             "A leave_out names no period. Add a filter step on period before the aggregate"
-        )
-    if kept := sorted(by_column.keys() & groups):
-        raise refuse(
-            f"The aggregate groups by {kept[0]}, so each member has a line of its own and none is "
-            "added. Leave out members of a column that by does not name"
         )
     if any(len(members) > MAX_LEFT_OUT_VALUES for members in by_column.values()):
         raise refuse(f"A leave_out names at most {MAX_LEFT_OUT_VALUES} members of one column")

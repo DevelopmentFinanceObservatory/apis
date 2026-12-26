@@ -4,7 +4,7 @@
 Leaving out one cell can leave the member's money in the sum. On IATI the United Kingdom's rows
 sit under its agencies, and a CRS sector's records are apart from its sub-sectors'. So a party
 covers the bodies below it, a code the codes below it, and a group its members, each with their
-own bodies.
+own bodies, and its own total too on a column the sum groups by, where no total is settled.
 
 What a name covers is part of the op-spec (`LeaveOut.covered`), so a changed membership or code
 index gives a request another id. `with_left_out` fills it before the request key is taken. A
@@ -210,20 +210,37 @@ def with_left_out(
                 for entry in entries
             ]
         read = [resolved[root] for root in sorted(roots)]
-        recorded = None if rules is None else rules.recorded_covers(read)
+        grouped = _grouped(entries, parameters.get("group_by"))
+        recorded = None if rules is None else rules.recorded_covers(read, grouped=grouped)
         if recorded is not None:
-            entries = with_coverage(entries, recorded)
+            entries = with_coverage(entries, recorded, grouped=grouped)
             node[REPLAYED] = True
         elif for_roots is not None:
-            entries = with_coverage(entries, for_roots(roots))
+            entries = with_coverage(entries, for_roots(roots), grouped=grouped)
         if rules is not None:
-            rules.record_left_out(read, entries)
+            rules.record_left_out(read, entries, grouped=grouped)
         parameters = {**parameters, "leave_out": entries}
         if step is None:
             return {**node, "op_spec": {**node["op_spec"], "parameters": parameters}}
         return {**node, "step": step.model_copy(update={"arguments": parameters})}
 
     return filled(working)
+
+
+def _grouped(entries: Sequence[Mapping[str, Any]], group_by: object) -> set[str]:
+    """The columns of `entries`, as they spell them, that `group_by` names too. A request may
+    name one column by its flow axis in one place and by its own name in the other. The axis is
+    refused where several columns are on it (`planning.column_for`), so the two are one."""
+    words = (
+        [word for word in group_by if isinstance(word, str)] if isinstance(group_by, list) else []
+    )
+
+    def names(column: str, word: str) -> bool:
+        axis = role_key_axis(column)
+        return column == word or (axis == role_key_axis(word) and axis in (column, word))
+
+    columns = {column for one in entries if isinstance(column := one.get("column"), str)}
+    return {column for column in columns if any(names(column, word) for word in words)}
 
 
 def moved_roots(planned: Sequence[PlannedRoot], resolved: Sequence[ResolvedRoot]) -> set[int]:

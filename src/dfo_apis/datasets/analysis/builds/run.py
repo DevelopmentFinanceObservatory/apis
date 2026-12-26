@@ -114,7 +114,9 @@ class Run:
     base_years: dict[str, BaseYears | None] = field(default_factory=dict)
     # What each member that a sum leaves out covered, by the versions the sum read, its column and
     # its name.
-    left_out: dict[tuple[tuple[str, ...], str, str], LeftOutFacts] = field(default_factory=dict)
+    left_out: dict[tuple[tuple[str, ...], str, str, bool], LeftOutFacts] = field(
+        default_factory=dict
+    )
 
     def version_of(self, content_version: str) -> str:
         """The version that the root of `content_version` reads, itself where it is no root's."""

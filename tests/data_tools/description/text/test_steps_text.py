@@ -939,6 +939,25 @@ def test_a_sum_without_members_is_worded_by_its_variables_family(
     assert "Core contributions" in str(served[-1]["text"])
 
 
+def test_a_list_without_members_says_nothing_of_the_accounts_a_total_adds() -> None:
+    summed = _sum_without("s2", "financingProvider", "A").model_copy(
+        update={"reporters_summed": True}
+    )
+    params: Any = summed.params
+    listed = summed.model_copy(update={"params": {**params, "group_by": ["financingProvider"]}})
+
+    texts = []
+    for one in (summed, listed):
+        served = describe_steps(
+            [_retrieve("s1", _ODA), one], _vocabulary({"A": "A"}), families={}
+        ).served
+        assert served is not None
+        texts.append(str(served[-1]["text"]))
+
+    noted = ["accounts of other reporting organisations" in text for text in texts]
+    assert noted == [True, False]
+
+
 def test_a_name_with_no_room_counts_the_members_left_out_before_it_cuts_them() -> None:
     names = {letter: letter * 40 for letter in "ABC"}
     steps = [

@@ -36,6 +36,7 @@ _DAC1 = "provenance/OECDDAC1"
 _AGENCY = "financingExtender"
 _DONOR = "financingProvider"
 _SECTOR = "stat_var_crsPurpose"
+_IDA = "InternationalDevelopmentAssociation"
 _UNICEF = "UnitedNationsChildrensFund"
 _AID_TYPE = "stat_var_dac1AidType"
 _LABELS = {
@@ -320,6 +321,42 @@ def test_a_sum_leaves_out_what_the_name_covers_and_its_recipe_computes_it_again(
     replayed = _run(again, dataset(ref.spec_id, ref.content_version), frame, read)
     assert replayed.evaluation.ref == ref
     assert replayed.output_digest == result.output_digest
+
+
+@pytest.mark.parametrize("group_by", ["origin", _DONOR])
+@pytest.mark.parametrize(
+    ("name", "listed"),
+    [
+        ("country/USA", {_IDA, "country/FRA", "country/KOR", "DACCountriesTotal"}),
+        ("groups/OECD.DAC", {_IDA}),
+    ],
+)
+def test_a_list_leaves_out_a_member_or_a_group_with_its_total_and_notes_no_gap(
+    group_by: str, name: str, listed: set[str]
+) -> None:
+    """A request names the column by its axis or its own name, in either place. The multilateral
+    is listed with its own figure, which holds no one else's."""
+    frame = _flows(
+        _DONOR,
+        ("country/USA", "2023", 1.0),
+        ("country/FRA", "2024", 2.0),
+        ("country/KOR", "2024", 2.0),
+        ("DACCountriesTotal", "2024", 5.0),
+        (_IDA, "2024", 8.0),
+    )
+    tree = _sum(dataset(AID, AID_V1), ("origin", [name]))
+    tree["arguments"]["group_by"] = [group_by, "time_period"]
+    stores = Stores()
+
+    result = _run(stores, tree, frame, _CRS)
+
+    from tests.apis.datasets.analysis.runner.test_analysis import _stored_frame_of
+
+    table = _stored_frame_of(stores, result.evaluation.ref).table
+    assert set(table.column(_DONOR).to_pylist()) == listed
+    notes, _ = _described(stores, result)
+    for words in ("Core contributions", "has no figures", "no row"):
+        assert words not in notes
 
 
 @pytest.mark.parametrize("latest", [True, "stored"])

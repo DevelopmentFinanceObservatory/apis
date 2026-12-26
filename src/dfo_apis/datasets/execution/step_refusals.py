@@ -137,13 +137,13 @@ _DETAILS: Mapping[RefusalCode, str] = {
         "step."
     ),
     RefusalCode.LEFT_OUT_MEMBER_ABSENT: (
-        "{step} leaves out {member}, which has no row of its own in what it adds up. A total there "
+        "{step} leaves out {member}, which has no row of its own in what it reads. A total there "
         "may still include it. Read an input that has it as a row of its own, or take it out of "
         "leave_out."
     ),
     RefusalCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS: (
         "{step} leaves out {member}, and the members of the group {group} are not known, so their "
-        "rows would stay in the sum. Name each member in leave_out."
+        "rows would stay. Name each member in leave_out."
     ),
     RefusalCode.LEFT_OUT_MEMBER_HELD: (
         "{step} leaves out {member}, and the rows of {held_by} may include its amounts and would "
@@ -220,7 +220,7 @@ def _no_labels(_refs: Collection[str]) -> Mapping[str, str]:
 
 
 def none_left(refused: AnalysisRefused) -> bool:
-    """Whether the step of `refused` leaves out every member it would add up."""
+    """Whether the step of `refused` leaves out every member it reads."""
     return isinstance(refused.__cause__, NoMemberLeftError)
 
 
@@ -243,7 +243,7 @@ def step_refusal_detail(
     if none_left(refused):
         which = _step_words(refused.verb, definition) if name is None else f"the step {name}"
         return _sentence(
-            f"{which} leaves out every member it would add up, so no figure is left. Take a member "
+            f"{which} leaves out every member it reads, so no figure is left. Take a member "
             "out of leave_out."
         )
     if (

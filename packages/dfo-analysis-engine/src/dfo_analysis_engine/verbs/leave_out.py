@@ -13,13 +13,20 @@ decides the rows summed. The second decides refusals alone, so it is read as the
 a caller running a stored op-spec over the data it was stored for gives `NO_HOLDERS`: that sum
 was checked when it was first computed.
 
+A column in `group_by` lists its members, and the names go from the list. Each row that stays
+is its own cell's figure, so a total that includes a member counts nothing twice and is no
+holder: `LeftOutMemberHeldError` is for the columns the sum adds across. No total is settled on
+a listed column either, so a group's own total stands beside its members, and `with_coverage`
+has it go with them.
+
 The refusals:
 
-- `LeaveOutRuleError`: the column is not one the sum pools by its members, no caller states
+- `LeaveOutRuleError`: the column is not one the sum reads by its members, no caller states
   what the names cover, or no row is left to sum.
 - `LeftOutGroupWithoutMembersError`: the name is a group, or covers a party total, whose
-  members the caller does not state and whose own row the settled input does not have. The
-  members' rows would stay in the sum.
+  members the caller does not state and whose own row the settled input does not have, or has
+  on a listed column beside a party that may be one of them. The members' rows would stay in
+  the sum.
 - `LeftOutMemberAbsentError`: nothing the name covers has a row among those the sum reads. A
   total or a residual may have the member's amount, so the sum could still include it.
 - `LeftOutMemberHeldError`: a row that stays may include the member's amount.
@@ -61,6 +68,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
     type_column,
 )
 
+_MEMBER_KIND: PartyKind = "party"
 _RESIDUAL_KIND: PartyKind = "residual"
 _NONE_SETTLED = Exclusions()
 
@@ -97,14 +105,28 @@ type Covers = Callable[[str, str], Covered]
 its code index, which the engine cannot read."""
 
 
-def with_coverage(entries: Sequence[Mapping[str, Any]], covers: Covers) -> list[dict[str, Any]]:
+def covered_beside(covered: Covered, member: str, *, listed: bool) -> frozenset[str]:
+    """The cells beside `member`'s own whose rows go with it, by what it `covered`. Where the sum
+    has `listed` the column's members, a group with members stated also takes its own total, the
+    one cell that holds a group."""
+    beside = covered.refs - {member}
+    if listed and covered.group and beside:
+        beside |= covered.held_by - {member}
+    return beside
+
+
+def with_coverage(
+    entries: Sequence[Mapping[str, Any]], covers: Covers, *, grouped: Collection[str] = ()
+) -> list[dict[str, Any]]:
     """The `leave_out` `entries` of an op-spec's JSON, each that states no `covered` given what
-    `covers` says each of its values covers. An entry that is not of `LeaveOut`'s shape stays as
-    it is, for the op-spec to refuse."""
+    `covers` says each of its values covers (`covered_beside`). `grouped` are the columns the sum
+    lists the members of. An entry that is not of `LeaveOut`'s shape stays as it is, for the op-spec
+    to refuse."""
 
     def coverage(column: str, member: str) -> dict[str, Any]:
         covered = covers(column, member)
-        stated: dict[str, Any] = {"refs": sorted(covered.refs - {member})}
+        beside = covered_beside(covered, member, listed=column in grouped)
+        stated: dict[str, Any] = {"refs": sorted(beside)}
         if covered.group:
             stated["group"] = True
         if covered.unstated:
@@ -129,7 +151,8 @@ def with_coverage(entries: Sequence[Mapping[str, Any]], covers: Covers) -> list[
 class LeftOutMember:
     """One member a sum left out: the `member` named in `column`, every cell `refs` whose rows
     went with it, how many rows, and the `periods` in which it had one, each sorted. `group` is
-    whether members of a group went, which are those the caller states for every period."""
+    whether members of a group went, which are those the caller states for every period.
+    `listed` is whether the sum groups by `column`."""
 
     column: str
     member: str
@@ -137,6 +160,7 @@ class LeftOutMember:
     row_count: int
     periods: tuple[str, ...]
     group: bool = False
+    listed: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -148,8 +172,9 @@ class LeavingOut:
     `residuals_kept` counts, for each column members left, the unallocated residuals and
     the cells for no stated code (`Covered.unstated`) the sum still adds, which may include a
     member's amounts. `cells_kept` gives, for each party role members left, the sorted cells
-    the sum still adds. `groups_left_empty` are the
-    keys of the groups whose every row went, which the result has no row for.
+    the sum still adds. Neither has a column the sum lists. `groups_left_empty` are the
+    keys of the groups whose every row went, which the result has no row for, less those of a
+    member the sum lists, whose absence is what was asked.
     """
 
     members: tuple[LeftOutMember, ...]
@@ -229,7 +254,7 @@ class NamedMember:
     """A member to leave out, with what it covers. `refs` are the cells whose rows are its own,
     the name itself among them. `totals` are those of `refs` that are party totals in the
     frame before its totals are settled. `classes` is `Covered.classes`, None where no total
-    is checked for holding a party (`NO_HOLDERS`)."""
+    is checked for holding a party (`NO_HOLDERS`). `listed` is `LeftOutMember.listed`."""
 
     column: str
     member: str
@@ -239,6 +264,7 @@ class NamedMember:
     unstated: frozenset[str]
     group: bool
     classes: Mapping[str, str | None] | None
+    listed: bool
 
 
 NO_HOLDERS: Literal["no_holders"] = "no_holders"
@@ -253,14 +279,15 @@ def named_members(
     leave_out: Sequence[LeftOutColumn[Any]],
     *,
     columns: Collection[str],
+    group_by: Collection[str],
     covers: Checked | None,
     memberships: Memberships | None = None,
 ) -> tuple[NamedMember, ...]:
     """The members `leave_out` names, each with the rows its entry's `covered` gives it and the
     cells `covers` says may hold its amounts, none under `NO_HOLDERS`. `frame` is the call's
     input before its totals are settled, which tells a total settling drops from one with no
-    row. `columns` are those the call sums across by the members they name. `memberships` tell a
-    place from the regions around it without a type column.
+    row. `columns` are those the call sums across or, those in `group_by`, lists by the members
+    they name. `memberships` tell a place from the regions around it without a type column.
 
     Raises:
         LeaveOutRuleError: A column outside `columns`, a place column whose rows no type
@@ -271,11 +298,13 @@ def named_members(
         column = entry.column
         if column not in columns:
             raise LeaveOutRuleError(
-                f"leave_out names {column!r}, which this sum does not add across; it adds "
-                f"across {sorted(columns)}"
+                f"leave_out names {column!r}, which this sum does not read by its members; it "
+                f"takes {sorted(columns)}"
             )
+        listed = column in group_by
         if (
-            memberships is None
+            not listed
+            and memberships is None
             and column in TYPED_ROLES
             and column not in PARTY_ROLES
             and type_column(column) not in frame.columns
@@ -303,6 +332,7 @@ def named_members(
                     unstated=frozenset(covered.unstated),
                     group=covered.group,
                     classes=None if holders is None else holders.classes,
+                    listed=listed,
                 )
             )
     return tuple(named)
@@ -321,8 +351,9 @@ def without_members(
     places that stay.
 
     Raises:
-        LeftOutGroupWithoutMembersError: A name is a group, or covers a party total, with no
-            row in `table`, whose members its coverage does not state.
+        LeftOutGroupWithoutMembersError: A name is a group, or covers a party total, whose
+            members its coverage does not state, with no row in `table` or, on a listed column,
+            beside a party that may be one of them.
         LeftOutMemberAbsentError: A member covers none of the rows.
         LeftOutMemberHeldError: A row that stays may include a member's amount.
         NoMemberLeftError: No row stays.
@@ -334,9 +365,12 @@ def without_members(
         covered = _is_one_of(table, one.column, one.refs)
         rows = table.filter(covered)
         went = distinct(rows, one.column)
-        if (
-            group := _group_without_members(one, went, dropped=dropped.get(one.column, frozenset()))
-        ) is not None:
+        group = (
+            _listed_group_without_members(one, table)
+            if one.listed
+            else _group_without_members(one, went, dropped=dropped.get(one.column, frozenset()))
+        )
+        if group is not None:
             raise LeftOutGroupWithoutMembersError(column=one.column, member=one.member, group=group)
         if not went:
             raise LeftOutMemberAbsentError(column=one.column, member=one.member)
@@ -349,28 +383,42 @@ def without_members(
                 row_count=rows.num_rows,
                 periods=tuple(distinct(rows, TIME_PERIOD_COLUMN)),
                 group=one.group and went != [one.member],
+                listed=one.listed,
             )
         )
     kept = table.filter(array_kernel("invert", removed))
     if not kept.num_rows:
         raise NoMemberLeftError("leave_out names every member this sum adds, so none is left")
     for one, gone in zip(named, members, strict=True):
+        if one.listed:
+            continue
         if held_by := _holders_kept(
             one, gone.refs, whole=table, kept=kept, memberships=memberships
         ):
             raise LeftOutMemberHeldError(
                 column=one.column, member=one.member, held_by=sorted(held_by)
             )
+    pooled = [one for one in named if not one.listed]
     return kept, LeavingOut(
         members=tuple(members),
         periods=tuple(distinct(table, TIME_PERIOD_COLUMN)),
-        residuals_kept=_residuals_kept(kept, named),
+        residuals_kept=_residuals_kept(kept, pooled),
         cells_kept=tuple(
             (column, tuple(sorted(distinct(kept, column))))
-            for column in dict.fromkeys(one.column for one in named)
+            for column in dict.fromkeys(one.column for one in pooled)
             if column in PARTY_ROLES
         ),
     )
+
+
+def without_listed(table: pa.Table, named: Sequence[NamedMember]) -> pa.Table:
+    """`table` less the rows of the `named` members the sum lists, whose groups the result is
+    not asked for, so its coverage counts none of them."""
+    for one in named:
+        if one.listed:
+            covered = _is_one_of(table, one.column, one.refs)
+            table = table.filter(array_kernel("invert", covered))
+    return table
 
 
 def _totals_dropped(settled_out: Exclusions) -> dict[str, frozenset[str]]:
@@ -396,6 +444,27 @@ def _group_without_members(
     if one.group:
         unstated -= {one.member}
     return min(unstated, default=None)
+
+
+def _listed_group_without_members(one: NamedMember, table: pa.Table) -> str | None:
+    """The group `one`, a member of a listed column, is or covers whose members' rows would stay
+    in `table`, None when there is none. No total was settled there, so one with no members
+    stated is judged against the parties `one` does not cover. A stored sum was judged when it
+    was first computed (`NO_HOLDERS`)."""
+    if one.classes is None or (one.group and one.refs != {one.member}):
+        return None
+    if one.group and not one.totals:
+        return one.member
+    classes = party_classes(table, one.column)
+    beside = set(_of_kind(table, one.column, _MEMBER_KIND)) - one.refs
+    return min(
+        (
+            total
+            for total in one.totals
+            if any(may_hold(classes.get(total), classes.get(party)) for party in beside)
+        ),
+        default=None,
+    )
 
 
 def _holders_kept(

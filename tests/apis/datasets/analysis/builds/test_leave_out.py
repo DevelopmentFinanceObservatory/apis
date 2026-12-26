@@ -175,6 +175,38 @@ def test_a_rebuild_of_a_version_that_recorded_no_coverage_is_unreadable():
         _run(_UK_BODIES, _without("country/GBR"), recorded=Recorded(left_out=()))
 
 
+def test_a_group_listed_in_one_step_and_summed_in_another_is_rebuilt_in_both():
+    """The list has the group's own total go with it. The total adds it up nowhere, since it stands
+    beside its members, so the two sums record what the one name covers apart."""
+    dac = "groups/OECD.DAC"
+    flows: list[_Row] = [
+        ("country/DEU", "2023", 6.0),
+        ("country/FRA", "2023", 4.0),
+        ("DACCountriesTotal", "2023", 10.0),
+        ("country/CHN", "2023", 1.0),
+        ("country/IND", "2023", 3.0),
+    ]
+    each = {**_sum("provider", name="each"), "leave_out": _without(dac)["leave_out"]}
+    part = {"as": "part", "op": "share", "input": "each", "of": "t", "by": "provider"}
+    part["match"] = "pooled"
+    built, read, _ = _run(flows, _without(dac), each, part)
+    recorded = _stored(built, read)
+
+    again, reread, _ = _run(flows, _without(dac), each, part, index=_ONE_BODY, recorded=recorded)
+
+    for evaluation in (built, again):
+        rows = evaluation.frame.table.to_pylist()
+        assert {row["financingProvider"]: row["value"] for row in rows} == {
+            "country/CHN": 25.0,
+            "country/IND": 75.0,
+        }
+    assert [("DACCountriesTotal" in one.refs, one.listed) for one in read.left_out] == [
+        (False, False),
+        (True, True),
+    ]
+    assert _version_id(again, reread) == recorded.version_id
+
+
 def test_the_steps_after_a_sum_and_the_sum_read_twice_record_it_once():
     kept = {
         "as": "k",
@@ -270,10 +302,22 @@ def test_a_change_states_the_members_of_one_year_by_the_step_of_the_totals():
     assert one_year_facts(plain, definition, versions={"a": _A}) is None
 
 
-def test_a_proof_sums_the_legacy_tree_by_what_each_name_covers_today():
+_DAC_AND_ITS_TOTAL: list[_Row] = [
+    ("country/DEU", "2023", 6.0),
+    ("DACCountriesTotal", "2023", 6.0),
+    ("country/CHN", "2023", 8.0),
+]
+
+
+@pytest.mark.parametrize(
+    ("flows", "by", "left_out"),
+    [(_UK_BODIES, [], "country/GBR"), (_DAC_AND_ITS_TOTAL, ["provider"], "groups/OECD.DAC")],
+    ids=["a-total", "a-list-without-a-group-and-its-total"],
+)
+def test_a_proof_sums_the_legacy_tree_by_what_each_name_covers_today(flows, by, left_out):
     """The recipe was stored when one body of the United Kingdom was not known."""
-    step = _without("country/GBR")
-    evaluation, source, definition = _run(_UK_BODIES, step, index=_ONE_BODY)
+    step = {**_without(left_out), "by": [*by, "period"]}
+    evaluation, source, definition = _run(flows, step, index=_ONE_BODY)
     dataset = {"spec_id": _A.dataset_id, "content_version": "cv_" + "0" * 32}
     options = {"columns": ["party_kind", "party_class", "party_whole"]}
     root = {"schema_version": 1, "frame": dataset, "dataset": dataset, "options": options}
@@ -299,10 +343,14 @@ def test_a_proof_sums_the_legacy_tree_by_what_each_name_covers_today():
     assert legacy == candidate
 
 
-@pytest.mark.parametrize(("column", "ends"), [("place", True), ("provider", False)])
-def test_a_sum_without_places_ends_for_a_retry_where_the_regions_were_not_read(column, ends):
+@pytest.mark.parametrize(
+    ("column", "by", "ends"),
+    [("place", [], True), ("provider", [], False), ("place", ["place"], False)],
+    ids=["places-added-up", "providers", "places-listed"],
+)
+def test_a_sum_without_places_ends_for_a_retry_where_the_regions_were_not_read(column, by, ends):
     """Another pair is a certain double count, which without a `leave_out` needs no other read."""
-    step = {**_sum(), "leave_out": [{"column": column, "values": ["country/KEN"]}]}
+    step = {**_sum(*by), "leave_out": [{"column": column, "values": ["country/KEN"]}]}
     unread = GraphReadError("the graph did not answer")
     build: Any = SimpleNamespace(
         definition={"steps": [step]},

@@ -687,18 +687,22 @@ class StoredVersions:
         them. A root summed as it is read has a pair of its own, and none."""
         return self.shared.sums.get(content_version) or ()
 
-    def recorded_covers(self, read: Sequence[ResolvedRoot]) -> Covers | None:
+    def recorded_covers(
+        self, read: Sequence[ResolvedRoot], *, grouped: Collection[str]
+    ) -> Covers | None:
         """What each such member covered for a sum over the roots `read` in the version that a
-        rebuild repeats, `None` for any other build."""
+        rebuild repeats, `None` for any other build. A group listed in a column of `grouped` covered
+        its own total too."""
         if self.recorded_left_out is None:
             return None
         recorded = {
-            (each.versions, each.column, each.member): each for each in self.recorded_left_out
+            (each.versions, each.column, each.member, each.listed): each
+            for each in self.recorded_left_out
         }
         versions = _versions_read(read)
 
         def covers(column: str, member: str) -> Covered:
-            if (each := recorded.get((versions, column, member))) is None:
+            if (each := recorded.get((versions, column, member, column in grouped))) is None:
                 raise InputUnreadable(f"no version recorded what {member} covers in {column}")
             return Covered(
                 refs=frozenset(each.refs), group=each.group, unstated=frozenset(each.unstated)
@@ -707,16 +711,24 @@ class StoredVersions:
         return covers
 
     def record_left_out(
-        self, read: Sequence[ResolvedRoot], entries: Sequence[Mapping[str, Any]]
+        self,
+        read: Sequence[ResolvedRoot],
+        entries: Sequence[Mapping[str, Any]],
+        *,
+        grouped: Collection[str],
     ) -> None:
         """Keep what each member of the `leave_out` `entries` covers (`left_out`)."""
         versions = _versions_read(read)
         for entry in entries:
             for member, covered in entry.get("covered", {}).items():
                 facts = LeftOutFacts(
-                    versions=versions, column=entry["column"], member=member, **covered
+                    versions=versions,
+                    column=entry["column"],
+                    member=member,
+                    listed=entry["column"] in grouped,
+                    **covered,
                 )
-                self.run.left_out[versions, facts.column, member] = facts
+                self.run.left_out[versions, facts.column, member, facts.listed] = facts
 
     @functools.cached_property
     def _row_measures(self) -> RowMeasures | None:

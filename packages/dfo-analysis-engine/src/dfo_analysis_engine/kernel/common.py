@@ -853,14 +853,18 @@ def iso_role(column: str, columns: Collection[str]) -> str | None:
     )
 
 
-def summed_columns(columns: Collection[str], keys: Collection[str]) -> tuple[str, ...]:
-    """Those of a frame's `columns` that a sum grouped by `keys` adds across by the members they
-    name, which a `leave_out` may name: every column of an entity outside `keys` that `pooled_roles`
-    has, less an ISO code column, which names the members of another."""
+def member_columns(columns: Collection[str], keys: Collection[str]) -> tuple[str, ...]:
+    """Those of a frame's `columns` that a sum grouped by `keys` reads by the members they name,
+    which a `leave_out` may name: every column of an entity that is one of `keys`, whose members the
+    sum lists, or that `pooled_roles` has, whose members it adds up. An ISO code column names the
+    members of another, so it is none."""
+    read = {*_pooled(columns, keys), *keys}.difference(_FIXED_COLUMNS)
     return tuple(
         column
-        for column in _pooled(columns, keys)
-        if enrichment_role(column, roles=TYPED_ROLES) is None and iso_role(column, columns) is None
+        for column in columns
+        if column in read
+        and enrichment_role(column, roles=TYPED_ROLES) is None
+        and iso_role(column, columns) is None
     )
 
 

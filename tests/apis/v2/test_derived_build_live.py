@@ -1541,13 +1541,17 @@ def _recipients(
     named: tuple[str, ...] | None = None,
     years: Mapping[str, int] | None = None,
     types: Mapping[str, tuple[str, ...]] | None = None,
+    next_year: Mapping[str, float] | None = None,
 ) -> tuple[str, str]:
     """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016, or
-    in its year of `years`, and its version 2 equivalent, both served by `rig`. Return their ids. Their definitions name the
-    recipients `named`, of which those outside `values` have no row. The graph gives each recipient
-    its `types`."""
+    in its year of `years`, and in the year after where `next_year` has it, and its version 2
+    equivalent, both served by `rig`. Return their ids. Their definitions name the recipients
+    `named`, of which those outside `values` have no row. The graph gives each recipient its
+    `types`."""
     donor = "country/DEU"
-    given = years or {}
+    given = {recipient: (years or {}).get(recipient, 2016) for recipient in values}
+    amounts = [(recipient, given[recipient], value) for recipient, value in values.items()]
+    amounts += [(each, given[each] + 1, value) for each, value in (next_year or {}).items()]
     graph = FakeMintGraphReader(
         arcs={
             _STAT_VAR: {
@@ -1566,7 +1570,13 @@ def _recipients(
     reader = cast("GraphReader", graph)
     index = build_coverage_index(
         [
-            (_STAT_VAR, "facet1", donor, recipient, [given.get(recipient, 2016)])
+            (
+                _STAT_VAR,
+                "facet1",
+                donor,
+                recipient,
+                [year for each, year, _ in amounts if each == recipient],
+            )
             for recipient in values
         ],
         role_names={
@@ -1581,10 +1591,10 @@ def _recipients(
     body = _CSV_HEADER.replace(",recipient,", ",financingProvider,financingRecipient,") + "".join(
         _csv_row(
             recipient=f"{donor},{recipient}",
-            year=str(given.get(recipient, 2016)),
+            year=str(year),
             value=str(value),
         )
-        for recipient, value in values.items()
+        for recipient, year, value in amounts
     )
     sdmx = SdmxClient(
         base_url="https://datacommons.one.org/core/api",
@@ -2295,6 +2305,51 @@ def test_a_sum_that_leaves_a_member_out_is_rebuilt_by_what_its_version_recorded(
     # Kenya and what it now covers have a figure in each of the two years.
     assert _leave_out_notes(newer) == []
     assert _values_of(rig, later) == [2.0]
+
+
+def test_the_change_of_each_recipient_but_one_builds_and_rebuilds_with_the_same_rows(
+    rig, monkeypatch
+):
+    ghana, kenya, nigeria = (f"country/{code}" for code in ("GHA", "KEN", "NGA"))
+    _, base = _recipients(
+        rig,
+        {ghana: 3.0, kenya: 10.0, nigeria: 5.0},
+        next_year={ghana: 6.0, kenya: 50.0, nigeria: 4.0},
+        types=dict.fromkeys((ghana, kenya, nigeria), ("Country",)),
+    )
+    left_out = [{"column": "recipient", "values": [kenya]}]
+    each = {**_SUM, "as": "each", "by": ["recipient", "period"], "leave_out": left_out}
+    change = {"as": "change", "op": "growth", "input": "each", "operation": "difference"}
+    change["period"] = {"from": 2016, "to": 2017}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [each, change]})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    version = created.json()["id"]
+    assert _values_of(rig, version) == [-1.0, 3.0]
+    stored = rig.client.get(f"/v2/datasets/{derived}").json()
+    assert stored["definition"]["steps"][0]["leave_out"] == left_out
+    read = rig.client.get(f"/v2/datasets/{derived}/versions/{version}").json()
+    assert _leave_out_notes(created.json()) == _leave_out_notes(read) == []
+    [recorded] = _facts_of(version)["build"]["left_out"]
+    assert (recorded["member"], recorded["listed"]) == (kenya, True)
+    assert not stored_facts_errors(_facts_of(version))
+    assert not _stale(rig, derived)
+
+    monkeypatch.setattr(
+        stored_versions,
+        "left_out_covers",
+        lambda *_: lambda _roots: lambda _column, member: Covered(refs=frozenset({member, ghana})),
+    )
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        version,
+    )
+    rebuilt = _build(rig, derived, rebuild=version)
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, version), rebuilt.text
+    assert _values_of(rig, version) == [-1.0, 3.0]
 
 
 def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig, monkeypatch):

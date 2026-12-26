@@ -230,14 +230,17 @@ def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:
     `evaluate.EvaluatedStep.leaving_out` has.
 
     `left_out_refs` counts the distinct cells whose rows went, `left_out_groups` the names read
-    by their members, `periods_short_of_left_out` the sum's periods in which a member has no
-    figure, `left_out_residuals` the unallocated residuals the sum still adds in the party
-    columns named, `left_out_unstated` the cells for no stated code it still adds in the
-    others, and `groups_left_empty` the result's groups with no row left."""
+    by their members, `periods_short_of_left_out` the sum's periods in which a member of a
+    column it adds across has no figure, `left_out_residuals` the unallocated residuals the
+    sum still adds in the party columns named, `left_out_unstated` the cells for no stated
+    code it still adds in the others, and `groups_left_empty` the result's groups with no row
+    left (`LeavingOut.groups_left_empty`)."""
     if leaving_out is None:
         return {}
     members = leaving_out.members
-    in_every = set(leaving_out.periods).intersection(*(one.periods for one in members))
+    in_every = set(leaving_out.periods).intersection(
+        *(one.periods for one in members if not one.listed)
+    )
     counts = {
         "left_out_refs": len({(one.column, ref) for one in members for ref in one.refs}),
         "left_out_groups": sum(one.group for one in members),

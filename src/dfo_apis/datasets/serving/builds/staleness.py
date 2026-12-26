@@ -108,6 +108,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from dfo_analysis_engine.verbs.leave_out import covered_beside
 from dfo_apis.datasets.frames.left_out import member_covers
 from dfo_apis.datasets.serving.builds.admission import build_refusal, job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.refusals import Refusal
@@ -614,7 +615,8 @@ class VersionReads:
         now = member_covers(
             index, named.column, named.member, datasets=self._datasets_under(named.versions)
         )
-        return now.refs - {named.member}, now.group, now.unstated
+        beside = covered_beside(now, named.member, listed=named.listed)
+        return beside, now.group, now.unstated
 
     def _datasets_under(self, version_ids: Iterable[str]) -> frozenset[str] | None:
         """The datasets that the rows of the versions come from, `None` where one is not known."""

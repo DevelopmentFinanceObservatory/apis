@@ -37,10 +37,10 @@ class CellRules:
     def core_contributors(self, _resolved: object) -> None:
         return None
 
-    def recorded_covers(self, _read: object) -> None:
+    def recorded_covers(self, _read: object, *, grouped: object) -> None:
         return None
 
-    def record_left_out(self, _read: object, _entries: object) -> None:
+    def record_left_out(self, _read: object, _entries: object, *, grouped: object) -> None:
         return None
 
     def root_sums(self, _content_version: str) -> tuple[()]:

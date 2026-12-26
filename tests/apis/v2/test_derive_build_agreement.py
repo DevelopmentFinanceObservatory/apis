@@ -564,7 +564,6 @@ def test_a_share_whose_lines_leave_two_readings_is_refused(step):
                 ("every-year-by-year", {"by": ["period"], "period": "all"}, "by"),
                 ("a-span-of-years", {"period": {"from": 2015, "to": 2020}}, "period"),
                 ("a-mean-that-leaves-out", {"operation": "mean", **_KENYA_OUT}, "leave_out"),
-                ("a-column-kept-apart-left-out", {"by": ["recipient"], **_KENYA_OUT}, "leave_out"),
                 (
                     "a-period-left-out",
                     {"leave_out": [{"column": "period", "values": ["2020"]}]},
@@ -620,6 +619,13 @@ def test_a_leave_out_has_one_form_with_each_column_and_member_once():
         {"column": "sector", "values": ["sector/110"]},
     ]
     assert _route_5([stated()])[1] == _route_5([{**_total(by=["period"]), "input": "s"}])[1]
+
+
+def test_a_sum_by_a_column_and_the_change_over_it_leave_members_of_the_column_out():
+    problem, document = _route_5([_total(**_KENYA_OUT), _change("relative", "m")])
+
+    assert problem is None
+    assert document["steps"][0]["leave_out"] == _KENYA_OUT["leave_out"]
 
 
 @pytest.mark.parametrize("listed", [True, False], ids=["its-id", "its-number"])

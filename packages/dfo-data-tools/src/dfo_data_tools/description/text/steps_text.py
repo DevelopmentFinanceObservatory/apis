@@ -1456,9 +1456,13 @@ def _left_out_notes(words: _Words) -> list[str]:
     keeps (`dfo_analysis_engine.run.call_steps`): the names the data has them under, groups read
     by their current members, periods one has no figure in, the amounts that may still include a
     member's, and the groups with no row. A noun or a fact of one flow family is stated only
-    where the summed variable belongs to it (`_Words.summed_family`)."""
+    where the summed variable belongs to it (`_Words.summed_family`). On a column the sum groups
+    by, each row that stays is its own member's figure, so what may include a left-out member's is
+    said of the others alone."""
     kept = words.step.kept if words.step.kept is not MISSING else {}
-    columns = [column for column, _ in _left_out_members(words.step)]
+    group_by = _params(words.step).get("group_by")
+    grouped = group_by if isinstance(group_by, list) else []
+    columns = [column for column, _ in _left_out_members(words.step) if column not in grouped]
     axes = {axis for column in columns if (axis := role_key_axis(column)) is not None}
     family = words.summed_family()
     notes: list[str] = []

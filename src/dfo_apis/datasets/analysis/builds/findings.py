@@ -524,13 +524,16 @@ def leave_out_notes(
     evaluation: Evaluation, *, definition: Mapping[str, Any]
 ) -> list[LeaveOutNotes]:
     """What a reader must know of each sum of `evaluation` that leaves members out, each once. A sum
-    with nothing more to say than who is left out, as its definition does, has none."""
+    with nothing more to say than who is left out, as its definition does, has none. The years that
+    a member of a listed column has no figure in are no year the others lack anything in."""
     found: dict[str, LeaveOutNotes] = {}
     for step, evaluated in _evaluated_steps(evaluation, definition):
         if (leaving_out := evaluated.leaving_out) is None:
             continue
         periods = leaving_out.periods
-        in_every = set(periods).intersection(*(one.periods for one in leaving_out.members))
+        in_every = set(periods).intersection(
+            *(one.periods for one in leaving_out.members if not one.listed)
+        )
         short = tuple(period for period in periods if period not in in_every)
         if not short and not evaluated.core_contributors:
             continue

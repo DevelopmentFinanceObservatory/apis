@@ -10,6 +10,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
+from dfo_apis.datasets.frames.left_out import member_covers
 from dfo_apis.datasets.serving.builds import staleness
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
@@ -467,3 +468,28 @@ def test_a_sum_whose_left_out_name_covers_something_else_is_due_a_build(
     found = dataset_stale_reason(cast(Any, None), head, serving=serving, now=_READ + _SECOND)
 
     assert found is reason
+
+
+def test_a_list_without_a_group_is_judged_with_the_groups_own_total(monkeypatch):
+    group = "groups/OECD.DAC"
+    covered = member_covers(_TWO_BODIES, "financingProvider", group, datasets=None)
+    own_total = covered.held_by
+    assert covered.group and own_total.isdisjoint(covered.refs)
+    recorded = LeftOutFacts(
+        versions=("cv_base",),
+        column="financingProvider",
+        member=group,
+        refs=tuple(sorted((covered.refs | own_total) - {group})),
+        group=True,
+        listed=True,
+    )
+    serving = ServingRelease(_ACTIVATION + 1, _SAME.__getitem__, codes=lambda: _TWO_BODIES)
+
+    def reason(left_out: LeftOutFacts) -> StaleReason | None:
+        build = BuildFacts(check=CheckFacts(rules=SHARED_AMOUNTS_RULES), left_out=(left_out,))
+        head = _calculated(monkeypatch, facts_of(build=build), [])
+        return dataset_stale_reason(cast(Any, None), head, serving=serving, now=_READ + _SECOND)
+
+    assert reason(recorded) is None
+    earlier = recorded.model_copy(update={"refs": tuple(sorted(covered.refs - {group}))})
+    assert reason(earlier) is StaleReason.RULES

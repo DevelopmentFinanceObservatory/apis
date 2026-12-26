@@ -49,7 +49,7 @@ from dfo_descriptions.structure import StepsError
 from dfo_frame_grammar import stream_frame_sha256
 from pydantic import ValidationError
 
-from dfo_analysis_engine.definition.lines import Lines, left_out_words
+from dfo_analysis_engine.definition.lines import Lines, by_words, left_out_words
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
@@ -314,8 +314,11 @@ def build_derived(
 
 
 def _leaves_out_places(definition: Mapping[str, Any]) -> bool:
-    """Whether a sum of `definition` leaves out places, which other places can include."""
-    return any("place" in left_out_words(step) for step in definition["steps"])
+    """Whether a sum of `definition` adds places up without some, which the others can include."""
+    return any(
+        "place" in left_out_words(step) and "place" not in by_words(step)
+        for step in definition["steps"]
+    )
 
 
 @dataclass(frozen=True)
@@ -571,7 +574,7 @@ class DerivedBuild:
 
     def _raise_unread(self, evaluation: Evaluation[FrameFacts]) -> None:
         """End the build for a retry where a graph read of the check of what the values count twice
-        failed, unless what it found is certain without it. A sum that leaves out places reads what
+        failed, unless what it found is certain without it. A sum that adds places up without some reads what
         the regions beside them hold, and nothing else tells that a region has one of them."""
         found = evaluation.counted_twice.found
         unread = self.source.overlap_reads.unread
