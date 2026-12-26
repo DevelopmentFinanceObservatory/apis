@@ -1,12 +1,17 @@
-"""Render the route policy and verify coverage of the documented problem statuses."""
+"""Render the route policy, verify coverage of the documented problem statuses and refuse
+text that names an operation by its route number."""
 
 import argparse
+import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).parent
 OUTPUT = ROOT / "policy.md"
+# A reader of the document has no route numbers: text names an operation by method and path.
+ROUTE_NUMBER = re.compile(r"[Rr]outes?\s+\d")
 
 
 def compatibility(document: dict) -> str:
@@ -17,8 +22,22 @@ def compatibility(document: dict) -> str:
     raise ValueError("info.description has no Compatibility paragraph")
 
 
+def _strings(value: object, place: str) -> Iterator[tuple[str, str]]:
+    """Each string under `value`, with its place as a JSON pointer."""
+    if isinstance(value, str):
+        yield place, value
+    elif isinstance(value, dict | list):
+        items = value.items() if isinstance(value, dict) else enumerate(value)
+        for key, item in items:
+            token = str(key).replace("~", "~0").replace("/", "~1")
+            yield from _strings(item, f"{place}/{token}")
+
+
 def render() -> str:
     document = yaml.safe_load((ROOT / "openapi.yaml").read_text())
+    numbered = [place for place, text in _strings(document, "") if ROUTE_NUMBER.search(text)]
+    if numbered:
+        raise ValueError(f"name the operation, not its route number, at {numbered}")
     registry = document["x-problem-registry"]
     rows = [
         "# Route policy",

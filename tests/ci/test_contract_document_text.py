@@ -1,13 +1,18 @@
 """The v2 contract text and its maintainer notes state present facts: no working labels,
 decision references, internal documents or provisional markers."""
 
+import importlib.util
 import re
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
 _V2 = Path(__file__).resolve().parents[2] / "contract" / "v2"
 _CHECKED = ("openapi.yaml", "policy.md", "openapi.notes.yaml")
+_spec = importlib.util.spec_from_file_location("policy", _V2 / "policy.py")
+policy: ModuleType = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(policy)
 
 # Each pattern is a label that names a working document, a decision or an open value.
 _LABELS = {
@@ -32,3 +37,15 @@ def test_the_published_contract_carries_no_working_label(name: str, label: str) 
         for match in re.finditer(_LABELS[label], text)
     ]
     assert not found, found
+
+
+def test_the_policy_check_refuses_a_route_number(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "openapi.yaml").write_text(
+        "info: {description: Compatibility. None.}\nx-limits: {}\nx-problem-registry: {}\n"
+        "paths:\n  /v2:\n    get:\n      description: As routes 13 to 15 do.\n"
+    )
+    monkeypatch.setattr(policy, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match="/paths/~1v2/get/description"):
+        policy.render()
