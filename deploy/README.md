@@ -544,7 +544,7 @@ The run withdraws the version and every version derived from it in one transacti
 
 ### Rebuild after a build fix
 
-A fix to the code that builds versions leaves the versions already stored as they are. A base head is built again within 24 hours or 7 days, when its window passes and a request arrives, but a derived head has no age limit: until one of its inputs moves, it is served as it was stored. Run `admin mark-stale` after such a fix. Pass as `--before` the instant the rollout finished, when no instance of the old image takes requests or jobs any more. An earlier instant leaves out what the old image built during the rollout, and an instant in the future is refused.
+A fix to the code that builds versions leaves the versions already stored as they are. A base head is built again within 24 hours or 7 days, when its window passes and a request arrives, but a derived head has no age limit: until one of its inputs moves, it is served as it was stored. A fix that reaches the rows of every dataset raises `BUILD_RULES` in `stores/database/stored_facts.py`, and each head made under a lower number is then built again on its next request or daily run. An edit of `series_prices.toml`, or of the UN declarations or exclusions in `registry.toml`, needs neither: it makes due the heads over the series it changes. For a fix that reaches some heads alone, run `admin mark-stale`. Pass as `--before` the instant the rollout finished, when no instance of the old image takes requests or jobs any more. An earlier instant leaves out what the old image built during the rollout, and an instant in the future is refused.
 
 For example, an image stores the growth of some series with no rows. Once the fixed image serves everywhere, count the heads to mark:
 

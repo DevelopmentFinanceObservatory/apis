@@ -56,7 +56,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.stored_facts import public_facts
+from dfo_apis.stores.database.stored_facts import build_facts, public_facts
 from dfo_apis.stores.database.v2_versions import Version, VersionSource
 from dfo_apis.v2 import contract
 from dfo_apis.v2.problems import ProblemError
@@ -362,8 +362,9 @@ def rebuild_changes(
     """`requested`, `rows_changed` and `changed` of a rebuild that returned `built` in place of
     `requested`, or nothing when it returned the same `cv_`. `rows_changed` is left out when
     either digest is unknown. `changed` names `source_revision` when the two versions recorded
-    another revision for any source. Neither the build rule nor the code index is recorded on
-    a version yet, so `changed` never names them."""
+    another revision for any source, and `build_rule` when they were made under other build rules
+    or declared tables (`stored_facts.BuildFacts`). No version records its code index, so it is
+    never named."""
     if requested is None or requested.version_id == built.version_id:
         return {}
     out: dict[str, Any] = {"requested": requested.version_id}
@@ -372,7 +373,12 @@ def rebuild_changes(
         out["rows_changed"] = old != new
     before = v2_versions.version_sources(tx, requested.version_id)
     after = v2_versions.version_sources(tx, built.version_id)
-    out["changed"] = ["source_revision"] if before != after else []
+    old, new = build_facts(requested.facts), build_facts(built.facts)
+    moved = {
+        "source_revision": before != after,
+        "build_rule": (old.rules, old.declared) != (new.rules, new.declared),
+    }
+    out["changed"] = [name for name, differs in moved.items() if differs]
     return out
 
 

@@ -86,7 +86,7 @@ well.
 
 A `rebuild:cv_...` job takes each input
 version the named version recorded the same way, as a fixed input of its recorded dataset. An input that names a dataset is that
-dataset's latest version while no build of it is due (`staleness.dataset_build_reason`) and the
+dataset's latest version while no build of it is due (`staleness.judge`) and the
 version has not expired, else the version a build of it returns. Each input build is the
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
 derived job's slot, under the derived job's `InlineStop`: an input build stopped with the
@@ -133,7 +133,7 @@ import json
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, BinaryIO, Protocol, cast
@@ -205,9 +205,9 @@ from dfo_apis.datasets.serving.builds.publication import (
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
+    VersionReads,
     check_due,
-    dataset_build_reason,
-    due_mode,
+    judge,
 )
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
@@ -613,6 +613,7 @@ def _fail_refused(
     with services.store.transaction() as tx:
         if fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem) is None:
             return
+        refusal = replace(refusal, declared=VersionReads(tx).declared_under(inputs.values()))
         v2_versions.refuse_head(tx, dataset_id=job.dataset, refusal=refusal.document)
         dataset = v2_versions.get_dataset(tx, job.dataset)
         latest = None if dataset is None else dataset.latest_version
@@ -643,14 +644,13 @@ def _refused_before(
     where no refusal stands for them."""
     with services.store.transaction() as tx:
         dataset = v2_versions.get_dataset(tx, job.dataset)
-    refusal = None if dataset is None else Refusal.of(dataset)
-    if (
-        dataset is None
-        or refusal is None
-        or not refusal.stands(dataset, activation=current_release().activation)
-    ):
-        return None
-    return refusal.problem if refusal.inputs == inputs else None
+        refusal = None if dataset is None else Refusal.of(dataset)
+        if dataset is None or refusal is None or refusal.inputs != inputs:
+            return None
+        declared = VersionReads(tx).declared_under(inputs.values())
+    activation = current_release().activation
+    stands = refusal.stands(dataset, activation=activation, declared=declared)
+    return refusal.problem if stands else None
 
 
 def _run_build(
@@ -1396,20 +1396,12 @@ def _latest_to_read(
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
             return None, "latest"
-        now = v2_versions.database_now(tx)
-        latest = v2_versions.get_version(tx, head.dataset.latest_version)
-        if (
-            latest is None
-            or _expired(latest, now=now)
-            or v2_versions.get_withdrawal(tx, latest.version_id) is not None
-        ):
-            return latest, "latest"
-        due = dataset_build_reason(tx, head, serving=serving, now=now)
-        # A first check that is queued makes no build due, and a calculation waits for it.
-        first = checked_before(latest) and check_due(head.dataset, latest, now=now)
-    if due is None:
-        return latest, rebuild_mode(latest.version_id) if first else None
-    return latest, due_mode(due, head.dataset)
+        judged = judge(tx, head, serving=serving, now=v2_versions.database_now(tx))
+    if judged.version is None or not judged.answers:
+        return judged.version, "latest"
+    # A first check that is queued makes no build due, and a calculation waits for it.
+    waits = rebuild_mode(judged.version.version_id) if judged.check else None
+    return judged.version, judged.due or waits
 
 
 def _followed_version(

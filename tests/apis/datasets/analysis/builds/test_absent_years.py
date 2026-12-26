@@ -410,9 +410,8 @@ def test_the_highest_year_counts_no_year_without_a_row():
         (2022, {}, "2018/2022", True),
         (2021, {}, "2018/2021", True),
         (2022, {"variable": "Count_Person"}, "2019/2021", False),
-        (2022, {"sums_cover_years": False}, "2019/2021", False),
     ],
-    ids=["asked", "not-reported", "not-declared", "stored-before"],
+    ids=["asked", "not-reported", "not-declared"],
 )
 def test_a_total_is_over_the_asked_years_that_count_as_zero(step, until, changes, period, counted):
     """Angola has rows in 2019 and 2021 alone. The total is the same over any of the years."""

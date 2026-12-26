@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+import copy
+import functools
 import re
 import tomllib
+from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
+from dfo_data_tools.indexes.origin_catalogue.tables import series_prices
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
     base_year_not_checked,
     declared_amount,
+    declared_digest,
     in_constant_dollars,
     no_one_base_year,
     packaged_series_prices,
@@ -164,3 +170,85 @@ def test_a_misnamed_series_has_the_name_that_states_the_base_year_of_its_amounts
         assert f"constant {amount.base_year} " not in each["name_in_graph"]
         assert publisher_name(each["series"]) == each["name"]
     assert publisher_name("worldBank/NY_GDP_MKTP_CD") is None
+
+
+def _of(rows: list[dict[str, Any]], series: str) -> dict[str, Any]:
+    return next(each for each in rows if series in each["series"])
+
+
+_EDITS: dict[str, tuple[Callable[[Any], object], set[str]]] = {
+    # An edit of each section of the file, and those of `_WATCHED` that it concerns.
+    "not_money": (lambda held: held.append("worldBank/SP_POP_TOTL"), {"worldBank/SP_POP_TOTL"}),
+    "exchange_rates": (
+        lambda held: held.update({"worldBank/PA_NUS_FCRF": "international"}),
+        {"worldBank/PA_NUS_FCRF"},
+    ),
+    "in_current_dollars": (
+        lambda held: held.pop("worldBank/NV_IND_MANF_KD"),
+        {"worldBank/NV_IND_MANF_KD"},
+    ),
+    "in_constant_dollars": (
+        lambda held: held.update({"worldBank/NY_GDP_MKTP_KN": "worldBank/OTHER"}),
+        {"worldBank/NY_GDP_MKTP_KN"},
+    ),
+    "amounts": (
+        lambda held: held.append(
+            {"currency": "USD", "prices": "current", "series": ["worldBank/SP_POP_TOTL"]}
+        ),
+        {"worldBank/SP_POP_TOTL"},
+    ),
+    "misnamed": (
+        lambda held: _of(held, "worldBank/DC_ODA_TOTL_KD").update(name="Other"),
+        {"worldBank/DC_ODA_TOTL_KD"},
+    ),
+    "known_wrong": (
+        lambda held: _of(held, "worldBank/NV_IND_MANF_KD")["years"].update({"country/KEN": [2016]}),
+        {"worldBank/NV_IND_MANF_KD"},
+    ),
+    "shared_currencies": (
+        lambda held: held["World Development Indicators"]["CurrencyEUR"].popitem(),
+        {"worldBank/NY_GDP_MKTP_CN", "provenance/IMFWorldEconomicOutlook"},
+    ),
+    "local_base_years": (
+        lambda held: held["World Development Indicators"].pop("country/AFG"),
+        {"worldBank/NY_GDP_MKTP_KN"},
+    ),
+}
+_WATCHED = set[str]().union(*(concerned for _, concerned in _EDITS.values()))
+
+
+def test_an_edit_of_the_file_changes_the_digest_of_the_series_it_concerns_alone(monkeypatch):
+    listed = _listed()
+    assert _EDITS.keys() == listed.keys()
+    before = {each: declared_digest([each]) for each in _WATCHED}
+    assert declared_digest(["worldBank/SP_POP_TOTL", ""]) == ""
+
+    for section, (edit, concerned) in _EDITS.items():
+        edited = copy.deepcopy(listed)
+        edit(edited[section])
+        with monkeypatch.context() as patch:
+            patch.setattr(series_prices, "_listed", lambda edited=edited: edited)
+            for name in ("_series_amounts", "_entries", "euro_since"):
+                cached = getattr(series_prices, name)
+                patch.setattr(series_prices, name, functools.cache(cached.__wrapped__))
+            changed = {each for each in _WATCHED if declared_digest([each]) != before[each]}
+        assert changed == concerned, section
+
+
+def test_the_digest_has_what_the_registry_declares_and_excludes(monkeypatch):
+    registry = load_registry()
+    [series, *_] = (
+        name for name, each in registry.series_declarations().items() if each.measurement_qualifier
+    )
+    [excluded, *_] = registry.excluded_series()
+    assert declared_digest([series]) and declared_digest([excluded])
+    before = [declared_digest([each]) for each in (series, excluded)]
+    bare = SimpleNamespace(series_declarations=dict, excluded_series=dict)
+    monkeypatch.setattr(series_prices, "load_registry", lambda: bare)
+    for name in ("_series_amounts", "_entries", "euro_since"):
+        cached = getattr(series_prices, name)
+        monkeypatch.setattr(series_prices, name, functools.cache(cached.__wrapped__))
+
+    after = [declared_digest([each]) for each in (series, excluded)]
+
+    assert all(old != new for old, new in zip(before, after, strict=True))

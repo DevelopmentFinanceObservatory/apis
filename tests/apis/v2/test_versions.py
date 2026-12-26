@@ -96,11 +96,13 @@ def test_the_body_renders_the_trace_from_the_row_with_the_stored_marker():
 
 def test_the_body_has_every_stored_member_but_what_the_build_keeps_for_itself():
     kept = BuildFacts(
+        rules=1,
+        declared="0123456789abcdef",
         check=CheckFacts(rules=1, tries=1, tried_under=2, tried_at=_AT),
         variables=written_variables(
             steps={"ops_a": "gap"}, amounts={"ops_b": SeriesAmount("local", "constant")}
         ),
-        years_reported={},
+        years_reported={_CV: {"country/DEU": [[2016, 2017]]}},
         keeps_amounts=True,
     )
     document = stored_facts(

@@ -3,9 +3,11 @@ is built again.
 
 A fix to the code that builds a version changes nothing about the versions already stored, and a
 derived head has no age limit (`staleness.dataset_stale_reason`), so a wrong one is served until
-an input moves. This run marks such heads. Route 8 then builds a marked dataset on its next
-request, and the daily maintenance passes build those that a live share or component reads. A
-build that gives other rows gives another `cv_`, and the old version stays readable at its link.
+an input moves. A fix that reaches every head raises `stored_facts.BUILD_RULES`, which makes them
+all stale. For one that reaches some heads alone, this run marks those. Route 8 then builds a marked
+dataset on its next request, and the daily maintenance passes build those that a live share or
+component reads. A build that gives other rows gives another `cv_`, and the old version stays
+readable at its link.
 
 The selected heads are those that match the selection. Every head that follows a selected
 dataset, directly or through others, is reached too: the base may rebuild to equal rows, after

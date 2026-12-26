@@ -71,6 +71,7 @@ from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.stored_facts import (
+    BUILD_RULES,
     BuildFacts,
     CheckFacts,
     VariableFacts,
@@ -1049,7 +1050,7 @@ def _stating(caution: str, *, check: CheckFacts | None = None, amount: str = "US
     return {
         **_built_facts(),
         "warnings": [{"code": "amounts_overlap", "severity": "warn", "detail": caution}],
-        "build": BuildFacts(check=check, variables=variables).document,
+        "build": BuildFacts(rules=BUILD_RULES, check=check, variables=variables).document,
     }
 
 
@@ -1100,6 +1101,8 @@ def test_a_build_of_stored_rows_restates_them_unless_its_check_failed(store, job
     publish(listed, scope_unsettled=kind != "derived")
     cautioned = {**stored.facts, "warnings": [*stored.facts["warnings"], wrong]}
     assert _version(store, _A) == replace(stored, facts=cautioned)
+    # Neither does it hold back the rules the rows are made under, which the next build is due for.
+    _sql("UPDATE datasets.v2_version SET facts = facts #- '{build,rules}' WHERE id = %s", _A)
     publish(unchecked, scope_unsettled=kind != "derived")
     assert _version(store, _A) == stored
 

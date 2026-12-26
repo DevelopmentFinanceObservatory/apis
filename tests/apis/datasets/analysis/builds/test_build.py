@@ -1716,57 +1716,45 @@ _TO_KENYA = {"roles": {"recipient": ["country/KEN"]}}
 
 
 @pytest.mark.parametrize(
-    ("stated", "role", "fields", "total"),
+    ("stated", "role", "total"),
     [
-        pytest.param(_TO_KENYA, "financingProvider", {}, 25.0, id="provider-unstated"),
+        pytest.param(_TO_KENYA, "financingProvider", 25.0, id="provider-unstated"),
         pytest.param(
             {"roles": {"provider": ["country/DEU"]}},
             "financingRecipient",
-            {},
             25.0,
             id="recipient-unstated",
         ),
         pytest.param(
             {"entities": {"financingRecipient": ["country/KEN"]}},
             "financingProvider",
-            {},
             25.0,
             id="version-1-definition",
         ),
         pytest.param(
             {"roles": {"provider": ["DACCountriesTotal", "country/DEU", "country/FRA"]}},
             "financingProvider",
-            {},
             55.0,
             id="bound",
         ),
         pytest.param(
             {**_TO_KENYA, "open_roles": ["provider"], "party_totals": "kept"},
             "financingProvider",
-            {},
             55.0,
             id="kept",
         ),
         pytest.param(
             {"open_roles": ["recipient"], "party_totals": "kept"},
             "financingProvider",
-            {},
             25.0,
             id="kept-of-the-other-party",
-        ),
-        pytest.param(
-            _TO_KENYA,
-            "financingProvider",
-            {"keeps_unstated_totals": True},
-            55.0,
-            id="rebuild-of-a-version-computed-over-every-row",
         ),
     ],
 )
 def test_an_input_is_read_without_the_group_totals_of_a_party_it_leaves_unstated(
-    monkeypatch, stated, role, fields, total
+    monkeypatch, stated, role, total
 ):
-    source = _donors_source(monkeypatch, stated, role=role, **fields)
+    source = _donors_source(monkeypatch, stated, role=role)
     version = source.version(_A.version_id)
 
     frame = source.stored_frame(version)

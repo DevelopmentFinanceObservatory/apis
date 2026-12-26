@@ -28,9 +28,8 @@ amount whose conversion has no deflator or rate.
 
 A version records the years its donors reported and its codes were in use, and the first and last
 year of aid of its recipients (`stored_facts.BuildFacts.years_reported`), so a rebuild of it repeats
-its figures. A version without that member read the years with a row alone, and so does its rebuild,
-while its dataset is built again (`staleness.StaleReason.ABSENT_YEARS`). The same holds for the
-period of its totals and `BuildFacts.sums_cover_years`.
+its figures. A rebuild of a version made under earlier build rules reads the release's coverage
+(`build.Recorded`).
 """
 
 from __future__ import annotations

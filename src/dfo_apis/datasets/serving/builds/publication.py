@@ -26,7 +26,7 @@ it or after it:
    inherited refusal says nothing about the sources the build read. When the head's own version
    is withdrawn and no block refuses its builds, the head is then recorded as kept
    (`_space_withdrawn_head`), so the next build is due a window later
-   (`staleness.withdrawn_head_due`). A build registers the
+   (`staleness.judge`). A build registers the
    names it writes before it uploads anything (`write_grants.register`), which refuses a
    withdrawn `cv_` or input, and is refused here the same way (`refuse_withdrawn`), so that
    build writes no objects. This check stays for a takedown that commits in between.
@@ -119,7 +119,7 @@ the head was kept (`v2_versions.keep_head`) and completes the job with the head'
 its files are orphans. A build that raises while it repairs a head at such a scope keeps that
 head the same way (`keep_after_failure`), and one that raises over a withdrawn head fails its
 job and records the head as kept. No build of the dataset is then due for
-`staleness.SCOPE_RETRY` (`staleness.dataset_build_reason`), and the head stays as stale as the
+`staleness.SCOPE_RETRY` (`staleness.judge`), and the head stays as stale as the
 staleness rule finds it. Neither records anything for a blocked dataset: its build fails with
 the block's problem, and route 8 serves the stored version all the same.
 """
@@ -168,7 +168,7 @@ from dfo_apis.stores.database import (
     write_grants,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.stored_facts import Statement
+from dfo_apis.stores.database.stored_facts import Statement, build_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -654,7 +654,7 @@ def _refuse(
 def _space_withdrawn_head(tx: Transaction, dataset_id: str) -> bool:
     """Whether the latest version of `dataset_id` is withdrawn, so route 8 cannot serve it. Such
     a head is recorded as kept after a build that did not move it, unless a block refuses its
-    builds, so the next one is due a window later (`staleness.withdrawn_head_due`). The caller
+    builds, so the next one is due a window later (`staleness.judge`). The caller
     holds the dataset row."""
     if not any(
         v2_versions.get_withdrawal(tx, version_id) is not None
@@ -797,7 +797,8 @@ def _write_version(
     lost: Mapping[FileFormat, RecordedFile] | None,
 ) -> _Written | v2_versions.Withdrawal:
     """Insert the version row, rewrite an expired one, complete an unexpired one no release
-    built, or repair an unexpired one that still records `lost`. A withdrawal that `_withdrawn` let
+    built, or repair an unexpired one that still records `lost` or was made under other rows of the
+    declared tables. A withdrawal that `_withdrawn` let
     pass ends first, and an unexpired row then takes the build whole. Returns what it did, or the
     version's withdrawal when a takedown committed while this waited on the row lock. A
     refresh or a repair fails the version's live file jobs in the same transaction.
@@ -849,7 +850,10 @@ def _write_version(
     if row is None:
         return _Written()
     unexpired = row.expires_at is None or row.expires_at > now
-    if unexpired and (issued_again or (lost is not None and row.files == lost)):
+    # The facts and the files name the rows by what is declared for their series.
+    declared = build_facts(facts).declared
+    renamed = row.release is not None and build_facts(row.facts).declared != declared
+    if unexpired and (issued_again or renamed or (lost is not None and row.files == lost)):
         if row.kept_at is not None and not copied:
             raise _PinnedCopyNeeded
         if not issued_again and _leaves_settled(built, row):
@@ -891,12 +895,13 @@ def _leaves_settled(built: BuiltVersion, row: v2_versions.Version) -> bool:
 
 
 def _settled_with(stored: Mapping[str, object], built: Mapping[str, object]) -> Statement:
-    """What the `stored` facts state, with the cautions of figures listed as wrong that the `built`
-    ones have. They come from the declared list, which a build that left the rest open read too."""
+    """What the `stored` facts state, with the `rules` of the `built` ones and their cautions of
+    figures listed as wrong. Those come from the declared list, which a build that left the rest
+    open read too."""
     settled, now = Statement.of(stored), Statement.of(built)
     listed = [each for each in now.warnings if each["code"] == FIGURES_DIFFER]
     others = [each for each in settled.warnings if each["code"] != FIGURES_DIFFER]
-    return replace(settled, warnings=[*others, *listed])
+    return replace(settled, warnings=[*others, *listed], rules=now.rules)
 
 
 def _working_expiry(tx: Transaction, *, built: BuiltVersion, now: datetime) -> datetime:
