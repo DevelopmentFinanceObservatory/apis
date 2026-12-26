@@ -39,6 +39,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.render.facts import pins
 from dfo_apis.search.render.facts.pins import identity_pinned_properties
 from dfo_apis.search.retrieval.clients.materialise_sdmx_cache import entities_key
+from dfo_apis.search.runtime.answer_profile import AnswerProfile
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.query import Among
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
@@ -190,6 +191,7 @@ def test_a_population_read_and_a_named_list_of_its_members_key_apart() -> None:
             origin_catalogue="o",
             un_system_enabled=False,
             today="2026-11-15",
+            profile=AnswerProfile(),
             identity_version="spec1",
         )
 

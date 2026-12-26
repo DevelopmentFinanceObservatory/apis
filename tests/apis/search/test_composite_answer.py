@@ -58,6 +58,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.retrieval.units.conversion import ConversionPeriod
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering, current
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,
@@ -100,7 +101,6 @@ from search.engine.region.probe_results import (
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions, ResolveState
-from search.engine.region.unshown_reads import leaves_unshown_out, leaving_unshown_out
 from search.engine.response_cache_memo import PartMemo
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
@@ -179,7 +179,7 @@ class _Components:
         self.calls.append((inp, options))
         self.scopes.append(current_catalogue().scope)
         if options.include_observations:
-            self.left_out.append(leaves_unshown_out())
+            self.left_out.append(current().unshown_left_out)
         name = _STAT_VARS[_provenance(inp.identity)]
         if name in self.failures:
             raise self.failures[name]
@@ -349,7 +349,7 @@ def test_a_buffered_composite_answer_embeds_the_composed_preview(monkeypatch, do
     """Each component reads its preview with the unshown shown, whatever its composite shows."""
     first, components = streamed_composite(monkeypatch)
 
-    with leaving_unshown_out(left_out):
+    with answering(AnswerProfile(unshown_left_out=left_out)):
         response = offline_resolve(_request(door, first), **composite_clients())
 
     assert components.left_out == [False, False]

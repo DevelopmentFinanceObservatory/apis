@@ -453,42 +453,6 @@ class Target(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _reads_v5_entity_members(cls, data: Any) -> Any:
-        """Move schema version 5's entity `members` flags onto the parts.
-
-        It fires only on input whose entities have the `members` key, which version 6
-        never writes, such as a reading recorded under version 5. A true flag adds the
-        entity's axis (its role, or place without one) to the `members` of every part of a
-        resolution it applies to, less excluded entities; a catalogue or a kind without
-        parts drops it. It lifts every true flag as it stands and does not apply the
-        one-figure exception (a total, sum or average lists nothing).
-        """
-        if not isinstance(data, dict):
-            return data
-        top = data.get("entities") or []
-        parts = data.get("parts") or []
-        scopes = [top, *(p.get("entities") for p in parts if isinstance(p, dict))]
-        if not any(_V5_MEMBERS in e for s in scopes for e in _dict_entities(s)):
-            return data
-        lifted = []
-        for part in parts:
-            if not isinstance(part, dict):
-                lifted.append(part)
-                continue
-            entities = part.get("entities") or []
-            axes = _v5_axes(entities or top) if data.get("kind") == "resolution" else set()
-            members = list(part.get("members") or [])
-            lifted.append(
-                {
-                    **part,
-                    "entities": _without_v5_members(entities),
-                    "members": [a for a in MEMBER_AXES if a in members or a in axes],
-                }
-            )
-        return {**data, "entities": _without_v5_members(top), "parts": lifted}
-
-    @model_validator(mode="before")
-    @classmethod
     def _analysis_defaults_to_kind(cls, data: Any) -> Any:
         """Read a requires_analysis answer that leaves analysis out as needed."""
         if (
@@ -756,30 +720,6 @@ def _qualify(part: dict[str, Any], words: Iterable[str]) -> None:
     said = " ".join(map(str, (part.get("measure"), *(part.get("purpose") or ()), *held)))
     said_words = set(said.casefold().split())
     part["qualifiers"] = [*held, *(w for w in words if not said_words >= {*w.casefold().split()})]
-
-
-# The entity key that had the members flag in schema version 5.
-_V5_MEMBERS = "members"
-
-
-def _dict_entities(entities: Any) -> list[dict[str, Any]]:
-    return [e for e in entities or [] if isinstance(e, dict)]
-
-
-def _v5_axes(entities: list[Any]) -> set[str]:
-    """The axes of the entities a version 5 flag set true, less excluded ones."""
-    return {
-        e.get("role") or "place"
-        for e in _dict_entities(entities)
-        if e.get(_V5_MEMBERS) and not e.get("excluded")
-    }
-
-
-def _without_v5_members(entities: list[Any]) -> list[Any]:
-    return [
-        {k: v for k, v in e.items() if k != _V5_MEMBERS} if isinstance(e, dict) else e
-        for e in entities
-    ]
 
 
 def part_scopes(target: Target) -> list[tuple[list[TargetEntity], list[TargetDate]]]:

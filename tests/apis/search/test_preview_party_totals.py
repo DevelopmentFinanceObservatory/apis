@@ -26,6 +26,7 @@ from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
 from dfo_apis.search.retrieval.plans.plan_series import PlanRoles
 from dfo_apis.search.retrieval.units.conversion import CountedConversion
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering, current
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN as SDMX_VARIABLE_COLUMN
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -53,8 +54,6 @@ from search.engine.region.observations.fetch import _pair_kept
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
     TotalsCut,
-    leaves_party_totals_out,
-    leaving_party_totals_out,
     plan_party_totals,
     without_party_totals,
 )
@@ -297,7 +296,7 @@ def test_a_cut_group_counts_only_the_rows_it_keeps():
 
 
 def test_route_4_fresh_answers_key_apart_from_version_1_answers():
-    """A route 4 run previews without totals (`leaving_party_totals_out`), so its cached
+    """A route 4 run previews without totals (`AnswerProfile.party_totals_left_out`), so its cached
     answers and part-memo entries never serve a version 1 request, whose keys are unchanged."""
 
     def scope() -> dict:
@@ -321,16 +320,16 @@ def test_route_4_fresh_answers_key_apart_from_version_1_answers():
             origin_catalogue="o",
             un_system_enabled=False,
             definition_rows=False,
-            party_totals_left_out=leaves_party_totals_out(),
+            profile=current(),
             identity_version="spec1",
         )
 
     v1 = scope()
     assert "party_totals_left_out" not in v1
-    with leaving_party_totals_out():
+    with answering(AnswerProfile(party_totals_left_out=True)):
         v2 = scope()
     assert v2 == {**v1, "party_totals_left_out": True}
-    assert not leaves_party_totals_out()
+    assert not current().party_totals_left_out
 
 
 @pytest.mark.parametrize(

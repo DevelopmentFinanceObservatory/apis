@@ -884,7 +884,7 @@ layers =
     budgets | response_cache
     config | degraded_reads
     errors | observation_settings
-    durable_memo
+    durable_memo | answer_profile
 
 [importlinter:contract:search-runtime-budgets-layers]
 name = Search runtime.budgets: concurrency, deadline, heap_weight, leg_phase import none of each other

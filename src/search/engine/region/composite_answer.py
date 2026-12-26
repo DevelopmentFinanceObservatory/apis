@@ -42,7 +42,7 @@ import dataclasses
 import logging
 from collections.abc import Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, cast
 
 from dfo_apis.search.models.doors.request import (
@@ -96,6 +96,8 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.download import composite_facts
 from dfo_apis.search.retrieval.plans.held_back import window_held_back
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.runtime import answer_profile
+from dfo_apis.search.runtime.answer_profile import answering
 from dfo_apis.search.runtime.budgets.concurrency import (
     bounded_semaphore,
     create_owned_task,
@@ -141,7 +143,6 @@ from search.engine.region.result import (
 )
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import un_unavailable_warning
-from search.engine.region.unshown_reads import leaves_unshown_out, leaving_unshown_out
 from search.engine.response_cache_keys import is_region_storable
 
 if TYPE_CHECKING:
@@ -549,7 +550,13 @@ async def _resubmit(
             # own whatever the composite's answer shows.
             with (
                 bound_catalogue(reads.catalogue),
-                leaving_unshown_out(leaves_unshown_out() and not observations),
+                answering(
+                    replace(
+                        answer_profile.current(),
+                        unshown_left_out=answer_profile.current().unshown_left_out
+                        and not observations,
+                    )
+                ),
             ):
                 region, stored, key = await asyncio.to_thread(
                     _resolve_component,

@@ -1,46 +1,24 @@
-"""Route 4's question path binds two flags for its run (`route._engine_answer`): it leaves out
-the previews and menus no part shows (`unshown_reads.leaving_unshown_out`) and leaves party
-totals out of the open roles' groups (`party_totals.leaving_party_totals_out`). The region code
-reads both on whatever thread the engine runs it on, so each read there must see the flag the
-route set.
+"""Route 4's question path binds `answer_profile.V2` for its run (`route._engine_answer`): it
+leaves out the previews and menus no part shows and leaves party totals out of the open roles'
+groups. The region code reads the profile on whatever thread the engine runs it on, so each read
+there must see the one the route set.
 """
 
 from __future__ import annotations
 
+import sys
 import threading
-from collections.abc import Callable
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 import search.engine.region.observations.dispatch as dispatch
-import search.engine.region.observations.party_totals as party_totals
 import search.engine.region.option_coverage as option_coverage
-import search.engine.region.phase_answer as phase_answer
-import search.engine.region.unshown_reads as unshown_reads
-from search.engine.region.observations.party_totals import leaves_party_totals_out
-from search.engine.region.unshown_reads import leaves_unshown_out
+from dfo_apis.search.runtime import answer_profile
 from tests.apis.v2.answer.offline import offline_app
 
-_UNSHOWN = "search.engine.region.unshown_reads.leaves_unshown_out"
-_PARTY_TOTALS = "search.engine.region.observations.party_totals.leaves_party_totals_out"
-
-
-def _spy(
-    monkeypatch: pytest.MonkeyPatch,
-    module: Any,
-    name: str,
-    reads: list[tuple[str, bool, str]],
-) -> None:
-    real: Callable[[], bool] = getattr(module, name)
-
-    def read() -> bool:
-        value = real()
-        reads.append((f"{module.__name__}.{name}", value, threading.current_thread().name))
-        return value
-
-    monkeypatch.setattr(module, name, read)
+_REGION = "search.engine.region."
 
 
 def test_a_question_answer_reads_its_flags_set_in_the_region_code(
@@ -48,14 +26,18 @@ def test_a_question_answer_reads_its_flags_set_in_the_region_code(
 ):
     """The run of a question with four series counts no slot menu, builds the provenance facet
     menu alone and reads no preview. Its `unit_per_series` names come from the read plan."""
-    reads: list[tuple[str, bool, str]] = []
-    _spy(monkeypatch, unshown_reads, "leaves_unshown_out", reads)
-    _spy(monkeypatch, phase_answer, "leaves_unshown_out", reads)
-    _spy(monkeypatch, party_totals, "leaves_party_totals_out", reads)
-    _spy(monkeypatch, phase_answer, "leaves_party_totals_out", reads)
+    reads: list[tuple[str, answer_profile.AnswerProfile, str]] = []
+    real = answer_profile.current
+
+    def read() -> answer_profile.AnswerProfile:
+        profile = real()
+        site = sys._getframe(1).f_globals["__name__"]
+        reads.append((site, profile, threading.current_thread().name))
+        return profile
+
+    monkeypatch.setattr(answer_profile, "current", read)
     counted: list[object] = []
     monkeypatch.setattr(option_coverage, "option_axis_facts", lambda *a, **_: counted.append(a))
-    _spy(monkeypatch, option_coverage, "leaves_slot_menus_out", reads)
     axes: list[Any] = []
     build = option_coverage._facet_options
 
@@ -75,10 +57,9 @@ def test_a_question_answer_reads_its_flags_set_in_the_region_code(
     assert part["coverage"]["series"] == 4
     (warning,) = [w for w in part["warnings"] if w["code"] == "unit_per_series"]
     assert [m["id"] for m in warning["params"]["members"]] == ["Count_Person_Urban"]
-    sites = {site for site, _, _ in reads}
-    assert {_UNSHOWN, _PARTY_TOTALS} <= sites, reads
-    assert all(value for _, value, _ in reads), reads
+    sites = {site.removeprefix(_REGION) for site, _, _ in reads}
+    assert {"unshown_reads", "phase_answer", "option_coverage"} <= sites, reads
+    assert all(p.unshown_left_out and p.party_totals_left_out for _, p, _ in reads), reads
     assert counted == previews == []
     assert set(axes) == {("provenance",)}
-    assert not leaves_unshown_out()
-    assert not leaves_party_totals_out()
+    assert real() == answer_profile.API

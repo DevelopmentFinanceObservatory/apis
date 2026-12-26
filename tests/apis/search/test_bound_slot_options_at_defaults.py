@@ -1,5 +1,5 @@
 """A v1 answer, outside the block routes 4 and 7 of `/v2` open
-(`bound_options.counting_bound_options`), lists a bound slot of a graph-walked family as its
+(`AnswerProfile.counts_bound_options`), lists a bound slot of a graph-walked family as its
 bound value alone, uncounted, and reads none of the slot's other values."""
 
 from __future__ import annotations
@@ -11,10 +11,10 @@ import pytest
 import search.engine.region.promote_shape as promote_shape
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from search.engine.region.bound_options import counting_bound_options
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from tests.apis.search.support._base_identity import make_base, subject_entity
@@ -80,7 +80,7 @@ def test_a_v1_resubmit_after_a_v2_one_in_the_same_loop_lists_its_menu_uncounted(
     """The block a v2 caller opens ends with its run, so the next run on the loop is v1's."""
 
     async def both() -> tuple[dict, dict]:
-        with counting_bound_options():
+        with answering(AnswerProfile(counts_bound_options=True)):
             _region, v2_menus, _reader = await asyncio.to_thread(
                 _describe, _WOMEN_AND_MEN, {"gender": "Female"}
             )
@@ -96,7 +96,7 @@ def test_a_v1_resubmit_after_a_v2_one_in_the_same_loop_lists_its_menu_uncounted(
 
 
 def test_a_v2_describe_and_a_v1_resubmit_of_one_identity_key_the_part_memo_apart():
-    """Route 7's describe runs inside `counting_bound_options`, so its region keys apart from a
+    """Route 7's describe runs inside `AnswerProfile.counts_bound_options`, so its region keys apart from a
     v1 resubmit's of the same identity, both asking for option coverage, and the v1 key is the
     one a process that never opens the block computes."""
     _spec_id, identity = make_base(
@@ -124,7 +124,7 @@ def test_a_v2_describe_and_a_v1_resubmit_of_one_identity_key_the_part_memo_apart
         return scope.key(payload, options)
 
     never = key()
-    with counting_bound_options():
+    with answering(AnswerProfile(counts_bound_options=True)):
         described = key()
     resubmitted = key()
 

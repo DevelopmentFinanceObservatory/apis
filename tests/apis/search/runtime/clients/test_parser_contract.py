@@ -307,56 +307,6 @@ def test_a_part_refuses_a_purpose_code_that_is_not_three_or_five_digits():
         TargetPart(measure="aid", purpose=["1511"])
 
 
-@pytest.mark.parametrize(
-    ("reading", "members", "entities"),
-    [
-        (
-            {
-                "kind": "resolution",
-                "parts": [{"measure": "aid"}],
-                "entities": [
-                    {"text": "Africa", "role": "destination", "members": True},
-                    {"text": "Nigeria", "role": "destination", "members": True, "excluded": True},
-                    {"text": "France", "role": "origin", "members": False},
-                ],
-            },
-            [["destination"]],
-            ["Africa", "Nigeria", "France"],
-        ),
-        (
-            {
-                "kind": "resolution",
-                "parts": [
-                    {"measure": "GDP", "entities": [{"text": "G7", "members": True}]},
-                    {"measure": "GDP", "entities": [{"text": "Kenya"}]},
-                ],
-            },
-            [["place"], []],
-            [],
-        ),
-        (
-            {
-                "kind": "catalogue",
-                "parts": [{"measure": "health"}],
-                "entities": [{"text": "Africa", "members": True}],
-            },
-            [[]],
-            ["Africa"],
-        ),
-    ],
-    ids=["top-level", "per-part", "catalogue-drops"],
-)
-def test_a_reading_recorded_under_schema_5_lifts_its_entity_members_onto_the_parts(
-    reading, members, entities
-):
-    """A reading whose entities carry version 5's `members` flag still validates: each true
-    flag, less on an excluded place, adds the entity's axis to the parts it applies to, and
-    a catalogue drops it."""
-    target = Target.model_validate(reading)
-    assert [part.members for part in target.parts] == members
-    assert [entity.text for entity in target.entities] == entities
-
-
 _KENYA = {"text": "Kenya"}
 _KENYA_AID = {"text": "Kenya", "role": "destination"}
 _Y2020 = {"kind": "point", "start": "2020", "end": "2020"}
