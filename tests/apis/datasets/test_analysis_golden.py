@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
 from dfo_apis.datasets.analysis.runner.answers import run_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_apis.datasets.runtime.config import frame1_decode_fitting
@@ -46,6 +47,13 @@ def test_the_runner_reproduces_the_recorded_output(case: Path) -> None:
 
     assert recorded_facts(case) == expected
     assert computed == expected
+
+
+@pytest.mark.parametrize("case", _CASES, ids=lambda case: case.name)
+def test_a_recorded_recipe_keeps_its_hashes(case: Path) -> None:
+    recipe = json.loads((case / "case.json").read_text())["recipe"]
+
+    assert recipe_hashes(recipe) == (recipe["normal_form_hash"], recipe["replay_key"])
 
 
 def _stored_quotient(stores: Stores) -> FrameRef:

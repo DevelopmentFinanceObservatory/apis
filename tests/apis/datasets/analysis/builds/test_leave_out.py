@@ -337,6 +337,70 @@ def test_a_change_states_the_members_of_one_year_by_the_step_of_the_totals():
     assert one_year_facts(plain, definition, versions={"a": _A}) is None
 
 
+def _over_version(flows: list[_Row], listed: dict, *steps: dict, changed: bool = False) -> Any:
+    """The evaluation of `steps` over the version that `listed` gives of `flows`, as a derived build
+    reads it. `changed` has other rules make the version, so that it cannot be computed again."""
+    built, read, below = _run(flows, listed)
+    calculated = InputVersion(dataset_id="spec_" + "f" * 32, version_id=_version_id(built, read))
+    build = BuildFacts(left_out=read.left_out)
+    if changed:
+        build = build.model_copy(update={"rules": build.rules - 1})
+    held: Any = flow_source(_PROVIDER, flows)
+    row = SimpleNamespace(
+        dataset_id=calculated.dataset_id,
+        version_id=calculated.version_id,
+        inputs={"a": _A.version_id},
+        facts=facts_of(build=build),
+        resolved_periods=None,
+        manifest=None,
+    )
+    base, frames = held.version, held.stored_frame
+    held.version = lambda each: row if each == calculated.version_id else base(each)
+    held.stored_frame = lambda each: built.frame if each is row else frames(each)
+    held.calculation = lambda _: (below, _LINES)
+    held.stored_inputs = inputs_of(held)
+    held.stored_inputs.definitions[calculated.dataset_id] = below
+    held.groupby_index = _TWO_BODIES
+    definition = canonical_definition(
+        {
+            "identity_version": 2,
+            "inputs": {"a": calculated.dataset_id},
+            "steps": [*steps],
+        }
+    )
+    reading = held.reading(definition)
+    for name in ("version", "stored_frame", "calculation"):
+        setattr(reading, name, getattr(held, name))
+    versions = {"a": calculated}
+    read_inputs_again(reading, definition, versions)
+    return compute_analysis(
+        derived_request(
+            definition, versions=versions, lines={"a": Lines(keys=frozenset({"provider"}))}
+        ),
+        source=reading,
+        memberships=reading.memberships,
+    ).evaluation
+
+
+@pytest.mark.parametrize("changed", [False, True], ids=["computed-again", "by-what-it-recorded"])
+def test_a_sum_over_a_stored_list_is_judged_by_who_the_list_leaves_out(changed):
+    """The total of 2025 includes Germany, which the rows of the list do not say went."""
+    listed = {**_without("country/DEU"), "by": ["period", "provider"]}
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _over_version(_TOTAL_ALONE_IN_2025, listed, _sum(), changed=changed)
+
+    assert refused.value.code is RefusalCode.LEFT_OUT_MEMBER_HELD
+    assert refused.value.refusal.fix["member"] == "country/DEU"
+    kept = _over_version(_TOTAL_ALONE_IN_2025, listed, _sum("provider"), changed=changed)
+    assert kept.frame.table.num_rows == 3
+    apart = [row for row in _TOTAL_ALONE_IN_2025 if row[0] != "DACCountriesTotal"]
+    summed = _over_version(apart, listed, _sum(), changed=changed)
+    assert _values(summed) == {"2024": 4.0}
+    [(before, _)] = summed.steps[-1].left_out_before
+    assert [one.member for one in before.members] == ["country/DEU"]
+
+
 _DAC_AND_ITS_TOTAL: list[_Row] = [
     ("country/DEU", "2023", 6.0),
     ("DACCountriesTotal", "2023", 6.0),

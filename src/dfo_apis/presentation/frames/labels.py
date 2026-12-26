@@ -102,6 +102,7 @@ from dfo_data_tools.description.text.steps_text import (
     led_name,
     names_apart,
     row_sources,
+    summed_family,
 )
 from dfo_data_tools.description.words.vocabulary import Vocabulary, build_vocabulary
 from dfo_data_tools.description.words.world_bank import WORLD_BANK_NAMESPACE
@@ -435,7 +436,9 @@ def computed_labels(
         }
         if titles:
             vocabulary = indexed_vocabulary(deps, labels=bare_labels | titles)
-        by_step = step_names(steps, vocabulary, families=input_families(inputs))
+        families = input_families(inputs)
+        by_id = {step.id: step for step in steps}
+        by_step = step_names(steps, vocabulary, families=families)
         sources = row_sources(steps)
         leads: dict[str, set[tuple[Lead, ...]]] = {}
         for step, over in sources:
@@ -443,7 +446,12 @@ def computed_labels(
         names.update(
             (
                 step.stat_var,
-                led_name(by_step[step.id], _one(leads.get(step.id, ())), vocabulary, family=None),
+                led_name(
+                    by_step[step.id],
+                    _one(leads.get(step.id, ())),
+                    vocabulary,
+                    family=summed_family(step, by_id, families),
+                ),
             )
             for step in steps
             if step.stat_var is not MISSING and step.id in by_step

@@ -569,10 +569,15 @@ class LiveRootSource:
 
     def _newest_year(self, resolution: RootPlan) -> int | None:
         """The newest year the datasets of the version `resolution` reads report for the
-        variables it holds, whatever years its window asked for, from the bound release's
-        coverage (`CoverageIndex.reported_through`). `None` where the version's trace names no
-        dataset or variable, or the coverage lacks one of its variables."""
-        return reported_through(self._deps.coverage.snapshot().index, resolution.stored.trace)
+        variables the root reads, those its sum selects (`_selected`) or else all the version
+        holds, whatever years its window asked for, from the bound release's coverage
+        (`CoverageIndex.reported_through`). `None` where the root reads no variable, or the
+        version's trace names no dataset, or the coverage lacks one of the variables."""
+        return reported_through(
+            self._deps.coverage.snapshot().index,
+            resolution.stored.trace,
+            of=lambda held: self._selected(held, resolution.options.get("groupby") or {}),
+        )
 
     def _in_memory(self, resolution: RootPlan, planned: UnstoredPlan) -> ResolvedRoot | None:
         """The root `resolution` reads with its rendering made in memory by the plan `planned`

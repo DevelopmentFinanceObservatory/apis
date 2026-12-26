@@ -132,6 +132,7 @@ COMMANDS: dict[str, Run | str] = {
     "diff-recipes": Run("--report {tmp}/diff.jsonl", idle="no version has a recipe"),
     "record-recipe-golden": Run("--out {tmp}/golden", idle="no version has a recipe"),
     "normalise-recipes": Run("--runner-since 2026-01-01T00:00:00Z", idle="no version has a recipe"),
+    "rekey-left-out-recipes": Run(idle="no version has a recipe"),
     "restore-recipes": Run("--run absent", exits=1, because="no run left a pre-image"),
     "render-ahead": Run(idle="no dataset has a head an analysis read"),
     "list-frame-references": Run("--out {tmp}/frames.jsonl", idle="no card or share is saved"),

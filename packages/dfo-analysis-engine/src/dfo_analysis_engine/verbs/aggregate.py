@@ -125,6 +125,7 @@ from dfo_analysis_engine.verbs.leave_out import (
     without_listed,
     without_members,
 )
+from dfo_analysis_engine.verbs.side_read import SideRead, same_names
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED
 from dfo_analysis_engine.vocabulary.sums import summed_total
 from dfo_analysis_engine.vocabulary.time_grain import span_label
@@ -480,8 +481,9 @@ class AggregateResult:
     grouped.
 
     `leaving_out` is what `leave_out` took out of the sum, None without one. The
-    coverage counts then describe the whole's groups, and `group_summaries` the result's.
-    `reduced_rows` are the rows the reduction read, once every other was left out.
+    coverage counts then describe the whole's groups, less those of members named on a
+    `group_by` column, and `group_summaries` the result's.
+    `reads` has the rows the reduction read, once every other was left out.
     """
 
     frame: Frame
@@ -507,7 +509,7 @@ class AggregateResult:
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
     years_held: YearsHeld | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
     leaving_out: LeavingOut | None = field(default=None, metadata={NOT_A_FACT: True})
-    reduced_rows: pa.Table | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
 
 
 def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
@@ -536,6 +538,15 @@ class CheckedAggregateInput:
     exclusions: Exclusions
     whole: pa.Table
     leaving_out: LeavingOut | None = None
+
+    def read(self, group_by: Sequence[str]) -> SideRead:
+        """What a sum by `group_by` reads of the input."""
+        return SideRead(
+            slot="frame_ref",
+            rows=self.table,
+            names=same_names(group_by),
+            left_out=() if self.leaving_out is None else self.leaving_out.members,
+        )
 
 
 def checked_aggregate_input(
@@ -606,7 +617,7 @@ def checked_aggregate_input(
     whole, leaving_out = table, None
     if named:
         table, leaving_out = without_members(
-            whole, named, settled_out=party_exclusions, memberships=memberships
+            whole, named, covers=covers, settled_out=party_exclusions, memberships=memberships
         )
         if any(one.listed for one in named):
             whole = without_listed(whole, named)
@@ -891,7 +902,7 @@ def reduce_aggregate(
         leaving_out=None
         if checked.leaving_out is None
         else replace(checked.leaving_out, groups_left_empty=grid.groups_left_empty),
-        reduced_rows=table,
+        reads=(checked.read(key_columns),),
     )
 
 

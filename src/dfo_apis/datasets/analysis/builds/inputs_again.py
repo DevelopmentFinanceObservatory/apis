@@ -15,6 +15,10 @@ A change over an input that is a sum states the members the sum adds in one of i
 (`one_year_members`), which the stored rows do not tell. The rows that such an input adds are kept
 from its computation (`Shared.sums`). Where nothing else asks for it, that is a run apart, which
 leaves the figures and the cautions of the calculation as they are.
+
+A sum that lists the members beside one it leaves out gives rows that do not say who is missing, and
+a step that adds them up is judged by it (`dfo_analysis_engine.verbs.leave_out.judge_dropped`). So
+what each input left out is kept from its computation too (`Shared.left_out`), in the same way.
 """
 
 from __future__ import annotations
@@ -93,10 +97,38 @@ def read_inputs_again(
     and otherwise only those that rest on two measures of one dataset, or may, where a definition is
     gone. Each run holds `permit` of its own price. A version whose run cannot be made is left out,
     so what its rows add up is not known, and the result says that it could not be checked. The rows
-    of the sums that a `growth` of `definition` reads are kept too (`Shared.sums`)."""
+    of the sums that a `growth` of `definition` reads are kept too (`Shared.sums`), and the members
+    that the sums behind each input left out (`Shared.left_out`)."""
     summed = _summed(source, changed_inputs(definition["steps"]), versions)
     _read_amounts(source, definition, versions, summed=summed, permit=permit, ledger=ledger)
     _read_sums(source, summed, permit=permit, ledger=ledger)
+    _read_left_out(source, versions, permit=permit, ledger=ledger)
+
+
+def _read_left_out(
+    source: StoredVersions,
+    versions: Mapping[str, InputVersion],
+    *,
+    permit: Permit,
+    ledger: ByteLedger | None,
+) -> None:
+    """Keep the members left out of each of `versions` that a sum left any out of. One that no run
+    has computed again is computed as `_read_sums` does."""
+    inputs = source.stored_inputs
+    for version_id in sorted({version.version_id for version in versions.values()}):
+        if version_id in source.shared.left_out or not any(
+            build_facts(version.facts).left_out
+            or any("leave_out" in step for step in inputs.steps_of(version.dataset_id) or ())
+            for version in inputs.under(version_id)
+            if version.inputs
+        ):
+            continue
+        apart = replace(source, shared=Shared())
+        named = InputVersion(
+            dataset_id=source.version(version_id).dataset_id, version_id=version_id
+        )
+        _read_again(apart, {"": named}, summed=(), permit=permit, ledger=ledger)
+        source.shared.left_out[version_id] = apart.shared.left_out.get(version_id)
 
 
 def _summed(
@@ -187,6 +219,7 @@ def _read_again(
             source.shared.computed_again[version_id] = again
             if version_id in summed:
                 source.shared.sums[version_id] = None if again is None else again.sums or None
+            source.shared.left_out[version_id] = {} if again is None else again.left_out
         except (
             AnalysisRefused,
             AnalysisTooLarge,
@@ -197,6 +230,7 @@ def _read_again(
         ) as exc:
             if version_id in summed:
                 source.shared.sums[version_id] = None
+            source.shared.left_out[version_id] = None
             logger.warning(
                 "What the rows of %s add up is not known: %s", version_id, type(exc).__name__
             )
@@ -269,6 +303,7 @@ def _computed_again(
             sums=()
             if any(source.shared.sums[each] is None for each in summed)
             else computed.evaluation.sums,
+            left_out=computed.evaluation.left_out,
         ),
     )
 

@@ -1432,13 +1432,16 @@ class Refusal:
         )
 
     @classmethod
-    def left_out_group_without_members(cls, *, column: str, member: str, group: str) -> Self:
-        """`leave_out` names `member` of `column`, which is or covers `group`, a group whose
-        members are not known."""
+    def left_out_group_without_members(
+        cls, *, column: str, member: str, group: str, earlier: bool = False
+    ) -> Self:
+        """`leave_out`, of this step or an `earlier` one, names `member` of `column`, which is or
+        covers `group`, a group whose members are not known."""
+        named = f"An earlier step left out {member!r}" if earlier else f"leave_out names {member!r}"
         return cls(
             code=RefusalCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS,
             message=(
-                f"leave_out names {member!r}, and the members of the group {group!r} in "
+                f"{named}, and the members of the group {group!r} in "
                 f"{column!r} are not known, so their rows would stay in the sum. Name each "
                 "member to leave out and retry."
             ),
@@ -1446,16 +1449,23 @@ class Refusal:
         )
 
     @classmethod
-    def left_out_member_held(cls, *, column: str, member: str, held_by: list[str]) -> Self:
+    def left_out_member_held(
+        cls, *, column: str, member: str, held_by: list[str], earlier: bool
+    ) -> Self:
         """`leave_out` names `member`, whose amounts the rows of `held_by`, other cells of
-        `column` in the sum, may include."""
+        `column` in the sum, may include. Where an `earlier` step left it out, the call reads
+        those rows as figures without it, though it may name one of them itself."""
+        holders = ", ".join(held_by[:_DISAMBIGUATION_CANDIDATE_CAP])
         return cls(
             code=RefusalCode.LEFT_OUT_MEMBER_HELD,
             message=(
-                f"leave_out names {member!r}, and the rows of "
-                f"{', '.join(held_by[:_DISAMBIGUATION_CANDIDATE_CAP])} in {column!r} may include "
-                "its amounts and would stay in the sum. Filter the frame to rows that do not "
-                "include one another, then retry with that result's frame_ref."
+                f"An earlier step left out {member!r}, and the rows of {holders} in {column!r}, "
+                "which this step reads, may include its amounts. Read a total that includes "
+                "it from the frame that leaves nothing out, or filter those rows out, then retry."
+                if earlier
+                else f"leave_out names {member!r}, and the rows of {holders} in {column!r} may "
+                "include its amounts and would stay in the sum. Filter the frame to rows that do "
+                "not include one another, then retry with that result's frame_ref."
             ),
             fix={
                 "parameter": "leave_out",
