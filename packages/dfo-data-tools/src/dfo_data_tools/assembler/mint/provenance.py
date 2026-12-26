@@ -85,6 +85,8 @@ WARNING_KIND_BY_CODE: Mapping[str, str] = {
     # An official-finance measure's provider side reads its official providers, leaving out the rows
     # of the private providers that report to the same table.
     "official_donors_read": "coverage_gap",
+    # A sum leaves out the members its request names.
+    "leave_out_notes": "coverage_gap",
 }
 
 

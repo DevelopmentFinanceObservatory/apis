@@ -291,7 +291,7 @@ from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, AnyDatase
 from dfo_data_tools.indexes.code_index.views.members import reports_overlapping_accounts
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, RoleAxis, role_key_axis
 from dfo_data_tools.platform.wire.problem import Refusal
 
 logger = logging.getLogger(__name__)
@@ -1150,6 +1150,19 @@ class ResolvedRoot:
     # (`LiveRootSource._newest_year`), `None` where its source cannot. Called only for a tree
     # that compares two years of a sum (`Policy.newest_year`).
     newest_year: Callable[[], int | None] | None = field(default=None, compare=False, repr=False)
+    # Reads the flow family of the root's variables, as its version's description has it
+    # (`description_facts.minted_flow_family`), `None` where its source cannot. Called only for
+    # a tree with a sum that leaves members out (`left_out_warnings`).
+    flow_family: Callable[[], FlowFamily | None] | None = field(
+        default=None, compare=False, repr=False
+    )
+    # Whether the root's figures are known to be aid that leaves each provider's core
+    # contributions out of its own figure (`LiveRootSource._bilateral_flows_alone`), `None`
+    # where its source cannot say. Called only for a sum that leaves members out
+    # (`covering.core_contributors`).
+    bilateral_flows_alone: Callable[[], bool] | None = field(
+        default=None, compare=False, repr=False
+    )
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -1328,6 +1341,8 @@ class AnalysisResult:
     # The record of the frame's move facts its summary states (`_recorded_facts`), `None` for
     # none this build reads.
     record: RecordRead | None = None
+    # What its sums that leave members out tell the reader (`left_out_warnings`).
+    left_out_warnings: tuple[WarningModel, ...] = ()
 
     def ref(self) -> dict[str, Any]:
         """The format 2 ref naming the stored frame, with the hashes from its stored recipe."""
@@ -1398,7 +1413,10 @@ class AnalysisResult:
             ),
             "warnings": [
                 warning.model_dump(mode="json")
-                for warning in analysis_warnings(self.evaluation, self.roots)
+                for warning in (
+                    *analysis_warnings(self.evaluation, self.roots),
+                    *self.left_out_warnings,
+                )
             ],
             **(
                 {}

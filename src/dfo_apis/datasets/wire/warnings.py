@@ -10,6 +10,8 @@ a group-by collapse summing rows of several reporting organisations raises `repo
 and a frame whose rows set those of two or more of them side by side with no value adding two
 raises `reporters_combined`, counted once over the frame's rows as the mint or collapse writes
 them (`dfo_apis.datasets.render.reporter_counts`, `dfo_apis.datasets.frames.reporter_checks.ReporterCheck`).
+`leave_out_notes` is on an Analysis answer alone: no manifest raises it, since the version's
+description states the same words on the step that sums (`steps_text.left_out_texts`).
 `origin_catalogue_stale` goes to the manifest's `diagnostics`. `facet_default_selected`,
 `stat_vars_summed` and `deflator_projected` are steps and caveats of the version's description
 record (`dfo_apis.datasets.versions.manifests.description_record`), and nothing raises `revision_unavailable`. Those
@@ -102,6 +104,12 @@ def reporters_combined_message(count: int) -> str:
     )
 
 
+LEAVE_OUT_NOTES = "leave_out_notes"
+"""The warning an Analysis answer has for each sum of its tree that leaves members out
+(`leave_out`) and has something to tell its reader, in the words of the sum's method text
+(`dfo_apis.datasets.analysis.runner.left_out_warnings`)."""
+
+
 DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
     "revision_unavailable": (
         "Revision Unavailable",
@@ -176,6 +184,14 @@ DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
         "Official Donors Read",
         "Private donors that report to this table, such as foundations, are left out because "
         "they report private development finance, which is outside official finance.",
+        "info",
+    ),
+    LEAVE_OUT_NOTES: (
+        "Leave Out Notes",
+        "A sum leaves out the members the request names, and the message says what that sum "
+        "still includes of them and how they were read: amounts recorded under no party or "
+        "code, contributions that stay in another organisation's figures, periods in which a "
+        "member has no figure, and groups read by their current members.",
         "info",
     ),
     "origin_catalogue_stale": (

@@ -392,8 +392,10 @@ class AnalysisReady(BaseModel):
         default_factory=list,
         description="the Datasets warnings of the frame, whatever `include` names: "
         "`reporters_summed` when a value of a step, or of a root version's own sum, adds the "
-        "rows of two or more reporting organisations whose accounts overlap; empty when there "
-        "are none",
+        "rows of two or more reporting organisations whose accounts overlap, "
+        "`reporters_combined` when its rows set those of two or more side by side, and one "
+        "`leave_out_notes` for each sum of the tree that leaves members out, saying what "
+        "that sum still includes of them and how they were read; empty when there are none",
     )
     one_year_members: list[OneYearMembers] | None = Field(
         default=None,

@@ -53,6 +53,7 @@ from dfo_apis.datasets.render.renditions import (
 from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
 from dfo_apis.datasets.runtime.config import Frame1DecodeSettings
 from dfo_apis.datasets.runtime.timings import phase
+from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_apis.datasets.wire.models.publish import Recipe
 from dfo_apis.datasets.wire.warnings import REPORTERS_COMBINED
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -296,7 +297,8 @@ class AnsweredFrame:
 class Evaluated:
     """What a run's reservation hands on once its frames are freed: the facts of its
     computation, its recipe, the step list its description record names (`described_steps`),
-    and the canonical frame and frame file it stored at the evaluated pair, unrecorded
+    the warnings of its sums that leave members out (`left_out_warnings`), and the canonical
+    frame and frame file it stored at the evaluated pair, unrecorded
     (`doors.publish.StoredFrame`). It has no frame."""
 
     facts: ComputedFacts
@@ -304,6 +306,7 @@ class Evaluated:
     steps: list[Step] | None
     stored: StoredFrame
     run_warnings: RunWarnings | None = None
+    left_out_warnings: tuple[WarningModel, ...] = ()
 
 
 def record_run(

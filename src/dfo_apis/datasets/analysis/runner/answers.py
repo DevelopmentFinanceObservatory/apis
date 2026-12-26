@@ -37,6 +37,7 @@ from dfo_apis.datasets.analysis.runner.covering import (
     moved_roots,
     with_left_out,
 )
+from dfo_apis.datasets.analysis.runner.left_out_warnings import left_out_warnings
 from dfo_apis.datasets.analysis.runner.planning import (
     compact_bytes,
     described_steps,
@@ -482,6 +483,7 @@ def _run_prepared(
         created=stored.created,
         recipe=stored.recipe,
         record=record,
+        left_out_warnings=evaluated.left_out_warnings,
     )
     body = result.body()
     with phase("write_answer"):
@@ -529,6 +531,7 @@ def _stored_run(
     recipe = evaluation_recipe(evaluation, roots)
     steps = described_steps(evaluation, roots)
     run_warnings = computed_run_warnings(computed)
+    notes = left_out_warnings(steps, located, frame=evaluation.frame, codes=source.code_index)
     with phase("store_frame"):
         stored = store_published_frame(
             frame=evaluation.frame,
@@ -544,6 +547,7 @@ def _stored_run(
         steps=steps,
         stored=stored,
         run_warnings=run_warnings,
+        left_out_warnings=notes,
     )
 
 

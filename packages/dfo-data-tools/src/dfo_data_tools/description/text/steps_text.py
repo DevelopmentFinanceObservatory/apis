@@ -393,6 +393,16 @@ def _left_out_members(step: Step) -> list[tuple[str, list[str]]]:
     ]
 
 
+def _core_contributors(step: Step) -> list[str]:
+    """The bare dcids of the members an aggregate leaves out whose core contributions stay in the
+    figures of the multilaterals it adds, as the engine states them beside `leave_out`
+    (`dfo_analysis_engine.run.evaluate.CORE_CONTRIBUTORS_PARAM`)."""
+    stated = _params(step).get("core_contributors") if step.op == "aggregate" else None
+    return [
+        str(one).removeprefix(_DCID_PREFIX) for one in (stated if isinstance(stated, list) else ())
+    ]
+
+
 def _sides(step: Step) -> dict[str, dict[str, str]]:
     """`step`'s `sides` with each entity's bare dcid (`{"left": {"donor": "dcid:FRA"}}` reads
     `{"left": {"donor": "FRA"}}`). A step that records none has none."""
@@ -949,6 +959,10 @@ _NAMED_LEFT_OUT: Final = 8
 """The most members a sentence on what a sum left out names, the others counted."""
 
 
+_NAMED_IN_NOTES: Final = 3
+"""The most members `left_out_texts` names, so its notes come within a short message."""
+
+
 def _aggregate(words: _Words) -> str:
     members = [member for _, named in _left_out_members(words.step) for member in named]
     head = f"Aggregated {words.input_words()}, skipping absent values"
@@ -999,29 +1013,46 @@ def input_families(inputs: Sequence[DescriptionRecord]) -> dict[str, FlowFamily]
     }
 
 
+def left_out_texts(
+    steps: Sequence[Step],
+    vocabulary: Vocabulary,
+    *,
+    grain: str | None,
+    families: Mapping[str, FlowFamily],
+) -> list[str]:
+    """For each sum of `steps` that leaves members out, in order, who is left out and the notes
+    its method text states (`_left_out_notes`), as text that stands without that sentence. It
+    names up to three members of the sum and counts the others. A sum with no note has none.
+    `grain` and `families` are as `describe_steps` takes them."""
+    texts: list[str] = []
+    for words in _walk(steps, vocabulary, grain=grain, family=None, gaps=[], families=families):
+        members = [member for _, named in _left_out_members(words.step) for member in named]
+        if members and (notes := _left_out_notes(words, len(members))):
+            names = _capped_labels(members, vocabulary, cap=_NAMED_IN_NOTES)
+            texts.append(" ".join([f"Left out of this sum: {names}.", *notes]))
+    return texts
+
+
 def _left_out_notes(words: _Words, named: int) -> list[str]:
     """What a reader must know of a sum that leaves `named` members out, from the counts its step
-    keeps (`dfo_analysis_engine.run.call_steps`): the names the data has them under, groups read
-    by their current members, periods one has no figure in, the amounts that may still include a
-    member's, and the groups with no row. A noun or a fact of one flow family is stated only
-    where the summed variable belongs to it (`_Words.summed_family`)."""
+    keeps (`dfo_analysis_engine.run.call_steps`), what changes how the figure reads first: the
+    amounts that still are or may include a member's, the periods one has no figure in, the
+    groups with no row, then groups read by their current members and the names the data has the
+    members under. A noun or a fact of one flow family is stated only where the summed variable
+    belongs to it (`_Words.summed_family`)."""
     kept = words.step.kept if words.step.kept is not MISSING else {}
     columns = [column for column, _ in _left_out_members(words.step)]
     axes = {axis for column in columns if (axis := role_key_axis(column)) is not None}
     family = words.summed_family()
     notes: list[str] = []
-    if groups := kept.get("left_out_groups"):
-        subject = "The group left out goes" if groups == 1 else "The groups left out go"
-        notes.append(f"{subject} by current members in every {words.period()}.")
-    if (refs := kept.get("left_out_refs")) and (groups or refs != named):
+    if contributors := _core_contributors(words.step):
         notes.append(
-            f"What is left out has figures under {counted(refs, 'name', 'names')} in the data, "
-            "counting the bodies, codes and members below those named."
-        )
-    if short := kept.get("periods_short_of_left_out"):
-        notes.append(
-            f"In {counted(short, words.period(), words.period(2))} the sum covers, a member left "
-            "out has no figures."
+            "Core contributions to multilateral organisations from what was left out stay in "
+            "those organisations' figures."
+            if len(contributors) == named
+            else "Core contributions to multilateral organisations stay in those organisations' "
+            "figures for these of the members left out: "
+            f"{_capped_labels(contributors, words.vocabulary, cap=_NAMED_IN_NOTES)}."
         )
     if residuals := kept.get("left_out_residuals"):
         axis = next(iter(axes)) if len(axes) == 1 and family is not None else None
@@ -1048,14 +1079,22 @@ def _left_out_notes(words: _Words, named: int) -> list[str]:
             "The accounts of other reporting organisations may include money that came from what "
             "was left out."
         )
-    if "origin" in axes and family == "aid":
+    if short := kept.get("periods_short_of_left_out"):
         notes.append(
-            "Core contributions to multilateral organisations from what was left out stay in "
-            "those organisations' figures."
+            f"In {counted(short, words.period(), words.period(2))} the sum covers, a member left "
+            "out has no figures."
         )
     if emptied := kept.get("groups_left_empty"):
         has = "group has" if emptied == 1 else "groups have"
         notes.append(f"{emptied} result {has} no row, since all figures there were left out.")
+    if groups := kept.get("left_out_groups"):
+        subject = "The group left out goes" if groups == 1 else "The groups left out go"
+        notes.append(f"{subject} by current members in every {words.period()}.")
+    if (refs := kept.get("left_out_refs")) and (groups or refs != named):
+        notes.append(
+            f"What is left out has figures under {counted(refs, 'name', 'names')} in the data, "
+            "counting the bodies, codes and members below those named."
+        )
     return notes
 
 

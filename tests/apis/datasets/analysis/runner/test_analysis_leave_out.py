@@ -36,10 +36,13 @@ _DAC1 = "provenance/OECDDAC1"
 _AGENCY = "financingExtender"
 _DONOR = "financingProvider"
 _SECTOR = "stat_var_crsPurpose"
+_IDA = "InternationalDevelopmentAssociation"
+_UNICEF = "UnitedNationsChildrensFund"
 _AID_TYPE = "stat_var_dac1AidType"
 _LABELS = {
     AID: "Net ODA",
     "country/GBR": "United Kingdom",
+    "country/USA": "United States",
     "GroupOfSeven": "Group of Seven",
     "DACAfrica": "Africa",
 }
@@ -131,7 +134,9 @@ def _sum(data: object, *entries: tuple[str, list[str]]) -> dict:
     )
 
 
-def _reading(stores: Stores, frame: Frame, dataset_read: str, index: CodeIndex) -> Any:
+def _reading(
+    stores: Stores, frame: Frame, dataset_read: str, index: CodeIndex, *, bilateral: bool = True
+) -> Any:
     return source(
         stores,
         frames={(AID, AID_V1): frame, (AID, AID_V2): frame},
@@ -139,6 +144,8 @@ def _reading(stores: Stores, frame: Frame, dataset_read: str, index: CodeIndex) 
         code_index=index,
         datasets={AID: (dataset_read,)},
         newest_years={AID: 2025},
+        families={AID: "aid"},
+        bilateral_flows_alone=bilateral,
     )
 
 
@@ -149,11 +156,12 @@ def _run(
     dataset_read: str,
     *,
     index: CodeIndex = _INDEX,
+    bilateral: bool = True,
     **request: object,
 ) -> Any:
     return run_analysis(
         AnalysisRequest.model_validate({"tree": tree, **request}),
-        source=_reading(stores, frame, dataset_read, index),
+        source=_reading(stores, frame, dataset_read, index, bilateral=bilateral),
         stores=stores.analysis(),
     )
 
@@ -164,6 +172,12 @@ def _values(stores: Stores, result: Any) -> dict[str, float]:
     table = _stored_frame_of(stores, result.evaluation.ref).table
     periods, values = table.column("time_period"), table.column("value")
     return dict(zip(periods.to_pylist(), values.to_pylist(), strict=True))
+
+
+def _left_out_messages(body: dict[str, Any]) -> list[str]:
+    """The messages of the served `leave_out_notes` warnings of an answer's `body`."""
+    ready = AnalysisReady.model_validate(body)
+    return [one.message for one in ready.warnings if one.code == "leave_out_notes"]
 
 
 def _described(stores: Stores, result: Any) -> tuple[str, str | None]:
@@ -216,9 +230,24 @@ _HEALTH_ON_CRS = _codes(
                 "leaving out United Kingdom",
                 "figures under 3 names",
                 "In 1 year the sum covers",
-                "Core contributions",
             ],
             id="a-donor-with-its-agencies",
+        ),
+        pytest.param(
+            _flows(
+                _DONOR,
+                ("country/USA", "2023", 1.0),
+                ("country/USA", "2024", 2.0),
+                ("country/GBR", "2023", 4.0),
+                (_UNICEF, "2024", 8.0),
+            ),
+            _CRS,
+            "origin",
+            "country/USA",
+            {"2023": 4.0, "2024": 8.0},
+            "net ODA from providers other than United States",
+            ["leaving out United States", "Core contributions"],
+            id="a-donor-under-its-own-name",
         ),
         *(
             pytest.param(
@@ -287,6 +316,12 @@ def test_a_sum_leaves_out_what_the_name_covers_and_its_recipe_computes_it_again(
     assert name_of_result == named
     assert [words for words in stated if words not in text] == []
 
+    # The answer states the notes of the method text after naming who is left out.
+    (message,) = _left_out_messages(result.body())
+    subject, notes = message.split(". ", 1)
+    assert subject.startswith("Left out of this sum: ")
+    assert notes and text.endswith(f". {notes}")
+
     ref = result.evaluation.ref
     stored = stores.recipe_store.read_recipe(
         spec_id=ref.spec_id, content_version=ref.content_version
@@ -302,6 +337,73 @@ def test_a_sum_leaves_out_what_the_name_covers_and_its_recipe_computes_it_again(
     replayed = _run(again, dataset(ref.spec_id, ref.content_version), frame, read)
     assert replayed.evaluation.ref == ref
     assert replayed.output_digest == result.output_digest
+    assert replayed.body()["warnings"] == result.body()["warnings"]
+
+
+_STAY = (
+    "Core contributions to multilateral organisations from what was left out stay in those "
+    "organisations' figures."
+)
+
+
+@pytest.mark.parametrize(
+    ("providers", "left_out", "bilateral", "message"),
+    [
+        pytest.param([_IDA, "country/USA"], [_IDA], True, None, id="a-multilateral-left-out"),
+        pytest.param(
+            [_IDA, "country/USA"],
+            ["country/USA"],
+            True,
+            f"Left out of this sum: United States. {_STAY}",
+            id="a-country-beside-a-multilateral",
+        ),
+        pytest.param(
+            ["country/FRA", "country/USA"],
+            ["country/USA"],
+            True,
+            None,
+            id="a-country-among-countries",
+        ),
+        pytest.param(
+            ["unlisted", "country/USA"], ["country/USA"], True, None, id="a-provider-of-no-kind"
+        ),
+        pytest.param(
+            [_IDA, "country/USA"],
+            ["country/USA"],
+            False,
+            None,
+            id="a-total-counting-core-contributions",
+        ),
+        pytest.param(
+            [_IDA, "country/USA", "country/GBR"],
+            ["GroupOfSeven"],
+            True,
+            f"Left out of this sum: Group of Seven. {_STAY} The group left out goes by current "
+            "members in every year. What is left out has figures under 2 names in the data, "
+            "counting the bodies, codes and members below those named.",
+            id="a-group-of-countries",
+        ),
+        pytest.param(
+            [_IDA, _UNICEF, "country/USA"],
+            [_IDA, "country/USA"],
+            True,
+            "Left out of this sum: International Development Association and United States. Core "
+            "contributions to multilateral organisations stay in those organisations' figures "
+            "for these of the members left out: United States.",
+            id="a-country-and-a-multilateral",
+        ),
+    ],
+)
+def test_core_contributions_are_noted_where_a_countrys_stay_in_a_multilaterals_figures(
+    providers: list[str], left_out: list[str], bilateral: bool, message: str | None
+) -> None:
+    frame = _flows(_DONOR, *((provider, "2024", 1.0) for provider in providers))
+    stores = Stores()
+    tree = _sum(dataset(AID, AID_V1), ("origin", left_out))
+
+    result = _run(stores, tree, frame, _CRS, bilateral=bilateral)
+
+    assert _left_out_messages(result.body()) == ([] if message is None else [message])
 
 
 @pytest.mark.parametrize("latest", [True, "stored"])
@@ -452,6 +554,7 @@ def test_the_answer_states_the_donors_with_a_figure_in_one_of_the_years_compared
             change="absolute",
         )
         body = _run(stores, change, frame, _CRS).body()
+        assert len(_left_out_messages(body)) == (0 if left_out is None else 1)
         ready = AnalysisReady.model_validate(body).model_dump(mode="json")
 
         assert ready["one_year_members"] == [

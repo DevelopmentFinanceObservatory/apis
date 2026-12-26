@@ -25,8 +25,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import cache
 from typing import Any
 
-from dfo_analysis_engine.run.evaluate import REPLAYED, data_roots
-from dfo_analysis_engine.verbs.leave_out import Covered, Covers, with_coverage
+from dfo_analysis_engine.run.evaluate import REPLAYED, CoreContributors, data_roots
+from dfo_analysis_engine.verbs.leave_out import Covered, Covers, LeavingOut, with_coverage
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
 from dfo_apis.datasets.analysis.runner.planning import PlannedRoot, leave_out_entries
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -36,6 +36,10 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_data_tools.indexes.code_index.model.five_tuples import fold_text
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.core_contributions import (
+    holds_a_multilateral,
+    is_country,
+)
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 
 
@@ -75,6 +79,63 @@ def left_out_covers(
             return _party_covers(index, member, axis=axis, datasets=datasets)
 
         return covers
+
+    return for_roots
+
+
+def core_contributors(
+    codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]
+) -> Callable[[frozenset[int]], CoreContributors] | None:
+    """For the indices of the roots of `resolved` whose rows a call reads, the members it leaves
+    out whose core contributions stay in the sum, `None` with no code index. A member is one
+    where it is a country, or a group with a country among its members or the rows that went, on
+    the provider side, while the sum still adds a multilateral's figures
+    (`holds_a_multilateral`). A multilateral left out takes its own figure with it. There is
+    none unless every root is known to leave core contributions out of a provider's own figure
+    (`ResolvedRoot.bilateral_flows_alone`): in a total that counts them, they went with the
+    country."""
+    if codes is None:
+        return None
+    index = codes
+
+    def members_of(party: str) -> frozenset[str]:
+        row = index.parties.get(party)
+        group = party if row is None else row.totals
+        return frozenset() if group is None else policy_members(group)
+
+    def for_roots(roots: frozenset[int]) -> CoreContributors:
+        read = [resolved[root] for root in sorted(roots)]
+
+        def contributors(leaving_out: LeavingOut) -> list[str]:
+            if not all(
+                root.bilateral_flows_alone is not None and root.bilateral_flows_alone()
+                for root in read
+            ):
+                return []
+            datasets = _datasets_read(index, read)
+            multilateral = {
+                column
+                for column, cells in leaving_out.cells_kept
+                if role_key_axis(column) == "origin"
+                and any(
+                    holds_a_multilateral(index, cell, members=members_of(cell), datasets=datasets)
+                    for cell in cells
+                )
+            }
+            return [
+                one.member
+                for one in leaving_out.members
+                if one.column in multilateral
+                and any(
+                    is_country(index, party)
+                    for party in (
+                        one.member,
+                        *((*one.refs, *members_of(one.member)) if one.group else ()),
+                    )
+                )
+            ]
+
+        return contributors
 
     return for_roots
 

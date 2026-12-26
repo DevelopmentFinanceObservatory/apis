@@ -37,7 +37,7 @@ Every refusal is raised as `refusal.AnalysisRefused`.
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -135,6 +135,25 @@ class RootFrame:
     read: RootRead | None = None
 
 
+type CoreContributors = Callable[[LeavingOut], Sequence[str]]
+"""Of the members a sum left out, by the names the call gives them, those whose core
+contributions stay in the figures of the multilateral organisations the sum still adds. The
+caller reads it from its code index, which the engine cannot."""
+
+CORE_CONTRIBUTORS_PARAM = "core_contributors"
+"""The parameter of an `aggregate` step that names them, beside `leave_out`. A step's `kept`
+holds counts alone, and a reader needs to know whose money stays."""
+
+
+def _with_core_contributors(step: Step | None, members: Sequence[str]) -> Step | None:
+    """`step` naming `members` under `CORE_CONTRIBUTORS_PARAM`, as it is with none."""
+    if step is None or not members:
+        return step
+    params = step.params if isinstance(step.params, dict) else {}
+    stated = {**params, CORE_CONTRIBUTORS_PARAM: list(members)}
+    return step.model_copy(update={"params": dict(sorted(stated.items()))})
+
+
 @dataclass(frozen=True, kw_only=True)
 class Policy:
     """How a tree is evaluated.
@@ -154,7 +173,10 @@ class Policy:
     (`dfo_analysis_engine.verbs.leave_out`). `None` refuses every `leave_out` but one on a node
     marked `REPLAYED`. `newest_year`, given the same indices, gives the newest year the sources
     of those roots report for the variables read, whatever years the roots hold, and `None`
-    where it is unknown, as it is under a policy without it (`one_year.change_of`)."""
+    where it is unknown, as it is under a policy without it (`one_year.change_of`).
+    `core_contributors`, given the same indices, gives of the members an `aggregate` left out
+    those whose core contributions stay in the figures of the multilaterals it still adds,
+    which its step states (`_with_core_contributors`). `None` states none."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -163,6 +185,7 @@ class Policy:
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
     covers: Callable[[frozenset[int]], Covers] | None = None
     newest_year: Callable[[frozenset[int]], int | None] | None = None
+    core_contributors: Callable[[frozenset[int]], CoreContributors] | None = None
 
 
 REPLAYED = "replayed"
@@ -653,19 +676,22 @@ class _Walk:
                 {"frame": pair(self.roots[anchor["root"]].ref), "root": anchor["root"]}
                 for anchor in anchors
             ]
+        leaving_out = call.result.leaving_out if isinstance(call.result, AggregateResult) else None
         self.steps.append(
             EvaluatedStep(
                 node=index,
                 verb=str(op_spec["verb"]),
                 sides=call.sides,
                 dropped=call.dropped,
-                step=call.step,
+                step=call.step
+                if leaving_out is None or self.policy.core_contributors is None
+                else _with_core_contributors(
+                    call.step, self.policy.core_contributors(data_roots(node))(leaving_out)
+                ),
                 reporters_summed=call.reporters_summed,
                 summed_reporters=call.summed_reporters,
                 framed_reporters=call.framed_reporters,
-                leaving_out=call.result.leaving_out
-                if isinstance(call.result, AggregateResult)
-                else None,
+                leaving_out=leaving_out,
             )
         )
         rule = call.carry_rule
