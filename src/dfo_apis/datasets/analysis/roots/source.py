@@ -178,6 +178,7 @@ from dfo_data_tools.indexes.code_index.views.core_contributions import (
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 
 
 class LiveRootSource:
@@ -552,30 +553,29 @@ class LiveRootSource:
                 head=resolution.head,
                 pinned=resolution.pinned,
                 newest_year=partial(self._newest_year, resolution),
-                flow_family=partial(
-                    minted_flow_family,
-                    resolution.stored.definition.identity,
-                    resolution.stored.trace,
-                    code_index=self._deps.code_index,
-                ),
+                flow_family=partial(self._flow_family, resolution),
                 bilateral_flows_alone=partial(self._bilateral_flows_alone, resolution),
             ),
             resolution.pinned if resolution.pin_linked is not None else None,
+        )
+
+    def _flow_family(self, resolution: RootPlan) -> FlowFamily | None:
+        """The kind of flow the version `resolution` reads holds (`minted_flow_family`)."""
+        stored = resolution.stored
+        return minted_flow_family(
+            stored.definition.identity, stored.trace, code_index=self._deps.code_index
         )
 
     def _bilateral_flows_alone(self, resolution: RootPlan) -> bool:
         """Whether the version `resolution` reads holds aid whose every variable leaves a
         provider's core contributions out of its own figure (`counts_bilateral_flows_alone`),
         over the destinations its identity binds."""
-        stored, index = resolution.stored, self._deps.code_index
-        identity = stored.definition.identity
-        return minted_flow_family(
-            identity, stored.trace, code_index=index
-        ) == "aid" and counts_bilateral_flows_alone(
-            index,
+        stored = resolution.stored
+        return self._flow_family(resolution) == "aid" and counts_bilateral_flows_alone(
+            self._deps.code_index,
             stat_vars=[ref for ref, count in resolved_variables(stored.trace) if count != 0],
             datasets={ref.removeprefix("dcid:") for ref in trace_datasets(stored.trace)},
-            destinations=role_scope_of(identity).get("destination"),
+            destinations=role_scope_of(stored.definition.identity).get("destination"),
         )
 
     def _newest_year(self, resolution: RootPlan) -> int | None:
