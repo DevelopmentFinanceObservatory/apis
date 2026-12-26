@@ -36,8 +36,9 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto
 from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.run.one_year import SummedRows
+from dfo_analysis_engine.run.policy import CoreContributors
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_analysis_engine.verbs.leave_out import Covered, Covers
+from dfo_analysis_engine.verbs.leave_out import Covered, Covers, LeavingOut
 from dfo_analysis_engine.vocabulary.place_type import (
     PLACE_ROLE,
     TYPED_ROLES,
@@ -103,7 +104,11 @@ from dfo_apis.datasets.analysis.counted_twice import (
     run_memberships,
 )
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
-from dfo_apis.datasets.analysis.runner.covering import left_out_covers
+from dfo_apis.datasets.analysis.runner.covering import (
+    bilateral_flows_alone,
+    core_contributors,
+    left_out_covers,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     STAT_VAR_WORD,
     DatasetRoot,
@@ -607,17 +612,61 @@ class StoredVersions:
 
         @functools.cache
         def of_roots(roots: frozenset[int]) -> Covers:
-            named = [
-                replace(root, datasets=self._datasets_under(str(root.source)))
-                if at in roots
-                else root
-                for at, root in enumerate(resolved)
-            ]
-            found = left_out_covers(self.groupby_index, named)
+            found = left_out_covers(self.groupby_index, self._with_datasets(resolved, roots))
             assert found is not None
             return found(roots)
 
         return lambda roots: lambda column, member: of_roots(roots)(column, member)
+
+    def core_contributors(
+        self, resolved: Sequence[ResolvedRoot]
+    ) -> Callable[[frozenset[int]], CoreContributors] | None:
+        """The members that a sum over the roots `resolved` leaves out whose core contributions stay
+        in it (`covering.core_contributors`), by the bases of the versions under each. Those are
+        read for a sum that leaves members out alone."""
+        if self.groupby_index is None:
+            return None
+
+        def of_roots(roots: frozenset[int], leaving_out: LeavingOut) -> Sequence[str]:
+            named = [
+                replace(
+                    root,
+                    bilateral_flows_alone=functools.partial(
+                        self._bilateral_flows_alone, str(root.source)
+                    ),
+                )
+                for root in self._with_datasets(resolved, roots)
+            ]
+            found = core_contributors(self.groupby_index, named)
+            assert found is not None
+            return found(roots)(leaving_out)
+
+        return lambda roots: functools.partial(of_roots, roots)
+
+    def _bilateral_flows_alone(self, version_id: str) -> bool:
+        """Whether every base under a version is known to leave a provider's core contributions out
+        of the provider's own figure (`covering.bilateral_flows_alone`)."""
+        assert self.groupby_index is not None
+        for version in self.stored_inputs.under(version_id):
+            if version.inputs:
+                continue
+            trace = (version.manifest or {}).get("trace")
+            if not isinstance(trace, Mapping):
+                return False
+            definition = dict(self._definition(version.dataset_id))
+            identity = registry_projection(definition, str(definition["identity_version"]))
+            if not bilateral_flows_alone(identity, trace, codes=self.groupby_index):
+                return False
+        return True
+
+    def _with_datasets(
+        self, resolved: Sequence[ResolvedRoot], roots: frozenset[int]
+    ) -> list[ResolvedRoot]:
+        """`resolved`, those at the indices `roots` with the datasets their rows come from."""
+        return [
+            replace(root, datasets=self._datasets_under(str(root.source))) if at in roots else root
+            for at, root in enumerate(resolved)
+        ]
 
     def _datasets_under(self, version_id: str) -> tuple[str, ...] | None:
         """The datasets that the rows of a version come from, `None` where a base under it does not

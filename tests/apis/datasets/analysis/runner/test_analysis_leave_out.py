@@ -36,10 +36,12 @@ _DAC1 = "provenance/OECDDAC1"
 _AGENCY = "financingExtender"
 _DONOR = "financingProvider"
 _SECTOR = "stat_var_crsPurpose"
+_UNICEF = "UnitedNationsChildrensFund"
 _AID_TYPE = "stat_var_dac1AidType"
 _LABELS = {
     AID: "Net ODA",
     "country/GBR": "United Kingdom",
+    "country/USA": "United States",
     "GroupOfSeven": "Group of Seven",
     "DACAfrica": "Africa",
 }
@@ -139,6 +141,7 @@ def _reading(stores: Stores, frame: Frame, dataset_read: str, index: CodeIndex) 
         code_index=index,
         datasets={AID: (dataset_read,)},
         newest_years={AID: 2025},
+        bilateral_flows_alone=True,
     )
 
 
@@ -216,9 +219,24 @@ _HEALTH_ON_CRS = _codes(
                 "leaving out United Kingdom",
                 "figures under 3 names",
                 "In 1 year the sum covers",
-                "Core contributions",
             ],
             id="a-donor-with-its-agencies",
+        ),
+        pytest.param(
+            _flows(
+                _DONOR,
+                ("country/USA", "2023", 1.0),
+                ("country/USA", "2024", 2.0),
+                ("country/GBR", "2023", 4.0),
+                (_UNICEF, "2024", 8.0),
+            ),
+            _CRS,
+            "origin",
+            "country/USA",
+            {"2023": 4.0, "2024": 8.0},
+            "net ODA from providers other than United States",
+            ["leaving out United States", "Core contributions"],
+            id="a-donor-under-its-own-name",
         ),
         *(
             pytest.param(

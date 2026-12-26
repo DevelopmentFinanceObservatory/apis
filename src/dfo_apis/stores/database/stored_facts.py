@@ -160,6 +160,7 @@ class FindingKind(StrEnum):
     # Named as the code of their warning.
     CURRENCY_NOT_YET_SHARED = "currency_not_yet_shared"
     FIGURES_DIFFER = "figures_differ_from_source"
+    LEAVE_OUT_NOTES = "leave_out_notes"
     MEASURES_MIXED = "measures_mixed"
     PLACES_OVERLAP = "places_or_donors_overlap"
     REPORTERS_SUMMED = "reporters_summed"

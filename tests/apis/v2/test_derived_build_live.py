@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import httpx
 import pyarrow as pa
@@ -2205,6 +2205,10 @@ def _reported_to(year: int, *recipients: str) -> FakeCoverageService:
     )
 
 
+def _leave_out_notes(version: dict[str, Any]) -> list[dict[str, Any]]:
+    return [each for each in version.get("warnings", ()) if each["code"] == "leave_out_notes"]
+
+
 def test_a_sum_that_leaves_a_member_out_is_rebuilt_by_what_its_version_recorded(rig, monkeypatch):
     """A later index has Uganda under Kenya. A rebuild sums as its version did, and the next
     version leaves both out."""
@@ -2228,6 +2232,10 @@ def test_a_sum_that_leaves_a_member_out_is_rebuilt_by_what_its_version_recorded(
     [recorded] = _facts_of(first)["build"]["left_out"]
     assert (recorded["member"], recorded.get("refs")) == (kenya, None)
     read = rig.client.get(f"/v2/datasets/{derived}/versions/{first}").json()
+    [note] = _leave_out_notes(created.json())
+    assert [each["id"] for each in note["params"]["members"]] == [kenya]
+    assert note["params"]["periods_without_figures"] == ["2017"]
+    assert _leave_out_notes(read) == [note]
     assert read["one_year_members"] == created.json()["one_year_members"]
     [entry] = read["one_year_members"]
     [group] = entry["groups"]
@@ -2278,10 +2286,14 @@ def test_a_sum_that_leaves_a_member_out_is_rebuilt_by_what_its_version_recorded(
     )
     rebuilt = _build(rig, derived, rebuild=first)
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, first), rebuilt.text
+    assert _leave_out_notes(rebuilt.json()) == [note]
 
     _sql(_EARLIER_RULES, first)
-    later = _build(rig, derived).json()["id"]
+    newer = _build(rig, derived).json()
+    later = newer["id"]
     assert later != first
+    # Kenya and what it now covers have a figure in each of the two years.
+    assert _leave_out_notes(newer) == []
     assert _values_of(rig, later) == [2.0]
 
 

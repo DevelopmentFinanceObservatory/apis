@@ -102,6 +102,7 @@ from dfo_apis.datasets.analysis.roots.version_facts import (
     VersionFacts,
     sum_refused,
 )
+from dfo_apis.datasets.analysis.runner.covering import bilateral_flows_alone
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisPending,
     DatasetRoot,
@@ -553,6 +554,12 @@ class LiveRootSource:
                 head=resolution.head,
                 pinned=resolution.pinned,
                 newest_year=partial(self._newest_year, resolution),
+                bilateral_flows_alone=partial(
+                    bilateral_flows_alone,
+                    resolution.stored.definition.identity,
+                    resolution.stored.trace,
+                    codes=self._deps.code_index,
+                ),
             ),
             resolution.pinned if resolution.pin_linked is not None else None,
         )

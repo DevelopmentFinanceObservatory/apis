@@ -3,7 +3,7 @@ beyond their cells (`Rules`)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -19,7 +19,12 @@ from dfo_analysis_engine.run.calls import DEFAULT_COVERAGE_FLOOR, DEFAULT_MAX_FR
 from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.run.one_year import SummedRows
 from dfo_analysis_engine.spec.steps import TotalMembers
-from dfo_analysis_engine.verbs.leave_out import Covers
+from dfo_analysis_engine.verbs.leave_out import Covers, LeavingOut
+
+type CoreContributors = Callable[[LeavingOut], Sequence[str]]
+"""Of the members a sum left out, by the names the call gives them, those whose core
+contributions stay in the figures of the multilateral organisations the sum still adds. The
+caller reads it from its code index, which the engine cannot."""
 
 
 class Rules[Known](Protocol):
@@ -79,6 +84,9 @@ class Policy[Known]:
     marked `evaluate.REPLAYED`. `newest_year`, given the same indices, gives the newest year the
     sources of those roots report for the variables read, whatever years the roots hold, and `None`
     where it is unknown, as it is under a policy without it (`one_year.change_of`).
+    `core_contributors`, given the same indices, gives of the members an `aggregate` left out
+    those whose core contributions stay in the figures of the multilaterals it still adds, which its
+    step states (`evaluate.EvaluatedStep.core_contributors`). `None` states none.
     `root_sums`, given the content version of a root, gives the rows of the sums its values are, its
     own sum's first, empty where it is no sum or they are not known. A change over that root then
     states its one-year members too. `None` reads no root as a sum. With `states_sums` the evaluation
@@ -106,6 +114,7 @@ class Policy[Known]:
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
     covers: Callable[[frozenset[int]], Covers] | None = None
     newest_year: Callable[[frozenset[int]], int | None] | None = None
+    core_contributors: Callable[[frozenset[int]], CoreContributors] | None = None
     root_sums: Callable[[str], tuple[SummedRows, ...]] | None = None
     states_sums: bool = False
     memberships: Memberships | None = None
@@ -118,4 +127,4 @@ EXACT: Policy[Any] = Policy()
 """The policy of a call that states none."""
 
 
-__all__ = ["EXACT", "Policy", "Rules"]
+__all__ = ["EXACT", "CoreContributors", "Policy", "Rules"]

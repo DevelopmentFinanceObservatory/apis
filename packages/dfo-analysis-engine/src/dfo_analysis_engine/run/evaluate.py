@@ -461,7 +461,9 @@ class EvaluatedStep:
     that may be in two units (`calls.VerbCall.unsure_at`). `early_years` has, by place,
     the years before its currency whose amounts it takes together with another's
     (`run.currency_years`). `leaving_out` is what an `aggregate` left out of its sum
-    (`AggregateResult.leaving_out`), None for any other call."""
+    (`AggregateResult.leaving_out`), None for any other call. `core_contributors` are those of its
+    members whose core contributions stay in the sum (`Policy.core_contributors`), which `step`
+    names under `CORE_CONTRIBUTORS_PARAM`."""
 
     node: int
     verb: str
@@ -480,6 +482,21 @@ class EvaluatedStep:
     unsure_at: frozenset[str] = frozenset()
     early_years: Mapping[str, EarlyYears] = field(default_factory=dict)
     leaving_out: LeavingOut | None = None
+    core_contributors: tuple[str, ...] = ()
+
+
+CORE_CONTRIBUTORS_PARAM = "core_contributors"
+"""The parameter of an `aggregate` step that names them, beside `leave_out`. A step's `kept`
+holds counts alone, and a reader needs to know whose money stays."""
+
+
+def _with_core_contributors(step: Step | None, members: Sequence[str]) -> Step | None:
+    """`step` naming `members` under `CORE_CONTRIBUTORS_PARAM`, as it is with none."""
+    if step is None or not members:
+        return step
+    params = step.params if isinstance(step.params, dict) else {}
+    stated = {**params, CORE_CONTRIBUTORS_PARAM: list(members)}
+    return step.model_copy(update={"params": dict(sorted(stated.items()))})
 
 
 # What is known of a frame under a policy without rules.
@@ -1312,13 +1329,17 @@ class _Walk[Known]:
                 self.divided[call.ref.content_version] = divided_amounts(call.result)
             elif under is not None and _keeps_values(built):
                 self.divided[call.ref.content_version] = under
+        leaving_out = call.result.leaving_out if isinstance(call.result, AggregateResult) else None
+        contributors: tuple[str, ...] = ()
+        if leaving_out is not None and self.policy.core_contributors is not None:
+            contributors = tuple(self.policy.core_contributors(data_roots(node))(leaving_out))
         self.steps.append(
             EvaluatedStep(
                 node=index,
                 verb=str(op_spec["verb"]),
                 sides=call.sides,
                 dropped=call.dropped,
-                step=call.step,
+                step=_with_core_contributors(call.step, contributors),
                 reporters_summed=call.reporters_summed,
                 summed_reporters=call.summed_reporters,
                 framed_reporters=call.framed_reporters,
@@ -1342,9 +1363,8 @@ class _Walk[Known]:
                 cells_short=call.cells_short,
                 unsure_at=call.unsure_at,
                 early_years=self._years_before(built, inputs, pairs, call.ref.content_version),
-                leaving_out=call.result.leaving_out
-                if isinstance(call.result, AggregateResult)
-                else None,
+                leaving_out=leaving_out,
+                core_contributors=contributors,
             )
         )
         rule = call.carry_rule

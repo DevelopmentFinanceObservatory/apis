@@ -478,6 +478,72 @@ class YearsLacking(Finding):
         return made, words.series.inputs_of(self.input)
 
 
+LEAVE_OUT_NOTES = "leave_out_notes"
+
+
+@dataclass(frozen=True)
+class LeaveOutNotes(Finding):
+    """The sum of the step `step` leaves out `members` that its definition names. `short` are the
+    periods the sum covers in which one of them has no figure. `contributors` are those of them whose
+    core contributions stay in the figures of the multilaterals that the sum still adds
+    (`EvaluatedStep.core_contributors`). `period` is what one period is called."""
+
+    step: str
+    members: tuple[str, ...]
+    short: tuple[str, ...]
+    contributors: tuple[str, ...]
+    period: str
+
+    code = LEAVE_OUT_NOTES
+    kind = FindingKind.LEAVE_OUT_NOTES
+    severity = "info"
+
+    @property
+    def refs(self) -> Sequence[str]:
+        return self.members
+
+    def stated(self, words: Words) -> Stated:
+        def node(ref: str) -> dict[str, str]:
+            row = words.codes.code_by_dcid(ref)
+            return words.node(ref) if row is None else {"id": ref, "label": row.label}
+
+        params: dict[str, object] = {
+            "step": self.step,
+            "members": [node(ref) for ref in self.members],
+            **({"periods_without_figures": list(self.short)} if self.short else {}),
+            **(
+                {"core_contributors": [node(ref) for ref in self.contributors]}
+                if self.contributors
+                else {}
+            ),
+        }
+        return reader_words.leave_out_text(params, period=self.period), params
+
+
+def leave_out_notes(
+    evaluation: Evaluation, *, definition: Mapping[str, Any]
+) -> list[LeaveOutNotes]:
+    """What a reader must know of each sum of `evaluation` that leaves members out, each once. A sum
+    with nothing more to say than who is left out, as its definition does, has none."""
+    found: dict[str, LeaveOutNotes] = {}
+    for step, evaluated in _evaluated_steps(evaluation, definition):
+        if (leaving_out := evaluated.leaving_out) is None:
+            continue
+        periods = leaving_out.periods
+        in_every = set(periods).intersection(*(one.periods for one in leaving_out.members))
+        short = tuple(period for period in periods if period not in in_every)
+        if not short and not evaluated.core_contributors:
+            continue
+        found[step["as"]] = LeaveOutNotes(
+            step=step["as"],
+            members=tuple(dict.fromkeys(one.member for one in leaving_out.members)),
+            short=short,
+            contributors=tuple(dict.fromkeys(evaluated.core_contributors)),
+            period=reader_words.period_word(periods),
+        )
+    return list(found.values())
+
+
 def _evaluated_steps(
     evaluation: Evaluation, definition: Mapping[str, Any]
 ) -> Iterator[tuple[Mapping[str, Any], EvaluatedStep]]:
@@ -940,6 +1006,7 @@ def findings_of_run(
     found += series_findings(
         evaluation, definition=definition, asked=checked.asked, several=several
     )
+    found += leave_out_notes(evaluation, definition=definition)
     found += checked.cuts
     found += parties_left_out(evaluation.steps)
     found += keys_left_out(evaluation, definition=definition, parties=parties)

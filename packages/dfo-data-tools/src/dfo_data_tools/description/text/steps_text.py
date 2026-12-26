@@ -1409,6 +1409,16 @@ def _members_named(step: Step) -> list[str]:
     return [member for _, named in _left_out_members(step) for member in named]
 
 
+def _core_contributors(step: Step) -> list[str]:
+    """The bare dcids of the members an aggregate leaves out whose core contributions stay in the
+    figures of the multilaterals it adds, as the engine states them beside `leave_out`
+    (`dfo_analysis_engine.run.evaluate.CORE_CONTRIBUTORS_PARAM`)."""
+    stated = _params(step).get("core_contributors") if step.op == "aggregate" else None
+    return [
+        str(one).removeprefix(_DCID_PREFIX) for one in (stated if isinstance(stated, list) else ())
+    ]
+
+
 def _capped_labels(members: Sequence[str], vocabulary: Vocabulary, *, cap: int) -> str:
     """The labels of the first `cap` of `members`, each else its dcid, with the others
     counted."""
@@ -1425,6 +1435,20 @@ def input_families(inputs: Sequence[DescriptionRecord]) -> dict[str, FlowFamily]
         for held in inputs
         if held.variables is not None and held.variables.family is not None
     }
+
+
+def core_contributions_text(named: str | None) -> str:
+    """The note that core contributions stay in the figures a sum still adds: those of everyone
+    left out, or of the members `named` in words, where it is not all of them."""
+    if named is None:
+        return (
+            "Core contributions to multilateral organisations from what was left out stay in "
+            "those organisations' figures."
+        )
+    return (
+        "Core contributions to multilateral organisations stay in those organisations' figures "
+        f"for these of the members left out: {named}."
+    )
 
 
 def _left_out_notes(words: _Words) -> list[str]:
@@ -1477,10 +1501,12 @@ def _left_out_notes(words: _Words) -> list[str]:
             "The accounts of other reporting organisations may include money that came from what "
             "was left out."
         )
-    if "origin" in axes and family == "aid":
+    if contributors := _core_contributors(words.step):
+        named = _capped_labels(contributors, words.vocabulary, cap=NAMED_LEFT_OUT)
         notes.append(
-            "Core contributions to multilateral organisations from what was left out stay in "
-            "those organisations' figures."
+            core_contributions_text(
+                None if len(contributors) == len(_members_named(words.step)) else named
+            )
         )
     if emptied := kept.get("groups_left_empty"):
         has = "group has" if emptied == 1 else "groups have"

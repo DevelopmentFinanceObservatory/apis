@@ -233,7 +233,7 @@ from dfo_analysis_engine.run.evaluate import (
     Evaluation,
 )
 from dfo_analysis_engine.run.one_year import OneYearMembers, SummedRows
-from dfo_analysis_engine.run.policy import Rules
+from dfo_analysis_engine.run.policy import CoreContributors, Rules
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
@@ -1163,6 +1163,13 @@ class ResolvedRoot:
     # (`LiveRootSource._newest_year`), `None` where its source cannot. Called only for a tree
     # that compares two years of a sum (`Policy.newest_year`).
     newest_year: Callable[[], int | None] | None = field(default=None, compare=False, repr=False)
+    # Whether the root's figures are known to be aid that leaves each provider's core
+    # contributions out of its own figure (`covering.bilateral_flows_alone`), `None` where its
+    # source cannot say. Called only for a sum that leaves providers out
+    # (`covering.core_contributors`).
+    bilateral_flows_alone: Callable[[], bool] | None = field(
+        default=None, compare=False, repr=False
+    )
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -1226,6 +1233,13 @@ class SourceRules[Known](Rules[Known], Protocol):
     def covers(self, resolved: Sequence[ResolvedRoot]) -> Callable[[frozenset[int]], Covers] | None:
         """What each member that a sum leaves out covers now, for the indices in `resolved` of the
         roots the sum reads (`covering.left_out_covers`)."""
+        ...
+
+    def core_contributors(
+        self, resolved: Sequence[ResolvedRoot]
+    ) -> Callable[[frozenset[int]], CoreContributors] | None:
+        """The members that a sum leaves out whose core contributions stay in it, for the indices in
+        `resolved` of the roots the sum reads (`covering.core_contributors`)."""
         ...
 
     def recorded_covers(self, read: Sequence[ResolvedRoot]) -> Covers | None:

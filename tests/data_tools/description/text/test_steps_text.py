@@ -7,7 +7,7 @@ import json
 import subprocess
 import sys
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from dfo_descriptions import operations, schema_dir
@@ -877,8 +877,8 @@ def test_name_computed_derives_the_name_from_the_steps(steps: list[Step], name: 
             "aid",
             "financingProvider",
             " from providers other than China",
-            ["1 unspecified provider", "Core contributions", "other reporting organisations"],
-            ["no stated"],
+            ["1 unspecified provider", "other reporting organisations"],
+            ["no stated", "Core contributions"],
             id="aid",
         ),
         pytest.param(
@@ -910,8 +910,9 @@ def test_name_computed_derives_the_name_from_the_steps(steps: list[Step], name: 
 def test_a_sum_without_members_is_worded_by_its_variables_family(
     family: FlowFamily | None, column: str, named: str, noted: list[str], unnoted: list[str]
 ) -> None:
-    """The noun of the members left out, and the note on core contributions, hold for the flow
-    family of the variable summed alone, traced through the steps before the sum."""
+    """The noun of the members left out holds for the flow family of the variable summed alone,
+    traced through the steps before the sum. Core contributions are noted where the step names
+    a member whose own stay in the sum."""
     residuals = "left_out_residuals" if column == "financingProvider" else "left_out_unstated"
     steps = [
         _retrieve("s0", _ODA),
@@ -930,6 +931,12 @@ def test_a_sum_without_members_is_worded_by_its_variables_family(
     assert [words for words in noted if words not in text] == []
     assert [words for words in unnoted if words in text] == []
     assert name_computed(steps, vocabulary, families=families) == f"gross ODA disbursements{named}"
+
+    params = {**cast("dict[str, Any]", steps[-1].params), "core_contributors": ["country/CHN"]}
+    steps[-1] = steps[-1].model_copy(update={"params": params})
+    served = describe_steps(steps, vocabulary, families=families).served
+    assert served is not None
+    assert "Core contributions" in str(served[-1]["text"])
 
 
 def test_a_name_with_no_room_counts_the_members_left_out_before_it_cuts_them() -> None:

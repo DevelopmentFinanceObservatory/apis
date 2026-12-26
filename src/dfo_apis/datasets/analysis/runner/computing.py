@@ -54,7 +54,12 @@ from dfo_apis.datasets.analysis.recipes.output_digest import (
     output_digest,
     stat_vars,
 )
-from dfo_apis.datasets.analysis.runner.covering import moved_roots, source_covers, with_left_out
+from dfo_apis.datasets.analysis.runner.covering import (
+    moved_roots,
+    source_core_contributors,
+    source_covers,
+    with_left_out,
+)
 from dfo_apis.datasets.analysis.runner.planning import (
     Engine,
     Plan,
@@ -748,6 +753,7 @@ def _evaluated_tree[Known](
                 rules=rules,
                 covers=source_covers(codes, rules, ordered),
                 newest_year=_newest_year(ordered),
+                core_contributors=source_core_contributors(codes, rules, ordered),
                 root_sums=None if rules is None else rules.root_sums,
                 states_sums=rules is not None and rules.states_sums,
             ),
@@ -775,7 +781,10 @@ def _evaluated_tree[Known](
     return Computed(
         evaluation=evaluation,
         # Without their read handles, so a computed frame has no root's bytes.
-        roots=tuple(replace(root, source=None, newest_year=None) for root in ordered),
+        roots=tuple(
+            replace(root, source=None, newest_year=None, bilateral_flows_alone=None)
+            for root in ordered
+        ),
         root_variables=root_variables,
         output_digest=output_digest(evaluation.frame, names),
         facts_basis=facts_basis(evaluation, order),

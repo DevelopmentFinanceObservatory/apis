@@ -147,13 +147,15 @@ class LeavingOut:
     where it has no figure.
     `residuals_kept` counts, for each column members left, the unallocated residuals and
     the cells for no stated code (`Covered.unstated`) the sum still adds, which may include a
-    member's amounts. `groups_left_empty` are the
+    member's amounts. `cells_kept` gives, for each party role members left, the sorted cells
+    the sum still adds. `groups_left_empty` are the
     keys of the groups whose every row went, which the result has no row for.
     """
 
     members: tuple[LeftOutMember, ...]
     periods: tuple[str, ...]
     residuals_kept: tuple[tuple[str, int], ...] = ()
+    cells_kept: tuple[tuple[str, tuple[str, ...]], ...] = ()
     groups_left_empty: tuple[tuple[tuple[str, str], ...], ...] = ()
 
 
@@ -363,6 +365,11 @@ def without_members(
         members=tuple(members),
         periods=tuple(distinct(table, TIME_PERIOD_COLUMN)),
         residuals_kept=_residuals_kept(kept, named),
+        cells_kept=tuple(
+            (column, tuple(sorted(distinct(kept, column))))
+            for column in dict.fromkeys(one.column for one in named)
+            if column in PARTY_ROLES
+        ),
     )
 
 

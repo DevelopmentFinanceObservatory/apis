@@ -34,6 +34,9 @@ class CellRules:
     def covers(self, _resolved: object) -> None:
         return None
 
+    def core_contributors(self, _resolved: object) -> None:
+        return None
+
     def recorded_covers(self, _read: object) -> None:
         return None
 

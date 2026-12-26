@@ -44,10 +44,10 @@ def member_covers(
     if axis is None:
         members = policy_members(member)
         return Covered(refs=members, group=bool(members))
-    return _party_covers(index, member, axis=axis, datasets=_named_datasets(index, datasets))
+    return _party_covers(index, member, axis=axis, datasets=named_datasets(index, datasets))
 
 
-def _named_datasets(index: CodeIndex, datasets: Collection[str] | None) -> frozenset[str]:
+def named_datasets(index: CodeIndex, datasets: Collection[str] | None) -> frozenset[str]:
     """`datasets` as the index names them, every dataset that publishes a party where they are not
     known."""
     if datasets is None:
@@ -165,4 +165,4 @@ def _class_of(
     return row.class_of(row.kind_over(axis, datasets) or row.kind)
 
 
-__all__ = ["member_covers", "policy_members"]
+__all__ = ["member_covers", "named_datasets", "policy_members"]
