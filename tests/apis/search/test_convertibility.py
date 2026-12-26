@@ -523,6 +523,91 @@ def test_a_reading_declared_in_the_unit_asked_for_answers_beside_one_that_is_not
     }, result.warnings
 
 
+_IN_PPP = SeriesAmount("international", "current", "test")
+_IN_CONSTANT_DOLLARS = SeriesAmount("USD", "constant", "test", 2010)
+
+
+@pytest.mark.parametrize("best_effort", [True, False], ids=["typed", "stated"])
+@pytest.mark.parametrize("beside", [None, 0, 1], ids=["alone", "elected-second", "elected-first"])
+@pytest.mark.parametrize(
+    ("amount", "unit_text", "shown"),
+    [
+        (_IN_PPP, "in US dollars", ["purchasing-power dollars at current prices"]),
+        (_IN_PPP, "in current US dollars", ["purchasing-power dollars at current prices"]),
+        (
+            _IN_CONSTANT_DOLLARS,
+            "in current US dollars",
+            ["US dollars at constant 2010 prices"],
+        ),
+        # Its figures are in US dollars, and the words name no prices.
+        (_IN_CONSTANT_DOLLARS, "in US dollars", []),
+    ],
+    ids=["ppp", "ppp-current", "constant-current", "constant"],
+)
+def test_no_answer_on_v2_has_a_unit_that_only_renames_its_figures(
+    monkeypatch, amount: SeriesAmount, unit_text: str, shown: list[str], beside, best_effort: bool
+):
+    """The graph serves every one of these series in the unit of US dollars, so the unit elects. A
+    build refuses it (`other_amounts`), alone and with every reading of the question."""
+    declared = {"testConvertExpenditure": amount, "testConvertOutput": amount}
+    monkeypatch.setattr(series_prices, "_series_amounts", lambda: declared)
+
+    def run():
+        return _run_text(
+            unit_text=unit_text,
+            obs_facets=[obs_facet(unit="CurrencyUSD")],
+            nominal=False,
+            provenance_declares_recipe={_PROVENANCE: False},
+            unit_text_best_effort=best_effort,
+            beside=beside,
+        )
+
+    on_api = run()
+    assert on_api.specs
+    assert all(spec.definition.identity.facets for spec in on_api.specs)
+
+    with answering(AnswerProfile(base_years_settled=True)):
+        result = run()
+
+    if not best_effort:
+        assert result.unsupported is not None, result.status
+        assert result.unsupported.code == "recipe_not_declared"
+        assert result.unsupported.cause is not None
+        assert result.unsupported.cause.code == "nominal_undeclared"
+        return
+    assert result.specs, (result.status, result.no_data_reason)
+    assert len(result.specs) == len(on_api.specs)
+    assert not any(spec.definition.identity.facets for spec in result.specs)
+    assert [(fact.code, fact.shown) for fact in result.departure_facts.values()] == [
+        ("measure_not_applied", each) for each in shown
+    ]
+
+
+@pytest.mark.parametrize("best_effort", [True, False], ids=["typed", "stated"])
+@pytest.mark.parametrize("beside", [0, 1])
+def test_a_reading_in_the_unit_asked_for_answers_beside_one_it_would_rename(
+    monkeypatch, beside: int, best_effort: bool
+):
+    monkeypatch.setattr(
+        series_prices, "_series_amounts", lambda: {"testConvertExpenditure": _IN_PPP}
+    )
+    with answering(AnswerProfile(base_years_settled=True)):
+        result = _run_text(
+            unit_text="in current US dollars",
+            obs_facets=[obs_facet(unit="CurrencyUSD")],
+            nominal=False,
+            provenance_declares_recipe={_PROVENANCE: False},
+            unit_text_best_effort=best_effort,
+            beside=beside,
+        )
+
+    assert result.status == "definite", (result.status, result.no_data_reason)
+    [spec] = result.specs
+    assert [sv.ref.ref for sv in spec.resolved.members] == [_OTHER_SV]
+    assert spec.definition.identity.facets is not None
+    assert not result.departure_facts
+
+
 def test_missing_materialise_graph_raises_infra_error():
     """A bound unit request with no materialise_graph at all raises
     EngineInfraError, whether or not any facet was found."""

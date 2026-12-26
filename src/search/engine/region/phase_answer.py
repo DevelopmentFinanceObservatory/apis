@@ -187,6 +187,7 @@ from search.engine.region.phase_shared import (
     drop_unit_request,
     national_currency_refusal,
     own_base_year,
+    renamed_by_unit,
     unit_conversion_refusal,
     withdraw_typed_unit,
 )
@@ -289,7 +290,8 @@ async def _decide_bound_unit_convertibility(
     door's typed unit phrase withdraws the request instead (`withdraw_typed_unit`), and the
     leg answers unconverted. Missing clients raise
     ``EngineInfraError``. Ref-form and unbound units are no-ops, and a unit
-    that the series is declared in is dropped (`asks_for_declared_unit`). Success stores selections
+    that the series is declared in is dropped (`asks_for_declared_unit`). One that would only
+    rename its figures is refused as a conversion is (`renamed_by_unit`). Success stores selections
     on ``state``. Recipe errors retain their cause.
     """
     if asks_for_declared_unit(state, state.shape_draft):
@@ -297,6 +299,10 @@ async def _decide_bound_unit_convertibility(
         state.unit_as_declared = True
     if state.unit_request is None:
         return None
+    if renamed := renamed_by_unit(state, state.shape_draft, mat_result.sv_dcids):
+        if withdraw_typed_unit(state, renamed.refusal, shown=renamed.are):
+            return None
+        return unit_conversion_refusal(state, renamed.refusal, unit_request=state.unit_request)
     graph, sdmx = state.materialise_graph, state.materialise_sdmx
     if graph is None or sdmx is None:
         raise EngineInfraError(
