@@ -534,6 +534,7 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
             if "AS citation" in query and ids == [root]:
                 return [
                     {
+                        "id": root,
                         "citation": {
                             "sources": [
                                 {
@@ -543,7 +544,7 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
                                     "license": "CC BY 4.0",
                                 }
                             ]
-                        }
+                        },
                     }
                 ]
             raise AssertionError((query, ids))
