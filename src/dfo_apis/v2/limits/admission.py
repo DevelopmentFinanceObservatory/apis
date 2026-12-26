@@ -7,7 +7,7 @@ count adds the answer's parts with its first reservation (`spend.RequestSpend`),
 as `read-heavy`. Route 7 admits every options read as `read-heavy`, route 5 every definition
 post as `write`, and route 8 every version request by the minute alone as `read-heavy`
 (`runtime.DatasetsRuntime.admission`). The `build` class counts the builds a request starts, by
-the minute and by the day: `take_build` takes both just before the request writes its job, and
+the minute and by the day: `take_build` takes both before the request writes its job, and
 `give_back_build` returns both when it writes none, so a stored version, a joined job and a
 refusal use neither. Route 11 has no per-minute rate: `count_file` adds each
 file redirect of an anonymous caller to its daily count, once the file's URL is signed.

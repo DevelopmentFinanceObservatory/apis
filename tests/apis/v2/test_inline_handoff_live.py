@@ -602,11 +602,11 @@ def test_a_request_with_no_build_seat_builds_once_the_seat_is_free(one_seat, mon
 @pytest.mark.parametrize(
     ("seat_wait", "prefer"),
     [
-        pytest.param(0.3, "wait=40", id="past_the_seat_wait"),
+        pytest.param(0.3, "wait=2", id="past_the_seat_wait"),
         pytest.param(30.0, "wait=1", id="past_its_own_wait"),
     ],
 )
-def test_a_request_whose_wait_for_a_build_seat_ends_is_refused(
+def test_a_request_whose_wait_for_a_build_seat_ends_queues_one_job(
     one_seat, monkeypatch, seat_wait, prefer
 ):
     monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", seat_wait)
@@ -618,12 +618,16 @@ def test_a_request_whose_wait_for_a_build_seat_ends_is_refused(
             monkeypatch.setattr(owner, name, _slowed(getattr(owner, name), seat_wait - 0.02))
     with _seat_taken(one_seat, monkeypatch):
         tries = _count_tries(monkeypatch)
-        refused = one_seat.post(headers={"Prefer": prefer})
+        queued = one_seat.post(headers={"Prefer": prefer})
 
-    assert refused.status_code == 503, refused.text
-    assert (refused.json()["code"], refused.json()["action"]) == ("capacity_exhausted", "retry")
-    assert refused.headers["retry-after"] == str(refused.json()["retry_after"])
-    assert tries == [one_seat.dataset] * (2 if seat_wait < 1 else 1)
+    assert (queued.status_code, queued.json()["status"]) == (202, "queued"), queued.text
+    # The request waits for the job with what the seat wait left of its own wait.
+    assert ("Preference-Applied" in queued.headers) == (seat_wait < 1)
+    assert tries == [one_seat.dataset] * 2
+    assert one_seat.tasks.queues == ["background"]
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", one_seat.dataset) == [
+        (1,)
+    ]
     assert one_seat.runtime.seat_waits.total == 0
 
 
@@ -642,17 +646,18 @@ def test_a_request_waiting_for_a_build_seat_joins_a_job_another_request_starts(
     assert joined.json()["id"] == queued.json()["id"]
 
 
-def test_a_request_past_the_instances_seat_waits_is_refused_at_once(one_seat, monkeypatch):
-    monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", 0.3)
+def test_a_request_past_the_instances_seat_waits_queues_at_once(one_seat, monkeypatch):
+    monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", 30.0)
     waits = one_seat.runtime.seat_waits
     with _seat_taken(one_seat, monkeypatch), contextlib.ExitStack() as held:
         tries = _count_tries(monkeypatch)
         for n in range(waits.instance_limit):
             assert held.enter_context(waits.holding(f"other:{n}"))
-        refused = one_seat.post()
+        queued = one_seat.post(headers=_WAIT_ONE)
 
-    assert (refused.status_code, refused.json()["code"]) == (503, "capacity_exhausted")
-    assert tries == [one_seat.dataset]
+    assert (queued.status_code, queued.json()["status"]) == (202, "queued"), queued.text
+    assert queued.headers["Preference-Applied"] == "wait=1"
+    assert tries == [one_seat.dataset] * 2
 
 
 def test_a_reader_who_disconnects_stops_waiting_for_a_build_seat(one_seat, monkeypatch):
@@ -692,18 +697,18 @@ def test_a_reader_who_disconnects_stops_waiting_for_a_build_seat(one_seat, monke
 
 
 @pytest.mark.parametrize(
-    ("caller", "prefer", "status", "code"),
+    ("caller", "prefer", "queue"),
     [
-        pytest.param(_SIGNED_IN, "wait=1", 202, None, id="signed_in_waits"),
-        pytest.param(_SIGNED_IN, "wait=0", 202, None, id="signed_in_no_wait"),
-        pytest.param({}, "wait=1", 503, "capacity_exhausted", id="anonymous_waits"),
+        pytest.param(_SIGNED_IN, "wait=1", "default", id="signed_in_waits"),
+        pytest.param(_SIGNED_IN, "wait=0", "default", id="signed_in_no_wait"),
+        pytest.param({}, "wait=1", "background", id="anonymous_waits"),
     ],
 )
-def test_a_class_mode_request_with_no_free_wait_seat_goes_to_the_worker_unless_anonymous(
-    store, tmp_path, monkeypatch, caller, prefer, status, code
+def test_a_class_mode_request_with_no_free_wait_seat_goes_to_the_worker(
+    store, tmp_path, monkeypatch, caller, prefer, queue
 ):
-    """Every wait seat is taken: a signed-in request queues its job with no inline build and no
-    `Preference-Applied`, and an anonymous one meets the wait class's refusal."""
+    """Every wait seat is taken: a request queues its job with no inline build and no
+    `Preference-Applied`."""
     from dfo_apis.datasets.admission import classes
     from dfo_apis.datasets.admission.ledger import Tier
 
@@ -725,16 +730,12 @@ def test_a_class_mode_request_with_no_free_wait_seat_goes_to_the_worker_unless_a
                 seat.release()
 
     assert seats
-    assert answered.status_code == status, answered.text
+    assert (answered.status_code, answered.json()["status"]) == (202, "queued"), answered.text
     assert started == []
     assert "Preference-Applied" not in answered.headers
-    if code is not None:
-        assert answered.json()["code"] == code
-        assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(0,)]
-    else:
-        assert answered.json()["status"] == "queued"
-        state, attempt, _submission, dispatched, _priority, _rows = _job_row(answered.json()["id"])
-        assert (state, attempt, dispatched) == ("pending", 0, True)
+    state, attempt, _submission, dispatched, _priority, _rows = _job_row(answered.json()["id"])
+    assert (state, attempt, dispatched) == ("pending", 0, True)
+    assert rig.tasks.queues == [queue]
 
 
 @pytest.mark.parametrize("case", ["background", "no_wait", "waits_full"])
@@ -874,19 +875,23 @@ def test_an_anonymous_request_asking_no_wait_joins_or_is_refused_as_a_build_afte
     assert rig.tasks.enqueued == []
 
 
-def test_an_anonymous_request_with_no_open_wait_room_joins_or_answers_503(store, tmp_path):
+def test_an_anonymous_request_with_no_open_wait_room_queues_a_job_or_is_served(store, tmp_path):
     rig = _rig(store, tmp_path)
     with contextlib.ExitStack() as held:
         for n in range(rig.runtime.waits.instance_limit):
             assert held.enter_context(rig.runtime.waits.holding(f"other:{n}"))
-        refused = rig.post()
-        queued = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
-        joined = rig.post()
+        queued, joined = rig.post(), rig.post()
+        other = replace(rig, dataset=register_definition(rig.deps, window={"kind": "latest"}))
+        held.pop_all().close()
+        built = other.post()
+        for n in range(rig.runtime.waits.instance_limit):
+            assert held.enter_context(rig.runtime.waits.holding(f"other:{n}"))
+        served = other.post()
 
-    assert refused.status_code == 503, refused.text
-    problem = refused.json()
-    assert (problem["code"], problem["action"]) == ("capacity_exhausted", "retry")
-    assert refused.headers["retry-after"] == str(problem["retry_after"])
-    assert joined.status_code == 202, joined.text
-    assert joined.json()["id"] == queued.json()["id"]
+    assert (queued.status_code, queued.json()["status"]) == (202, "queued"), queued.text
+    assert "Preference-Applied" not in queued.headers
+    assert (joined.status_code, joined.json()["id"]) == (202, queued.json()["id"])
+    # The guest's join of a build within the budget raises it.
+    assert rig.tasks.queues == ["background", "default"]
+    assert (built.status_code, served.status_code) == (201, 200)
     assert rig.runtime.slots.busy == 0
