@@ -1279,12 +1279,12 @@ paths:
       description: A v1 component or share id answers 308 to the component mapped from it. A page mapped from a live v1 share follows the share's revisions. When a takedown withdraws an item, the item stays withdrawn on the page until the share's next revision, even after the share's v1 slot moves to a version that was not taken down.
       x-route: 18
       x-cache-class:
-        - { class: no-store, when: "unpublished, an old alias, or read by the owner or a curator" }
+        - { class: no-store, when: "unpublished, an old alias, read by the owner or a curator, or a page with an item whose problem has the action retry" }
         - { class: stored, when: "published, read by anyone else, and an older revision without expansion that carries no rows" }
         - { class: short, when: "published, read by anyone else, and current, expanded, or carrying rows, as an older revision's CSV or PNG of a chart or table does" }
       x-caller: any with the id; owner when unpublished, and 404 not_found to anyone else
       x-metered: read-heavy
-      x-edge: A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.
+      x-edge: A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read. Any other item stays an id, with the problem in problems that an anonymous read of it answers.
       x-reads-headers: [Authorization, If-None-Match]
       security:
         - {}
@@ -1297,7 +1297,7 @@ paths:
           schema: { type: integer, minimum: 1 }
         - name: expand
           in: query
-          description: With expand=items, an item whose own drawing exceeds the 2 MiB bound stays an id and the page answers 200. A second such item answers 422 select_limit_exceeded for the page, as drawn items that together exceed 2 MiB do. The bound counts every member of a drawing's rows but stat_var_label, unit_label, measurementMethod_label and provenance_label, as it does for one component's response in JSON or CSV, so a body can exceed 2 MiB by those names.
+          description: With expand=items a page has its items drawn in place, as an anonymous caller can read them. An item that cannot be shown stays an id, and problems says why, by the code that the item answers when it is read by itself. An unpublished item is given as one that does not exist. Each item is held to 2 MiB, as a component read by itself is, and the items together to 8 MiB. One that does not fit has the problem select_limit_exceeded, and the items after it are drawn while they fit. A page answers 200 whatever the problems of its items. A store that does not answer is no problem of an item, and the page then answers 503 service_unavailable. The bound of an item leaves out its description, and the stat_var_label, unit_label, measurementMethod_label and provenance_label of its rows, as the bound of one component does in JSON or CSV, so a body can exceed 2 MiB by those members.
           schema: { type: string, enum: [items] }
         - name: format
           in: query
@@ -1686,7 +1686,7 @@ paths:
           schema: { type: integer, minimum: 1 }
         - name: expand
           in: query
-          description: With expand=items a page has its items drawn in place, each with its chart, description and warnings, as an anonymous caller can read them. An item that cannot be shown stays an id, and problems says why. Each item is held to 2 MiB, as its drawing read by itself is, and the items together to 8 MiB. One that does not fit has the problem select_limit_exceeded, and the items after it are drawn while they fit. A page answers 200 whatever the problems of its items.
+          description: With expand=items a page has its items drawn in place, each with its chart, description and warnings, as an anonymous caller can read them. An item that cannot be shown stays an id, and problems says why, by the code that the item answers when it is read by itself. An unpublished item is given as one that does not exist. Each item is held to 2 MiB, as a component read by itself is, and the items together to 8 MiB. One that does not fit has the problem select_limit_exceeded, and the items after it are drawn while they fit. A page answers 200 whatever the problems of its items. A store that does not answer is no problem of an item, and the page then answers 503 service_unavailable.
           schema: { type: string, enum: [items] }
       x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, version_unknown, component_withdrawn, version_expired, version_replaced, version_withdrawn, binding_invalid, select_limit_exceeded, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable]
       responses:
@@ -6992,6 +6992,10 @@ components:
             oneOf:
               - $ref: "#/components/schemas/ComponentId"
               - $ref: "#/components/schemas/Component"
+        problems:
+          type: array
+          description: Why each item of a page read with expand=items stays an id, in item order. Absent when every item is shown.
+          items: { $ref: "#/components/schemas/ItemProblem" }
         layout:
           type: array
           maxItems: 24
@@ -7073,7 +7077,7 @@ components:
               description: The values are ranks, 1 being first. A line chart has rank 1 at the top. A bar chart with no order of its own has rank 1 first. Absent where the values are not ranks, where only some of them are, and where the steps that made them cannot be read.
         description:
           $ref: "#/components/schemas/Description"
-          description: What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing or a write response, on a note, a page, a source card or a citation, where none can be made, and on the last items of a page whose response would otherwise be too large. A component whose version stores no description can also be without one, where making it takes too long.
+          description: What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing or a write response, and on a note, a page, a source card or a citation, where none can be made. A component whose version stores no description can also be without one, where making it takes too long.
         cite_as:
           type: string
           format: uri
@@ -7845,10 +7849,6 @@ components:
             anyOf:
               - $ref: "#/components/schemas/ComponentId"
               - $ref: "#/components/schemas/ComponentDrawing"
-        problems:
-          type: array
-          description: Why each item of a page read with expand=items stays an id, in item order. Absent when every item is shown.
-          items: { $ref: "#/components/schemas/ItemProblem" }
         payload:
           type: object
           required: [rows]

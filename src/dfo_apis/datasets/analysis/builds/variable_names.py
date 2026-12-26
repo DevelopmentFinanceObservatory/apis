@@ -29,10 +29,11 @@ and after a `rank` that gives positions it says "Rank by".
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -1007,27 +1008,45 @@ def one_read(lineage: ReadLineage, *, also: Collection[str]) -> ReadLineage:
 def _read_lineage(
     tx: Transaction, version: Naming, *, also: Collection[str]
 ) -> tuple[dict[str, Naming], dict[str, Mapping[str, Any]]]:
-    """`version` and every version under it by id, one read for each level, and their definitions
-    and those of the datasets `also` by dataset id. There are no versions where one of them or its
-    definition is not stored, since every name of a step would rest on it."""
+    """`lineage_of` over the rows of `tx`, one read for each level."""
+    return lineage_of(
+        version,
+        also=also,
+        namings=functools.partial(get_namings, tx),
+        definitions=functools.partial(read_definitions, tx),
+    )
+
+
+def lineage_of(
+    version: Naming,
+    *,
+    also: Collection[str],
+    namings: Callable[[Sequence[str]], Mapping[str, Naming]],
+    definitions: Callable[[Sequence[str]], dict[str, Mapping[str, Any]]],
+) -> tuple[dict[str, Naming], dict[str, Mapping[str, Any]]]:
+    """`version` and every version under it by id, from `namings`, asked once for each level, and
+    their definitions and those of the datasets `also` by dataset id, from `definitions`. There are
+    no versions where one of them or its definition is not stored, since every name of a step would
+    rest on it."""
     versions = {version.version_id: version}
     unread = set(version.inputs.values())
     while unread:
-        found = get_namings(tx, sorted(unread))
+        found = namings(sorted(unread))
         if found.keys() != unread:
             versions = {}
             break
         versions |= found
         unread = {read for row in found.values() for read in row.inputs.values()} - versions.keys()
-    _, stored = read_stored_definitions(
-        tx, sorted({row.dataset_id for row in versions.values()}.union(also))
-    )
-    definitions = {
-        dataset_id: json.loads(held.identity_bytes) for dataset_id, held in stored.items()
-    }
-    if any(row.dataset_id not in definitions for row in versions.values()):
+    stored = definitions(sorted({row.dataset_id for row in versions.values()}.union(also)))
+    if any(row.dataset_id not in stored for row in versions.values()):
         versions = {}
-    return versions, definitions
+    return versions, stored
+
+
+def read_definitions(tx: Transaction, dataset_ids: Sequence[str]) -> dict[str, Mapping[str, Any]]:
+    """The stored definition of each of `dataset_ids` that has one, by dataset id."""
+    _, stored = read_stored_definitions(tx, dataset_ids)
+    return {dataset_id: json.loads(held.identity_bytes) for dataset_id, held in stored.items()}
 
 
 __all__ = [
@@ -1044,9 +1063,11 @@ __all__ = [
     "is_calculated",
     "joined_within_label_max",
     "labels_under",
+    "lineage_of",
     "named_facts",
     "naming_of",
     "one_read",
+    "read_definitions",
     "resolved_variables",
     "step_names",
     "stored_lineage",

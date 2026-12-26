@@ -38,6 +38,7 @@ from dfo_apis.stores.database.v2_versions import (
     insert_version,
     insert_withdrawal,
 )
+from dfo_apis.stores.specs.registry import store_v2_definition
 from dfo_apis.v2 import component_render, components
 from dfo_apis.v2.components import (
     DRAWING_PATH,
@@ -222,9 +223,9 @@ def test_a_current_read_states_freshness_on_what_follows_its_dataset(
     assert fresh.json()["drawn_on"]["stale"] is False
     _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", rig.dataset)
     read_heads = []
-    get_head = v2_versions.get_head
+    get_heads = v2_versions.get_heads
     monkeypatch.setattr(
-        v2_versions, "get_head", lambda tx, key: read_heads.append(key) or get_head(tx, key)
+        v2_versions, "get_heads", lambda tx, keys: read_heads.extend(keys) or get_heads(tx, keys)
     )
 
     behind = client.get(live)
@@ -780,9 +781,9 @@ def test_an_owner_can_withdraw_an_expired_drawing_with_a_fresh_validator(
 def test_an_owner_revises_an_unavailable_drawing_with_its_withdrawal_validator(
     store, presentation, tmp_path, monkeypatch
 ):
-    import dfo_apis.v2.components as components_module
+    from dfo_apis.v2 import component_page
 
-    drawn = components_module.attach_drawing
+    drawn = component_page.attach_drawing
 
     def unbindable(body, *args, **kwargs):
         if body.get("select") == {"limit": 1}:
@@ -798,7 +799,7 @@ def test_an_owner_revises_an_unavailable_drawing_with_its_withdrawal_validator(
     )
     assert component.status_code == 201, component.text
     path, old_etag = component.headers["location"], component.headers["etag"]
-    monkeypatch.setattr(components_module, "attach_drawing", unbindable)
+    monkeypatch.setattr(component_page, "attach_drawing", unbindable)
     unavailable = client.get(path, headers=owner)
     assert (unavailable.status_code, unavailable.json()["code"]) == (422, "binding_invalid")
     etag = unavailable.headers["etag"]
@@ -3001,7 +3002,7 @@ def test_a_published_page_takes_only_published_items(store, presentation, tmp_pa
 def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
     store, presentation, tmp_path, monkeypatch
 ):
-    from dfo_apis.v2 import component_render, components
+    from dfo_apis.v2 import component_page, component_render
 
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
@@ -3058,11 +3059,13 @@ def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
     ]
     public = client.get(made.headers["location"]).json()
     assert page["links"]["image"] == public["links"]["image"]
-    assert "problems" not in client.get(made.headers["location"] + "?expand=items").json()
+    expanded = client.get(made.headers["location"] + "?expand=items").json()
+    assert not schema_errors("Component", expanded)
+    assert (expanded["items"][3:], expanded["problems"]) == (ids[3:], page["problems"])
 
     # A chart past the bound of the page is left out, and what follows it is shown.
     room = len(json.dumps(page["items"][0], separators=(",", ":"))) * 3 // 2
-    monkeypatch.setattr(components, "PAGE_DRAWING_BYTES", room)
+    monkeypatch.setattr(component_page, "PAGE_DRAWING_BYTES", room)
     bounded = drawing.get(path + "?expand=items", headers=_FIRST_PARTY).json()
     assert [type(item) for item in bounded["items"][:3]] == [dict, str, dict]
     assert bounded["problems"][0] == {
@@ -4376,3 +4379,115 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
         projection = client.get(path, params={"expand": "items"}, headers=mint())
         rebuilt = projection.json()["items"][0]
         assert (rebuilt["revision"], rebuilt["drawn_on"]["version"]) == (1, original)
+
+
+_COPIED = ("GHA", "ETH", "UGA", "RWA", "MLI", "NER", "TZA", "ZMB", "MWI", "MOZ", "BEN")
+
+
+def test_a_page_of_many_cards_runs_the_statements_of_a_page_of_few(
+    store, presentation, tmp_path, monkeypatch, request
+):
+    """Cards of base datasets and of calculations, no two on one version, some fixed and some
+    live."""
+    from dfo_apis.datasets.analysis.builds import held_versions
+    from tests.apis.v2 import test_derived_build_live as derived
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    monkeypatch.setattr(
+        derived.price_basis, "declared_amount", lambda _: SeriesAmount("USD", "current")
+    )
+    version_fixtures._enable_v2_identity(monkeypatch, request)
+    rig.client = derived.TestClient(
+        build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=rig.runtime),
+        follow_redirects=False,
+    )
+
+    def stored(dataset, version, *, of, inputs=None):
+        """The rows of version `of` as the latest `version` of `dataset`, read from `inputs`."""
+        objects, name = rig.runtime.build_services.objects, f"{version}/job_1.1/frame.parquet"
+        with store.transaction() as tx:
+            original = get_version(tx, of)
+            file = original.files["parquet"]
+            with (
+                rig.runtime.files.open(Tier.working, file.object_name) as rows,
+                objects.create(name, grant=grant_for(objects, name), content_type="") as sink,
+            ):
+                sink.write(rows.read())
+            files = {"parquet": replace(file, object_name=name)}
+            copied = replace(original, dataset_id=dataset, version_id=version, files=files)
+            insert_version(tx, replace(copied, inputs=inputs or original.inputs))
+            v2_versions.put_description(tx, version, v2_versions.get_descriptions(tx, [of])[of])
+            tx.execute(
+                "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+                (version, dataset),
+            )
+        return dataset, version
+
+    base = derived._base(rig)
+    sources = [(base, derived._build(rig, base).json()["id"])]
+    for number, country in enumerate(_COPIED, 1):
+        dataset, canonical = version_fixtures.prepare_definition(
+            version_fixtures._V2_DEFINITION | {"roles": {"recipient": [f"country/{country}"]}},
+            rules=version_fixtures.identity_runtime.enabled_rules(),
+        )
+        with store.transaction() as tx:
+            store_v2_definition(tx, dataset_id=dataset, canonical=canonical, schema_version=1)
+        sources.append(stored(dataset, f"cv_{number:032x}", of=sources[0][1]))
+    ranked = []
+    for number, (dataset, version) in enumerate(sources, 101):
+        step = {"as": "top", "op": "rank", "input": "aid", "by": "value"}
+        ranking = derived._derived(rig, {"inputs": {"aid": dataset}, "steps": [step]})
+        if ranked:
+            copy = f"cv_{number:032x}"
+            ranked.append(stored(ranking, copy, of=ranked[0][1], inputs={"aid": version}))
+        else:
+            ranked.append((ranking, derived._build(rig, ranking).json()["id"]))
+    sources = [each for pair in zip(sources, ranked, strict=True) for each in pair]
+
+    items = [
+        {
+            "kind": "line" if place % 4 < 2 else "table",
+            "source": {"dataset": dataset},
+        }
+        | ({"saved": True} if place % 3 == 0 else {})
+        | ({"select": {"intent": {}}} if place % 4 < 2 else {})
+        for place, (dataset, _) in enumerate(sources)
+    ]
+    pages = {}
+    for count in (3, 24):
+        made = client.post(_PATH, json={"kind": "page", "items": items[:count]}, headers=owner)
+        assert made.status_code == 201, made.text
+        pages[count] = made.json()["id"]
+    named = SimpleNamespace(
+        runtime=replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
+    )
+    reader = _drawing_client(presentation, named)
+    ran = derived._statements(monkeypatch)
+    for path, headers, statements in (
+        (f"{_PATH}/{{}}", {}, 29),
+        (DRAWING_PATH.replace("component_id", ""), _FIRST_PARTY, 27),
+    ):
+        counts = {}
+        for count, page in pages.items():
+            ran.clear()
+            read = reader.get(path.format(page) + "?expand=items", headers=headers)
+            counts[count] = len(ran)
+            assert read.status_code == 200, read.text
+            cards = read.json()["items"]
+            assert [card["drawn_on"]["version"] for card in cards] == [
+                version for _, version in sources[:count]
+            ]
+            assert all(card["payload"]["rows"] for card in cards)
+            assert ["description" in card for card in cards] == [
+                "select" in item for item in items[:count]
+            ]
+        assert counts == {3: statements, 24: statements}
+
+    def undecoded(*_):
+        raise IdentityError("schema_violation", "a stored definition that no longer reads")
+
+    # A definition that cannot be decoded is met by its own card, and the others are drawn as before.
+    monkeypatch.setattr(held_versions, "read_definitions", undecoded)
+    again = reader.get(path.format(page) + "?expand=items", headers=headers)
+    assert again.json() == read.json()

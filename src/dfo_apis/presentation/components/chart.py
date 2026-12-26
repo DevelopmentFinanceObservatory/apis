@@ -5,7 +5,6 @@ from __future__ import annotations
 import functools
 import hashlib
 import logging
-import re
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -45,6 +44,7 @@ from dfo_apis.presentation.components.selection import (
     bounded_rows,
     encoded,
 )
+from dfo_apis.presentation.store.v2_component_reads import COMPONENT_ID
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry, CatalogueRelease
 from dfo_data_tools.assembler.core.errors import AssemblerRefusal, BindingInvalid, ResourceExhausted
 from dfo_data_tools.assembler.core.frame_view import (
@@ -73,17 +73,17 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 if TYPE_CHECKING:
+    from dfo_apis.datasets.analysis.builds.held_versions import HeldVersions, Sources
     from dfo_apis.datasets.serving.builds.native_units import NativeBasis
     from dfo_apis.presentation.components.card_description import CardDescriber
     from dfo_apis.stores.database.store import DatasetStore
-    from dfo_apis.stores.database.v2_versions import Version
+    from dfo_apis.stores.database.v2_versions import Lineage, Version
     from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
     from dfo_data_tools.platform.wire.caller import Caller
 
 logger = logging.getLogger(__name__)
 
 _MEMBER = {"line": "line_chart", "bar": "bar_chart", "table": "table", "key_number": "stat_card"}
-_COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
 _INTENT_POINTER = "/select/intent"
 
 
@@ -103,7 +103,7 @@ class ChartDrawing:
         """Attach the identifier and revision read from the Presentation store."""
         if (
             not isinstance(component_id, str)
-            or not _COMPONENT_ID.fullmatch(component_id)
+            or not COMPONENT_ID.fullmatch(component_id)
             or type(revision) is not int
             or revision < 1
         ):
@@ -194,6 +194,7 @@ def draw_chart(
     describer: CardDescriber | None = None,
     ordinal: bool = False,
     price_basis: Callable[[object], NativeBasis | None] | None = None,
+    held: HeldVersions | None = None,
 ) -> ChartDrawing:
     """Resolve and validate a drawing without changing either store. With `saved_on`, a mapped
     card's, the selection binds by v1's rules, which read the version the card was made on only
@@ -201,7 +202,8 @@ def draw_chart(
     ranks (`variable_names.written_labels`). `priced_unit` gives the currency and prices the drawing
     states for a native unit (`ResolvedFrame.priced_unit`), and `price_basis` the basis its labels
     name a unit at (`_with_unit_labels`). `describer` describes the card drawn. `ordinal` says that
-    the values are ranks (`ResolvedFrame.ordinal`)."""
+    the values are ranks (`ResolvedFrame.ordinal`). `held` has what is under `version` where the
+    caller has read it, in place of reads of `datasets`."""
     member = _MEMBER.get(kind) if isinstance(kind, str) else None
     if member is None or not isinstance(intent, Mapping):
         raise SelectionRejected(
@@ -219,7 +221,7 @@ def draw_chart(
     release = BakedReleaseRegistry().pinned()
     with _selection_errors(pointer=_INTENT_POINTER):
         read = _draw_frame if led else functools.partial(_read_frame, led=False)
-        frame = read(stream, version=version, datasets=datasets, enrichment=enrichment)
+        frame = read(stream, version=version, datasets=datasets, enrichment=enrichment, held=held)
         graph_names = frame.labels
         frame = replace(
             _with_unit_labels(frame, price_basis), priced_unit=priced_unit, ordinal=ordinal
@@ -351,13 +353,16 @@ def _draw_frame(
     version: Version,
     datasets: DatasetStore | None,
     enrichment: EnrichmentLookup | None,
+    held: HeldVersions | None = None,
 ) -> ResolvedFrame:
     cache = _decoded_frame.get()
     if cache is not None and version == cache.version and cache.frame is not None:
         return cache.frame
     if cache is not None:
         cache.frame = None
-    frame = _read_frame(stream, version=version, datasets=datasets, enrichment=enrichment)
+    frame = _read_frame(
+        stream, version=version, datasets=datasets, enrichment=enrichment, held=held
+    )
     if cache is not None:
         cache.version = version
         cache.frame = frame
@@ -436,6 +441,7 @@ def _read_frame(
     datasets: DatasetStore | None,
     enrichment: EnrichmentLookup | None,
     led: bool = True,
+    held: HeldVersions | None = None,
 ) -> ResolvedFrame:
     file = version.files.get("parquet")
     if file is None or file.bytes <= 0:
@@ -453,8 +459,14 @@ def _read_frame(
     table = read_canonical_frame_table(data)
     document = canonical_frame_document(table)
     # The lineage read keeps the bound request deadline, as the label read below does.
-    manifest = chart_manifest(version, datasets=datasets, deadline=bounded_deadline(None))
-    data_built_at = _data_built_at(version, datasets=datasets)
+    manifest = chart_manifest(
+        version, datasets=datasets, deadline=bounded_deadline(None), held=held
+    )
+    data_built_at = (
+        _data_built_at(version, datasets=datasets)
+        if held is None
+        else held.data_built_at[version.version_id]
+    )
     continuation = frame_continuation(manifest=manifest)
     resolved = version.resolved_periods or {}
     period, rule = resolved.get("period"), resolved.get("rule")
@@ -464,6 +476,7 @@ def _read_frame(
         datasets=datasets,
         enrichment=enrichment,
         led=led,
+        held=held,
     )
     labels.update(
         (ref, label)
@@ -491,6 +504,7 @@ def _labels(
     datasets: DatasetStore | None,
     enrichment: EnrichmentLookup | None,
     led: bool,
+    held: HeldVersions | None = None,
 ) -> dict[str, str]:
     """The graph's label of each node `frame` names, and the name of each variable that a step of
     `version` wrote (`variable_names.variable_labels`), under its id with `dcid:` and without. With
@@ -520,6 +534,7 @@ def _labels(
         deadline=bounded_deadline(None),
         units=unit_texts(frame),
         led=led,
+        lineage=None if held is None else held.lineage,
     )
     return {**bare, **{f"dcid:{ref}": label for ref, label in bare.items()}}
 
@@ -580,42 +595,51 @@ def unit_texts(frame: Frame) -> list[str]:
 
 
 def chart_manifest(
-    version: Version, *, datasets: DatasetStore | None, deadline: float | None = None
+    version: Version,
+    *,
+    datasets: DatasetStore | None,
+    deadline: float | None = None,
+    held: HeldVersions | None = None,
 ) -> Mapping[str, object]:
-    """Use recorded input lineage when a derived version has no native manifest. The lineage
-    read's connection borrow ends by `deadline`, a `time.monotonic` instant, when one is given."""
+    """Use recorded input lineage when a derived version has no native manifest. The lineage is what
+    `held` has of it, or is read from `datasets`, whose connection borrow ends by `deadline`, a
+    `time.monotonic` instant, when one is given."""
     if version.manifest is not None:
         return version.manifest
     manifest: dict[str, object] = {"computed": bool(version.inputs)}
-    if datasets is None or not version.inputs:
+    if not version.inputs:
+        return manifest
+    if held is not None:
+        return manifest | _under(version, sources=held.sources)
+    if datasets is None:
         return manifest
 
+    from dfo_apis.datasets.analysis.builds.held_versions import read_sources
+
+    with datasets.transaction(deadline=deadline) as tx:
+        return manifest | _under(version, sources=functools.partial(read_sources, tx))
+
+
+def _under(version: Version, *, sources: Callable[[Sequence[str]], Sources]) -> dict[str, object]:
+    """The continuations and the citations of the versions under `version`."""
     from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
-    from dfo_apis.stores.database.v2_versions import Lineage, get_lineages
 
     citations: dict[str, Mapping[str, object]] = {}
-    with datasets.transaction(deadline=deadline) as tx:
 
-        def read(ids: Sequence[str]) -> Mapping[str, Lineage]:
-            lineages = get_lineages(tx, ids)
-            roots = [version_id for version_id, found in lineages.items() if found.has_manifest]
-            if roots:
-                rows = tx.fetch_all(
-                    "SELECT manifest -> 'citation' AS citation FROM datasets.v2_version "
-                    "WHERE id = ANY(%s) ORDER BY id",
-                    (roots,),
-                )
-                for row in rows:
-                    for ref, citation in citation_sources_by_ref(row).items():
-                        citations.setdefault(ref, citation)
-            return lineages
+    def read(ids: Sequence[str]) -> Mapping[str, Lineage]:
+        lineages, cited = sources(ids)
+        for version_id in sorted(cited):
+            for ref, citation in citation_sources_by_ref(cited[version_id]).items():
+                citations.setdefault(ref, citation)
+        return lineages
 
-        continuations = input_continuations(
-            (version.inputs[name] for name in sorted(version.inputs)), read=read
-        )
-    manifest["continuations"] = [entry.as_entry() for entry in continuations]
-    manifest["citation"] = {"sources": list(citations.values())}
-    return manifest
+    continuations = input_continuations(
+        (version.inputs[name] for name in sorted(version.inputs)), read=read
+    )
+    return {
+        "continuations": [entry.as_entry() for entry in continuations],
+        "citation": {"sources": list(citations.values())},
+    }
 
 
 def _patch(

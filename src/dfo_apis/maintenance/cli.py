@@ -1325,6 +1325,7 @@ from dfo_apis.maintenance.upkeep import (
     takedown_command,
     withdraw_component_command,
 )
+from dfo_apis.presentation.store.v2_component_reads import COMPONENT_ID
 from dfo_apis.stores.database.same_data import SEARCH_LIMIT
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
 from dfo_apis.stores.specs.derived import OPERATIONS
@@ -1423,7 +1424,7 @@ def _words(value: str) -> str:
 
 
 def _component_id(value: str) -> str:
-    if re.fullmatch(r"comp_[0-9A-HJKMNP-TV-Z]{26}", value) is None:
+    if COMPONENT_ID.fullmatch(value) is None:
         raise argparse.ArgumentTypeError(f"{value!r} is not a comp_ id")
     return value
 

@@ -44,10 +44,13 @@ from dfo_apis.presentation.components.write import (
 from dfo_apis.presentation.shares.mapped_titles import closed_with_card, without_withdrawn_titles
 from dfo_apis.presentation.store.ids import mint_v2_component_id
 from dfo_apis.presentation.store.v2_component_reads import (
+    COMPONENT_ID,
+    ROWS_KINDS,
     ComponentRevision,
     OwnerKind,
     StoredComponent,
     component_revision,
+    component_revisions,
     external_legacy_slots,
     live_pages,
     page_items,
@@ -62,10 +65,14 @@ from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, component_caller
 from dfo_apis.v2.checks import _check_origin, json_body
+from dfo_apis.v2.component_page import (
+    EDITING_MEMBERS,
+    missing,
+    response_body,
+    revision_body,
+)
 from dfo_apis.v2.component_render import encoded, stored_payload
 from dfo_apis.v2.components import (
-    EDITING_MEMBERS,
-    _missing,
     _owner,
     _owns,
     _run_read,
@@ -73,8 +80,6 @@ from dfo_apis.v2.components import (
     component_href,
     item_problem,
     matched_state,
-    response_body,
-    revision_body,
     state_part,
     validator_cache_control,
     withdrawal_validator,
@@ -100,7 +105,6 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
-_COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
 _IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_-]{16,128}")
 _CONFLICT_DETAIL = "The component changed since you read it. Read it again, then send the change."
 
@@ -312,7 +316,7 @@ def _source(
             drawn = head.dataset.latest_version
         version = available_version(tx, dataset_id=dataset, version_id=drawn)
     body["source"] = {"dataset": dataset} | ({"version": fixed} if fixed is not None else {})
-    if body["kind"] in {"line", "bar", "table", "key_number"}:
+    if body["kind"] in ROWS_KINDS:
         _check_selection(runtime, version, kind=body["kind"], state=body)
     return dataset, fixed, version.version_id
 
@@ -346,13 +350,11 @@ def _visible_members(
 ) -> dict[str, ComponentRevision]:
     """Those of `item_ids` that `caller` may put on a page, by id."""
     external_slots = external_legacy_slots(tx, list(item_ids), page_id=page_id)
+    asked = [(item_id, None) for item_id in item_ids if item_id not in external_slots]
     members = {
-        item_id: member
-        for item_id in item_ids
-        if item_id not in external_slots
-        and (member := component_revision(tx, item_id)) is not None
-        and not member.withdrawn_at
-        and (member.public or _owns(caller, member))
+        member.id: member
+        for member in component_revisions(tx, asked).values()
+        if not member.withdrawn_at and (member.public or _owns(caller, member))
     }
     for item_id, _ in closed_with_card(tx, list(members.values())):
         del members[item_id]
@@ -378,7 +380,7 @@ def _check_kind(body: Mapping[str, Any]) -> None:
         raise ProblemError(
             "request_invalid", detail="The source or items do not belong to this component kind."
         )
-    if "select" in body and kind not in {"line", "bar", "key_number", "table"}:
+    if "select" in body and kind not in ROWS_KINDS:
         raise ProblemError(
             "request_invalid", detail="Only charts and tables take a selection.", pointer="/select"
         )
@@ -652,15 +654,15 @@ def _conflict(component: ComponentRevision) -> ProblemError:
 def _existing(store: DatasetStore, component_id: str, *, shown: bool = False) -> ComponentRevision:
     """The current revision of the component. With `shown`, one a read answers 404 for because its
     v1 card was withdrawn (`closed_with_card`) is missing here too."""
-    if not _COMPONENT_ID.fullmatch(component_id):
-        raise _missing()
+    if not COMPONENT_ID.fullmatch(component_id):
+        raise missing()
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         component = component_revision(tx, component_id)
         if component is None:
-            raise _missing()
+            raise missing()
         # A withdrawn component answers 410, as on a read.
         if shown and component.withdrawn_at is None and closed_with_card(tx, [component]):
-            raise _missing()
+            raise missing()
     return component
 
 
@@ -1053,7 +1055,7 @@ def _withdraw(
     _required_owner(caller)
     component = _existing(presentation, component_id)
     if not _owns(caller, component):
-        raise _missing()
+        raise missing()
     match = _if_match(request)
     key = _request_key({"if_match": match})
     owner = _owner_model(_owner(caller))
@@ -1166,11 +1168,13 @@ def _saved_items(tx: Transaction, page: ComponentRevision) -> tuple[PageItem, ..
     )
 
 
-def _has_readers(tx: Transaction, item: PageItem) -> bool:
-    """Whether readers of a page can see `item`, or could until it was withdrawn, which leaves an
-    item its place."""
-    member = component_revision(tx, item.id, revision=item.revision)
-    return member is not None and (member.public or member.withdrawn_at is not None)
+def _with_readers(tx: Transaction, items: Collection[PageItem]) -> set[tuple[str, int | None]]:
+    """Those of `items` that readers of a page can see, or could until they were withdrawn, which
+    leaves an item its place."""
+    found = component_revisions(tx, [(item.id, item.revision) for item in items])
+    return {
+        ref for ref, member in found.items() if member.public or member.withdrawn_at is not None
+    }
 
 
 def _edited_items(
@@ -1201,6 +1205,8 @@ def _edited_items(
                 detail="Keep all occurrences of a card with different saved drawings or remove them all.",
                 pointer="/items",
             )
+    unshown = [item for item_id in counts.keys() - shown for item in saved[item_id]]
+    with_readers = _with_readers(tx, unshown) if published else set()
     result: list[PageItem] = []
     problems: dict[int, ProblemError] = {}
     for place, item_id in enumerate(requested):
@@ -1213,7 +1219,7 @@ def _edited_items(
             problems[place] = _item_missing()
         else:
             item = drawings.popleft() if len(drawings) > 1 else drawings[0]
-            if published and item_id not in shown and not _has_readers(tx, item):
+            if published and item_id not in shown and (item.id, item.revision) not in with_readers:
                 problems[place] = _item_unpublished()
             result.append(item)
     if problems:
@@ -1233,10 +1239,9 @@ def _fix_items(
     live ones on the version they draw, and those versions, which the page must keep. An item
     whose source already names its version needs no edit, and is kept as a saved drawing is."""
     with presentation.transaction(deadline=bounded_deadline(None)) as tx:
-        originals = {
-            item.id: component_revision(tx, item.id) for item in refs if item.revision is None
-        }
-        closed = closed_with_card(tx, [each for each in originals.values() if each is not None])
+        live = [(item.id, item.revision) for item in refs if item.revision is None]
+        originals = {each.id: each for each in component_revisions(tx, live).values()}
+        closed = closed_with_card(tx, list(originals.values()))
     edits: list[Edit] = []
     frozen: dict[str, PageItem] = {}
     kept: set[str] = set()
@@ -1358,7 +1363,7 @@ def _writable(
         _required_owner(caller)
     component = _existing(presentation, component_id, shown=True)
     if not (curates and component.public) and not _owns(caller, component):
-        raise _missing()
+        raise missing()
     if component.withdrawn_at is not None:
         raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
     if component.kind == "citation":

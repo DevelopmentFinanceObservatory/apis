@@ -87,7 +87,12 @@ from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2.citation_links import landing_page
-from dfo_apis.v2.component_render import attach_drawing, version_payload
+from dfo_apis.v2.component_render import (
+    Card,
+    attach_drawing,
+    read_drawings,
+    version_payload,
+)
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.versions import wire_time
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
@@ -2708,9 +2713,18 @@ def test_the_daily_refresh_checks_an_earlier_version_that_a_card_is_fixed_to(rig
         frame_content_version=None,
         editing_state={},
     )
-    card = {"source": {"dataset": faulty, "version": stored}, "drawn_on": {"version": stored}}
+    component.editing_state["source"] = {"dataset": faulty, "version": stored}
+    card = {**component.editing_state, "drawn_on": {"version": stored}}
     with rig.runtime.request_scope():
-        attach_drawing(card, component, runtime=rig.runtime, legacy_frames=lambda: None)
+        [drawn], reads, _ = read_drawings([Card(component)], runtime=rig.runtime, describe=False)
+        attach_drawing(
+            card,
+            Card(component),
+            drawn,
+            runtime=rig.runtime,
+            legacy_frames=lambda: None,
+            reads=reads,
+        )
     assert [each["params"]["cause"] for each in card["warnings"] if "params" in each] == [
         "stock_added_over_years"
     ]
@@ -6512,8 +6526,16 @@ def _described(rig, version_id: str, *, kind: str = "bar", intent: dict | None =
     with rig.store.transaction() as tx:
         version = v2_versions.get_version(tx, version_id)
     assert version is not None
-    state = {"select": {"intent": intent or {}}}
-    revision = SimpleNamespace(id="comp_" + "0" * 26, revision=2, editing_state=state)
+    source = {"dataset": version.dataset_id, "version": version_id}
+    state = {"select": {"intent": intent or {}}, "source": source}
+    revision = SimpleNamespace(
+        id="comp_" + "0" * 26,
+        revision=2,
+        kind=kind,
+        current=True,
+        drawn_on=version_id,
+        editing_state=state,
+    )
     with rig.runtime.request_scope():
         runtime = replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
         drawn = {
@@ -6523,7 +6545,7 @@ def _described(rig, version_id: str, *, kind: str = "bar", intent: dict | None =
                 kind=kind,
                 state=state,
                 revision=revision,
-                describe_by=time.monotonic() + 60 if described else None,
+                reads=read_drawings([Card(revision)], runtime=runtime, describe=described)[1],
             )
             for described in (True, False)
         }

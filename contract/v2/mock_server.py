@@ -151,6 +151,7 @@ def digest_tag(content: bytes) -> str:
 STATE_HEX = 16
 CURATOR_TOKEN = "trial-curator"
 ENVELOPE_BYTES = 2 * 1024 * 1024
+PAGE_BYTES = 8 * 1024 * 1024
 OWNER_TAG = re.compile(rf'"([0-9a-f]{{{STATE_HEX}}})(?:[0-9a-f]{{64}})?"')
 
 
@@ -2393,41 +2394,36 @@ def get_component(ctx: Ctx, id: str) -> Response:
         return Response(image, media_type="image/png", headers=headers)
     if expand and body.get("items"):
         pins = component["revs"][body["revision"] - 1].get("_pins", {})
-        drawn, bad = expanded(ctx, body["items"], pins, state)
-        if bad:
-            return bad
-        body["items"] = drawn
+        body["items"], problems = expanded(ctx, body["items"], pins)
+        if problems:
+            body["problems"] = problems
     return ctx.json(body, cache=cache, digest=True, state=state)
 
 
-def expanded(
-    ctx: Ctx, items: list[str], pins: dict[str, int], state: str | None
-) -> tuple[list, Response | None]:
-    """Each item drawn in place, or its id where no anonymous caller could read it or its own
-    drawing exceeds `ENVELOPE_BYTES`. A second such drawing refuses the page, and so do drawn
-    items that together exceed the bound."""
+def expanded(ctx: Ctx, items: list[str], pins: dict[str, int]) -> tuple[list, list[dict]]:
+    """Each item drawn in place, or its id where no anonymous caller could read it or its drawing
+    exceeds `ENVELOPE_BYTES`, or `PAGE_BYTES` with those before it, and the problem of each that
+    stays an id."""
     out: list = []
-    drawn = oversize = 0
-    for item in items:
+    problems = []
+    drawn = 0
+    for place, item in enumerate(items):
         component = ctx.world.components[item]
         view = component_view(ctx.world, component, pins.get(item))
-        if component.get("withdrawn") or not component["revs"][-1]["published"]:
-            out.append(item)
-            continue
         size = len(json.dumps(view, ensure_ascii=False).encode())
-        if size > ENVELOPE_BYTES:
-            oversize += 1
-            out.append(item)
+        if not component["revs"][-1]["published"]:
+            code, action = "not_found", "stop"
+        elif component.get("withdrawn"):
+            code, action = "component_withdrawn", "stop"
+        elif size > ENVELOPE_BYTES or drawn + size > PAGE_BYTES:
+            code, action = "select_limit_exceeded", "fix"
         else:
             drawn += size
             out.append(view)
-        if oversize > 1 or drawn > ENVELOPE_BYTES:
-            return [], ctx.problem(
-                "select_limit_exceeded",
-                "The component response must fit in 2 MiB. Read its items separately.",
-                current=state and f'"{state}"',
-            )
-    return out, None
+            continue
+        out.append(item)
+        problems.append({"pointer": f"/items/{place}", "code": code, "action": action})
+    return out, problems
 
 
 def owns(ctx: Ctx, component: dict) -> bool:

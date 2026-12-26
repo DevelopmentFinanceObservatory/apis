@@ -48,6 +48,7 @@ from dfo_apis.presentation.config import PresentationSettings
 from dfo_apis.presentation.reads.live import LiveFrames, build_live_frame_store
 from dfo_apis.presentation.store.provider import close_shared_pool, shared_pool
 from dfo_apis.presentation.store.revisions import MappedRevisionStore, SeesWithdrawn
+from dfo_apis.presentation.store.v2_component_reads import ROWS_KINDS
 from dfo_apis.presentation.store.v2_components import Row, SubjectInactive, owner_of
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedReads
 from dfo_apis.stores.artifacts.store import Tier
@@ -369,7 +370,7 @@ def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> int | 
             that found the graph down it raises before the frame is opened.
     """
     kind = cast(str, row["kind"])
-    if kind not in {"line", "bar", "table", "key_number"}:
+    if kind not in ROWS_KINDS:
         return None
     labels = deps.labels if deps.labels is not None else _label_reads(deps)
     labels.require_graph()

@@ -8,6 +8,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from dfo_apis.datasets.analysis.builds.variable_names import ReadLineage
 from dfo_apis.datasets.doors.minting.definition import sdmx_deadline
 from dfo_apis.presentation.components import row_projection
 from dfo_apis.presentation.components.selection import (
@@ -41,6 +42,7 @@ def served_rows(
     version: Version | None,
     component: str | None = None,
     names: Mapping[str, str] | None = None,
+    lineage: ReadLineage | None = None,
 ) -> list[dict[str, Any]]:
     """A component's `payload.rows` (`row_projection.served_rows`), the rows of `version`, `None`
     for a saved v1 card on a frame with no v2 version, with the label read
@@ -48,7 +50,8 @@ def served_rows(
     (`definition.sdmx_deadline`). A read
     of `component` refused for the bound logs `component_rows_over_bound` at warning with
     the component, its projected rows and their bytes (`selection.envelope_bytes`), so a card
-    whose labels outgrew the bound is found.
+    whose labels outgrew the bound is found. `lineage` reads what is under `version` where the
+    caller holds it.
 
     Raises:
         ProblemError: a retryable `503 service_unavailable` with `Retry-After` when the graph
@@ -68,6 +71,7 @@ def served_rows(
             deadline=deadline,
             datasets=runtime.store,
             names=names,
+            lineage=lineage,
         )
     except GraphReadError:
         raise _labels_unavailable() from None

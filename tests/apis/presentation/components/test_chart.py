@@ -459,9 +459,9 @@ def test_component_draw_scope_decodes_a_shared_frame_once(monkeypatch: pytest.Mo
     decode = chart._read_frame
     decoded = []
 
-    def count_decode(stream, *, version, datasets, enrichment):
+    def count_decode(stream, *, version, **options):
         decoded.append(version.version_id)
-        return decode(stream, version=version, datasets=datasets, enrichment=enrichment)
+        return decode(stream, version=version, **options)
 
     monkeypatch.setattr(chart, "_read_frame", count_decode)
     with component_draw_scope():

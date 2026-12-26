@@ -19,6 +19,7 @@ import pyarrow as pa
 from dfo_frame_grammar import UNIT_COLUMN, Frame, unit_cell_array, unit_cell_from_json
 
 from dfo_apis.datasets.analysis.builds.variable_names import (
+    ReadLineage,
     frame_codes,
     frame_variables,
     variable_labels,
@@ -62,6 +63,7 @@ def read_enrichment(
     deadline: float | None,
     datasets: DatasetStore | None = None,
     names: Mapping[str, str] | None = None,
+    lineage: ReadLineage | None = None,
 ) -> CsvEnrichment:
     """The enrichment of the rows of `table`, read from the graph when they are served: the
     fields of the nodes the rows name (`facts.frame_refs`, `facts.read_entity_fields`), read
@@ -70,8 +72,10 @@ def read_enrichment(
     `version`, the version the rows are of, gave its native units (`version_price_basis`), none
     for a saved v1 card's rows of no v2 version. `datasets` holds the definitions that name the
     variables a calculation wrote (`variable_names.variable_labels`), so without it those variables
-    have no name. `names` are the labels of the variables, where the caller has read them. The read stops at `deadline`, an absolute `time.monotonic()` value, or at the graph
-    transport's timeout when it is `None`.
+    have no name. `lineage` reads them in place of `datasets` where the caller holds them, and
+    `names` are the labels of the variables, where the caller has read them. The read stops at
+    `deadline`, an absolute `time.monotonic()` value, or at the graph transport's timeout when it is
+    `None`.
 
     Raises:
         GraphReadError: the graph read failed.
@@ -87,6 +91,7 @@ def read_enrichment(
             datasets=datasets,
             enrichment=lookup,
             deadline=deadline,
+            lineage=lineage,
         )
     fields = {
         **fields,
@@ -137,6 +142,7 @@ def served_rows(
     deadline: float | None,
     datasets: DatasetStore | None = None,
     names: Mapping[str, str] | None = None,
+    lineage: ReadLineage | None = None,
 ) -> list[dict[str, Any]]:
     """`rows`, rows of a version's canonical Parquet as read (`selection.read_rows`,
     `stored_rows`), as route 11's JSON pages state them (`page_rows`), within the component
@@ -157,6 +163,7 @@ def served_rows(
             deadline=deadline,
             datasets=datasets,
             names=names,
+            lineage=lineage,
         )
     )
 
@@ -170,6 +177,7 @@ def projected_rows(
     deadline: float | None,
     datasets: DatasetStore | None = None,
     names: Mapping[str, str] | None = None,
+    lineage: ReadLineage | None = None,
 ) -> list[dict[str, Any]]:
     """`rows`, rows of `version`, as route 11's JSON pages state them (`page_rows`), before the
     component bound `served_rows` applies.
@@ -190,6 +198,7 @@ def projected_rows(
             deadline=deadline,
             datasets=datasets,
             names=names,
+            lineage=lineage,
         ),
     )
 

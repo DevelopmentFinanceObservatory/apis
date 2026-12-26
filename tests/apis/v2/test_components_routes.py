@@ -32,7 +32,7 @@ from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import PageReads
-from dfo_apis.v2.versions import encode_page_token
+from dfo_apis.v2.versions import VersionStates, encode_page_token
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -86,16 +86,14 @@ class Store:
         yield self
 
     def fetch_one(self, sql, args=()):
-        if "s.mode = 'snapshot'" in sql:
-            return {"snapshot": True} if args in self.snapshot_shares else None
-        if "v2_component_map" in sql:
-            return {"id": NOTE, "authority": "v2"} if args == (OLD,) else None
-        assert "v2_component_revision" in sql, sql
-        revision, key = args
+        assert "v2_component_map" in sql, sql
+        return {"id": NOTE, "authority": "v2"} if args == (OLD,) else None
+
+    def _component(self, key, asked):
         head = self.heads.get(key)
         if head is None:
             return None
-        revision = revision or head["current_revision"]
+        revision = asked or head["current_revision"]
         editing = self.revisions.get((key, revision))
         return (
             None
@@ -103,6 +101,7 @@ class Store:
             else {
                 **head,
                 "revision": revision,
+                "asked_revision": asked,
                 "editing_state": editing,
                 "drawn_version": None,
             }
@@ -128,6 +127,12 @@ class Store:
         ]
 
     def fetch_all(self, sql, args=()):
+        if "s.mode = 'snapshot'" in sql:
+            pages, shares = args
+            asked = zip(shares, pages, strict=True)
+            return [
+                {"comp_id": page} for share, page in asked if (share, page) in self.snapshot_shares
+            ]
         if "v2_component_map" in sql or "presentation.component_revision" in sql:
             # No v1 card here has a map row or a stored revision.
             return []
@@ -138,10 +143,13 @@ class Store:
                 for page, item in zip(pages, items, strict=True)
                 if item in self.live_nested
             ]
+        if "AS asked_revision" in sql:
+            found = (self._component(*each) for each in zip(*args, strict=True))
+            return [row for row in found if row is not None]
         if "unnest(" in sql:
             if "v2_page_item" in sql:
                 return [
-                    {"page_id": key, **item}
+                    {"page_id": key, "page_revision": revision, **item}
                     for key, revision in zip(*args, strict=True)
                     for item in self._page_items(key, revision)
                 ]
@@ -151,10 +159,6 @@ class Store:
                 for key, ceiling in zip(*args, strict=True)
                 for entry in self._entries(key, ceiling)
             ]
-        if "v2_page_item" in sql:
-            return self._page_items(*args)
-        if "COALESCE((editing_state" in sql:
-            return self._entries(*args)
         assert "c.withdrawn_at IS NULL" in sql, sql
         if "c.owner_kind" in sql:
             candidates = [key for key, head in self.heads.items() if head["owner"] == args[1]]
@@ -162,9 +166,7 @@ class Store:
             candidates = [key for key, head in self.heads.items() if head["listed"]]
         if "c.created_at <" in sql:
             candidates = [key for key in candidates if key > args[-2]]
-        return [
-            self.fetch_one("v2_component_revision", (None, key)) for key in candidates[: args[-1]]
-        ]
+        return [self._component(key, None) for key in candidates[: args[-1]]]
 
 
 _REFRESH = "refresh-fixture-secret"
@@ -290,9 +292,19 @@ def test_page_expansion_uses_the_saved_revision_and_requires_current_public_visi
     assert other.status_code == 200
     assert other.json()["items"][0] == NOTE
     assert other.headers["etag"] != expanded.headers["etag"]
+    unread = {"pointer": "/items/0", "code": "not_found", "action": "stop"}
+    assert other.json()["problems"] == [unread]
+    assert NOTE not in other.headers["cache-tag"].split(",")
+    # A private item, withdrawn or not, is given as one that does not exist.
+    head = store.heads.pop(NOTE)
+    assert client.get(path).content == other.content
+    store.heads[NOTE] = head | {"withdrawn_at": NOW}
+    assert client.get(path).content == other.content
 
-    store.heads[NOTE].update(published=True, withdrawn_at=NOW)
-    assert client.get(path).json()["items"][0] == NOTE
+    store.heads[NOTE]["published"] = True
+    page = client.get(path).json()
+    assert page["items"][0] == NOTE
+    assert page["problems"] == [unread | {"code": "component_withdrawn"}]
     assert client.get(f"/v2/components/{NOTE}").status_code == 410
 
 
@@ -453,8 +465,10 @@ def mapped_component(monkeypatch):
         legacy_frame_spec_id=frame["spec_id"],
         legacy_frame_content_version=frame["content_version"],
     )
-    monkeypatch.setattr(component_render, "pinned_version_under", lambda *_: None)
-    monkeypatch.setattr(component_render, "get_version", lambda *_: None)
+    monkeypatch.setattr(component_render, "pinned_versions_under", lambda *_: {})
+    monkeypatch.setattr(
+        component_render, "version_states", lambda *_: VersionStates({}, {}, {}, None)
+    )
     monkeypatch.setattr(
         LivePresentationStore,
         "read_revision",
@@ -877,14 +891,16 @@ def test_the_legacy_drawing_refuses_a_component_with_no_original_drawing(legacy_
 )
 @pytest.mark.parametrize(
     ("path", "drawn_by"),
-    [(DRAWING_PATH, "attach_drawing"), (LEGACY_PATH, "legacy_card_projection")],
+    [
+        (DRAWING_PATH, "component_page.attach_drawing"),
+        (LEGACY_PATH, "components.legacy_card_projection"),
+    ],
     ids=["drawing", "legacy"],
 )
 def test_a_first_party_drawing_answers_each_410_its_operation_lists(
     legacy_card, monkeypatch, path, drawn_by, code
 ):
     """The conformance check on every response refuses a code the operation leaves out."""
-    from dfo_apis.v2 import components
 
     def refuse(*_, **__):
         raise ProblemError(code)
@@ -892,7 +908,7 @@ def test_a_first_party_drawing_answers_each_410_its_operation_lists(
     if code == "component_withdrawn":
         legacy_card.heads[NOTE]["withdrawn_at"] = NOW
     else:
-        monkeypatch.setattr(components, drawn_by, refuse)
+        monkeypatch.setattr(f"dfo_apis.v2.{drawn_by}", refuse)
     gone = _client(legacy_card).get(path.format(component_id=NOTE), headers=_FIRST_PARTY)
     assert (gone.status_code, gone.json()["code"]) == (410, code)
 
@@ -900,10 +916,10 @@ def test_a_first_party_drawing_answers_each_410_its_operation_lists(
 def test_an_owner_gets_a_withdrawal_validator_for_a_response_over_the_size_limit(
     tmp_path, monkeypatch
 ):
-    from dfo_apis.v2 import components
+    from dfo_apis.v2 import component_page
 
     headers = install_signer(tmp_path, monkeypatch)
-    monkeypatch.setattr(components, "ROW_ENVELOPE_BYTES", 10)
+    monkeypatch.setattr(component_page, "ROW_ENVELOPE_BYTES", 10)
     client = _client(Store())
     path = f"/v2/components/{NOTE}"
     refused = client.get(path, headers=headers())
@@ -923,7 +939,7 @@ def test_a_writers_read_is_never_shared_and_its_problems_have_the_validator(
     check has the validator, a connection borrow that times out included. An anonymous reader's
     tag is the body digest alone, and their problems have none."""
     from dfo_apis.stores.database.errors import PoolTimeoutError
-    from dfo_apis.v2 import components
+    from dfo_apis.v2 import component_page, components
 
     mint = install_signer(tmp_path, monkeypatch)
     writer = (
@@ -958,7 +974,7 @@ def test_a_writers_read_is_never_shared_and_its_problems_have_the_validator(
         def fails(*_args, _error=error, _reason=reason, **_kwargs):
             raise _error(_reason)
 
-        monkeypatch.setattr(components, "attach_drawing", fails)
+        monkeypatch.setattr(component_page, "attach_drawing", fails)
         for form in forms:
             refused = client.get(form, headers=writer)
             assert refused.status_code in (422, 503), refused.text
@@ -969,83 +985,89 @@ def test_a_writers_read_is_never_shared_and_its_problems_have_the_validator(
             assert "etag" not in public.headers and "current" not in public.json()
 
 
-def test_an_undrawable_page_item_remains_an_id_and_retryable_errors_propagate(monkeypatch):
-    from dfo_apis.v2 import components
-    from dfo_apis.v2.problems import ProblemError
+_EXPANDED = [(f"/v2/components/{PAGE}?expand=items", {}), (_drawing(PAGE), _FIRST_PARTY)]
 
-    draw = components.attach_drawing
-    failure = "binding_invalid"
 
-    undrawable = {NOTE}
+@pytest.mark.parametrize(("path", "headers"), _EXPANDED, ids=["public", "drawing"])
+def test_an_item_that_cannot_be_drawn_stays_an_id_with_its_problem(monkeypatch, path, headers):
+    """Whatever its problem is, but for a store that does not answer, which fails the page."""
+    from dfo_apis.v2 import component_page
+    from dfo_apis.v2.component_render import StoreOutage
 
-    def draw_item(body, component, **options):
-        if component.id in undrawable:
-            raise ProblemError(failure)
-        return draw(body, component, **options)
+    draw = component_page.attach_drawing
+    undrawable, failure = {NOTE}, ProblemError("binding_invalid")
 
-    monkeypatch.setattr(components, "attach_drawing", draw_item)
+    def draw_item(body, card, drawn, **options):
+        if card.component.id in undrawable:
+            raise failure
+        return draw(body, card, drawn, **options)
+
+    monkeypatch.setattr(component_page, "attach_drawing", draw_item)
     client = _client(Store())
-    path = f"/v2/components/{PAGE}?expand=items"
-    for failure in ("binding_invalid", "select_limit_exceeded", "service_unavailable"):
-        response = client.get(path)
-        if failure == "service_unavailable":
-            assert (response.status_code, response.json()["code"]) == (503, failure)
-        else:
-            assert response.status_code == 200, response.text
-            first, second = response.json()["items"]
-            assert first == NOTE and second["id"] == OTHER
-            assert NOTE in response.headers["cache-tag"].split(",")
+    for code, action in (
+        ("binding_invalid", "fix"),
+        ("select_limit_exceeded", "fix"),
+        ("capacity_exhausted", "retry"),
+    ):
+        failure = ProblemError(code)
+        response = client.get(path, params={"expand": "items"}, headers=headers)
+        assert response.status_code == 200, response.text
+        first, second = response.json()["items"]
+        assert first == NOTE and second["id"] == OTHER
+        problem = {"pointer": "/items/0", "code": code, "action": action}
+        assert response.json()["problems"] == [problem]
+        assert NOTE in response.headers["cache-tag"].split(",")
+        # A problem that passes is not kept for the next reader.
+        private = bool(headers) or action == "retry"
+        assert ("no-store" in response.headers["cache-control"]) == private
 
-    # Each item refused for its own bound was drawn in full, so a second one ends the read.
     undrawable = {NOTE, OTHER}
-    for code, status in (("binding_invalid", 200), ("select_limit_exceeded", 422)):
-        failure = code
-        response = client.get(path)
-        assert response.status_code == status, response.text
+    response = client.get(path, params={"expand": "items"}, headers=headers)
+    assert response.json()["items"] == [NOTE, OTHER]
+    assert [each["pointer"] for each in response.json()["problems"]] == ["/items/0", "/items/1"]
+
+    failure = StoreOutage("The store did not answer.")
+    response = client.get(path, params={"expand": "items"}, headers=headers)
+    assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
 
 
+@pytest.mark.parametrize(("path", "headers"), _EXPANDED, ids=["public", "drawing"])
 @pytest.mark.parametrize(
-    ("column", "status"),
-    [("stat_var_label", 200), ("provenance_label", 200), ("note", 422)],
-    ids=["variable-name", "source-name", "cell"],
+    ("column", "characters", "page_bytes", "fits"),
+    [
+        ("stat_var_label", 2_200_000, 8_000_000, [True, True]),
+        ("provenance_label", 2_200_000, 8_000_000, [True, True]),
+        ("note", 2_200_000, 8_000_000, [False, True]),
+        ("note", 1_200_000, 8_000_000, [True, True]),
+        ("note", 1_200_000, 1_000_000, [False, True]),
+    ],
+    ids=["variable-name", "source-name", "cell", "in-the-bounds", "over-the-page"],
 )
-def test_an_expanded_page_is_bounded_without_its_items_variable_names(monkeypatch, column, status):
-    """Two items that together pass 2 MiB by `column` alone."""
-    from dfo_apis.v2 import components
+def test_a_page_has_one_bound_for_an_item_and_one_for_them_all(
+    monkeypatch, path, headers, column, characters, page_bytes, fits
+):
+    """An item over either stays an id, and the next one is drawn."""
+    from dfo_apis.v2 import component_page
 
-    draw = components.attach_drawing
+    draw = component_page.attach_drawing
 
-    def draw_rows(body, component, **options):
-        version = draw(body, component, **options)
-        if component.id != PAGE:
+    def draw_rows(body, card, drawn, **options):
+        version = draw(body, card, drawn, **options)
+        if card.component.id == NOTE:
             row = {"stat_var": "Amount_ODA", "stat_var_label": None, "time_period": "2024"}
-            row |= {"value": 1.0, column: "x" * 1_200_000}
+            row |= {"value": 1.0, column: "x" * characters}
             body["payload"] = {"rows": [row]}
         return version
 
-    monkeypatch.setattr(components, "attach_drawing", draw_rows)
-    response = _client(Store()).get(f"/v2/components/{PAGE}?expand=items")
-    assert response.status_code == status, response.text[:500]
-
-
-def test_an_expanded_page_stops_drawing_items_once_its_body_cannot_fit(monkeypatch):
-    """The first item alone passes the bound, so the read refuses the page without drawing
-    the second."""
-    from dfo_apis.v2 import components
-
-    draw = components.attach_drawing
-    drawn: list[str] = []
-
-    def spy(body, component, **options):
-        drawn.append(component.id)
-        return draw(body, component, **options)
-
-    monkeypatch.setattr(components, "attach_drawing", spy)
-    monkeypatch.setattr(components, "ROW_ENVELOPE_BYTES", 10)
-    response = _client(Store()).get(f"/v2/components/{PAGE}?expand=items")
-    assert (response.status_code, response.json()["code"]) == (422, "select_limit_exceeded")
-    assert "pointer" not in response.json()
-    assert drawn == [PAGE, NOTE]
+    monkeypatch.setattr(component_page, "attach_drawing", draw_rows)
+    monkeypatch.setattr(component_page, "PAGE_DRAWING_BYTES", page_bytes)
+    response = _client(Store()).get(path, params={"expand": "items"}, headers=headers)
+    assert response.status_code == 200, response.text[:500]
+    page = response.json()
+    assert [isinstance(item, dict) for item in page["items"]] == fits
+    assert [each["code"] for each in page.get("problems", ())] == (
+        [] if all(fits) else ["select_limit_exceeded"]
+    )
 
 
 def test_key_number_selects_the_latest_valued_period_from_parquet(monkeypatch):
@@ -1103,9 +1125,8 @@ def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
         2: [{**variable, "time_period": "2024", "value": 27, "label": "Uganda"}],
     }
 
-    def draw(
-        body, component, *, runtime, legacy_frames, frozen_revision=False, preview=None, describe_by
-    ):
+    def draw(body, card, drawn, *, runtime, legacy_frames, reads, preview=None):
+        component, frozen_revision = card.component, card.frozen_revision
         # The legacy frame reader uses the bound catalogue in this worker thread.
         assert current_catalogue() is catalogue
         assert preview is None
@@ -1116,7 +1137,7 @@ def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
             return "cv_" + str(component.revision) * 32
         return None
 
-    monkeypatch.setattr("dfo_apis.v2.components.attach_drawing", draw)
+    monkeypatch.setattr("dfo_apis.v2.component_page.attach_drawing", draw)
     client = _client(store, request_scope=lambda: bound_catalogue(catalogue))
     path = f"/v2/components/{NOTE}"
     current = client.get(path)
@@ -1181,10 +1202,10 @@ def test_a_chart_with_no_recoverable_rows_refuses_a_blank_png(monkeypatch):
     store.heads[NOTE]["kind"] = "table"
     store.revisions[(NOTE, 2)]["source"] = {"dataset": "spec_" + "0" * 32}
 
-    def no_rows(body, component, **options):
+    def no_rows(body, card, drawn, **options):
         body["payload"] = {"rows": []}
 
-    monkeypatch.setattr("dfo_apis.v2.components.attach_drawing", no_rows)
+    monkeypatch.setattr("dfo_apis.v2.component_page.attach_drawing", no_rows)
     response = _client(store).get(f"/v2/components/{NOTE}?format=png")
     assert response.status_code == 422
     assert response.json()["code"] == "binding_invalid"
@@ -1370,17 +1391,10 @@ def test_the_origin_of_a_refusal_whose_causes_form_a_cycle_is_the_last_new_one()
     assert _origin(first) is second
 
 
-def test_a_response_over_the_bound_leaves_out_descriptions_from_its_last_card():
-    """The rows and the cards stay, and a response that is over without any description is refused."""
-    from dfo_apis.v2 import components
+def test_the_bound_of_a_component_leaves_out_its_description():
+    from dfo_apis.v2 import component_page
 
-    third = "x" * (components.ROW_ENVELOPE_BYTES // 3)
-    page = {"items": [{"id": n, "title": third[:9], "description": {"t": third}} for n in range(4)]}
-
-    kept = json.loads(components._json_within_bound(page))
-
-    assert [item["id"] for item in kept["items"]] == [0, 1, 2, 3]
-    assert ["description" in item for item in kept["items"]] == [True, True, False, False]
-    assert components._json_within_bound({"title": third * 4, "description": {}}) is None
-    # One component read by itself keeps its description whatever its size.
-    assert "description" in json.loads(components._json_within_bound({"description": third * 4}))
+    long = "x" * (component_page.ROW_ENVELOPE_BYTES + 1)
+    described = component_page.json_within_bound({"description": long})
+    assert described is not None and "description" in json.loads(described)
+    assert component_page.json_within_bound({"title": long, "description": {}}) is None
