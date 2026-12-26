@@ -438,20 +438,29 @@ class Head:
     sources: tuple[VersionSource, ...] | None
 
 
+_HEAD_QUERY = (
+    f"SELECT {_DATASET_COLUMNS}, (SELECT coalesce(jsonb_agg(jsonb_build_object("
+    "'source', s.source, 'revision', s.revision, 'known_by', s.known_by) "
+    "ORDER BY s.source), '[]'::jsonb) FROM datasets.head_source s "
+    "WHERE s.dataset_id = d.dataset_id) AS sources FROM datasets.v2_dataset d WHERE d.dataset_id"
+)
+
+
 def get_head(tx: Transaction, dataset_id: str) -> Head | None:
     """The dataset row with its head's source revisions (`Head`), or `None` when there is no
     row. One statement reads both, so under READ COMMITTED a publication that commits between
     a caller's statements cannot pair this head with another observation's sources."""
-    row = tx.fetch_one(
-        f"SELECT {_DATASET_COLUMNS}, (SELECT coalesce(jsonb_agg(jsonb_build_object("
-        "'source', s.source, 'revision', s.revision, 'known_by', s.known_by) "
-        "ORDER BY s.source), '[]'::jsonb) FROM datasets.head_source s "
-        "WHERE s.dataset_id = d.dataset_id) AS sources "
-        "FROM datasets.v2_dataset d WHERE d.dataset_id = %s",
-        (dataset_id,),
-    )
-    if row is None:
-        return None
+    row = tx.fetch_one(f"{_HEAD_QUERY} = %s", (dataset_id,))
+    return None if row is None else _head(row)
+
+
+def get_heads(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, Head]:
+    """The `get_head` of each of `dataset_ids` that has a row, by id, in one read."""
+    rows = tx.fetch_all(f"{_HEAD_QUERY} = ANY(%s)", (sorted(set(dataset_ids)),))
+    return {head.dataset.dataset_id: head for head in map(_head, rows)}
+
+
+def _head(row: Mapping[str, object]) -> Head:
     fields = cast("dict[str, Any]", dict(row))
     recorded = cast("list[dict[str, Any]]", fields.pop("sources"))
     dataset = Dataset(**fields)
@@ -1512,6 +1521,19 @@ def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
         (version_id,),
     )
     return None if row is None else _version(row)
+
+
+def readable_replacements(tx: Transaction, version_ids: Collection[str]) -> dict[str, Version]:
+    """The `readable_replacement` of each of `version_ids` that has one, by id, in one read."""
+    if not version_ids:
+        return {}
+    rows = tx.fetch_all(
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = ANY(%s) "
+        "AND (expires_at IS NULL OR expires_at > now()) "
+        f"AND NOT {withdrawn_condition('v2_version.id')}",
+        (sorted(set(version_ids)),),
+    )
+    return {version.version_id: version for version in map(_version, rows)}
 
 
 def list_versions(

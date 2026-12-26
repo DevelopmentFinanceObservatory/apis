@@ -367,10 +367,42 @@ def dataset_stale_reasons(
     serving: ServingRelease | None,
     now: datetime,
 ) -> dict[str, StaleReason | None]:
-    """`dataset_stale_reason` of each of `heads`, by dataset id. One walk answers them all, so
-    a dataset that several of them reach is read once."""
-    judged = _walk(tx, heads, VersionReads(tx), serving=serving, now=now, settled=lambda _: False)
+    """`dataset_stale_reason` of each of `heads`, by dataset id. One walk answers them all, over
+    rows that are read a level of inputs at a time, so the reads grow with the depth of the
+    datasets and with nothing else."""
+    versions = VersionReads(tx)
+    reached = _read_ahead(tx, heads, versions)
+    judged = _walk(tx, reached, versions, serving=serving, now=now, settled=lambda _: False)
     return {head.dataset.dataset_id: judged(head) for head in heads}
+
+
+def _read_ahead(tx: Transaction, heads: Sequence[Head], versions: VersionReads) -> list[Head]:
+    """`heads` and those of every dataset they follow, with what a walk of them reads of their
+    versions left in `versions`."""
+    reached = {head.dataset.dataset_id: head for head in heads}
+    level = list(heads)
+    while level:
+        latest = {each for head in level if (each := head.dataset.latest_version) is not None}
+        refused = {
+            read
+            for head in level
+            if (refusal := Refusal.of(head.dataset)) is not None
+            for read in refusal.inputs.values()
+            if read is not None
+        }
+        under = versions.many(latest | refused)
+        while under:
+            under = versions.many({each for row in under for each in row.inputs.values()})
+        calculated = [
+            head.dataset.dataset_id
+            for head, row in ((head, versions.get(head.dataset.latest_version)) for head in level)
+            if (row is not None and row.inputs) or Refusal.of(head.dataset) is not None
+        ]
+        followed = versions.follow(calculated)
+        unread = {each for inputs in followed for each in inputs.values()} - reached.keys()
+        level = list(v2_versions.get_heads(tx, unread).values()) if unread else []
+        reached |= {head.dataset.dataset_id: head for head in level}
+    return list(reached.values())
 
 
 def _walk(
@@ -496,6 +528,12 @@ class VersionReads:
             self._followed[dataset_id] = _followed_inputs(self._tx, dataset_id)
         return self._followed[dataset_id]
 
+    def follow(self, dataset_ids: Sequence[str]) -> list[dict[str, str]]:
+        """The inputs that each of `dataset_ids` follows."""
+        if unread := sorted(set(dataset_ids) - self._followed.keys()):
+            self._followed |= _inputs_followed_by(self._tx, unread)
+        return [self._followed[each] for each in dataset_ids]
+
     def under_other_rules(self, version: Version) -> bool:
         """Whether `version` was made under earlier build rules, or under other rows of the declared
         tables for the series it read."""
@@ -534,16 +572,26 @@ def serves_excluded_head(tx: Transaction, dataset: Dataset) -> bool:
 def _followed_inputs(tx: Transaction, dataset_id: str) -> dict[str, str]:
     """The inputs of the derived definition of `dataset_id` that name a dataset, by input name:
     those follow that dataset's latest version."""
-    _, stored = read_stored_definitions(tx, [dataset_id])
-    if dataset_id not in stored:
-        return {}
-    definition = json.loads(stored[dataset_id].identity_bytes)
-    followed = {
-        name: value
-        for name, value in definition.get("inputs", {}).items()
-        if isinstance(value, str)
+    return _inputs_followed_by(tx, [dataset_id])[dataset_id]
+
+
+def _inputs_followed_by(tx: Transaction, dataset_ids: Sequence[str]) -> dict[str, dict[str, str]]:
+    """The `_followed_inputs` of each of `dataset_ids`, by its id, in one read of them all."""
+    _, stored = read_stored_definitions(tx, dataset_ids)
+    named = {
+        dataset_id: {
+            name: value
+            for name, value in json.loads(held.identity_bytes).get("inputs", {}).items()
+            if isinstance(value, str)
+        }
+        for dataset_id, held in stored.items()
     }
-    return resolved_datasets(tx, followed)
+    every = {value: value for inputs in named.values() for value in inputs.values()}
+    current = resolved_datasets(tx, every)
+    return {
+        dataset_id: {name: current[each] for name, each in named.get(dataset_id, {}).items()}
+        for dataset_id in dataset_ids
+    }
 
 
 __all__ = [

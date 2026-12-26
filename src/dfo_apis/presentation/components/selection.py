@@ -12,6 +12,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from dfo_frame_grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN, parse_time_period
 
+from dfo_apis.presentation.store.v2_component_reads import ROWS_KINDS
+
 type FallbackReason = Literal[
     "value_unmatched", "limit_exceeded", "version_incompatible", "labels_unreadable"
 ]
@@ -28,7 +30,6 @@ those names."""
 CHART_PAYLOAD_BYTES = ROW_ENVELOPE_BYTES - 64 * 1024
 CHART_SERIES_LIMIT = 24
 LINE_SELECT_LIMIT = 8
-_ROWS_KINDS = frozenset({"line", "bar", "table", "key_number"})
 
 
 class SelectionRejected(Exception):
@@ -129,7 +130,7 @@ def read_rows(
     stream: BinaryIO, *, kind: str, select: Mapping[str, object]
 ) -> list[dict[str, object]]:
     """Read selected observations without loading a whole Parquet file into memory."""
-    if kind not in _ROWS_KINDS:
+    if kind not in ROWS_KINDS:
         return []
     limit = select.get("limit", 1 if kind == "key_number" else None)
     if isinstance(limit, float) and limit.is_integer():

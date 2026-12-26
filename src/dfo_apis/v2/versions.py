@@ -41,7 +41,8 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -324,13 +325,23 @@ def withdrawal_problem(
 ) -> ProblemError:
     """The `410` of a withdrawn version, as the module docstring describes, at `pointer`
     when a request member named the version."""
+    replacement = (
+        None
+        if withdrawal.replaced_by is None
+        else v2_versions.readable_replacement(tx, withdrawal.replaced_by)
+    )
+    return _withdrawn(withdrawal, replacement, pointer=pointer)
+
+
+def _withdrawn(
+    withdrawal: v2_versions.Withdrawal, replacement: Version | None, *, pointer: str | None = None
+) -> ProblemError:
     if withdrawal.replaced_by is None:
         return ProblemError(
             "version_withdrawn",
             detail=f"Version {withdrawal.version_id} was withdrawn.",
             pointer=pointer,
         )
-    replacement = v2_versions.readable_replacement(tx, withdrawal.replaced_by)
     return ProblemError(
         "version_replaced",
         detail=f"Version {withdrawal.version_id} was replaced by {withdrawal.replaced_by}.",
@@ -357,12 +368,16 @@ def version_problem(
     if version is None:
         return None
     if version.expires_at is not None and version.expires_at <= v2_versions.database_now(tx):
-        return ProblemError(
-            "version_expired",
-            detail=f"Version {version_id} expired. Rebuild it to read it again.",
-            next_requests=[rebuild_request(dataset_id, version_id)],
-        )
+        return _expired(dataset_id, version_id)
     return None
+
+
+def _expired(dataset_id: str, version_id: str) -> ProblemError:
+    return ProblemError(
+        "version_expired",
+        detail=f"Version {version_id} expired. Rebuild it to read it again.",
+        next_requests=[rebuild_request(dataset_id, version_id)],
+    )
 
 
 def available_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Version:
@@ -381,6 +396,47 @@ def available_version(tx: Transaction, *, dataset_id: str, version_id: str) -> V
     if version is None:
         raise version_unknown(version_id, dataset_id)
     return version
+
+
+@dataclass(frozen=True, slots=True)
+class VersionStates:
+    """The stored rows of several versions, with what says whether each is available."""
+
+    versions: Mapping[str, Version]
+    _withdrawals: Mapping[str, v2_versions.Withdrawal]
+    _replacements: Mapping[str, Version]
+    _now: datetime | None
+
+    def available(self, *, dataset_id: str, version_id: str) -> Version:
+        """The `available_version` of a version that was read.
+
+        Raises:
+            ProblemError: as `available_version` does.
+        """
+        if (withdrawal := self._withdrawals.get(version_id)) is not None:
+            raise _withdrawn(withdrawal, self._replacements.get(withdrawal.replaced_by or ""))
+        version = self.versions.get(version_id)
+        if version is None or version.dataset_id != dataset_id:
+            raise version_unknown(version_id, dataset_id)
+        if version.expires_at is not None and self._now and version.expires_at <= self._now:
+            raise _expired(dataset_id, version_id)
+        return version
+
+
+def version_states(tx: Transaction, version_ids: Collection[str]) -> VersionStates:
+    """The rows and the state of `version_ids`, in as many reads however many there are."""
+    if not version_ids:
+        return VersionStates({}, {}, {}, None)
+    versions = v2_versions.get_versions(tx, sorted(set(version_ids)))
+    withdrawals = v2_versions.withdrawals_of(tx, sorted(set(version_ids)))
+    replaced_by = {found.replaced_by for found in withdrawals if found.replaced_by is not None}
+    expires = any(version.expires_at is not None for version in versions.values())
+    return VersionStates(
+        versions,
+        {found.version_id: found for found in withdrawals},
+        v2_versions.readable_replacements(tx, replaced_by),
+        v2_versions.database_now(tx) if expires else None,
+    )
 
 
 def rebuild_changes(
@@ -411,6 +467,7 @@ def rebuild_changes(
 
 __all__ = [
     "SERIES_PAGE_SIZE",
+    "VersionStates",
     "available_version",
     "data_href",
     "dataset_href",
@@ -428,6 +485,7 @@ __all__ = [
     "version_href",
     "version_problem",
     "version_ref",
+    "version_states",
     "version_unknown",
     "wire_time",
     "withdrawal_problem",

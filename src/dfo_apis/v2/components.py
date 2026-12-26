@@ -54,25 +54,19 @@ from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.shares.mapped_titles import closed_with_card, without_withdrawn_titles
 from dfo_apis.presentation.store.v2_component_reads import (
+    COMPONENT_ID,
     ComponentRevision,
     OwnerKind,
-    ReadPageItem,
-    StoredComponent,
     component_revision,
-    historical_page_drawings,
     list_components,
-    listing_details,
     mapped_revision,
     sample_components,
-    stored_revision,
+    stored_revisions,
 )
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
-from dfo_apis.stores.database.pinned_map import (
-    equivalent_frame_versions,
-    pinned_version_under,
-)
+from dfo_apis.stores.database.pinned_map import pinned_versions_under
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs.errors import StoredBytesMismatch
 from dfo_apis.v2.builds import serving_release
@@ -80,14 +74,21 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.component_compatibility import legacy_card_projection, read_legacy_card_record
 from dfo_apis.v2.component_export import component_csv, component_png
+from dfo_apis.v2.component_page import (
+    draw_component,
+    json_within_bound,
+    missing,
+    read_component,
+    response_body,
+    revision_body,
+    withdrawn,
+    withheld,
+)
 from dfo_apis.v2.component_render import (
     ROW_ENVELOPE_BYTES,
     ComponentPreview,
     LegacyFrames,
-    attach_drawing,
-    attach_saved_history,
     component_draw_scope,
-    description_deadline,
     encoded,
     limited,
     mark_withdrawn_history,
@@ -98,7 +99,7 @@ from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
 from dfo_apis.v2.problems import ProblemError, problem_body
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class, refuse_view
-from dfo_apis.v2.versions import dataset_ref, decode_page_token, encode_page_token, wire_time
+from dfo_apis.v2.versions import decode_page_token, encode_page_token, wire_time
 from dfo_apis.v2.work import blocking
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.web.static_response import strong_etag
@@ -107,27 +108,8 @@ SAMPLE_PATH = "/internal/components/sample"
 DRAWING_PATH = "/internal/presentation/components/{component_id}/drawing"
 LEGACY_PATH = "/internal/presentation/components/{component_id}/legacy"
 
-_COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
 _OLD_ID = re.compile(r"(?:cmp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})")
-EDITING_MEMBERS = ("view", "title", "text", "source", "select")
-
-PAGE_DRAWING_BYTES = 8 * 1024 * 1024
-"""The most bytes the items of a page have together in one read of its drawings."""
-
-_PAGE_TOO_LARGE = "The component response must fit in 2 MiB. Read its items separately."
-# The problems of an item that leave its id in place on a page. Any other refuses the page.
-_ITEM_PROBLEMS = frozenset(
-    {
-        "component_withdrawn",
-        "version_expired",
-        "version_withdrawn",
-        "version_replaced",
-        "version_unknown",
-        "not_found",
-        "binding_invalid",
-        "select_limit_exceeded",
-    }
-)
+_TOO_LARGE = "The component response must fit in 2 MiB."
 # The longest a read waits to state `drawn_on.stale`, inside its own deadline.
 _FRESHNESS_SECONDS = 1.0
 
@@ -176,89 +158,9 @@ def _may_write(caller: V2Caller, component: ComponentRevision) -> bool:
     return _owns(caller, component) or (component.public and caller.may("listed"))
 
 
-def _missing() -> ProblemError:
-    return ProblemError("not_found", detail="No readable component has that ID or revision.")
-
-
-def _withdrawn(component_id: str) -> ProblemError:
-    return ProblemError(
-        "component_withdrawn",
-        detail="This component was withdrawn.",
-        headers={"Cache-Tag": component_id},
-    )
-
-
 def _visible(revision: ComponentRevision, caller: V2Caller) -> None:
-    if not revision.public and not _owns(caller, revision):
-        raise _missing()
-    if revision.withdrawn_at is not None:
-        raise _withdrawn(revision.id)
-
-
-def _public_history(read: StoredComponent) -> list[dict[str, Any]]:
-    """Start a drawing made in private at the first public revision that used it."""
-    visible = {entry.revision: entry for entry in read.entries if entry.published}
-    history = []
-    newer = read.revision.current_revision + 1
-    for drawing in read.revision.history:
-        revision = drawing["revision"]
-        if revision in visible:
-            history.append(drawing)
-        elif revision < newer:
-            # Several switches can occur during one private revision. Only the
-            # last can still be active when the owner publishes the component.
-            first = next((entry for key, entry in visible.items() if revision < key <= newer), None)
-            if first is not None and first.drawn_version == drawing["version"]:
-                history.append(
-                    {
-                        "revision": first.revision,
-                        "since": wire_time(first.created_at),
-                        "version": first.drawn_version,
-                    }
-                )
-        newer = revision
-    return history
-
-
-def revision_body(read: StoredComponent, *, private: bool, frozen: bool = False) -> dict[str, Any]:
-    selected = read.revision
-    entries = [
-        {"revision": rev.revision, "created_at": wire_time(rev.created_at)}
-        | ({"version": rev.drawn_version} if rev.drawn_version is not None else {})
-        for rev in read.entries
-        if (private or rev.published)
-        and ((selected.current and not frozen) or rev.revision == selected.revision)
-    ]
-    body: dict[str, Any] = {
-        "id": selected.id,
-        "kind": selected.kind,
-        "revision": selected.revision,
-        "created_at": wire_time(selected.created_at),
-        "published": selected.public,
-        "listed": selected.listed and selected.public,
-        "revisions": entries,
-    } | {
-        key: selected.editing_state[key] for key in EDITING_MEMBERS if key in selected.editing_state
-    }
-    if selected.kind == "page":
-        body["items"] = [item.item_id for item in read.items]
-        layout = selected.editing_state.get("layout")
-        if layout is not None and layout["items"] == body["items"]:
-            body["layout"] = layout["cards"]
-        body["live"] = read.live
-    if selected.current and not frozen and selected.drawn_on and selected.drawn_since:
-        drawn: dict[str, Any] = {
-            "version": selected.drawn_on,
-            "since": wire_time(selected.drawn_since),
-        }
-        if selected.fallback is not None:
-            drawn["fallback"] = selected.fallback
-        history = selected.history if private else _public_history(read)
-        if not private and history and history[0]["version"] == selected.drawn_on:
-            drawn["since"] = history[0]["since"]
-        body["drawn_on"] = drawn
-        body["history"] = history
-    return body
+    if (problem := withheld(revision, (), owned=_owns(caller, revision))) is not None:
+        raise problem
 
 
 def validator_cache_control(cache: CacheClass) -> str:
@@ -352,7 +254,7 @@ def _cursor(token: str | None, owner: tuple[OwnerKind, str] | None) -> tuple[dat
         if (
             isinstance(stamp, str)
             and isinstance(component, str)
-            and _COMPONENT_ID.fullmatch(component)
+            and COMPONENT_ID.fullmatch(component)
         ):
             try:
                 instant = datetime.fromisoformat(stamp)
@@ -385,17 +287,12 @@ def _list(
         if not mine:
             closed = closed_with_card(tx, page)
             page = [row for row in page if (row.id, row.revision) not in closed]
-        details = listing_details(tx, page)
+        details = stored_revisions(tx, page)
     if not mine:
         page = without_withdrawn_titles(page, presentation=store, datasets=datasets)
     bodies = [
-        revision_body(
-            StoredComponent(
-                row, details[row.id].entries, details[row.id].items, details[row.id].live
-            ),
-            private=mine,
-        )
-        for row in page
+        revision_body(replace(read, revision=row), private=mine)
+        for read, row in zip(details, page, strict=True)
     ]
     mark_withdrawn_history(bodies, store=datasets)
     items = [response_body(item) for item in bodies]
@@ -440,8 +337,8 @@ def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntim
     dataset's latest version: whether the card draws another version than that one, or the
     dataset's head is stale, by the rule route 6 states as `latest_version.stale`
     (`staleness.dataset_stale_reasons`). A drawn version that the pinned map names as the latest
-    one (`pinned_map.pinned_version_under`) is that version. One transaction answers every card,
-    and reads each dataset once. A card whose dataset has no latest version, or a withdrawn
+    one (`pinned_map.pinned_versions_under`) is that version. One transaction answers every card,
+    in as many reads however many there are. A card whose dataset has no latest version, or a withdrawn
     one, states nothing, as route 6 then has no `latest_version`. While the refusal of the dataset's
     next version stands (`StaleReason.REFUSED`), `drawn_on.stale_reason` states why
     (`shared_amounts.REFUSED_REASONS`).
@@ -466,9 +363,8 @@ def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntim
         with store.transaction(deadline=deadline, bound_io=True) as tx:
             heads = [
                 head
-                for dataset in dict.fromkeys(dataset for _, dataset in following)
-                if (head := v2_versions.get_head(tx, dataset)) is not None
-                and head.dataset.latest_version is not None
+                for head in v2_versions.get_heads(tx, {each for _, each in following}).values()
+                if head.dataset.latest_version is not None
             ]
             latest = [cast(str, head.dataset.latest_version) for head in heads]
             withdrawn = {each.version_id for each in v2_versions.withdrawals_of(tx, latest)}
@@ -485,17 +381,22 @@ def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntim
                 and refusal.cause in REFUSED_REASONS
             }
             # The dataset and drawn version of each card that draws the latest version's data.
-            current = set()
-            for dataset, version in dict.fromkeys(
+            drawn_versions = {
                 (dataset, drawn["version"]) for drawn, dataset in following if dataset in latest_of
-            ):
-                mapped = (
-                    None
-                    if version == latest_of[dataset]
-                    else pinned_version_under(tx, dataset, version)
+            }
+            mapped = pinned_versions_under(
+                tx, {each for each in drawn_versions if each[1] != latest_of[each[0]]}
+            )
+            current = {
+                (dataset, version)
+                for dataset, version in drawn_versions
+                if (
+                    pinned.new_version
+                    if (pinned := mapped.get((dataset, version))) is not None
+                    else version
                 )
-                if (version if mapped is None else mapped.new_version) == latest_of[dataset]:
-                    current.add((dataset, version))
+                == latest_of[dataset]
+            }
     except (
         DatasetStoreError,
         pg8000.exceptions.Error,
@@ -516,46 +417,6 @@ def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntim
             drawn["stale"] = behind or reasons[dataset] is not None
             if dataset in refused:
                 drawn["stale_reason"] = refused[dataset]
-
-
-@dataclass(slots=True)
-class _PageRoom:
-    """The room for the items of a page as anyone reads it, 2 MiB together. An item with a problem
-    of its own stays an id. The read ends once the page cannot fit: when the items drawn pass the
-    bound, or at the second one refused for a drawing over it, since each was drawn in full."""
-
-    drawn_bytes: int = 0
-    oversize: int = 0
-
-    def take(self, item: Mapping[str, Any]) -> None:
-        self.drawn_bytes += _item_bytes(item)
-        if self.drawn_bytes > ROW_ENVELOPE_BYTES:
-            raise limited(_PAGE_TOO_LARGE)
-
-    def leave_out(self, problem: ProblemError) -> None:
-        if problem.code not in _ITEM_PROBLEMS:
-            raise problem
-        self.oversize += problem.code == "select_limit_exceeded"
-        if self.oversize > 1 or self.drawn_bytes > ROW_ENVELOPE_BYTES:
-            raise limited(_PAGE_TOO_LARGE)
-
-
-@dataclass(slots=True)
-class _DrawingRoom:
-    """The room for the items of a page read with their charts: 2 MiB each, as a drawing read by
-    itself, and `PAGE_DRAWING_BYTES` together. An item that does not fit, or has any other
-    problem, stays an id, and the items after it are drawn."""
-
-    drawn_bytes: int = 0
-
-    def take(self, item: dict[str, Any]) -> None:
-        raw = _json_within_bound(item)
-        if raw is None or self.drawn_bytes + len(raw) > PAGE_DRAWING_BYTES:
-            raise limited("The drawing does not fit on the page.")
-        self.drawn_bytes += len(raw)
-
-    def leave_out(self, problem: ProblemError) -> None:
-        """Every problem of an item is its own, and the answer states it (`problems`)."""
 
 
 @_bodiless
@@ -581,13 +442,13 @@ def _get(
                 canonical = hidden_legacy_share(tx, component_id)
             target = component_revision(tx, canonical) if canonical else None
             if target is None:
-                raise _missing()
+                raise missing()
             _visible(target, caller)
             url = request.url
             if revision is not None:
                 saved_revision = mapped_revision(tx, target.id, component_id, revision)
                 if saved_revision is None:
-                    raise _missing()
+                    raise missing()
                 url = url.include_query_params(revision=saved_revision)
             # The id mapping is permanent. Recheck access and v1 authority on each use.
             path = (
@@ -600,135 +461,46 @@ def _get(
                 status_code=308,
                 headers={"Cache-Control": "no-store", "Cache-Tag": target.id},
             )
-        if not _COMPONENT_ID.fullmatch(component_id):
-            raise _missing()
+        if not COMPONENT_ID.fullmatch(component_id):
+            raise missing()
         selected = component_revision(tx, component_id, revision=revision)
         if selected is None:
-            raise _missing()
+            raise missing()
         _visible(selected, caller)
         if closed_with_card(tx, [selected]):
-            raise _missing()
+            raise missing()
         if format_ == "png" and not selected.public:
-            raise _missing()
+            raise missing()
         row_bearing = selected.kind not in {"note", "page", "source", "citation"}
         if format_ == "csv" and not row_bearing:
             raise ProblemError("not_found", detail="This component shows no rows.")
         if access is not None:
             access.resolve(selected, caller)
-        read = stored_revision(tx, selected)
-        tags = [selected.id]
-        if selected.current and selected.drawn_on is not None:
-            tags.append(selected.drawn_on)
-        # Each item with what it shows, or with the problem that an anonymous read of it answers.
-        expanded: list[tuple[ReadPageItem, StoredComponent | ProblemError]] = []
-        drawings = {}
-        if expand and selected.kind == "page":
-            next_revision = next(
-                (entry for entry in read.entries if entry.revision > selected.revision), None
-            )
-            if any(item.item_revision is not None for item in read.items):
-                drawings = historical_page_drawings(
-                    tx, selected, before=next_revision.created_at if next_revision else None
-                )
-            found = [
-                component_revision(tx, item.item_id, revision=item.item_revision)
-                if item.available
-                else None
-                for item in read.items
-            ]
-            closed = closed_with_card(tx, [member for member in found if member is not None])
-            for item, member in zip(read.items, found, strict=True):
-                if member is None or not member.public:
-                    expanded.append((item, _missing()))
-                elif member.withdrawn_at is not None:
-                    expanded.append((item, _withdrawn(member.id)))
-                elif (member.id, member.revision) in closed:
-                    expanded.append((item, _missing()))
-                else:
-                    expanded.append((item, stored_revision(tx, member)))
-    reads = [read, *(each for _, each in expanded if isinstance(each, StoredComponent))]
-    titled = without_withdrawn_titles(
-        [each.revision for each in reads], presentation=store, datasets=runtime.store
-    )
-    read, *members = [
-        replace(each, revision=shown) for each, shown in zip(reads, titled, strict=True)
-    ]
-    following = iter(members)
-    expanded = [
-        (item, next(following) if isinstance(each, StoredComponent) else each)
-        for item, each in expanded
-    ]
-    selected = read.revision
-    body = revision_body(read, private=not selected.public)
+        read = read_component(tx, selected, expand=expand)
+    read = read.titled(presentation=store, datasets=runtime.store)
+    selected = read.component.revision
     frozen_revision = (not selected.current and format_ != "json") or (
         presentation_view and revision is not None
     )
     preview = ComponentPreview() if format_ == "png" else None
-    describe_by = description_deadline() if format_ == "json" else None
-    tag = attach_drawing(
-        body,
-        selected,
+    drawing = draw_component(
+        read,
         runtime=runtime,
         legacy_frames=legacy_frames,
+        expand=expand,
         frozen_revision=frozen_revision,
+        describe=format_ == "json",
+        chart=presentation_view,
         preview=preview,
-        describe_by=describe_by,
     )
-    if tag:
-        tags.append(tag)
-    # The bodies a current JSON read states freshness on: the component's and its live items'.
-    live_cards = [] if frozen_revision else [body]
-    if expand and selected.kind == "page":
-        items: list[dict[str, Any] | str] = []
-        problems: list[dict[str, str]] = []
-        room = _DrawingRoom() if presentation_view else _PageRoom()
-        start = next(
-            entry.created_at for entry in read.entries if entry.revision == selected.revision
-        )
-        historical_versions = {}
-        if drawings:
-            frames = {
-                (drawing.frame_spec_id, drawing.frame_content_version)
-                for timeline in drawings.values()
-                for drawing in timeline
-            }
-            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-                historical_versions = equivalent_frame_versions(tx, sorted(frames))
-        for position, (item, member_read) in enumerate(expanded, start=1):
-            frozen = item.item_revision is not None
-            try:
-                if isinstance(member_read, ProblemError):
-                    raise member_read
-                tags.append(item.item_id)
-                item_body = revision_body(member_read, private=False, frozen=frozen)
-                version = attach_drawing(
-                    item_body,
-                    member_read.revision,
-                    runtime=runtime,
-                    legacy_frames=legacy_frames,
-                    saved=item if frozen else None,
-                    describe_by=describe_by,
-                )
-                room.take(item_body)
-            except ProblemError as exc:
-                room.leave_out(exc)
-                problems.append(item_problem(exc, f"/items/{len(items)}"))
-                items.append(item.item_id)
-                continue
-            items.append(item_body)
-            if not frozen:
-                live_cards.append(item_body)
-            if version is not None:
-                tags.append(version)
-            if frozen and position in drawings:
-                timeline = drawings[position]
-                attach_saved_history(item_body, timeline, start=start, versions=historical_versions)
-                tags.extend(drawing.slot_id for drawing in timeline if drawing.slot_id is not None)
-        body["items"] = items
-        if presentation_view and problems:
-            body["problems"] = problems
+    body, tags = drawing.body, drawing.tags
+    if drawing.problems:
+        body["problems"] = [
+            item_problem(problem, f"/items/{place}")
+            for place, problem in sorted(drawing.problems.items())
+        ]
     if format_ == "json":
-        _state_staleness(live_cards, runtime=runtime)
+        _state_staleness(drawing.live, runtime=runtime)
     mark_withdrawn_history(
         [body, *(item for item in body.get("items", ()) if isinstance(item, dict))],
         store=runtime.store,
@@ -740,8 +512,7 @@ def _get(
         body.setdefault("links", {})["image"] = image
     if presentation_view:
         shown = response_body(body, chart=True)
-        # The items are held to their own bound (`_DrawingRoom`), and the rest of a page is small.
-        raw = encoded(shown) if expanded else _json_within_bound(shown)
+        raw = _component_json(shown)
         if raw is None:
             raise limited("The component projection must fit in 2 MiB.")
         # A saved chart is a projection of the original draw, never an edit validator.
@@ -758,10 +529,12 @@ def _get(
         state_part(selected.id, selected.state_seq) if _may_write(caller, selected) else None
     )
     # Drawn rows carry labels read from the graph when served, so a response with rows, an
-    # older revision's CSV or PNG included, is short-lived.
+    # older revision's CSV or PNG included, is short-lived. A page with an item that a later read
+    # can draw is not stored, so its problem reaches one reader.
+    passing = any(problem["action"] == "retry" for problem in body.get("problems", ()))
     cache = (
         CacheClass.NO_STORE
-        if etag_state is not None or not selected.public
+        if etag_state is not None or not selected.public or passing
         else CacheClass.SHORT
         if selected.current or expand or "payload" in body
         else CacheClass.STORED
@@ -788,10 +561,10 @@ def _get(
             media_type = "image/png"
             fits = len(raw_body) <= ROW_ENVELOPE_BYTES
         case _:
-            raw_body, media_type = _json_within_bound(response_body(body)), "application/json"
+            raw_body, media_type = _component_json(response_body(body)), "application/json"
             fits = raw_body is not None
     if raw_body is None or not fits:
-        raise limited(_PAGE_TOO_LARGE)
+        raise limited(_TOO_LARGE)
     result = cached_response(
         request,
         raw_body,
@@ -806,75 +579,19 @@ def _get(
     return result
 
 
+def _component_json(response: dict[str, Any]) -> bytes | None:
+    """`response` as JSON, `None` where one component is over its bound (`json_within_bound`). The
+    items of an expanded page are held to theirs as they are drawn, and the rest of it is small."""
+    if any(isinstance(item, dict) for item in response.get("items", ())):
+        return encoded(response)
+    return json_within_bound(response)
+
+
 def _fits(raw: bytes, *, counted: Callable[[], bytes]) -> bool:
     """Whether the response `raw` is within the 2 MiB bound, which leaves out the variable name
     of its rows. `counted` encodes the same response without those names, and runs only for a
     response over the bound with them."""
     return len(raw) <= ROW_ENVELOPE_BYTES or len(counted()) <= ROW_ENVELOPE_BYTES
-
-
-def _json_within_bound(response: dict[str, Any]) -> bytes | None:
-    """`response` as JSON, `None` where it is over the 2 MiB bound (`_fits`). A page over it leaves
-    out the descriptions of its items, the last item's first, until the rest fits, so no card or
-    row is refused for a description. The bound does not count the description of one component
-    read by itself, which is always sent."""
-    items = [item for item in response.get("items", ()) if isinstance(item, dict)]
-    described = [item for item in items if "description" in item]
-    while True:
-        raw = encoded(response)
-        if len(raw) <= ROW_ENVELOPE_BYTES:
-            return raw
-        counted = _counted_body(response)
-        counted.pop("description", None)
-        over = len(encoded(counted)) - ROW_ENVELOPE_BYTES
-        if over <= 0:
-            return raw
-        if not described:
-            return None
-        while over > 0 and described:
-            over -= len(encoded(described.pop().pop("description")))
-
-
-def _counted_body(body: Mapping[str, Any]) -> dict[str, Any]:
-    """`body` with the rows it and its expanded items draw cut to the members the bound counts
-    (`selection.counted_row`)."""
-    counted = dict(body)
-    payload = body.get("payload")
-    if isinstance(payload, dict) and "rows" in payload:
-        counted["payload"] = {**payload, "rows": [counted_row(row) for row in payload["rows"]]}
-    if "items" in body:
-        counted["items"] = [
-            _counted_body(item) if isinstance(item, dict) else item for item in body["items"]
-        ]
-    return counted
-
-
-def _item_bytes(item: Mapping[str, Any]) -> int:
-    """At most the bytes the bound counts of what `item` adds to an expanded page's response: its
-    encoding without the drawn chart, which `response_body` drops, and without its rows'
-    variable names (`_counted_body`), and with its separator. A description is not counted: it is
-    left out of a response it does not fit in (`_json_within_bound`)."""
-    counted = _counted_body(item)
-    counted.pop("description", None)
-    if isinstance(payload := counted.get("payload"), dict):
-        counted["payload"] = {k: v for k, v in payload.items() if k != "chart"}
-    return len(encoded(counted)) + 1
-
-
-def response_body(body: dict[str, Any], *, chart: bool = False) -> dict[str, Any]:
-    """`body` and its expanded items in their response form: `source.dataset` as a dataset
-    reference (`versions.dataset_ref`), and without the drawn chart unless `chart`, since only
-    the first-party drawing serves it."""
-    source = body.get("source")
-    if isinstance(source, dict) and isinstance(source.get("dataset"), str):
-        body["source"] = {**source, "dataset": dataset_ref(source["dataset"])}
-    payload = body.get("payload")
-    if not chart and isinstance(payload, dict):
-        payload.pop("chart", None)
-    for item in body.get("items", ()):
-        if isinstance(item, dict):
-            response_body(item, chart=chart)
-    return body
 
 
 @_bodiless
@@ -891,27 +608,27 @@ def _legacy(
         if component_id.startswith("cmp_") and _OLD_ID.fullmatch(component_id):
             canonical = current_alias(tx, component_id)
             if canonical is None:
-                raise _missing()
+                raise missing()
             if revision is not None:
                 revision = mapped_revision(tx, canonical, component_id, revision)
                 if revision is None:
-                    raise _missing()
+                    raise missing()
             component_id = canonical
-        elif not _COMPONENT_ID.fullmatch(component_id):
-            raise _missing()
+        elif not COMPONENT_ID.fullmatch(component_id):
+            raise missing()
         selected = component_revision(tx, component_id, revision=revision)
         if selected is None or not selected.public or not current_card_projection(tx, selected.id):
-            raise _missing()
+            raise missing()
         if selected.withdrawn_at is not None:
-            raise _withdrawn(selected.id)
+            raise withdrawn(selected.id)
         if closed_with_card(tx, [selected]):
-            raise _missing()
+            raise missing()
         record = read_legacy_card_record(tx, selected)
         if record is None:
-            raise _missing()
+            raise missing()
     projection = legacy_card_projection(runtime.store, selected, record)
     if projection is None:
-        raise _missing()
+        raise missing()
     if selected.drawn_version is not None:
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = v2_versions.get_version(tx, selected.drawn_version)

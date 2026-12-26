@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from dfo_apis.datasets.analysis.builds.description import calculation_description
@@ -46,13 +46,22 @@ _SCHEMA_VERSION = 1
 class DescriptionReads:
     """Where the descriptions of stored versions are read from, by one `deadline`. Making the
     description of a version that stores none ends at `make_by` where that is given, and once it has
-    passed none is made. A stored one is read all the same."""
+    passed none is made. A stored one is read all the same. `stored` and `rows` are what `holding`
+    read."""
 
     datasets: DatasetStore
     code_index: CodeIndex
     enrichment: EnrichmentLookup
     deadline: float | None
     make_by: float | None = None
+    stored: Mapping[str, StoredDescription] = field(default_factory=dict)
+    rows: Mapping[str, Version] = field(default_factory=dict)
+
+    def holding(self, tx: Transaction, versions: Collection[Version]) -> DescriptionReads:
+        """These reads with the descriptions that `versions`, which are available, store, read by
+        `tx` for them all. A read of one of `versions` then opens no transaction to find it."""
+        rows = {version.version_id: version for version in versions}
+        return replace(self, stored=_stored(tx, rows) if rows else {}, rows=rows)
 
     def read(
         self, version_ids: Collection[str], *, frame: Callable[[], Frame | None] | None = None
@@ -60,31 +69,36 @@ class DescriptionReads:
         """The description of each of `version_ids` that has one or can be given one, by id.
         `frame` reads the rows of the one version asked for, and is called only where it stores
         none. Without rows its counts are unknown."""
-        with self.datasets.transaction(deadline=self.deadline) as tx:
-            documents = v2_versions.get_descriptions(tx, sorted(version_ids))
-            found = {
-                version_id: held
-                for version_id, document in documents.items()
-                if (held := StoredDescription.read(document)) is not None
-            }
-            unstored = set(version_ids).difference(found)
-            if not unstored or (self.make_by is not None and time.monotonic() >= self.make_by):
-                return found
-            missing = _served(tx, unstored)
-            rows = [
-                row
-                for version_id in missing
-                if (row := v2_versions.get_version(tx, version_id)) is not None
-            ]
+        held = self.rows.keys() & set(version_ids)
+        found = {each: self.stored[each] for each in held if each in self.stored}
+        rows = [self.rows[each] for each in sorted(held - found.keys())]
+        if unread := set(version_ids) - held:
+            with self.datasets.transaction(deadline=self.deadline) as tx:
+                found |= _stored(tx, unread)
+                unstored = unread.difference(found)
+                if unstored and not self._over():
+                    rows += [
+                        row
+                        for version_id in _served(tx, unstored)
+                        if (row := v2_versions.get_version(tx, version_id)) is not None
+                    ]
+        if not rows or self._over():
+            return found
         making = (
             self if self.make_by is None else replace(self, deadline=self.make_by, make_by=None)
         )
         for row in rows:
-            held = None if frame is None else frame()
-            made = making._calculation(row, held) if row.inputs else making._base(row, held)
+            held_rows = None if frame is None else frame()
+            made = (
+                making._calculation(row, held_rows) if row.inputs else making._base(row, held_rows)
+            )
             if made is not None:
                 found[row.version_id] = made
         return found
+
+    def _over(self) -> bool:
+        """Whether the time to make descriptions has passed."""
+        return self.make_by is not None and time.monotonic() >= self.make_by
 
     def _base(self, version: Version, frame: Frame | None) -> StoredDescription | None:
         """The description the manifest of the base `version` gives, titled as its facts are."""
@@ -156,6 +170,15 @@ class DescriptionReads:
             else words.titles,
             labels={} if words is None else words.labels,
         )
+
+
+def _stored(tx: Transaction, version_ids: Collection[str]) -> dict[str, StoredDescription]:
+    """The description that each of `version_ids` stores, by id."""
+    return {
+        version_id: held
+        for version_id, document in v2_versions.get_descriptions(tx, sorted(version_ids)).items()
+        if (held := StoredDescription.read(document)) is not None
+    }
 
 
 def _served(tx: Transaction, version_ids: Collection[str]) -> list[str]:

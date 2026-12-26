@@ -165,7 +165,7 @@ def test_the_body_has_every_stored_member_but_what_the_build_keeps_for_itself():
     body = _body(_version(facts=stored, resolved_periods=resolved))
 
     assert (body["sentence"], body.pop("resolved_periods")) == ("Aid", periods)
-    assert stored.keys() - body.keys() == {"build"}
+    assert stored.keys() - body.keys() == {"build", "facts_format"}
     assert build_facts(stored) == kept
     assert version_prices(_version(facts=stored, manifest=None, inputs={})).by_variable == {
         *_KNOWN.by_variable,

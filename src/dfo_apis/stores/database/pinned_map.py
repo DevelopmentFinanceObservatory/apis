@@ -13,7 +13,7 @@ Every function runs inside a caller's `Transaction`.
 
 from __future__ import annotations
 
-from collections.abc import Sequence, Set
+from collections.abc import Collection, Sequence, Set
 from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 
@@ -80,6 +80,30 @@ def pinned_version_under(
         (old_version, dataset_id, dataset_id, dataset_id),
     )
     return None if row is None else PinnedMapping(**cast("dict[str, Any]", row))
+
+
+def pinned_versions_under(
+    tx: Transaction, pairs: Collection[tuple[str, str]]
+) -> dict[tuple[str, str], PinnedMapping]:
+    """The mapping of each of `pairs`, a dataset and an old `cv_`, that has one
+    (`pinned_version_under`), in one read."""
+    if not pairs:
+        return {}
+    datasets, versions = zip(*sorted(set(pairs)), strict=True)
+    rows = tx.fetch_all(
+        "SELECT DISTINCT ON (asked.dataset, asked.version) asked.dataset AS asked_dataset, "
+        f"{_COLUMNS} FROM unnest(%s::text[], %s::text[]) AS asked(dataset, version) "
+        "JOIN datasets.pinned_version_map m ON m.old_version = asked.version "
+        "AND (m.old_dataset = asked.dataset OR m.dataset_id = asked.dataset) "
+        "ORDER BY asked.dataset, asked.version, m.old_dataset = asked.dataset DESC, m.old_dataset",
+        (list(datasets), list(versions)),
+    )
+    return {
+        (cast(str, fields.pop("asked_dataset")), cast(str, fields["old_version"])): PinnedMapping(
+            **fields
+        )
+        for fields in (cast("dict[str, Any]", dict(row)) for row in rows)
+    }
 
 
 def equivalent_frame_versions(
@@ -246,6 +270,7 @@ __all__ = [
     "get_pinned_mapping",
     "insert_pinned_mapping",
     "pinned_version_under",
+    "pinned_versions_under",
     "revoke_pairs",
     "revoke_pinned_pairs",
     "revoked_pairs",

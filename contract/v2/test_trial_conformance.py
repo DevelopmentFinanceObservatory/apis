@@ -1068,8 +1068,8 @@ def test_a_curator_patches_listed_alone_with_a_tag_no_cache_shares():
     assert unlist.status_code == 404
 
 
-def test_a_second_oversize_item_refuses_an_expanded_page():
-    """The bound is lowered, since no fixture draws an item of 2 MiB."""
+def test_an_item_over_a_bound_stays_an_id_on_an_expanded_page():
+    """The bounds are lowered, since no fixture draws an item of 2 MiB."""
     client, here, _ = published_note()
     small = here.removeprefix("components/")
 
@@ -1080,34 +1080,27 @@ def test_a_second_oversize_item_refuses_an_expanded_page():
         assert made.status_code == 201, made.text
         return made.json()["id"]
 
-    large = [create({"kind": "note", "text": "x" * 900}) for _ in range(2)]
-    bound, mock_server.ENVELOPE_BYTES = mock_server.ENVELOPE_BYTES, 800
-    try:
-        one = create({"kind": "page", "items": [small, large[0]]})
-        read = client.get(f"components/{one}?expand=items")
+    def left_out(items):
+        read = client.get(f"components/{create({'kind': 'page', 'items': items})}?expand=items")
         assert read.status_code == 200, read.text
-        assert [i if isinstance(i, str) else i["id"] for i in read.json()["items"]] == [
-            small,
-            large[0],
+        page = read.json()
+        places = [n for n, item in enumerate(page["items"]) if isinstance(item, str)]
+        assert page.get("problems", []) == [
+            {"pointer": f"/items/{n}", "code": "select_limit_exceeded", "action": "fix"}
+            for n in places
         ]
-        assert isinstance(read.json()["items"][0], dict)
-        assert read.json()["items"][1] == large[0]
+        return places
 
-        two = f"components/{create({'kind': 'page', 'items': large})}?expand=items"
-        public, owned = client.get(two), client.get(two, headers=OWNER)
-        for refused in (public, owned):
-            assert (refused.status_code, refused.json()["code"]) == (422, "select_limit_exceeded")
-        assert "etag" not in public.headers and "current" not in public.json()
-        assert re.fullmatch(r'"[0-9a-f]{16}"', owned.headers["etag"])
-        assert owned.json()["current"] == owned.headers["etag"]
-        assert owned.headers["cache-control"] == "no-store, no-transform"
-
-        many = client.get(
-            f"components/{create({'kind': 'page', 'items': [small] * 4})}?expand=items"
-        )
-        assert many.status_code == 422, many.text
+    large = [create({"kind": "note", "text": "x" * 900}) for _ in range(2)]
+    bounds = mock_server.ENVELOPE_BYTES, mock_server.PAGE_BYTES
+    try:
+        mock_server.ENVELOPE_BYTES = 800
+        assert left_out([large[0], small, large[1]]) == [0, 2]
+        assert left_out([small] * 4) == []
+        mock_server.PAGE_BYTES = 800
+        assert left_out([small] * 4)[-1] == 3
     finally:
-        mock_server.ENVELOPE_BYTES = bound
+        mock_server.ENVELOPE_BYTES, mock_server.PAGE_BYTES = bounds
 
 
 def test_a_title_outside_its_bounds_is_refused():
