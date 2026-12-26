@@ -724,11 +724,11 @@ def upgrade_rows(
             else None
         )
         holder = None if held is None else f"{held['subject_id']}@{held['content_version']}"
-        if held is not None and not _is_current_twin(held, upgraded) and holder in remaining:
+        if held is not None and not is_current_twin(held, upgraded) and holder in remaining:
             # An unswept row has the key. It may move off it later in this pass.
             return holder
         remaining.discard(plan.pair)
-        if held is None or _is_current_twin(held, upgraded):
+        if held is None or is_current_twin(held, upgraded):
             taker = write_upgrade(
                 tx, plan, superseding=held is not None, run=run, now=now, tables=tables
             )
@@ -803,7 +803,7 @@ def _accepted(tx: Transaction, skip: _Skip, *, run: Run, tables: _SweepTables) -
     return replace(skip, written=mark)
 
 
-def _is_current_twin(held: Mapping[str, Any], upgraded: Mapping[str, Any]) -> bool:
+def is_current_twin(held: Mapping[str, Any], upgraded: Mapping[str, Any]) -> bool:
     """Whether the live row `held` is a schema version 2 row of the recipe `upgraded`: its body
     states `RECIPE_FORM` and gives its hashes, which are `upgraded`'s."""
     body = held["recipe"]

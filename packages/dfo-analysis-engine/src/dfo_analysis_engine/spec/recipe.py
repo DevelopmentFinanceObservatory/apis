@@ -33,24 +33,35 @@ or raises `RollingRefInvalid`) names the sibling
 parameter it governs, and a predicate whose `rolling` is set has its `value`
 governed. The overlay itself stays. A `leave_out` entry keeps the members it names
 and drops `covered`, what each name covers, since a replay over newer data takes that
-from the membership of its own day. So one normal form, and one replay key, can name sums
-over different memberships, which `left_out_coverage` tells apart. Two frames computed by one recipe from
+from the membership of its own day. Two frames computed by one recipe from
 different versions of the same datasets therefore share a normal form. A derived
 node that names `anchor_roots`, the roots its tree's latest period is taken over
 (`dfo_analysis_engine.run.evaluate`), keeps them as their roots' normal forms, in order,
 and each is a root of `roots` in the walk order, after the node's inputs.
 
+Three keys name a calculation, each over more than the one before it:
+- `normal_form_hash` names the definition: verbs, parameters, the members left out by name,
+  and each root's `spec_id` and `options`. A card is drawn by it.
+- `replay_key` names one computation of it: the definition, what each name left out covered
+  (`left_out_coverage`), the roots' versions and stamps, and the engine that computed it.
+  A frame's `ops_`/`ocv_` pair names the same computation with its input frames' pairs.
+- The request key (`dfo_apis.datasets.analysis.runner.answers.request_key`) names a cached
+  answer: the tree with its coverage, the roots' records, versions and pinned files, the
+  engine, the answer format, whether it reads the latest data, the overlap policy, what may
+  hold a member left out, and the newest years.
+
 `normal_form_hash` is `rnf_` and 32 hex digits of the SHA-256 of the RFC 8785
 form of `{"identity_version": "rnf1", "recipe": <normal form>}`.
 
 `replay_key` is `rpk_` and 32 hex digits of the SHA-256 of the RFC 8785 form of
-`{"identity_version": "rpk1", "normal_form_hash", "roots", "execution_identities"}`.
+`{"identity_version": "rpk1", "normal_form_hash", "roots", "execution_identities"}`,
+with `left_out_coverage` too for a recipe that leaves members out.
 `roots` has each root's identity (`root_identity`) in `roots` order: its apis
 pair, and the enrichment stamp its frame was named under when it has one. A root
 with no stamp is identified by its pair alone. `execution_identities` has every
 distinct `ExecutionIdentity.canonical_string()` in the tree, sorted. A replay
-computes the key before it runs: the hash from the stored recipe, the roots'
-current identities, and the one identity of the engine replaying. A frame whose
+computes the key before it runs: the hash from the stored recipe, the coverage it sums
+under, the roots' current identities, and the one identity of the engine replaying. A frame whose
 ancestors were computed by different engine builds lists
 each of them, so its key is not the key of a replay under any single build.
 
@@ -233,8 +244,8 @@ def normal_form(tree: Mapping[str, Any], roots: Sequence[Mapping[str, Any]]) -> 
 
 def left_out_coverage(tree: Mapping[str, Any]) -> list[Any]:
     """What each `leave_out` name of a recipe's `tree` covered when it was computed, the part of
-    an op-spec the normal form drops, in one order for every recipe of one normal form. Two of
-    those compute the same sums where it is equal. Empty where no sum leaves a member out."""
+    an op-spec the normal form drops, in one order for every recipe of one normal form. `None`
+    for an entry that states none. Empty where no sum leaves a member out."""
     if "root" in tree:
         return []
     entries = tree["op_spec"]["parameters"].get(_LEAVE_OUT) or ()
@@ -271,6 +282,7 @@ def replay_key(
     normal_form_hash: str,
     root_datasets: Sequence[Mapping[str, str]],
     execution_identities: Iterable[str],
+    left_out_coverage: Sequence[Any] = (),
 ) -> str:
     """`rpk_` and 32 hex digits naming one replay of a recipe.
 
@@ -280,19 +292,20 @@ def replay_key(
             `roots` order. A bare `{spec_id, content_version}` is a root with no stamp.
         execution_identities: The `ExecutionIdentity.canonical_string()` of every
             frame in the tree. Order and repeats do not matter.
+        left_out_coverage: The tree's `left_out_coverage`. Empty is no part of the key.
     """
-    return _digest(
-        {
-            "identity_version": REPLAY_KEY_IDENTITY_VERSION,
-            "normal_form_hash": normal_form_hash,
-            "roots": [
-                root_identity(root, enrichment_stamp=root.get("enrichment_stamp"))
-                for root in root_datasets
-            ],
-            "execution_identities": sorted(set(execution_identities)),
-        },
-        prefix=REPLAY_KEY_PREFIX,
-    )
+    preimage: dict[str, Any] = {
+        "identity_version": REPLAY_KEY_IDENTITY_VERSION,
+        "normal_form_hash": normal_form_hash,
+        "roots": [
+            root_identity(root, enrichment_stamp=root.get("enrichment_stamp"))
+            for root in root_datasets
+        ],
+        "execution_identities": sorted(set(execution_identities)),
+    }
+    if left_out_coverage:
+        preimage["left_out_coverage"] = left_out_coverage
+    return _digest(preimage, prefix=REPLAY_KEY_PREFIX)
 
 
 def rolling_places[P: Mapping[str, Any]](

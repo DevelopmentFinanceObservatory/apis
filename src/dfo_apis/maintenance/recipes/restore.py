@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime
 from enum import StrEnum
 from functools import cache, partial
@@ -11,9 +12,11 @@ from uuid import uuid4
 
 from dfo_frame_grammar.grammar import DeflationBasis
 
-from dfo_apis.datasets.analysis.recipes.forms import RECIPE_FORM
+from dfo_analysis_engine.spec.recipe import left_out_coverage, replay_key, root_identity
+from dfo_apis.datasets.analysis.recipes.forms import RECIPE_FORM, recipe_hashes
 from dfo_apis.datasets.analysis.recipes.normal_form import (
     Normalised,
+    Plan,
     RecipeSkip,
     form_of,
     holds_copied_root,
@@ -25,8 +28,10 @@ from dfo_apis.datasets.analysis.recipes.normal_form import (
     scope_fixed_point,
 )
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Settleable
+from dfo_apis.datasets.analysis.recipes.root_options import UNREADABLE_BODY
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
 from dfo_apis.maintenance.recipes.upgrades import (
+    SETTLES,
     STORED,
     UNIQUE_VIOLATION,
     AcceptRefused,
@@ -45,9 +50,11 @@ from dfo_apis.maintenance.recipes.upgrades import (
     dry_copy,
     emit_skip,
     in_passes,
+    is_current_twin,
     kind_roots,
     shared_refused,
     upgrade_rows,
+    write_upgrade,
 )
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -339,6 +346,167 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
     return 0
 
 
+def _key_without_coverage(body: Mapping[str, Any], normal_form_hash: str) -> str:
+    """The replay key of the recipe `body` over all `recipe_hashes` reads but what its
+    `leave_out` names covered."""
+    return replay_key(
+        normal_form_hash=normal_form_hash,
+        root_datasets=[
+            root_identity(root["dataset"], enrichment_stamp=root.get("enrichment_stamp"))
+            for root in body["roots"]
+        ],
+        execution_identities=[body["execution_identity"]],
+    )
+
+
+def run_rekey_left_out_recipes(
+    *, datasets: DatasetStore, dry_run: bool = False, now: Clock = utc_now
+) -> int:
+    """Give each schema version 2 row whose tree leaves members out (`left_out_coverage`) the
+    replay key that hashes what they covered (`recipe_hashes`), in one Datasets transaction, and
+    return how many such rows it leaves under another key.
+
+    It rewrites a row, superseded or not, only where the stored body gives the stored
+    `normal_form_hash` and, with the coverage left out, the stored `replay_key`. A row under its
+    present key counts as `current`, and any other is left as `unreproducible`. Each rewrite is
+    `write_upgrade`'s: it changes the key in the column and the body, keeps `superseded_at` and
+    writes the row's pre-image, so `run_restore_recipes` undoes the run. A live row whose new
+    key a live row of the same recipe holds (`is_current_twin`) is written and retired, and one
+    whose key another recipe holds is left as `replay_key_held`.
+
+    A version 2 row it cannot read, or one changed between the read and the lock, stops the run
+    with one `datasets_recipes_rekey_refused` line and no row written. With `dry_run` the same
+    statements run over a temporary copy (`dry_copy`) that rolls back. Each row left gets one
+    `datasets_recipe_rekey_skipped` line, and one `datasets_recipes_rekeyed` line counts the
+    version 2 rows read (`recipes`), those leaving members out (`leaving_out`) and each outcome,
+    which add up to `leaving_out`."""
+    with datasets.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
+            "FROM datasets.frame_recipe WHERE recipe -> 'schema_version' = %s::jsonb "
+            "ORDER BY recorded_at, subject_id, content_version",
+            (json.dumps(RECIPE_FORM),),
+        )
+    plans: list[Plan] = []
+    left: list[tuple[Plan, RecipeSkip, str | None]] = []
+    unreadable: list[dict[str, str]] = []
+    current = 0
+    for row in rows:
+        body = cast(Mapping[str, Any], row["recipe"])
+        plan = Plan(
+            spec_id=str(row["subject_id"]),
+            content_version=str(row["content_version"]),
+            stored=body,
+            found=None,
+            reasons=(),
+            faults=(),
+            upgraded=None,
+        )
+        stored = (row["normal_form_hash"], row["replay_key"])
+        try:
+            if not left_out_coverage(body["tree"]):
+                continue
+            normal_hash, key = recipe_hashes(body)
+            former = (normal_hash, _key_without_coverage(body, normal_hash))
+        except UNREADABLE_BODY as exc:
+            unreadable.append({"pair": plan.pair, "error": type(exc).__name__})
+            continue
+        if stored == (normal_hash, key):
+            current += 1
+        elif stored == former:
+            upgraded = {**body, "normal_form_hash": normal_hash, "replay_key": key}
+            plans.append(replace(plan, upgraded=upgraded))
+        else:
+            left.append((plan, RecipeSkip.UNREPRODUCIBLE, None))
+    refused = partial(
+        emit,
+        "datasets_recipes_rekey_refused",
+        severity="ERROR",
+        dry_run=dry_run,
+        recipes=len(rows),
+    )
+    if unreadable:
+        refused(unreadable=unreadable)
+        return len(unreadable)
+    run = Run(run_id=uuid4().hex, run_at=now())
+    rekeyed = superseded = 0
+    try:
+        with datasets.transaction() as tx:
+            tables = dry_copy(tx, plans, accepts=frozenset()) if dry_run else STORED
+            for plan in plans:
+                upgraded = cast(dict[str, Any], plan.upgraded)
+                pair = (plan.spec_id, plan.content_version)
+                live = tx.fetch_one(
+                    f"SELECT recipe, superseded_at FROM {tables.recipes} "
+                    "WHERE subject_id = %s AND content_version = %s FOR UPDATE",
+                    pair,
+                )
+                if live is None or live["recipe"] != plan.stored:
+                    raise SweptElsewhere(plan.pair)
+                # The key's unique index covers live rows alone, so a superseded row is written
+                # beside any holder.
+                held = (
+                    tx.fetch_one(
+                        "SELECT subject_id, content_version, normal_form_hash, replay_key, "
+                        f"recipe FROM {tables.recipes} "
+                        "WHERE replay_key = %s AND superseded_at IS NULL",
+                        (upgraded["replay_key"],),
+                    )
+                    if live["superseded_at"] is None
+                    else None
+                )
+                if held is not None and not is_current_twin(held, upgraded):
+                    holder = f"{held['subject_id']}@{held['content_version']}"
+                    left.append((plan, RecipeSkip.REPLAY_KEY_HELD, holder))
+                    continue
+                taken = write_upgrade(
+                    tx, plan, superseding=held is not None, run=run, now=now, tables=tables
+                )
+                if taken is not None:
+                    left.append((plan, RecipeSkip.REPLAY_KEY_HELD, taken.holder))
+                elif held is not None:
+                    superseded += 1
+                else:
+                    rekeyed += 1
+            if dry_run:
+                raise _DryRunDone
+    except _DryRunDone:
+        pass
+    except SweptElsewhere as elsewhere:
+        refused(swept_elsewhere=elsewhere.pair)
+        return 1
+    for plan, reason, holder in left:
+        emit(
+            "datasets_recipe_rekey_skipped",
+            severity="WARNING",
+            spec_id=plan.spec_id,
+            content_version=plan.content_version,
+            reason=reason.value,
+            settle=SETTLES[reason],
+            **({} if holder is None else {"holder": holder}),
+        )
+    held_back = sum(reason is RecipeSkip.REPLAY_KEY_HELD for _, reason, _ in left)
+    emit(
+        "datasets_recipes_rekeyed",
+        severity="WARNING" if left else "INFO",
+        dry_run=dry_run,
+        # The id `restore-recipes --run` takes. A dry run keeps no pre-image to restore.
+        run_id=None if dry_run else run.run_id,
+        recipes=len(rows),
+        leaving_out=len(plans) + current + len(left) - held_back,
+        rekeyed=rekeyed,
+        superseded=superseded,
+        current=current,
+        unreproducible=len(left) - held_back,
+        replay_key_held=held_back,
+    )
+    return len(left)
+
+
+class _DryRunDone(Exception):
+    """Rolls a dry run's transaction back once it has done what the real run does."""
+
+
 class RestoreRefusal(StrEnum):
     """Why `restore-recipes` leaves a swept row as it is."""
 
@@ -360,8 +528,8 @@ def run_restore_recipes(
     pair: tuple[str, str] | None = None,
     force: bool = False,
 ) -> int:
-    """Put back each row run `run_id` of `normalise-recipes` rewrote or marked for an `--accept`,
-    or the one row of `pair`,
+    """Put back each row run `run_id` of `normalise-recipes` or `rekey-left-out-recipes` rewrote,
+    or `normalise-recipes` marked for an `--accept`, or the one row of `pair`,
     from its pre-image (`datasets.frame_recipe_preimage`), in one Datasets transaction, and
     return how many rows it refuses.
 
@@ -542,6 +710,15 @@ def normalise_recipes(
     finally:
         close_shared_pool()
     return 1 if skipped else 0
+
+
+def rekey_left_out_recipes(dry_run: bool) -> int:
+    datasets = LiveDatasetStore(connections=shared_pool())
+    try:
+        left = run_rekey_left_out_recipes(datasets=datasets, dry_run=dry_run)
+    finally:
+        close_shared_pool()
+    return 1 if left else 0
 
 
 def restore_recipes(run_id: str, *, pair: tuple[str, str] | None, force: bool) -> int:

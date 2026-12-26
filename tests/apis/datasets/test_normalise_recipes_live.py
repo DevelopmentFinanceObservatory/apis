@@ -18,7 +18,11 @@ import pytest
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_apis.datasets.analysis.recipes import forms, normal_form
 from dfo_apis.maintenance.recipes import upgrades
-from dfo_apis.maintenance.recipes.restore import run_restore_recipes, run_survey_recipes
+from dfo_apis.maintenance.recipes.restore import (
+    run_rekey_left_out_recipes,
+    run_restore_recipes,
+    run_survey_recipes,
+)
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
@@ -45,9 +49,18 @@ from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _store_version,
 )
 from tests.apis.maintenance.recipes.test_restore_recipes import (
+    _BLOCKED,
+    _FORMER,
+    _HOLDER,
     _LINKED,
+    _NONE_LEFT_OUT,
+    _PRESENT,
+    _REKEYED,
+    _WRONG_FORM,
+    _WRONG_KEY,
     _cycle,
     _refusals,
+    _seed_left_out,
     _swept_chain,
 )
 from tests.apis.stores.database.live_database import live_database  # noqa: F401  (a fixture)
@@ -572,3 +585,31 @@ def test_a_dry_run_locks_no_stored_row_and_its_lines_are_the_real_runs(
         key: value for key, value in real.items() if key not in ("dry_run", "run_id")
     }
     assert (real["normalised"], real["superseded"], real["unchanged"]) == (2, 1, 0)
+
+
+def test_a_rekey_and_its_restore_round_trip_on_postgres(
+    stores: Stores, capsys: pytest.CaptureFixture[str]
+):
+    """The dry run's temporary copy, the key's partial unique index beside a retired twin, and
+    the jsonb pre-image give the restored rows back byte for byte."""
+    unwritten = (_PRESENT, _WRONG_KEY, _WRONG_FORM, _BLOCKED, _HOLDER, _NONE_LEFT_OUT)
+    for pair in (*_REKEYED, *unwritten):
+        _hold_pair(stores, pair)
+    _seed_left_out(stores)
+    before = _rows(stores)
+
+    assert run_rekey_left_out_recipes(datasets=stores.store, dry_run=True) == 3
+    planned = _one(_lines(capsys), "datasets_recipes_rekeyed")
+    assert (_rows(stores), _preimages(stores)) == (before, [])
+
+    assert run_rekey_left_out_recipes(datasets=stores.store) == 3
+    summary = _one(_lines(capsys), "datasets_recipes_rekeyed")
+    outcomes = ("rekeyed", "superseded", "current", "unreproducible", "replay_key_held")
+    assert [summary[key] for key in outcomes] == [planned[key] for key in outcomes]
+    assert [summary[key] for key in outcomes] == [2, 1, 1, 2, 1]
+    after = _rows(stores)
+    assert {pair for pair in before if after[pair] != before[pair]} == set(_REKEYED)
+    assert after[_FORMER]["superseded_at"] is None
+
+    assert run_restore_recipes(datasets=stores.store, run_id=summary["run_id"]) == 0
+    assert _rows(stores) == before

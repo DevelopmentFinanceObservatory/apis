@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, cast
+from typing import Any
 
 import pyarrow as pa
 from dfo_frame_grammar.content_version import mint_content_version
@@ -11,7 +11,6 @@ from dfo_analysis_engine.kernel.columnar import REPORTER_SEPARATOR
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_analysis_engine.spec.recipe import left_out_coverage
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.published import (
@@ -600,20 +599,6 @@ def _log_divergence(
     )
 
 
-def _covers_the_same(recipe: Recipe, ref: FrameRef, stores: AnalysisStores) -> bool:
-    """Whether the recipe stored for the pair `ref`, of `recipe`'s normal form, leaves the same
-    bodies out of its sums. Reads the stored recipe only where `recipe` leaves some out."""
-    covered = left_out_coverage(recipe.tree)
-    if not covered:
-        return True
-    stored = stores.recipe_store.read_recipe(
-        spec_id=ref.spec_id, content_version=ref.content_version
-    )
-    return stored is not None and covered == left_out_coverage(
-        cast("Mapping[str, Any]", stored.body["tree"])
-    )
-
-
 def _replayed(
     facts: ComputedFacts, recipe: Recipe, stores: AnalysisStores, *, permit: Permit
 ) -> tuple[FrameRef, str, str] | None:
@@ -623,13 +608,10 @@ def _replayed(
     pairs, which differ for one computation when a stored run named a root's pair under an
     earlier derivation of `analysis_roots.frame_ref_for`, as dfo-ai's data-mcp does.
 
-    The key leaves out what each member a sum leaves out covered (`left_out_coverage`), so a pair
-    whose recipe covers other bodies is another computation, and gives up the key even where the
-    two frames' numbers agree. So does a pair that serves no frame file, has no frame hash to
-    name its frame by, or has a frame whose output digest differs from the run's, as a frame
-    computed from root frames of another
-    render format does (`versions.RENDER_FORMAT`) under a replay key that names the same root
-    versions. Giving it up (`RecipeStore.supersede_replay`) answers `None`, so the run
+    A pair gives up the key when it serves no frame file, has no frame hash to name its frame
+    by, or has a frame whose output digest differs from the run's, as a frame computed from root
+    frames of another render format does (`versions.RENDER_FORMAT`) under a replay key that
+    names the same root versions. Giving it up (`RecipeStore.supersede_replay`) answers `None`, so the run
     publishes at its pair, whose recipe then takes the key. The output digest compares the
     frames, since their bytes differ where a minting step's rows name its pair. Both facts
     come from one read of the pair's stored frame (`_stored_frame_facts`), under a reservation
@@ -656,7 +638,7 @@ def _replayed(
     ref = FrameRef(spec_id=replayed.spec_id, content_version=replayed.content_version)
     if ref == facts.evaluation.ref:
         return None
-    held = held_file(stores, ref) if _covers_the_same(recipe, ref, stores) else None
+    held = held_file(stores, ref)
     run_cv = facts.frame_content_version
     if held is not None and held.recorded_content_version == run_cv:
         return ref, held.artifact_digest, run_cv

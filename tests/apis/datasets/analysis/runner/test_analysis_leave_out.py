@@ -532,6 +532,45 @@ def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new
     assert checked.outcome == "same"
 
 
+def test_a_stored_comparison_with_one_new_version_covers_a_member_alike_on_both_sides() -> None:
+    """An agency listed under the United Kingdom since goes with it in both sums, or in neither."""
+    other, other_v1 = "spec_" + "d" * 32, "cv_" + "4" * 32
+    before = _index(bodies=("UKOfficeA",))
+    stores, again = Stores(), Stores()
+
+    def reading(held: Stores, index: CodeIndex) -> Any:
+        read = _reading(held, _UK_ON_IATI, _IATI, index)
+        read.frames[(other, other_v1)] = _UK_ON_IATI
+        read.newest[other] = other_v1
+        read.datasets[other] = (_IATI,)
+        read.families[other] = "aid"
+        return read
+
+    def run(held: Stores, tree: dict, index: CodeIndex, **request: object) -> Any:
+        return run_analysis(
+            AnalysisRequest.model_validate({"tree": tree, **request}),
+            source=reading(held, index),
+            stores=held.analysis(),
+        )
+
+    def compared(version: str) -> dict:
+        sums = (
+            _sum(dataset(*root), ("origin", ["country/GBR"]))
+            for root in ((AID, version), (other, other_v1))
+        )
+        return step("compare", *sums, on=[])
+
+    stored = run(stores, compared(AID_V1), before).evaluation.ref
+    again.recipe_store = stores.recipe_store
+    held = dataset(stored.spec_id, stored.content_version)
+
+    unmoved = run(again, held, _INDEX)
+    moved = run(stores, held, _INDEX, latest=True)
+
+    assert unmoved.evaluation.ref == stored
+    assert moved.evaluation.ref == run(Stores(), compared(AID_V2), _INDEX).evaluation.ref
+
+
 def test_a_relabelled_code_moves_no_stored_sum_over_label_cells() -> None:
     """A frame of the `axis_label` render format has labels as cells, which the index of the day
     no longer matches once a code is relabelled, so a stored sum goes by those it hashed."""
@@ -576,7 +615,7 @@ def test_a_stored_sum_is_not_refused_when_a_total_may_come_to_hold_its_member(
     pooled: bool,
 ) -> None:
     """Which totals may hold a member decides refusals alone, so it changes no id: a new request
-    refuses, the stored recipe computes, and new data under the recipe is checked."""
+    refuses, the stored recipe computes, and one that takes today's coverage is checked."""
     tree = _sum(dataset(AID, AID_V1), ("origin", ["GroupOfSeven"]))
     if pooled:
         tree = _pooling(_listed(tree, "origin"))
@@ -595,9 +634,14 @@ def test_a_stored_sum_is_not_refused_when_a_total_may_come_to_hold_its_member(
     replayed = _run(again, held, frame, _DAC2A, index=changed)
 
     assert replayed.evaluation.ref == first.evaluation.ref
-    for refused_tree, latest in ((tree, False), (held, True), (held, "stored")):
+    for refused_tree, request in (
+        (tree, {}),
+        (held, {"latest": True}),
+        (held, {"latest": "stored"}),
+        (held, {"rolling": "tree"}),
+    ):
         with pytest.raises(AnalysisRefused) as refused:
-            _run(again, refused_tree, frame, _DAC2A, index=changed, latest=latest)
+            _run(again, refused_tree, frame, _DAC2A, index=changed, **request)
         assert refused.value.code == "left_out_member_held"
 
 
@@ -854,7 +898,7 @@ def test_a_name_with_no_figures_in_one_column_is_noted_under_that_column() -> No
     assert "The data read here has no figures under the recipient name United States." in message
 
 
-def test_equal_sums_without_other_bodies_are_two_frames_under_one_normal_form() -> None:
+def test_equal_sums_without_other_bodies_are_two_replays_of_one_normal_form() -> None:
     """The United Kingdom's two offices give the same amount, so which one its name covers moves
     no number. A frame still states what it left out."""
     frame = _flows(
@@ -872,6 +916,9 @@ def test_equal_sums_without_other_bodies_are_two_frames_under_one_normal_form() 
 
     assert first.output_digest == second.output_digest
     assert first.recipe["normal_form_hash"] == second.recipe["normal_form_hash"]
+    for one in (first, second):
+        replayed = stores.recipe_store.read_replay(replay_key=one.recipe["replay_key"])
+        assert replayed is not None and replayed.spec_id == one.evaluation.ref.spec_id
     assert first.evaluation.ref.spec_id != second.evaluation.ref.spec_id
 
 

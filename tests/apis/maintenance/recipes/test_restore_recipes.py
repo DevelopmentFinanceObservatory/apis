@@ -1,4 +1,5 @@
-"""`maintenance restore-recipes`: each row a `normalise-recipes` run rewrote gets back, from the
+"""`maintenance rekey-left-out-recipes` and
+`maintenance restore-recipes`: each row a `normalise-recipes` run rewrote gets back, from the
 pre-image the run wrote in its own transaction, the body, hashes and `superseded_at` it held,
 over the SQLite dataset store double. `test_normalise_recipes_live.py` runs the same paths on
 Postgres."""
@@ -13,10 +14,14 @@ from typing import Any
 import pytest
 
 from dfo_apis.datasets.analysis.recipes import normal_form
+from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
 from dfo_apis.maintenance import descriptions, references, render_ahead, upkeep
 from dfo_apis.maintenance.cli import main
 from dfo_apis.maintenance.recipes import restore, upgrades
-from dfo_apis.maintenance.recipes.restore import run_restore_recipes
+from dfo_apis.maintenance.recipes.restore import (
+    run_rekey_left_out_recipes,
+    run_restore_recipes,
+)
 from tests.apis.datasets._analysis_doubles import Stores
 from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _ACCEPTED,
@@ -24,8 +29,11 @@ from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _HASHES,
     _PLACE,
     _UNHELD,
+    _hashes,
     _kind_recipe,
     _legacy_root,
+    _op,
+    _root,
     _run,
     _store_recipe,
     _two_bases,
@@ -443,3 +451,164 @@ def test_restore_recipes_refuses_a_flag_it_cannot_read(argv: list[str]):
         main(["restore-recipes", *argv])
 
     assert exited.value.code == 2
+
+
+# The pairs `_seed_left_out` stores, by what the re-key makes of each.
+_FORMER = ("ops_former", "ocv_former")
+_RETIRED = ("ops_retired", "ocv_retired")
+_TWINNED = ("ops_twinned", "ocv_twinned")
+_PRESENT = ("ops_present", "ocv_present")
+_WRONG_KEY = ("ops_wrong_key", "ocv_wrong_key")
+_WRONG_FORM = ("ops_wrong_form", "ocv_wrong_form")
+_BLOCKED = ("ops_blocked", "ocv_blocked")
+_HOLDER = ("ops_holder", "ocv_holder")
+_NONE_LEFT_OUT = ("ops_whole", "ocv_whole")
+_REKEYED = (_FORMER, _RETIRED, _TWINNED)
+
+
+def _left_out(member: str | None, *, former: bool) -> dict[str, Any]:
+    """A version 2 recipe of a sum leaving `member` out, or none, one level below its top node,
+    under the key without what `member` covered when `former`, else the present one."""
+    left_out = {
+        "leave_out": [
+            {
+                "column": "reporter",
+                "values": [member],
+                "covered": {member: {"refs": ["country/FRA"], "group": True}},
+            }
+        ]
+    }
+    summed = _op("aggregate", {"frame_ref": _root(0)}, **({} if member is None else left_out))
+    body = {
+        "schema_version": 2,
+        "tree": _op("compare", {"frame_ref": summed}),
+        "roots": [_legacy_root(_PLACE, [])],
+        "execution_identity": "engine-1",
+    }
+    normal, key = _hashes(body) if former else recipe_hashes(body)
+    return {**body, "normal_form_hash": normal, "replay_key": key}
+
+
+def _seed_left_out(stores: Stores) -> None:
+    """Store a row for each outcome of the re-key, and one that leaves no member out."""
+    _store_recipe(stores, *_FORMER, _left_out("g7", former=True))
+    _store_recipe(stores, *_RETIRED, _left_out("dac", former=True))
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET superseded_at = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (stores.now, *_RETIRED),
+        )
+    _store_recipe(stores, *_TWINNED, _left_out("eu", former=True))
+    _store_recipe(stores, *_PRESENT, _left_out("eu", former=False))
+    _store_recipe(
+        stores, *_WRONG_KEY, {**_left_out("g20", former=True), "replay_key": "rpk_" + "0" * 32}
+    )
+    _store_recipe(
+        stores, *_WRONG_FORM, {**_left_out("oecd", former=True), "normal_form_hash": "rnf_0"}
+    )
+    _store_recipe(stores, *_BLOCKED, _left_out("un", former=True))
+    whole = _left_out(None, former=True)
+    taken = _left_out("un", former=False)["replay_key"]
+    _store_recipe(stores, *_HOLDER, {**whole, "replay_key": taken})
+    _store_recipe(stores, *_NONE_LEFT_OUT, whole)
+
+
+def _rekeyed(capsys: pytest.CaptureFixture[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The summary, and the reason and holder of each row left, by `spec_id`."""
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_rekeyed"]
+    skipped = {
+        line["spec_id"]: (line["reason"], line.get("holder"))
+        for line in lines
+        if line["event"] == "datasets_recipe_rekey_skipped"
+    }
+    return summary, skipped
+
+
+def test_a_rekey_gives_present_keys_and_a_restore_puts_the_former_ones_back(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A row is re-keyed only where its body gives its stored hashes without the coverage, a
+    dry run counts the same and writes nothing, and a restore gives each row back whole."""
+    stores = Stores()
+    _seed_left_out(stores)
+    before = _rows(stores)
+    counts = {
+        "recipes": 9,
+        "leaving_out": 7,
+        "rekeyed": 2,
+        "superseded": 1,
+        "current": 1,
+        "unreproducible": 2,
+        "replay_key_held": 1,
+    }
+    left = {
+        _WRONG_KEY[0]: ("unreproducible", None),
+        _WRONG_FORM[0]: ("unreproducible", None),
+        _BLOCKED[0]: ("replay_key_held", "@".join(_HOLDER)),
+    }
+
+    assert run_rekey_left_out_recipes(datasets=stores.store, dry_run=True) == 3
+    planned, skipped = _rekeyed(capsys)
+    assert ({key: planned[key] for key in counts}, skipped) == (counts, left)
+    assert planned["run_id"] is None
+    assert (_rows(stores), _preimages(stores)) == (before, [])
+
+    assert run_rekey_left_out_recipes(datasets=stores.store) == 3
+    summary, skipped = _rekeyed(capsys)
+    assert ({key: summary[key] for key in counts}, skipped) == (counts, left)
+    after = _rows(stores)
+    assert {pair for pair in before if after[pair] != before[pair]} == set(_REKEYED)
+    for pair in _REKEYED:
+        body = json.loads(after[pair]["recipe_text"])
+        former = json.loads(before[pair]["recipe_text"])
+        stored = (after[pair]["normal_form_hash"], after[pair]["replay_key"])
+        assert stored == recipe_hashes(body) == (body["normal_form_hash"], body["replay_key"])
+        assert body == {**former, "replay_key": body["replay_key"]}
+    assert after[_FORMER]["superseded_at"] is None
+    assert after[_RETIRED]["superseded_at"] == before[_RETIRED]["superseded_at"]
+    assert after[_TWINNED]["superseded_at"] is not None
+
+    assert run_rekey_left_out_recipes(datasets=stores.store) == 3
+    again, _ = _rekeyed(capsys)
+    assert (again["rekeyed"], again["superseded"], again["current"]) == (0, 0, 4)
+
+    assert run_restore_recipes(datasets=stores.store, run_id=summary["run_id"]) == 0
+    assert _restored(capsys)["restored"] == 3
+    assert _rows(stores) == before
+
+
+def test_a_rekey_writes_nothing_beside_a_row_it_cannot_read(
+    capsys: pytest.CaptureFixture[str],
+):
+    stores = Stores()
+    _store_recipe(stores, *_FORMER, _left_out("g7", former=True))
+    unread = _left_out("eu", former=True)
+    del unread["execution_identity"]
+    _store_recipe(stores, *_WRONG_FORM, unread)
+    before = _rows(stores)
+
+    assert run_rekey_left_out_recipes(datasets=stores.store) == 1
+
+    refused = _line(capsys, "datasets_recipes_rekey_refused")
+    assert refused["unreadable"] == [{"pair": "@".join(_WRONG_FORM), "error": "KeyError"}]
+    assert (_rows(stores), _preimages(stores)) == (before, [])
+
+
+@pytest.mark.parametrize(("argv", "left"), [([], 0), (["--dry-run"], 1)], ids=["run", "dry-run"])
+def test_rekey_left_out_recipes_exits_non_zero_when_it_leaves_a_row(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], left: int
+):
+    ran: list[bool] = []
+
+    def run(*, datasets: Any, dry_run: bool) -> int:
+        ran.append(dry_run)
+        return left
+
+    monkeypatch.setattr(restore, "run_rekey_left_out_recipes", run)
+    monkeypatch.setattr(restore, "shared_pool", lambda: None)
+    monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
+
+    assert main(["rekey-left-out-recipes", *argv]) == left
+    assert ran == [bool(argv)]

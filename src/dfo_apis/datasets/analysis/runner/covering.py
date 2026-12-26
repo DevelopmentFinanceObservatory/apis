@@ -8,13 +8,13 @@ own bodies, and its own total too on a column the sum groups by, where no total 
 
 What a name covers is part of the op-spec (`LeaveOut.covered`), so a changed membership or code
 index gives a request another id. `with_left_out` fills it before the request key is taken. A
-step takes it from the code index. A stored recipe's step keeps the coverage it holds while its
-roots are read at the versions the recipe names, and takes it from the code index once one of
-them moves, since a body that joined a member since would otherwise stay in the sum. Under
-`rolling: "tree"` it takes it from the code index whatever its roots' versions
-(`planning._follow_tree`). The recipe's
-normal form leaves coverage out (`dfo_analysis_engine.spec.recipe`), so a card stored on the
-recipe is drawn on either frame.
+step takes it from the code index. A stored recipe keeps the coverage it holds while all its
+roots are read at the versions it names. Once one of them moves, every sum of the recipe takes
+its coverage from the code index, since a body that joined a member since would otherwise stay
+in the sum, or go from one side of a comparison alone. Under `rolling: "tree"` it takes it from
+the code index whatever its roots' versions (`planning._follow_tree`). The three keys of a
+calculation differ in whether they name coverage (`dfo_analysis_engine.spec.recipe`): the normal
+form leaves it out, so a card stored on the recipe is drawn on either frame.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from functools import cache
 from typing import Any
 
 from dfo_analysis_engine.run.evaluate import REPLAYED, CoreContributors, data_roots
+from dfo_analysis_engine.spec.recipe import left_out_coverage
 from dfo_analysis_engine.verbs.leave_out import Covered, Covers, LeavingOut, with_coverage
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
 from dfo_apis.datasets.analysis.runner.planning import PlannedRoot, leave_out_entries
@@ -157,35 +158,40 @@ def with_left_out(
     moved: Collection[int] = (),
 ) -> dict[str, Any]:
     """The working tree `working` over `resolved`, each `leave_out` entry given its coverage from
-    `codes`. A stored op-spec that states it keeps it and is marked `REPLAYED` while its data's
-    roots are all outside `moved`, the indices of roots read at another version than the recipe
-    names (`moved_roots`), and so is every stored op-spec above it, which reads the sum it was
-    stored for. Otherwise the stored coverage is dropped and filled again. A tree with
+    `codes`. Each stored recipe in it is decided whole. It keeps the coverage it states, each sum
+    that leaves members out and each op-spec above one marked `REPLAYED`, while its roots are all
+    outside `moved`, the indices of roots read at another version than the recipe names
+    (`moved_roots`). Once one of them moves, or where the recipe follows the request's tree
+    (`planning._follow_tree`), all its coverage is dropped and filled again. A tree with
     no `leave_out` is unchanged. With no code index an entry to fill has no coverage, which the
     engine refuses."""
     for_roots = left_out_covers(codes, resolved)
 
-    def filled(node: dict[str, Any]) -> dict[str, Any]:
-        if "root" in node:
+    def filled(node: dict[str, Any], *, kept: bool | None = None) -> dict[str, Any]:
+        """`node` with its coverage. `kept` is whether the stored recipe around it keeps its
+        own, `None` outside one."""
+        if not _leaves_out(node):
             return node
-        node = {**node, "inputs": {slot: filled(child) for slot, child in node["inputs"].items()}}
         step = node.get("step")
-        parameters = node["op_spec"]["parameters"] if step is None else step.arguments
+        if kept is None and step is None:
+            kept = data_roots(node).isdisjoint(moved) and None not in left_out_coverage(node)
+        inputs = {slot: filled(child, kept=kept) for slot, child in node["inputs"].items()}
+        node = {**node, "inputs": inputs}
+        if kept:
+            return {**node, REPLAYED: True}
+        parameters = _parameters(node)
         entries = leave_out_entries(parameters)
-        roots = data_roots(node)
         if not entries or len(entries) != len(parameters["leave_out"]):
-            above = step is None and any(map(_leaves_out, node["inputs"].values()))
-            return {**node, REPLAYED: True} if above and not roots.intersection(moved) else node
-        if step is None and all("covered" in entry for entry in entries):
-            if not roots.intersection(moved):
-                return {**node, REPLAYED: True}
-            entries = [
-                {name: value for name, value in entry.items() if name != "covered"}
-                for entry in entries
-            ]
+            return node
+        # A request states no coverage (`planning`), so what is dropped is a stored op-spec's.
+        entries = [
+            {name: value for name, value in entry.items() if name != "covered"} for entry in entries
+        ]
         if for_roots is not None:
             entries = with_coverage(
-                entries, for_roots(roots), grouped=_grouped(entries, parameters.get("group_by"))
+                entries,
+                for_roots(data_roots(node)),
+                grouped=_grouped(entries, parameters.get("group_by")),
             )
         parameters = {**parameters, "leave_out": entries}
         if step is None:

@@ -16,6 +16,7 @@ from dfo_analysis_engine.spec.op_spec import ParameterInvalid
 from dfo_analysis_engine.spec.recipe import (
     RollingRefInvalid,
     check_rolling_entries,
+    left_out_coverage,
     normal_form,
     normal_form_hash,
     replay_key,
@@ -203,6 +204,25 @@ def test_the_two_hashes_are_sha256_of_their_documented_preimages() -> None:
     assert replay_key(
         normal_form_hash=hashed, root_datasets=roots[::-1], execution_identities=[_IDENTITY]
     ) != replay_key(normal_form_hash=hashed, root_datasets=roots, execution_identities=[_IDENTITY])
+
+
+def test_the_replay_key_names_what_was_covered_only_where_a_member_is_left_out() -> None:
+    named: dict[str, Any] = {
+        "normal_form_hash": "rnf_" + "0" * 32,
+        "root_datasets": [_ROOT_NODE["frame"]],
+        "execution_identities": [_IDENTITY],
+    }
+
+    def key(parameters: dict[str, Any]) -> str:
+        coverage = left_out_coverage(_node("aggregate", parameters))
+        return replay_key(**named, left_out_coverage=coverage)
+
+    def without(*bodies: str) -> dict[str, Any]:
+        covered = {"g7": {"refs": list(bodies), "group": True}}
+        return {"leave_out": [{"column": "reporter", "values": ["g7"], "covered": covered}]}
+
+    assert key({}) == replay_key(**named)
+    assert len({key({}), key(without("a")), key(without("a", "b"))}) == 3
 
 
 @pytest.mark.parametrize(
