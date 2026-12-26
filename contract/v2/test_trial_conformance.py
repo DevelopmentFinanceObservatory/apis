@@ -1279,6 +1279,33 @@ def test_a_page_creates_its_inline_items_with_itself():
     assert set(mock_server.WORLDS[name].components) == {made.json()["id"], *made.json()["items"]}
     assert set(mock_server.WORLDS[name].component_writes.values()) == {3}
 
+    # The page shows a component itself, or a copy where the item states a change of it.
+    card = made.json()["items"][0]
+    drawn = client.get(f"components/{card}").json()["drawn_on"]["version"]
+    shown = {"from": card, "revision": 1, "version": drawn}
+
+    def show(*items, headers=OWNER):
+        key = {"Idempotency-Key": token_urlsafe(24)}
+        page = {"kind": "page", "items": list(items)}
+        return client.post("components", json=page, headers=headers | key)
+
+    page = show(shown, shown | {"title": "Other"}, {"kind": "note", "text": "Hi", "saved": True})
+    assert page.status_code == 201 and page.json()["live"] is False, page.text
+    itself, copy, _ = page.json()["items"]
+    copied = client.get(f"components/{copy}").json()
+    assert itself == card != copy and copied["title"] == "Other"
+    assert copied["source"]["version"] == drawn
+    assert set(mock_server.WORLDS[name].component_writes.values()) == {6}
+    before = set(mock_server.WORLDS[name].components)
+    for item, pointer in (
+        (shown | {"revision": 2}, "/items/1"),
+        (shown | {"title": "A" * 121}, "/items/1/title"),
+        ({"from": made.json()["items"][1], "revision": 1, "version": drawn}, "/items/1/version"),
+    ):
+        refused = show({"kind": "note", "text": "Hi"}, item)
+        assert (refused.status_code, refused.json()["pointer"]) == (400, pointer), refused.text
+    assert set(mock_server.WORLDS[name].components) == before
+
 
 def test_the_chart_tool_makes_the_idempotency_key_for_each_call():
     name = world("R01")

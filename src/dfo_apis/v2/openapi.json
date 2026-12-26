@@ -3118,11 +3118,11 @@
      "components"
     ],
     "summary": "Create a component or page",
-    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. The answer is the component as stored, without its drawing, which GET serves. A page can list components by id and state others inline, which are created with it, all or none, under the page's Idempotency-Key. A refusal of an inline item points into /items. The outcome of the commit can be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe. It returns the component if one was stored, and never makes a second one.",
+    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. The answer is the component as stored, without its drawing, which GET serves. A page can list components by id, show them as an item states them, and state new ones inline. The components it makes for its items are stored with it, all or none, under the page's Idempotency-Key. A refusal of an item points into /items. The outcome of the commit can be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe. It returns the component if one was stored, and never makes a second one.",
     "x-route": 16,
     "x-cache-class": "no-store",
     "x-caller": "token with scope components, or MCP within its limit",
-    "x-metered": "write by minute, component by UTC day, one for the component and one for each item a page states inline, and cite by UTC day for a citation",
+    "x-metered": "write by minute, component by UTC day, one for the component and one for each component a page makes for an item, inline or as a copy, and cite by UTC day for a citation",
     "x-component-rules": "listed is set only by a first-party token, and another token that sends it gets 403 forbidden. The token of a deleted account, or of a guest whose components moved to an account, gets 410 subject_inactive, whatever its key and body, also when it retries a create that succeeded. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.",
     "x-reads-headers": [
      "Authorization",
@@ -4505,6 +4505,17 @@
       "schema": {
        "type": "integer",
        "minimum": 1
+      }
+     },
+     {
+      "name": "expand",
+      "in": "query",
+      "description": "With expand=items a page has its items drawn in place, each with its chart, description and warnings, as an anonymous caller can read them. An item that cannot be shown stays an id, and problems says why. Each item is held to 2 MiB, as its drawing read by itself is, and the items together to 8 MiB. One that does not fit has the problem select_limit_exceeded, and the items after it are drawn while they fit. A page answers 200 whatever the problems of its items.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "items"
+       ]
       }
      }
     ],
@@ -15610,13 +15621,49 @@
      }
     ]
    },
+   "ComponentShownRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "from",
+     "revision"
+    ],
+    "description": "An existing component, shown on the page as this item states it. The item is the component itself where it states nothing else than the component has. A title, text or view that differs makes a copy with that change, on the same source and selection, in the same request. The caller owns the copy, which is published when the component is and never listed, and it counts as a component made. Anyone who can read a component can copy it, and the component does not change. Only its owner can save a component's drawing on a page, so an item that saves another owner's is a copy too. A page or a citation is never copied, and an item that needs a copy of one answers 400 request_invalid.",
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ComponentId"
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The component's current revision. Another one answers 400 request_invalid at the item. It saves a note or a page on this page at that revision."
+     },
+     "version": {
+      "$ref": "#/components/schemas/VersionId",
+      "description": "The version the component draws now, drawn_on.version. It saves the item at that revision and version, and a copy names it in its source. Without it the item follows the component. Another version, or a component with no drawing, answers 400 request_invalid at the item, and one for a note or a page at the item's version."
+     },
+     "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Left out, the title is the component's. A title that differs from it has at most 120 characters. One equal to it can be longer, as a component mapped from a v1 card holds it."
+     },
+     "text": {
+      "type": "string",
+      "description": "Left out, the text is the component's. A text that differs from it has at most 1000 characters. One equal to it can be longer, as a component mapped from a v1 card holds it."
+     },
+     "view": {
+      "$ref": "#/components/schemas/ComponentView",
+      "description": "Left out, the view is the component's. The kind of a component without a view is the view it is shown by."
+     }
+    }
+   },
    "ComponentItemRequest": {
     "type": "object",
     "additionalProperties": false,
     "required": [
      "kind"
     ],
-    "description": "A component created as an item of the page that states it. Its members are those of ComponentCreateRequest, with the same defaults.",
+    "description": "A component created as an item of the page that states it. Its members other than saved are those of ComponentCreateRequest, with the same defaults.",
     "properties": {
      "kind": {
       "type": "string",
@@ -15650,6 +15697,10 @@
      "published": {
       "type": "boolean",
       "default": true
+     },
+     "saved": {
+      "const": true,
+      "description": "Saves the item on the page as it is made, at its first revision and the version it draws. Without it the item follows the component."
      }
     },
     "if": {
@@ -15712,11 +15763,14 @@
      "items": {
       "type": "array",
       "maxItems": 24,
-      "description": "The items of a page in order, each the id of a component or a new one.",
+      "description": "The items of a page in order. Each is the id of a component, which the item follows, a component shown as the item states it, or a new one.",
       "items": {
        "oneOf": [
         {
          "$ref": "#/components/schemas/ComponentId"
+        },
+        {
+         "$ref": "#/components/schemas/ComponentShownRequest"
         },
         {
          "$ref": "#/components/schemas/ComponentItemRequest"
@@ -15730,28 +15784,6 @@
       "description": "For a page only. How its cards are laid out, one entry per item, in item order. Leave it out to state no layout. Another number of entries than items, or a layout on another kind, answers 400 request_invalid at /layout.",
       "items": {
        "$ref": "#/components/schemas/ComponentLayoutCardRequest"
-      }
-     },
-     "snapshot": {
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 24,
-      "description": "For a page only. One entry per item, in order. Saves the caller's own drawings at the given current revisions and versions without changing the original components. An item that draws on a source names its version; a note or a page names its revision alone, and one of those with a version answers 400 request_invalid. An item the page creates is at revision 1. A mismatch refuses the create. Retries use these exact references.",
-      "items": {
-       "type": "object",
-       "required": [
-        "revision"
-       ],
-       "additionalProperties": false,
-       "properties": {
-        "revision": {
-         "type": "integer",
-         "minimum": 1
-        },
-        "version": {
-         "$ref": "#/components/schemas/VersionId"
-        }
-       }
       }
      },
      "published": {
@@ -16573,13 +16605,47 @@
     }
    },
    "ComponentDrawing": {
-    "description": "A component with the drawing of its revision on its recorded version.",
+    "description": "A component with the drawing of its revision on its recorded version. The components of a page read with expand=items have their drawings too.",
     "allOf": [
      {
       "$ref": "#/components/schemas/Component"
      }
     ],
     "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "anyOf": [
+        {
+         "$ref": "#/components/schemas/ComponentId"
+        },
+        {
+         "$ref": "#/components/schemas/ComponentDrawing"
+        }
+       ]
+      }
+     },
+     "problems": {
+      "type": "array",
+      "description": "Why each item of a page read with expand=items stays an id, in item order. Absent when every item is shown.",
+      "items": {
+       "type": "object",
+       "required": [
+        "pointer",
+        "code"
+       ],
+       "properties": {
+        "pointer": {
+         "type": "string",
+         "description": "The item, as /items/3 for the fourth."
+        },
+        "code": {
+         "type": "string",
+         "description": "The code of the problem that the item answers when it is read."
+        }
+       }
+      }
+     },
      "payload": {
       "type": "object",
       "required": [
