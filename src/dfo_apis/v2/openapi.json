@@ -171,6 +171,21 @@
    "x-step": "The as of the step that left them out. Absent where more than one step runs the same operation, and where the read of an input left them out.",
    "x-periods_without_rows": "The periods in which the input lists only group totals for some or all of its series, so that the read of the input left no row of those series there. Present only where kind is total and there is such a period."
   },
+  "leave_out_notes": {
+   "severity": "info",
+   "params": [
+    "step",
+    "members"
+   ],
+   "optional-params": [
+    "periods_without_figures",
+    "core_contributors"
+   ],
+   "x-step": "On a derived dataset, the as of an aggregate that leaves out the members its leave_out names, and has something to say of them. A sum with nothing to say of them has no such warning.",
+   "x-members": "Everyone the sum leaves out, as leave_out names them.",
+   "x-periods_without_figures": "The periods the sum covers in which at least one of members has no figure, so leaving it out takes nothing from the sum there.",
+   "x-core_contributors": "Those of members, countries and groups that hold one, whose core contributions to multilateral organisations are still in the sum, in the figures of the multilaterals it adds. Stated only where the measure counts bilateral flows alone. Absent where none is known to be."
+  },
   "places_or_donors_overlap": {
    "severity": "warn",
    "optional-params": [
@@ -11997,6 +12012,73 @@
            "minItems": 1,
            "items": {
             "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "leave_out_notes"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states what its reader must know of the members that a sum leaves out.",
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "step",
+          "members"
+         ],
+         "anyOf": [
+          {
+           "required": [
+            "periods_without_figures"
+           ]
+          },
+          {
+           "required": [
+            "core_contributors"
+           ]
+          }
+         ],
+         "properties": {
+          "step": {
+           "type": "string"
+          },
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "periods_without_figures": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "string"
+           }
+          },
+          "core_contributors": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
            }
           }
          }
