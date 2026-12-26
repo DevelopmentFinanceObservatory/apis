@@ -31,6 +31,7 @@ from dfo_apis.datasets.analysis.builds.lines import (
 )
 from dfo_apis.datasets.analysis.builds.reader_words import period_word
 from dfo_apis.datasets.analysis.builds.tree import side_of, step_at, steps_running
+from dfo_apis.datasets.wire.shared_amounts import GROUP_TOTAL_REASON
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
@@ -906,8 +907,8 @@ def _total_not_divided_by(totals: Sequence[str], *, step: str) -> str:
     one = len(totals) == 1
     return (
         f"{step} divides {_listed(totals)}, left out of its of input as "
-        f"{'a group total' if one else 'group totals'}, because rows beside "
-        f"{'it' if one else 'them'} there can include the same amounts. Filter the of input to "
+        f"{'a group total' if one else 'group totals'}, because "
+        f"{GROUP_TOTAL_REASON}. Filter the of input to "
         f"keep {'that total' if one else 'one of those totals'} alone"
         f"{'' if one else ', and divide the same one by it'}."
     )

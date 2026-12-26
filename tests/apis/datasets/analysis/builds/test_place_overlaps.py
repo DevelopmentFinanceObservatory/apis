@@ -931,6 +931,7 @@ def test_the_warning_of_a_version_names_what_is_counted_twice(found, params):
 
     assert (warning["code"], warning["severity"]) == ("places_or_donors_overlap", "warn")
     assert warning.get("params") == params
+    assert not any(ref in warning["detail"] for ref in found.refs)
 
 
 _EARTH = CoveringAmount(member="Earth", value=100.0, unit="USD", series="dcid:SV")
