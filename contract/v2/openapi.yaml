@@ -1676,6 +1676,84 @@ paths:
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /internal/search/restore:
+    post:
+      operationId: restoreSearch
+      tags: [internal]
+      summary: Reopen a search with its saved edits
+      description: Requires the refresh grant and counts one answer against the end caller. Reads the question and applies the saved edits under the same deadline. A changed part or an invalid edit refuses the request.
+      x-internal: true
+      x-cache-class: no-store
+      x-caller: first-party principal proof with the refresh grant
+      x-sse-events:
+        description: Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.
+        accepted: { $ref: "#/components/schemas/SseAccepted" }
+        interpretation: { $ref: "#/components/schemas/SseInterpretation" }
+        part: { $ref: "#/components/schemas/Part" }
+        result: { $ref: "#/components/schemas/Answer" }
+        error: { $ref: "#/components/schemas/Problem" }
+      parameters:
+        - $ref: "#/components/parameters/AcceptAnswer"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [query, edits]
+              properties:
+                query: { type: string, minLength: 1, maxLength: 2000 }
+                edits:
+                  type: array
+                  minItems: 1
+                  maxItems: 32
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [part, variableText, entry]
+                    properties:
+                      part: { type: integer, minimum: 0, maximum: 31 }
+                      variableText: { type: [string, "null"] }
+                      entry:
+                        type: object
+                        description: A parsed part or an edited identity as the link stored it. Search validates the complete entry before reading the question.
+                        required: [entry_kind]
+                        additionalProperties: true
+                        properties:
+                          entry_kind: { enum: [parsed, identity] }
+      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, dataset_unknown, dataset_not_carried_over, identity_quarantined, rate_limited, allowance_exhausted, capacity_exhausted, model_unavailable, upstream_unavailable, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, facet_not_available, unsupported_media_type]
+      responses:
+        "200":
+          description: The answer, buffered or streamed. A declined question is a 200 with a refusal.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
+            Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Answer" }
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaTypePost" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
+        "503": { $ref: "#/components/responses/ProblemRetry" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /internal/search/stated-scope:
     post:
       operationId: readStatedScope
@@ -1841,6 +1919,106 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "500": { $ref: "#/components/responses/ProblemRetry" }
+        "503": { $ref: "#/components/responses/ProblemRetry" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /internal/presentation/shares/{id}:
+    get:
+      operationId: getStoredShare
+      tags: [internal]
+      summary: Read a saved share by its original address
+      description: Returns the current visible revision for the website. Checks withdrawals before each read. A missing or hidden share answers 404. No owner credentials or storage URLs are returned.
+      x-internal: true
+      x-cache-class: no-store
+      x-caller: first-party principal proof with the refresh grant
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[A-Za-z0-9]{8}$" }
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, version_withdrawn, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable]
+      responses:
+        "200":
+          description: The saved share after checking withdrawals.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
+            Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining:
+              { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoredShare" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
+        "503": { $ref: "#/components/responses/ProblemRetry" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /internal/presentation/datasets/{id}/versions/{cv}/reference:
+    get:
+      operationId: getSavedFrameReference
+      tags: [internal]
+      summary: Resolve the exact stored frame of a saved calculation
+      description: Requires the refresh grant. Returns a canonical pair only when stored evidence identifies one available version with the same rows. Missing or ambiguous evidence answers version_unknown. A quarantined identity answers identity_quarantined. A withdrawal anywhere in the input chain answers version_withdrawn, and an expired target answers version_expired. This read never builds a version or follows a dataset head.
+      x-internal: true
+      x-cache-class: no-store
+      x-caller: first-party principal proof with the refresh grant
+      parameters:
+        - $ref: "#/components/parameters/DatasetPathId"
+        - $ref: "#/components/parameters/VersionIdPath"
+        - name: expand
+          in: query
+          description: Include the relative years and source window recorded for this version.
+          schema: { type: string, enum: [timing] }
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_withdrawn, identity_quarantined, internal_error, service_unavailable]
+      responses:
+        "200":
+          description: The dataset and version of the saved frame.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
+            Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [dataset, version]
+                additionalProperties: false
+                properties:
+                  dataset: { type: string, pattern: "^spec_[0-9a-f]{32}$" }
+                  version: { type: string, pattern: "^cv_[0-9a-f]{32}$" }
+                  timing:
+                    type: object
+                    additionalProperties: false
+                    required: [periods, window]
+                    properties:
+                      periods:
+                        type: array
+                        description: Distinct years resolved by relative steps in this version and its inputs, in ascending order.
+                        items: { type: string, pattern: '^[0-9]+$' }
+                      window:
+                        description: The original window when the calculation follows a single source, otherwise null.
+                        anyOf:
+                          - $ref: "#/components/schemas/DefinitionBase/properties/window"
+                          - { type: "null" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -8022,6 +8200,46 @@ components:
         anyOf:
           - required: [series]
           - required: [limit]
+
+    StoredShare:
+      type: object
+      required: [id, kind, mode, title, revision, created_at, slots, payload]
+      properties:
+        id: { type: string, pattern: "^[A-Za-z0-9]{8}$" }
+        kind: { enum: [card, canvas, search, conversation] }
+        mode: { enum: [live, snapshot] }
+        title: { type: [string, "null"] }
+        revision: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
+        withdrawn_parts:
+          description: Original zero-based positions removed from both lists of saved search parts after withdrawal.
+          type: array
+          items: { type: integer, minimum: 0 }
+          uniqueItems: true
+        payload: { description: The public content of this kind of share. }
+        slots:
+          type: array
+          items:
+            type: object
+            required: [slot, card, served_since]
+            properties:
+              slot: { type: integer, minimum: 1 }
+              served_since:
+                type: [string, "null"]
+                format: date-time
+                description: When this snapshot slot last began showing this frame, or null without a recorded start.
+              card:
+                type: [object, "null"]
+                required: [component_id, revision, frame]
+                properties:
+                  component_id: { type: string }
+                  revision: { type: integer, minimum: 1 }
+                  frame:
+                    type: [object, "null"]
+                    required: [spec_id, content_version]
+                    properties:
+                      spec_id: { type: string }
+                      content_version: { type: string }
 
     ComponentBase:
       type: object

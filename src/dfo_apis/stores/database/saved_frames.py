@@ -1,0 +1,219 @@
+"""Resolve an exact saved frame to a standing v2 dataset version."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Literal, cast
+
+from dfo_apis.stores.database import dataset_blocks, ops_proofs, pinned_map
+from dfo_apis.stores.database.store import Transaction
+
+_SPEC = re.compile(r"spec_[0-9a-f]{32}\Z")
+_CV = re.compile(r"cv_[0-9a-f]{32}\Z")
+_OPS = re.compile(r"ops_[0-9a-f]{32}\Z")
+_OCV = re.compile(r"ocv_[0-9a-f]{32}\Z")
+
+
+@dataclass(frozen=True)
+class SavedFrame:
+    dataset: str
+    version: str
+    chain: frozenset[str]
+
+
+@dataclass(frozen=True)
+class FrameInput:
+    dataset: str
+    inputs: Mapping[str, str]
+    period: str | None
+
+
+def recorded_inputs(tx: Transaction, saved: SavedFrame) -> dict[str, FrameInput]:
+    """Read the recorded lineage without loading manifests or opening any data file."""
+    rows = tx.fetch_all(
+        "SELECT id, dataset_id, inputs, resolved_periods ->> 'period' AS period "
+        "FROM datasets.v2_version WHERE id = ANY(%s)",
+        (sorted(saved.chain),),
+    )
+    return {
+        cast(str, row["id"]): FrameInput(
+            cast(str, row["dataset_id"]),
+            cast(Mapping[str, str], row["inputs"]),
+            cast(str | None, row["period"]),
+        )
+        for row in rows
+    }
+
+
+@dataclass(frozen=True)
+class SavedFrameRefusal:
+    """The known state preventing an exact reference from being served."""
+
+    code: Literal["version_withdrawn", "identity_quarantined", "version_expired"]
+    target: tuple[str, str] | None = None
+
+
+_WITHDRAWN = SavedFrameRefusal("version_withdrawn")
+_QUARANTINED = SavedFrameRefusal("identity_quarantined")
+
+
+def resolve_saved_frame(
+    tx: Transaction, *, dataset_id: str, version_id: str
+) -> SavedFrame | SavedFrameRefusal | None:
+    """Read one proven exact version and check the recorded input chain.
+
+    For a v1 rendering the recorded name identifies the underlying version. The name
+    alone does not prove a different aggregation or selection of rows. An ops definition
+    proof also needs the recorded frame digest, matching input versions, and release.
+    """
+    pair = (dataset_id, version_id)
+    if _SPEC.fullmatch(dataset_id) and _CV.fullmatch(version_id):
+        target, references = _spec_target(tx, pair)
+        if pinned_map.withdrawn_references(tx, references):
+            return _WITHDRAWN
+    elif _OPS.fullmatch(dataset_id) and _OCV.fullmatch(version_id):
+        if refusal := ops_proofs.withdrawn_frame(tx, [pair]):
+            if refusal[1] == "revoked":
+                return _WITHDRAWN
+            return _QUARANTINED if _quarantined(tx, {dataset_id}) else None
+        target = _ops_target(tx, pair)
+    else:
+        return None
+    if target is None:
+        return _QUARANTINED if _quarantined(tx, {dataset_id}) else None
+    return _available_frame(tx, target, original=dataset_id)
+
+
+def _spec_target(
+    tx: Transaction, pair: tuple[str, str]
+) -> tuple[tuple[str, str] | None, set[tuple[str, str]]]:
+    dataset, frame = pair
+    named = tx.fetch_one(
+        "SELECT content_version, rendering FROM datasets.rendering_name "
+        "WHERE spec_id = %s AND frame_version = %s",
+        pair,
+    )
+    versions = {frame}
+    source = frame
+    if named is not None:
+        value = named["content_version"]
+        if not isinstance(value, str) or not _CV.fullmatch(value):
+            return None, {pair}
+        source = value
+        versions.add(source)
+    references = {(dataset, version) for version in versions}
+    if named is not None and not _columns_only(named["rendering"]):
+        return None, references
+    ordered_versions = sorted(versions)
+    rows = tx.fetch_all(
+        """
+        SELECT dataset_id, id AS version_id, id AS source
+        FROM datasets.v2_version WHERE dataset_id = %s AND id = ANY(%s)
+        UNION ALL
+        SELECT dataset_id, new_version, old_version FROM datasets.pinned_version_map
+        WHERE old_dataset = %s AND old_version = ANY(%s)
+        """,
+        (dataset, ordered_versions, dataset, ordered_versions),
+    )
+    targets = {(cast(str, row["dataset_id"]), cast(str, row["version_id"])) for row in rows}
+    if len(targets) != 1 or not any(row["source"] == source for row in rows):
+        return None, references
+    return targets.pop(), references
+
+
+def _columns_only(rendering: object) -> bool:
+    """Additional metadata columns leave the underlying figures intact."""
+    if not isinstance(rendering, Mapping) or rendering.keys() - {"columns"}:
+        return False
+    columns = rendering.get("columns", [])
+    return isinstance(columns, list) and all(isinstance(column, str) for column in columns)
+
+
+def _ops_target(tx: Transaction, pair: tuple[str, str]) -> tuple[str, str] | None:
+    rows = tx.fetch_all(
+        """
+        SELECT v.dataset_id, v.id AS version_id
+        FROM datasets.frame_recipe r
+        JOIN datasets.version_record old ON old.subject_id = r.subject_id
+            AND old.content_version = r.content_version
+        JOIN datasets.ops_proof p ON p.normal_form_hash = r.normal_form_hash
+        JOIN datasets.id_map m ON m.old_id = r.subject_id AND m.new_id = p.dataset_id
+            AND m.kind = 'ops' AND m.support = 'rows_equal'
+        JOIN datasets.v2_version v ON v.dataset_id = p.dataset_id
+            AND v.facts ->> 'rows_sha256' = old.frame_sha256
+            AND v.inputs = p.input_versions AND v.release = p.release
+        WHERE r.subject_id = %s AND r.content_version = %s
+            AND old.frame_sha256 IS NOT NULL
+        LIMIT 2
+        """,
+        pair,
+    )
+    if len(rows) != 1:
+        return None
+    return cast(str, rows[0]["dataset_id"]), cast(str, rows[0]["version_id"])
+
+
+def _available_frame(
+    tx: Transaction, target: tuple[str, str], *, original: str
+) -> SavedFrame | SavedFrameRefusal | None:
+    dataset, version = target
+    rows = tx.fetch_all(
+        """
+        WITH RECURSIVE inputs(id) AS (
+            SELECT %s::text
+            UNION
+            SELECT i.value FROM inputs JOIN datasets.v2_version v ON v.id = inputs.id
+            CROSS JOIN LATERAL jsonb_each_text(v.inputs) i
+        )
+        SELECT i.id, v.dataset_id, v.expires_at <= now() AS expired,
+               EXISTS (
+                   SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = i.id
+               ) OR EXISTS (
+                   SELECT 1 FROM datasets.v2_version other
+                   JOIN datasets.withdrawal w ON w.version_id = other.id
+                   WHERE other.facts ->> 'rows_sha256' = v.facts ->> 'rows_sha256'
+               ) OR EXISTS (
+                   SELECT 1 FROM datasets.version_record old
+                   JOIN datasets.version_revocation r
+                     ON r.subject_id = old.subject_id AND r.content_version = old.content_version
+                   WHERE old.frame_sha256 = v.facts ->> 'rows_sha256'
+               ) OR EXISTS (
+                   SELECT 1 FROM datasets.pinned_version_map m
+                   JOIN datasets.version_revocation r
+                     ON r.subject_id = m.old_dataset AND r.content_version = m.old_version
+                   WHERE m.dataset_id = v.dataset_id AND m.new_version = v.id
+               ) AS withdrawn
+        FROM inputs i LEFT JOIN datasets.v2_version v ON v.id = i.id
+        """,
+        (version,),
+    )
+    if any(row["withdrawn"] for row in rows):
+        return _WITHDRAWN
+    datasets = {original, dataset} | {
+        value for row in rows if isinstance(value := row["dataset_id"], str)
+    }
+    if dataset_blocks.refusing_block(tx, dataset, also=datasets) is not None:
+        return _WITHDRAWN
+    if _quarantined(tx, datasets):
+        return _QUARANTINED
+    root = next(row for row in rows if row["id"] == version)
+    if root["dataset_id"] != dataset or any(row["dataset_id"] is None for row in rows):
+        return None
+    if root["expired"]:
+        return SavedFrameRefusal("version_expired", target=target)
+    return SavedFrame(dataset, version, frozenset(cast(str, row["id"]) for row in rows))
+
+
+def _quarantined(tx: Transaction, datasets: set[str]) -> bool:
+    ids = sorted(datasets)
+    return (
+        tx.fetch_one(
+            "SELECT 1 FROM datasets.identity_quarantine WHERE subject_id = ANY(%s) "
+            "OR subject_id IN (SELECT served_spec_id FROM datasets.spec_alias "
+            "WHERE posted_spec_id = ANY(%s)) LIMIT 1",
+            (ids, ids),
+        )
+        is not None
+    )

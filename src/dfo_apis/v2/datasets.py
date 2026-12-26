@@ -129,7 +129,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     ready_in,
 )
 from dfo_apis.stores.artifacts.named import ObjectMissing
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import saved_frames, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import PublicFormat, Version, VersionCursor
 from dfo_apis.stores.specs.runtime import unread_members
@@ -144,6 +144,7 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
+from dfo_apis.v2.frame_timing import frame_timing
 from dfo_apis.v2.jobs import (
     job_body,
     job_href,
@@ -653,6 +654,7 @@ def datasets_router(
 
 
 DRAWING_PATH = "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/drawing"
+REFERENCE_PATH = "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/reference"
 
 
 def version_drawing(
@@ -697,6 +699,27 @@ def drawing_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -
     unauthenticated` and a proof without the grant `403 forbidden`, whatever its query."""
     router = APIRouter(route_class=first_party_route_class(principals))
     site = PublicSiteSettings().public_site_url
+
+    @router.get(REFERENCE_PATH)
+    @page_handler
+    def get_saved_reference(
+        dataset_id: str, version_id: str, request: Request, expand: Literal["timing"] | None = None
+    ) -> Response:
+        with cell.get().store.transaction(deadline=bounded_deadline(None)) as tx:
+            found = saved_frames.resolve_saved_frame(
+                tx, dataset_id=dataset_id, version_id=version_id
+            )
+            if found is None:
+                raise ProblemError("version_unknown", detail="No saved frame is available.")
+            if isinstance(found, saved_frames.SavedFrameRefusal):
+                if found.code == "identity_quarantined":
+                    raise quarantined(dataset_id)
+                next_requests = None if found.target is None else [rebuild_request(*found.target)]
+                raise ProblemError(found.code, next_requests=next_requests)
+            body: dict[str, object] = {"dataset": found.dataset, "version": found.version}
+            if expand == "timing":
+                body["timing"] = frame_timing(tx, found)
+        return cached_response(request, _dumps(body), CacheClass.NO_STORE)
 
     @router.get(DRAWING_PATH)
     @page_handler

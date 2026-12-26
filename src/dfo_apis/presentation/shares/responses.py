@@ -10,6 +10,7 @@ from fastapi.responses import Response
 
 from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
 from dfo_apis.presentation.shares.slots import NamedFrame, SlotData
+from dfo_apis.presentation.shares.visible import share_document
 from dfo_apis.presentation.store.shares import Freshness, Renderings, ShareRecord
 from dfo_apis.presentation.wire.openapi_examples import (
     COMPONENT_ID,
@@ -71,38 +72,7 @@ def _data_url(share_id: str, slot: int, *, site: str) -> str:
 
 
 def read_document(share: ShareRecord, *, site: str) -> dict[str, object]:
-    return {
-        "id": share.id,
-        "kind": share.kind,
-        "mode": share.mode,
-        "title": share.title,
-        "revision": share.revision,
-        "slots": [
-            {
-                "slot": slot.slot,
-                "card": (
-                    {
-                        "component_id": slot.card.component_id,
-                        "revision": slot.card.revision,
-                        "frame": (
-                            {
-                                "spec_id": slot.card.frame.spec_id,
-                                "content_version": slot.card.frame.content_version,
-                            }
-                            if slot.card.frame is not None
-                            else None
-                        ),
-                    }
-                    if slot.card is not None
-                    else None
-                ),
-                "data_url": _data_url(share.id, slot.slot, site=site),
-            }
-            for slot in share.slots
-        ],
-        "payload": share.payload,
-        "created_at": share.created_at.isoformat(),
-    }
+    return share_document(share, data_url=lambda slot: _data_url(share.id, slot, site=site))
 
 
 def matches(if_none_match: str | None, etag: str) -> bool:

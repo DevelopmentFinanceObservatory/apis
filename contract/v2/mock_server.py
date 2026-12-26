@@ -2800,6 +2800,40 @@ def first_party(ctx: Ctx, **_: str) -> Response:
     return ctx.problem("unauthenticated", "A first-party operation needs a principal proof.")
 
 
+def stored_share(ctx: Ctx, id: str) -> Response:
+    if ctx.request.headers.getlist("x-dfo-principal") != [REFRESH_PRINCIPAL]:
+        return first_party(ctx)
+    if id != "Saved001":
+        return ctx.problem("not_found", "No visible share has that ID.")
+    dataset = next(iter(ctx.world.fixture["datasets"]))
+    return ctx.json(
+        {
+            "id": id,
+            "kind": "search",
+            "mode": "live",
+            "title": None,
+            "revision": 1,
+            "created_at": iso(NOW),
+            "slots": [],
+            "payload": {"query": "Aid", "parts": [{"part_index": 0, "spec_id": dataset}]},
+        }
+    )
+
+
+def saved_frame_reference(ctx: Ctx, id: str, cv: str) -> Response:
+    """Resolve only a canonical, available pair that the mock holds."""
+    if ctx.request.headers.getlist("x-dfo-principal") != [REFRESH_PRINCIPAL]:
+        return first_party(ctx)
+    entry = (
+        ctx.world.version(cv)
+        if ID_GRAMMAR["spec"].fullmatch(id) and ID_GRAMMAR["cv"].fullmatch(cv)
+        else None
+    )
+    if entry is None or entry["dataset"] != id or entry["state"] != "available":
+        return ctx.problem("version_unknown", "No saved frame is available.")
+    return ctx.json({"dataset": id, "version": cv})
+
+
 # ------------------------------------------------------------------ service, mcp
 
 
@@ -2901,6 +2935,11 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
             rf"internal/presentation/datasets/{ID}/versions/(?P<cv>[^/]+)/drawing",
             first_party,
         ),
+        (
+            "GET",
+            rf"internal/presentation/datasets/{ID}/versions/(?P<cv>[^/]+)/reference",
+            saved_frame_reference,
+        ),
         ("GET", r"internal/graph/schema", first_party),
         ("GET", r"internal/graph/schema/terms", first_party),
         ("GET", r"internal/graph/schema/terms/un_system", first_party),
@@ -2913,6 +2952,8 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
         ("GET", r"internal/graph/nodes", first_party),
         ("GET", r"internal/graph/names", first_party),
         ("POST", r"internal/search/stated-scope", stated_scope),
+        ("POST", r"internal/search/restore", first_party),
+        ("GET", rf"internal/presentation/shares/{ID}", stored_share),
     ]
 ]
 

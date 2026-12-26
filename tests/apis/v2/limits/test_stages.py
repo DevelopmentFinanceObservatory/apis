@@ -222,6 +222,13 @@ ANSWER_PATHS: tuple[AnswerPath, ...] = (
         stages=part_stages,
     ),
     AnswerPath(
+        name="the saved edits of a restored search",
+        origin="dfo_apis.v2.answer.route:_engine_answer",
+        calls="resolve_async",
+        reserved="top_up",
+        stages=part_stages,
+    ),
+    AnswerPath(
         name="an ambiguous entity's candidate readings",
         origin="dfo_apis.v2.answer.route:_engine_answer.run",
         calls="resolve_async",
