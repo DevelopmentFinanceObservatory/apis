@@ -195,7 +195,8 @@ def test_withdrawal_of_same_data_closes_the_legacy_artifact(store):  # noqa: F81
     assert signer.calls == []
 
 
-def test_derived_file_respects_the_stored_recipe_and_withdrawn_inputs(store):  # noqa: F811
+@pytest.mark.parametrize("withdrawn", [3, 4], ids=["direct", "same-data"])
+def test_derived_file_respects_the_stored_recipe_and_withdrawn_inputs(store, withdrawn):  # noqa: F811
     signer = _Signer()
     ops = "ops_" + "c" * 32
     version = "ocv_" + "d" * 32
@@ -229,18 +230,11 @@ def test_derived_file_respects_the_stored_recipe_and_withdrawn_inputs(store):  #
     assert (quarantined.status_code, quarantined.json()["code"]) == (409, "identity_quarantined")
     with store.transaction() as tx:
         tx.execute("DELETE FROM datasets.identity_quarantine WHERE subject_id = %s", (_OTHER,))
-        _put(tx, 4)
+        if withdrawn == 4:
+            _put(tx, 4)
         tx.execute(
             "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
-            (_cv(4),),
-        )
-    same_data = client.get(path, headers=headers)
-    assert (same_data.status_code, same_data.json()["code"]) == (410, "version_withdrawn")
-    with store.transaction() as tx:
-        tx.execute("DELETE FROM datasets.withdrawal WHERE version_id = %s", (_cv(4),))
-        tx.execute(
-            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
-            (_cv(3),),
+            (_cv(withdrawn),),
         )
     response = client.get(path, headers=headers)
     assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
@@ -275,7 +269,7 @@ def test_read_runs_under_the_configured_runtime_role(store):  # noqa: F811
 
     with store.transaction() as tx:
         _seed(tx)
-    role = os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER")
+    role = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
     pool = ConnectionPool(connect=connect_live_as(role) if role else connect_live, size=1)
     try:
         signer = _Signer()
@@ -641,3 +635,23 @@ def test_rendering_alias_roots_fail_closed_on_invalid_or_withdrawn_inputs(
     )
     assert (response.status_code, response.json()["code"]) == (status, code)
     assert signer.calls == []
+
+
+def test_local_media_links_need_the_configured_emulator(store, monkeypatch):  # noqa: F811
+    with store.transaction() as tx:
+        _seed(tx)
+    base = "http://127.0.0.1:58083"
+    from dfo_apis.stores.artifacts.signing import emulator_media_path
+
+    url = base + emulator_media_path(bucket="example", object_name=_DIGEST)
+    client = _client(store, _Signer())
+    headers = {"x-dfo-principal": "refresh"}
+    monkeypatch.setattr(__name__ + "._URL", url)
+    assert client.get(_path(), headers=headers).status_code == 503
+    monkeypatch.setenv("DFO_LOCAL_STACK", "1")
+    monkeypatch.setenv("STORAGE_EMULATOR_HOST", "http://localhost:58084")
+    monkeypatch.setenv("STORAGE_EMULATOR_LINK_BASE", base)
+    local = client.get(_path(), headers=headers)
+    assert local.status_code == 200 and local.json() == {"url": url}
+    monkeypatch.setattr(__name__ + "._URL", base + "/api/search")
+    assert client.get(_path(), headers=headers).status_code == 503

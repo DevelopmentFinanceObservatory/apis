@@ -79,12 +79,12 @@ def resolve_saved_frame(
         if refusal := ops_proofs.withdrawn_frame(tx, [pair]):
             if refusal[1] == "revoked":
                 return _WITHDRAWN
-            return _QUARANTINED if _quarantined(tx, {dataset_id}) else None
+            return _QUARANTINED if quarantined(tx, {dataset_id}) else None
         target = _ops_target(tx, pair)
     else:
         return None
     if target is None:
-        return _QUARANTINED if _quarantined(tx, {dataset_id}) else None
+        return _QUARANTINED if quarantined(tx, {dataset_id}) else None
     return _available_frame(tx, target, original=dataset_id)
 
 
@@ -92,35 +92,51 @@ def _spec_target(
     tx: Transaction, pair: tuple[str, str]
 ) -> tuple[tuple[str, str] | None, set[tuple[str, str]]]:
     dataset, frame = pair
-    named = tx.fetch_one(
-        "SELECT content_version, rendering FROM datasets.rendering_name "
-        "WHERE spec_id = %s AND frame_version = %s",
-        pair,
+    names = tx.fetch_all(
+        """
+        WITH subjects AS (
+            SELECT %s::text AS id
+            UNION SELECT served_spec_id FROM datasets.spec_alias WHERE posted_spec_id = %s
+        )
+        SELECT subjects.id, named.content_version, named.rendering
+        FROM subjects LEFT JOIN datasets.rendering_name named
+          ON named.spec_id = subjects.id AND named.frame_version = %s
+        """,
+        (dataset, dataset, frame),
     )
+    subjects = {cast(str, row["id"]) for row in names}
     versions = {frame}
-    source = frame
-    if named is not None:
-        value = named["content_version"]
+    sources: set[str] = set()
+    invalid = False
+    for row in names:
+        value = row["content_version"]
+        if value is None:
+            continue
         if not isinstance(value, str) or not _CV.fullmatch(value):
-            return None, {pair}
-        source = value
-        versions.add(source)
-    references = {(dataset, version) for version in versions}
-    if named is not None and not columns_only(named["rendering"]):
+            invalid = True
+            continue
+        versions.add(value)
+        sources.add(value)
+        if not columns_only(row["rendering"]):
+            invalid = True
+    references = {(subject, version) for subject in subjects for version in versions}
+    if invalid:
         return None, references
-    ordered_versions = sorted(versions)
+    if not sources:
+        sources.add(frame)
     rows = tx.fetch_all(
         """
         SELECT dataset_id, id AS version_id, id AS source
-        FROM datasets.v2_version WHERE dataset_id = %s AND id = ANY(%s)
+        FROM datasets.v2_version WHERE dataset_id = ANY(%s) AND id = ANY(%s)
         UNION ALL
         SELECT dataset_id, new_version, old_version FROM datasets.pinned_version_map
-        WHERE old_dataset = %s AND old_version = ANY(%s)
+        WHERE old_dataset = ANY(%s) AND old_version = ANY(%s)
         """,
-        (dataset, ordered_versions, dataset, ordered_versions),
+        (sorted(subjects), sorted(versions), sorted(subjects), sorted(versions)),
     )
     targets = {(cast(str, row["dataset_id"]), cast(str, row["version_id"])) for row in rows}
-    if len(targets) != 1 or not any(row["source"] == source for row in rows):
+    found_sources = {cast(str, row["source"]) for row in rows}
+    if len(targets) != 1 or not sources <= found_sources:
         return None, references
     return targets.pop(), references
 
@@ -198,7 +214,7 @@ def _available_frame(
     }
     if dataset_blocks.refusing_block(tx, dataset, also=datasets) is not None:
         return _WITHDRAWN
-    if _quarantined(tx, datasets):
+    if quarantined(tx, datasets):
         return _QUARANTINED
     root = next(row for row in rows if row["id"] == version)
     if root["dataset_id"] != dataset or any(row["dataset_id"] is None for row in rows):
@@ -208,7 +224,7 @@ def _available_frame(
     return SavedFrame(dataset, version, frozenset(cast(str, row["id"]) for row in rows))
 
 
-def _quarantined(tx: Transaction, datasets: set[str]) -> bool:
+def quarantined(tx: Transaction, datasets: set[str]) -> bool:
     ids = sorted(datasets)
     return (
         tx.fetch_one(

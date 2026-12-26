@@ -306,3 +306,75 @@ def test_expiry_only_refuses_the_saved_root(store, ancestor):  # noqa: F811
             assert saved == SavedFrame(_DATASET, _cv(2), frozenset({_cv(1), _cv(2)}))
         else:
             assert saved == SavedFrameRefusal("version_expired", (_OTHER, _cv(1)))
+
+
+@pytest.mark.parametrize("rendered", [False, True])
+@pytest.mark.parametrize("fault", ["none", "missing", "ambiguous", "revoked", "quarantined"])
+def test_posted_spec_resolves_exact_served_alias(store, rendered, fault):  # noqa: F811
+    with store.transaction() as tx:
+        _dataset(tx, _OLD)
+        _dataset(tx, _OTHER)
+        _dataset(tx, _DATASET)
+        _put(tx, 1)
+        tx.execute(
+            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+            (_OLD, _OTHER),
+        )
+        if fault != "missing":
+            assert pinned_map.insert_pinned_mapping(
+                tx, pinned_map.PinnedMapping(_OTHER, _cv(3), _DATASET, _cv(1), "rows_equal")
+            )
+        if rendered:
+            _name_rendering(tx, spec=_OTHER, name=9, base=3)
+        if fault == "ambiguous":
+            _put(tx, 2, dataset=_OTHER)
+            assert pinned_map.insert_pinned_mapping(
+                tx,
+                pinned_map.PinnedMapping(
+                    _OLD, _cv(9 if rendered else 3), _OTHER, _cv(2), "rows_equal"
+                ),
+            )
+        if fault == "revoked":
+            tx.execute(
+                "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
+                (_cv(1),),
+            )
+        if fault == "quarantined":
+            tx.execute(
+                "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
+                (_OTHER, b"bad"),
+            )
+        expected = {
+            "none": (_DATASET, _cv(1)),
+            "missing": None,
+            "ambiguous": None,
+            "revoked": "version_withdrawn",
+            "quarantined": "identity_quarantined",
+        }[fault]
+        assert _resolve(tx, _OLD, _cv(9 if rendered else 3)) == expected
+
+
+@pytest.mark.parametrize("revoked", [3, 9], ids=["served-base", "served-rendering"])
+def test_posted_alias_honours_revocation_under_served_id(store, revoked):  # noqa: F811
+    with store.transaction() as tx:
+        _dataset(tx, _OLD)
+        _dataset(tx, _OTHER)
+        _dataset(tx, _DATASET)
+        _put(tx, 1)
+        tx.execute(
+            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+            (_OLD, _OTHER),
+        )
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_OTHER, _cv(3), _DATASET, _cv(1), "rows_equal")
+        )
+        _name_rendering(tx, spec=_OTHER, name=9, base=3)
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, '{}', now())",
+            (_OTHER, _cv(revoked)),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'removed', now())",
+            (_OTHER, _cv(revoked)),
+        )
+        assert _resolve(tx, _OLD, _cv(9)) == "version_withdrawn"

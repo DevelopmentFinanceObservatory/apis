@@ -49,14 +49,13 @@ from dfo_apis.datasets.analysis.builds.frame_facts import holds_positions
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.staleness import StaleReason, dataset_stale_reasons
 from dfo_apis.datasets.shared_amounts import REFUSED_REASONS
-from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
+from dfo_apis.presentation.components.mapping import current_alias
 from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.reads.withdrawn import draws_withdrawn, withdrawn_among
 from dfo_apis.presentation.shares.mapped_titles import closed_with_card, without_withdrawn_titles
 from dfo_apis.presentation.shares.visible import share_document, visible_share
 from dfo_apis.presentation.shares.withdrawn_cards import ShareWithheld
-from dfo_apis.presentation.store.revisions import read_revision_under
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound, frame_references
 from dfo_apis.presentation.store.v2_component_reads import (
     COMPONENT_ID,
@@ -69,7 +68,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     stored_revisions,
 )
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import saved_frames, v2_versions
 from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
 from dfo_apis.stores.database.pinned_map import VersionReference, pinned_versions_under
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
@@ -90,7 +89,7 @@ from dfo_apis.v2.component_access import (
 from dfo_apis.v2.component_compatibility import (
     legacy_card_projection,
     original_card_projection,
-    read_legacy_card_record,
+    saved_card_record,
 )
 from dfo_apis.v2.component_export import component_csv, component_png
 from dfo_apis.v2.component_page import (
@@ -639,39 +638,13 @@ def saved_drawing(
     A stale mapping cannot prove that the original card is still public. Only a
     card that has never been mapped can use its original ID and revision alone.
     """
+    if not (
+        COMPONENT_ID.fullmatch(component_id)
+        or (component_id.startswith("cmp_") and _OLD_ID.fullmatch(component_id))
+    ):
+        raise missing()
     with store.transaction(deadline=bounded_deadline(None)) as tx:
-        if component_id.startswith("cmp_") and _OLD_ID.fullmatch(component_id):
-            canonical = current_alias(tx, component_id)
-            if canonical is None:
-                if revision is None or tx.fetch_one(
-                    "SELECT 1 FROM presentation.v2_component_map WHERE old_id = %s", (component_id,)
-                ):
-                    raise missing()
-                selected = None
-                record = read_revision_under(tx, component_id=component_id, revision=revision)
-            else:
-                if revision is not None:
-                    revision = mapped_revision(tx, canonical, component_id, revision)
-                    if revision is None:
-                        raise missing()
-                component_id = canonical
-        elif not COMPONENT_ID.fullmatch(component_id):
-            raise missing()
-        if not component_id.startswith("cmp_"):
-            selected = component_revision(tx, component_id, revision=revision)
-            if (
-                selected is None
-                or not selected.public
-                or not current_card_projection(tx, selected.id)
-            ):
-                raise missing()
-            if selected.withdrawn_at is not None:
-                raise withdrawn(selected.id)
-            if closed_with_card(tx, [selected]):
-                raise missing()
-            record = read_legacy_card_record(tx, selected)
-        if record is None:
-            raise missing()
+        selected, record = saved_card_record(tx, component_id, revision)
     if selected is None:
         frame = record.stored_intent.get("frame_ref")
         if frame is not None:
@@ -682,6 +655,8 @@ def saved_drawing(
             ):
                 raise missing()
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+                if saved_frames.quarantined(tx, {frame["spec_id"]}):
+                    raise missing()
                 if draws_withdrawn(tx, FrameRef(frame["spec_id"], frame["content_version"])):
                     raise withdrawn(component_id)
         projection = original_card_projection(record)

@@ -87,6 +87,7 @@ def _operation(request: Request, runtime: DatasetsRuntime):
             params["share_issues"] = [
                 issue.model_dump(include={"pointer", "member"}, exclude_none=True)
                 for issue in failure.issues
+                if issue.pointer is not None
             ]
         raise ProblemError(
             code,

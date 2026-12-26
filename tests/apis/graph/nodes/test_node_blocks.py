@@ -11,7 +11,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.graph.operations import node as node_door
+from dfo_apis.graph.doors import context as node_context
 from dfo_apis.graph.operations.node import NODE_MEMBERSHIP_SLOT
 from dfo_apis.graph.reads.deps import DcpReadExecutor
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -409,7 +409,7 @@ class TestParties:
         else:
             executor.shutdown()
         monkeypatch.setattr(
-            node_door,
+            node_context,
             "Admission",
             lambda _graph, **_kwargs: Admission(graph, graph_executor=executor),
         )

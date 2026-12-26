@@ -4150,6 +4150,18 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     old_share_read = client.get(_legacy(old_share), headers=_FIRST_PARTY, follow_redirects=False)
     assert old_share_read.status_code == 404
 
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
+            (first_ref.spec_id, b"collision"),
+        )
+    blocked = client.get(path, headers=_FIRST_PARTY)
+    assert (blocked.status_code, blocked.json()["code"]) == (404, "not_found")
+    with store.transaction() as tx:
+        tx.execute(
+            "DELETE FROM datasets.identity_quarantine WHERE subject_id = %s", (first_ref.spec_id,)
+        )
+
     assert reads[-1] == second_ref
 
     assert "ordinal" not in saved["resolved_payload"]
@@ -4995,6 +5007,15 @@ def test_share_slot_and_exact_card_download(share_service, monkeypatch):
         client.get(export.replace("revision=1", "revision=2"), headers=_FIRST_PARTY).status_code
         == 404
     )
+
+    with share_service.rig.runtime.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
+            (pin["spec_id"], b"collision"),
+        )
+    for url in (drawing, export):
+        denied = client.get(url, headers=_FIRST_PARTY)
+        assert (denied.status_code, denied.json()["code"]) == (404, "not_found")
 
 
 def test_private_search_share_follows_its_dataset_and_keeps_a_rollback_payload(share_service):

@@ -753,7 +753,7 @@ def test_a_live_slot_logs_the_code_of_the_refusal_that_left_it_stale(
             raise LookupError("no status registered")
 
         monkeypatch.setattr(drawing_refusal, "classify_components_exception", raises)
-        monkeypatch.setattr(share_slots, "classify_datasets_exception", raises)
+        monkeypatch.setattr(share_slots, "classify_newest_exception", raises)
         fields = {}
     share = door.share(door.card(), latest=True)
     door.newest.answer = cast("FrameRef | Exception", newest)

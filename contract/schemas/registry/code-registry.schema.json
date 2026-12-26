@@ -1577,6 +1577,7 @@
               "operations": {
                 "items": {
                   "enum": [
+                    "DELETE /internal/presentation/shares/{id}",
                     "DELETE /v2/components/{id}",
                     "GET /internal/graph/names",
                     "GET /internal/graph/nodes",
@@ -1591,9 +1592,15 @@
                     "GET /internal/presentation/catalogue",
                     "GET /internal/presentation/components/{id}/drawing",
                     "GET /internal/presentation/components/{id}/legacy",
+                    "GET /internal/presentation/components/{id}/legacy/data",
                     "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+                    "GET /internal/presentation/datasets/{id}/versions/{cv}/files/{digest}",
+                    "GET /internal/presentation/datasets/{id}/versions/{cv}/recipe",
                     "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
                     "GET /internal/presentation/shares/{id}",
+                    "GET /internal/presentation/shares/{id}/history",
+                    "GET /internal/presentation/shares/{id}/slots/{slot}",
+                    "GET /internal/presentation/shares/{id}/slots/{slot}/data",
                     "GET /internal/search/catalogue",
                     "GET /v/{cv}",
                     "GET /v/{cv}/data",
@@ -1612,6 +1619,8 @@
                     "GET /v2/openapi.json",
                     "PATCH /v2/components/{id}",
                     "POST /internal/graph/schema/check",
+                    "POST /internal/presentation/shares",
+                    "POST /internal/presentation/shares/{id}/snapshot",
                     "POST /internal/search/restore",
                     "POST /internal/search/stated-scope",
                     "POST /v2/components",

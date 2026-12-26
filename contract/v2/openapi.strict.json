@@ -10226,6 +10226,9 @@
       "type": "array",
       "items": {
        "type": "object",
+       "required": [
+        "pointer"
+       ],
        "properties": {
         "pointer": {
          "type": "string"
@@ -18473,9 +18476,13 @@
       "pattern": "^ocv_[a-f0-9]{32}$"
      },
      "recipe": {
-      "type": [
-       "object",
-       "null"
+      "allOf": [
+       {
+        "type": [
+         "object",
+         "null"
+        ]
+       }
       ],
       "required": [
        "schema_version",
@@ -18507,31 +18514,233 @@
        "roots": {
         "type": "array",
         "items": {
-         "type": "object",
-         "additionalProperties": true
+         "$ref": "#/components/schemas/SavedRecipeRoot"
         }
        },
        "tree": {
-        "type": "object",
-        "additionalProperties": true
+        "$ref": "#/components/schemas/SavedRecipeTree"
        },
        "anchor": {
-        "type": [
-         "object",
-         "null"
+        "allOf": [
+         {
+          "type": [
+           "object",
+           "null"
+          ]
+         }
         ],
-        "additionalProperties": true
+        "required": [
+         "period",
+         "rule",
+         "left_out"
+        ],
+        "properties": {
+         "period": {
+          "type": "string"
+         },
+         "rule": {
+          "const": "half1"
+         },
+         "left_out": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "required": [
+            "root",
+            "coordinates"
+           ],
+           "properties": {
+            "root": {
+             "type": "integer",
+             "minimum": 0
+            },
+            "coordinates": {
+             "type": "object",
+             "additionalProperties": {
+              "type": "string"
+             }
+            },
+            "label": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           },
+           "additionalProperties": false
+          }
+         }
+        },
+        "unevaluatedProperties": false
        },
        "left_out": {
-        "type": [
-         "object",
-         "null"
+        "allOf": [
+         {
+          "type": [
+           "object",
+           "null"
+          ]
+         }
         ],
-        "additionalProperties": true
+        "required": [
+         "series",
+         "complete"
+        ],
+        "properties": {
+         "complete": {
+          "type": "boolean"
+         },
+         "series": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "required": [
+            "coordinates",
+            "step",
+            "side",
+            "reason",
+            "rows"
+           ],
+           "properties": {
+            "coordinates": {
+             "type": "object",
+             "additionalProperties": {
+              "type": "string"
+             }
+            },
+            "step": {
+             "type": "object",
+             "required": [
+              "verb",
+              "node"
+             ],
+             "properties": {
+              "verb": {
+               "type": "string"
+              },
+              "node": {
+               "type": "integer",
+               "minimum": 0
+              }
+             },
+             "additionalProperties": false
+            },
+            "side": {
+             "enum": [
+              "data",
+              "other"
+             ]
+            },
+            "reason": {
+             "type": "string"
+            },
+            "rows": {
+             "type": "integer",
+             "minimum": 1
+            }
+           },
+           "additionalProperties": false
+          }
+         }
+        },
+        "unevaluatedProperties": false
        },
        "frozen": {
-        "type": "string"
+        "type": [
+         "string",
+         "null"
+        ]
        }
+      },
+      "unevaluatedProperties": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "SavedRecipeRoot": {
+    "type": "object",
+    "required": [
+     "frame",
+     "dataset",
+     "options",
+     "scope"
+    ],
+    "properties": {
+     "schema_version": {
+      "type": "integer"
+     },
+     "frame": {
+      "$ref": "#/components/schemas/StoredShareFrame"
+     },
+     "dataset": {
+      "$ref": "#/components/schemas/StoredShareFrame"
+     },
+     "options": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "additionalProperties": true
+     },
+     "read_options": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "additionalProperties": true
+     },
+     "scope": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "additionalProperties": true
+     },
+     "enrichment_stamp": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "artifact_digest": {
+      "type": "string"
+     },
+     "stat_var_count": {
+      "type": "integer"
+     },
+     "rendering_shared": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": false
+   },
+   "SavedRecipeTree": {
+    "type": "object",
+    "required": [
+     "frame"
+    ],
+    "properties": {
+     "frame": {
+      "$ref": "#/components/schemas/StoredShareFrame"
+     },
+     "root": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "op_spec": {
+      "type": "object",
+      "additionalProperties": true
+     },
+     "inputs": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/SavedRecipeTree"
+      }
+     },
+     "anchor_roots": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SavedRecipeTree"
       }
      }
     },
@@ -18769,11 +18978,159 @@
     "type": "object",
     "description": "The original card document with the frame used for this drawing.",
     "required": [
+     "component_id",
+     "revision",
+     "catalog_version",
+     "resolved_payload",
+     "fact_summary",
+     "stored_intent",
+     "period_mode",
+     "period_start",
+     "period_end",
+     "period_grain",
+     "latest_periods",
      "frame",
      "freshness",
      "retention"
     ],
     "properties": {
+     "component_id": {
+      "type": "string",
+      "pattern": "^cmp_[A-Za-z0-9]{8,32}$"
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "catalog_version": {
+      "type": "string"
+     },
+     "composition_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "composition_revision": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "minimum": 1
+     },
+     "stored_intent": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "The original intent under its saved catalogue."
+     },
+     "resolved_payload": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "The drawing under its saved catalogue."
+     },
+     "fact_summary": {
+      "type": "object",
+      "required": [
+       "changed",
+       "series",
+       "series_cut",
+       "window",
+       "unit",
+       "change",
+       "source_refs",
+       "order",
+       "defaults"
+      ],
+      "properties": {
+       "changed": {
+        "type": "array",
+        "maxItems": 0
+       },
+       "series": {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       },
+       "series_cut": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "window": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "unit": {
+        "type": [
+         "string",
+         "object",
+         "null"
+        ]
+       },
+       "change": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "source_refs": {
+        "type": [
+         "array",
+         "null"
+        ],
+        "items": {
+         "type": "string"
+        }
+       },
+       "order": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "defaults": {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       }
+      },
+      "additionalProperties": false
+     },
+     "period_mode": {
+      "type": "string",
+      "enum": [
+       "fixed",
+       "rolling"
+      ]
+     },
+     "period_start": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "period_end": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "period_grain": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "latest_periods": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "minimum": 1
+     },
      "frame": {
       "$ref": "#/components/schemas/StoredShareFrame"
      },
@@ -18784,14 +19141,51 @@
       "description": "The recorded retention of the frame when available."
      }
     },
-    "additionalProperties": true
+    "additionalProperties": false
    },
    "StoredShareRows": {
     "type": "object",
     "required": [
+     "share_id",
+     "slot",
+     "mode",
+     "freshness",
+     "component_id",
+     "revision",
+     "frame",
      "rows"
     ],
     "properties": {
+     "share_id": {
+      "type": "string"
+     },
+     "slot": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "mode": {
+      "enum": [
+       "live",
+       "snapshot"
+      ]
+     },
+     "freshness": {
+      "enum": [
+       "current",
+       "pending",
+       "stale"
+      ]
+     },
+     "component_id": {
+      "type": "string"
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "frame": {
+      "$ref": "#/components/schemas/StoredShareFrame"
+     },
      "rows": {
       "type": "array",
       "items": {
@@ -18800,7 +19194,7 @@
       }
      }
     },
-    "additionalProperties": true
+    "additionalProperties": false
    },
    "StoredShare": {
     "type": "object",
@@ -22125,6 +22519,9 @@
       "type": "array",
       "items": {
        "type": "object",
+       "required": [
+        "pointer"
+       ],
        "properties": {
         "pointer": {
          "type": "string"

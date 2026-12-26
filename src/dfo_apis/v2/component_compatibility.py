@@ -9,11 +9,19 @@ from typing import Any, cast
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
+from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
 from dfo_apis.presentation.reads.withdrawn import draws_withdrawn
+from dfo_apis.presentation.shares.mapped_titles import closed_with_card
 from dfo_apis.presentation.store.revisions import read_revision_under
-from dfo_apis.presentation.store.v2_component_reads import ComponentRevision
+from dfo_apis.presentation.store.v2_component_reads import (
+    ComponentRevision,
+    component_revision,
+    mapped_revision,
+)
+from dfo_apis.stores.database import saved_frames
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.v2.component_access import missing, withdrawn
 from dfo_apis.v2.versions import available_version
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.errors import ReleaseMismatch
@@ -56,17 +64,52 @@ def _same_frame(datasets: DatasetStore, selected: ComponentRevision, stored_fram
             or source.get("version", version) != version
         ):
             return False
+        if saved_frames.quarantined(tx, {dataset, spec_id}):
+            return False
         available_version(tx, dataset_id=dataset, version_id=version)
         return not draws_withdrawn(tx, FrameRef(spec_id, version_id))
 
 
-def read_legacy_card_record(tx: Transaction, selected: ComponentRevision) -> RevisionRecord | None:
-    """Fetch the immutable legacy card alongside the mapped component's visibility."""
+def saved_card_record(
+    tx: Transaction, component_id: str, revision: int | None
+) -> tuple[ComponentRevision | None, RevisionRecord]:
+    """Resolve the public mapping or require an exact revision of a never-mapped card.
+
+    Read the mapping and revision together. The caller must still check the
+    stored frame against the datasets store before projecting any figures.
+    """
+    if component_id.startswith("cmp_"):
+        canonical = current_alias(tx, component_id)
+        if canonical is None:
+            if revision is None or tx.fetch_one(
+                "SELECT 1 FROM presentation.v2_component_map WHERE old_id = %s", (component_id,)
+            ):
+                raise missing()
+            original = read_revision_under(tx, component_id=component_id, revision=revision)
+            if original is None:
+                raise missing()
+            return None, original
+        if revision is not None:
+            revision = mapped_revision(tx, canonical, component_id, revision)
+            if revision is None:
+                raise missing()
+        component_id = canonical
+
+    selected = component_revision(tx, component_id, revision=revision)
+    if selected is None or not selected.public or not current_card_projection(tx, selected.id):
+        raise missing()
+    if selected.withdrawn_at is not None:
+        raise withdrawn(selected.id)
+    if closed_with_card(tx, [selected]):
+        raise missing()
     state = selected.editing_state
-    card_id, revision = state.get("legacy_component_id"), state.get("legacy_revision")
-    if not selected.public or not isinstance(card_id, str) or type(revision) is not int:
-        return None
-    return read_revision_under(tx, component_id=card_id, revision=revision)
+    card_id, saved_revision = state.get("legacy_component_id"), state.get("legacy_revision")
+    if not isinstance(card_id, str) or type(saved_revision) is not int:
+        raise missing()
+    record = read_revision_under(tx, component_id=card_id, revision=saved_revision)
+    if record is None:
+        raise missing()
+    return selected, record
 
 
 def legacy_card_projection(
