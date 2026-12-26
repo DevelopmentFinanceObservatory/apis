@@ -30,7 +30,6 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     version_price_basis,
 )
 from dfo_apis.presentation.components.selection import bounded_rows, encoded
-from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -60,7 +59,6 @@ def read_enrichment(
     *,
     version: Version | None,
     deadline: float | None,
-    datasets: DatasetStore | None = None,
     names: Mapping[str, str] | None = None,
 ) -> CsvEnrichment:
     """The enrichment of the rows of `table`, read from the graph when they are served: the
@@ -68,10 +66,10 @@ def read_enrichment(
     through `lookup`, the process's cached `EnrichmentLookup`, so the read grows with the rows
     and a node read once is cached across reads; `code_index`; and the price basis the build of
     `version`, the version the rows are of, gave its native units (`version_price_basis`), none
-    for a saved v1 card's rows of no v2 version. `datasets` holds the definitions that name the
-    variables a calculation wrote (`variable_names.variable_labels`), so without it those variables
-    have no name. `names` are the labels of the variables, where the caller has read them. The read stops at `deadline`, an absolute `time.monotonic()` value, or at the graph
-    transport's timeout when it is `None`.
+    for a saved v1 card's rows of no v2 version. `names` are the labels of the variables, where the
+    caller has read them, and those that `version` records otherwise (`variable_labels`). The read
+    stops at `deadline`, an absolute `time.monotonic()` value, or at the graph transport's timeout
+    when it is `None`.
 
     Raises:
         GraphReadError: the graph read failed.
@@ -80,14 +78,7 @@ def read_enrichment(
     refs = frame_refs(lambda: iter([frame]))
     fields = read_entity_fields(lookup, refs, deadline=deadline)
     if names is None:
-        names = variable_labels(
-            {ref: fields.get(ref, {}).get(LABEL_FIELD) for ref in frame_variables(table)},
-            codes={ref: fields.get(ref, {}).get(LABEL_FIELD) for ref in frame_codes(table)},
-            version=version,
-            datasets=datasets,
-            enrichment=lookup,
-            deadline=deadline,
-        )
+        names = variable_labels(frame_variables(table), codes=frame_codes(table), version=version)
     fields = {
         **fields,
         **{ref: {**fields.get(ref, {}), LABEL_FIELD: label} for ref, label in names.items()},
@@ -135,7 +126,6 @@ def served_rows(
     *,
     version: Version | None,
     deadline: float | None,
-    datasets: DatasetStore | None = None,
     names: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """`rows`, rows of a version's canonical Parquet as read (`selection.read_rows`,
@@ -155,7 +145,6 @@ def served_rows(
             rows,
             version=version,
             deadline=deadline,
-            datasets=datasets,
             names=names,
         )
     )
@@ -168,7 +157,6 @@ def projected_rows(
     *,
     version: Version | None,
     deadline: float | None,
-    datasets: DatasetStore | None = None,
     names: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """`rows`, rows of `version`, as route 11's JSON pages state them (`page_rows`), before the
@@ -188,7 +176,6 @@ def projected_rows(
             table,
             version=version,
             deadline=deadline,
-            datasets=datasets,
             names=names,
         ),
     )

@@ -37,8 +37,7 @@
   nothing more is published about it. `since=` of one still lists the versions built after it.
   `version=` answers `400 request_invalid` naming the parameter: route 10 reads one version.
 - Route 10, `GET /v2/datasets/{id}/versions/{cv}`, serves route 8's body
-  (`versions.version_facts`, and for a calculation `calculation_facts`) in the `short` class with
-  its strong ETag and
+  (`versions.version_facts`) in the `short` class with its strong ETag and
   `Cache-Tag: cv_...`. `page_token` pages `series` past the first `SERIES_PAGE_SIZE` entries,
   and a token of another version answers `400 request_invalid`. `view=`, `dimension=` or `q=`
   answers `400 request_invalid` naming the parameter: the drawing operation
@@ -103,9 +102,8 @@ import json
 import math
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, ExitStack
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
@@ -115,18 +113,9 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.admission.principals import Principals
-from dfo_apis.datasets.analysis.builds.calculation_facts import calculation_facts
 from dfo_apis.datasets.analysis.builds.lines import variables_between_parties
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, dataset_lines
-from dfo_apis.datasets.analysis.builds.variable_names import (
-    facts_ids,
-    named_facts,
-    one_read,
-    stored_lineage,
-    summed_datasets,
-    variable_count,
-    variable_labels,
-)
+from dfo_apis.datasets.analysis.builds.variable_names import variable_count
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.files import NAMED_MEDIA_TYPE
 from dfo_apis.datasets.serving.builds.keeping import file_location
@@ -310,7 +299,6 @@ def _version_response(
         body = _facts_body(tx, version, site=site)
         if requested is not None:
             body.update(rebuild_changes(tx, requested, built=version))
-    body = _named_body(runtime, version, body)
     headers["Cache-Tag"] = version.version_id
     headers["Content-Location" if status_code == 200 else "Location"] = location
     return json_response(body, status_code=status_code, headers=headers)
@@ -328,47 +316,6 @@ def _facts_body(
         site=site,
         series_from=series_from,
     )
-
-
-@dataclass(frozen=True)
-class _BoundLabels:
-    """The labels of the graph that `runtime` is bound to, which nothing opens before a name is
-    looked up."""
-
-    runtime: DatasetsRuntime
-
-    def lookup(
-        self, refs: Sequence[str], *, deadline: float | None = None
-    ) -> Mapping[str, Mapping[str, str]]:
-        return self.runtime.definition_deps().enrichment.lookup(refs, deadline=deadline)
-
-
-def _named_body(runtime: DatasetsRuntime, version: Version, body: dict[str, Any]) -> dict[str, Any]:
-    """`body` with a name for each variable that a calculation wrote
-    (`variable_names.named_facts`), and with what a calculation states of itself
-    (`calculation_facts`). Both are read outside the transaction that read the facts, from one read
-    of the versions under it."""
-    ids = facts_ids(body)
-    if not ids and not version.inputs:
-        return body
-    deadline = bounded_deadline(None)
-    lineage = one_read(stored_lineage(runtime.store, deadline=deadline), also=summed_datasets(ids))
-    with runtime.request_scope():
-        enrichment = _BoundLabels(runtime)
-        labels = variable_labels(
-            dict.fromkeys(ids),
-            version=version,
-            datasets=runtime.store,
-            enrichment=enrichment,
-            deadline=deadline,
-            lineage=lineage,
-        )
-        stated = (
-            calculation_facts(version, lineage=lineage, enrichment=enrichment, deadline=deadline)
-            if version.inputs
-            else {}
-        )
-    return named_facts(body, labels) | stated
 
 
 def _refuse_parameters(request: Request, names: tuple[str, ...], *, detail: str) -> None:
@@ -652,7 +599,6 @@ def datasets_router(
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             offset = 0 if page_token is None else series_offset(page_token, found)
             body = _facts_body(tx, found, site=site, series_from=offset)
-        body = _named_body(runtime, found, body)
         return cached_response(request, _dumps(body), CacheClass.SHORT, tags=(found.version_id,))
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
@@ -737,7 +683,6 @@ def version_drawing(
     with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         body = _facts_body(tx, found, site=site)
-    body = _named_body(runtime, found, body)
     body.pop("next_page_token", None)
     body["presentation"] = _frame_view(runtime, found, dimension=dimension, query=query)
     return cached_response(request, _dumps(body), CacheClass.NO_STORE, tags=(found.version_id,))
@@ -859,7 +804,8 @@ def dataset_body(
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`
     (`stored_definition`), since a version 1 definition has no public form in the contract's
     schema. A dataset known only by its definition row has no dataset row, so no latest version.
-    `sentence` is the latest version's, and is left out while the dataset has none.
+    `sentence` is the title of the latest version of a base dataset, and is left out while the dataset
+    has none, and for a calculation, whose sentence is each version's own.
     `latest_version.stale` is whether the head is stale (`staleness.dataset_stale_reason`)
     under the serving release `serving`, also while route 8 leaves its next build for later.
     `as_input` is what a calculation over the dataset reads (`_as_input`), with
@@ -877,7 +823,7 @@ def dataset_body(
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is not None and v2_versions.get_withdrawal(tx, latest.version_id) is not None:
             latest = None
-    sentence = None if latest is None else latest.facts.get("sentence")
+    sentence = None if latest is None or latest.inputs else latest.facts.get("sentence")
     if isinstance(sentence, str):
         body["sentence"] = sentence
     if definition is not None:

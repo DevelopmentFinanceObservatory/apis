@@ -1,4 +1,4 @@
-"""What a calculation states of itself from the versions under it
+"""What a build states of a calculation from the versions under it
 (`dfo_apis.datasets.analysis.builds.calculation_facts`)."""
 
 from __future__ import annotations
@@ -7,10 +7,14 @@ from datetime import UTC, datetime
 
 import pytest
 
-from dfo_apis.datasets.analysis.builds.calculation_facts import calculation_facts
-from dfo_apis.stores.database.stored_facts import BuildFacts, FindingFacts, FindingKind, ZeroFacts
+from dfo_apis.datasets.analysis.builds.calculation_facts import (
+    calculation_sentence,
+    citation_under,
+    row_dimensions,
+)
+from dfo_apis.datasets.analysis.builds.variable_names import calculation_words, naming_of
+from dfo_apis.stores.database.stored_facts import FindingFacts, FindingKind, ZeroFacts
 from dfo_apis.stores.database.v2_versions import Naming, Version
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from tests.apis.v2.support import facts_of
 
 _AT = datetime(2026, 1, 1, tzinfo=UTC)
@@ -25,55 +29,30 @@ _DEBTOR = {"singular": "debtor", "plural": "debtors"}
 
 class _NoGraph:
     def lookup(self, refs, *, deadline=None):
-        raise GraphReadError("no answer")
+        raise AssertionError(refs)
 
 
-def _stated(*, gni_citation, rows=({"period": "2020", "recipient": "Kenya", "value": 1.0},)):
-    """The facts of the share of aid in income of one country, which the graph alone can name."""
-    kept = {"column": "recipient", "in": ["country/XYZ"]}
-    steps = [
-        {"as": "one", "op": "filter", "input": "aid", "where": kept},
-        {"as": "s", "op": "share", "input": "one", "of": "gni", "by": "recipient"},
-    ]
-    steps[1]["operation"] = "share"
-    version = Version(
-        version_id=_CV_RATE,
-        dataset_id=_RATE,
+def _base(version_id, dataset, **facts):
+    return Version(
+        version_id=version_id,
+        dataset_id=dataset,
         built_at=_AT,
         read_at=_AT,
         release="rel_1",
         release_read_at=_AT,
-        facts=facts_of(preview=list(rows)),
+        facts=facts_of(**facts),
         files={},
-        manifest=None,
-        inputs={"aid": _CV_AID, "gni": _CV_GNI},
     )
+
+
+def _stated(*, gni_citation, rows=({"period": "2020", "recipient": "Kenya", "value": 1.0},)):
+    """What a calculation over aid and income states of its sources and its columns."""
+    income = {} if gni_citation is None else {"citation": gni_citation}
     bases = [
-        Naming(
-            _CV_AID,
-            _AID,
-            {},
-            sentence="Gross ODA",
-            citation=[_OECD, _BANK],
-            dimensions=[_TO | {"noun": _RECIPIENT}],
-        ),
-        Naming(
-            _CV_GNI,
-            _GNI,
-            {},
-            sentence="Gross national income",
-            citation=gni_citation,
-            dimensions=[_TO | {"noun": _DEBTOR}],
-        ),
+        _base(_CV_AID, _AID, citation=[_OECD, _BANK], dimensions=[_TO | {"noun": _RECIPIENT}]),
+        _base(_CV_GNI, _GNI, dimensions=[_TO | {"noun": _DEBTOR}], **income),
     ]
-    base = {"identity_version": 2, "shape": {"measurement_qualifier": "Nominal", "slots": {}}}
-    definitions = {_AID: base, _GNI: base, _RATE: {"inputs": {}, "steps": steps}}
-
-    def lineage(version, *, also):
-        held = {version.version_id: version} | {each.version_id: each for each in bases}
-        return held, definitions
-
-    return calculation_facts(version, lineage=lineage, enrichment=_NoGraph(), deadline=None)
+    return {"citation": citation_under(bases), "dimensions": row_dimensions(rows, bases)}
 
 
 def test_the_amounts_of_a_share_are_no_dimension():
@@ -85,8 +64,7 @@ def test_the_amounts_of_a_share_are_no_dimension():
 
 
 def test_each_source_is_cited_once_and_nothing_unknown_is_stated():
-    """The two inputs share a source and call the recipient by two nouns, and the graph does not
-    answer for the name of the country that the sentence needs."""
+    """The two inputs share a source and call the recipient by two nouns."""
     assert _stated(gni_citation=[_BANK]) == {
         "citation": [_OECD, _BANK],
         "dimensions": [{"name": "recipient", "axis": "destination"}],
@@ -98,7 +76,7 @@ def test_each_source_is_cited_once_and_nothing_unknown_is_stated():
     [({"gni_citation": None}, "citation"), ({"gni_citation": [], "rows": ()}, "dimensions")],
 )
 def test_a_member_that_an_input_or_the_rows_do_not_give_is_left_out(changed, lacking):
-    assert {"citation", "dimensions"} - _stated(**changed).keys() == {lacking}
+    assert [name for name, said in _stated(**changed).items() if said is None] == [lacking]
 
 
 _PROVIDER = {
@@ -124,42 +102,32 @@ _TOTAL = {"as": "total", "op": "aggregate", "input": "aid", "by": [], "period": 
 _SKIPPED = ", skipping absent values."
 
 
-def _sentence(*steps, warnings=(), findings=()):
+def _sentence(*steps, findings=()):
     """The sentence of a calculation over aid of two providers and aid of 76, which have one
     title. A definition that names no provider leaves the rows no column of them."""
-    version = Version(
-        version_id=_CV_RATE,
-        dataset_id=_RATE,
-        built_at=_AT,
-        read_at=_AT,
-        release="rel_1",
-        release_read_at=_AT,
-        facts=facts_of(warnings=list(warnings), build=BuildFacts(findings=findings)),
-        files={},
-        manifest=None,
-        inputs={"aid": _CV_AID, "all": _CV_GNI},
-    )
     place = {"name": "observationAbout", "count": 200}
     bases = [
-        Naming(
+        _base(
             version_id,
             dataset,
-            {},
             sentence="Gross ODA",
             dimensions=[_PROVIDER | {"count": count}, place],
-            years=(2015, 2022),
+            coverage={"from": 2015, "to": 2022},
         )
         for version_id, dataset, count in ((_CV_AID, _AID, 2), (_CV_GNI, _GNI, 76))
     ]
     base = {"identity_version": 2, "shape": {"slots": {}}, "open_roles": ["place"]}
     definitions = {_AID: base, _GNI: base, _RATE: {"inputs": {}, "steps": list(steps)}}
+    version = Naming(_CV_RATE, _RATE, {"aid": _CV_AID, "all": _CV_GNI})
 
     def lineage(version, *, also):
-        held = {version.version_id: version} | {each.version_id: each for each in bases}
+        held = {version.version_id: version} | {each.version_id: naming_of(each) for each in bases}
         return held, definitions
 
-    facts = calculation_facts(version, lineage=lineage, enrichment=_NoGraph(), deadline=None)
-    return facts["sentence"]
+    words = calculation_words(version, lineage=lineage, enrichment=_NoGraph(), deadline=None)
+    return calculation_sentence(
+        words, bases=bases, definitions=definitions, last=steps[-1]["as"], findings=findings
+    )
 
 
 @pytest.mark.parametrize(
@@ -243,9 +211,8 @@ def test_a_sentence_says_what_the_last_step_did(steps, said):
 
 
 def test_an_average_that_counts_an_absent_year_as_zero_skips_none():
-    warning = {"code": "date_coverage_partial", "params": {}}
     zero = FindingFacts(kind=FindingKind.YEARS_LACKING, as_zero=ZeroFacts(step="total"))
 
-    said = _sentence(_TOTAL | {"operation": "mean"}, warnings=[warning], findings=(zero,))
+    said = _sentence(_TOTAL | {"operation": "mean"}, findings=[zero])
 
     assert said == "Took the average of gross ODA from 2015 to 2022."
