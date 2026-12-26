@@ -178,6 +178,7 @@ code_name() {
     44) echo dataset_blocks_in_api_present ;;
     45) echo api_row_withdrawals_present ;;
     46) echo withheld_contents_present ;;
+    47) echo derived_unit_selections_present ;;
     *) echo "a code newer than this script" ;;
   esac
 }

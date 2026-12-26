@@ -872,3 +872,26 @@ def test_each_module_runs_the_check_from_its_command_line(
     assert (by_file, by_env) == (0, 0)
     assert [line["compatible"] for line in lines] == [True, True]
     assert {line["store"] for line in lines} == {table}
+
+
+def test_rollback_counts_only_definitions_with_selected_step_units(store: LiveDatasetStore) -> None:
+    check = next(
+        item
+        for item in migrate.V2_STATE[_BOOKKEEPING_TABLE]
+        if item.code == "derived_unit_selections_present"
+    )
+    assert check.trigger == "derived_unit_selection"
+    definitions = [
+        {"identity_version": 2, "steps": [{"op": "aggregate", "unit": "USD"}]},
+        {"identity_version": 2, "steps": [{"op": "compare", "input_unit": "USD"}]},
+        {"identity_version": 2, "steps": [{"op": "compare", "of_unit": "EUR"}]},
+        {"identity_version": 2, "steps": [{"op": "aggregate"}]},
+        {"identity_version": 2, "unit": {"currency": "USD"}},
+    ]
+    with store.transaction() as tx:
+        for index, definition in enumerate(definitions):
+            tx.execute(
+                "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, identity_digest) VALUES (%s, '2', %s, '')",
+                (f"spec_{index:032x}", json.dumps(definition).encode()),
+            )
+        assert tx.fetch_all(check.sql)[0]["count"] == 3

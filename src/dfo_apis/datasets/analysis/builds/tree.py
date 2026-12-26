@@ -103,6 +103,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.stores.specs.definition import ROLES
 
+HONOURS = "derived_unit_selection"
+
 _THRESHOLDS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
 # The frame pair each slot of an op-spec names while its arguments are checked, as a run names
 # a computed input.
@@ -367,13 +369,13 @@ class _Builder:
                 return self._step("growth", self._growth(step, source), step["input"], step=name)
             case "compare":
                 on = self._pairs(step, line_rules.compare_pairs(step, self.lines))
-                arguments: dict[str, Any] = {}
+                arguments: dict[str, Any] = _units(step)
                 if on:
                     arguments["on"] = on if _renames(on) else sorted(on)
                 return self._step(verb_of(step), arguments, step["input"], step["of"], step=name)
             case "join":
                 keys = self._pairs(step, line_rules.pairs_of(step["by"]))
-                arguments = {"join_keys": sorted(keys)}
+                arguments = {"join_keys": sorted(keys), **_units(step)}
                 if _renames(keys):
                     arguments["right_keys"] = keys
                 return self._step("join", arguments, step["input"], step["of"], step=name)
@@ -435,6 +437,7 @@ class _Builder:
         arguments: dict[str, Any] = {
             "rank_by": [column for column in self._members(source) if column not in within],
             "ascending": step["order"] == "asc",
+            **_unit(step),
         }
         if step["limit"] != "all":
             arguments["limit"] = step["limit"]
@@ -465,6 +468,7 @@ class _Builder:
         start = period.get("from")
         return {
             "entity_by": self._members(source),
+            **_unit(step),
             "change": "absolute" if step["operation"] == "difference" else "relative",
             "window_start": (
                 self._bound(start, step=step["as"])
@@ -486,6 +490,7 @@ class _Builder:
         arguments: dict[str, Any] = {
             "group_by": sorted({*columns} | kept),
             "aggregation": step["operation"],
+            **_unit(step),
         }
         if step.get("allow_sparse"):
             arguments["allow_sparse_breakdowns"] = True
@@ -497,7 +502,7 @@ class _Builder:
         }
 
     def _share(self, step: Mapping[str, Any]) -> dict[str, Any]:
-        arguments: dict[str, Any] = {}
+        arguments: dict[str, Any] = _units(step)
         if pairs := line_rules.pairs_of(step.get("by")):
             keys = self._pairs(step, pairs)
             arguments["numerator_by"] = sorted(keys)
@@ -553,6 +558,32 @@ class _Builder:
             "op": _THRESHOLDS[where["comparison"]],
             "value": value,
         }
+
+
+def _unit(step: Mapping[str, Any]) -> dict[str, Any]:
+    return {"unit": step["unit"]} if "unit" in step else {}
+
+
+def unit_sides(step: Mapping[str, Any]) -> tuple[str, str]:
+    """The engine side bound to each v2 input, in SLOTS order."""
+    verb = verb_of(step)
+    slots = SLOTS[verb]
+    if slots[1] is None:
+        raise ValueError(f"{verb} does not have two unit inputs.")
+    names = (
+        {"frame_ref": "numerator", "denominator_frame_ref": "denominator"}
+        if verb in ("share_of", "quotient_of")
+        else {"frame_ref": "left", "right_frame_ref": "right"}
+    )
+    return names[slots[0]], names[slots[1]]
+
+
+def _units(step: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        f"{side}_unit": step[source]
+        for source, side in zip(("input_unit", "of_unit"), unit_sides(step), strict=True)
+        if source in step
+    }
 
 
 def _renames(pairs: Mapping[str, str]) -> bool:

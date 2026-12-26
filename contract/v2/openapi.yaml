@@ -79,6 +79,7 @@ x-warning-codes:
   currency_not_yet_shared: { severity: degraded, params: [places], x-places: "The figure combines or compares several places in one currency for years before a place used it. The publisher converted those years at one fixed rate, so they do not compare the places correctly. Each of these places has in until its last year before the currency." }
   measures_mixed: { severity: warn, params: [measures], optional-params: [spans, count], x-measures: "What a dataset that joins several measures end to end counts, in the order of its years. label names each, and from and to are the first and the last year it serves, absent where that end is open.", x-spans: "The first 20 spans of years of the values that rest on years of more than one of measures, each from the first to the last year a value reads. A growth reads two years, so its span is those two. A value whose years all have one measure is in none. Absent where it could not be read which years the values rest on.", x-count: "How many different spans there are. Present beside spans." }
   group_total_differs: { severity: warn, params: [members], x-members: The members of the group whose sum differs from the group's published total. The total is the node of the group's token. }
+  units_left_out: { severity: warn, description: The calculation selected a unit and left out rows in other units. }
   unit_per_series: { severity: info, params: [members], optional-params: [total], x-members: "The variables of the series the part serves, where each series has its own unit, source or method. Each variable is named once, and at most the first 20 are. total counts the variables, and is there only where the list was cut and the count is known." }
   sums_components: { severity: info, optional-params: [members], x-members: "The components the series the part states sums, where the answer lists them." }
   splices_components: { severity: info, optional-params: [members], x-members: "The components the series the part states splices end to end, where the answer lists them." }
@@ -3881,6 +3882,16 @@ components:
         requests_estimated: { type: integer, minimum: 0 }
         requests_cap: { type: integer, minimum: 0 }
         step: { type: string, description: The as of the step at fault. It is the last step where the build could not tell which. }
+        side:
+          type: string
+          enum: [input, of]
+          description: The side of a step whose unit candidates are listed, as it is named in the derive definition.
+        units:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: The complete exact unit candidates for a unit_heterogeneous cause. Absent where the set or its byte size exceeds the response bound, or its side is not known.
+          items: { $ref: "#/components/schemas/StoredDerivedV2_ExactUnit" }
         inputs:
           type: array
           description: The names of the inputs that have the series at fault.
@@ -5810,6 +5821,8 @@ components:
           minLength: 1
           title: Input
           type: string
+        unit:
+          $ref: '#/components/schemas/StoredDerivedV2_ExactUnit'
         op:
           const: aggregate
           title: Op
@@ -5883,6 +5896,10 @@ components:
           minLength: 1
           title: Input
           type: string
+        input_unit:
+          $ref: '#/components/schemas/StoredDerivedV2_ExactUnit'
+        of_unit:
+          $ref: '#/components/schemas/StoredDerivedV2_ExactUnit'
         op:
           const: compare
           title: Op
@@ -5959,6 +5976,171 @@ components:
       - value
       title: Comparison
       type: object
+    StoredDerivedV2_ExactUnit:
+      anyOf:
+      - maxLength: 200
+        minLength: 1
+        type: string
+      - additionalProperties: false
+        allOf:
+        - else:
+            not:
+              anyOf:
+              - required:
+                - base_year
+              - required:
+                - deflation_basis
+          if:
+            properties:
+              prices:
+                const: constant
+            required:
+            - prices
+          then:
+            required:
+            - base_year
+        properties:
+          currency:
+            pattern: ^[A-Z]{3}$
+            type: string
+          prices:
+            enum:
+            - current
+            - constant
+          base_year:
+            maximum: 9007199254740991
+            minimum: -9007199254740991
+            type: integer
+          recipe:
+            minLength: 1
+            type: string
+          deflation_basis:
+            enum:
+            - donor
+            - national
+            - recipient
+        required:
+        - currency
+        - prices
+        type: object
+      - additionalProperties: false
+        properties:
+          numerator:
+            anyOf:
+            - maxLength: 200
+              minLength: 1
+              type: string
+            - additionalProperties: false
+              allOf:
+              - else:
+                  not:
+                    anyOf:
+                    - required:
+                      - base_year
+                    - required:
+                      - deflation_basis
+                if:
+                  properties:
+                    prices:
+                      const: constant
+                  required:
+                  - prices
+                then:
+                  required:
+                  - base_year
+              properties:
+                currency:
+                  pattern: ^[A-Z]{3}$
+                  type: string
+                prices:
+                  enum:
+                  - current
+                  - constant
+                base_year:
+                  maximum: 9007199254740991
+                  minimum: -9007199254740991
+                  type: integer
+                recipe:
+                  minLength: 1
+                  type: string
+                deflation_basis:
+                  enum:
+                  - donor
+                  - national
+                  - recipient
+              required:
+              - currency
+              - prices
+              type: object
+            - additionalProperties: false
+              properties:
+                stat_var:
+                  maxLength: 200
+                  pattern: ^dcid:.+
+                  type: string
+              required:
+              - stat_var
+              type: object
+          denominator:
+            anyOf:
+            - maxLength: 200
+              minLength: 1
+              type: string
+            - additionalProperties: false
+              allOf:
+              - else:
+                  not:
+                    anyOf:
+                    - required:
+                      - base_year
+                    - required:
+                      - deflation_basis
+                if:
+                  properties:
+                    prices:
+                      const: constant
+                  required:
+                  - prices
+                then:
+                  required:
+                  - base_year
+              properties:
+                currency:
+                  pattern: ^[A-Z]{3}$
+                  type: string
+                prices:
+                  enum:
+                  - current
+                  - constant
+                base_year:
+                  maximum: 9007199254740991
+                  minimum: -9007199254740991
+                  type: integer
+                recipe:
+                  minLength: 1
+                  type: string
+                deflation_basis:
+                  enum:
+                  - donor
+                  - national
+                  - recipient
+              required:
+              - currency
+              - prices
+              type: object
+            - additionalProperties: false
+              properties:
+                stat_var:
+                  maxLength: 200
+                  pattern: ^dcid:.+
+                  type: string
+              required:
+              - stat_var
+              type: object
+        required:
+        - numerator
+        - denominator
+        type: object
     StoredDerivedV2_Filter:
       additionalProperties: false
       properties:
@@ -6014,6 +6196,8 @@ components:
           minLength: 1
           title: Input
           type: string
+        unit:
+          $ref: '#/components/schemas/StoredDerivedV2_ExactUnit'
         op:
           const: growth
           title: Op
@@ -6066,6 +6250,10 @@ components:
           minLength: 1
           title: Input
           type: string
+        input_unit:
+          $ref: '#/components/schemas/StoredDerivedV2_ExactUnit'
+        of_unit:
+          $ref: '#/components/schemas/StoredDerivedV2_ExactUnit'
         op:
           const: join
           title: Op
@@ -6211,6 +6399,8 @@ components:
           minLength: 1
           title: Input
           type: string
+        unit:
+          $ref: '#/components/schemas/StoredDerivedV2_ExactUnit'
         op:
           const: rank
           title: Op
@@ -6297,6 +6487,10 @@ components:
           minLength: 1
           title: Input
           type: string
+        input_unit:
+          $ref: '#/components/schemas/StoredDerivedV2_ExactUnit'
+        of_unit:
+          $ref: '#/components/schemas/StoredDerivedV2_ExactUnit'
         op:
           const: share
           title: Op

@@ -6716,3 +6716,86 @@ def test_a_withdrawn_dataset_leaves_nothing_in_a_description_made_from_the_rows(
                 tx, version_id=of_base, withdrawn_by="t", reason="Taken down"
             )
         assert reads.read([created["id"], of_base]) == {}
+
+
+@pytest.mark.parametrize("other_unit", [False, True], ids=["one-unit", "mixed-units"])
+def test_unit_selection_warning_is_stored_and_served_with_the_selected_total(
+    rig, monkeypatch: pytest.MonkeyPatch, other_unit: bool
+) -> None:
+    variable = "worldBank/NY_GDP_MKTP_CD"
+    base = _of_series(rig, monkeypatch, variable)
+    base_version = _latest(rig, base)
+    original_read = stored_versions.read_version_frame
+    rows = [
+        (f"dcid:{variable}", "country/DEU", recipient, year, 10.0, "USD")
+        for recipient in ("country/KEN", "country/GHA")
+        for year in ("2015", "2016")
+    ]
+    if other_unit:
+        rows.extend(
+            (f"dcid:{variable}", "country/DEU", recipient, year, 90.0, "EUR")
+            for recipient in ("country/KEN", "country/GHA")
+            for year in ("2015", "2016")
+        )
+    frame = frame_of_rows(
+        ("stat_var", "financingProvider", "financingRecipient", "time_period", "value", "unit"),
+        rows,
+    )
+    monkeypatch.setattr(
+        stored_versions,
+        "read_version_frame",
+        lambda version, *, reads: (
+            frame if version.version_id == base_version else original_read(version, reads=reads)
+        ),
+    )
+    monkeypatch.setattr(StoredVersions, "compared_unit", lambda _s, unit, known: ComparedUnit(unit))
+    step = {
+        "as": "total",
+        "op": "aggregate",
+        "input": "aid",
+        "by": "recipient",
+        "operation": "sum",
+        "period": "all",
+        "unit": "USD",
+    }
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [step]})
+
+    built = _build(rig, derived)
+    assert built.status_code == 201, built.text
+    version = built.json()["id"]
+    read = rig.client.get(f"/v2/datasets/{derived}/versions/{version}")
+    assert read.status_code == 200, read.text
+    [(stored_facts,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", version)
+    for facts in (built.json(), read.json(), stored_facts):
+        warnings = [item for item in facts.get("warnings", []) if item["code"] == "units_left_out"]
+        assert len(warnings) == int(other_unit)
+        if warnings:
+            assert warnings[0]["severity"] == "warn"
+            assert "left out rows in other units" in warnings[0]["detail"]
+    actual = _rows_of(rig, version)
+    assert {row["financingRecipient"]: row["value"] for row in actual} == {
+        "country/KEN": 20.0,
+        "country/GHA": 20.0,
+    }
+
+    ranked = _derived(
+        rig,
+        {
+            "inputs": {"aid": base},
+            "steps": [
+                step,
+                {"as": "top", "op": "rank", "input": "total", "by": "value", "limit": 1},
+            ],
+        },
+    )
+    rank_build = _build(rig, ranked)
+    assert rank_build.status_code == 201, rank_build.text
+    ranked_rows = _rows_of(rig, rank_build.json()["id"])
+    assert {row["financingRecipient"]: row["value"] for row in ranked_rows} == {
+        "country/KEN": 20.0,
+        "country/GHA": 20.0,
+    }
+    rank_warnings = [
+        w for w in rank_build.json().get("warnings", []) if w["code"] == "units_left_out"
+    ]
+    assert len(rank_warnings) == int(other_unit)

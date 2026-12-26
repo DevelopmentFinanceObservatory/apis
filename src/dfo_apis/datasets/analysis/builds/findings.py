@@ -826,6 +826,17 @@ def _figure(amount: CoveringAmount, unit: str | None, *, basis: NativeBasis | No
 
 
 @dataclass(frozen=True)
+class UnitsLeftOut(Finding):
+    """The selected units exclude observations in other units."""
+
+    code = "units_left_out"
+    kind = FindingKind.UNITS_LEFT_OUT
+
+    def stated(self, words: Words) -> Stated:
+        return "This calculation selected a unit and left out rows in other units.", None
+
+
+@dataclass(frozen=True)
 class ReportersAdded(Finding):
     """A value adds what several organisations report."""
 
@@ -917,6 +928,15 @@ class Checked:
     basis_of: Callable[[object], NativeBasis | None]
 
 
+def units_left_out(evaluation: Evaluation) -> bool:
+    """Whether the chosen units removed any observations from a step."""
+    return any(
+        exclusion.reason == "unit_not_selected" and exclusion.row_count > 0
+        for step in evaluation.steps
+        for exclusion in step.exclusions.records
+    )
+
+
 def findings_of_run(
     evaluation: Evaluation,
     checked: Checked,
@@ -951,6 +971,8 @@ def findings_of_run(
         found.append(CodesLacking(checked.absent))
     found += map(MeasuresInOne, checked.measures)
     found += _places_overlap(evaluation, several=several, basis_of=checked.basis_of)
+    if units_left_out(evaluation):
+        found.append(UnitsLeftOut())
     if checked.reporters_added or adds_reporters(evaluation):
         found.append(ReportersAdded())
     if checked.unchecked_inputs:

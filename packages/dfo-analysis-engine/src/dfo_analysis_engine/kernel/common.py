@@ -979,7 +979,8 @@ class UnitHeterogeneousError(Exception):
     set a `unit_heterogeneous` refusal's disambiguation payload offers.
     """
 
-    def __init__(self, units: Sequence[UnitCell]) -> None:
+    def __init__(self, units: Sequence[UnitCell], *, side: ExclusionSide | None = None) -> None:
+        self.side = side
         self.units = tuple(units)
         super().__init__(f"heterogeneous units: {self.units!r}")
 
@@ -997,7 +998,10 @@ class UnitNotPresentError(Exception):
     candidates. A check after that narrowing would always see an empty list.
     """
 
-    def __init__(self, pinned_unit: UnitCell, units: Sequence[UnitCell]) -> None:
+    def __init__(
+        self, pinned_unit: UnitCell, units: Sequence[UnitCell], *, side: ExclusionSide | None = None
+    ) -> None:
+        self.side = side
         self.pinned_unit = pinned_unit
         self.units = tuple(units)
         super().__init__(f"unit {pinned_unit!r} not present; frame declares {self.units!r}")
@@ -1248,7 +1252,7 @@ def narrow_and_resolve(
 
     if pinned_unit is not None:
         if pinned_unit not in declared:
-            raise UnitNotPresentError(pinned_unit, declared)
+            raise UnitNotPresentError(pinned_unit, declared, side=side)
         unbound = units.mask(None)
         selected = units.mask(pinned_unit)
         exclusions = record_exclusion(
@@ -1265,7 +1269,7 @@ def narrow_and_resolve(
         return table, resolve_facets(table, unit=pinned_unit), exclusions
 
     if len(declared) > 1:
-        raise UnitHeterogeneousError(declared)
+        raise UnitHeterogeneousError(declared, side=side)
     unit = declared[0] if declared else None
     resolved = resolve_facets(table, unit=unit)
     if exclude_unitless and unit is not None and None in units.cells:

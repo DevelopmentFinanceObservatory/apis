@@ -1229,6 +1229,8 @@ def check_derive(ctx: Ctx, derive: dict) -> Response | None:
         if not ctx.world.dataset(sid):
             return dataset_unknown(ctx, sid)
     for i, step in enumerate(derive["steps"]):
+        if any(name in step for name in ("unit", "input_unit", "of_unit")):
+            return ctx.miss("the mock does not model unit selection")
         if step.get("input") not in names:
             return ctx.problem(
                 "request_invalid",

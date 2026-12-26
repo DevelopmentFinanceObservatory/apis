@@ -572,6 +572,18 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "SELECT count(*) FROM datasets.spec_registry WHERE identity_version <> 'spec1'",
             created_by="0002_spec_registry.sql",
         ),
+        # Older images ignore stored unit choices when rebuilding a definition.
+        StateCheck(
+            "derived_unit_selections_present",
+            "derived_unit_selection",
+            "SELECT count(*) FROM datasets.spec_registry r "
+            "WHERE r.identity_version = '2' AND EXISTS ("
+            "SELECT 1 FROM jsonb_array_elements(CASE "
+            "WHEN jsonb_typeof(convert_from(r.identity_bytes, 'UTF8')::jsonb -> 'steps') = 'array' "
+            "THEN convert_from(r.identity_bytes, 'UTF8')::jsonb -> 'steps' ELSE '[]'::jsonb END) step "
+            "WHERE step ?| ARRAY['unit', 'input_unit', 'of_unit'])",
+            created_by="0002_spec_registry.sql",
+        ),
         # An image without account labelling hashes every `account:` pin principal in `settle`,
         # for good. Every deploying-branch image that has 1021 has the labelling.
         StateCheck(
@@ -779,6 +791,7 @@ NEVER_OVERRIDE: dict[str, int] = {
     "dataset_blocks_in_api_present": 44,
     "api_row_withdrawals_present": 45,
     "withheld_contents_present": 46,
+    "derived_unit_selections_present": 47,
 }
 """Each code no override passes, and `verify-compatible`'s exit status when it refuses."""
 

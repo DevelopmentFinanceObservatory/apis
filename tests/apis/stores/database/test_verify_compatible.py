@@ -301,6 +301,7 @@ _STATUSES = {
     44: "dataset_blocks_in_api_present",
     45: "api_row_withdrawals_present",
     46: "withheld_contents_present",
+    47: "derived_unit_selections_present",
 }
 """Images of every age return these, so a row may be added here, and none may change or go."""
 

@@ -163,6 +163,7 @@ class FindingKind(StrEnum):
     MEASURES_MIXED = "measures_mixed"
     PLACES_OVERLAP = "places_or_donors_overlap"
     REPORTERS_SUMMED = "reporters_summed"
+    UNITS_LEFT_OUT = "units_left_out"
     # One of several kinds with a code.
     AMOUNTS_NOT_CHECKED = "amounts_not_checked"
     BASE_YEAR_NOT_CHECKED = "base_year_not_checked"
