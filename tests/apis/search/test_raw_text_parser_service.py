@@ -20,7 +20,12 @@ from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.llm_clients import parse
 from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
 from dfo_apis.search.runtime.clients.parser_fallback import FALLBACK_DIGEST
-from dfo_apis.search.runtime.errors import LLMInfraError, QuestionUnread, classify_refusal
+from dfo_apis.search.runtime.errors import (
+    EngineInputError,
+    LLMInfraError,
+    QuestionUnread,
+    classify_refusal,
+)
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.v2.answer.route import problem_of
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
@@ -28,7 +33,7 @@ from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMin
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
-from search.engine.entry.parser_read import MeasureLeftOut, read_query
+from search.engine.entry.parser_read import read_query
 from search.engine.events import serialize_sse
 from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
 from tests.apis.search.support._binders import elected_reply
@@ -407,7 +412,7 @@ def test_a_reading_of_what_the_question_leaves_out_is_refused(monkeypatch, servi
     """The service's reading goes to the fallback, and the fallback's to the asker."""
     _serve(monkeypatch, *([_ok(_target())] if service else []), url="http://p.test" * service)
     llm = _ReadingLLM()
-    with pytest.raises(MeasureLeftOut) as caught:
+    with pytest.raises(EngineInputError) as caught:
         asyncio.run(read_query(_EXCEPT, llm=llm, deadline=time.monotonic() + 5, routing=False))
     assert len(llm.reads) == 1
     spec, problem = classify_refusal(caught.value), problem_of(caught.value)

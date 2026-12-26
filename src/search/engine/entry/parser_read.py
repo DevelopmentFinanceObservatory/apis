@@ -95,15 +95,13 @@ CLAUSES_MISREAD = "clauses_misread"
 REFUSED = "refused"
 
 
-class MeasureLeftOut(EngineInputError):
-    """A reading asks for a measure the question leaves out (`parsed_fields.measure_left_out`)."""
+class MeasureLeftOut(Exception):
+    """A reading asks for `measure`, which the question leaves out
+    (`parsed_fields.measure_left_out`)."""
 
     def __init__(self, measure: str) -> None:
-        super().__init__(
-            f"The question leaves out {measure}, and the reading asks for it. Ask for the data "
-            "you want to see.",
-            code="request_invalid",
-        )
+        super().__init__(measure)
+        self.measure = measure
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -295,7 +293,7 @@ async def read_query(
     (`_parser_reading`).
 
     Raises:
-        MeasureLeftOut: The fallback measures what `query` leaves out, and the parser gave no
+        EngineInputError: The fallback measures what `query` leaves out, and the parser gave no
             misreading.
         LLMInfraError: The fallback's call failed, and the parser gave no misreading.
         QuestionUnread: Neither of the fallback's two readings fits the contract, or it gave none
@@ -351,14 +349,18 @@ async def read_query(
         )
         if fallback_request.target_kind == "resolution":
             warnings = (*warnings, *_misreading_warnings(fallback_request.parts, query=query))
-    except (ValidationError, EngineInputError) as exc:
+    except (ValidationError, EngineInputError, MeasureLeftOut) as exc:
         logger.warning(
             "fallback reading refused by the parsed door (%s): %s", reader, _refusal(exc)
         )
         if misread is not None:
             return _standing_in(misread, t0=t0, deadline=deadline, usage=read.usage)
         if isinstance(exc, MeasureLeftOut):
-            raise
+            raise EngineInputError(
+                f"The question leaves out {exc.measure}, and the reading asks for it. Ask for the "
+                "data you want to see.",
+                code="request_invalid",
+            ) from exc
     ms = _elapsed_ms(t0)
     logger.info(
         "raw_text read by %s (parser %s): %d ms, %s",
@@ -443,7 +445,7 @@ def _parser_reading(
         request, warnings = _request(
             reply.target, query=query, routing=routing, route_record=route_record
         )
-    except (ValidationError, EngineInputError) as exc:
+    except (ValidationError, EngineInputError, MeasureLeftOut) as exc:
         logger.info("parser reading refused by the parsed door: %s", _refusal(exc))
         return REFUSED
     ms = _elapsed_ms(t0)
@@ -464,10 +466,12 @@ def _parser_reading(
     return QueryRead(request=request, by=by)
 
 
-def _refusal(exc: ValidationError | EngineInputError) -> str:
+def _refusal(exc: ValidationError | EngineInputError | MeasureLeftOut) -> str:
     """Where and how the parsed door refused a reading: each validation error's location
-    and type, or the refusal's code and pointer. Error messages quote the input, the user's
-    words, so they stay out of logs."""
+    and type, the refusal's code and pointer, or that it asks for what the question leaves out.
+    Error messages quote the input, the user's words, so they stay out of logs."""
+    if isinstance(exc, MeasureLeftOut):
+        return "it measures what the question leaves out"
     if isinstance(exc, ValidationError):
         return "; ".join(
             f"{'.'.join(str(step) for step in error['loc'])}: {error['type']}"
