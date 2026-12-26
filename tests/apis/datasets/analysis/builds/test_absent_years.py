@@ -11,15 +11,16 @@ import pytest
 
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.analysis.builds import absent_years, build
+from dfo_apis.datasets.analysis.builds import absent_years
 from dfo_apis.datasets.analysis.builds.absent_years import runs, with_codes, years_in
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.findings import (
     NewerPeriod,
     years_lacking,
 )
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded, resolution
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
@@ -344,14 +345,14 @@ def test_a_named_donor_has_the_latest_year_it_reported_in(steps, until, period, 
     assert not schema_errors("Warning", warning)
     assert warning["params"]["zero_year"] == int(period)
     assert [each["id"] for each in warning["params"]["members"]] == [_KOR]
-    document = build.resolution(resolved, recorded=build.Recorded(), growth_from={}, left_out=[])
+    document = resolution(resolved, recorded=Recorded(), growth_from={}, left_out=[])
     if newer:
         assert document is not None
         [late] = warnings_of([NewerPeriod(document)], sides=Sides([], {}))
         assert not schema_errors("Warning", late)
         assert [each["id"] for each in late["params"]["members"]] == [_KOR]
-        repeated = build.Recorded(period=period, document=document)
-        assert document == build.resolution(None, recorded=repeated, growth_from={}, left_out=[])
+        repeated = Recorded(period=period, document=document)
+        assert document == resolution(None, recorded=repeated, growth_from={}, left_out=[])
 
 
 @pytest.mark.parametrize(

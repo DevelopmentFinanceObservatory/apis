@@ -12,6 +12,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -24,18 +25,18 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.vocabulary.place_type import UNTYPED
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.pricing import Price
-from dfo_apis.datasets.analysis.builds import build
+from dfo_apis.datasets.analysis.builds import step_columns, stored_versions, summed_roots
 from dfo_apis.datasets.analysis.builds.base_definitions import base_lines
-from dfo_apis.datasets.analysis.builds.build import (
-    StoredVersions,
-    grouped_frame,
-    parties_left_out,
-    summed_amounts,
-)
-from dfo_apis.datasets.analysis.builds.findings import keys_left_out
+from dfo_apis.datasets.analysis.builds.findings import keys_left_out, parties_left_out
+from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
+from dfo_apis.datasets.analysis.builds.resolved_periods import lines_left_out
+from dfo_apis.datasets.analysis.builds.step_kinds import StepsAsked
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
+from dfo_apis.datasets.analysis.builds.summed_frames import TOTAL, grouped_frame, summed_amounts
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     compared_inputs,
@@ -63,6 +64,7 @@ from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.stores.specs.runtime import opens_new_definitions
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.output import formats, groupby_codes
 from tests.apis.datasets._frame_chunks import frame_of_rows
@@ -384,7 +386,7 @@ def test_the_latest_year_of_a_pair_is_one_that_half_the_places_have_on_both_side
     found = evaluation.resolved_periods
     assert found is not None
     assert (found.period, found.rule) == (year, "half1")
-    assert build._lines_left_out(evaluation, versions) == [{"label": place} for place in late]
+    assert lines_left_out(evaluation, versions) == [{"label": place} for place in late]
     dropped = keys_left_out(evaluation, definition=definition)
     assert {ref for each in dropped for ref in each.refs} >= {*late}
 
@@ -641,7 +643,7 @@ def test_a_line_that_the_latest_year_leaves_out_names_the_input_it_was_read_from
 
     evaluation = compute_analysis(request, source=_Frames(frames)).evaluation
 
-    lines = build._lines_left_out(evaluation, versions)
+    lines = lines_left_out(evaluation, versions)
     assert {line.get("input") for line in lines} == late
     assert all(line["label"].startswith("country/UGA") for line in lines)
 
@@ -884,10 +886,12 @@ def _over_bases(
         if counted and inputs_of is None
         else _Stored(stored, index, inputs=inputs_of)
     )
-    source.ops = frozenset(step["op"] for step in steps)
-    source.one_variable = one_variable_inputs(definition)
-    source.compared = compared_inputs(definition)
-    source.value_filtered = value_filtered_inputs(definition)
+    source.asked = StepsAsked(
+        ops=frozenset(step["op"] for step in steps),
+        one_variable=one_variable_inputs(definition),
+        compared=compared_inputs(definition),
+        value_filtered=value_filtered_inputs(definition),
+    )
     with source.explains():
         return compute_analysis(request, source=source).evaluation.frame.table.to_pylist()
 
@@ -963,7 +967,7 @@ def test_a_total_added_to_its_own_sectors_is_counted_twice():
 
 def test_a_filter_and_a_compare_of_one_row_a_line_read_the_rows_as_stored(monkeypatch):
     """Versions computed from such rows are stored, and a version is named by its rows."""
-    monkeypatch.setattr(build, "_grouped", None)
+    monkeypatch.setattr(summed_roots, "collapsed", None)
     index = load_index(INDEX_FIXTURE)
     first, *rest = _recorded().table.to_pylist()
     second = next(
@@ -1159,8 +1163,10 @@ def _over_stored(frame: Frame, index, first: dict, *steps: dict) -> list[dict]:
         index,
         inputs={"a": _A.version_id},
     )
-    source.ops = frozenset(step["op"] for step in steps)
-    source.one_variable = one_variable_inputs(definition)
+    source.asked = StepsAsked(
+        ops=frozenset(step["op"] for step in steps),
+        one_variable=one_variable_inputs(definition),
+    )
     request = derived_request(definition, versions={first["as"]: _B}, lines=lines)
     return compute_analysis(request, source=source).evaluation.frame.table.to_pylist()
 
@@ -1543,7 +1549,7 @@ def test_a_summed_read_builds_no_row_as_python_objects(monkeypatch, bases):
 
     for module in (formats, groupby_codes):
         monkeypatch.setattr(module, "canonical_frame_rows", built)
-    summed = source._summed(frame, source.version(_A.version_id), groupby=build._TOTAL)
+    summed = source.root_frame(source.version(_A.version_id), groupby=TOTAL)
 
     assert 0 < summed.num_rows < frame.num_rows
     # A sum that is refused names the variables, which it reads in Arrow too.
@@ -1556,13 +1562,13 @@ def test_the_amounts_of_a_sum_of_two_measures_are_those_of_its_own_measure(purpo
     index = load_index(INDEX_FIXTURE)
     frame = _measures_by_place(purposes, {"KEN": ["Gross", "Net"]})
     source = _Stored({_A.version_id: frame}, index, manifest={"trace": _counts([frame])})
-    source.one_variable, source.compares = frozenset({_A.dataset_id}), True
+    source.asked, source.compares = StepsAsked(one_variable=frozenset({_A.dataset_id})), True
     asked = DatasetRoot(spec_id=_A.dataset_id, content_version=_A.version_id)
     root = LocatedRoot.of(source.resolve(asked, path_words=frozenset()))
 
     summed = source.read(root)
 
-    amounts = source.summed[root.frame.content_version]
+    amounts = source.run.summed[root.frame.content_version]
     assert amounts.parts is not None
     assert summed.num_rows == 4
     [part] = amounts.parts
@@ -1710,7 +1716,7 @@ def test_a_breakdown_with_a_latest_year_reads_its_dataset_once(monkeypatch):
 
     def counting(self, version):
         read.append(version.version_id)
-        kept.append(self.kept)
+        kept.append(self.run.kept)
         return stored(self, version)
 
     monkeypatch.setattr(_Stored, "stored_frame", counting)
@@ -1995,7 +2001,7 @@ def test_a_summed_input_less_a_stored_difference_names_what_both_add():
         "steps": [{**less, "as": "t", "input": "a", "of": "b"}],
     }
     reading = source.reading(definition)
-    reading.read_inputs_again(definition, versions)
+    read_inputs_again(reading, definition, versions)
     request = derived_request(
         definition,
         versions=versions,
@@ -2092,7 +2098,7 @@ def test_a_stored_calculation_over_every_sector_added_to_one_of_them_is_counted_
         "steps": [{**_ADDED, "input": "a", "of": "b"}],
     }
     reading = source.reading(definition)
-    reading.read_inputs_again(definition, versions)
+    read_inputs_again(reading, definition, versions)
     request = derived_request(
         definition,
         versions=versions,
@@ -2244,7 +2250,7 @@ def test_a_total_over_unnamed_codes_counts_no_group_total_of_the_donors(monkeypa
         if row["financingProvider"] == "country/DAC":
             row["financingProvider"] = _DAC
     frame = Frame.build(role_keys=["financingProvider", "financingRecipient"], rows=rows)
-    monkeypatch.setattr(build, "read_version_frame", lambda version, *, reads: frame)
+    monkeypatch.setattr(stored_versions, "read_version_frame", lambda version, *, reads: frame)
     stated = {"identity_version": 2, "roles": {"recipient": ["country/KEN"]}}
     if not unnamed:
         stated |= {"open_roles": ["provider"], "party_totals": "kept"}
@@ -2281,6 +2287,46 @@ def test_a_total_over_unnamed_codes_counts_no_group_total_of_the_donors(monkeypa
     assert found == {"2019": 3.0, "2020": 3.0}
     left_out = parties_left_out(computed.evaluation.steps)
     assert {party for each in left_out for party in each.parties} == {_DAC}
-    assert [(cut.rows, cut.parties) for cut in source.cuts.values()] == (
+    assert [(cut.rows, cut.parties) for cut in source.run.cuts.values()] == (
         [(4, (_DAC,))] if unnamed else []
+    )
+
+
+def test_the_kind_of_a_party_is_looked_up_once_for_all_its_rows_of_a_year(monkeypatch):
+    asked: list[tuple[str, str]] = []
+
+    def kind(field, ref, *, role, parties, period, provenance):
+        asked.append((ref, period))
+        return "group" if ref == "africa" else None
+
+    monkeypatch.setattr(step_columns, "row_party_cell", kind)
+    index = load_index(INDEX_FIXTURE)
+    index.parties = current_release().views.code_index.parties
+    rows = [
+        (f"dcid:SV{each}", place, year, 1.0, "OECD_DAC2A", "USD")
+        for each in range(3)
+        for year in ("2019", "2020")
+        for place in ("country/KEN", "africa")
+    ]
+    frame = frame_of_rows(
+        ("stat_var", "financingRecipient", "time_period", "value", "provenance", "unit"), rows
+    )
+
+    found = step_columns.with_step_columns(
+        frame,
+        columns={"party_kind"},
+        code_index=index,
+        enrichment=cast(Any, None),
+        deadline=None,
+        temporary={},
+        alone={},
+    ).table
+
+    kinds = found.select(["financingRecipient", "financingRecipient_party_kind"]).to_pylist()
+    assert Counter(tuple(row.values()) for row in kinds) == {
+        ("country/KEN", UNTYPED): 6,
+        ("africa", "group"): 6,
+    }
+    assert sorted(asked) == sorted(
+        (place, year) for place in ("country/KEN", "africa") for year in ("2019", "2020")
     )

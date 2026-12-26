@@ -769,7 +769,7 @@ def _sides_apart(refusal: Refusal) -> _Apart | None:
 
 def _why_unsummed(refusal: Refusal, name: str | None, definition: Mapping[str, Any]) -> str | None:
     """Why the variables of an input that the step `name` reads do not add up, as the build found
-    (`build.StoredVersions.explains`), and the datasets to make in its place. With no `name`, the
+    (`stored_versions.StoredVersions.explains`), and the datasets to make in its place. With no `name`, the
     build met it as it read the input, for the first step over it that is no filter."""
     found: Mapping[str, Mapping[str, Any]] = refusal.fix.get("unsummed") or {}
     if not found:
@@ -803,7 +803,7 @@ def _two_measures(
     lines: Mapping[str, Lines],
 ) -> str | None:
     """The two measures that the step `name` reads from one input, as the build found
-    (`build.StoredVersions.input_refused`), and the datasets to make in its place. `None` where the
+    (`row_measures.RowMeasures.refusal`), and the datasets to make in its place. `None` where the
     two are the sides of a join under it, each a dataset of its own already."""
     why: Mapping[str, Any] | None = refusal.fix.get("two_measures")
     if why is None or name is None:

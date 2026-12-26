@@ -97,6 +97,7 @@ from dfo_apis.datasets.wire.schema import (
     DescriptionValuesPage,
 )
 from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.stores.database.errors import STORE_FAILURES
 from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     SnapshotNotFound,
@@ -298,7 +299,7 @@ def _v2_citation_path(described: Described, *, deps: Deps) -> str | None:
                     return None
             if v2_versions.get_withdrawal(tx, version.version_id) is not None:
                 return None
-    except frame_record.STORE_FAILURES as exc:
+    except STORE_FAILURES as exc:
         logger.warning(
             "v2 citation link lookup failed: %s",
             frame_record.unreadable(exc, version_id=record.content_version),

@@ -29,7 +29,7 @@ amount whose conversion has no deflator or rate.
 A version records the years its donors reported and its codes were in use, and the first and last
 year of aid of its recipients (`stored_facts.YearsReported`), so a rebuild of it repeats its
 figures (`BaseYears`). A rebuild of a version made under earlier build rules reads the release's coverage
-(`build.Recorded`).
+(`resolved_periods.Recorded`).
 """
 
 from __future__ import annotations

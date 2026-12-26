@@ -1829,6 +1829,19 @@ def version_sources(tx: Transaction, version_id: str) -> list[VersionSource]:
     return [VersionSource(**cast("dict[str, Any]", row)) for row in rows]
 
 
+def sources_of_versions(tx: Transaction, version_ids: Sequence[str]) -> tuple[VersionSource, ...]:
+    """Every source that `version_ids` recorded, once, sorted by source. One that several recorded
+    is as the first of them did."""
+    ids = list(version_ids)
+    rows = tx.fetch_all(
+        "SELECT DISTINCT ON (source) source, revision, known_by FROM datasets.version_source "
+        "WHERE version_id = ANY(%s) ORDER BY source, array_position(%s::text[], version_id)",
+        (ids, ids),
+    )
+    found = [VersionSource(**cast("dict[str, Any]", row)) for row in rows]
+    return tuple(sorted(found, key=lambda each: each.source))
+
+
 # Two-key advisory locks live apart from the classes `version_store`, `description_store` and
 # `operation_store` use.
 _OLD_ID_LOCK_CLASS = 0x4446_4F49  # "DFOI" packed into an int4

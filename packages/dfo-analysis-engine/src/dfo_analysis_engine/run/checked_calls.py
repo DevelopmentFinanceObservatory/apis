@@ -153,7 +153,7 @@ def call_verb(
     op_spec: OpSpecVariant,
     inputs: Mapping[str, Input],
     *,
-    policy: Policy = EXACT,
+    policy: Policy[Any] = EXACT,
     trees: Mapping[str, Mapping[str, Any]] | None = None,
     zeros: ZeroYears | None = None,
     total_members: TotalMembers | None = None,
@@ -274,7 +274,7 @@ def call_verb(
     return replace(call, unsure_at=units.verdict.unsure_at)
 
 
-def _reads_unit(rules: Rules, inputs: Mapping[str, Input]) -> ReadsUnit:
+def _reads_unit(rules: Rules[Any], inputs: Mapping[str, Input]) -> ReadsUnit:
     return lambda cell, slot: rules.compared_unit(cell, inputs[slot].known)
 
 

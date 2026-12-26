@@ -1,9 +1,11 @@
-"""What a calculation stands on, as the store has it: the versions under it, their definitions, the
-lines of each and what each reads of a spliced composite.
+"""What a calculation stands on, as the store has it: the versions under it, their definitions,
+the lines of each, the variables each has data for and what each reads of a spliced composite.
 
-A build has one `StoredInputs`, which every run of it shares. `read` takes the whole lineage in one
-transaction, a level at a time, and the rest is worked out from the rows once and kept. A stored
-version does not change, so the answers hold for the length of the build.
+A build has one `StoredInputs`, which every run of it shares. `read` takes the whole lineage in
+one transaction, a level at a time, and the rest is worked out from the rows once and kept. A
+stored version does not change, so the answers hold for the length of the build.
+`StoredInputs.under` is the walk of the versions under one, and what is asked of them all is asked
+over it.
 """
 
 from __future__ import annotations
@@ -11,15 +13,24 @@ from __future__ import annotations
 import functools
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from dfo_analysis_engine.definition import lines as line_rules
 from dfo_analysis_engine.kernel.memberships import AtOneDate
+from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds import base_definitions
-from dfo_apis.datasets.analysis.builds.measure_changes import SplicedRead, combined, spliced_read
-from dfo_apis.datasets.analysis.builds.tree import InputVersion
+from dfo_apis.datasets.analysis.builds.measure_changes import (
+    MeasuresMixed,
+    SplicedRead,
+    combined,
+    measures_mixed,
+    spliced_read,
+)
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, input_root, is_difference
 from dfo_apis.datasets.analysis.builds.variable_names import naming_of, resolved_variables
+from dfo_apis.datasets.frames.groupby import bare_dcid
+from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.v2_versions import Lineage, Naming, Version
 from dfo_apis.stores.specs.derived import column_name
@@ -27,6 +38,7 @@ from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.indexes.code_index.model.series_relations import at_one_date
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continued_series_of_trace,
@@ -64,6 +76,10 @@ class StoredInputs:
     definitions: dict[str, Mapping[str, Any] | None] = field(default_factory=dict)
     _lines: dict[tuple[str, str], Lines] = field(default_factory=dict, init=False)
     _spliced: dict[str, Spliced] = field(default_factory=dict, init=False)
+    _under: dict[str, tuple[Version, ...]] = field(default_factory=dict, init=False)
+    # The base each derived version has the rows of (`rows_of`), `None` where of none.
+    _bases: dict[str, Version | None] = field(default_factory=dict, init=False)
+    _contributors: dict[str, Mapping[str, None]] = field(default_factory=dict, init=False)
 
     def read(self, version_ids: Iterable[str]) -> None:
         """Read `version_ids`, every version under them and the definitions of them all, in one
@@ -156,6 +172,50 @@ class StoredInputs:
     def _lines_of_base(self) -> Callable[[Mapping[str, Any]], Lines]:
         return _base_lines(base_definitions.variables_between_parties(self.code_index))
 
+    def under(self, version_id: str) -> tuple[Version, ...]:
+        """`version_id` and every version it was computed from, each once: a version before those
+        under it, and its inputs in the order of their ids."""
+        if version_id not in self._under:
+            version = self.version(version_id)
+            found = {version_id: version}
+            for each in sorted(set(version.inputs.values())):
+                found |= {
+                    row.version_id: row for row in self.under(each) if row.version_id not in found
+                }
+            self._under[version_id] = tuple(found.values())
+        return self._under[version_id]
+
+    def variables_under(self, version_id: str) -> frozenset[str]:
+        """The statistical variables, as bare dcids, that the version `version_id` resolved to, and
+        those of the versions it was computed from."""
+        return frozenset(
+            bare_dcid(variable)
+            for version in self.under(version_id)
+            for variable in resolved_variables(version)
+        )
+
+    def has_step(self, version_id: str, such: Callable[[Mapping[str, Any]], bool]) -> bool:
+        """Whether a step of `version_id`, or of a calculation it is made from, is `such`."""
+        return any(
+            such(step)
+            for version in self.under(version_id)
+            if version.inputs
+            for step in self.definition(version.dataset_id)["steps"]
+        )
+
+    def subtracts(self, version_id: str) -> bool:
+        """Whether `version_id` is computed through a difference or a growth, its inputs included, or
+        a definition cannot be read to tell."""
+
+        def takes_away(version: Version) -> bool:
+            try:
+                definition, _ = self.calculation(version)
+            except InputUnreadable:
+                return True
+            return any(map(is_difference, definition["steps"]))
+
+        return any(takes_away(version) for version in self.under(version_id) if version.inputs)
+
     def held_at_one_date(self, versions: Mapping[str, InputVersion]) -> frozenset[str]:
         """The inputs among `versions` with a variable whose amounts are held at one date, such as a
         debt or a population, those that a stored calculation reads with them. None without a code
@@ -163,15 +223,15 @@ class StoredInputs:
         if self.code_index is None:
             return frozenset()
         kind = functools.partial(at_one_date, index=self.code_index)
-
-        def held(version_id: str) -> bool:
-            version = self.version(version_id)
-            return any(map(held, version.inputs.values())) or any(
+        return frozenset(
+            name
+            for name, each in versions.items()
+            if any(
                 kind(variable) in (AtOneDate.MONEY, AtOneDate.PEOPLE)
+                for version in self.under(each.version_id)
                 for variable in resolved_variables(version)
             )
-
-        return frozenset(name for name, each in versions.items() if held(each.version_id))
+        )
 
     def spliced(self, version_id: str) -> Spliced:
         """What `version_id` reads of the spliced composites (`measure_changes`)."""
@@ -189,6 +249,83 @@ class StoredInputs:
                 reads = [] if read is None else [read]
             self._spliced[version_id] = Spliced(combined(reads), gone)
         return self._spliced[version_id]
+
+    def may_mix(self, version_ids: Collection[str]) -> list[CompositeDeclaration]:
+        """The spliced composites whose measures a value over `version_ids` can mix: those they
+        read several measures of between them. A base whose definition is gone can read any measure
+        of a composite that another base names, so each of those counts. Where no base names one,
+        there is none to check."""
+        spliced = [self.spliced(each) for each in version_ids]
+        reads = combined(read for each in spliced for read in each.reads)
+        gone = any(each.base_gone for each in spliced)
+        return [read.composite for read in reads if gone or read.mixes]
+
+    def measures_mixed(
+        self, evaluation: Evaluation, versions: Mapping[str, InputVersion]
+    ) -> list[MeasuresMixed]:
+        """What the values of `evaluation`, over `versions`, mix of the measures of a spliced
+        composite (`measure_changes.measures_mixed`), with the names of the inputs made from it."""
+        inputs: dict[str, list[str]] = {}
+        for name, version in versions.items():
+            for each in self.spliced(version.version_id).reads:
+                inputs.setdefault(each.composite.provenance, []).append(name)
+        mixed = measures_mixed(
+            evaluation.amounts,
+            frame=evaluation.frame,
+            composites=self.may_mix([version.version_id for version in versions.values()]),
+        )
+        return [replace(each, inputs=tuple(inputs[each.composite.provenance])) for each in mixed]
+
+    def rows_of(self, version: Version) -> Version | None:
+        """The base whose rows `version` has, each as stored: itself, or the one its `filter` steps
+        read. `None` for any other result, and for a `filter` on `value`, whose rows are not those
+        of a sum over the variables (`tree.value_filtered_inputs`)."""
+        if not version.inputs:
+            return version
+        if version.version_id not in self._bases:
+            self._bases[version.version_id] = self._filtered(version)
+        return self._bases[version.version_id]
+
+    def _filtered(self, version: Version) -> Version | None:
+        try:
+            inputs = self.below(version)
+            definition, lines = self.calculation(version)
+        except InputUnreadable:
+            return None
+        steps = definition["steps"]
+        if len(inputs) > 1 or any(
+            step["op"] != "filter" or step["where"]["column"] == line_rules.VALUE for step in steps
+        ):
+            return None
+        [name] = inputs
+        # A base whose lines keep a code is read summed, under a name of its own.
+        if "rendering" in input_root(definition, name, versions=inputs, lines=lines):
+            return None
+        return self.rows_of(self.version(inputs[name].version_id))
+
+    def several_variables(self, version: Version) -> bool:
+        """Whether `version` has the rows of a base with data for two or more statistical
+        variables."""
+        base = self.rows_of(version)
+        return base is not None and len(self.contributors(base)) > 1
+
+    def contributors(self, version: Version) -> Mapping[str, None]:
+        """The bare statistical variables the records of the base `version` count data for."""
+        if version.version_id not in self._contributors:
+            trace = (version.manifest or {}).get("trace")
+            refs = recorded_contributors(trace) if isinstance(trace, Mapping) else None
+            self._contributors[version.version_id] = dict.fromkeys(map(bare_dcid, refs or ()))
+        return self._contributors[version.version_id]
+
+    def counted_in(self, dataset_id: str) -> frozenset[str]:
+        """The variables that the versions read of `dataset_id` count data for."""
+        return frozenset(
+            variable
+            for version in list(self.versions.values())
+            if version and version.dataset_id == dataset_id
+            if (base := self.rows_of(version)) is not None
+            for variable in self.contributors(base)
+        )
 
     def continuations(self, version_ids: Iterable[str]) -> tuple[ContinuedSeries, ...]:
         """The continuations that the base versions under `version_ids` recorded

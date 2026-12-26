@@ -9,13 +9,13 @@ from typing import Any, cast
 
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.datasets.analysis.builds import frame_facts
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.findings import Finding, Words, worded
 from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import SeriesWords
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_amounts
 from dfo_apis.stores.database.stored_facts import (
     BUILD,

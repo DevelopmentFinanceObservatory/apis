@@ -13,8 +13,8 @@ from dfo_frame_grammar import Frame
 from dfo_analysis_engine.definition.lines import Lines, output_lines
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from tests.apis.datasets.analysis.builds._inputs import OwnInputs, as_built, no_store

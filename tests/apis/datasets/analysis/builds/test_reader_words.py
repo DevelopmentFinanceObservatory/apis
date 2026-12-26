@@ -11,7 +11,6 @@ import pytest
 
 from dfo_analysis_engine.kernel.memberships import CountedTwice
 from dfo_analysis_engine.run.evaluate import DropReason
-from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.findings import (
     _KINDS,
     CellsShort,
@@ -23,6 +22,7 @@ from dfo_apis.datasets.analysis.builds.findings import (
     TotalsLeftOut,
     YearsLacking,
 )
+from dfo_apis.datasets.analysis.builds.input_measures import measure_names, measured
 from dfo_apis.datasets.analysis.builds.reader_words import Sides, period_word
 from dfo_apis.datasets.analysis.builds.tree import InputVersion
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
@@ -398,11 +398,15 @@ def test_the_measure_of_an_input_is_what_its_base_definition_or_its_one_variable
         "steps": [{"as": "s", "input": "x", **(stored or {})}]
     }
 
-    measured = {
-        name: source.measured(InputVersion(dataset_id=f"spec_{at}", version_id=at))
+    of_inputs = {
+        name: measured(
+            InputVersion(dataset_id=f"spec_{at}", version_id=at),
+            inputs=source.stored_inputs,
+            index=source.groupby_index,
+        )
         for name, at in (("aid", "cv_t" if stored else "cv_a"), ("people", "cv_b"))
     }
-    names = build.measure_names(measured, fields={"Count_Person": {"label": "Population"}})
+    names = measure_names(of_inputs, fields={"Count_Person": {"label": "Population"}})
 
     assert names == {
         "aid": "gross disbursements, education, official development assistance" if kept else None,

@@ -458,8 +458,12 @@ class EvaluatedStep:
     early_years: Mapping[str, EarlyYears] = field(default_factory=dict)
 
 
+# What is known of a frame under a policy without rules.
+_NOT_ASKED: Any = None
+
+
 @dataclass(frozen=True, kw_only=True)
-class Evaluation:
+class Evaluation[Known]:
     """A tree's result.
 
     `ref` and `frame` are the top node's `{ops_, ocv_}` pair and frame, and
@@ -470,7 +474,7 @@ class Evaluation:
     count from, `None` for a tree of fixed periods. `tree` is the tree as
     computed: each derived node with its `frame` pair and its canonical op-spec
     over its inputs' pairs, and each root node with its root frame's pair. `known` is what the
-    policy's rules know of `frame` beyond its cells (`policy.Rules.after`).
+    policy's rules know of `frame` beyond its cells (`policy.Rules.after`), `None` without rules.
     `steps` has every derived node's call, in `recipe.derived_nodes` order,
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
@@ -495,7 +499,7 @@ class Evaluation:
     shape: VerbResult = field(repr=False)
     summary: dict[str, Any] = field(repr=False)
     tree: dict[str, Any] = field(repr=False)
-    known: Any = field(default=None, repr=False)
+    known: Known = field(default=_NOT_ASKED, repr=False)
     counted_twice: Checked[CountedTwice]
     added_over_years: Checked[AddedOverYears]
     part_of_no_whole: Checked[PartOfNoWhole]
@@ -505,12 +509,12 @@ class Evaluation:
     divided: DividedAmounts | None = field(default=None, repr=False)
 
 
-def evaluate(
+def evaluate[Known](
     recipe: Mapping[str, Any],
     input_frames: Mapping[int, RootFrame],
     *,
-    policy: Policy = EXACT,
-) -> Evaluation:
+    policy: Policy[Known] = EXACT,
+) -> Evaluation[Known]:
     """Compute the recipe tree `recipe` over `input_frames`. See the module docstring.
 
     Args:
@@ -1091,10 +1095,10 @@ def _without_period(
 
 
 @dataclass(kw_only=True)
-class _Walk:
+class _Walk[Known]:
     roots: Mapping[int, _Root]
     periods: ResolvedPeriods | None
-    policy: Policy
+    policy: Policy[Known]
     states_result: bool
     steps: list[EvaluatedStep] = field(default_factory=list)
     amounts: list[tuple[int, Amounts | None]] = field(default_factory=list)
@@ -1138,7 +1142,7 @@ class _Walk:
 
     def derived(
         self, node: Mapping[str, Any]
-    ) -> tuple[VerbCall, dict[str, Any], dict[str, Any], object]:
+    ) -> tuple[VerbCall, dict[str, Any], dict[str, Any], Known]:
         """`node` computed, its computed tree, how its facts were copied from its roots'
         (`Evaluation.carry`), and what is known of it (`policy.Rules.after`). Nodes are numbered as
         they are reached, before their inputs, which is `recipe.derived_nodes` order."""
@@ -1269,7 +1273,7 @@ class _Walk:
             # `call_verb`'s order: `frame_ref` first, then the other slots as the tree lists them.
             "inputs": [carries.pop("frame_ref"), *carries.values()],
         }
-        known = None
+        known = _NOT_ASKED
         if (rules := self.policy.rules) is not None:
             by_slot = {slot: each.known for slot, each in inputs.items()}
             known = rules.after(built, by_slot, name=call.ref.spec_id)

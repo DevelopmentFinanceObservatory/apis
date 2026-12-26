@@ -15,8 +15,9 @@ from dfo_analysis_engine.definition.lines import Lines, output_lines
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedRows, Divisors
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
 from dfo_apis.datasets.analysis.builds import measure_changes
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.findings import MeasuresInOne, worded
+from dfo_apis.datasets.analysis.builds.input_cautions import cautions_passed_on
+from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MeasuresMixed,
     measures_mixed,
@@ -24,6 +25,7 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
 )
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -159,14 +161,14 @@ def _stated(
     which a reader calls by its `measure`."""
     versions = {name: _version(name) for name in origin}
     definition, lines = source.tree(origin, steps)
-    source.read_inputs_again(definition, versions)
+    read_inputs_again(source, definition, versions)
     evaluation = source.computed(origin, steps, states_result=True)
     sides = Sides(definition["steps"], dict.fromkeys(origin, measure))
-    mixed = map(MeasuresInOne, source.measures_mixed(evaluation, versions))
+    mixed = map(MeasuresInOne, source.stored_inputs.measures_mixed(evaluation, versions))
     own = worded(mixed, words_of(sides))
     years = {version.version_id: ALL_YEARS for version in versions.values()}
-    passed = source.passed_on(
-        definition, versions=versions, lines=lines, own=own, sides=sides, years=years
+    passed = cautions_passed_on(
+        source, definition, versions=versions, lines=lines, own=own, sides=sides, years=years
     )
     return cast(
         Any, [each.warning for each in (*own, *passed) if each.finding.kind == "measures_mixed"]
@@ -495,7 +497,7 @@ def test_a_window_of_one_measure_drops_a_warning_that_two_may_mix(window, warned
     versions = {origin: _version(origin)}
     evaluation = cast(Any, SimpleNamespace(amounts=NOT_KNOWN, frame=_two_donors()))
 
-    assert bool(source.measures_mixed(evaluation, versions)) is warned
+    assert bool(source.stored_inputs.measures_mixed(evaluation, versions)) is warned
 
     step = {**_RANK, "input": origin, "period": 2022}
     assert bool(_stated(source, origin, [step])) is (warned and origin != "a")
@@ -582,8 +584,10 @@ def test_two_datasets_of_one_measure_each_mix_the_two(second, years, spans, name
     unknown = cast(Any, SimpleNamespace(amounts=NOT_KNOWN, frame=across.frame))
 
     known = [] if gone == "ab" else spans
-    assert _spans(_warned(source.measures_mixed(across, versions))) == known
-    assert bool(source.measures_mixed(unknown, versions)) is (gone == "a" or bool(known))
+    assert _spans(_warned(source.stored_inputs.measures_mixed(across, versions))) == known
+    assert bool(source.stored_inputs.measures_mixed(unknown, versions)) is (
+        gone == "a" or bool(known)
+    )
 
 
 @pytest.mark.parametrize("gone", ["", "a"], ids=["none-gone", "one-gone"])
@@ -599,7 +603,7 @@ def test_the_rows_say_that_a_yearly_difference_mixes_nothing(gone):
     step = {"as": "d", "op": "compare", "input": "e", "of": "b", "by": ["provider"]}
 
     assert _stated(source, "eb", [{**step, "operation": "difference"}]) == []
-    assert (_version("e").version_id in source.not_read_again) is (not gone)
+    assert (_version("e").version_id in source.run.not_read_again) is (not gone)
 
 
 @pytest.mark.parametrize("gone", ["", "a"], ids=["none-gone", "one-gone"])

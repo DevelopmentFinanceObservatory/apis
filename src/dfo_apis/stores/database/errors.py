@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pg8000.exceptions
+
 
 class DatasetStoreError(Exception):
     """Base for every dataset_store exception."""
@@ -20,3 +22,13 @@ class PoolTimeoutError(DatasetStoreError):
 
     Connection dial failures raise `DatasetStoreConnectionError`.
     """
+
+
+STORE_FAILURES: tuple[type[Exception], ...] = (
+    DatasetStoreError,
+    pg8000.exceptions.Error,
+    OSError,
+)
+"""What a keyed read raises when its store cannot answer: a connection the pool cannot give
+(`DatasetStoreError`), a query the database refuses (`pg8000.exceptions.Error`), or a socket
+that fails (`OSError`)."""

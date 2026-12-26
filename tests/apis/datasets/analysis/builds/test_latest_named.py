@@ -13,11 +13,11 @@ from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.anchor import Newer, ResolvedPeriods
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds.base_definitions import base_lines
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.findings import (
     keys_left_out,
 )
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from tests.apis.datasets.analysis.builds._inputs import no_store, warnings_of

@@ -1,4 +1,4 @@
-"""The derived build's facts (`build.derived_facts`) over frames the engine computed, and the
+"""The derived build's facts (`derived_version.derived_facts`) over frames the engine computed, and the
 continuations a derived build reads from the versions under its inputs
 (`stored_inputs.input_continuations`)."""
 
@@ -15,20 +15,16 @@ from typing import Any, cast
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
+from dfo_spec_kit.identity.core import IdentityError
 
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.kernel.memberships import Checked
-from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.refusal import AnalysisRefused, PeriodReversed, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.contract import warning_params
-from dfo_apis.datasets.analysis.builds import build
-from dfo_apis.datasets.analysis.builds.build import (
-    Recorded,
-    StoredVersions,
-    derived_facts,
-    half_start,
-    resolution,
-)
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.analysis.builds import growth_starts, stored_versions
+from dfo_apis.datasets.analysis.builds.derived_version import derived_facts, unworded
 from dfo_apis.datasets.analysis.builds.findings import (
     TotalsCut,
     TotalsLeftOut,
@@ -37,10 +33,15 @@ from dfo_apis.datasets.analysis.builds.findings import (
     parties_left_out,
     years_lacking,
 )
+from dfo_apis.datasets.analysis.builds.growth_starts import half_start
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded, resolution
+from dfo_apis.datasets.analysis.builds.run import Run
 from dfo_apis.datasets.analysis.builds.share_amounts import share_amounts
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.version_frames import without_columns
 from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
@@ -339,9 +340,8 @@ def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role
 ):
     # One line holds rows from 1960 and two from 2000, so half the lines first hold a value in
     # 2000. The stored frame names each role by its graph property.
-    monkeypatch.setattr(build, "derived_permit", lambda deps: lambda price: nullcontext())
-    monkeypatch.setattr(build.pricing, "analysis", lambda **kw: None)
-    monkeypatch.setattr(build.pricing, "class_cap", lambda ledger: None)
+    monkeypatch.setattr(pricing, "analysis", lambda **kw: None)
+    monkeypatch.setattr(pricing, "class_cap", lambda ledger: None)
     rows = [("dcid:SV", "country/AAA", str(year), 1.0) for year in range(1960, 2021, 10)]
     rows += [
         ("dcid:SV", code, str(year), 1.0)
@@ -363,13 +363,14 @@ def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role
         ],
     }
 
-    start = build._start(
+    start = growth_starts._start(
         definition,
         "aid",
         versions={"aid": _A},
         lines={"aid": Lines(keys=frozenset({word}), base=True)},
         source=_StoredFrame(frame),
-        deps=SimpleNamespace(materialise_ledger=None),
+        permit=lambda price: nullcontext(),
+        ledger=None,
     )
 
     assert start == "2000"
@@ -383,7 +384,6 @@ def test_a_growth_start_is_priced_for_no_amounts(monkeypatch):
         prices.append(price.bytes)
         return nullcontext()
 
-    monkeypatch.setattr(build, "derived_permit", lambda deps: permit)
     flows: list[_Row] = [("country/DEU", year, 3.0) for year in ("2019", "2020")]
     summed = _sum("provider", name="s")
     grown = {
@@ -396,19 +396,68 @@ def test_a_growth_start_is_priced_for_no_amounts(monkeypatch):
     definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [summed, grown]}
 
     def start() -> str:
-        return build._start(
+        return growth_starts._start(
             definition,
             "s",
             versions={"a": _A},
             lines=_lines(_PROVIDER),
             source=flow_source(_PROVIDER, flows).reading(definition),
-            deps=cast(Any, SimpleNamespace(materialise_ledger=None)),
+            permit=permit,
+            ledger=None,
         )
 
     assert start() == "2019"
-    monkeypatch.setattr(build.pricing, "AMOUNT_BYTES_PER_ROW", 0)
+    monkeypatch.setattr(pricing, "AMOUNT_BYTES_PER_ROW", 0)
     start()
     assert prices[0] == prices[1]
+
+
+def test_the_start_of_an_input_is_read_once_for_the_growths_over_it(monkeypatch):
+    """The year each growth ends in is still checked against it."""
+    read: list[str] = []
+    monkeypatch.setattr(
+        growth_starts, "_start", lambda definition, name, **_: read.append(name) or "2015"
+    )
+    ends = {"g": "latest", "h": 2020, "i": 2015}
+    steps = [
+        {"as": name, "op": "growth", "input": "a", "operation": "relative", "period": {"to": end}}
+        for name, end in ends.items()
+    ]
+
+    def starts(*of: dict[str, Any]) -> dict[str, str]:
+        definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [*of]}
+        return growth_starts.growth_starts(
+            definition,
+            recorded={},
+            versions={"a": _A},
+            lines=_lines(_PROVIDER),
+            source=flow_source(_PROVIDER, []).reading(definition),
+            permit=lambda price: nullcontext(),
+            ledger=None,
+        )
+
+    assert starts(*steps[:2]) == {"g": "2015", "h": "2015"}
+    assert read == ["a"]
+    with pytest.raises(PeriodReversed):
+        starts(*steps)
+
+
+def test_each_run_starts_with_nothing_found_beside_what_the_runs_of_its_build_share():
+    built = flow_source(_PROVIDER, [])
+    built.run.adds_reporters.add("cv")
+
+    again = built.reading({"inputs": {}, "steps": [_sum("provider")]})
+
+    assert again.run == Run()
+    assert again.shared is built.shared
+
+
+def test_a_version_is_stored_without_a_sentence_only_where_its_words_do_not_fit():
+    """A fault of the code that makes them fails the build."""
+    with unworded("cv"):
+        raise IdentityError("/steps/0", "no such step")
+    with pytest.raises(KeyError), unworded("cv"):
+        raise KeyError("label")
 
 
 _WORDS = {
@@ -771,7 +820,7 @@ def test_a_share_states_the_two_amounts_of_each_row_beside_it(by_recipient):
     assert evaluation.divided is not None
     amounts = share_amounts(evaluation.divided, known=evaluation.known, fields={})
     party = [name for name in evaluation.frame.columns if "_party_" in name]
-    frame = build.without_columns(evaluation.frame, party)
+    frame = without_columns(evaluation.frame, party)
     files = encode_version_files(
         lambda: iter([frame]),
         enrichment=replace(NO_ENRICHMENT, amounts=amounts.values),
@@ -1853,7 +1902,7 @@ def _donors_source(
             for year in totals_alone_in
         ],
     )
-    monkeypatch.setattr(build, "read_version_frame", lambda version, *, reads: frame)
+    monkeypatch.setattr(stored_versions, "read_version_frame", lambda version, *, reads: frame)
     source = StoredVersions(
         stored_inputs=no_store(definitions={_A.dataset_id: stated}),
         reads={},
@@ -1922,10 +1971,10 @@ def test_an_input_is_read_without_the_group_totals_of_a_party_it_leaves_unstated
 
     assert sum(frame.table.column("value").to_pylist()) == total
     left_out = total < 55
-    assert source.cuts == (
-        {_A.version_id: build.TotalsCut(rows=1, parties=(_TOTALS[role],))} if left_out else {}
+    assert source.run.cuts == (
+        {_A.version_id: TotalsCut(rows=1, parties=(_TOTALS[role],))} if left_out else {}
     )
-    plain = build.pricing.root_read_bytes(None, rows=3)
+    plain = pricing.root_read_bytes(None, rows=3)
     assert (source.read_bytes(version, groupby=None, rows=3) > plain) == left_out
 
 
@@ -1934,7 +1983,7 @@ def test_a_cut_names_the_years_it_leaves_with_no_row(monkeypatch):
 
     source.stored_frame(source.version(_A.version_id))
 
-    assert source.cuts[_A.version_id] == build.TotalsCut(
+    assert source.run.cuts[_A.version_id] == TotalsCut(
         rows=3, parties=("DACCountriesTotal",), periods=("1968", "1969")
     )
 

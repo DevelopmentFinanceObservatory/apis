@@ -15,9 +15,8 @@ from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
-from dfo_apis.datasets.analysis.builds import build, frame_facts
+from dfo_apis.datasets.analysis.builds import frame_facts, stored_versions
 from dfo_apis.datasets.analysis.builds.base_years import places_unchecked
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
 from dfo_apis.datasets.analysis.builds.currency_years import last_years_before
 from dfo_apis.datasets.analysis.builds.findings import (
@@ -27,6 +26,7 @@ from dfo_apis.datasets.analysis.builds.findings import (
 )
 from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
@@ -225,7 +225,7 @@ def _evaluated(
         )
     }
     monkeypatch.setattr(
-        build, "read_version_frame", lambda version, *, reads: frames[version.version_id]
+        stored_versions, "read_version_frame", lambda version, *, reads: frames[version.version_id]
     )
     source = StoredVersions(
         stored_inputs=no_store(

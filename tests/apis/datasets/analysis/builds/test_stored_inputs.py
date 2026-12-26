@@ -97,3 +97,18 @@ def test_a_version_with_no_row_is_unreadable_and_asked_for_once(store):
             inputs.version("none")
 
     assert store.read == ["transaction", ["none"]]
+
+
+def test_every_version_under_one_is_listed_once_and_walked_once(store, monkeypatch):
+    inputs = StoredInputs(store=cast(Any, store), code_index=None)
+    inputs.read(["top"])
+    walked: list[str] = []
+    version = StoredInputs.version
+    monkeypatch.setattr(
+        StoredInputs, "version", lambda self, each: walked.append(each) or version(self, each)
+    )
+
+    for _ in range(2):
+        assert [each.version_id for each in inputs.under("top")] == ["top", "low", "mid", "gone"]
+
+    assert sorted(walked) == ["gone", "low", "mid", "top"]
