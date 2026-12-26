@@ -4355,7 +4355,7 @@
     {
       "code": "left_out_group_without_members",
       "classification": "refusal",
-      "definition": "A sum is asked to leave out a group whose members are not known.",
+      "definition": "A sum is asked to leave out a group whose members are not known, or a name with no row that may be one.",
       "owning_contract": "datasets",
       "owner": "platform",
       "introduced_in": "v1",
@@ -4378,7 +4378,7 @@
     {
       "code": "left_out_member_absent",
       "classification": "refusal",
-      "definition": "A sum is asked to leave out a member that has no row of its own among those it adds.",
+      "definition": "A sum is asked to leave out members none of which has a row of its own among those it adds.",
       "owning_contract": "datasets",
       "owner": "platform",
       "introduced_in": "v1",
