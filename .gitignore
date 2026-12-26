@@ -29,7 +29,7 @@ ENV/
 
 # Testing
 .pytest_cache/
-# pytest-split's per-test durations, which CI records and caches (ci.yml)
+# pytest-split's per-test durations, which CI records (ci.yml)
 .test_durations
 # `just test`'s pytest-testmon database and its hash of non-Python inputs
 .testmondata*

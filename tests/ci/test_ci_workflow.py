@@ -2,7 +2,8 @@
 
 `ci` is the one check the branch rulesets need to require, so it must need every job a run
 can fail in, and its rule runs here under bash with jq. The `test` job's durations merge
-counts one file per shard as a literal, which must equal the test-shard matrix length.
+counts the files the shards and the live store shards upload as literals, which must follow
+the two matrices.
 `just workflow-lint` must run the actionlint image and zizmor release the workflow-lint
 job runs, since no updater keeps the two copies in step.
 """
@@ -59,14 +60,70 @@ def test_ci_runs_whatever_the_jobs_it_needs_reported():
     assert _JOBS[_CI]["if"] == _JOBS["test"]["if"]
 
 
-def test_the_durations_merge_expects_one_file_per_shard():
-    merge = next(
-        step for step in _JOBS["test"]["steps"] if step["name"] == "Merge the shards' durations"
-    )
-    expected = re.search(r"if len\(files\) != (\d+):", merge["run"])
+def _live_job() -> dict:
+    path = _WORKFLOW_PATH.with_name("migrations.yml")
+    return yaml.safe_load(path.read_text())["jobs"]["migrations"]
 
-    assert expected, "the merge step no longer counts the durations files"
-    assert int(expected.group(1)) == len(_JOBS["test-shard"]["strategy"]["matrix"]["group"])
+
+def _live_suites() -> list[tuple[str, str]]:
+    """Each live suite's step script and the durations file it splits by and rewrites."""
+    return [
+        (step["run"], match.group(1))
+        for step in _live_job()["steps"]
+        if (match := re.search(r"--durations-path=(\S+)", step.get("run", "")))
+    ]
+
+
+def test_the_merge_unions_every_shards_durations_into_two_files(tmp_path: Path):
+    """The files are laid out as each matrix uploads them. One missing file saves nothing,
+    since a record without a shard's tests would unbalance the next run."""
+    merge = next(
+        step["run"]
+        for step in _JOBS["test"]["steps"]
+        if step["name"] == "Merge the shards' durations"
+    )
+    written: dict[str, dict[str, float]] = {".test_durations": {}, ".live_durations": {}}
+    names = [
+        (".test_durations", f"test-durations-{k}/.test_durations")
+        for k in _JOBS["test-shard"]["strategy"]["matrix"]["group"]
+    ] + [
+        (".live_durations", f"live-durations-{k}/{name}")
+        for k in _live_job()["strategy"]["matrix"]["shard"]
+        for _, name in _live_suites()
+    ]
+    for seconds, (target, name) in enumerate(names, 1):
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({name: seconds}))
+        written[target][name] = seconds
+
+    def run() -> int:
+        return subprocess.run(["bash", "-c", merge], cwd=tmp_path, check=False).returncode
+
+    assert run() == 0
+    assert {name: json.loads((tmp_path / name).read_text()) for name in written} == written
+    (tmp_path / names[-1][1]).unlink()
+    assert run() != 0
+
+
+def test_each_live_suite_splits_by_the_durations_ci_handed_to_the_run():
+    """A suite that split by a file another suite or shard had rewritten could leave out a test
+    no other shard runs."""
+    job = _live_job()
+    download = next(s for s in job["steps"] if "download-artifact@" in s.get("uses", ""))
+    handed = next(s for s in _JOBS[_LOOKUP]["steps"] if "upload-artifact@" in s.get("uses", ""))
+    shards = job["strategy"]["matrix"]["shard"]
+    suites = _live_suites()
+
+    assert download["with"] == {"name": handed["with"]["name"]}
+    assert ".live_durations" in handed["with"]["path"].split()
+    assert not {"if", "continue-on-error"} & set(download)
+    assert shards == list(range(1, len(shards) + 1))
+    assert len({name for _, name in suites}) == len(suites) == 3
+    assert len([s for s in job["steps"] if "--splits" in s.get("run", "")]) == len(suites)
+    for run, name in suites:
+        assert run.index(f"cp .live_durations {name}\n") < run.index("uv run pytest")
+        assert "--splits ${{ strategy.job-total }} --group ${{ matrix.shard }} " in run
 
 
 def _needs(passed: str, **results: str) -> dict:
@@ -209,3 +266,34 @@ def test_a_pull_request_into_another_branch_than_dev_looks_for_no_record(
     for name, value in values.items():
         condition = condition.replace(name, repr(value))
     assert eval(condition, {"__builtins__": {}}) is looks
+
+
+@pytest.mark.parametrize(
+    ("event_name", "base_ref", "attempt", "passed", "shards", "records"),
+    [
+        ("push", "", 1, "false", "success", True),
+        ("pull_request", "dev", 1, "false", "success", True),
+        # A pull request into v2 looks for no record, so the lookup's output is empty.
+        ("pull_request", "v2", 1, "", "success", True),
+        ("pull_request", "v2", 2, "", "success", False),
+        ("pull_request", "v2", 1, "", "failure", False),
+        ("pull_request", "main", 1, "", "success", False),
+        ("pull_request", "feat/x", 1, "", "success", False),
+        ("push", "", 1, "true", "success", False),
+    ],
+)
+def test_a_first_run_into_dev_or_v2_whose_jobs_passed_writes_a_record(
+    event_name: str, base_ref: str, attempt: int, passed: str, shards: str, records: bool
+) -> None:
+    condition = _JOBS[_RECORD]["if"].replace("||", "or").replace("&&", "and")
+    values = {
+        "github.run_attempt": attempt,
+        "github.event_name": event_name,
+        "github.base_ref": base_ref,
+        "needs.passed-tree.outputs.passed": passed,
+        "needs.test-shard.result": shards,
+    }
+    for name, value in values.items():
+        condition = condition.replace(name, repr(value))
+    condition = re.sub(r"needs\.[\w-]+\.result", repr("success"), condition)
+    assert eval(" ".join(condition.split()), {"__builtins__": {}}) is records
