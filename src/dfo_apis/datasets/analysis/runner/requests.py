@@ -1201,7 +1201,7 @@ class LatestAsked:
     period: str | None = None
 
 
-class SourceRules(Rules, Protocol):
+class SourceRules[Known](Rules[Known], Protocol):
     """What a build of a derived version knows of the frames it reads (`policy.Rules`)."""
 
     @property
@@ -1210,7 +1210,7 @@ class SourceRules(Rules, Protocol):
         ...
 
 
-class RootSource(Protocol):
+class RootSource[Known](Protocol):
     """Where the runner reads its roots from (`analysis_roots.LiveRootSource`)."""
 
     @property
@@ -1276,7 +1276,7 @@ class RootSource(Protocol):
         (`dfo_analysis_engine.run.policy.Policy`)."""
         ...
 
-    def rules(self) -> SourceRules | None:
+    def rules(self) -> SourceRules[Known] | None:
         """What a step of a derived version goes by. `None` for a run whose frames' own cells
         decide, as every analysis of version 1 is."""
         ...

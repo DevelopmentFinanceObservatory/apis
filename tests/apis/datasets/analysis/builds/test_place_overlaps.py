@@ -18,15 +18,15 @@ from dfo_analysis_engine.run.amounts import covering_amount
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis import counted_twice
-from dfo_apis.datasets.analysis.builds.build import (
-    StoredVersions,
-)
+from dfo_apis.datasets.analysis.builds import inputs_again
 from dfo_apis.datasets.analysis.builds.findings import (
     PlacesOverlap,
 )
+from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -138,13 +138,13 @@ def test_an_input_computed_again_is_priced_beside_those_already_held():
             name: InputVersion(dataset_id=_dataset(name), version_id="cv_" + name * 32)
             for name in names
         }
-        source.read_inputs_again({"inputs": {}, "steps": [_sum()]}, versions, permit=permit)
+        read_inputs_again(source, {"inputs": {}, "steps": [_sum()]}, versions, permit=permit)
         return prices, source
 
     [alone], _ = computed("d")
     [_, after], both = computed("c", "d")
 
-    kept = both.computed_again["cv_" + "c" * 32]
+    kept = both.shared.computed_again["cv_" + "c" * 32]
     assert kept is not None and kept.amounts is not None and kept.amounts.nbytes > 0
     assert after - alone == kept.frame.table.nbytes + kept.amounts.nbytes
 
@@ -300,7 +300,7 @@ def _evaluated(
             for name, (origin, their_steps) in computed.items()
         },
     ).reading(definition)
-    source.read_inputs_again(definition, versions)
+    read_inputs_again(source, definition, versions)
     memberships = replace(source.memberships, states_result=True)
     return compute_analysis(request, source=source, memberships=memberships).evaluation
 
@@ -760,7 +760,7 @@ def test_a_build_compares_no_amounts_past_those_its_price_counts(spare, named, m
 
 def test_a_difference_of_stored_sums_computes_no_input_again(monkeypatch):
     monkeypatch.setattr(
-        StoredVersions, "_read_again", lambda *_, **__: pytest.fail("the sum was computed again")
+        inputs_again, "_read_again", lambda *_, **__: pytest.fail("the sum was computed again")
     )
     stored = {"c": ("a", _WORLD_SUM), "d": ("a", _KENYA_SUM)}
 
@@ -820,9 +820,9 @@ def test_a_rank_reads_what_its_input_adds_up_only_where_it_sums_periods(period, 
     version = InputVersion(dataset_id=_dataset("c"), version_id="cv_" + "c" * 32)
     ranked = {"as": "r", "op": "rank", "input": "c", "period": period}
 
-    source.read_inputs_again({"inputs": {}, "steps": [ranked]}, {"c": version})
+    read_inputs_again(source, {"inputs": {}, "steps": [ranked]}, {"c": version})
 
-    assert (source.computed_again[version.version_id] is not None) is read
+    assert (source.shared.computed_again[version.version_id] is not None) is read
 
 
 def test_the_growth_taken_away_is_added_back():

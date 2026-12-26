@@ -294,7 +294,7 @@ class Input:
     components: tuple[CompositeComponent, ...] = ()
     carried: CarriedFacts = _UNKNOWN
     amounts: Amounts | None = None
-    known: object = None
+    known: Any = None
 
 
 logger = logging.getLogger(__name__)

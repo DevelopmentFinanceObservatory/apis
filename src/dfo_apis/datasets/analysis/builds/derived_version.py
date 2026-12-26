@@ -1,0 +1,270 @@
+"""The derived version that a run computed: what identifies it, what it calls the things in it,
+and the facts of its row, read from its frame.
+
+Each estimate continuation folds into the entry it continues, by the continuations the base
+versions under the inputs recorded (`StoredInputs.continuations`), as a base build's facts fold
+them. The version of a share states the two amounts of each row too (`share_amounts`).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any
+
+from dfo_frame_grammar import Frame
+from dfo_spec_kit.identity.core import IdentityError
+from pydantic import ValidationError
+
+from dfo_analysis_engine.paired_verbs.share_of import (
+    DividedAmounts,
+)
+from dfo_apis.datasets.analysis.builds.calculation_facts import (
+    citation_under,
+    row_dimensions,
+)
+from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
+from dfo_apis.datasets.analysis.builds.share_amounts import ShareAmounts, share_amounts
+from dfo_apis.datasets.analysis.builds.variable_names import (
+    CalculationWords,
+    LabelsRead,
+    ReadLineage,
+    calculation_words,
+    frame_codes,
+    frame_variables,
+    is_calculated,
+    with_names,
+    written_labels,
+)
+from dfo_apis.datasets.frames.groupby import (
+    bare_dcid,
+)
+from dfo_apis.datasets.serving.builds.facts import (
+    files_facts,
+    frame_refs,
+    preview_facts,
+    preview_rows,
+    read_build_fields,
+    series_entries,
+    unit_facts,
+    unit_refs,
+)
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis
+from dfo_apis.datasets.serving.builds.price_basis import (
+    NativePrices,
+    with_written,
+)
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.stored_facts import (
+    BuildFacts,
+    VariableFacts,
+    stored_facts,
+)
+from dfo_apis.stores.database.v2_versions import (
+    VersionSource,
+)
+from dfo_apis.stores.database.write_grants import WriteGrant
+from dfo_data_tools.materialise.frames.statistics import (
+    SeriesStatisticsSink,
+    compute_series_statistics_table,
+)
+from dfo_data_tools.materialise.output.projection import PriceBasis
+from dfo_data_tools.materialise.vocabulary.continued_series import (
+    ContinuedSeries,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, kw_only=True)
+class IdentifiedVersion:
+    """The computed version: its `cv_`, and what that hashes, with the grant to write its files and
+    the sources its inputs recorded."""
+
+    naming: v2_versions.Naming
+    frame: Frame
+    rows_sha256: str
+    resolved: Mapping[str, Any] | None
+    # What the steps left known of its rows.
+    known: FrameFacts
+    grant: WriteGrant
+    sources: tuple[VersionSource, ...]
+    continuing: tuple[ContinuedSeries, ...]
+
+    @property
+    def version_id(self) -> str:
+        return self.naming.version_id
+
+    def chunks(self) -> Iterator[Frame]:
+        yield self.frame
+
+
+@dataclass(frozen=True, kw_only=True)
+class NamedVersion:
+    """What the version calls the things in it."""
+
+    # What the graph gives of each node that the rows or a sentence name, and the same with the
+    # `names` that the rows have in place of the ids a calculation wrote.
+    fields: Mapping[str, Mapping[str, str]]
+    row_fields: Mapping[str, Mapping[str, str]]
+    names: dict[str, str]
+    # `None` where the words of the calculation cannot be made.
+    words: CalculationWords | None
+    variables: Mapping[str, VariableFacts]
+    prices: NativePrices
+    share: ShareAmounts | None
+
+
+def named_version(
+    made: IdentifiedVersion,
+    *,
+    divided: DividedAmounts | None,
+    named: Iterable[str],
+    lineage: ReadLineage,
+    labels: LabelsRead,
+    deps: DefinitionDeps,
+) -> NamedVersion:
+    """The names of what the rows of `made` and its sentences name. The sentences name the nodes
+    `named`, and `divided` has the two amounts of each row of a share. `labels` are those of the
+    calculations and datasets of its `lineage`."""
+    units = frame_refs(made.chunks)
+    refs = [
+        *units,
+        *named,
+        *(() if divided is None else unit_refs([divided.part_unit, divided.whole_unit])),
+    ]
+    fields = read_build_fields(deps.enrichment, list(dict.fromkeys(refs)), deadline=deps.deadline)
+    share = None if divided is None else share_amounts(divided, known=made.known, fields=fields)
+    words: CalculationWords | None = None
+    with unworded(made.version_id):
+        words = calculation_words(
+            made.naming,
+            lineage=lineage,
+            enrichment=labels,
+            deadline=deps.deadline,
+        )
+    variables = dict.fromkeys(frame_variables(made.frame.table))
+    names = written_labels(
+        {ref: fields.get(ref, {}).get("label") for ref in variables},
+        codes={ref: fields.get(ref, {}).get("label") for ref in frame_codes(made.frame.table)},
+        version=made.naming,
+        lineage=lineage,
+        enrichment=labels,
+        deadline=deps.deadline,
+        units=units,
+    )
+    in_rows = made.known.variables({*map(bare_dcid, variables)}, steps=made.naming.written_by)
+    amounts = {ref: each.amount for ref, each in in_rows.items() if each.amount is not None}
+    return NamedVersion(
+        fields=fields,
+        row_fields={
+            **fields,
+            **{
+                ref: {**fields.get(ref, {}), "label": name}
+                for ref, name in names.items()
+                if ref in variables or not is_calculated(ref)
+            },
+        },
+        names=names,
+        words=words,
+        variables=in_rows,
+        prices=with_written(made.known.stored_prices, amounts),
+        share=share,
+    )
+
+
+@contextmanager
+def unworded(version_id: str) -> Generator[None]:
+    """Leave `version_id` without the words made in the block where its definition or a name does not
+    fit what they are made from, which is logged. A failed read of the graph or the store passes, and
+    the build is tried again."""
+    try:
+        yield
+    except (IdentityError, ValidationError):
+        logger.exception("the version %s is stored without a sentence", version_id)
+
+
+def derived_facts(
+    chunks: Callable[[], Iterator[Frame]],
+    *,
+    rows_sha256: str,
+    fields: Mapping[str, Mapping[str, str]],
+    files: Mapping[Any, Any],
+    release: str,
+    continuing: Sequence[ContinuedSeries] = (),
+    price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None,
+    warnings: Sequence[Mapping[str, object]] = (),
+    party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
+    quotient_prices: PriceBasis | None = None,
+    share: ShareAmounts | None = None,
+    sentence: str | None = None,
+    bases: Sequence[v2_versions.Version] = (),
+    build: BuildFacts,
+) -> dict[str, object]:
+    """The facts of a derived version (`stored_facts`), read from its frame. They state the rows,
+    the first, latest, lowest and highest values of every line, and the span of its periods. They state
+    the preview and the files. A row `continuing` admits folds into the `series` entry it continues and into
+    `series_total` (`facts.folded_series`). `price_basis` gives that of its native units of money
+    by `stat_var` (`NativePrices.named_basis`), and `quotient_prices` that of the sides of its
+    quotients. `party_totals_left_out` are the group totals its
+    inputs were read without. `share` has the amounts of a version of the rows of a share, which its
+    preview states too. `sentence` is that of the calculation, whose citation and dimensions come
+    from the base versions `bases` under it (`calculation_facts`). The `series` and the `preview`
+    have the `names` of `build` in place of the ids that a calculation wrote."""
+    statistics = SeriesStatisticsSink(continuing=continuing)
+    rows = 0
+    for chunk in chunks():
+        rows += chunk.table.num_rows
+        statistics.write(compute_series_statistics_table(chunk))
+    finished = statistics.finish()
+    series = series_entries(
+        finished.data, fields=fields, price_basis=price_basis, continuing=continuing
+    )
+    span = finished.figures.span
+    preview = preview_facts(*preview_rows(chunks), fields=fields)
+    if share is not None:
+        pairs = share.values.slice(0, len(preview)).to_pylist()
+        preview = [{**row, **pair} for row, pair in zip(preview, pairs, strict=True)]
+    return stored_facts(
+        release=release,
+        sentence=sentence,
+        citation=citation_under(bases),
+        dimensions=row_dimensions(preview, bases),
+        rows_sha256=rows_sha256,
+        coverage={
+            "from": _year(span[0]) if span else None,
+            "to": _year(span[1]) if span else None,
+            "series": finished.figures.series,
+            "rows": rows,
+        },
+        series=with_names(series, build.names),
+        unit=unit_facts(
+            finished.data, fields=fields, price_basis=price_basis, quotient_prices=quotient_prices
+        ),
+        preview=with_names(preview, build.names),
+        files=files_facts(files),
+        warnings=warnings,
+        party_totals_left_out=party_totals_left_out,
+        has_amounts=share is not None,
+        amounts_unit=None if share is None else share.unit,
+        build=build,
+    )
+
+
+def _year(period: str | None) -> int | None:
+    try:
+        return int(period[:4]) if period else None
+    except ValueError:
+        return None
+
+
+__all__ = [
+    "IdentifiedVersion",
+    "NamedVersion",
+    "derived_facts",
+    "named_version",
+    "unworded",
+]

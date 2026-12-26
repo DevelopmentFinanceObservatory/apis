@@ -19,7 +19,6 @@ from contextlib import ExitStack, contextmanager
 
 from pydantic import TypeAdapter, ValidationError
 
-from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.ops_decompile import classify
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     PROOF_CHECKS,
@@ -32,6 +31,7 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
     write_redirects,
 )
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.recipes.replay_verdict import replay_verdict
 from dfo_apis.datasets.identities.id_map import reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Reference

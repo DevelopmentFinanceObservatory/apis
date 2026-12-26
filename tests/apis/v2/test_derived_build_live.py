@@ -35,11 +35,18 @@ from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
-from dfo_apis.datasets.analysis.builds import absent_years, measure_changes, variable_names
+from dfo_apis.datasets.analysis.builds import (
+    absent_years,
+    derived_version,
+    measure_changes,
+    stored_versions,
+    variable_names,
+)
 from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds.build import read_version_frame
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
+from dfo_apis.datasets.analysis.builds.version_frames import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, tree_estimate
 from dfo_apis.datasets.frames.groupby import bare_dcid
@@ -278,7 +285,7 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
         )
     ) == [(False, True), (True, False)]
     # The manifest counts the rows of each statistical variable, which tells whether a step reads
-    # the version summed (`build._several_variables`).
+    # the version summed (`StoredInputs.several_variables`).
     [(trace,)] = _sql("SELECT manifest -> 'trace' FROM datasets.v2_version WHERE id = %s", input_cv)
     assert recorded_contributors(trace) == [_STAT_VAR]
     assert facts["id"] == derived_version_id(
@@ -458,7 +465,7 @@ def _two_purposes(
         of_base = version.version_id == base_version
         return frame if of_base else read_version_frame(version, reads=reads)
 
-    monkeypatch.setattr(derived_build, "read_version_frame", read)
+    monkeypatch.setattr(stored_versions, "read_version_frame", read)
     _sql(
         "UPDATE datasets.v2_version SET manifest = "
         "jsonb_set(manifest, '{trace,resolved_stat_vars}', %s::jsonb) WHERE id = %s",
@@ -567,13 +574,13 @@ def test_the_files_name_the_amounts_recorded_on_a_code_itself_apart_from_its_tot
     _two_purposes(rig, monkeypatch, base, filed, adds_up=True)
     health = _PURPOSE_HEALTH.dcid
     monkeypatch.setattr(variable_names, "_parts_on_itself", lambda code, *_, **__: code == health)
-    named = derived_build.read_build_fields
+    named = derived_version.read_build_fields
 
     def with_labels(enrichment, refs, *, deadline):
         refs = [*refs]
         return {**named(enrichment, refs, deadline=deadline), health: {"label": "Health"}}
 
-    monkeypatch.setattr(derived_build, "read_build_fields", with_labels)
+    monkeypatch.setattr(derived_version, "read_build_fields", with_labels)
 
     built = _build(
         rig,
@@ -712,7 +719,7 @@ def _of_series(rig, monkeypatch: pytest.MonkeyPatch, *variables: str, unit: str 
         of_base = version.version_id == base_version
         return frame if of_base else read_version_frame(version, reads=reads)
 
-    monkeypatch.setattr(derived_build, "read_version_frame", read)
+    monkeypatch.setattr(stored_versions, "read_version_frame", read)
     _sql(
         "UPDATE datasets.v2_version SET manifest = "
         "jsonb_set(manifest, '{trace,resolved_stat_vars}', %s::jsonb) WHERE id = %s",
@@ -755,7 +762,7 @@ def test_a_stored_quotient_of_constant_figures_labelled_current_opens_and_its_ne
         found = frames.get(version.version_id)
         return read_version_frame(version, reads=reads) if found is None else found
 
-    monkeypatch.setattr(derived_build, "read_version_frame", read)
+    monkeypatch.setattr(stored_versions, "read_version_frame", read)
     ratio = {"as": "ratio", "op": "share", "input": "a", "of": "b", "operation": "quotient"}
     derived = _derived(
         rig, {"inputs": {"a": first, "b": second}, "steps": [{**ratio, "by": "recipient"}]}
@@ -819,7 +826,7 @@ def test_a_stored_calculation_gains_one_caution_of_a_base_year_that_cannot_be_ch
         found = frames.get(version.version_id)
         return read_version_frame(version, reads=reads) if found is None else found
 
-    monkeypatch.setattr(derived_build, "read_version_frame", read)
+    monkeypatch.setattr(stored_versions, "read_version_frame", read)
     two = {"input": "farming", "of": "output", "by": "recipient"}
     steps = [
         {"as": "ratio", "op": "share", "operation": "quotient", **two},
@@ -923,7 +930,7 @@ def test_no_new_calculation_reads_a_stored_version_that_counts_twice(rig, monkey
     read = faulty
     if deep:
         with monkeypatch.context() as before:
-            before.setattr(derived_build.StoredVersions, "certain_fault", lambda *_: None)
+            before.setattr(derived_build, "certain_fault", lambda *_, **__: None)
             read = _derived(rig, {"inputs": {"sum": faulty}, "steps": [_rank("sum")]})
             assert _build(rig, read).status_code == 201
     target = {"dataset": read, "version": _latest(rig, read)} if fixed else read
@@ -1015,7 +1022,7 @@ def test_the_request_that_an_expired_version_answers_with_brings_its_figure_back
     )
     drawn = _derived(rig, {"inputs": {"sum": faulty}, "steps": [_rank("sum")]})
     with monkeypatch.context() as before:
-        before.setattr(derived_build.StoredVersions, "certain_fault", lambda *_: None)
+        before.setattr(derived_build, "certain_fault", lambda *_, **__: None)
         assert _build(rig, drawn).status_code == 201
     version = _latest(rig, drawn)
     figures = _values_of(rig, version)
@@ -1100,7 +1107,7 @@ def _mixed_total(rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
     """A total of the taxes of Kenya and Ghana in local currency, stored before a build refused it and
     checked under earlier rules, with the warning that a check then gave, and its version."""
     base = _of_series(rig, monkeypatch, "worldBank/GC_TAX_TOTL_CN")
-    base_version, read = _latest(rig, base), derived_build.read_version_frame
+    base_version, read = _latest(rig, base), stored_versions.read_version_frame
     taxes = frame_of_rows(
         ("stat_var", "observationAbout", "financingRecipient", "time_period", "value", "unit"),
         [
@@ -1109,7 +1116,7 @@ def _mixed_total(rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
         ],
     )
     monkeypatch.setattr(
-        derived_build,
+        stored_versions,
         "read_version_frame",
         lambda version, *, reads: (
             taxes if version.version_id == base_version else read(version, reads=reads)
@@ -1126,7 +1133,7 @@ def _mixed_total(rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [total]})
     with monkeypatch.context() as before:
         before.setattr(
-            derived_build.StoredVersions,
+            StoredVersions,
             "compared_unit",
             lambda _s, unit, known: ComparedUnit(unit),
         )
@@ -1155,7 +1162,7 @@ def test_a_stored_sum_of_yearly_percentages_is_given_again_and_nothing_new_is_bu
     total = _derived(rig, {"inputs": {"aid": base}, "steps": [every_year]})
     over = _derived(rig, {"inputs": {"totals": total}, "steps": [_rank("totals")]})
     with monkeypatch.context() as before:
-        before.setattr(derived_build, "is_ratio", lambda _unit: False)
+        before.setattr(stored_versions, "is_ratio", lambda _unit: False)
         built = _build(rig, total)
         assert _build(rig, over).status_code == 201
     assert built.status_code == 201, built.text
@@ -1283,7 +1290,7 @@ def test_an_expired_total_of_two_currencies_is_given_again_and_no_next_one_is_tr
 
 def _with_other_figures(monkeypatch: pytest.MonkeyPatch, figure: float = 8.0) -> None:
     """Have every version read by a build hold `figure` in each row."""
-    read = derived_build.read_version_frame
+    read = stored_versions.read_version_frame
 
     def others(version, *, reads):
         frame = read(version, reads=reads)
@@ -1292,7 +1299,7 @@ def _with_other_figures(monkeypatch: pytest.MonkeyPatch, figure: float = 8.0) ->
         at = table.column_names.index("value")
         return dataclasses.replace(frame, table=table.set_column(at, "value", values))
 
-    monkeypatch.setattr(derived_build, "read_version_frame", others)
+    monkeypatch.setattr(stored_versions, "read_version_frame", others)
 
 
 @pytest.mark.parametrize("same", [True, False], ids=["same-figures", "other-figures"])
@@ -1675,7 +1682,7 @@ def test_a_calculation_leaves_out_the_group_totals_of_a_party_its_input_does_not
 
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
     with monkeypatch.context() as every_row:
-        every_row.setattr(derived_build, "unstated_parties", lambda *_args, **_kwargs: ())
+        every_row.setattr(stored_versions, "unstated_parties", lambda *_args, **_kwargs: ())
         old = _build(rig, derived).json()["id"]
     _sql(_EARLIER_RULES, old)
     assert _values_of(rig, old) == [10000]
@@ -2181,7 +2188,7 @@ def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig,
     one = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
     every = _derived(rig, {"inputs": {"aid": base}, "steps": [whole]})
     with monkeypatch.context() as earlier:
-        earlier.setattr(derived_build, "counted_years", lambda *_, **__: None)
+        earlier.setattr(stored_versions, "counted_years", lambda *_, **__: None)
         first = _build(rig, one).json()["id"]
     _sql(_EARLIER_RULES, first)
     share = {"as": "part", "op": "share", "input": "one", "of": "every"}
@@ -2476,7 +2483,7 @@ def test_a_calculation_over_a_refused_one_keeps_its_version_for_the_same_cause(r
         rig, monkeypatch, {"inputs": {"aid": base}, "steps": [every_year]}
     )
     with monkeypatch.context() as before:
-        before.setattr(derived_build.StoredVersions, "certain_fault", lambda *_: None)
+        before.setattr(derived_build, "certain_fault", lambda *_, **__: None)
         over = _derived(rig, {"inputs": {"totals": faulty}, "steps": [_rank("totals")]})
         assert _build(rig, over).status_code == 201
     _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", faulty)
@@ -4331,20 +4338,19 @@ def test_a_derived_build_over_its_memory_price_is_refused_before_it_reads_an_inp
 ):
     """The analysis price of the input reads and the evaluation passes the class cap of the
     process's ledger: the build is refused, and no input's Parquet is read."""
-    from dfo_apis.datasets.analysis.builds import build as derived_build
 
     base = _base(rig)
     assert _build(rig, base).status_code == 201
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
     monkeypatch.setattr(rig.deps, "materialise_ledger", ByteLedger.single(1024))
     reads: list[str] = []
-    read = derived_build.read_version_frame
+    read = stored_versions.read_version_frame
 
     def counted(version, **kwargs):
         reads.append(version.version_id)
         return read(version, **kwargs)
 
-    monkeypatch.setattr(derived_build, "read_version_frame", counted)
+    monkeypatch.setattr(stored_versions, "read_version_frame", counted)
 
     refused = _build(rig, derived)
 
@@ -4353,7 +4359,7 @@ def test_a_derived_build_over_its_memory_price_is_refused_before_it_reads_an_inp
 
 
 def test_an_input_recording_no_row_count_is_priced_by_its_parquet_footer(rig):
-    from dfo_apis.datasets.analysis.builds.build import version_rows
+    from dfo_apis.datasets.analysis.builds.version_frames import version_rows
 
     base = _base(rig)
     assert _build(rig, base).status_code == 201
@@ -6342,14 +6348,14 @@ def test_no_date_is_stated_where_an_input_was_built_again_during_the_build(rig, 
     base = _base(rig)
     created = _build(rig, base).json()
     _built_ago(created["id"], 21)
-    read = derived_build.read_version_frame
+    read = stored_versions.read_version_frame
 
     def built_again(version, *, reads):
         frame = read(version, reads=reads)
         _built_ago(version.version_id, 1)
         return frame
 
-    monkeypatch.setattr(derived_build, "read_version_frame", built_again)
+    monkeypatch.setattr(stored_versions, "read_version_frame", built_again)
     ranked = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]}))
 
     assert ranked.status_code == 201, ranked.text

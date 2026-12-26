@@ -20,19 +20,19 @@ from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.steps import TotalMembers
 
 
-class Rules(Protocol):
+class Rules[Known](Protocol):
     """What a caller knows of the frames a tree reads. It states what it knows of a root (`of_root`)
-    and of the result of a step (`after`), in a value that the engine carries beside the frame
-    (`calls.Input.known`) and does not read. A method given a `tree` reads the frame's node of the
+    and of the result of a step (`after`), in a value of the type `Known` that the engine carries
+    beside the frame (`calls.Input.known`) and does not read. A method given a `tree` reads the frame's node of the
     computed tree (`evaluate.Evaluation.tree`), which says what made it."""
 
-    def of_root(self, content_version: str) -> object:
+    def of_root(self, content_version: str) -> Known:
         """What is known of the root frame of `content_version`."""
         ...
 
     def after(
-        self, op_spec: OpSpecVariant, known_by_slot: Mapping[str, Any], *, name: str
-    ) -> object:
+        self, op_spec: OpSpecVariant, known_by_slot: Mapping[str, Known], *, name: str
+    ) -> Known:
         """What is known of the result of `op_spec`, whose id is `name`, from what is known of the
         frame in each of its slots."""
         ...
@@ -43,7 +43,7 @@ class Rules(Protocol):
         as a step's, except one that keeps each variable apart."""
         ...
 
-    def compared_unit(self, unit: UnitCell | None, known: Any) -> ComparedUnit:
+    def compared_unit(self, unit: UnitCell | None, known: Known) -> ComparedUnit:
         """`unit`, a cell of a frame of which `known` is known, as every two-sided step compares it.
         By it a quotient of two unlike units of money is refused, and a step that puts the local
         currencies of several places into one figure (`kernel.compared_units`)."""
@@ -58,7 +58,7 @@ class Rules(Protocol):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Policy:
+class Policy[Known]:
     """The limits of a run.
 
     `latest` rewrites each rolling literal to the latest period of the roots,
@@ -95,10 +95,10 @@ class Policy:
     memberships: Memberships | None = None
     is_ratio: Callable[[UnitCell], bool] | None = None
     asked: Asked | None = None
-    rules: Rules | None = None
+    rules: Rules[Known] | None = None
 
 
-EXACT = Policy()
+EXACT: Policy[Any] = Policy()
 """The policy of a call that states none."""
 
 

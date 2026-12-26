@@ -1,7 +1,7 @@
 """The stored form of a version's facts: a `datasets.v2_version` row's `facts` column.
 
 `stored_facts` makes the document, and every writer goes through it: the build of a base version
-(`facts.version_facts`), the build of a derived one (`build.derived_facts`) and the import of a v1
+(`facts.version_facts`), the build of a derived one (`derived_version.derived_facts`) and the import of a v1
 pin (`pin_migration.pinned_facts`). Publication adds the one member that only its transaction
 knows, `data_built_at`.
 

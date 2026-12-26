@@ -53,6 +53,7 @@ from dfo_apis.datasets.serving.builds.price_basis import series_prices
 from dfo_apis.datasets.serving.builds.publisher_names import LabelLookup, PublisherNames
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.versions.manifests.version_descriptions import release_vocabulary
+from dfo_apis.stores.database.errors import STORE_FAILURES
 from dfo_apis.stores.database.stored_facts import build_facts
 from dfo_apis.stores.database.v2_versions import (
     Naming,
@@ -246,7 +247,6 @@ def plain_labels(
     they are made from the definitions under it. A failed read of the store or of a definition
     costs only the names: each id is then called `CALCULATED`. A failed read of the graph costs only
     the names it gives."""
-    from dfo_apis.datasets.serving.builds.frame_record import STORE_FAILURES
 
     try:
         return written_labels(

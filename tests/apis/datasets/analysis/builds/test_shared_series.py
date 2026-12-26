@@ -22,6 +22,7 @@ from dfo_apis.datasets.analysis.builds.findings import (
     series_findings,
     worded,
 )
+from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import (
     Asked,
@@ -94,7 +95,7 @@ def _evaluated(
         held={_dataset(name): rows for name, (_, rows) in held.items()},
         variables={_dataset(name): f"dcid:{variable}" for name, (variable, _) in held.items()},
     ).reading(definition)
-    source.read_inputs_again(definition, versions)
+    read_inputs_again(source, definition, versions)
     facts: SeriesFacts | None = series_facts(index, unlisted={}) if series else None
     evaluation = compute_analysis(
         derived_request(definition, versions=versions, lines=dict.fromkeys(versions, _BY_PLACE)),

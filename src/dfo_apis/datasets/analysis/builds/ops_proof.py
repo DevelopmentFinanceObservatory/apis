@@ -22,7 +22,7 @@ Two checks follow, and both must pass:
    columns each of its roots asked for and no other (`_RecipeSource`), and sums flow parties by
    version 1's rule. It reads a root without its group totals only where the root asked for that.
    The definition's tree reads the columns the derived build supplies for its
-   steps (`build.StoredVersions.reading`), and sums by the build's rule. So a recipe whose
+   steps (`StoredVersions.reading`), and sums by the build's rule. So a recipe whose
    version 1 figures the build would change is unproven. This covers what check 1 leaves out:
    the roots' columns and enrichment and the order of the anchor roots.
 
@@ -81,11 +81,7 @@ from dfo_analysis_engine.spec.recipe import (
     rolling_places,
 )
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, type_column
-from dfo_apis.datasets.analysis.builds.build import (
-    StoredVersions,
-    grouped_frame,
-    without_columns,
-)
+from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.ops_decompile import (
     Held,
@@ -96,7 +92,10 @@ from dfo_apis.datasets.analysis.builds.ops_decompile import (
     structural_proof,
 )
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, input_lines
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
+from dfo_apis.datasets.analysis.builds.summed_frames import grouped_frame
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.version_frames import without_columns
 from dfo_apis.datasets.analysis.recipes.forms import PINNED_FILE
 from dfo_apis.datasets.analysis.recipes.output_digest import minted_variable_names, output_digest
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Replayable, replay_verdict
@@ -437,7 +436,7 @@ def rows_digests(
     # A recipe counts its latest period without the names a definition lists.
     reading = source.reading(definition, lines=by_name)
     reading.latest_asked = None
-    reading.read_inputs_again(definition, versions)
+    read_inputs_again(reading, definition, versions)
     return legacy, compute(request, reading)
 
 

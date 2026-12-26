@@ -7,7 +7,7 @@ build collects its findings in the order in which a reader gets them, reads the 
 members once, and words them once (`worded`). The version stores the warnings, and what each states
 as data (`stored_facts.Caution`).
 
-A new caution is a `FindingKind`, a class here and an entry in the list of `build.build_derived`. The
+A new caution is a `FindingKind`, a class here and an entry in the list of `findings_of_run`. The
 function that finds it in an evaluation stands beside its class.
 """
 
@@ -15,13 +15,14 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Literal, cast
 
 from dfo_frame_grammar.grammar import unit_cell_to_json
 
 from dfo_analysis_engine.kernel.memberships import CountedTwice, CoveringAmount
+from dfo_analysis_engine.run.amounts import covering_amount
 from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation, KeyPairs
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds import reader_words
@@ -40,7 +41,9 @@ from dfo_apis.datasets.analysis.builds.shared_series import (
     SeriesWords,
     cause_of,
     fault_stated,
+    of_places,
     series_faults,
+    several_series,
     step_of,
     unmade_checks,
 )
@@ -875,3 +878,89 @@ def worded(findings: Iterable[Finding], words: Words) -> list[Caution]:
             said.add(zeros)
         cautions.append(finding.caution(words))
     return cautions
+
+
+@dataclass(frozen=True, kw_only=True)
+class Checked:
+    """What the checks of a build found of its run beside the run's own evaluation, from which
+    `findings_of_run` makes findings."""
+
+    # What the steps of the definition ask of the checks of a series, and the statistical variables
+    # that each input holds.
+    asked: Asked
+    held: Mapping[str, frozenset[str]]
+    # The cause that refuses a new calculation of a stored version built again.
+    stored_fault: str | None = None
+    # The places whose base year cannot be checked (`base_years.places_unchecked`).
+    unchecked_at: Sequence[str] = ()
+    # The last year before the euro of each place (`currency_years.last_years_before`).
+    before_the_euro: Mapping[str, int] = field(default_factory=dict)
+    # The group totals that the read of each input left out.
+    cuts: Sequence[TotalsLeftOut] = ()
+    # The resolved periods of the version (`resolved_periods.resolution`).
+    resolved: Mapping[str, Any] | None = None
+    # The codes that the steps add up without (`added_codes.codes_lacking`).
+    absent: AbsentCodes
+    # The measures of one dataset that the values rest on (`measure_changes`).
+    measures: Sequence[MeasuresMixed] = ()
+    # Whether a read of an input added the rows of two or more reporting organisations.
+    reporters_added: bool = False
+    # The inputs that wait to be checked again (`InputVersion.unchecked`).
+    unchecked_inputs: tuple[str, ...] = ()
+    # What is known of the money of each series (`NativePrices.named_basis`).
+    basis_of: Callable[[object], NativeBasis | None]
+
+
+def findings_of_run(
+    evaluation: Evaluation,
+    checked: Checked,
+    *,
+    definition: Mapping[str, Any],
+    lines: Mapping[str, Lines],
+    parties: Mapping[str, PartyRow],
+) -> list[Finding]:
+    """What a build says of the run that `evaluation` is of, in the order in which a reader gets it.
+
+    The steps of `definition` read inputs of `lines`, whose parties are among `parties`."""
+    several = several_series(checked.held)
+    found: list[Finding] = []
+    if checked.stored_fault is not None:
+        found.append(StoredFault(checked.stored_fault))
+    if checked.unchecked_at:
+        two_series = len(frozenset().union(*checked.held.values())) == 2
+        found.append(BaseYearNotChecked(tuple(checked.unchecked_at), two_series))
+    if checked.before_the_euro:
+        found.append(BeforeTheEuro(checked.before_the_euro))
+    found += series_findings(
+        evaluation, definition=definition, asked=checked.asked, several=several
+    )
+    found += checked.cuts
+    found += parties_left_out(evaluation.steps)
+    found += keys_left_out(evaluation, definition=definition, parties=parties)
+    if checked.resolved and checked.resolved.get("newer"):
+        found.append(NewerPeriod(checked.resolved))
+    found += years_lacking(evaluation, definition=definition, lines=lines)
+    found += cells_short(evaluation, definition=definition, lines=lines)
+    if checked.absent:
+        found.append(CodesLacking(checked.absent))
+    found += map(MeasuresInOne, checked.measures)
+    found += _places_overlap(evaluation, several=several, basis_of=checked.basis_of)
+    if checked.reporters_added or adds_reporters(evaluation):
+        found.append(ReportersAdded())
+    if checked.unchecked_inputs:
+        found.append(InputsNotChecked(checked.unchecked_inputs))
+    return found
+
+
+def _places_overlap(
+    evaluation: Evaluation, *, several: bool, basis_of: Callable[[object], NativeBasis | None]
+) -> list[PlacesOverlap]:
+    """The two places or parties that a value of `evaluation` counts twice, and that they could not
+    be checked where one series, and not `several`, is combined (`series_findings`)."""
+    twice = evaluation.counted_twice
+    if (places := of_places(evaluation)) is None:
+        not_checked = twice.found is None and twice.cut is not None and not several
+        return [PlacesOverlap(None)] if not_checked else []
+    covering = covering_amount(evaluation.amounts, places)
+    basis = None if covering is None else basis_of(covering.series)
+    return [PlacesOverlap(places, covering, basis)]

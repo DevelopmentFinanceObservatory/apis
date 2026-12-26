@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 type _Stated = Sequence[Mapping[str, Any]]
 
-# The members of a preview row that are no column of the version (`build.derived_facts`).
+# The members of a preview row that are no column of the version (`derived_version.derived_facts`).
 _NOT_COLUMNS = frozenset({"period", "variable", "value", *AMOUNT_COLUMNS})
 _YEARS = "years"
 _PLACE = "place"

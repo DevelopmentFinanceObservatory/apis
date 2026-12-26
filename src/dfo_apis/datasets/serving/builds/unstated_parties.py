@@ -5,7 +5,7 @@ for every provider, and the group totals are among them: DAC countries beside Ge
 serves those rows as published. A calculation adds, ranks or divides them, so it reads such an input
 as the definition that opens the provider is read by default, with `party_totals` `left_out`:
 `frames.party_totals.cut_party_totals` leaves the totals of each such party out
-(`analysis.builds.build.StoredVersions`). A party the definition binds is read as it says, and so is
+(`analysis.builds.stored_versions.StoredVersions`). A party the definition binds is read as it says, and so is
 one it opens: `party_totals` speaks of the parties in `open_roles` alone, so a definition that opens
 the recipient and keeps its totals still says nothing of the provider. A dataset that leaves party
 totals out was built without those of every unbound party, so nothing is left to cut.

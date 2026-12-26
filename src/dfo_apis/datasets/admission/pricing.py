@@ -278,7 +278,7 @@ def stored_render_charge(
     return charge
 
 
-# Bytes a summed read that keeps two measures apart (`builds.build.StoredVersions._summed`) has
+# Bytes a summed read that keeps two measures apart (`builds.summed_roots.SummedRoot.summed`) has
 # above one sum of the same frame: a copy of one measure's rows, a share a row, and the sums
 # stacked in one frame, a share a group. 1,000,000 rows with 95% under one measure, in the image
 # with its allocator settings, peaked at 292 bytes a row above the price of one sum with 225,403
@@ -288,7 +288,7 @@ MEASURE_COPY_BYTES_PER_ROW = 350
 MEASURE_STACK_BYTES_PER_GROUP = 600
 
 # Bytes a row that a run has for the types of the places in one column a `filter` keeps a level of
-# (`builds.build.StoredVersions.locate`): the lookup of each place, the column, and the frame made
+# (`builds.stored_versions.StoredVersions.locate`): the lookup of each place, the column, and the frame made
 # with it. 200,000 rows had 373 a row with a place a row, and 305 with 200 places. The share is
 # 1.25 times the most.
 PLACE_TYPE_BYTES_PER_ROW = 470

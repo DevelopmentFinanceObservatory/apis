@@ -22,7 +22,7 @@ end is written by `record_unmade_check`, in the transaction that ends the job (`
   under, with `tried_under` and `tried_at` for the rules and the time of the try.
 - A rebuild refused for amounts in unlike units or for years of a ratio added up (`shared_amounts.STORED_FAULTS`) is
   the last one: the version takes today's rules and a caution of that fault. No new calculation reads such a
-  version (`StoredVersions.certain_fault`).
+  version (`input_cautions.certain_fault`).
 - Any other failure, and a rebuild that gives another `cv_`, is the last one: the version takes
   today's rules and the caution that the check could not be made.
 """
