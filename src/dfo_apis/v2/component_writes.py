@@ -14,7 +14,7 @@ import re
 import traceback
 import unicodedata
 from collections import Counter, defaultdict, deque
-from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import cache
@@ -369,6 +369,20 @@ def _item_missing(place: int) -> ProblemError:
     )
 
 
+def _check_published(page: Mapping[str, Any], items: Iterable[bool]) -> None:
+    """Refuse the first item a published `page` cannot show its readers. `items` says of each item,
+    in page order, whether it can, and is read for a published page alone."""
+    if not page.get("published", True):
+        return
+    for place, published in enumerate(items):
+        if not published:
+            raise ProblemError(
+                "request_invalid",
+                detail="A published page takes only published items.",
+                pointer=f"/items/{place}",
+            )
+
+
 def _tie_layout(body: dict[str, Any], items: tuple[PageItem, ...]) -> None:
     """Store the layout of `body` beside the ids of the items it lays out (`page_layout`).
 
@@ -669,13 +683,17 @@ def _members(
         raise ProblemError(
             "request_invalid", detail="Only a page can contain items.", pointer="/items"
         )
-    places: dict[str, int] = {}
-    for index, item in enumerate(listed):
-        named = item if isinstance(item, str) else item.get("from")
-        if named is not None:
-            places.setdefault(named, index)
+    named = [item if isinstance(item, str) else item.get("from") for item in listed]
+    places = {item_id: named.index(item_id) for item_id in named if item_id is not None}
     with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         found = _visible_members(tx, caller, places, page_id=None)
+    _check_published(
+        payload,
+        (
+            item.get("published", True) if item_id is None else found[item_id].public
+            for item, item_id in zip(listed, named, strict=True)
+        ),
+    )
     # A copy has no v1 card to lose its title with, so it takes none that may not be shown.
     shown = {
         component.id: component
@@ -724,17 +742,11 @@ def _shown_as(
     """The page item that shows `component` as `item` states it: `component` itself, or a copy
     `caller` owns where a word or the view differs, or where the item saves a drawing of another
     owner, who alone may keep it."""
-    sourced = component.kind not in {"note", "page"}
-    version = item.get("version")
-    if version is not None and not sourced:
-        raise ProblemError(
-            "request_invalid",
-            detail="A note or a page is saved by its revision alone.",
-            pointer="/version",
-        )
-    if item["revision"] != component.revision or version not in (None, component.drawn_on):
+    if item["revision"] != component.revision:
         raise ProblemError("request_invalid", detail="The item changed. Read it again.")
-    saved = version is not None or not sourced
+    saved = "saved" in item
+    if saved and component.drawn_on is None and component.kind not in {"note", "page"}:
+        raise ProblemError("request_invalid", detail="The item has no drawing to save.")
     changes = _changes(component, item)
     if not changes and not saved:
         return _Member(PageItem(id=component.id))
@@ -757,8 +769,8 @@ def _shown_as(
         if name in component.editing_state
     }
     body = {**state, **changes, "kind": component.kind, "published": component.public}
-    if version is not None:
-        body["source"] = {**body["source"], "version": version}
+    if saved and component.drawn_on is not None:
+        body["source"] = {**body["source"], "version": component.drawn_on}
     if body.get("view") == component.kind:
         del body["view"]
     return _made(runtime=runtime, caller=caller, body=body, key=key, saved=saved)
@@ -1111,6 +1123,13 @@ def _saved_items(tx: Transaction, page: ComponentRevision) -> tuple[PageItem, ..
     )
 
 
+def _has_readers(tx: Transaction, item: PageItem) -> bool:
+    """Whether readers of a page can see `item`, or could until it was withdrawn, which leaves an
+    item its place."""
+    member = component_revision(tx, item.id, revision=item.revision)
+    return member is not None and (member.public or member.withdrawn_at is not None)
+
+
 def _edited_items(
     tx: Transaction,
     caller: V2Caller,
@@ -1313,6 +1332,11 @@ def _revise(
                 items = saved = _saved_items(tx, component)
                 if "items" in patch:
                     items = _edited_items(tx, caller, component.id, saved, patch["items"])
+                # An item the page has already shown its readers keeps its place.
+                shown = {item.id for item in saved} if component.public else set()
+                _check_published(
+                    body, (item.id in shown or _has_readers(tx, item) for item in items)
+                )
         edit = _edited(
             runtime=runtime,
             presentation=presentation,

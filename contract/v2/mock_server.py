@@ -2184,6 +2184,8 @@ def post_components(ctx: Ctx) -> Response:
         if bad:
             return bad
         drafts.append((draft, saved))
+    if bad := private_item(ctx, data, [draft for draft, _ in drafts], []):
+        return bad
     inline = sum(isinstance(draft, dict) for draft, _ in drafts)
     if not owner and ctx.world.components_today + inline >= 50:
         return ctx.problem(
@@ -2253,16 +2255,13 @@ def page_draft(
     if isinstance(item, str):
         return named, False, None
     body = component["revs"][-1]
-    sourced, version = body["kind"] not in {"note", "page"}, item.get("version")
-    if version is not None and not sourced:
-        detail = "A note or a page is saved by its revision alone."
-        refusal = ctx.problem("request_invalid", detail, pointer=f"{pointer}/version")
-        return named, False, refusal
-    drawn = (body.get("drawn_on") or {}).get("version")
-    if item["revision"] != component["revision"] or version not in (None, drawn):
+    if item["revision"] != component["revision"]:
         detail = "The item changed. Read it again."
         return named, False, ctx.problem("request_invalid", detail, pointer=pointer)
-    saved = version is not None or not sourced
+    saved = "saved" in item
+    if saved and "drawn_on" not in body and body["kind"] not in {"note", "page"}:
+        detail = "The item has no drawing to save."
+        return named, False, ctx.problem("request_invalid", detail, pointer=pointer)
     own = {"title": "", "text": "", "view": body["kind"], **body}
     changes = {k: item[k] for k in ("title", "text", "view") if k in item and item[k] != own[k]}
     if (invalid := schema_errors(changes, "ComponentPatch")) is not None:
@@ -2275,11 +2274,35 @@ def page_draft(
         return named, False, ctx.problem("request_invalid", detail, pointer=pointer)
     copied = ("kind", "view", "title", "text", "source", "select", "published")
     draft = {k: copy.deepcopy(body[k]) for k in copied if k in body} | changes
-    if version is not None:
-        draft["source"]["version"] = version
+    if saved and "drawn_on" in body:
+        draft["source"]["version"] = body["drawn_on"]["version"]
     if draft.get("view") == draft["kind"]:
         del draft["view"]
     return draft, saved, None
+
+
+def private_item(
+    ctx: Ctx, page: dict, items: list[str | dict], shown: list[str]
+) -> Response | None:
+    """The refusal of an item that a published page cannot show its readers. An item `shown`
+    already, or withdrawn, keeps its place."""
+    if not page.get("published", True):
+        return None
+    for place, item in enumerate(items):
+        if isinstance(item, dict):
+            public = item.get("published", True)
+        else:
+            component = ctx.world.components.get(item)
+            public = (
+                item in shown
+                or component is None
+                or component.get("withdrawn")
+                or component["revs"][-1]["published"]
+            )
+        if not public:
+            detail = "A published page takes only published items."
+            return ctx.problem("request_invalid", detail, pointer=f"/items/{place}")
+    return None
 
 
 def daily_write(ctx: Ctx, writes: int = 1) -> Response | None:
@@ -2569,6 +2592,9 @@ def change_component(ctx: Ctx, id: str, schema: str) -> Response:
     if "layout" not in data and body.get("items") != prior.get("items"):
         body.pop("layout", None)
     if bad := layout_refusal(ctx, body):
+        return bad
+    shown = prior.get("items", []) if prior["published"] else []
+    if bad := private_item(ctx, body, body.get("items", []), shown):
         return bad
     changed = any(body.get(k) != prior.get(k) for k in ("source", "select"))
     if changed and ("source" in data or "select" in data):

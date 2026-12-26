@@ -1336,7 +1336,7 @@ def test_a_fix_is_refused_only_for_what_it_fixes(
     if shape != "live component":
         body = {"kind": "page", "items": [target.json()["id"]]}
         if shape == "page pinned already":
-            body["items"] = [{"from": body["items"][0], "revision": 1, "version": version}]
+            body["items"] = [{"from": body["items"][0], "revision": 1, "saved": True}]
         target = client.post(_PATH, json=body, headers=owner)
     assert target.status_code == 201, target.text
     _sql(
@@ -1566,7 +1566,7 @@ def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, mo
     assert _current_state(presentation, kept["id"]) == stored
     page = {"kind": "page", "items": [copy.json()["id"]]}
     live = client.post(_PATH, json=page, headers=owner)
-    saved_item = {"from": copy.json()["id"], "revision": 1, "version": version}
+    saved_item = {"from": copy.json()["id"], "revision": 1, "saved": True}
     snapshot = client.post(_PATH, json={**page, "items": [saved_item]}, headers=owner)
     assert (live.status_code, snapshot.status_code) == (201, 201), snapshot.text
     fixed = _fix(client, live.headers["location"], owner, etag=live.headers["etag"])
@@ -1815,11 +1815,11 @@ def test_a_repeated_page_create_makes_one_page_with_one_set_of_items(
     kept = client.post(_PATH, json={"kind": "note", "text": "Before"}, headers=owner)
     table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
     table["saved"] = True
-    hidden = {"kind": "note", "text": "Words", "published": False, "saved": True}
+    words = {"kind": "note", "text": "Words", "saved": True}
     page = {
         "kind": "page",
         "title": "Aid",
-        "items": [table, {"from": kept.json()["id"], "revision": 1}, hidden],
+        "items": [table, {"from": kept.json()["id"], "revision": 1, "saved": True}, words],
         "layout": _LAYOUT,
     }
     key = {"Idempotency-Key": "a-page-and-its-cards"}
@@ -1838,12 +1838,8 @@ def test_a_repeated_page_create_makes_one_page_with_one_set_of_items(
     assert (reused.status_code, reused.json()["code"]) == (422, "idempotency_key_reused")
     assert (_written(presentation), _component_count()) == (written, counted)
 
-    first, _, note = client.get(made.headers["location"] + "?expand=items", headers=owner).json()[
-        "items"
-    ]
-    assert first["payload"]["rows"] and first["revision"] == 1
-    note = client.get(f"{_PATH}/{made.json()['items'][2]}", headers=owner).json()
-    assert (note["text"], note["published"]) == ("Words", False)
+    first, _, note = client.get(made.headers["location"] + "?expand=items").json()["items"]
+    assert first["payload"]["rows"] and first["revision"] == 1 and note["text"] == "Words"
 
     # Another key asks for another page with items of its own, and so does the same key once its
     # page is withdrawn.
@@ -2711,7 +2707,7 @@ def test_a_second_snapshot_of_an_edited_card_preserves_both_drawings(
     page = {"kind": "page", "items": [card.json()["id"]]}
 
     def saving(revision):
-        item = {"from": card.json()["id"], "revision": revision, "version": version}
+        item = {"from": card.json()["id"], "revision": revision, "saved": True}
         return {"kind": "page", "items": [item]}
 
     def snapshot(revision):
@@ -2762,18 +2758,20 @@ def test_a_snapshot_page_saves_notes_and_nested_pages_by_revision_alone(
     ).json()["id"]
     note = client.post(_PATH, json={"kind": "note", "text": "Read me"}, headers=owner).json()["id"]
     inner = client.post(
-        _PATH, json={"kind": "page", "items": [{"from": note, "revision": 1}]}, headers=owner
+        _PATH,
+        json={"kind": "page", "items": [{"from": note, "revision": 1, "saved": True}]},
+        headers=owner,
     )
     assert (inner.status_code, inner.json()["live"]) == (201, False), inner.text
     inner = inner.json()["id"]
-    items = [
-        {"from": card, "revision": 1, "version": version},
-        {"from": note, "revision": 1},
-        {"from": inner, "revision": 1},
-    ]
+    items = [{"from": each, "revision": 1, "saved": True} for each in (card, note, inner)]
     saved = client.post(_PATH, json={"kind": "page", "items": items}, headers=owner)
     assert saved.status_code == 201, saved.text
     assert saved.json()["live"] is False
+    # A note without `saved` follows its component, as every other kind does.
+    items[1].pop("saved")
+    follows = client.post(_PATH, json={"kind": "page", "items": items}, headers=owner)
+    assert (follows.status_code, follows.json()["live"]) == (201, True), follows.text
     expanded = client.get(saved.headers["location"] + "?expand=items", headers=owner).json()
     assert [(item["id"], item["revision"]) for item in expanded["items"]] == [
         (card, 1),
@@ -2820,12 +2818,12 @@ def test_a_page_shows_a_card_itself_or_a_copy_with_the_change_an_item_states(
 
     written, counted = _written(presentation), _component_count()
     same = {"title": "Aid", "text": long, "view": "line"}
-    as_it_is = page(owner, {}, same, {"version": version}, {**same, "version": version})
+    as_it_is = page(owner, {}, same, {"saved": True}, {**same, "saved": True})
     assert as_it_is.status_code == 201, as_it_is.text
     assert as_it_is.json()["items"] == [card] * 4 and as_it_is.json()["live"] is True
     assert _written(presentation)[0] == written[0] + 1 and _component_count() == counted + 1
 
-    stated = ({"title": "Other"}, {"view": "table", "version": version})
+    stated = ({"title": "Other"}, {"view": "table", "saved": True})
     changed = page(owner, *stated, key="b" * 16)
     assert changed.status_code == 201, changed.text
     written = _written(presentation)
@@ -2840,7 +2838,7 @@ def test_a_page_shows_a_card_itself_or_a_copy_with_the_change_an_item_states(
 
     # Another caller shows the published card itself, and saves it as a copy of their own.
     other = mint(sub="other")
-    theirs = page(other, {}, {"version": version})
+    theirs = page(other, {}, {"saved": True})
     assert theirs.status_code == 201, theirs.text
     shown, copied = theirs.json()["items"]
     assert shown == card and copied != card
@@ -2876,9 +2874,10 @@ def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
     written, counted = _written(presentation), _component_count()
     for caller, item, status, at in (
         (owner, {"from": card, "revision": 2}, 400, ""),
-        (owner, {"from": card, "revision": 1, "version": "cv_" + "0" * 32}, 400, ""),
-        (owner, {"from": undrawn, "revision": 1, "version": version}, 400, ""),
-        (owner, {"from": note, "revision": 1, "version": version}, 400, "/version"),
+        (owner, {"from": undrawn, "revision": 1, "saved": True}, 400, ""),
+        (owner, private, 400, ""),
+        (owner, {"from": private, "revision": 1, "text": "Other"}, 400, ""),
+        (owner, {"kind": "note", "text": "Mine", "published": False}, 400, ""),
         (owner, {"from": note, "revision": 2}, 400, ""),
         (owner, {"from": card, "revision": 1, "title": "A" * 121}, 400, "/title"),
         (owner, {"from": card, "revision": 1, "text": "Invalid\x1b"}, 400, "/text"),
@@ -2889,6 +2888,44 @@ def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
         refused = client.post(_PATH, json={"kind": "page", "items": [first, item]}, headers=caller)
         assert (refused.status_code, refused.json()["pointer"]) == (status, f"/items/1{at}"), item
     assert (_written(presentation), _component_count()) == (written, counted)
+
+
+def test_a_published_page_takes_only_published_items(store, presentation, tmp_path, monkeypatch):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+
+    def create(**body):
+        made = client.post(_PATH, json=body, headers=owner)
+        assert made.status_code == 201, made.text
+        return made
+
+    def patch(made, change):
+        path = made.headers["location"]
+        etag = client.get(path, headers=owner).headers["etag"]
+        return _patch(client, path, change, owner, etag=etag)
+
+    def refused(answer, pointer):
+        assert (answer.status_code, answer.json()["code"]) == (400, "request_invalid"), answer.text
+        assert answer.json()["pointer"] == pointer
+
+    first, second = (create(kind="note", text=text) for text in ("First", "Second"))
+    ids = [first.json()["id"], second.json()["id"]]
+    public = create(kind="page", items=ids[:1])
+    assert patch(second, {"published": False}).status_code == 200
+    refused(patch(public, {"items": ids}), "/items/1")
+    # An unpublished page holds its owner's private items, and is published once they are.
+    private = create(kind="page", items=ids, published=False)
+    refused(patch(private, {"published": True}), "/items/1")
+    assert patch(private, {"title": "Mine"}).status_code == 200
+    assert patch(second, {"published": True}).status_code == 200
+    assert patch(private, {"published": True}).status_code == 200
+    # An item that is hidden or withdrawn later keeps its place on a page its readers have.
+    assert patch(second, {"published": False}).status_code == 200
+    assert patch(private, {"title": "Ours", "items": ids[::-1]}).status_code == 200
+    gone = owner | {"If-Match": client.get(f"{_PATH}/{ids[1]}", headers=owner).headers["etag"]}
+    assert client.delete(f"{_PATH}/{ids[1]}", headers=gone).status_code == 200
+    for published in (False, True):
+        assert patch(private, {"published": published}).status_code == 200
 
 
 def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
@@ -2906,7 +2943,7 @@ def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
         {**line, "saved": True},
         {"kind": "note", "text": "Words"},
         {"kind": "note", "text": "Gone"},
-        {"kind": "note", "text": "Mine", "published": False},
+        {"kind": "note", "text": "Mine"},
     ]
     made = client.post(_PATH, json={"kind": "page", "items": items}, headers=owner)
     assert made.status_code == 201, made.text
@@ -2914,6 +2951,9 @@ def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
     gone = client.get(f"{_PATH}/{ids[3]}", headers=owner)
     headers = owner | {"If-Match": gone.headers["etag"]}
     assert client.delete(f"{_PATH}/{ids[3]}", headers=headers).status_code == 200
+    mine = client.get(f"{_PATH}/{ids[4]}", headers=owner).headers["etag"]
+    hidden = _patch(client, f"{_PATH}/{ids[4]}", {"published": False}, owner, etag=mine)
+    assert hidden.status_code == 200, hidden.text
     path = DRAWING_PATH.format(component_id=made.json()["id"])
     alone = [
         drawing.get(DRAWING_PATH.format(component_id=each) + query, headers=_FIRST_PARTY).json()
@@ -3834,7 +3874,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert reads[-1] == first_ref
     slot_id = live_before["id"]
     page_body = {"kind": "page", "items": [slot_id]}
-    drawing = {"revision": live_before["revision"], "version": live_before["drawn_on"]["version"]}
+    drawing = {"revision": live_before["revision"], "saved": True}
     for body in (page_body, {**page_body, "items": [{"from": slot_id, **drawing}]}):
         rejected = client.post(_PATH, json=body, headers=owner)
         assert rejected.status_code == 404, rejected.text
@@ -4056,7 +4096,7 @@ def test_edit_of_mapped_snapshot_keeps_the_canonical_version(
         _PATH,
         json={
             "kind": "page",
-            "items": [{"from": card, "revision": 1, "version": dataset._DERIVED}],
+            "items": [{"from": card, "revision": 1, "saved": True}],
         },
         headers=owner,
     )
@@ -4155,10 +4195,7 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
         _PATH,
         json={
             "kind": "page",
-            "items": [
-                {"from": card, "revision": 1, "version": each}
-                for card, each in zip(ids, (original, surviving), strict=True)
-            ],
+            "items": [{"from": card, "revision": 1, "saved": True} for card in ids],
         },
         headers=owner,
     )

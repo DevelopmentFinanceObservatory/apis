@@ -2034,11 +2034,11 @@
           "items": {
             "type": "array",
             "maxItems": 24,
+            "description": "Component ids, for a page.",
             "items": {
               "type": "string",
               "pattern": "^comp_[0-9A-HJKMNP-TV-Z]{26}$"
-            },
-            "description": "Component ids, for a page."
+            }
           },
           "fix": {
             "const": true,

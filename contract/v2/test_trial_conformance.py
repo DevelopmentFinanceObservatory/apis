@@ -1282,7 +1282,7 @@ def test_a_page_creates_its_inline_items_with_itself():
     # The page shows a component itself, or a copy where the item states a change of it.
     card = made.json()["items"][0]
     drawn = client.get(f"components/{card}").json()["drawn_on"]["version"]
-    shown = {"from": card, "revision": 1, "version": drawn}
+    shown = {"from": card, "revision": 1, "saved": True}
 
     def show(*items, headers=OWNER):
         key = {"Idempotency-Key": token_urlsafe(24)}
@@ -1300,7 +1300,7 @@ def test_a_page_creates_its_inline_items_with_itself():
     for item, pointer in (
         (shown | {"revision": 2}, "/items/1"),
         (shown | {"title": "A" * 121}, "/items/1/title"),
-        ({"from": made.json()["items"][1], "revision": 1, "version": drawn}, "/items/1/version"),
+        ({"kind": "note", "text": "Hi", "published": False}, "/items/1"),
     ):
         refused = show({"kind": "note", "text": "Hi"}, item)
         assert (refused.status_code, refused.json()["pointer"]) == (400, pointer), refused.text

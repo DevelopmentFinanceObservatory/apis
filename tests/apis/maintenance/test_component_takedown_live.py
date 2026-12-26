@@ -3186,7 +3186,7 @@ def test_a_copy_of_a_card_takes_no_title_that_its_reads_leave_out(
     with presentation.transaction() as tx:
         current = component_revision(tx, card)
     assert current.editing_state["title"] == _FIGURE
-    item = {"from": card, "revision": current.revision, "version": current.drawn_on, "text": "Mine"}
+    item = {"from": card, "revision": current.revision, "saved": True, "text": "Mine"}
     client.post(
         "/v2/components",
         json={"kind": "page", "items": [item]},

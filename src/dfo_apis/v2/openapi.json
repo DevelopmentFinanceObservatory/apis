@@ -15640,11 +15640,11 @@
      "revision": {
       "type": "integer",
       "minimum": 1,
-      "description": "The component's current revision. Another one answers 400 request_invalid at the item. It saves a note or a page on this page at that revision."
+      "description": "The component's current revision. Another one answers 400 request_invalid at the item."
      },
-     "version": {
-      "$ref": "#/components/schemas/VersionId",
-      "description": "The version the component draws now, drawn_on.version. It saves the item at that revision and version, and a copy names it in its source. Without it the item follows the component. Another version, or a component with no drawing, answers 400 request_invalid at the item, and one for a note or a page at the item's version."
+     "saved": {
+      "const": true,
+      "description": "Saves the item on the page at that revision and at the version the component draws now, which a copy names in its source. A note or a page has no version and is saved at its revision. Without it the item follows the component. A component with a source and no drawing answers 400 request_invalid at the item."
      },
      "title": {
       "type": "string",
@@ -15767,7 +15767,7 @@
      "items": {
       "type": "array",
       "maxItems": 24,
-      "description": "The items of a page in order. Each is the id of a component, which the item follows, a component shown as the item states it, or a new one.",
+      "description": "The items of a page in order. Each is the id of a component, which the item follows, a component shown as the item states it, or a new one. On a published page every item is published. One that is not answers 400 request_invalid at /items/N, N its place from 0. An unpublished page also takes its owner's unpublished components. A component the request makes counts by its own published, which a copy has from its original.",
       "items": {
        "oneOf": [
         {
@@ -15919,6 +15919,7 @@
      "items": {
       "type": "array",
       "maxItems": 24,
+      "description": "The new items of a page in order. An item a published page adds is published, and so is every item of a page that a patch publishes. One that is not answers 400 request_invalid at /items/N, N its place from 0 on the page after the patch. An item the page had already, or one withdrawn since, keeps its place.",
       "items": {
        "$ref": "#/components/schemas/ComponentId"
       }
