@@ -419,21 +419,6 @@ def key_sets_cover[K](
     return any(keys <= slot_keys for keys in key_sets.get(five_tuple, ()))
 
 
-def _matches_five_tuple(row: StatVarRow, five_tuple: FiveTuple) -> bool:
-    """Compares all five scalar fields. `CodeIndex.filter` checks constraints only.
-
-    An unresolved-denominator request returns `False` because exported rows are resolved."""
-    if five_tuple.denominator_unresolved:
-        return False
-    return (
-        row.population_type == five_tuple.population_type
-        and row.measured_property == five_tuple.measured_property
-        and row.stat_type == five_tuple.stat_type
-        and row.measurement_qualifier == five_tuple.measurement_qualifier
-        and row.measurement_denominator == five_tuple.measurement_denominator
-    )
-
-
 def absent_readings(index: CodeIndex) -> Mapping[str, AbsentReading]:
     """Returns each code system's declared absent-reading rule."""
     return {
