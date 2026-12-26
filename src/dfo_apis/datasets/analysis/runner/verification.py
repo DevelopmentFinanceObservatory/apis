@@ -39,6 +39,7 @@ from dfo_apis.datasets.analysis.runner.computing import (
     run_price,
     tree_steps,
 )
+from dfo_apis.datasets.analysis.runner.covering import with_left_out
 from dfo_apis.datasets.analysis.runner.planning import (
     POPULATIONS,
     PlannedRoot,
@@ -745,7 +746,9 @@ def _computed_under(
             unavailable=unavailable,
         )
         return None
-    working, merged = merged_roots(working, [root for _, root in located])
+    resolved = [root for _, root in located]
+    working = with_left_out(working, resolved, codes=source.code_index)
+    working, merged = merged_roots(working, resolved)
     frames = _read_every_root(
         merged, source=source, cap=bounds.max_root_rows, unavailable=unavailable
     )

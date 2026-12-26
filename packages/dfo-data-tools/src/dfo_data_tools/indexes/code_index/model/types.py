@@ -187,6 +187,10 @@ class CodeSystemDeclaration:
     humanitarian aid (216) lies within its official development assistance (206). Only the
     containment reader reads them (`CodeIndex.code_within`). The code rows' parents, and
     every traversal of them, follow the graph.
+
+    `not_stated` lists the system's codes for amounts whose source names no code of it, as
+    `CRSPurposeCodeNotReported` and the CRS's "Sectors not specified" (99810) are. A figure
+    that leaves codes out may still have their amounts under these.
     """
 
     code_system: str
@@ -202,6 +206,7 @@ class CodeSystemDeclaration:
     bound_code_names_measure: bool = False
     table_local: bool = False
     nested_within: tuple[tuple[str, str], ...] = ()
+    not_stated: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

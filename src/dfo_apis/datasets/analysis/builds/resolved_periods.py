@@ -27,6 +27,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
 )
 from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
+    LeftOutFacts,
     YearsReported,
     build_facts,
 )
@@ -47,13 +48,15 @@ class Recorded:
     years its donors reported in, by which it counted those without a row (`absent_years`), empty
     for one that counted none. They are `None` for a build that is no rebuild, and for a rebuild of
     a version made under other build rules (`stored_facts.BUILD_RULES`), which builds under today's
-    and so can give another version."""
+    and so can give another version. `left_out` is what each member that a sum leaves out covered
+    (`stored_facts.LeftOutFacts`), `None` for a build that is no rebuild."""
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
     document: Mapping[str, Any] = field(default_factory=dict)
     version_id: str | None = None
     years_reported: Mapping[str, YearsReported] | None = None
+    left_out: tuple[LeftOutFacts, ...] | None = None
 
     @classmethod
     def of(cls, version: Version | None) -> Recorded:
@@ -64,10 +67,13 @@ class Recorded:
         reported = built.years_reported if built.rules == BUILD_RULES else None
         resolved_periods = cast("Mapping[str, Any] | None", version.resolved_periods)
         if not resolved_periods:
-            return cls(version_id=version.version_id, years_reported=reported)
+            return cls(
+                version_id=version.version_id, years_reported=reported, left_out=built.left_out
+            )
         return cls(
             version_id=version.version_id,
             years_reported=reported,
+            left_out=built.left_out,
             period=resolved_periods.get("period"),
             growth_from=dict(resolved_periods.get("from") or {}),
             document=dict(resolved_periods),

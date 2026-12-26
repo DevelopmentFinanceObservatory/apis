@@ -1,0 +1,263 @@
+"""A sum of a derived build that leaves members out: what each name covered is kept with the
+version, a rebuild sums the same rows by it, and a new version reads it again."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from dfo_analysis_engine.definition.lines import Lines
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_apis.datasets.analysis.builds.calculation_facts import one_year_facts
+from dfo_apis.datasets.analysis.builds.ops_decompile import MappedRoot
+from dfo_apis.datasets.analysis.builds.ops_proof import Inputs, rows_digests
+from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
+from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
+from dfo_apis.datasets.analysis.builds.tree import derived_request
+from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.runner.requests import DerivedRoot
+from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
+from dfo_apis.datasets.execution.v2_jobs import step_refused_problem
+from dfo_apis.stores.database.stored_facts import BuildFacts
+from dfo_apis.stores.database.version_id import derived_version_id
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.materialise.frames.content_version import stream_frame_sha256
+from tests.apis.datasets.analysis.builds.test_build import (
+    _A,
+    _PROVIDER,
+    _Row,
+    _sum,
+    canonical_definition,
+    flow_source,
+)
+from tests.apis.datasets.analysis.runner.test_analysis_leave_out import _index
+from tests.apis.v2.support import facts_of
+
+_TWO_BODIES = _index(bodies=("UKOfficeA", "UKOfficeB"))
+_ONE_BODY = CodeIndex(
+    stamp=_TWO_BODIES.stamp,
+    declarations=tuple(_TWO_BODIES.declarations.values()),
+    codes=_TWO_BODIES.codes,
+    statvars=(),
+    parties=tuple(
+        replace(party, parent=None) if party.dcid == "UKOfficeB" else party
+        for party in _TWO_BODIES.parties.values()
+    ),
+)
+_UK_BODIES: list[_Row] = [
+    ("country/GBR", "2023", 1.0),
+    ("UKOfficeA", "2023", 2.0),
+    ("UKOfficeB", "2023", 4.0),
+    ("country/FRA", "2023", 8.0),
+]
+_LINES = {"a": Lines(keys=frozenset({"provider"}), base=True)}
+
+
+def _without(*members: str) -> dict:
+    return {**_sum(), "leave_out": [{"column": "provider", "values": list(members)}]}
+
+
+def _run(
+    flows: list[_Row],
+    *steps: dict,
+    index: CodeIndex = _TWO_BODIES,
+    recorded: Recorded | None = None,
+) -> tuple[Any, StoredVersions, dict[str, Any]]:
+    """`steps` over `flows` as a derived build computes them, the source it read, and their
+    definition."""
+    definition = canonical_definition(
+        {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": list(steps)}
+    )
+    held = replace(
+        flow_source(_PROVIDER, flows),
+        groupby_index=index,
+        recorded_left_out=(recorded or Recorded()).left_out,
+    )
+    source = held.reading(definition)
+    computed = compute_analysis(
+        derived_request(definition, versions={"a": _A}, lines=_LINES),
+        source=source,
+        memberships=source.memberships,
+    )
+    return computed.evaluation, source, definition
+
+
+def _values(evaluation: Any) -> dict[str, float]:
+    table = evaluation.frame.table
+    return dict(
+        zip(table.column("time_period").to_pylist(), table.column("value").to_pylist(), strict=True)
+    )
+
+
+def _version_id(evaluation: Any, source: StoredVersions) -> str:
+    return derived_version_id(
+        dataset_id="spec_" + "f" * 32,
+        rows_sha256=stream_frame_sha256(iter((evaluation.frame,))),
+        inputs={"a": _A.version_id},
+        resolved_periods=None,
+        left_out=[each.document for each in source.left_out],
+    )
+
+
+def _stored(evaluation: Any, source: StoredVersions) -> Recorded:
+    """What a rebuild reads of the version, from its facts as a row holds them."""
+    row = SimpleNamespace(
+        version_id=_version_id(evaluation, source),
+        facts=facts_of(build=BuildFacts(left_out=source.left_out)),
+        resolved_periods=None,
+    )
+    return Recorded.of(cast(Any, row))
+
+
+def test_a_rebuild_reads_the_stored_coverage_and_a_new_version_reads_the_index():
+    built, read, _ = _run(_UK_BODIES, _without("country/GBR"))
+    recorded = _stored(built, read)
+
+    again, reread, _ = _run(_UK_BODIES, _without("country/GBR"), index=_ONE_BODY, recorded=recorded)
+    later, newly, _ = _run(_UK_BODIES, _without("country/GBR"), index=_ONE_BODY)
+
+    assert _values(built) == _values(again) == {"2023": 8.0}
+    assert reread.left_out == read.left_out
+    assert _version_id(again, reread) == recorded.version_id
+    assert _values(later) == {"2023": 12.0}
+    assert _version_id(later, newly) != recorded.version_id
+
+
+def test_a_changed_coverage_gives_another_version_of_the_same_rows():
+    rows = [row for row in _UK_BODIES if row[0] != "UKOfficeB"]
+    built, read, _ = _run(rows, _without("country/GBR"))
+    later, newly, _ = _run(rows, _without("country/GBR"), index=_ONE_BODY)
+
+    assert _values(built) == _values(later)
+    assert _version_id(built, read) != _version_id(later, newly)
+
+
+def test_a_rebuild_of_a_version_that_recorded_no_coverage_is_unreadable():
+    with pytest.raises(InputUnreadable, match="country/GBR"):
+        _run(_UK_BODIES, _without("country/GBR"), recorded=Recorded(left_out=()))
+
+
+def test_the_steps_after_a_sum_and_the_sum_read_twice_record_it_once():
+    kept = {
+        "as": "k",
+        "op": "filter",
+        "input": "t",
+        "where": {"column": "value", "comparison": ">", "value": 0},
+    }
+    _, read, _ = _run(_UK_BODIES, _without("country/GBR"), kept)
+
+    [one] = read.left_out
+    assert (one.versions, one.column, one.member) == (
+        (_A.version_id,),
+        "origin",
+        "country/GBR",
+    )
+    assert {"UKOfficeA", "UKOfficeB"} <= {*one.refs}
+
+
+_TOTAL_ALONE_IN_2025: list[_Row] = [
+    ("country/DEU", "2024", 6.0),
+    ("country/FRA", "2024", 4.0),
+    ("DACCountriesTotal", "2024", 10.0),
+    ("DACCountriesTotal", "2025", 12.0),
+]
+
+
+def test_a_member_inside_a_total_of_another_year_is_not_left_out():
+    """The members stand for the total in 2024, and it stays in 2025, where it includes Germany."""
+    whole, _, _ = _run(_TOTAL_ALONE_IN_2025, _sum())
+    assert _values(whole) == {"2024": 10.0, "2025": 12.0}
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _run(_TOTAL_ALONE_IN_2025, _without("country/DEU"))
+
+    assert refused.value.code is RefusalCode.LEFT_OUT_MEMBER_HELD
+    assert refused.value.refusal.fix["held_by"] == ["DACCountriesTotal"]
+    detail = step_refusal_detail(
+        refused.value,
+        {"steps": [_without("country/DEU")]},
+        lines=_LINES,
+        labels=lambda refs: {"country/DEU": "Germany"},
+    )
+    assert "Germany (country/DEU)" in detail
+    assert "DACCountriesTotal" in detail
+    evaluation, _, _ = _run(_TOTAL_ALONE_IN_2025[:3], _without("country/DEU"))
+    assert _values(evaluation) == {"2024": 4.0}
+
+
+@pytest.mark.parametrize(
+    ("members", "code"),
+    [
+        (["country/JPN"], RefusalCode.LEFT_OUT_MEMBER_ABSENT),
+        (["country/DEU", "country/FRA"], RefusalCode.STAT_VAR_UNRESOLVED),
+    ],
+    ids=["no-row", "every-member"],
+)
+def test_a_refused_sum_is_a_problem_of_the_step(members, code):
+    step = _without(*members)
+    with pytest.raises(AnalysisRefused) as refused:
+        _run(_TOTAL_ALONE_IN_2025[:2], step)
+
+    problem = step_refused_problem(
+        refused.value, definition={"steps": [step]}, lines=_LINES, labels=lambda refs: {}
+    )
+
+    assert problem["code"] == code.value
+    assert "leave_out" in str(problem["detail"])
+
+
+def test_a_change_states_the_members_of_one_year_by_the_step_of_the_totals():
+    flows: list[_Row] = [
+        ("country/DEU", "2023", 6.0),
+        ("country/FRA", "2023", 4.0),
+        ("country/GBR", "2023", 1.0),
+        ("country/FRA", "2024", 5.0),
+        ("country/JPN", "2024", 2.0),
+    ]
+    change = {"as": "g", "op": "growth", "input": "t", "period": {"from": 2023, "to": 2024}}
+    evaluation, _, definition = _run(flows, _without("country/GBR"), change)
+
+    [entry] = one_year_facts(evaluation, definition) or []
+
+    assert "frame" not in entry
+    assert (entry["step"], entry["role"]) == ("t", "financingProvider")
+    [group] = cast(Any, entry["groups"])
+    assert (group["value_start"], group["value_end"]) == (10.0, 7.0)
+    assert [each["member"] for each in group["start_only"]["largest"]] == ["country/DEU"]
+    assert [each["member"] for each in group["end_only"]["largest"]] == ["country/JPN"]
+
+    plain, _, definition = _run(flows, _without("country/GBR"))
+    assert one_year_facts(plain, definition) is None
+
+
+def test_a_proof_sums_the_legacy_tree_by_what_each_name_covers_today():
+    """The recipe was stored when one body of the United Kingdom was not known."""
+    step = _without("country/GBR")
+    evaluation, source, definition = _run(_UK_BODIES, step, index=_ONE_BODY)
+    dataset = {"spec_id": _A.dataset_id, "content_version": "cv_" + "0" * 32}
+    options = {"columns": ["party_kind", "party_class", "party_whole"]}
+    root = {"schema_version": 1, "frame": dataset, "dataset": dataset, "options": options}
+    body = {"schema_version": 2, "tree": evaluation.tree, "roots": [root]}
+    mapped = MappedRoot(dataset_id=_A.dataset_id, lines=_LINES["a"], columns=("provider",))
+    compared: list[Any] = []
+
+    def compute(request: Any, read: Any) -> str:
+        checks = read.memberships if isinstance(read, StoredVersions) else None
+        compared.append(compute_analysis(request, source=read, memberships=checks).evaluation)
+        return stream_frame_sha256(iter((compared[-1].frame,)))
+
+    legacy, candidate = rows_digests(
+        DerivedRoot(spec_id="ops_" + "1" * 32, content_version="ocv_" + "1" * 32),
+        body,
+        definition,
+        inputs=Inputs(roots={_A.dataset_id: mapped}, heads={_A.dataset_id: _A.version_id}),
+        source=replace(source, groupby_index=_TWO_BODIES),
+        compute=compute,
+    )
+
+    assert [_values(each) for each in compared] == [{"2023": 8.0}] * 2
+    assert legacy == candidate

@@ -18,6 +18,7 @@ from dfo_analysis_engine.run.anchor import Asked
 from dfo_analysis_engine.run.calls import DEFAULT_COVERAGE_FLOOR, DEFAULT_MAX_FRAME_ROWS
 from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.steps import TotalMembers
+from dfo_analysis_engine.verbs.leave_out import Covers
 
 
 class Rules[Known](Protocol):
@@ -71,7 +72,10 @@ class Policy[Known]:
     roots whose rows a call reads, gives the members of each party total those
     roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
     the totals it leaves out that it does not rank, and the totals with no declared group
-    (`steps.unranked_counts`). `None` counts none. `memberships` says which places and parties
+    (`steps.unranked_counts`). `None` counts none. `covers`, given the same indices, states
+    which cells of those roots' data may hold each member an `aggregate` leaves out
+    (`dfo_analysis_engine.verbs.leave_out`). `None` refuses every `leave_out` but one on a node
+    marked `evaluate.REPLAYED`. `memberships` says which places and parties
     overlap, by which the values of the last step state what they count twice
     (`evaluate.Evaluation.counted_twice`). `None` checks nothing. `is_ratio` says of a unit whether
     its values are ratios, and has a step that adds several years of them into one value refused,
@@ -92,6 +96,7 @@ class Policy[Known]:
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
     overlapping_reporters: frozenset[str] = frozenset()
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
+    covers: Callable[[frozenset[int]], Covers] | None = None
     memberships: Memberships | None = None
     is_ratio: Callable[[UnitCell], bool] | None = None
     asked: Asked | None = None

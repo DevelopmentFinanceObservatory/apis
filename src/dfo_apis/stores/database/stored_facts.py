@@ -226,6 +226,21 @@ class YearsReported(_Member):
     recipients: Mapping[str, tuple[int, int] | None] = {}
 
 
+class LeftOutFacts(_Member):
+    """What one `member` of `column` that a sum leaves out covered, for a sum over the input
+    `versions` in id order: `refs`, the other cells whose rows went with it, whether it is a `group`
+    of them, and `unstated`, the cells of rows that state no code
+    (`dfo_analysis_engine.spec.op_spec.Coverage`). `column` is as the compiled step names it
+    (`tree.derived_request`)."""
+
+    versions: tuple[str, ...]
+    column: str
+    member: str
+    refs: tuple[str, ...] = ()
+    group: bool = False
+    unstated: tuple[str, ...] = ()
+
+
 class BuildFacts(_Member):
     """What a build records and no route serves. A base version records its `rules`, `declared` and
     `amounts` alone.
@@ -244,6 +259,8 @@ class BuildFacts(_Member):
     - `years_reported`: by base version, the years that a mean, a lowest value, a total over years
       or a growth counts as zero where a line has no row. A base of which no step counts such a year
       has no entry.
+    - `left_out`: what each member that a sum leaves out covered, by which a rebuild sums the same
+      rows. The version's id depends on it (`version_id.derived_version_id`).
     - `findings`: what each of the version's `warnings` states, in their order. It is empty where
       the code of each tells its kind, as of a base version (`cautions_of`).
     """
@@ -255,6 +272,7 @@ class BuildFacts(_Member):
     variables: Mapping[str, VariableFacts] = {}
     names: Mapping[str, str] = {}
     years_reported: Mapping[str, YearsReported] = {}
+    left_out: tuple[LeftOutFacts, ...] = ()
     findings: tuple[FindingFacts, ...] = ()
 
     @property
@@ -282,6 +300,7 @@ def stored_facts(
     dimensions: Sequence[Mapping[str, object]] | None = None,
     warnings: Sequence[Mapping[str, object]] = (),
     party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
+    one_year_members: Sequence[Mapping[str, object]] | None = None,
     has_amounts: bool = False,
     amounts_unit: Mapping[str, object] | None = None,
     build: BuildFacts,
@@ -303,6 +322,7 @@ def stored_facts(
         "dimensions": dimensions,
         "warnings": warnings or None,
         "party_totals_left_out": party_totals_left_out,
+        "one_year_members": one_year_members,
     }
     return {
         "facts_format": FACTS_FORMAT,

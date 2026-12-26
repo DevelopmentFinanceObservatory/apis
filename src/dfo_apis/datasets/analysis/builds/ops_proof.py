@@ -75,12 +75,15 @@ from dfo_spec_kit.identity import IdentityError
 
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.run.evaluate import data_roots
+from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.recipe import (
     derived_nodes,
     normal_form,
     normal_form_hash,
     rolling_places,
 )
+from dfo_analysis_engine.verbs.leave_out import with_coverage
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, type_column
 from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
 from dfo_apis.datasets.analysis.builds.ops_decompile import (
@@ -100,7 +103,7 @@ from dfo_apis.datasets.analysis.recipes.forms import PINNED_FILE
 from dfo_apis.datasets.analysis.recipes.output_digest import minted_variable_names, output_digest
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Replayable, replay_verdict
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.analysis.runner.planning import role_columns
+from dfo_apis.datasets.analysis.runner.planning import leave_out_entries, role_columns
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     AnalysisTooLarge,
@@ -129,7 +132,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "14"
+PROOF_CHECKS = "15"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -144,7 +147,8 @@ reads a rank that states no aggregation as the sum or mean of each line's one va
 legacy root without its group totals only where the root asked for that, and the definition's as the
 derived build does; "11" reads a rank that states no window and no aggregation as the rank of the one
 year its input has, and holds it where that is not known; "13" reads a root that states the sum of
-its statistical variables as one that states none; "14" reads a filter on a level of place."""
+its statistical variables as one that states none; "14" reads a filter on a level of place; "15" reads
+a sum that leaves members out, by what each covers on this release."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -362,12 +366,41 @@ def ineligible(recipe: StoredRecipe) -> Unproven | None:
     return None
 
 
+_OF_THE_READ = frozenset({"frame", PINNED_FILE, "enrichment_stamp"})
+"""The members of a root's record that name one read of it."""
+
+
+def _with_left_out(body: dict[str, Any], *, source: StoredVersions) -> dict[str, Any]:
+    """The live recipe `body` with what each name of a `leave_out` covers in the versions its roots
+    name, as the build of the definition reads it."""
+    nodes = [
+        node
+        for node in derived_nodes(body["tree"])
+        if leave_out_entries(node["op_spec"]["parameters"])
+    ]
+    roots = []
+    for record in body["roots"] if nodes else ():
+        pair = FrameRef(**record["dataset"])
+        roots.append(
+            ResolvedRoot(
+                frame=pair, dataset=pair, record=record, rendering={}, source=pair.content_version
+            )
+        )
+    if (covers := source.covers(roots)) is None:
+        return body
+    for node in nodes:
+        parameters = node["op_spec"]["parameters"]
+        parameters["leave_out"] = with_coverage(parameters["leave_out"], covers(data_roots(node)))
+    return body
+
+
 def live_recipe(body: Mapping[str, Any], inputs: Inputs) -> dict[str, Any]:
     """The recipe `body` as live mode reads it: each root naming its mapped dataset at that
     dataset's head, each rolling population naming the mapped dataset, and each literal period
     a rolling reference governs left out, the stored form a `latest` run fills from the latest
-    period of the data it reads (`op_spec.latest_fills`). A root's frame pair and pinned file
-    name the legacy read, so both are left out too. Two bodies of one normal form, eligible both
+    period of the data it reads (`op_spec.latest_fills`). A root's frame pair, pinned file and
+    enrichment stamp name the legacy read, and what a `leave_out` covered is of its data, so all are
+    left out too. Two bodies of one normal form, eligible both
     (`ineligible`), give one live recipe over one `inputs`, whether a literal was stored or
     already left out. `ineligible` has refused a body whose rolling entries the engine does
     not parse (`replay_verdict`), so `rolling_places` reads every entry here."""
@@ -375,13 +408,15 @@ def live_recipe(body: Mapping[str, Any], inputs: Inputs) -> dict[str, Any]:
     roots = []
     for record in body["roots"]:
         dataset_id = to[record["dataset"]["spec_id"]]
-        kept = {key: value for key, value in record.items() if key not in ("frame", PINNED_FILE)}
+        kept = {key: value for key, value in record.items() if key not in _OF_THE_READ}
         kept["dataset"] = {"spec_id": dataset_id, "content_version": inputs.heads[dataset_id]}
         roots.append(kept)
     tree = _repointed_node(body["tree"], to)
     for node in derived_nodes(tree):
         for holder, key, _ in list(rolling_places(node["op_spec"]["parameters"])):
             holder.pop(key, None)
+        for entry in leave_out_entries(node["op_spec"]["parameters"]):
+            entry.pop("covered", None)
     return {**body, "tree": tree, "roots": roots}
 
 
@@ -420,7 +455,7 @@ def rows_digests(
     """
     legacy = compute(
         AnalysisRequest(tree=pair, latest=True),
-        _RecipeSource(source=source, body=live_recipe(body, inputs)),
+        _RecipeSource(source=source, body=_with_left_out(live_recipe(body, inputs), source=source)),
     )
     lines = {mapped.dataset_id: mapped.lines for mapped in inputs.roots.values()}
     versions = {

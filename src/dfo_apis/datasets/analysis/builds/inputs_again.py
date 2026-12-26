@@ -155,6 +155,7 @@ def _computed_again(
         built.reading(definition, lines=lines, period=recorded.period),
         compares=True,
         recorded_years=recorded.years_reported,
+        recorded_left_out=recorded.left_out,
     )
     _read_again(source, versions, permit=permit, ledger=ledger)
     if (

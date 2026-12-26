@@ -23,7 +23,7 @@ from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.run.anchor import Asked
 from dfo_analysis_engine.run.call_steps import shed_coverage
 from dfo_analysis_engine.run.calls import lift_relative_years, rolling_ref, states_relative_year
-from dfo_analysis_engine.run.evaluate import Evaluation
+from dfo_analysis_engine.run.evaluate import REPLAYED, Evaluation
 from dfo_analysis_engine.spec.op_spec import WINDOW_BOUNDS, Populations, RollingRef, Verb
 from dfo_analysis_engine.spec.recipe import derived_nodes, rolling_literals, rolling_places
 from dfo_analysis_engine.spec.rolling import (
@@ -97,11 +97,13 @@ class PlannedRoot:
     code system to the code dcids the `filter` steps between the root and the nearest step
     above it that is no `filter` keep on its `stat_var_<axis>` column (`Plan.planned`), the
     `groupby.codes` selection an implied sum keeping that axis reads with
-    (`analysis_roots.implied_groupby`)."""
+    (`analysis_roots.implied_groupby`). `recorded_stamps` has the enrichment stamp the record of
+    each stored recipe that reads it states, `None` for a record stating none."""
 
     root: SpecRoot | DatasetRoot
     path_words: frozenset[str] | None = None
     codes: Mapping[str, tuple[str, ...]] | None = None
+    recorded_stamps: frozenset[str | None] = frozenset()
 
 
 # The code dcids the `filter` steps over a root keep on each code system's `stat_var_<axis>`
@@ -178,6 +180,14 @@ class Plan:
             self.roots.append(PlannedRoot(root=root, path_words=path_words))
         return {"root": self.indices[key]}
 
+    def recorded(self, root: DatasetRoot, *, stamp: str | None) -> dict[str, Any]:
+        """`root` counted and numbered as a stored recipe names it, whose record states the
+        enrichment `stamp`."""
+        node = self.root(root)
+        held = self.roots[node["root"]]
+        self.roots[node["root"]] = replace(held, recorded_stamps=held.recorded_stamps | {stamp})
+        return node
+
     def planned(self) -> list[PlannedRoot]:
         """The roots, each with path words given the codes its reaches select when every reach
         of its request root with path words selects the same codes. A request root read by two
@@ -235,10 +245,19 @@ def _words(value: object) -> set[str]:
     return set()
 
 
+def leave_out_entries(arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The entries of an `aggregate`'s `leave_out` that are objects. The engine refuses any
+    other."""
+    entries = arguments.get("leave_out")
+    if not isinstance(entries, list):
+        return []
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
 def _path_words(step: StepNode) -> dict[str, set[str]]:
     """The column words `step` names on each input, `data` and `other`, slot by slot as
-    `_translated` names its columns: each of `_COLUMN_LISTS` and each predicate's column on the
-    verb's primary slot, an entity binding's keys on its slot, a pairing's keys on one side
+    `_translated` names its columns: each of `_COLUMN_LISTS`, each predicate's column and each
+    `leave_out` entry's on the verb's primary slot, an entity binding's keys on its slot, a pairing's keys on one side
     and its values on the other, and a join's `join_keys` on its other side too when it states
     no `right_keys`."""
     data_slot, other_slot = SLOTS[step.verb]
@@ -276,6 +295,8 @@ def _path_words(step: StepNode) -> dict[str, set[str]]:
     for predicate in predicates if isinstance(predicates, list) else ():
         if isinstance(predicate, dict):
             words[side(PRIMARY_SLOT)] |= _words(predicate.get("column"))
+    for entry in leave_out_entries(arguments):
+        words[side(PRIMARY_SLOT)] |= _words(entry.get("column"))
     if step.verb is Verb.JOIN and not arguments.get("right_keys"):
         # With no `right_keys`, each `join_keys` column keys both sides under its name.
         words[side(other_slot)] |= _words(arguments.get("join_keys"))
@@ -477,6 +498,7 @@ def plan_node(
             # before any frame is read.
             rolled = _is_rolling_step(sent.arguments, verb=sent.verb) or rolled
             node = resolved_breakdown_values(node, source.code_index)
+            node = resolved_left_out(node, source.code_index)
             words = _path_words(node)
             below = reduced or node.verb is not Verb.FILTER
             filtered = (
@@ -552,7 +574,8 @@ def plan_node(
                 if record.get(RENDERING_SHARED) is True:
                     dataset = record["dataset"]
                     plan.shared[(dataset["spec_id"], dataset["content_version"])] = None
-            return _expand(stored["tree"], roots, plan)
+            stamps = [record.get("enrichment_stamp") for record in stored["roots"]]
+            return _expand(stored["tree"], list(zip(roots, stamps, strict=True)), plan)
         case SpecRoot() | DatasetRoot():
             summed = reduced and not value_filtered
             return plan.root(
@@ -563,14 +586,17 @@ def plan_node(
             )
 
 
-def _expand(tree: Mapping[str, Any], roots: Sequence[DatasetRoot], plan: Plan) -> dict[str, Any]:
+def _expand(
+    tree: Mapping[str, Any], roots: Sequence[tuple[DatasetRoot, str | None]], plan: Plan
+) -> dict[str, Any]:
     """A stored recipe's `tree` as working nodes over `roots`, the dataset root each of its
-    root records names (`recipe_roots`). Under `plan.rolling_tree` each rolling overlay
+    root records names (`recipe_roots`), with the enrichment stamp the record states. Under `plan.rolling_tree` each rolling overlay
     follows the larger tree (`_follow_tree`) and the stored `anchor_roots` are dropped, so the
     period is taken over that tree. Filter values stay as stored, and are matched to the frames
     read once they are read (`Engine.matched`)."""
     if "root" in tree:
-        return plan.root(roots[tree["root"]])
+        root, stamp = roots[tree["root"]]
+        return plan.recorded(root, stamp=stamp)
     plan.count()
     op_spec = tree["op_spec"]
     parameters = copy.deepcopy(op_spec["parameters"])
@@ -652,6 +678,24 @@ def _label_names_one_code(row: CodeRow, codes: CodeIndex) -> bool:
     ] == [row.dcid]
 
 
+def _one_code_named(value: str, *, column: str, axis: str, codes: CodeIndex) -> CodeRow | None:
+    """The one code of `axis` that `value` names, `None` when it names none.
+
+    Raises:
+        AnalysisRefused: `breakdown_label_ambiguous`, for a label naming several codes.
+    """
+    named = _codes_named(value, axis, codes)
+    if len(named) > 1:
+        raise AnalysisRefused(
+            EngineRefusal.breakdown_label_ambiguous(
+                column=column,
+                value=value,
+                candidates=[{"dcid": row.dcid, "label": row.label} for row in named],
+            )
+        )
+    return named[0] if named else None
+
+
 def _engine_values(values: list[Any], *, column: str, axis: str, codes: CodeIndex) -> list[Any]:
     """`values` of a `category_match` on the breakdown column `column` as the engine matches
     them: a value naming one code of `axis` as the code's dcid, followed by its label when that
@@ -662,18 +706,14 @@ def _engine_values(values: list[Any], *, column: str, axis: str, codes: CodeInde
     """
     sent: list[Any] = []
     for value in values:
-        named = _codes_named(value, axis, codes) if isinstance(value, str) else ()
-        if len(named) > 1:
-            raise AnalysisRefused(
-                EngineRefusal.breakdown_label_ambiguous(
-                    column=column,
-                    value=value,
-                    candidates=[{"dcid": row.dcid, "label": row.label} for row in named],
-                )
-            )
-        if not named:
+        row = (
+            _one_code_named(value, column=column, axis=axis, codes=codes)
+            if isinstance(value, str)
+            else None
+        )
+        if row is None:
             spelled = [value]
-        elif _label_names_one_code(row := named[0], codes):
+        elif _label_names_one_code(row, codes):
             spelled = [row.dcid, row.label]
         else:
             spelled = [row.dcid]
@@ -712,6 +752,46 @@ def resolved_breakdown_values(step: StepNode, codes: CodeIndex | None) -> StepNo
             }
         resolved.append(predicate)
     return step.model_copy(update={"arguments": {**step.arguments, "predicates": resolved}})
+
+
+def resolved_left_out(step: StepNode, codes: CodeIndex | None) -> StepNode:
+    """`step` with each `leave_out` value spelled as a frame's cell: on a breakdown column the
+    dcid of the one code it names, by dcid, publisher code or label (`_codes_named`), and on any
+    other column the bare dcid. Each value stays one name, since each must have a row of its
+    own, so a code's label is left to what the name covers (`covering.left_out_covers`). A value
+    naming no code of the axis stays as given, less any `dcid:`. The planner resolves values before the request key
+    is taken, as it does a filter's (`resolved_breakdown_values`).
+
+    Raises:
+        AnalysisRefused: `breakdown_label_ambiguous`, for a label naming several codes, and
+            `op_spec_invalid` for an entry stating `covered`, which the runner fills.
+    """
+    if not (stated := leave_out_entries(step.arguments)):
+        return step
+    if any("covered" in entry for entry in stated):
+        raise AnalysisRefused(
+            EngineRefusal.op_spec_invalid(
+                detail="leave_out: names members by column and values; DFO fills covered"
+            )
+        )
+
+    def spelled(value: JsonValue, *, column: object, axis: str | None) -> JsonValue:
+        if not isinstance(value, str):
+            return value
+        if codes is None or axis is None:
+            return value.removeprefix("dcid:")
+        value = value.removeprefix("dcid:")
+        row = _one_code_named(value, column=str(column), axis=axis, codes=codes)
+        return value if row is None else row.dcid
+
+    entries = copy.deepcopy(step.arguments["leave_out"])
+    assert isinstance(entries, list)
+    for entry in entries:
+        if isinstance(entry, dict) and isinstance(values := entry.get("values"), list):
+            column = entry.get("column")
+            axis = None if codes is None else _axis_of(column, codes)
+            entry["values"] = [spelled(value, column=column, axis=axis) for value in values]
+    return step.model_copy(update={"arguments": {**step.arguments, "leave_out": entries}})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -776,6 +856,9 @@ def _translated(verb: Verb, arguments: Mapping[str, Any], sides: _Sides) -> dict
             predicate["column"] = sides.name(
                 PRIMARY_SLOT, predicate["column"], parameter="predicates"
             )
+    for entry in leave_out_entries(out):
+        if "column" in entry:
+            entry["column"] = sides.name(PRIMARY_SLOT, entry["column"], parameter="leave_out")
     return out
 
 
@@ -815,11 +898,14 @@ def _lift_rolling(parameters: dict[str, Any], *, verb: Verb) -> bool:
 def _follow_tree(parameters: dict[str, Any]) -> None:
     """Leave each literal period the rolling overlay of a stored op-spec governs to fill, and
     drop its stated `population`, so both follow the tree the op-spec is expanded into. The
-    mirror of `_lift_rolling` for an op-spec already lifted."""
+    mirror of `_lift_rolling` for an op-spec already lifted. What its `leave_out` names cover is
+    dropped too, and filled again as a request's is (`covering.with_left_out`)."""
     for holder, key, _ in list(rolling_places(parameters)):
         holder[key] = None
     if isinstance(overlay := parameters.get(ROLLING), dict):
         overlay.pop("population", None)
+    for entry in leave_out_entries(parameters):
+        entry.pop("covered", None)
 
 
 @dataclass(kw_only=True)
@@ -907,6 +993,7 @@ class Engine:
             return {
                 "op_spec": self.matched(node),
                 "inputs": {slot: self.tree(child) for slot, child in node["inputs"].items()},
+                **({REPLAYED: True} if REPLAYED in node else {}),
                 **anchors,
             }
         step: StepNode = node["step"]
@@ -928,6 +1015,7 @@ class Engine:
         return {
             "op_spec": {"verb": str(step.verb), "parameters": parameters},
             "inputs": {slot: self.tree(child) for slot, child in slots.items()},
+            **({REPLAYED: True} if REPLAYED in node else {}),
             **anchors,
         }
 
@@ -956,6 +1044,8 @@ def renumbered(tree: dict[str, Any], count: int) -> tuple[dict[str, Any], list[i
         ordered = [PRIMARY_SLOT, *sorted(slot for slot in inputs if slot != PRIMARY_SLOT)]
         walked = {slot: walk(inputs[slot]) for slot in ordered if slot in inputs}
         renumbered = {"op_spec": node["op_spec"], "inputs": walked}
+        if REPLAYED in node:
+            renumbered[REPLAYED] = True
         if ANCHOR_ROOTS in node:
             renumbered[ANCHOR_ROOTS] = [walk(root) for root in node[ANCHOR_ROOTS]]
         return renumbered

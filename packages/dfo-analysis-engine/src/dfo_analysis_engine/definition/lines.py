@@ -190,6 +190,11 @@ def by_words(step: Mapping[str, Any]) -> list[str]:
     return [word for word in words if word != PERIOD]
 
 
+def left_out_words(step: Mapping[str, Any]) -> list[str]:
+    """The column words of the members an `aggregate` step leaves out."""
+    return [entry["column"] for entry in step.get("leave_out", ())]
+
+
 def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
     """The lines of the canonical step `step`, over the lines of every input and earlier
     step by name."""
@@ -413,6 +418,7 @@ __all__ = [
     "expanded_nodes",
     "is_level",
     "is_named",
+    "left_out_words",
     "output_lines",
     "pairs_of",
     "party_word",

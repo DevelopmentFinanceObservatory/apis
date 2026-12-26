@@ -62,6 +62,7 @@ from dfo_apis.datasets.analysis.builds.added_codes import codes_lacking
 from dfo_apis.datasets.analysis.builds.base_years import places_unchecked
 from dfo_apis.datasets.analysis.builds.calculation_facts import (
     calculation_sentence,
+    one_year_facts,
 )
 from dfo_apis.datasets.analysis.builds.currency_years import last_years_before
 from dfo_apis.datasets.analysis.builds.derived_version import (
@@ -249,6 +250,7 @@ def build_derived(
         groupby_index=deps.code_index,
         deadline=deps.deadline,
         recorded_years=recorded.years_reported,
+        recorded_left_out=recorded.left_out,
         release=release.release_id,
         coverage=deps.coverage.current,
         checks_codes=checks_amounts(definition["steps"]),
@@ -460,6 +462,7 @@ class DerivedBuild:
             named,
             files=files,
             stated=stated,
+            one_year=one_year_facts(evaluation, self.definition),
             left_out=[
                 words.node(party)
                 for party in sorted({party for each in checked.cuts for party in each.cut.parties})
@@ -598,6 +601,7 @@ class DerivedBuild:
             party_totals_left_out=any(
                 self.source.unstated_parties(self.source.version(each)) for each in self.input_ids
             ),
+            left_out=[each.document for each in self.source.left_out],
         )
         if version_id != self.recorded.version_id:
             if self.stored_fault is not None:
@@ -757,10 +761,11 @@ class DerivedBuild:
         files: Mapping[FileFormat, RecordedFile],
         stated: Sequence[Caution],
         left_out: Sequence[Mapping[str, object]],
+        one_year: Sequence[Mapping[str, object]] | None,
         settled: bool,
     ) -> dict[str, object]:
         """The facts of the version, with the cautions `stated`. `left_out` are the group totals its
-        inputs were read without, and `settled` says that no check of it is left open."""
+        inputs were read without, `one_year` its `one_year_members`, and `settled` says that no check of it is left open."""
         source, prices = self.source, named.prices
         under, definitions = self.stored_inputs.lineage(made.naming, also=())
         bases = [source.version(each) for each, row in under.items() if not row.inputs]
@@ -790,6 +795,7 @@ class DerivedBuild:
             quotient_prices=prices.one,
             warnings=[each.warning for each in stated],
             party_totals_left_out=left_out,
+            one_year_members=one_year,
             share=named.share,
             sentence=sentence,
             bases=bases,
@@ -801,6 +807,7 @@ class DerivedBuild:
                 variables=named.variables,
                 names=named.names,
                 years_reported=source.years_reported,
+                left_out=source.left_out,
                 findings=findings_of(stated),
             ),
         )

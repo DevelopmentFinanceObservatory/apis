@@ -269,6 +269,10 @@ class CarriedFacts:
 
 _UNKNOWN = CarriedFacts()
 
+type LeftOutNames = Mapping[str, frozenset[tuple[str, str]]]
+"""The `(column, name)` pairs left out of each variable's rows, by its `stat_var` cell. A
+variable no sum left members out of has no entry."""
+
 
 @dataclass(frozen=True, kw_only=True)
 class Input:
@@ -278,7 +282,8 @@ class Input:
     minted over. `span` is the one span its periods include, `None` for points.
     `time` is its time kind, `marker` its derived marker, `components` the
     composite components of the root it descends from, and `carried` the facts
-    its roots state. A derived input's `frame` has its reporter cells in the
+    its roots state. `left_out` gives, by `stat_var` cell, the members the sums behind that
+    variable's rows left out (`LeftOutNames`). A derived input's `frame` has its reporter cells in the
     `reporting_organisation` column (`VerbCall.as_input`), each naming the overlapping
     reporters the row's value reads beside the member it shows
     (`engine.columnar.READ_SEPARATOR`). A root's cells name its rows' one reporter each.
@@ -295,6 +300,7 @@ class Input:
     carried: CarriedFacts = _UNKNOWN
     amounts: Amounts | None = None
     known: Any = None
+    left_out: LeftOutNames = field(default_factory=dict)
 
 
 logger = logging.getLogger(__name__)
@@ -312,6 +318,7 @@ def admit(
     components: Sequence[CompositeComponent] = (),
     carried: CarriedFacts = _UNKNOWN,
     amounts: Amounts | None = None,
+    left_out: LeftOutNames | None = None,
 ) -> Input:
     """`frame` as an input, or the `mixed_time_grain` refusal unless its periods
     are points at one grain or one span alone. `time` defaults to the time kind
@@ -339,6 +346,7 @@ def admit(
         components=tuple(components),
         carried=carried,
         amounts=amounts,
+        left_out=left_out or {},
     )
 
 
@@ -874,7 +882,7 @@ class VerbCall:
     counts the reporters that earlier sum read. `framed_reporters` are the overlapping
     reporters the result counts (`framed_reporters`): its rows', with, for a two-sided verb, the
     matched row of the other side behind each, and, for a result with no reporter column, every
-    input row's. `amounts` is what each row of the result adds up, where `call_verb` was asked.
+    input row's. `left_out` is the result's as `Input.left_out` is an input's. `amounts` is what each row of the result adds up, where `call_verb` was asked.
     `cells_short` is the grid of a call served below the coverage floor, `None` for any other.
     `unsure_at` are the places at which it takes two amounts together that may be in two units
     (`kernel.compared_units.UnitVerdict`)."""
@@ -903,6 +911,7 @@ class VerbCall:
     amounts: Amounts | None = field(default=None, repr=False)
     cells_short: FloorGrid | None = None
     unsure_at: frozenset[str] = frozenset()
+    left_out: LeftOutNames = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
         """The call's summary in its normal envelope (see the module docstring), built when
@@ -933,6 +942,7 @@ class VerbCall:
             components=self.components,
             carried=self.carried,
             amounts=self.amounts,
+            left_out=self.left_out,
         )
 
 

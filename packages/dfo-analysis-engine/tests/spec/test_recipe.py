@@ -120,6 +120,15 @@ def test_the_normal_form_drops_each_literal_a_rolling_overlay_governs() -> None:
     }
 
 
+def test_the_normal_form_names_left_out_members_without_what_each_covers() -> None:
+    entry = {"column": "reporter", "values": ["g7"]}
+    covered = {**entry, "covered": {"g7": {"refs": ["a", "b"], "group": True}}}
+
+    assert normal_form(_node("aggregate", {"leave_out": [covered]}), _ROOTS)["parameters"] == {
+        "leave_out": [entry]
+    }
+
+
 @pytest.mark.parametrize(
     ("first", "second", "same"),
     [

@@ -35,6 +35,7 @@ from pg8000.exceptions import DatabaseError
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
+from dfo_analysis_engine.verbs.leave_out import Covered
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import (
@@ -2185,6 +2186,55 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
     rebuilt = _build(rig, derived, rebuild=second)
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, second), rebuilt.text
     assert _values_of(rig, second) == [2.0, 5.0]
+
+
+def test_a_sum_that_leaves_a_member_out_is_rebuilt_by_what_its_version_recorded(rig, monkeypatch):
+    """A later index has Uganda under Kenya. A rebuild sums as its version did, and the next
+    version leaves both out."""
+    ghana, kenya, nigeria, uganda = (f"country/{code}" for code in ("GHA", "KEN", "NGA", "UGA"))
+    _, base = _recipients(
+        rig,
+        {ghana: 3.0, kenya: 10.0, nigeria: 5.0, uganda: 4.0},
+        years={nigeria: 2017, uganda: 2017},
+        types=dict.fromkeys((ghana, kenya, nigeria, uganda), ("Country",)),
+    )
+    without = {**_SUM, "leave_out": [{"column": "recipient", "values": [kenya]}]}
+    change = {"as": "change", "op": "growth", "input": "total", "operation": "difference"}
+    change["period"] = {"from": 2016, "to": 2017}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [without, change]})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    first = created.json()["id"]
+    assert _values_of(rig, first) == [6.0]
+    [recorded] = _facts_of(first)["build"]["left_out"]
+    assert (recorded["member"], recorded.get("refs")) == (kenya, None)
+    read = rig.client.get(f"/v2/datasets/{derived}/versions/{first}").json()
+    assert read["one_year_members"] == created.json()["one_year_members"]
+    [entry] = read["one_year_members"]
+    [group] = entry["groups"]
+    assert (entry["step"], entry["role"]) == ("total", "financingRecipient")
+    assert (group["start_only"]["count"], group["start_only"]["amount"]) == (1, 3.0)
+    assert (group["end_only"]["count"], group["end_only"]["amount"]) == (2, 9.0)
+
+    monkeypatch.setattr(
+        stored_versions,
+        "left_out_covers",
+        lambda *_: lambda _roots: lambda _column, member: Covered(refs=frozenset({member, uganda})),
+    )
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        first,
+    )
+    rebuilt = _build(rig, derived, rebuild=first)
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, first), rebuilt.text
+
+    _sql(_EARLIER_RULES, first)
+    later = _build(rig, derived).json()["id"]
+    assert later != first
+    assert _values_of(rig, later) == [2.0]
 
 
 def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig, monkeypatch):

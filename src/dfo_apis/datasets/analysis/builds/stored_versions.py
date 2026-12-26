@@ -36,6 +36,7 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto
 from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.verbs.leave_out import Covered, Covers
 from dfo_analysis_engine.vocabulary.place_type import (
     PLACE_ROLE,
     TYPED_ROLES,
@@ -101,6 +102,8 @@ from dfo_apis.datasets.analysis.counted_twice import (
     run_memberships,
 )
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
+from dfo_apis.datasets.analysis.roots.rendering import trace_datasets
+from dfo_apis.datasets.analysis.runner.covering import left_out_covers
 from dfo_apis.datasets.analysis.runner.requests import (
     STAT_VAR_WORD,
     DatasetRoot,
@@ -125,6 +128,7 @@ from dfo_apis.datasets.versions.manifests.description_facts import CONVERSION_GA
 from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.stored_facts import (
+    LeftOutFacts,
     YearsReported,
 )
 from dfo_apis.stores.database.v2_versions import (
@@ -142,6 +146,11 @@ from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.reads.enrichment import (
     EnrichmentLookup,
 )
+
+
+def _versions_read(read: Sequence[ResolvedRoot]) -> tuple[str, ...]:
+    """The versions that the roots `read` are of, in id order."""
+    return tuple(sorted({str(root.source) for root in read}))
 
 
 @dataclass(kw_only=True)
@@ -167,6 +176,9 @@ class StoredVersions:
     release: str | None = None
     # The years donors reported that a rebuild repeats, `None` for a build that reads the coverage.
     recorded_years: Mapping[str, YearsReported] | None = None
+    # What each member that a sum leaves out covered in the version a rebuild repeats, `None` for a
+    # build that reads the code index.
+    recorded_left_out: Sequence[LeftOutFacts] | None = None
     # Whether a step compares units by their cells alone (`build.build_derived`).
     units_as_stated: bool = False
     # Whether the codes that the steps add are checked, for which their rows are kept.
@@ -226,6 +238,11 @@ class StoredVersions:
     def years_reported(self) -> dict[str, YearsReported]:
         """The years that the steps of a run read of each base version, for a rebuild to repeat."""
         return {ref: each.stated for ref, each in self.run.base_years.items() if each is not None}
+
+    @property
+    def left_out(self) -> tuple[LeftOutFacts, ...]:
+        """What each member that a sum of the run leaves out covered, for a rebuild to repeat."""
+        return tuple(each for _, each in sorted(self.run.left_out.items()))
 
     @functools.cached_property
     def overlap_reads(self) -> BuildReads:
@@ -574,6 +591,72 @@ class StoredVersions:
     def rules(self) -> StoredVersions:
         """The rules of every step over these versions (`policy.Rules`)."""
         return self
+
+    def covers(self, resolved: Sequence[ResolvedRoot]) -> Callable[[frozenset[int]], Covers] | None:
+        """What each member that a sum leaves out covers now in the roots `resolved`, by the datasets
+        of the versions under each. Those are read when a member is first asked about, since most
+        definitions leave nobody out."""
+        if self.groupby_index is None:
+            return None
+
+        @functools.cache
+        def of_roots(roots: frozenset[int]) -> Covers:
+            named = [
+                replace(root, datasets=self._datasets_under(str(root.source)))
+                if at in roots
+                else root
+                for at, root in enumerate(resolved)
+            ]
+            found = left_out_covers(self.groupby_index, named)
+            assert found is not None
+            return found(roots)
+
+        return lambda roots: lambda column, member: of_roots(roots)(column, member)
+
+    def _datasets_under(self, version_id: str) -> tuple[str, ...] | None:
+        """The datasets that the rows of a version come from, `None` where a base under it does not
+        name its own."""
+        found: dict[str, None] = {}
+        for version in self.stored_inputs.under(version_id):
+            if version.inputs:
+                continue
+            trace = (version.manifest or {}).get("trace")
+            datasets = trace_datasets(trace) if isinstance(trace, Mapping) else ()
+            if not datasets:
+                return None
+            found |= dict.fromkeys(datasets)
+        return tuple(found)
+
+    def recorded_covers(self, read: Sequence[ResolvedRoot]) -> Covers | None:
+        """What each such member covered for a sum over the roots `read` in the version that a
+        rebuild repeats, `None` for any other build."""
+        if self.recorded_left_out is None:
+            return None
+        recorded = {
+            (each.versions, each.column, each.member): each for each in self.recorded_left_out
+        }
+        versions = _versions_read(read)
+
+        def covers(column: str, member: str) -> Covered:
+            if (each := recorded.get((versions, column, member))) is None:
+                raise InputUnreadable(f"no version recorded what {member} covers in {column}")
+            return Covered(
+                refs=frozenset(each.refs), group=each.group, unstated=frozenset(each.unstated)
+            )
+
+        return covers
+
+    def record_left_out(
+        self, read: Sequence[ResolvedRoot], entries: Sequence[Mapping[str, Any]]
+    ) -> None:
+        """Keep what each member of the `leave_out` `entries` covers (`left_out`)."""
+        versions = _versions_read(read)
+        for entry in entries:
+            for member, covered in entry.get("covered", {}).items():
+                facts = LeftOutFacts(
+                    versions=versions, column=entry["column"], member=member, **covered
+                )
+                self.run.left_out[versions, facts.column, member] = facts
 
     @functools.cached_property
     def _row_measures(self) -> RowMeasures | None:

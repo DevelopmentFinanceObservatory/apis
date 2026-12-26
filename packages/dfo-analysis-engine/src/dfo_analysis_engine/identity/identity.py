@@ -160,7 +160,7 @@ def _normalise_parameters(parameters: Mapping[str, Any]) -> dict[str, Any]:
     `AggregateOpSpec.group_by`, `FilterOpSpec.predicates`,
     `GrowthOpSpec.entity_by`, `RankOpSpec.rank_by` and `partition_by`, `JoinOpSpec.join_keys`,
     and `ShareOfOpSpec`'s and `QuotientOfOpSpec`'s `numerator_by` are the only
-    array members any verb's parameters include -- each named explicitly here rather than walked
+    array members this function orders -- each named explicitly here rather than walked
     generically, the same named-fields-only discipline
     `dfo_frame_grammar`'s preimage builder uses for
     `source_revisions`/`facets`. `numerator_by` names a *set* of grouping
@@ -172,6 +172,7 @@ def _normalise_parameters(parameters: Mapping[str, Any]) -> dict[str, Any]:
     `denominator_by` do not need any entry here: all six are JSON objects, not
     arrays, and JCS already sorts object members independently. `on` given as
     a list is already a mapping once parsed (`_SlicePairOpSpec`).
+    `AggregateOpSpec.leave_out` is sorted and deduplicated once parsed (`op_spec.LeaveOut`).
     """
     normalised = dict(parameters)
     if "group_by" in normalised:

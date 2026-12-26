@@ -7,7 +7,7 @@ its `groupby` stated by the build. A base input whose lines keep slot properties
 summed over every other statistical variable axis, keeping those slots as `stat_var_<slot>`
 columns. An `aggregate` by a role at a level reads its input rolled up to that level
 (`{"by", "levels", "op": "sum"}`), and one by a code column its base input leaves out
-(`Lines.codes`) reads it summed by that column too. Any other input states no `groupby`, and the
+(`Lines.codes`), or that leaves codes of one out, reads it summed by that column too. Any other input states no `groupby`, and the
 build sums one with several statistical variables to one amount for each party and period under
 every step but a `filter` (`one_variable_inputs`, `compared_inputs`).
 
@@ -24,6 +24,7 @@ The steps become these verbs, every column named in the engine's words (`engine_
 - `aggregate`: `aggregate` grouped by the `by` columns and `time_period`, by `operation`, and
   by the `by` columns alone for `period: "all"`. A role at a level groups by the
   `stat_var_<role>` column its rolled-up root keeps.
+  Its `leave_out` has the names alone, and the run fills what each covers (`runner.covering`).
 - `allow_sparse` on either is `allow_sparse_breakdowns`, which in a derived build takes the whole
   coverage floor from an `aggregate`. A `rank` has none there, and no step counts a code column
   as coverage (`dfo_analysis_engine.run.policy.Policy`).
@@ -117,6 +118,7 @@ _MEMBERS = {
     "per_period": "per_period",
     "partition_by": "partition_by",
     "allow_sparse_breakdowns": "allow_sparse",
+    "leave_out": "leave_out",
     "predicates": "where",
     "group_by": "by",
     "join_keys": "by",
@@ -478,10 +480,10 @@ class _Builder:
         source = self.lines[step["input"]]
         levels = _levels(step)
         words = line_rules.by_words(step)
-        codes = source.codes & {*words} if source.base else frozenset[str]()
-        columns = [
-            engine_column(word, slots=source.slots | codes | levels.keys()) for word in words
-        ]
+        named = {*words, *line_rules.left_out_words(step)}
+        codes = source.codes & named if source.base else frozenset[str]()
+        slots = source.slots | codes | levels.keys()
+        columns = [engine_column(word, slots=slots) for word in words]
         kept = {TIME_PERIOD_COLUMN} if years_operation(step) is None else set()
         arguments: dict[str, Any] = {
             "group_by": sorted({*columns} | kept),
@@ -489,6 +491,14 @@ class _Builder:
         }
         if step.get("allow_sparse"):
             arguments["allow_sparse_breakdowns"] = True
+        if "leave_out" in step:
+            arguments["leave_out"] = [
+                {
+                    "column": engine_column(entry["column"], slots=slots),
+                    "values": list(entry["values"]),
+                }
+                for entry in step["leave_out"]
+            ]
         _check_arguments("aggregate", arguments, step=step["as"])
         return {
             "verb": "aggregate",
@@ -814,10 +824,12 @@ def _datasets(definition: Mapping[str, Any], names: Collection[str]) -> frozense
 
 
 def _code_words(step: Mapping[str, Any]) -> frozenset[str]:
-    """The columns of codes an `aggregate` groups by, none for any other step."""
+    """The columns of codes an `aggregate` groups by or leaves members of out, none for any other
+    step."""
     if step["op"] != "aggregate":
         return frozenset()
-    return frozenset(line_rules.by_words(step)) - line_rules.PARTY_WORDS
+    words = {*line_rules.by_words(step), *line_rules.left_out_words(step)}
+    return frozenset(words) - line_rules.PARTY_WORDS
 
 
 def steps_running(definition: Mapping[str, Any], verb: str) -> list[str]:

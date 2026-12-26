@@ -30,5 +30,14 @@ class CellRules:
     def compared_unit(self, unit: UnitCell | None, known: object) -> ComparedUnit:
         return ComparedUnit(key=unit)
 
+    def covers(self, _resolved: object) -> None:
+        return None
+
+    def recorded_covers(self, _read: object) -> None:
+        return None
+
+    def record_left_out(self, _read: object, _entries: object) -> None:
+        return None
+
     def zero_years(self, _tree: Mapping[str, Any]) -> None:
         return None

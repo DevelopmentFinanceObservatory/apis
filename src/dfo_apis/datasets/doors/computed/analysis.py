@@ -191,6 +191,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from dfo_analysis_engine.refusal import AnalysisRefused, RetryMode
+from dfo_analysis_engine.run.one_year import OneYearMembers
 from dfo_analysis_engine.run.result import StatVarsSummed
 from dfo_apis.datasets.admission.admission import (
     SlotWhileKeying,
@@ -394,6 +395,15 @@ class AnalysisReady(BaseModel):
         "`reporters_summed` when a value of a step, or of a root version's own sum, adds the "
         "rows of two or more reporting organisations whose accounts overlap; empty when there "
         "are none",
+    )
+    one_year_members: list[OneYearMembers] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="for a tree with a growth over a sum: the members the sum pooled that have a "
+        "figure in one of the two years compared and none in the other, one entry per change and "
+        "pooled place or party role, whatever `include` names; empty when every such member has "
+        "both. Absent when the tree computes no such change, and when its rows do not show the "
+        "members, as for a root read already summed over them",
     )
     resolved_roots: list[ResolvedRootBody] | None = Field(
         default=None,

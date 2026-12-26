@@ -9,7 +9,8 @@ name, and `resolved_periods`, the `period`, the `rule` and, where a `growth` sta
 one separator. Where an input's definition leaves a party unstated and was read without the party's
 group totals, the document has `party_totals` `left_out` as well, so the version never shares an id
 with one computed over every row. `left_out` is no member: its labels are graph text, and a renamed
-node would change the id of unchanged rows.
+node would change the id of unchanged rows. Where a sum leaves members out, the document has
+`left_out_members` too, what each member covered for each sum (`stored_facts.LeftOutFacts`).
 
 `rows_sha256` is the SHA-256 of the canonical row bytes, the `frame1` JCS document of the rows
 (`dfo_frame_grammar.stream_frame_sha256`, the digest a materialisation reports as
@@ -25,7 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from dfo_spec_kit.identity import canonicalize, mint_spec_id
 
@@ -52,11 +53,13 @@ def derived_version_id(
     inputs: Mapping[str, str],
     resolved_periods: Mapping[str, object] | None,
     party_totals_left_out: bool = False,
+    left_out: Sequence[Mapping[str, object]] = (),
 ) -> str:
     """The `cv_` of the derived version of `dataset_id` whose canonical rows hash to
     `rows_sha256`, built from the input versions `inputs` by input name, with the
     `HASHED_PERIODS` members of `resolved_periods`, and `party_totals_left_out` where the group
-    totals of a party an input leaves unstated were not read. Raises `ValueError` as `base_version_id`
+    totals of a party an input leaves unstated were not read. `left_out` are the documents of what
+    each member that a sum leaves out covered, in the order they are recorded in. Raises `ValueError` as `base_version_id`
     does, and for an input that is not a `cv_` id."""
     if not inputs or any(not _VERSION.fullmatch(version) for version in inputs.values()):
         raise ValueError(f"inputs must name a cv_ version each, got {dict(inputs)!r}")
@@ -69,6 +72,8 @@ def derived_version_id(
     )
     if party_totals_left_out:
         document["party_totals"] = "left_out"
+    if left_out:
+        document["left_out_members"] = [dict(each) for each in left_out]
     return _version_id(document)
 
 

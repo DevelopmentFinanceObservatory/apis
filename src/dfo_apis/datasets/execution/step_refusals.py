@@ -18,6 +18,7 @@ from dfo_analysis_engine.definition.lines import Lines, party_word
 from dfo_analysis_engine.definition.periods import relative_periods, stated_period, years_operation
 from dfo_analysis_engine.paired_verbs.paired import DATA_SIDE
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode, deflated_apart
+from dfo_analysis_engine.verbs.leave_out import NoMemberLeftError
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains, is_interval
 from dfo_apis.datasets.analysis.builds.divided_totals import (
@@ -44,7 +45,7 @@ _NO_ROWS = (
 
 # What each refusal found and the change that settles it, by code. `{step}` names the step.
 _DETAILS: Mapping[RefusalCode, str] = {
-    # The one invalid argument a build meets (`dfo_analysis_engine.refusal.PeriodReversed`).
+    # `dfo_analysis_engine.refusal.PeriodReversed`. A sum with no member left has its own words.
     RefusalCode.OP_SPEC_INVALID: (
         "The period of {step} does not start before it ends, counted from the latest period of "
         "the inputs. Choose an earlier from, a later to, or an input with more years."
@@ -132,7 +133,22 @@ _DETAILS: Mapping[RefusalCode, str] = {
     ),
     RefusalCode.JOIN_OUTPUT_COLLISION: (
         "The two sides of {step} are the same variable in the same unit, so the joined rows "
-        "could not be told apart. Join two different variables."
+        "could not be told apart. Join two different variables, or compare the two with a compare "
+        "step."
+    ),
+    RefusalCode.LEFT_OUT_MEMBER_ABSENT: (
+        "{step} leaves out {member}, which has no row of its own in what it adds up. A total there "
+        "may still include it. Read an input that has it as a row of its own, or take it out of "
+        "leave_out."
+    ),
+    RefusalCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS: (
+        "{step} leaves out {member}, and the members of the group {group} are not known, so their "
+        "rows would stay in the sum. Name each member in leave_out."
+    ),
+    RefusalCode.LEFT_OUT_MEMBER_HELD: (
+        "{step} leaves out {member}, and the rows of {held_by} may include its amounts and would "
+        "stay in the sum. Add a filter step before it that keeps rows that do not include one "
+        "another."
     ),
     RefusalCode.JOIN_NO_COMMON_KEY_COLUMNS: (
         "The two sides of {step} have no column in common to match on. Use inputs that share one."
@@ -175,6 +191,9 @@ type Labels = Callable[[Collection[str]], Mapping[str, str]]
 _REF_KEYS = (
     "example_members",
     "totals_left_out",
+    "member",
+    "group",
+    "held_by",
 )
 # Encloses an id in a detail until its name is put beside it.
 _MARK = "\x00"
@@ -200,6 +219,11 @@ def _no_labels(_refs: Collection[str]) -> Mapping[str, str]:
     return {}
 
 
+def none_left(refused: AnalysisRefused) -> bool:
+    """Whether the step of `refused` leaves out every member it would add up."""
+    return isinstance(refused.__cause__, NoMemberLeftError)
+
+
 def step_refusal_detail(
     refused: AnalysisRefused,
     definition: Mapping[str, Any],
@@ -216,6 +240,12 @@ def step_refusal_detail(
     refusal = _marked(refused.refusal)
     step = None if refused.path is None else step_at(definition, refused.path)
     name = None if step is None else str(step["as"])
+    if none_left(refused):
+        which = _step_words(refused.verb, definition) if name is None else f"the step {name}"
+        return _sentence(
+            f"{which} leaves out every member it would add up, so no figure is left. Take a member "
+            "out of leave_out."
+        )
     if (
         name is not None
         and refusal.code is RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
@@ -347,8 +377,18 @@ def _step_detail(
         period=refusal.fix.get("time_period", "one period"),
         pooled=_pooled_edit(name, definition),
         mean=_OR_A_MEAN if verb in _REDUCING else "",
+        member=refusal.fix.get("member", ""),
+        group=refusal.fix.get("group", ""),
+        held_by=_some_of(refusal.fix.get("held_by", ()), count=refusal.fix.get("held_by_count", 0)),
     )
     return detail[0].upper() + detail[1:]
+
+
+def _some_of(refs: Sequence[str], *, count: int) -> str:
+    """The first of `refs`, and how many more of the `count` there are."""
+    if count > _MOST_NAMED:
+        return f"{', '.join(refs[:_MOST_NAMED])} and {count - _MOST_NAMED} more"
+    return " and ".join(filter(None, (", ".join(refs[:-1]), *refs[-1:])))
 
 
 def ratio_detail(code: RefusalCode, step: Mapping[str, Any]) -> str:

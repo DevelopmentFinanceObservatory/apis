@@ -24,6 +24,7 @@ from dfo_analysis_engine.definition.lines import (
     PARTY_WORDS,
     by_items,
     by_words,
+    engine_column,
     is_level,
     pairs_of,
 )
@@ -32,7 +33,7 @@ from dfo_apis.stores.database.v2_versions import Naming
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.runtime import bound_codes
 from dfo_data_tools.description.records.steps import Step, VersionRef
-from dfo_data_tools.description.text.steps_text import lead_of
+from dfo_data_tools.description.text.steps_text import Lead, lead_of
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,7 @@ class Written:
 class Output:
     """What a step or a version gives: the step it is named by, the variables that a step wrote
     and its rows can be under, the datasets whose own variables its rows can be under, each with
-    the words of the steps over it that say what the values are of it (`lead_of`), the base datasets
+    what the steps over it make of its values (`lead_of`), the base datasets
     under it, and the one member that each column has in all of them, where a filter leaves one.
     `split` are the code columns, each with the level its codes are rolled up to, or `None` where
     each code is apart. `years` are the first and last year that its rows can have, `None` where
@@ -56,7 +57,7 @@ class Output:
 
     step: str
     variables: tuple[Written, ...] = ()
-    own: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    own: tuple[tuple[str, tuple[Lead, ...]], ...] = ()
     bases: frozenset[str] = frozenset()
     members: Mapping[str, str] = field(default_factory=dict)
     split: Mapping[str, int | None] = field(default_factory=dict)
@@ -98,6 +99,8 @@ class CalculationStep:
         elif step.op == "aggregate":
             apart = [] if years_operation({"op": step.op, **stated}) else [TIME_PERIOD_COLUMN]
             params = {"aggregation": stated["operation"], "group_by": [*by_words(stated), *apart]}
+            if "leave_out" in stated:
+                params["leave_out"] = left_out(stated)
             if self.years is not None:
                 start, end = self.years
                 params |= {"start": str(start), "end": str(end)}
@@ -136,7 +139,7 @@ class Calculation:
         return self.outputs[version_id]
 
     def _output(self, version: Naming) -> Output:
-        own: tuple[tuple[str, tuple[str, ...]], ...] = ((version.dataset_id, ()),)
+        own: tuple[tuple[str, tuple[Lead, ...]], ...] = ((version.dataset_id, ()),)
         if not version.inputs:
             ref = VersionRef(id=version.dataset_id, content_version=version.version_id)
             return Output(
@@ -169,7 +172,8 @@ class Calculation:
                 split=_split(step, read),
                 years=_years(step, read.years),
             )
-            if (lead := lead_of(self.steps[-1].step)) is None or not self.led:
+            lead = lead_of(self.steps[-1].step)
+            if lead is None or not (self.led or step.get("leave_out")):
                 return output
             return replace(
                 output,
@@ -236,6 +240,8 @@ class Calculation:
         params: dict[str, Any] = {"stated": dict(stated)} if stated else {}
         if op == "filter":
             params = {"predicates": [_predicate(stated["where"])]}
+        elif "leave_out" in stated:
+            params["leave_out"] = left_out(stated)
         elif self.led and stated.get("output") == "position":
             params["per_period"] = True
         step = Step(id=f"s{len(self.steps)}", op=op, params=params or MISSING, **members)
@@ -245,6 +251,16 @@ class Calculation:
 
 _NOT_STATED = ("as", "op", "input", "of")
 """The members of a step that say what it is and what it reads."""
+
+
+def left_out(step: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The members that an `aggregate` leaves out, by the columns the engine records them under. A
+    slot is named as itself, by which its words are found."""
+    return [
+        {"column": engine_column(entry["column"]), "values": list(entry["values"])}
+        for entry in step["leave_out"]
+    ]
+
 
 _COMPARISONS = {">": "gt", ">=": "ge", "<": "lt", "<=": "le", "=": "eq", "!=": "ne"}
 

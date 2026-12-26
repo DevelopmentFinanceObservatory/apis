@@ -866,8 +866,11 @@ def _check_aggregate(
     aliases: Mapping[str, str],
     code_index: Callable[[], CodeIndex],
 ) -> None:
-    """Refuse an `aggregate` by a column its input lacks, and a roll-up by level the module
-    docstring's step 5 rules out."""
+    """Refuse an `aggregate` by a column its input lacks, one that leaves members of such a column
+    out, and a roll-up by level the module docstring's step 5 rules out."""
+    for word in line_rules.left_out_words(step):
+        if not source.groups_by(word):
+            _check_column(word, source, name=step["input"], pointer=f"{at}/leave_out")
     for item in step["by"]:
         word = item["role"] if line_rules.is_level(item) else item
         item_at = _by_pointer(posted, word, at=at, aliases=aliases)

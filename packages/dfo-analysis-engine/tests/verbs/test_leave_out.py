@@ -1,0 +1,554 @@
+"""`aggregate`'s `leave_out`, run as a recipe step through `evaluate`."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import pytest
+from dfo_frame_grammar import Frame
+
+from dfo_analysis_engine.identity.identity import canonicalize_op_spec
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.run.calls import build_op_spec
+from dfo_analysis_engine.run.evaluate import Evaluation, Policy, RootFrame, evaluate
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.verbs.leave_out import Covered, Covers, with_coverage
+
+_ROOT = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "1" * 32)
+_DONOR = "financingProvider"
+_SECTOR = "stat_var_purpose"
+_PLACE = "observationAbout"
+
+type _Row = tuple[str, str, float]
+
+
+def _donors(*rows: tuple[str, str, float, str, str, str]) -> Frame:
+    """A frame of `(donor, year, value, kind, class, whole)` rows."""
+    return Frame.build(
+        role_keys=[_DONOR, *(f"{_DONOR}_party_{cell}" for cell in ("kind", "class", "whole"))],
+        rows=[
+            {
+                "stat_var": "dcid:X",
+                _DONOR: donor,
+                "time_period": year,
+                "value": value,
+                f"{_DONOR}_party_kind": kind,
+                f"{_DONOR}_party_class": of_class,
+                f"{_DONOR}_party_whole": whole,
+            }
+            for donor, year, value, kind, of_class, whole in rows
+        ],
+    )
+
+
+def _member(donor: str, year: str, value: float, of_class: str = "official") -> tuple:
+    return donor, year, value, "party", of_class, "false"
+
+
+def _total(name: str, year: str, value: float, *, whole: str, of_class: str = "official") -> tuple:
+    return name, year, value, "total", of_class, whole
+
+
+def _cells(column: str, *rows: _Row) -> Frame:
+    """A frame of `(cell, year, value)` rows whose one role is `column`."""
+    return Frame.build(
+        role_keys=[column],
+        rows=[
+            {"stat_var": "dcid:X", column: cell, "time_period": year, "value": value}
+            for cell, year, value in rows
+        ],
+    )
+
+
+def _covering(covered: Mapping[str, Covered]) -> Covers:
+    return lambda _column, member: covered.get(member, Covered())
+
+
+def _run(
+    frame: Frame, column: str, values: Sequence[str], covers: Covers | None, **parameters: Any
+) -> Evaluation:
+    arguments = {
+        "aggregation": "sum",
+        "group_by": ["time_period"],
+        "leave_out": with_coverage(
+            [{"column": column, "values": list(values)}], covers or _covering({})
+        ),
+        **parameters,
+    }
+    op_spec = build_op_spec(
+        {"verb": "aggregate", "frame_ref": _ROOT.model_dump(mode="json"), **arguments}
+    )
+    tree = {
+        "op_spec": json.loads(canonicalize_op_spec(op_spec)),
+        "inputs": {"frame_ref": {"root": 0}},
+    }
+    return evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=frame)},
+        policy=Policy(covers=None if covers is None else lambda roots: covers),
+    )
+
+
+_UK = _member("dcid:GBR", "2024", 10)
+_US = _member("dcid:USA", "2024", 100)
+_FRANCE = _member("dcid:FRA", "2024", 1)
+_NONE = _covering({})
+_G7_MEMBERS = frozenset({"dcid:USA", "dcid:GBR", "dcid:JPN"})
+_G7 = _covering(
+    {
+        "dcid:G7": Covered(
+            refs=_G7_MEMBERS, group=True, classes=dict.fromkeys(_G7_MEMBERS, "official")
+        )
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("frame", "column", "values", "covers", "sums", "refs", "emptied", "residuals"),
+    [
+        pytest.param(
+            _donors(_US, _UK, _FRANCE, _total("dcid:G7", "2024", 111, whole="false")),
+            _DONOR,
+            ["dcid:USA"],
+            _NONE,
+            {"2024": 11},
+            [("dcid:USA",)],
+            (),
+            (),
+            id="a-group-total-beside-the-members-is-not-summed",
+        ),
+        pytest.param(
+            _donors(
+                _member("dcid:Gates", "2024", 5, "private"),
+                _member("dcid:Wellcome", "2024", 3, "private"),
+                _total("dcid:Official", "2024", 111, whole="true"),
+            ),
+            _DONOR,
+            ["dcid:Gates"],
+            _NONE,
+            {"2024": 114},
+            [("dcid:Gates",)],
+            (),
+            (),
+            id="a-whole-total-of-another-class-stays",
+        ),
+        pytest.param(
+            _donors(_member("dcid:FCDO", "2024", 4), _member("dcid:DHSC", "2024", 6), _FRANCE),
+            _DONOR,
+            ["dcid:GBR"],
+            _covering({"dcid:GBR": Covered(refs=frozenset({"dcid:FCDO", "dcid:DHSC"}))}),
+            {"2024": 1},
+            [("dcid:DHSC", "dcid:FCDO")],
+            (),
+            (),
+            id="a-party-goes-with-its-own-bodies",
+        ),
+        pytest.param(
+            _donors(_US, _UK, ("dcid:Unallocated", "2024", 2, "residual", "residual", "false")),
+            _DONOR,
+            ["dcid:USA"],
+            _NONE,
+            {"2024": 12},
+            [("dcid:USA",)],
+            (),
+            ((_DONOR, 1),),
+            id="a-residual-stays-and-is-counted",
+        ),
+        pytest.param(
+            _donors(_US, _UK, _member("dcid:GBR", "2025", 20), _member("dcid:USA", "2023", 9)),
+            _DONOR,
+            ["dcid:USA"],
+            _NONE,
+            {"2024": 10, "2025": 20},
+            [("dcid:USA",)],
+            ((("time_period", "2023"),),),
+            (),
+            id="years-without-the-member-are-summed-and-its-lone-year-has-no-row",
+        ),
+        pytest.param(
+            _cells(_SECTOR, ("120", "2024", 1), ("122", "2024", 2), ("110", "2024", 4)),
+            _SECTOR,
+            ["120", "122"],
+            _covering({"120": Covered(refs=frozenset({"122"}))}),
+            {"2024": 4},
+            [("120", "122"), ("122",)],
+            (),
+            (),
+            id="a-sector-goes-with-its-children-and-names-overlap",
+        ),
+        pytest.param(
+            _cells(_SECTOR, ("120", "2024", 1), ("122", "2024", 2)),
+            _SECTOR,
+            ["122"],
+            _covering({"122": Covered(held_by=frozenset({"100"}))}),
+            {"2024": 1},
+            [("122",)],
+            (),
+            (),
+            id="a-holder-with-no-row-refuses-nothing",
+        ),
+        pytest.param(
+            _donors(_US, _UK, _FRANCE, _total("dcid:G7", "2024", 111, whole="false")),
+            _DONOR,
+            ["dcid:G7"],
+            _G7,
+            {"2024": 1},
+            [("dcid:GBR", "dcid:USA")],
+            (),
+            (),
+            id="a-group-goes-by-its-members-and-one-has-no-row",
+        ),
+        pytest.param(
+            _donors(
+                _US,
+                _UK,
+                _FRANCE,
+                _total("dcid:Private", "2024", 5, whole="true", of_class="private"),
+            ),
+            _DONOR,
+            ["dcid:G7"],
+            _G7,
+            {"2024": 6},
+            [("dcid:GBR", "dcid:USA")],
+            (),
+            (),
+            id="a-total-of-another-class-stays-beside-a-group-member-with-no-row",
+        ),
+    ],
+)
+def test_a_sum_leaves_out_all_a_name_covers(
+    frame: Frame,
+    column: str,
+    values: list[str],
+    covers: Covers,
+    sums: dict[str, float],
+    refs: list[tuple[str, ...]],
+    emptied: tuple[object, ...],
+    residuals: tuple[tuple[str, int], ...],
+) -> None:
+    evaluation = _run(frame, column, values, covers)
+
+    rows = evaluation.frame.table
+    assert (
+        dict(
+            zip(
+                rows.column("time_period").to_pylist(),
+                rows.column("value").to_pylist(),
+                strict=True,
+            )
+        )
+        == sums
+    )
+    (step,) = evaluation.steps
+    assert step.leaving_out is not None
+    assert [one.refs for one in step.leaving_out.members] == refs
+    assert [one.group for one in step.leaving_out.members] == [
+        covers(column, value).group for value in sorted(values)
+    ]
+    assert step.leaving_out.groups_left_empty == emptied
+    assert step.leaving_out.residuals_kept == residuals
+    # A member left out on request is no data gap.
+    assert step.step is not None
+    years = {period for one in step.leaving_out.members for period in one.periods}
+    counts = {
+        "left_out_refs": len({ref for one in refs for ref in one}),
+        "left_out_groups": sum(covers(column, value).group for value in values),
+        "periods_short_of_left_out": len(sums.keys() - years),
+        "left_out_residuals": sum(count for _, count in residuals),
+        "groups_left_empty": len(emptied),
+    }
+    assert step.step.kept == {
+        "groups": len(sums),
+        "periods": len(sums),
+        **{name: count for name, count in counts.items() if count},
+    }
+    assert {gap.reason for gap in step.step.left_out} <= {"party_total"}
+
+
+def _yearly(evaluation: Evaluation) -> dict[str, float]:
+    rows = evaluation.frame.table
+    periods, values = rows.column("time_period"), rows.column("value")
+    return dict(zip(periods.to_pylist(), values.to_pylist(), strict=True))
+
+
+@pytest.mark.parametrize(
+    ("frame", "column", "name", "covered", "sums", "refs", "group"),
+    [
+        pytest.param(
+            _donors(_US, _UK, _total("dcid:Private", "2024", 5, whole="true", of_class="private")),
+            _DONOR,
+            "dcid:Private",
+            Covered(),
+            {"2024": 110},
+            ("dcid:Private",),
+            False,
+            id="a-total-with-no-members-stated",
+        ),
+        pytest.param(
+            _donors(_US, _total("dcid:Private", "2024", 5, whole="true", of_class="private")),
+            _DONOR,
+            "dcid:Private",
+            Covered(refs=frozenset({"dcid:Gates"}), group=True, classes={"dcid:Gates": "private"}),
+            {"2024": 100},
+            ("dcid:Private",),
+            False,
+            id="a-total-whose-stated-members-have-no-row",
+        ),
+    ],
+)
+def test_a_group_whose_members_have_no_row_leaves_by_its_own(
+    frame: Frame,
+    column: str,
+    name: str,
+    covered: Covered,
+    sums: dict[str, float],
+    refs: tuple[str, ...],
+    group: bool,
+) -> None:
+    """A name's own row covers it where its members have none, and it is no group then."""
+    evaluation = _run(frame, column, [name], _covering({name: covered}))
+
+    assert _yearly(evaluation) == sums
+    (step,) = evaluation.steps
+    assert step.leaving_out is not None
+    (member,) = step.leaving_out.members
+    assert (member.refs, member.group) == (refs, group)
+
+
+def test_a_sum_counts_the_codes_that_name_no_code_and_a_stored_sum_counts_them_again() -> None:
+    """The codes a system declares for amounts with no stated code stay in the sum and are
+    counted, by the coverage a step stores as by the code index's."""
+    frame = _cells(_SECTOR, ("120", "2024", 1), ("998", "2024", 2), ("110", "2024", 4))
+    covers = _covering({"120": Covered(unstated=frozenset({"998", "997"}))})
+    first = _run(frame, _SECTOR, ["120"], covers)
+    stated = with_coverage([{"column": _SECTOR, "values": ["120"]}], covers)
+
+    replayed = _run(frame, _SECTOR, ["120"], _NONE, leave_out=stated)
+
+    for evaluation in (first, replayed):
+        assert _yearly(evaluation) == {"2024": 6}
+        (step,) = evaluation.steps
+        assert step.leaving_out is not None and step.step is not None
+        assert step.leaving_out.residuals_kept == ((_SECTOR, 1),)
+        assert step.step.kept is not None
+        assert step.step.kept["left_out_unstated"] == 1
+        assert "left_out_residuals" not in step.step.kept
+
+
+def test_a_leave_out_names_at_most_a_hundred_members() -> None:
+    frame = _donors(_US, _UK)
+    names = [f"dcid:P{number}" for number in range(100)]
+
+    with pytest.raises(AnalysisRefused) as within:
+        _run(frame, _DONOR, names, _NONE)
+    with pytest.raises(AnalysisRefused) as over:
+        _run(frame, _DONOR, [*names, "dcid:P100"], _NONE)
+
+    assert within.value.code == "left_out_member_absent"
+    assert over.value.code == "op_spec_invalid"
+
+
+@pytest.mark.parametrize(
+    ("other", "refused"),
+    [(["110"], True), ([], True), (["120"], False)],
+    ids=["another-member", "none", "the-same-member"],
+)
+def test_two_sums_of_one_variable_join_only_where_they_leave_out_the_same_members(
+    other: list[str], refused: bool
+) -> None:
+    """Two units of one variable join, and a joined row cannot say who its side leaves out."""
+
+    def priced(unit: str) -> Frame:
+        return Frame.build(
+            role_keys=[_SECTOR],
+            rows=[
+                {
+                    "stat_var": "dcid:X",
+                    _SECTOR: code,
+                    "time_period": "2024",
+                    "value": value,
+                    "unit": unit,
+                }
+                for code, value in (("120", 100.0), ("110", 10.0), ("130", 1.0))
+            ],
+        )
+
+    def summed(root: int, values: list[str]) -> dict[str, Any]:
+        leave_out = (
+            with_coverage([{"column": _SECTOR, "values": values}], _NONE) if values else None
+        )
+        arguments: dict[str, Any] = {"aggregation": "sum", "group_by": ["time_period"]}
+        if leave_out:
+            arguments["leave_out"] = leave_out
+        op_spec = build_op_spec(
+            {"verb": "aggregate", "frame_ref": _ROOT.model_dump(mode="json"), **arguments}
+        )
+        return {
+            "op_spec": json.loads(canonicalize_op_spec(op_spec)),
+            "inputs": {"frame_ref": {"root": root}},
+        }
+
+    ref = _ROOT.model_dump(mode="json")
+    join = build_op_spec({"verb": "join", "frame_ref": ref, "right_frame_ref": ref})
+    tree = {
+        "op_spec": json.loads(canonicalize_op_spec(join)),
+        "inputs": {"frame_ref": summed(0, ["120"]), "right_frame_ref": summed(1, other)},
+    }
+    roots = {
+        at: RootFrame(ref=_ROOT, frame=priced(unit)) for at, unit in enumerate(("USDollar", "Euro"))
+    }
+    policy = Policy(covers=lambda _: _NONE)
+
+    if not refused:
+        assert evaluate(tree, roots, policy=policy).frame.table.num_rows == 2
+        return
+    with pytest.raises(AnalysisRefused) as raised:
+        evaluate(tree, roots, policy=policy)
+    assert raised.value.code == "join_output_collision"
+    assert raised.value.refusal.fix == {"left_stat_var": "dcid:X", "right_stat_var": "dcid:X"}
+
+
+@pytest.mark.parametrize(
+    ("frame", "column", "values", "covers", "parameters", "code", "fix"),
+    [
+        pytest.param(
+            _donors(_total("dcid:Official", "2024", 111, whole="true")),
+            _DONOR,
+            ["dcid:USA"],
+            _NONE,
+            {},
+            "left_out_member_absent",
+            {"member": "dcid:USA"},
+            id="a-total-alone",
+        ),
+        pytest.param(
+            _donors(
+                _member("dcid:Gates", "2024", 5, "private"),
+                _total("dcid:Official", "2024", 111, whole="true"),
+            ),
+            _DONOR,
+            ["dcid:Gates", "dcid:USA"],
+            _NONE,
+            {},
+            "left_out_member_absent",
+            {"member": "dcid:USA"},
+            id="a-member-inside-a-total-that-stays",
+        ),
+        pytest.param(
+            _donors(_US, _UK, _total("dcid:Official", "2025", 111, whole="true")),
+            _DONOR,
+            ["dcid:USA"],
+            _NONE,
+            {},
+            "place_levels_mixed",
+            {"whole_total": "dcid:Official"},
+            id="a-whole-total-of-another-year-may-hold-the-member",
+        ),
+        pytest.param(
+            _donors(_US, _UK, _total("dcid:G7", "2024", 110, whole="false")),
+            _DONOR,
+            ["dcid:G7"],
+            _NONE,
+            {},
+            "left_out_group_without_members",
+            {"member": "dcid:G7", "group": "dcid:G7"},
+            id="a-group-with-no-members-stated-whose-total-was-dropped",
+        ),
+        pytest.param(
+            _donors(_FRANCE, _total("dcid:G7", "2024", 111, whole="false")),
+            _DONOR,
+            ["dcid:G7"],
+            _G7,
+            {},
+            "left_out_member_absent",
+            {"member": "dcid:G7"},
+            id="a-group-whose-members-have-no-row",
+        ),
+        pytest.param(
+            _donors(
+                _member("dcid:USA", "2024", 5, "private"),
+                _member("dcid:Gates", "2024", 5, "private"),
+                _total("dcid:Official", "2024", 111, whole="true"),
+            ),
+            _DONOR,
+            ["dcid:G7"],
+            _G7,
+            {},
+            "left_out_member_held",
+            {"member": "dcid:G7", "held_by": ["dcid:Official"]},
+            id="a-total-that-may-hold-a-group-member-with-no-row",
+        ),
+        pytest.param(
+            _cells(_SECTOR, ("A01", "2024", 1), ("A", "2025", 3), ("B", "2024", 3)),
+            _SECTOR,
+            ["A01"],
+            _covering({"A01": Covered(held_by=frozenset({"A"}))}),
+            {},
+            "left_out_member_held",
+            {"member": "A01", "held_by": ["A"]},
+            id="an-ancestor-that-includes-the-code",
+        ),
+        pytest.param(
+            _donors(_US), _DONOR, ["dcid:USA"], _NONE, {}, "op_spec_invalid", {}, id="none-left"
+        ),
+        pytest.param(
+            _donors(_US, _UK), _DONOR, ["dcid:USA"], None, {}, "op_spec_invalid", {}, id="no-covers"
+        ),
+        pytest.param(
+            _donors(_US, _UK),
+            _DONOR,
+            ["dcid:USA"],
+            _NONE,
+            {"aggregation": "mean"},
+            "op_spec_invalid",
+            {},
+            id="a-mean",
+        ),
+        pytest.param(
+            _donors(_US, _UK),
+            _DONOR,
+            ["dcid:USA"],
+            _NONE,
+            {"group_by": [_DONOR]},
+            "op_spec_invalid",
+            {},
+            id="a-grouped-column",
+        ),
+        pytest.param(
+            _donors(_US, _UK),
+            f"{_DONOR}_party_class",
+            ["official"],
+            _NONE,
+            {},
+            "op_spec_invalid",
+            {},
+            id="a-column-describing-the-member",
+        ),
+        pytest.param(
+            _cells(_PLACE, ("dcid:africa", "2024", 9), ("dcid:country/KEN", "2024", 4)),
+            _PLACE,
+            ["dcid:country/KEN"],
+            _NONE,
+            {},
+            "op_spec_invalid",
+            {},
+            id="places-with-no-types",
+        ),
+    ],
+)
+def test_a_sum_that_could_still_include_the_member_is_refused(
+    frame: Frame,
+    column: str,
+    values: list[str],
+    covers: Covers | None,
+    parameters: dict[str, Any],
+    code: str,
+    fix: dict[str, object],
+) -> None:
+    with pytest.raises(AnalysisRefused) as refused:
+        _run(frame, column, values, covers, **parameters)
+
+    assert refused.value.code == code
+    assert fix.items() <= refused.value.refusal.fix.items()

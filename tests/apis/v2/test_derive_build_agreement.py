@@ -147,6 +147,9 @@ def _total(**stated: object) -> dict:
     return {"as": "m", "op": "aggregate", "input": "a", "by": "recipient", **stated}
 
 
+_KENYA_OUT = {"leave_out": [{"column": "recipient", "values": ["country/KEN"]}]}
+
+
 def _positions() -> dict:
     return {**_rank("all"), "per_period": True, "limit": "all", "output": "position"}
 
@@ -560,7 +563,21 @@ def test_a_share_whose_lines_leave_two_readings_is_refused(step):
                 ("no-column", {"by": []}, "by"),
                 ("every-year-by-year", {"by": ["period"], "period": "all"}, "by"),
                 ("a-span-of-years", {"period": {"from": 2015, "to": 2020}}, "period"),
+                ("a-mean-that-leaves-out", {"operation": "mean", **_KENYA_OUT}, "leave_out"),
+                ("a-column-kept-apart-left-out", {"by": ["recipient"], **_KENYA_OUT}, "leave_out"),
+                (
+                    "a-period-left-out",
+                    {"leave_out": [{"column": "period", "values": ["2020"]}]},
+                    "leave_out",
+                ),
             )
+        ),
+        pytest.param(
+            {**_total(by=["period"]), "leave_out": [{"column": "sector", "values": ["x"]}]},
+            "derive_step_invalid",
+            "role_ambiguous",
+            "leave_out",
+            id="left-out-of-a-column-the-input-lacks",
         ),
         pytest.param(
             _filter({"column": "value", "comparison": ">", "value": {"latest": -1}}),
@@ -580,6 +597,29 @@ def test_a_member_that_fits_no_other_is_refused_where_it_stands(step, code, caus
         cause,
         f"/derive/steps/0/{member}",
     )
+
+
+def test_a_leave_out_has_one_form_with_each_column_and_member_once():
+    def stated(*entries: tuple[str, list[str]]) -> dict:
+        leave_out = [{"column": column, "values": values} for column, values in entries]
+        return {**_total(by=["period"]), "input": "s", "leave_out": leave_out}
+
+    problem, document = _route_5(
+        [
+            stated(
+                ("sector", ["sector/110"]),
+                ("recipient", ["country/UGA", "country/KEN"]),
+                ("recipient", ["country/KEN"]),
+            )
+        ]
+    )
+
+    assert problem is None
+    assert document["steps"][0]["leave_out"] == [
+        {"column": "recipient", "values": ["country/KEN", "country/UGA"]},
+        {"column": "sector", "values": ["sector/110"]},
+    ]
+    assert _route_5([stated()])[1] == _route_5([{**_total(by=["period"]), "input": "s"}])[1]
 
 
 def test_an_aggregate_over_a_span_names_the_filter_that_gives_it():
@@ -1319,6 +1359,9 @@ _NO_EDIT_OF_A_TWO_SIDED_STEP = {
     RefusalCode.COMPARE_NO_KEY_MATCHED,
     RefusalCode.SUM_OF_NO_KEY_MATCHED,
     RefusalCode.QUOTIENT_OF_ZERO_DENOMINATOR,
+    RefusalCode.LEFT_OUT_MEMBER_ABSENT,
+    RefusalCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS,
+    RefusalCode.LEFT_OUT_MEMBER_HELD,
     RefusalCode.JOIN_NO_COMMON_KEY_COLUMNS,
     RefusalCode.COVERAGE_INSUFFICIENT,
     RefusalCode.GROWTH_GAP_YEAR,

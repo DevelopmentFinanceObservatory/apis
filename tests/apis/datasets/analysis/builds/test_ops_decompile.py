@@ -254,6 +254,10 @@ _ROUND_TRIPS = [
             {"by": "recipient", "operation": "mean"},
             {"by": [], "allow_sparse": True},
             {"by": [{"role": "sector", "level": 1}]},
+            {
+                "by": "recipient",
+                "leave_out": [{"column": "sector", "values": ["CRSPurposeCode110"]}],
+            },
         )
     ),
     *(

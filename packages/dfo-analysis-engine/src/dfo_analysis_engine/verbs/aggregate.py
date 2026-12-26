@@ -39,6 +39,11 @@ Either path's exclusion, when it drops anything, is reported as a
 warning -- unit safety is load-bearing, so it is checked first, not folded
 into the reduction loop.
 
+`leave_out` takes named members out of a sum once all of that is settled for the
+whole (`dfo_analysis_engine.verbs.leave_out`). The coverage grid is read before they
+go, so a group they alone filled is no gap: it has no row in the result and is named
+in `AggregateResult.leaving_out`.
+
 Every function here raises a typed exception on refusal rather than
 returning one. `dfo_analysis_engine.run.engine_refusals.refusal_for_engine_error` maps
 them to a `Refusal` once, at the top.
@@ -48,8 +53,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import cast
+from dataclasses import dataclass, field, replace
+from typing import Any, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -108,6 +113,13 @@ from dfo_analysis_engine.kernel.keys import (
     years_held,
 )
 from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
+from dfo_analysis_engine.verbs.leave_out import (
+    Checked,
+    LeavingOut,
+    LeftOutColumn,
+    named_members,
+    without_members,
+)
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED
 from dfo_analysis_engine.vocabulary.sums import summed_total
 from dfo_analysis_engine.vocabulary.time_grain import span_label
@@ -475,6 +487,10 @@ class AggregateResult:
     in fewer of them than there are: the groups, or the entities behind them where a mean or a
     call with no grouped entity counts a missing year of one of them. None where `time_period` is
     grouped.
+
+    `leaving_out` is what `leave_out` took out of the sum, None without one. The
+    coverage counts then describe the whole's groups, and `group_summaries` the result's.
+    `reduced_rows` are the rows the reduction read, once every other was left out.
     """
 
     frame: Frame
@@ -499,6 +515,8 @@ class AggregateResult:
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
     years_held: YearsHeld | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    leaving_out: LeavingOut | None = field(default=None, metadata={NOT_A_FACT: True})
+    reduced_rows: pa.Table | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
@@ -514,6 +532,8 @@ class CheckedAggregateInput:
     `pooled` the roles the call pools (`pooled_roles`), `stat_vars` the distinct
     statistical variables of `frame`, and `table`, `resolved` and `exclusions` what
     `narrow_and_resolve` gave over `frame`, with the party exclusions first.
+    `leaving_out` is what `leave_out` then took out of `table`, None without one, and
+    `whole` the rows before it did, which the coverage grid reads.
     """
 
     frame: Frame
@@ -522,6 +542,8 @@ class CheckedAggregateInput:
     table: pa.Table
     resolved: ResolvedUnitAndFacets
     exclusions: Exclusions
+    whole: pa.Table
+    leaving_out: LeavingOut | None = None
 
 
 def checked_aggregate_input(
@@ -531,13 +553,15 @@ def checked_aggregate_input(
     aggregation: str,
     pinned_unit: UnitCell | None = None,
     memberships: Memberships | None = None,
+    leave_out: Sequence[LeftOutColumn[Any]] = (),
+    covers: Checked | None = None,
 ) -> CheckedAggregateInput:
     """Every refusal `run_aggregate` makes before it reduces a group, in the
     order it makes them, and the rows it reduces. `run_aggregate` calls this
     first, and `calls.checked_call` calls it, for `calls.call_verb` and
     `calls.move_facts` alike. Raises the exceptions `run_aggregate` documents for
-    the aggregation, `group_by`, `StatVar`, place-level, party-kind, unit, facet
-    and composed-unit checks.
+    the aggregation, `group_by`, `StatVar`, place-level, party-kind, unit, facet,
+    composed-unit and `leave_out` checks.
     """
     if aggregation not in AGGREGATIONS:
         raise UnsupportedAggregationError(aggregation)
@@ -555,6 +579,17 @@ def checked_aggregate_input(
     if not frame.num_rows:
         raise StatVarUnresolvedError(reason="the input frame carries no rows")
     pooled = pooled_roles(frame, group_by)
+    named = named_members(
+        frame,
+        leave_out,
+        columns=[
+            column
+            for column in entity_roles(frame)
+            if column in pooled and _iso_role(frame, column) is None
+        ],
+        covers=covers,
+        memberships=memberships,
+    )
     if memberships is None:
         require_one_place_level(frame, pooled)
     frame, party_exclusions = without_party_totals(frame, pooled, members=parties_of(memberships))
@@ -579,6 +614,11 @@ def checked_aggregate_input(
         frame, pinned_unit=pinned_unit, exclude_unitless=True
     )
     refuse_sum_over_composed_unit(aggregation, resolved.unit)
+    whole, leaving_out = table, None
+    if named:
+        table, leaving_out = without_members(
+            whole, named, settled_out=party_exclusions, memberships=memberships
+        )
     return CheckedAggregateInput(
         frame=frame,
         pooled=pooled,
@@ -586,6 +626,8 @@ def checked_aggregate_input(
         table=table,
         resolved=resolved,
         exclusions=combine_exclusions(party_exclusions, exclusions),
+        whole=whole,
+        leaving_out=leaving_out,
     )
 
 
@@ -597,6 +639,9 @@ class AggregateGrid:
     `expected_cell_count`, `present_cell_count`, `skipped_cell_count` and
     `realised_coverage_fraction` are the grid `AggregateResult` reports, and `floor_grid`
     the one the floor reads under `allow_sparse_breakdowns`, `None` when it reads that one.
+    Where `leave_out` took rows, `groups` groups those that stay, the grid counts every row
+    the whole reads, and `groups_left_empty` are the keys of the groups that lost every row,
+    sorted.
     """
 
     groups: Groups
@@ -605,6 +650,7 @@ class AggregateGrid:
     skipped_cell_count: int
     realised_coverage_fraction: float
     floor_grid: FloorGrid | None
+    groups_left_empty: tuple[tuple[tuple[str, str], ...], ...] = ()
 
 
 def aggregate_grid(
@@ -622,7 +668,16 @@ def aggregate_grid(
     # stat_var, time_period, or a role, always a plain, non-null string by
     # the frame grammar's normalisation. A column named twice groups
     # once.
-    groups = group_rows(table, tuple(dict.fromkeys(group_by)))
+    key_columns = tuple(dict.fromkeys(group_by))
+    groups = group_rows(table, key_columns)
+    whole = groups if checked.leaving_out is None else group_rows(checked.whole, key_columns)
+    emptied = (
+        set(_group_keys(whole.keys, key_columns, count=whole.count)).difference(
+            _group_keys(groups.keys, key_columns, count=groups.count)
+        )
+        if whole.count > groups.count
+        else ()
+    )
 
     # `expected_cell_count`'s cartesian product is computed over the rows
     # before `exclude_unitless` drops any, and `table` above has already had
@@ -637,7 +692,7 @@ def aggregate_grid(
     # would miss that undercount.
     pre_exclusion_table = table_before_unitless_exclusion(checked.frame, pinned_unit=pinned_unit)
     expected_cell_count = _grid_size(pre_exclusion_table, group_by)
-    present_cell_count = groups.count
+    present_cell_count = whole.count
     # With `allow_sparse_breakdowns` the floor reads the grid without the
     # breakdown columns, and the counts above still describe the input groups.
     counted = grid_columns(group_by, allow_sparse_breakdowns=allow_sparse_breakdowns)
@@ -653,10 +708,11 @@ def aggregate_grid(
             None
             if counted == group_by
             else FloorGrid(
-                present=group_rows(table, tuple(dict.fromkeys(counted))).count,
+                present=group_rows(checked.whole, tuple(dict.fromkeys(counted))).count,
                 expected=_grid_size(pre_exclusion_table, counted),
             )
         ),
+        groups_left_empty=tuple(sorted(emptied)),
     )
 
 
@@ -838,6 +894,10 @@ def reduce_aggregate(
             window=missing.window,
             zeros=missing.lines,
         ),
+        leaving_out=None
+        if checked.leaving_out is None
+        else replace(checked.leaving_out, groups_left_empty=grid.groups_left_empty),
+        reduced_rows=table,
     )
 
 
@@ -850,12 +910,15 @@ def run_aggregate(
     allow_sparse_breakdowns: bool = False,
     overlapping_reporters: frozenset[str] = frozenset(),
     memberships: Memberships | None = None,
+    leave_out: Sequence[LeftOutColumn[Any]] = (),
+    covers: Checked | None = None,
 ) -> AggregateResult:
     """Group `frame`'s rows by `group_by` and reduce each group's `value` with
     `aggregation`. See the module docstring for the coverage and unit/facet
     resolution rules. `overlapping_reporters` names the member provenances whose
     accounts overlap, which `AggregateResult.reporters_summed` counts. `memberships` is
-    `without_party_totals`'s `members`. See each
+    `without_party_totals`'s `members`. `leave_out` names members a sum leaves out, and
+    `covers` what each covers. See each
     raised exception's docstring for its refusal condition. Never raises a
     bare exception type. Every refusal condition below has its named class.
 
@@ -868,6 +931,8 @@ def run_aggregate(
         aggregation=aggregation,
         pinned_unit=pinned_unit,
         memberships=memberships,
+        leave_out=leave_out,
+        covers=covers,
     )
     grid = aggregate_grid(
         checked,

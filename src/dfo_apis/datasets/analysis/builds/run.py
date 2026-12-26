@@ -26,6 +26,7 @@ from dfo_apis.datasets.analysis.builds.findings import (
     TotalsCut,
 )
 from dfo_apis.datasets.frames.reporter_checks import MemberCoverage
+from dfo_apis.stores.database.stored_facts import LeftOutFacts
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,9 @@ class Run:
     # The years by which the run counts those without a row of each base version, `None` for a base
     # that has none counted.
     base_years: dict[str, BaseYears | None] = field(default_factory=dict)
+    # What each member that a sum leaves out covered, by the versions the sum read, its column and
+    # its name.
+    left_out: dict[tuple[tuple[str, ...], str, str], LeftOutFacts] = field(default_factory=dict)
 
     def version_of(self, content_version: str) -> str:
         """The version that the root of `content_version` reads, itself where it is no root's."""
