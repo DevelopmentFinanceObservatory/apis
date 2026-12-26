@@ -35,18 +35,25 @@ import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity.core import IdentityError
 from pydantic import MISSING
 
-from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, by_items, by_words, is_level
+from dfo_apis.datasets.analysis.builds.lines import (
+    PARTY_WORDS,
+    by_items,
+    by_words,
+    is_level,
+    pairs_of,
+)
 from dfo_apis.datasets.analysis.builds.reader_words import DATA
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.datasets.serving.builds.price_basis import series_prices
 from dfo_apis.datasets.serving.builds.publisher_names import LabelLookup, PublisherNames
+from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.stores.database.stored_facts import build_facts
 from dfo_apis.stores.database.v2_versions import Naming, Version, get_namings
 from dfo_apis.stores.specs.definition import public_definition
@@ -58,8 +65,10 @@ from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, fitted
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.records.steps import Step, VersionRef
 from dfo_data_tools.description.text.steps_text import (
+    PartyNouns,
     closed_name,
     cut_name,
+    describe_steps,
     lead_of,
     led_name,
     names_apart,
@@ -357,6 +366,19 @@ def resolved_variables(version: Version) -> tuple[str, ...]:
     return tuple(entry["ref"] for entry in trace.get("resolved_stat_vars") or ())
 
 
+def variable_count(version: Version) -> int | None:
+    """How many variables the rows of `version` have. `None` where a base version was stored
+    before builds counted the rows of each variable, or a calculation records none for its rows."""
+    if version.inputs:
+        written = len(build_facts(version.facts).variables)
+        coverage = version.facts.get("coverage")
+        rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
+        return written if written or rows == 0 else None
+    trace = (version.manifest or {}).get("trace")
+    counted = recorded_contributors(trace) if isinstance(trace, Mapping) else None
+    return None if counted is None else len(counted)
+
+
 def frame_variables(table: pa.Table) -> list[str]:
     """The bare id of each variable that the rows of `table` are under."""
     if STAT_VAR_COLUMN not in table.column_names:
@@ -386,10 +408,12 @@ def variable_labels(
     deadline: float | None,
     units: Iterable[str] = (),
     led: bool = True,
+    lineage: ReadLineage | None = None,
 ) -> dict[str, str]:
     """The labels that `written_labels` gives. A reader has its rows by then, so a failed read of
     the store or of a definition costs only the names: each id is then called `CALCULATED`. A
-    failed read of the graph costs only the names it gives."""
+    failed read of the graph costs only the names it gives. `lineage` is one that the caller
+    shares with another read of the version, in place of a read of `datasets`."""
     from dfo_apis.datasets.serving.builds.frame_record import STORE_FAILURES
 
     try:
@@ -397,7 +421,9 @@ def variable_labels(
             refs,
             codes=codes,
             version=None if version is None else naming_of(version),
-            lineage=None if datasets is None else stored_lineage(datasets, deadline=deadline),
+            lineage=stored_lineage(datasets, deadline=deadline)
+            if lineage is None and datasets is not None
+            else lineage,
             enrichment=_ReaderLabels(enrichment),
             deadline=deadline,
             units=units,
@@ -472,9 +498,7 @@ def written_labels(
         return labels
     if led:
         enrichment = PublisherNames(enrichment)
-    versions, definitions = lineage(
-        version, also=[ref.partition(".")[0] for ref in wanted if ref.startswith(_SUM)]
-    )
+    versions, definitions = lineage(version, also=summed_datasets(wanted))
     names: Mapping[str, str] = {}
     titles: Mapping[str, str] = {}
     output = _Output("")
@@ -530,11 +554,23 @@ class CalculationWords:
     name of each member its filters keep, by dcid. `steps` are its steps and those of every
     calculation under it, down to the base datasets, in one list whose last step gives its rows.
     No step has a count or a unit, which no definition states. They are `None` where a `growth`
-    starts or ends at a period that only a build knows."""
+    starts or ends at a period that only a build knows. `name` is what its rows are called, `None`
+    where its last step has no name."""
 
     titles: Mapping[str, str]
     labels: Mapping[str, str]
     steps: Sequence[Step] | None
+    name: str | None
+
+    def sentence(self, parties: PartyNouns) -> str | None:
+        """What the last step does and to what, in the words that the description of a card gives
+        that step, or `name` where the steps are not known. `parties` are the nouns of the parties
+        of each base version, by its id."""
+        if self.steps is None:
+            return None if self.name is None else as_label(self.name)
+        vocabulary = _vocabulary({**self.titles, **self.labels})
+        served = describe_steps(self.steps, vocabulary, parties=parties).served
+        return str(served[-1]["text"]) if served else None
 
 
 def calculation_words(
@@ -561,6 +597,7 @@ def calculation_words(
         titles={ref: name for ref, name in named.items() if ref in bases},
         labels={ref: name for ref, name in named.items() if ref not in bases},
         steps=_steps_under(last, calculation.steps),
+        name=step_names(calculation.steps, _vocabulary(named)).get(last),
     )
 
 
@@ -594,6 +631,9 @@ def _steps_under(last: str, steps: Sequence[Step]) -> list[Step] | None:
             params["order"] = "ascending" if stated.get("order") == "asc" else "descending"
             if isinstance(stated.get("limit"), int):
                 params["limit"] = stated["limit"]
+        elif "by" in stated:
+            paired = step.inputs is not MISSING
+            params["by"] = [*(pairs_of(stated["by"]) if paired else by_words(stated))]
         updated: dict[str, Any] = {"params": params or MISSING}
         if step.op == "compare" and step.inputs is not MISSING:
             # Each side of a comparison is stated, also where no filter narrows it to a party.
@@ -641,6 +681,11 @@ def named_facts(facts: Mapping[str, Any], labels: Mapping[str, str]) -> dict[str
         return _RESULT.sub(name, value)
 
     return {key: words(each) if key in _NAMED_FACTS else each for key, each in facts.items()}
+
+
+def summed_datasets(refs: Iterable[str]) -> list[str]:
+    """The dataset that each of `refs` that is a sum of one names."""
+    return [ref.partition(".")[0] for ref in refs if ref.startswith(_SUM)]
 
 
 def is_calculated(ref: str) -> bool:
@@ -843,6 +888,8 @@ def naming_of(version: Version) -> Naming:
         sentence=sentence if isinstance(sentence, str) else None,
         written_by=build_facts(version.facts).written_by,
         resolved=resolved_variables(version),
+        citation=cast("Sequence[Mapping[str, object]] | None", version.facts.get("citation")),
+        dimensions=cast("Sequence[Mapping[str, object]] | None", version.facts.get("dimensions")),
     )
 
 
@@ -863,6 +910,21 @@ def stored_lineage(datasets: DatasetStore, *, deadline: float | None) -> ReadLin
     ) -> tuple[dict[str, Naming], dict[str, Mapping[str, Any]]]:
         with datasets.transaction(deadline=deadline) as tx:
             return _read_lineage(tx, version, also=also)
+
+    return read
+
+
+def one_read(lineage: ReadLineage, *, also: Collection[str]) -> ReadLineage:
+    """`lineage`, read once with the datasets `also` for every reader of one version."""
+    held: list[tuple[dict[str, Naming], dict[str, Mapping[str, Any]]]] = []
+    every = frozenset(also)
+
+    def read(
+        version: Naming, *, also: Collection[str]
+    ) -> tuple[dict[str, Naming], dict[str, Mapping[str, Any]]]:
+        if not held:
+            held.append(lineage(version, also=every.union(also)))
+        return held[0]
 
     return read
 
@@ -909,9 +971,12 @@ __all__ = [
     "labels_under",
     "named_facts",
     "naming_of",
+    "one_read",
     "resolved_variables",
     "step_names",
     "stored_lineage",
+    "summed_datasets",
+    "variable_count",
     "variable_labels",
     "written_labels",
 ]

@@ -242,6 +242,8 @@ def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, st
     read = named([_step("g", "growth", "aid", operation="percent", period=period)], words=True)
 
     assert read.steps is None and read.titles[_AID] == "Gross ODA"
+    # The version then states the name of its result in place of the step.
+    assert read.sentence({}) == "Change in gross ODA"
 
 
 @pytest.mark.parametrize(

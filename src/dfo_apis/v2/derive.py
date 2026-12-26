@@ -137,7 +137,7 @@ from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.codes import v2_code
 from dfo_apis.v2.contract import input_bounds
-from dfo_apis.v2.datasets import stored_definition
+from dfo_apis.v2.datasets import between_parties, stored_definition
 from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
 from dfo_apis.v2.problems import ProblemError, next_request
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -254,13 +254,7 @@ class _Tree:
 
 def _tree(runtime: DatasetsRuntime) -> _Tree:
     """An empty tree, over the bound release's code index."""
-
-    def between_parties(variable: str) -> bool:
-        with runtime.request_scope():
-            code_index = runtime.definition_deps().code_index
-            return line_rules.variables_between_parties(code_index)(variable)
-
-    return _Tree(between_parties=between_parties)
+    return _Tree(between_parties=between_parties(runtime))
 
 
 def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, bytes]:

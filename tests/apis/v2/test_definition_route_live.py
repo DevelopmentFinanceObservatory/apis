@@ -157,6 +157,16 @@ def test_a_new_definition_answers_201_then_200(client: TestClient):
         "id": dataset_id,
         "kind": "base",
         "definition": canonical,
+        "as_input": {
+            "columns": [
+                {"name": "provider", "state": "unstated"},
+                {"name": "recipient", "state": "single"},
+            ],
+            "kind": "points",
+            "spans": False,
+            "positions": False,
+            "depth": 0,
+        },
         "latest_version": None,
         "links": {"versions": f"/v2/datasets/{dataset_id}/versions"},
     }

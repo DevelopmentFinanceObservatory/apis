@@ -140,7 +140,12 @@ from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize, prepare_defini
 from dfo_apis.v2.builds import serving_release, store_definition
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import document
-from dfo_apis.v2.datasets import dataset_body, served_definition, stored_definition
+from dfo_apis.v2.datasets import (
+    between_parties,
+    dataset_body,
+    served_definition,
+    stored_definition,
+)
 from dfo_apis.v2.derive import check_held_inputs, check_restored, derive_definition
 from dfo_apis.v2.edit_checks import (
     EditChecks,
@@ -262,7 +267,12 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             raise _input_missing(missing, canonical=canonical, at=inputs_at) from None
     serving = serving_release(runtime)
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-        content = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
+        content = dataset_body(
+            tx,
+            served_definition(tx, dataset_id),
+            serving=serving,
+            observed_between_parties=between_parties(runtime),
+        )
     if whole is not None:
         content["whole"] = whole
     if stored is V2Stored.NEW:
