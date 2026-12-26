@@ -786,6 +786,7 @@ def dataset_body(
             head,
             serving=serving,
             now=v2_versions.database_now(tx),
+            version=latest,
         )
         body["latest_version"] = version_ref(
             latest, data_built_at=v2_versions.data_built_at(tx, latest), stale=stale is not None

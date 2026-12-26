@@ -124,13 +124,15 @@ _KNOWN = NativePrices(
 
 def test_the_body_has_every_stored_member_but_what_the_build_keeps_for_itself():
     kept = BuildFacts(
+        rules=1,
+        declared="0123456789abcdef",
         check=CheckFacts(rules=1, tries=1, tried_under=2, tried_at=_AT),
         amounts=stored_amounts(_KNOWN),
         variables={
             "ops_a": VariableFacts(step="gap", kind="ratio"),
             "ops_b": VariableFacts(amount=SeriesAmount("local", "constant")),
         },
-        years_reported={},
+        years_reported={_CV: {"country/DEU": [[2016, 2017]]}},
     )
     document = stored_facts(
         rows_sha256="0" * 64, coverage={}, series=[], files={}, sentence="Aid", build=kept

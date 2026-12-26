@@ -16,7 +16,9 @@ that the graph holds and their publisher does not (`known_wrong`), by series, pl
 
 from __future__ import annotations
 
+import hashlib
 import importlib.resources
+import json
 import tomllib
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -214,6 +216,48 @@ def rate_currency(series: str) -> RateCurrency | None:
     return _listed()["exchange_rates"].get(series)
 
 
+@cache
+def _entries() -> dict[str, list[object]]:
+    """Every entry of the file by each series, collection or other key it is listed under, with what
+    the registry declares of the prices of a series and the provenances it excludes one under."""
+    found: dict[str, list[object]] = {}
+    for section, held in _listed().items():
+        if isinstance(held, Mapping):
+            listed = [([name], each) for name, each in held.items()]
+        else:
+            rows = [{"series": each} if isinstance(each, str) else each for each in held]
+            listed = [
+                (
+                    [row["series"]] if isinstance(row["series"], str) else row["series"],
+                    {name: row[name] for name in row.keys() - {"series", "source", "checked"}},
+                )
+                for row in rows
+            ]
+        for names, entry in listed:
+            for name in names:
+                found.setdefault(name, []).append([section, entry])
+    registry = load_registry()
+    for series, declared in registry.series_declarations().items():
+        found.setdefault(series, []).append(["registry", declared.measurement_qualifier])
+    for series, provenances in registry.excluded_series().items():
+        found.setdefault(series, []).append(["excluded", sorted(provenances)])
+    return found
+
+
+def declared_digest(names: Collection[str]) -> str:
+    """A digest of everything declared for the series and the provenances `names`, and for the
+    places of their collections in local currency. Empty where nothing is, as for most series."""
+    found: dict[str, object] = {name: _entries()[name] for name in {*names} & _entries().keys()}
+    for amount in [each for name in found if (each := declared_amount([name]))]:
+        if places := _places_listed(amount) or shared_currencies(amount):
+            found[f"{amount.collection}, {amount.prices}"] = places
+    if "provenance/IMFWorldEconomicOutlook" in names:
+        found["euro"] = euro_since()
+    return (
+        hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()[:16] if found else ""
+    )
+
+
 __all__ = [
     "LocalBaseYears",
     "RateCurrency",
@@ -223,6 +267,7 @@ __all__ = [
     "WrongTreatment",
     "base_year_not_checked",
     "declared_amount",
+    "declared_digest",
     "declared_unit",
     "euro_since",
     "in_constant_dollars",

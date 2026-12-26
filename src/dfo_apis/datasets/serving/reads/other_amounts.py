@@ -3,7 +3,7 @@ that has them. Both doors refuse by it."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Final, cast
@@ -15,6 +15,7 @@ from dfo_apis.datasets.wire.warnings import (
     UNIT_NOT_AS_STATED_SEVERITY,
 )
 from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
@@ -167,6 +168,30 @@ def declared_names(refs: Sequence[str], shape: Mapping[str, object]) -> list[str
     return [*map(bare_dcid, refs), population, measure, "|".join(five_tuple)]
 
 
+def names_read(manifest: Mapping[str, Any] | None) -> frozenset[str]:
+    """The names that a table can declare something by, of the series and the provenances that the
+    base version with `manifest` read."""
+    trace = (manifest or {}).get("trace") or {}
+    identity = ((manifest or {}).get("definition") or {}).get("identity") or {}
+    refs = refs_from_resolved_stat_vars(trace.get("resolved_stat_vars") or [])
+    named = declared_names(refs, identity.get("shape") or {})
+    return frozenset([*named, *map(bare_dcid, source_refs_of(trace))])
+
+
+def names_under(
+    level: Iterable[Version], read: Callable[[Collection[str]], Iterable[Version]]
+) -> frozenset[str]:
+    """`names_read` of each version of `level`, or of the base versions under it. `read` gives the
+    rows of versions and is asked once for each level of inputs."""
+    names, seen = frozenset[str](), set[str]()
+    while level := list(level):
+        names = names.union(*(names_read(each.manifest) for each in level if not each.inputs))
+        below = {each for version in level for each in version.inputs.values()} - seen
+        seen |= below
+        level = read(below)
+    return names
+
+
 def declared_series(names: Sequence[str]) -> str | None:
     """The indicator that a series is declared as, by its variable, its population type or its
     measure. `None` for one that is declared by a five-tuple, which holds unlike series."""
@@ -184,6 +209,8 @@ def shape_member(shape: Mapping[str, object], name: str) -> str:
 __all__ = [
     "declared_names",
     "declared_series",
+    "names_read",
+    "names_under",
     "other_amounts_caution",
     "refuse_other_amounts",
     "refuse_relabelled",

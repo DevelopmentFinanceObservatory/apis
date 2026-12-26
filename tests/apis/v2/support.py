@@ -14,7 +14,13 @@ import jsonschema
 import yaml
 from fastapi.testclient import TestClient
 
-from dfo_apis.stores.database.stored_facts import BUILD, FACTS_FORMAT, BuildFacts, build_facts
+from dfo_apis.stores.database.stored_facts import (
+    BUILD,
+    BUILD_RULES,
+    FACTS_FORMAT,
+    BuildFacts,
+    build_facts,
+)
 
 if TYPE_CHECKING:
     from dfo_apis.v2.edit_checks import EditChecks
@@ -50,9 +56,13 @@ def schema_errors(schema_name: str, body: object) -> list[str]:
     return [f"{list(error.absolute_path)}: {error.message}" for error in errors]
 
 
-def facts_of(*, build: BuildFacts | None = None, **members: object) -> dict[str, Any]:
-    """The facts of a version as a row stores them, with only the `members` a test needs."""
-    return {"facts_format": FACTS_FORMAT, **members, BUILD: (build or BuildFacts()).document}
+def facts_of(
+    *, build: BuildFacts | None = None, rules: int = BUILD_RULES, **members: object
+) -> dict[str, Any]:
+    """The facts of a version as a row stores them, made under the build `rules`, with only the
+    `members` a test needs."""
+    stated = (build or BuildFacts()).model_copy(update={"rules": rules})
+    return {"facts_format": FACTS_FORMAT, **members, BUILD: stated.document}
 
 
 @functools.cache

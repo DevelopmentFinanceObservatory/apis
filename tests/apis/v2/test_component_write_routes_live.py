@@ -32,6 +32,7 @@ from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import provider, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
+from dfo_apis.stores.database.stored_facts import BUILD_RULES
 from dfo_apis.stores.database.v2_versions import (
     RecordedFile,
     get_version,
@@ -241,6 +242,7 @@ def test_a_current_read_states_freshness_on_what_follows_its_dataset(
         "activation": None,
         "read_at": _sql("SELECT clock_timestamp()")[0][0].isoformat(),
         "rules": SHARED_AMOUNTS_RULES,
+        "build_rules": BUILD_RULES,
         "of_a_later_image": True,
     }
     _sql(

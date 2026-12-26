@@ -72,6 +72,7 @@ from dfo_apis.stores.database.definition_rows import DefinitionRow, write_defini
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.stored_facts import BUILD_RULES
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.errors import (
@@ -1935,7 +1936,10 @@ def test_a_rebuild_of_the_same_rows_returns_the_same_version(store, tmp_path):
     assert "requested" not in body and "changed" not in body
 
 
-def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_path):
+@pytest.mark.parametrize(
+    ("rules", "changed"), [(BUILD_RULES, []), (BUILD_RULES - 1, ["build_rule"])]
+)
+def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_path, rules, changed):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     # Give the stored version another id and digest, as one built from other rows.
@@ -1945,9 +1949,11 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
         "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
         "release_read_at, facts, files, expires_at) "
         "SELECT %s, dataset_id, built_at, read_at, release, release_read_at, "
-        'facts || \'{"rows_sha256": "other"}\', files, expires_at FROM datasets.v2_version '
-        "WHERE id = %s",
+        "facts || '{\"rows_sha256\": \"other\"}' || jsonb_build_object('build', "
+        "facts->'build' || jsonb_build_object('rules', %s::int)), files, expires_at "
+        "FROM datasets.v2_version WHERE id = %s",
         old,
+        rules,
         cv,
     )
     _sql(
@@ -1962,7 +1968,7 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
     assert rebuilt.status_code == 201
     body = rebuilt.json()
     assert body["id"] == cv
-    assert (body["requested"], body["rows_changed"], body["changed"]) == (old, True, [])
+    assert (body["requested"], body["rows_changed"], body["changed"]) == (old, True, changed)
     assert not schema_errors("VersionFacts", body), schema_errors("VersionFacts", body)
 
 

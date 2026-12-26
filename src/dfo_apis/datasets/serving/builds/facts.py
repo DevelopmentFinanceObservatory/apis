@@ -58,6 +58,7 @@ from dfo_apis.datasets.serving.builds.native_units import (
 )
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
 from dfo_apis.datasets.serving.builds.publisher_names import PublisherNames, with_publisher_names
+from dfo_apis.datasets.serving.reads.other_amounts import names_read
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     ServeDeps,
     refs_from_resolved_stat_vars,
@@ -82,14 +83,15 @@ from dfo_apis.datasets.wire.models.manifest import (
     WarningModel,
 )
 from dfo_apis.datasets.wire.records.versions import log_description_build_failure
-from dfo_apis.stores.database.stored_facts import BuildFacts, stored_facts
+from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, stored_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
+from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, manifest_facts_document
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_digest
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
@@ -857,7 +859,11 @@ def version_facts(
         party_totals_left_out=None
         if party_totals_left_out is None
         else [{"id": ref, "label": _label(fields, ref)} for ref in party_totals_left_out],
-        build=BuildFacts(amounts=stored_amounts(prices)),
+        build=BuildFacts(
+            rules=BUILD_RULES,
+            declared=declared_digest(names_read(manifest_facts_document(described.facts))),
+            amounts=stored_amounts(prices),
+        ),
     )
 
 

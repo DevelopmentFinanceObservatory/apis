@@ -28,6 +28,14 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import RateCur
 FACTS_FORMAT = 2
 """The `facts_format` of every stored document."""
 
+BUILD_RULES = 1
+"""The version of the rules by which a build makes rows. It is raised with a change of code that can
+give a dataset other rows from the same reads. Each version states the one it was made under
+(`BuildFacts.rules`): the latest version of a dataset with a lower one is built again
+(`staleness.StaleReason.RULES`), and a rebuild of one by its id builds under today's. The rules of
+the check for a double count, which change no rows, have a number of their own
+(`memberships.SHARED_AMOUNTS_RULES`)."""
+
 BUILD = "build"
 """The member of the document that holds `BuildFacts`."""
 
@@ -144,25 +152,27 @@ class BaseYearFacts(_Member):
 
 
 class BuildFacts(_Member):
-    """What a build records and no route serves. A base version records its `amounts` alone.
+    """What a build records and no route serves. A base version records its `rules`, `declared` and
+    `amounts` alone.
 
+    - `rules`: the `BUILD_RULES` the version was made under, 0 for an import of a v1 version.
+    - `declared`: the digest of what the declared tables of prices, wrong figures and exclusions had
+      for the series under the version (`series_prices.declared_digest`).
     - `check`: how the check of its amounts ended.
     - `amounts`: what is known of the native units of money of its rows. A reader names the units by
       it, and a calculation over the version starts from it (`frame_facts`).
     - `variables`: every variable of a calculation's rows, by id.
     - `years_reported`: the years that a mean, a lowest value, a total over years or a growth
-      counts as zero where a line has no row, empty where no step counts such a year. `None` where
-      the rows with a value alone were read.
-    - `sums_cover_years`: the period of a sum over years reaches over the years without a row that
-      count as zero.
+      counts as zero where a line has no row, empty where no step counts such a year.
     - `base_year_unchecked`: the places of the caution on base years.
     """
 
+    rules: int = 0
+    declared: str = ""
     check: CheckFacts | None = None
     amounts: AmountsFacts | None = None
     variables: Mapping[str, VariableFacts] = {}
-    years_reported: ReportedYears | None = None
-    sums_cover_years: bool = False
+    years_reported: ReportedYears = {}
     base_year_unchecked: BaseYearFacts | None = None
 
     @property
@@ -216,15 +226,20 @@ def stored_facts(
     }
 
 
+_OF_THE_STATEMENT = ("rules", "check", "base_year_unchecked")
+"""The members of `BuildFacts` that a `Statement` has."""
+
+
 @dataclass(frozen=True, slots=True)
 class Statement:
     """What a version states of its figures that another build of the same rows can state
-    otherwise: its `warnings`, the period that its `resolved_periods` show, how the check of its
-    amounts ended, and the places of its caution on base years. Every other member is bound to the
-    rows or to the files, which print it."""
+    otherwise: its `warnings`, the period that its `resolved_periods` show, the `rules` of that
+    build, how the check of its amounts ended, and the places of its caution on base years. Every
+    other member is bound to the rows or to the files, which print it."""
 
     warnings: Sequence[Mapping[str, object]] = ()
     resolved_periods: Mapping[str, object] | None = None
+    rules: int = 0
     check: CheckFacts | None = None
     base_year_unchecked: BaseYearFacts | None = None
 
@@ -235,6 +250,7 @@ class Statement:
         return cls(
             warnings=cast("Sequence[Mapping[str, object]]", facts.get("warnings") or ()),
             resolved_periods=cast("Mapping[str, object] | None", facts.get("resolved_periods")),
+            rules=build.rules,
             check=build.check,
             base_year_unchecked=build.base_year_unchecked,
         )
@@ -242,21 +258,28 @@ class Statement:
     def over(self, facts: Mapping[str, object]) -> dict[str, object]:
         """The stored `facts` with this statement in place of theirs. A member that this instance
         does not know stays."""
-        of_build = BuildFacts(check=self.check, base_year_unchecked=self.base_year_unchecked)
+        of_build = BuildFacts(
+            rules=self.rules, check=self.check, base_year_unchecked=self.base_year_unchecked
+        )
         build = cast("Mapping[str, object]", _in_format(facts).get(BUILD, {}))
         stated = {"warnings": self.warnings or None, "resolved_periods": self.resolved_periods}
         return {
             **{name: value for name, value in facts.items() if name not in stated},
             **{name: value for name, value in stated.items() if value is not None},
             BUILD: {
-                **{
-                    name: value
-                    for name, value in build.items()
-                    if name not in ("check", "base_year_unchecked")
-                },
+                **{name: value for name, value in build.items() if name not in _OF_THE_STATEMENT},
                 **of_build.document,
             },
         }
+
+
+def bound_facts(facts: Mapping[str, object]) -> BuildFacts:
+    """What the build with the stored `facts` recorded of its rows and files, which name them by it:
+    all but the members of its `Statement`."""
+    blank = BuildFacts()
+    return build_facts(facts).model_copy(
+        update={name: getattr(blank, name) for name in _OF_THE_STATEMENT}
+    )
 
 
 def _in_format(facts: Mapping[str, object]) -> Mapping[str, object]:
@@ -285,6 +308,7 @@ def build_facts(facts: Mapping[str, object]) -> BuildFacts:
 
 __all__ = [
     "BUILD",
+    "BUILD_RULES",
     "FACTS_FORMAT",
     "AmountsFacts",
     "BaseYearFacts",
@@ -300,6 +324,7 @@ __all__ = [
     "Statement",
     "StoredFactsError",
     "VariableFacts",
+    "bound_facts",
     "build_facts",
     "public_facts",
     "stored_facts",

@@ -219,8 +219,8 @@ up: the checks of `run.amounts`, the facts of series, places and parties that th
 the refusal of amounts in the currencies of several places, or at a place whose series have no one
 base year (`run.checked_calls`), and the caution where that cannot be checked
 (`kernel.compared_units`). Whoever changes a check, or a declared fact such as a row of
-`NESTINGS` in the code index or of `series_prices.toml`, raises it in the same change where that
-alters what is refused or cautioned. A caller stores it with a result, so that one checked under
+`NESTINGS` in the code index, raises it in the same change where that alters what is refused or
+cautioned. A caller stores it with a result, so that one checked under
 earlier rules can be told."""
 
 

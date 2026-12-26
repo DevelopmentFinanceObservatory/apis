@@ -58,8 +58,7 @@ An input whose definition says nothing of a party, such as aid to Kenya, which n
 the group totals of that party among its rows. Every step reads such an input without them, as the
 definition that opens the party is built by default (`serving.builds.unstated_parties`,
 `StoredVersions.stored_frame`). The facts name the parties left out, and a warning says how many rows
-(`cut_warnings`). A rebuild of a version computed over every row reads every row again
-(`Recorded.keeps_unstated_totals`).
+(`cut_warnings`).
 
 A sum also needs the members of each total, to tell whether the parties beside it stand for it
 (`dfo_analysis_engine.kernel.party_totals`). `counted_twice.total_members` gives them from the code
@@ -336,13 +335,12 @@ from dfo_apis.datasets.serving.builds.publication import (
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.unstated_parties import (
-    reads_without_totals,
     unstated_parties,
 )
 from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
-from dfo_apis.datasets.serving.reads.other_amounts import stored_amounts_caution
+from dfo_apis.datasets.serving.reads.other_amounts import names_under, stored_amounts_caution
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.versions.manifests.description_facts import CONVERSION_GAP_CODES
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
@@ -362,6 +360,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.stored_facts import (
+    BUILD_RULES,
     BaseYearFacts,
     BuildFacts,
     ReportedYears,
@@ -389,6 +388,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.code_index.views.additivity import is_ratio
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_digest
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FIRST_YEAR_COLUMN, LAST_YEAR_COLUMN
 from dfo_data_tools.materialise.frames.statistics import (
@@ -571,49 +571,32 @@ class Recorded:
     """What a rebuild reads as its version recorded it: the latest period of its relative
     periods and each `growth` start, or `None` and empty for a tree with none, and the
     `resolved_periods` document they were read from, which `resolution` carries forward.
-    `keeps_unstated_totals` says that the version was computed over the group totals of the parties
-    its inputs leave unstated. `version_id` is the version the rebuild is of. A rebuild that gives it
-    again keeps its figures with a caution, where any other version is refused (`shared_series`).
-    `years_reported` are the years its donors reported in, by which it averaged over years
-    (`absent_years`), empty for one that averaged the years with a row alone, and `None` for a
-    build that is no rebuild. `states_years` says that the version has the member for them, empty or
-    not, which its rebuild then writes too. `sums_cover_years` says that its sums over years cover
-    those that count as zero, as those of a build that is no rebuild do."""
+    `version_id` is the version the rebuild is of. A rebuild that gives it again keeps its figures
+    with a caution, where any other version is refused (`shared_series`). `years_reported` are the
+    years its donors reported in, by which it counted those without a row (`absent_years`), empty
+    for one that counted none. They are `None` for a build that is no rebuild, and for a rebuild of
+    a version made under other build rules (`stored_facts.BUILD_RULES`), which builds under today's
+    and so can give another version."""
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
     document: Mapping[str, Any] = field(default_factory=dict)
-    keeps_unstated_totals: bool = False
     version_id: str | None = None
     years_reported: ReportedYears | None = None
-    states_years: bool = False
-    sums_cover_years: bool = True
 
     @classmethod
     def of(cls, version: Version | None) -> Recorded:
         """What `version` recorded, and nothing for a build that is no rebuild."""
         if version is None:
             return cls()
-        keeps = not reads_without_totals(version.facts)
         built = build_facts(version.facts)
-        reported = built.years_reported or {}
-        states = built.years_reported is not None
-        cover = built.sums_cover_years
+        reported = built.years_reported if built.rules == BUILD_RULES else None
         resolved_periods = cast("Mapping[str, Any] | None", version.resolved_periods)
         if not resolved_periods:
-            return cls(
-                keeps_unstated_totals=keeps,
-                version_id=version.version_id,
-                years_reported=reported,
-                states_years=states,
-                sums_cover_years=cover,
-            )
+            return cls(version_id=version.version_id, years_reported=reported)
         return cls(
-            keeps_unstated_totals=keeps,
-            years_reported=reported,
-            states_years=states,
-            sums_cover_years=cover,
             version_id=version.version_id,
+            years_reported=reported,
             period=resolved_periods.get("period"),
             growth_from=dict(resolved_periods.get("from") or {}),
             document=dict(resolved_periods),
@@ -726,8 +709,6 @@ class StoredVersions:
     latest_asked: LatestAsked | None = None
     # The years donors reported that a rebuild repeats, `None` for a build that reads the coverage.
     recorded_years: ReportedYears | None = None
-    # Whether a sum over years covers those that count as zero (`Recorded.sums_cover_years`).
-    sums_cover_years: bool = True
     # The graph release that `coverage` is of.
     release: str | None = None
     # The years donors reported that the averages of a run read (`zero_years`).
@@ -1214,6 +1195,8 @@ class StoredVersions:
     def _computed_again(
         self, version: Version, *, permit: Permit, ledger: ByteLedger | None
     ) -> _ComputedAgain | None:
+        if build_facts(version.facts).rules != BUILD_RULES:
+            raise InputUnreadable(f"version {version.version_id} was made under other build rules")
         versions = self.stored_inputs.below(version)
         definition, lines = self.stored_inputs.calculation(version)
         steps = definition["steps"]
@@ -1221,9 +1204,7 @@ class StoredVersions:
         source = replace(
             self.reading(definition, lines=lines, period=recorded.period),
             compares=True,
-            keeps_unstated_totals=recorded.keeps_unstated_totals,
             recorded_years=recorded.years_reported,
-            sums_cover_years=recorded.sums_cover_years,
         )
         source._read_again(versions, permit=permit, ledger=ledger)
         if (
@@ -1866,7 +1847,7 @@ class StoredVersions:
                 return None
             return min(run[0][0] for run in years), max(run[-1][1] for run in years)
 
-        years = counted_years(
+        return counted_years(
             read,
             self._definition(version.dataset_id),
             reported=functools.cache(reported),
@@ -1874,7 +1855,6 @@ class StoredVersions:
             received=functools.cache(received),
             newest=None if version.release == self.release else int(to or 0),
         )
-        return None if years is None else replace(years, in_sums=self.sums_cover_years)
 
     def is_ratio(self, unit: UnitCell) -> bool:
         """Whether the values in `unit` are ratios (`additivity.is_ratio`), which a step may not add
@@ -2612,9 +2592,7 @@ def build_derived(
         enrichment=deps.enrichment,
         groupby_index=deps.code_index,
         deadline=deps.deadline,
-        keeps_unstated_totals=recorded.keeps_unstated_totals,
         recorded_years=recorded.years_reported,
-        sums_cover_years=recorded.sums_cover_years,
         release=release.release_id,
         coverage=deps.coverage.current,
         checks_codes=_checks_amounts(definition["steps"]),
@@ -2641,8 +2619,6 @@ def build_derived(
     inputs = {name: version.version_id for name, version in sorted(versions.items())}
     input_ids = sorted(set(inputs.values()))
     observation = release_observation(release, read_at=read_at)
-    # Hashed by the inputs' definitions and facts, which `staleness` reads as well, so a dataset it
-    # finds computed over every row gets another version.
     without_totals = any(
         source.unstated_parties(source.version(version_id)) for version_id in input_ids
     )
@@ -2944,7 +2920,6 @@ def build_derived(
             and not unchecked
             and not source.follows_open(definition, versions),
         )
-        states_years = recorded.version_id is None or recorded.states_years
         facts = derived_facts(
             chunks,
             rows_sha256=rows_sha256,
@@ -2955,15 +2930,18 @@ def build_derived(
             continuing=continuing,
             price_basis=prices.named_basis(),
             warnings=reader_words.zero_years_said_once(warnings),
-            party_totals_left_out=None
-            if recorded.keeps_unstated_totals
-            else [labelled(party, fields) for party in totals],
+            party_totals_left_out=[labelled(party, fields) for party in totals],
             build=BuildFacts(
+                rules=BUILD_RULES,
+                declared=declared_digest(
+                    names_under(
+                        map(source.version, input_ids), lambda ids: map(source.version, ids)
+                    )
+                ),
                 check=check.stated,
                 amounts=stored_amounts(known.stored_prices),
                 variables=in_rows,
-                years_reported=source.years_reported if states_years else None,
-                sums_cover_years=recorded.sums_cover_years,
+                years_reported=source.years_reported,
                 base_year_unchecked=base_year,
             ),
         )
@@ -3747,7 +3725,7 @@ def derived_facts(
     build chose. A row `continuing` admits folds into the `series` entry it continues and into
     `series_total` (`facts.folded_series`). `price_basis` gives that of its native units of money
     by `stat_var` (`NativePrices.named_basis`). `party_totals_left_out` are the group totals its
-    inputs were read without, `None` for a version computed over them."""
+    inputs were read without."""
     statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
     for chunk in chunks():

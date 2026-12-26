@@ -15,10 +15,12 @@ A refusal keeps the time its build began to read (`read_at`) and stands only whi
 stale mark later than that. Every mark moves the time of the one before (`v2_versions.mark_stale`), so
 a mark lifts a refusal whichever of the two commits first.
 
-A refusal does not know the code that judged it. A correction of the checks, or of the prices declared
-for a series (`series_prices`), raises
-`SHARED_AMOUNTS_RULES`, and any other correction that could change the judgment, such as one of a
-definition the checks read from the graph between two releases, needs `admin mark-stale`.
+A refusal states the rules it was judged by: those of the check of amounts, which a correction of
+the checks raises (`SHARED_AMOUNTS_RULES`), those by which a build makes rows
+(`stored_facts.BUILD_RULES`), and what the declared tables have for the series of its inputs
+(`series_prices.declared_digest`). Any other correction that could
+change the judgment, such as one of a definition the checks read from the graph between two
+releases, needs `admin mark-stale`.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from typing import Any, cast
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.wire.shared_amounts import certain_cause
+from dfo_apis.stores.database.stored_facts import BUILD_RULES
 from dfo_apis.stores.database.v2_versions import Dataset
 
 
@@ -44,6 +47,8 @@ class Refusal:
     activation: int | None
     read_at: datetime
     rules: int = SHARED_AMOUNTS_RULES
+    build_rules: int = BUILD_RULES
+    declared: str = ""
 
     @classmethod
     def of(cls, dataset: Dataset) -> Refusal | None:
@@ -56,6 +61,8 @@ class Refusal:
             activation=stored["activation"],
             read_at=datetime.fromisoformat(stored["read_at"]),
             rules=stored["rules"],
+            build_rules=stored.get("build_rules", 0),
+            declared=stored.get("declared", ""),
         )
 
     @property
@@ -66,19 +73,23 @@ class Refusal:
             "activation": self.activation,
             "read_at": self.read_at.isoformat(),
             "rules": self.rules,
+            "build_rules": self.build_rules,
+            "declared": self.declared,
         }
 
     @property
     def cause(self) -> str:
         return certain_cause(self.problem) or ""
 
-    def stands(self, dataset: Dataset, *, activation: int | None) -> bool:
-        """Whether a build of `dataset` under the release of `activation` and today's rules would
-        judge the same inputs alike: that release is no later than the one of the refused build, and
-        the dataset was not marked stale since that build began to read. A release with no activation,
-        or none known, counts as the same."""
+    def stands(self, dataset: Dataset, *, activation: int | None, declared: str) -> bool:
+        """Whether a build of `dataset` under the release of `activation`, today's rules and what is
+        `declared` for the series of its inputs would judge the same inputs alike: that release is
+        no later than the one of the refused build, and the dataset was not marked stale since that
+        build began to read. A release with no activation, or none known, counts as the same."""
         return (
             self.rules == SHARED_AMOUNTS_RULES
+            and self.build_rules == BUILD_RULES
+            and self.declared == declared
             and (dataset.stale_at is None or dataset.stale_at <= self.read_at)
             and (activation is None or self.activation is None or activation <= self.activation)
         )

@@ -30,7 +30,6 @@ from dfo_apis.datasets.runtime.config import (
     DatasetsConfigError,
 )
 from dfo_apis.datasets.serving.builds import component_retention
-from dfo_apis.datasets.serving.builds.admission import build_refusal
 from dfo_apis.datasets.serving.builds.expiry import (
     delete_marked,
     delete_orphaned_registrations,
@@ -38,7 +37,6 @@ from dfo_apis.datasets.serving.builds.expiry import (
     mark_expired,
 )
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, RecoveredKeeps, recover_keeps
-from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.share_holds import (
     holders_to_repair,
     live_slot_pass_enabled,
@@ -46,10 +44,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 )
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
-    StaleReason,
-    check_due,
-    dataset_build_reason,
-    due_mode,
+    judge,
 )
 from dfo_apis.datasets.serving.builds.takedown import (
     API_VERSION,
@@ -84,7 +79,6 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JOB_KINDS,
     KEEP_RETRY_AFTER,
     LiveJobStore,
-    rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
@@ -795,36 +789,28 @@ def map_components_command(
 def stale_live_datasets(
     store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
 ) -> list[tuple[str, str]]:
-    """The live datasets a build is due for (`staleness.dataset_build_reason`), oldest first, each
-    with the mode of that build (`staleness.due_mode`), regardless of holder kind. A dataset a block refuses (`admission.build_refusal`, by id alone, since this process can have no release) is
-    left out, since no build of it publishes, and so is one whose next version would be refused again
-    (`staleness.StaleReason.REFUSED`), unless a build has recorded a later release since
-    (`v2_versions.newest_activation`). Of that one the check of the version it keeps is due
-    (`staleness.check_due`). A `datasets_live_versions_refused` line counts and names every
-    dataset whose charts keep an earlier version while the refusal of the next one stands."""
+    """The stale live datasets that a build is due for (`staleness.judge`), oldest first, each
+    with the mode of that build, regardless of holder kind. A dataset a block refuses, by id alone,
+    since this process can have no release, has none due, and one whose next version would be
+    refused again has the check of the version it keeps alone. A version that is withdrawn or
+    expired makes no build due here by itself: the next request asks for it. A
+    `datasets_live_versions_refused` line counts and names every dataset whose charts keep an
+    earlier version while the refusal of the next one stands."""
     stale: list[tuple[v2_versions.Dataset, str]] = []
     refused: list[str] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
+        # This process has no release, and a refusal stands until a build has recorded a later one.
+        newest = v2_versions.newest_activation(tx)
         for dataset_id in discover(tx):
             head = v2_versions.get_head(tx, dataset_id)
             if head is None or head.dataset.latest_version is None:
                 continue
-            reason = dataset_build_reason(tx, head, serving=None, now=now)
-            if reason is None or build_refusal(tx, dataset_id, by_content=False):
-                continue
-            refusal = Refusal.of(head.dataset)
-            if (
-                reason is not StaleReason.REFUSED
-                or refusal is None
-                or not refusal.stands(head.dataset, activation=v2_versions.newest_activation(tx))
-            ):
-                stale.append((head.dataset, due_mode(reason, head.dataset)))
-                continue
-            refused.append(dataset_id)
-            latest = v2_versions.get_version(tx, head.dataset.latest_version)
-            if latest is not None and check_due(head.dataset, latest, now=now):
-                stale.append((head.dataset, rebuild_mode(latest.version_id)))
+            judged = judge(tx, head, serving=None, now=now, newest=newest, by_content=False)
+            if judged.refusal is not None:
+                refused.append(dataset_id)
+            if judged.reason is not None and judged.due is not None:
+                stale.append((head.dataset, judged.due))
     if refused:
         emit(
             "datasets_live_versions_refused",
