@@ -1210,7 +1210,7 @@ class StoredVersions:
             read = not self.version(below).inputs or below in self.computed_again
             if read and self.computed_again.get(below) is None:
                 return None
-        if any(name not in recorded.growth_from for name, _ in growth_inputs(definition)):
+        if any(name not in recorded.growth_from for name, *_ in growth_inputs(definition)):
             raise InputUnreadable(f"version {version.version_id} records no growth start")
         return compute_analysis(
             derived_request(
@@ -2592,12 +2592,20 @@ def build_derived(
         definition, versions, permit=derived_permit(deps), ledger=deps.materialise_ledger
     )
     growth_from = dict(recorded.growth_from)
-    for step_name, input_name in growth_inputs(definition):
+    for step_name, input_name, end in growth_inputs(definition):
         if step_name not in growth_from:
             with source.explains():
-                growth_from[step_name] = _start(
+                start = _start(
                     definition, input_name, versions=versions, lines=lines, source=source, deps=deps
                 )
+            # A year counted from the latest period is known, and checked, when the step runs.
+            if isinstance(end, int) and int(start[:4]) >= end:
+                raise AnalysisRefused(
+                    Refusal.op_spec_invalid(detail=f"{step_name} ends at {end}, its first year"),
+                    verb="growth",
+                    path=path_to(definition, step_name),
+                )
+            growth_from[step_name] = start
     request = derived_request(
         definition,
         versions=versions,

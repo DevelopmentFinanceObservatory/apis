@@ -50,8 +50,8 @@ _NO_ROWS = (
 _DETAILS: Mapping[RefusalCode, str] = {
     # The one invalid argument a build meets (`tree.ends_before_it_starts`).
     RefusalCode.OP_SPEC_INVALID: (
-        "The period of {step} ends before it starts, counted from the latest period of the "
-        "inputs. Choose an earlier from or a later to."
+        "The period of {step} does not start before it ends, counted from the latest period of "
+        "the inputs. Choose an earlier from, a later to, or an input with more years."
     ),
     RefusalCode.STAT_VAR_UNRESOLVED: (
         "{step} reads rows of more than one variable, which it cannot put into one figure. Bind "

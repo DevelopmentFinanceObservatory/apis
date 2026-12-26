@@ -3548,6 +3548,28 @@ def test_a_growth_to_a_year_records_the_start_it_chose_and_rebuilds_from_it(rig)
     assert rebuilt.json()["id"] == facts["id"]
 
 
+@pytest.mark.parametrize("period", [{"to": 2015}, {"from": 2016}, {}], ids=str)
+def test_a_growth_with_no_earlier_year_is_refused(rig, period):
+    """The base has 2015 and 2016. A growth without a `to` ends at the latest year, and one without
+    a `from` starts at the first year that half the lines have."""
+    base = _base(rig)
+    only = {
+        "as": "one",
+        "op": "filter",
+        "input": "aid",
+        "where": {"column": "period", "comparison": ">=", "value": 2016},
+    }
+    grown = {"as": "grown", "op": "growth", "input": "aid", "period": period}
+    steps = [grown] if period else [only, {**grown, "input": "one"}]
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+
+    refused = _build(rig, derived)
+
+    assert refused.status_code == 422, refused.text
+    said = refused.json()
+    assert (said["code"], said["cause"]) == ("derive_step_invalid", "period_ends_before_it_starts")
+
+
 def test_a_rebuild_of_a_derived_version_replaces_its_lost_file_and_rebuilds_its_expired_input(rig):
     base = _base(rig)
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})

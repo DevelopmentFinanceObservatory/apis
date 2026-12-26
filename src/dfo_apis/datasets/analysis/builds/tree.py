@@ -252,7 +252,7 @@ def check_steps(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) ->
         definition,
         versions=versions,
         lines=lines,
-        growth_from=dict.fromkeys((name for name, _ in growth_inputs(definition)), _UNREAD_START),
+        growth_from=dict.fromkeys((name for name, *_ in growth_inputs(definition)), _UNREAD_START),
     )
     for step in definition["steps"]:
         if step["op"] == "join":
@@ -604,16 +604,18 @@ def side_of(step: Mapping[str, Any], slot: str) -> str:
 
 
 def ends_before_it_starts(definition: Mapping[str, Any], refused: AnalysisRefused) -> bool:
-    """Whether `refused` is the engine's refusal of a step whose period runs backwards once the
-    latest period is known, as one from 2030 to the latest does while that is 2024. Route 5
-    stores such a step, since only a build knows the latest period, and it refuses every other
-    invalid argument (`check_steps`)."""
+    """Whether `refused` is the refusal of a step whose period does not start before it ends, once
+    a build knows the latest period and the start of a `growth` that states none. One from 2030 to
+    the latest does not while that is 2024, nor does a growth over data of one year. Route 5 stores
+    such a step, and it refuses every other invalid argument (`check_steps`)."""
     if refused.code is not RefusalCode.OP_SPEC_INVALID or refused.path is None:
         return False
     step = step_at(definition, refused.path)
     period = None if step is None else step.get("period")
-    if not isinstance(period, Mapping) or not {"from", "to"} <= period.keys():
+    if not isinstance(period, Mapping) or "to" not in period:
         return False
+    if "from" not in period:
+        return True
     return (bound_offset(period["from"]) is None) != (bound_offset(period["to"]) is None)
 
 
@@ -847,10 +849,10 @@ def verb_of(step: Mapping[str, Any]) -> str:
             return str(op)
 
 
-def growth_inputs(definition: Mapping[str, Any]) -> Sequence[tuple[str, str]]:
-    """Each `growth` that states no `from`, as `(step name, input name)`, in step order."""
+def growth_inputs(definition: Mapping[str, Any]) -> Sequence[tuple[str, str, Any]]:
+    """Each `growth` that states no `from`, as `(step name, input name, its to)`, in step order."""
     return [
-        (step["as"], step["input"])
+        (step["as"], step["input"], step["period"]["to"])
         for step in definition["steps"]
         if step["op"] == "growth" and "from" not in step["period"]
     ]
