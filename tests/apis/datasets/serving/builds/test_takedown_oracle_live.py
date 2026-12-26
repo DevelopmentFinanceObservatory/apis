@@ -566,13 +566,18 @@ def _stores(all_items: list[_Item], recorder: _Item | None = None) -> Iterator[t
                 yield (*items, recorder)
 
 
+_PARTS = 4
+"""Each grid below runs in this many tests, so CI can deal them to several machines."""
+
+
+@pytest.mark.parametrize("part", range(_PARTS))
 @pytest.mark.parametrize(
     ("items", "recorder", "least"),
     [(_ITEMS, _RECORDER, 500), (_DOUBTFUL, replace(_RECORDER, says=None), 300)],
     ids=["rows", "doubtful"],
 )
 def test_a_takedown_closes_only_the_rows_and_names_each_version_that_still_has_one(
-    store, buckets, monkeypatch: pytest.MonkeyPatch, items, recorder, least
+    store, buckets, monkeypatch: pytest.MonkeyPatch, items, recorder, least, part
 ):
     # The versions have no files, and one transaction has one time, so no purge can follow in it.
     monkeypatch.setattr(takedown, "reconcile_withdrawn", lambda *_, **__: Reconciled())
@@ -580,7 +585,7 @@ def test_a_takedown_closes_only_the_rows_and_names_each_version_that_still_has_o
     wrong: dict[str, None] = {}
     runs = 0
     with store.transaction() as tx:
-        for held in _stores(items, recorder):
+        for held in itertools.islice(_stores(items, recorder), part, None, _PARTS):
             with _undone(tx):
                 versions = _filled(tx, held, ids)
                 for down in versions:
@@ -588,7 +593,7 @@ def test_a_takedown_closes_only_the_rows_and_names_each_version_that_still_has_o
                         wrong |= dict.fromkeys(_wrong(tx, buckets, down, versions, held))
                     runs += 1
         tx.execute("ROLLBACK")
-    assert runs > least
+    assert runs > least // _PARTS
     assert not wrong, "\n".join(wrong)
 
 

@@ -235,10 +235,11 @@ def test_a_v2_dispatch_from_another_ref_fails(tmp_path: Path, ref: str):
 
 def test_the_rollback_check_runs_three_times_around_the_stage_and_switch():
     """The first check comes before the build and every catalogue step. The second reuses the
-    serving image the first read and runs right after the search catalogue step and before the
-    stage, whose revision writes to the store as it starts. The third runs after the warm probe
-    and before the worker, the maintenance job and traffic move. No migration job runs on a
-    rollback. The checkout keeps full history, which the manifest builder reads."""
+    serving image the first read and runs right after the search catalogue build starts and
+    before the stage, whose revision writes to the store as it starts. The third runs after the
+    warm probe and the search catalogue verify, and before the worker, the maintenance job and
+    traffic move. No migration job runs on a rollback. The checkout keeps full history, which
+    the manifest builder reads."""
     names = [step.get("name") for step in _steps()]
     first, again = _step("rollback_check"), _step("rollback_check_again")
     build = next(i for i, step in enumerate(_steps()) if step.get("id") == "build")
@@ -246,7 +247,7 @@ def test_the_rollback_check_runs_three_times_around_the_stage_and_switch():
 
     assert names.index(first["name"]) < build < catalogue
     assert (
-        names.index("Build the search catalogue on the new image") + 1
+        names.index("Start the search catalogue build on the new image") + 1
         == names.index(again["name"])
         == names.index("Stage the new revision with no traffic") - 1
     )
@@ -256,7 +257,7 @@ def test_the_rollback_check_runs_three_times_around_the_stage_and_switch():
     )
     last = _step("rollback_check_last")
     assert (
-        names.index("Fail on errors the candidate revision answered while warming") + 1
+        names.index("Wait for the search catalogue build and verify it") + 1
         == names.index(last["name"])
         == names.index("Point the datasets worker at the new image") - 1
         == names.index("Move traffic to the candidate revision") - 2

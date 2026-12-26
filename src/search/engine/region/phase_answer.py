@@ -151,6 +151,7 @@ from search.engine.region.observations.dispatch import (
     PreviewRead,
     PreviewReader,
     _attach_observations,
+    bind_preview_reader,
 )
 from search.engine.region.observations.entities import (
     _flat_obs_entities,
@@ -1001,16 +1002,7 @@ def component_reads(state: ResolveState) -> ComponentReads:
 
 def _preview_reader(state: ResolveState, read: PreviewRead) -> PreviewReader:
     """`read` bound to the request's clients."""
-    return PreviewReader(
-        read=read,
-        graph=state.graph,
-        sdmx=state.sdmx,
-        materialise_graph=state.materialise_graph,
-        materialise_sdmx=state.materialise_sdmx,
-        rate_cache=state.rate_cache,
-        deadline=state.deadline,
-        coverage=state.coverage,
-    )
+    return bind_preview_reader(state, read)
 
 
 async def _fetch_definite_observations(

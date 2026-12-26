@@ -123,7 +123,26 @@ def test_each_live_suite_splits_by_the_durations_ci_handed_to_the_run():
     assert len([s for s in job["steps"] if "--splits" in s.get("run", "")]) == len(suites)
     for run, name in suites:
         assert run.index(f"cp .live_durations {name}\n") < run.index("uv run pytest")
-        assert "--splits ${{ strategy.job-total }} --group ${{ matrix.shard }} " in run
+        assert "--splits ${{ strategy.job-total }} --group " in run
+        script = run[run.index("cp .live_durations") : run.index(" --splitting-algorithm")]
+        script = script.replace("cp .live_durations", "# ").replace("uv run pytest", "echo")
+        groups = [
+            subprocess.run(
+                ["bash", "-c", _on_shard(script, shard, len(shards))],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.split()[-1]
+            for shard in shards
+        ]
+        assert sorted(map(int, groups)) == shards
+
+
+def _on_shard(script: str, shard: int, total: int) -> str:
+    script = script.replace("${{ matrix.shard }}", str(shard))
+    script = script.replace("${{ strategy.job-total }}", str(total))
+    assert "${{" not in script
+    return script
 
 
 def _needs(passed: str, **results: str) -> dict:

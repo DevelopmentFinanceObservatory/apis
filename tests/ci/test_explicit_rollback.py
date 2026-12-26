@@ -68,19 +68,30 @@ def test_the_check_runs_in_the_newer_image_on_every_path():
 
 def test_no_step_runs_the_older_images_migrate_cli():
     """The target's migrate CLI never runs: no step or script names the commands only an older
-    image's check answered, and the migration jobs execute only on a forward deploy."""
+    image's check answered, and the migration jobs execute only on a forward deploy. The held id
+    check is the one step that starts a migration job through cloud_run_job.sh. The step
+    starts no migration job on a rollback (test_deploy_workflows.py runs it)."""
     texts = [(_WORKFLOWS / "deploy.yml").read_text()]
     scripts = (_ROOT / ".github" / "scripts").iterdir()
     texts += [p.read_text() for p in scripts if p.is_file() and p.suffix in {".sh", ".py"}]
     for text in texts:
         assert not re.search(r"verify-rollback|verify-forward|rollback_preflight|FLOOR_", text)
     executes = 0
+    starters = []
     for step in _steps():
         run = step.get("run", "")
         if re.search(r"jobs execute \"\$\{\{ vars\.JOB_(DATASETS|PRESENTATION)_MIGRATE", run):
             executes += 1
             assert "!(github.event_name == 'workflow_dispatch' && inputs.rollback)" in step["if"]
-    assert executes == 3
+        if "cloud_run_job.sh" in run and re.search(
+            r"JOB_(DATASETS|PRESENTATION)_MIGRATE", f"{run} {step.get('env')}"
+        ):
+            starters.append(step)
+    assert executes == 2
+    assert [step["id"] for step in starters] == ["origin_check"]
+    assert starters[0]["env"]["ROLLBACK"] == (
+        "${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}"
+    )
 
 
 def test_the_first_deploy_over_a_pre_v2_serving_image_needs_no_override():

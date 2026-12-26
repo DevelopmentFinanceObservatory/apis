@@ -32,7 +32,7 @@ import functools
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from dfo_apis.search.models.parts.envelope import (
     Warning,
@@ -231,6 +231,32 @@ class PreviewRead:
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None
     years: frozenset[int] | None
     party_totals: LeftOutTotals | None
+
+
+class PreviewBindings(Protocol):
+    """The request inputs needed to bind a preview read."""
+
+    graph: EngineGraphClient
+    sdmx: EngineSdmxClient
+    materialise_graph: GraphReader | None
+    materialise_sdmx: MaterialiseSdmxClient | None
+    rate_cache: RateTableCache | None
+    deadline: float | None
+    coverage: CoverageSnapshot
+
+
+def bind_preview_reader(state: PreviewBindings, read: PreviewRead) -> PreviewReader:
+    """Bind a resolve or resubmit preview to its request inputs."""
+    return PreviewReader(
+        read=read,
+        graph=state.graph,
+        sdmx=state.sdmx,
+        materialise_graph=state.materialise_graph,
+        materialise_sdmx=state.materialise_sdmx,
+        rate_cache=state.rate_cache,
+        deadline=state.deadline,
+        coverage=state.coverage,
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

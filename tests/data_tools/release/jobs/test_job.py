@@ -58,6 +58,7 @@ from dfo_data_tools.release.jobs.gate import (
 )
 from dfo_data_tools.release.jobs.hold import main as hold_main
 from dfo_data_tools.release.jobs.publish import clear_hold, hold_release
+from dfo_data_tools.release.parts import reads, series_cache
 from dfo_data_tools.release.parts.declarations import (
     DECLARATIONS,
     WITHHOLD_DATASETS_ENV,
@@ -66,6 +67,7 @@ from dfo_data_tools.release.parts.declarations import (
 )
 from dfo_data_tools.release.serving.origin import origin_view
 from tests.data_tools.platform.generation.conftest import FakeCredentials
+from tests.data_tools.release.parts.test_platform import _RecordedSpanner
 from tests.data_tools.release.recorded import (
     MIXER_PARTIES,
     RELEASE_PARTIES,
@@ -359,7 +361,7 @@ def _named(events: list[dict], name: str) -> list[dict]:
 
 @pytest.fixture
 def builder(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch) -> Builder:
-    def read_recorded(snapshot, *, declared, value_fingerprints=False):
+    def read_recorded(snapshot, *, declared, value_fingerprints=False, series_cache=None):
         raw = raw_inputs()
         if value_fingerprints:
             # One fingerprint per series row, as the series read gives with the setting on.
@@ -796,7 +798,7 @@ def _inconsistent_facets(builder: Builder, monkeypatch: pytest.MonkeyPatch) -> N
         2, "facet_max", pa.array(["{}"] * raw.facets.num_rows, pa.string())
     )
 
-    def read_inconsistent(snapshot, *, declared, value_fingerprints=False):
+    def read_inconsistent(snapshot, *, declared, value_fingerprints=False, series_cache=None):
         return dataclasses.replace(raw, import_key=read_import_key(snapshot), facets=facets)
 
     monkeypatch.setattr(job, "read_inputs", read_inconsistent)
@@ -982,11 +984,13 @@ def test_a_stale_check_that_cannot_read_is_logged_when_the_tick_already_failed(
 
 
 def test_a_key_that_moved_before_the_build_snapshot_discards_the_build(builder, monkeypatch):
-    def moved(snapshot, *, declared, value_fingerprints=False):
+    def moved(snapshot, *, declared, value_fingerprints=False, series_cache=None):
         key = read_import_key(snapshot)
         assert key is not None
         return dataclasses.replace(
-            raw_inputs(), import_key=dataclasses.replace(key, lock_owner="wf-2")
+            raw_inputs(),
+            import_key=dataclasses.replace(key, lock_owner="wf-2"),
+            series_sql=reads.SERIES_SQL,
         )
 
     monkeypatch.setattr(job, "read_inputs", moved)
@@ -996,6 +1000,7 @@ def test_a_key_that_moved_before_the_build_snapshot_discards_the_build(builder, 
     assert _outcome(events) == "import_moved"
     assert read_pointer(builder.root) is None
     assert builder.state() == {}
+    assert _stored_series(builder) == []
     assert builder.lease_free()
 
 
@@ -1051,6 +1056,126 @@ def test_an_admin_api_that_cannot_recheck_an_unavailable_build_joins_its_line(bu
     assert _outcome(events) == "unavailable"
     (unavailable,) = _named(events, "graph_release_unavailable")
     assert [u["dependency"] for u in unavailable["unavailable"]] == ["mixer", "admin_api"]
+
+
+# ---------------------------------------------------------------- stored series
+
+
+class _TickSpanner(_RecordedSpanner):
+    """Answers a build's reads from the recorded tables, and the import key and the ingested
+    imports from the tick's own snapshot."""
+
+    def __init__(self) -> None:
+        super().__init__(raw_inputs())
+        self.tick: FakeSnapshot | None = None
+
+    def execute_sql(self, sql, params=None, param_types=None, *, request_options=None):
+        if "IngestionHistory" in sql or "IngestionLock" in sql:
+            assert self.tick is not None
+            return self.tick.execute_sql(sql, params)
+        return super().execute_sql(sql, params, param_types, request_options=request_options)
+
+    @property
+    def series_reads(self) -> int:
+        return [action for action, _ in self.calls].count("series")
+
+
+@pytest.fixture
+def spanner(builder, monkeypatch) -> _TickSpanner:
+    """Runs the builder on `read_inputs` itself, and records the statements it issues."""
+    spanner = _TickSpanner()
+
+    def read_inputs(snapshot, **options):
+        spanner.tick = snapshot
+        return reads.read_inputs(spanner, **options)
+
+    monkeypatch.setattr(job, "read_inputs", read_inputs)
+    return spanner
+
+
+def _stored_series(builder: Builder) -> list[Path]:
+    root = Path(builder.root.removeprefix("file://"))
+    return sorted((root / series_cache.SERIES_CACHE_DIR).glob("*"))
+
+
+@pytest.mark.parametrize(
+    ("damage", "series_reads", "logged"),
+    [
+        pytest.param(lambda path: None, 1, [("hit", None)], id="hit"),
+        pytest.param(Path.unlink, 2, [("miss", "missing"), ("stored", None)], id="deleted"),
+        pytest.param(
+            lambda path: path.write_bytes(path.read_bytes()[:-1]),
+            2,
+            [("miss", "unreadable"), ("stored", None)],
+            id="corrupt",
+        ),
+    ],
+)
+def test_a_new_builder_reads_the_series_again_only_without_a_sound_stored_table(
+    builder, spanner, monkeypatch, damage, series_reads, logged
+):
+    assert _outcome(builder.tick()) == "published"
+    assert spanner.series_reads == 1
+    (stored,) = _stored_series(builder)
+    damage(stored)
+    monkeypatch.setattr(job, "builder_code_hash", lambda: "another-builder")
+
+    events = builder.tick()
+
+    # The same release id, whichever way the series came.
+    assert _outcome(events) == "release_unchanged"
+    assert spanner.series_reads == series_reads
+    cache_events = _named(events, "graph_release_series_cache")
+    assert [(e["outcome"], e.get("reason")) for e in cache_events] == logged
+    (unchanged,) = _named(events, "graph_release_unchanged")
+    assert ("store_series" in unchanged["phases"]) == (series_reads == 2)
+    assert _stored_series(builder) == [stored]
+
+
+def _another_import(builder: Builder, monkeypatch: pytest.MonkeyPatch) -> None:
+    builder.database.newest = builder.database.success = _history("wf-2")
+    monkeypatch.setattr(job, "read_ingested_imports", lambda *args, **kwargs: _INGESTED)
+
+
+def _another_database(builder: Builder, monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = builder.settings().model_copy(update={"spanner_database": "e"})
+    monkeypatch.setattr(builder, "settings", lambda: settings)
+    monkeypatch.setattr(job, "builder_code_hash", lambda: "another-builder")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(_another_import, id="import"),
+        pytest.param(lambda b, m: setattr(b.admin, "revisions", ["dc-00002"]), id="revision"),
+        pytest.param(_another_database, id="database"),
+    ],
+)
+def test_a_changed_source_reads_the_series_again_and_removes_the_older_table(
+    builder, spanner, monkeypatch, change
+):
+    builder.tick()
+    (before,) = _stored_series(builder)
+    change(builder, monkeypatch)
+
+    builder.tick()
+
+    assert spanner.series_reads == 2
+    (after,) = _stored_series(builder)
+    assert after != before
+
+
+def test_a_series_table_that_cannot_be_stored_leaves_the_build_alone(builder, spanner, monkeypatch):
+    def fail(uri, data):
+        raise OSError("bucket down")
+
+    monkeypatch.setattr(series_cache, "write_uri_bytes", fail)
+
+    events = builder.tick()
+
+    assert _outcome(events) == "published"
+    outcomes = [e["outcome"] for e in _named(events, "graph_release_series_cache")]
+    assert outcomes == ["miss", "store_failed"]
 
 
 # ---------------------------------------------------------------- lease and prune

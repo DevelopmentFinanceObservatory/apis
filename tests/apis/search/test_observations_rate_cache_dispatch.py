@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from time import monotonic
 
 import pytest
 
@@ -25,6 +27,7 @@ from search.engine.region.phase_answer import _phase_outcome
 from search.engine.region.state import ResolveState
 from search.engine.region.un_system import NO_LABELS
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import sdmx_double
 from tests.apis.search.test_observations_candidates_fanout import (
     LONE_SURVIVOR_MATCHED_UNIT_OBS,
@@ -146,6 +149,56 @@ def _reader(rate_cache: RateTableCache) -> PreviewReader:
         deadline=None,
         coverage=empty_coverage_snapshot(),
     )
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+def test_resolve_and_resubmit_bind_their_own_preview_inputs(monkeypatch, streamed):
+    """Neither preview can use the other request's clients, deadline, or conversion cache."""
+    from search.engine.region import phase_answer, promote_finalize
+
+    seen = []
+
+    def observe(*args, **kwargs):
+        seen.append((args, kwargs))
+        return omitted_observations(OBSERVATIONS_NOTHING_TO_PROBE, "nothing to fetch"), None
+
+    monkeypatch.setattr(region_dispatch, "_build_observations", observe)
+    requests = [
+        replace(
+            _reader(RateTableCache()),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            deadline=monotonic() + seconds,
+        )
+        for seconds in (30, 60)
+    ]
+
+    async def run():
+        async with scoped_concurrency():
+            readers = (
+                phase_answer._preview_reader(requests[0], requests[0].read),
+                promote_finalize._preview_reader(requests[1], requests[1].read),
+            )
+            for reader, request in zip(readers, requests, strict=True):
+                assert reader.read is request.read
+                if streamed:
+                    await reader.relaunch(NO_LABELS)("spec-1")
+                else:
+                    await asyncio.to_thread(reader.observations)
+
+    asyncio.run(run())
+    for (args, kwargs), request in zip(seen, requests, strict=True):
+        assert args[1] == list(request.read.sv_dcids)
+        assert args[2] is request.read.obs_entities
+        for name in (
+            "graph",
+            "sdmx",
+            "materialise_graph",
+            "materialise_sdmx",
+            "rate_cache",
+            "coverage",
+        ):
+            assert kwargs[name] is getattr(request, name)
+        assert kwargs["deadline"] == request.deadline
 
 
 @pytest.mark.parametrize("streamed", [False, True])
