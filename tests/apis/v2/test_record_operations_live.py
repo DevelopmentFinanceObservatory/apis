@@ -108,6 +108,14 @@ def test_inputs_include_the_drawn_version_and_owner_even_after_a_newer_read(stor
         ):
             assert (response.status_code, response.json()["code"]) == (404, "version_unknown")
             assert _cv(3) not in response.text
+        with store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+                "VALUES (%s, 'test', 'unbuilt')",
+                (_cv(4),),
+            )
+        unbuilt = client.get(f"{_BASE}/versions/{_cv(4)}/inputs", headers=_RECORDS)
+        assert (unbuilt.status_code, unbuilt.json()["code"]) == (404, "version_unknown")
         owner = wrong.replace(_DATASET, _OTHER)
         replaced = client.get(f"{owner}/inputs", headers=_RECORDS)
         assert (replaced.status_code, replaced.json()["code"]) == (410, "version_replaced")
