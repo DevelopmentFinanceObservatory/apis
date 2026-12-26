@@ -40,11 +40,8 @@ from dfo_apis.stores.database.v2_versions import (
 )
 from dfo_apis.stores.specs.registry import store_v2_definition
 from dfo_apis.v2 import component_render, components
-from dfo_apis.v2.components import (
-    DRAWING_PATH,
-    LEGACY_PATH,
-    STATE_HEX,
-)
+from dfo_apis.v2.component_access import STATE_HEX
+from dfo_apis.v2.components import DRAWING_PATH, LEGACY_PATH
 from dfo_apis.v2.datasets import drawing_router
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 from dfo_apis.v2.problems import ProblemError, include_routes
@@ -1763,7 +1760,7 @@ def test_a_layout_carried_over_changed_items_by_a_writer_that_does_not_know_it_i
 ):
     """Such a writer copies the members of the revision before, so the stored layout names the
     items it was made for beside another order."""
-    from dfo_apis.v2 import component_writes
+    from dfo_apis.v2 import component_edits
 
     owner = install_signer(tmp_path, monkeypatch)()
     client, _unused = _writer_client(store, presentation, tmp_path)
@@ -1773,7 +1770,7 @@ def test_a_layout_carried_over_changed_items_by_a_writer_that_does_not_know_it_i
     )
     path = page.headers["location"]
     with monkeypatch.context() as unknowing:
-        unknowing.setattr(component_writes, "_tie_layout", lambda *_: None)
+        unknowing.setattr(component_edits, "_tie_layout", lambda *_: None)
         turned = _patch(client, path, {"items": items[::-1]}, owner, etag=page.headers["etag"])
     assert turned.status_code == 200 and turned.json()["items"] == items[::-1], turned.text
     assert _current_state(presentation, page.json()["id"])["layout"]["items"] == items
@@ -1909,6 +1906,7 @@ def test_a_page_create_that_fails_leaves_no_item(store, presentation, tmp_path, 
         )
         refused = client.post(_PATH, json=page, headers=headers)
         assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+        assert refused.json()["params"] == {"allowance": "component_writes"}
         assert _component_count() == 498
         _sql("UPDATE datasets.daily_count SET count = 497 WHERE class = 'component'")
     else:
@@ -2164,7 +2162,7 @@ def test_a_fix_of_a_private_page_keeps_its_drawings_until_a_takedown(
 
 
 def _state_of(etag: str) -> str:
-    """The withdrawal validator an owner's `ETag` leads with (`components.state_part`)."""
+    """The withdrawal validator an owner's `ETag` leads with (`component_access.state_part`)."""
     return f'"{etag[1 : 1 + STATE_HEX]}"'
 
 
@@ -2870,6 +2868,21 @@ def test_a_page_shows_a_card_itself_or_a_copy_with_the_change_an_item_states(
     assert {each["id"] for each in mine} == {copied, theirs.json()["id"]}
     assert client.get(f"{_PATH}/{card}", headers=owner).json()["revision"] == 1
 
+    # A note stands after the text of the component, or alone.
+    worded, bare = (
+        client.post(_PATH, json=body, headers=owner).json()["id"]
+        for body in ({"kind": "note", "text": "Words"}, {"kind": "note", "title": "Aid"})
+    )
+    items = [
+        {"from": worded, "revision": 1, "note": "A" * 993},
+        {"from": bare, "revision": 1, "note": "Mine", "saved": True},
+    ]
+    noted = client.post(_PATH, json={"kind": "page", "items": items}, headers=owner)
+    assert noted.status_code == 201, noted.text
+    copies = client.get(noted.headers["location"] + "?expand=items").json()["items"]
+    assert [copy["text"] for copy in copies] == ["Words\n\n" + "A" * 993, "Mine"]
+    assert not {copy["id"] for copy in copies} & {worded, bare}
+
 
 def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
     store, presentation, tmp_path, monkeypatch
@@ -2927,8 +2940,17 @@ def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
         ({"kind": "note", "text": "Invalid\x1b"}, "/text", None),
         ({"from": card, "revision": 1, "view": "bar"}, "/view", None),
         ({"from": inner, "revision": 1, "title": "Other"}, "", None),
+        ({"from": inner, "revision": 1, "note": "Mine"}, "", None),
+        ({"from": note, "revision": 1, "note": "A" * 992}, "/note", None),
+        ({"from": card, "revision": 1, "note": "Invalid\x1b"}, "/note", None),
     ):
         assert refuse(owner, item) == [(f"/items/1{at}", "request_invalid", cause)], item
+    for item in (
+        {"from": card, "revision": 1, "text": "Other", "note": "Mine"},
+        {"kind": "note", "text": "Read me", "note": "Mine"},
+    ):
+        both = client.post(_PATH, json={"kind": "page", "items": [first, item]}, headers=owner)
+        assert (both.status_code, both.json()["pointer"]) == (400, "/items/1"), both.text
     hidden = {"from": private, "revision": 1}
     assert refuse(mint(sub="other"), hidden, changed, first, private) == [
         ("/items/1", "not_found", None),
@@ -3258,6 +3280,7 @@ def test_a_valid_citation_is_permanent_and_the_signed_in_accounts_51st_is_refuse
     assert facts.status_code == 200 and facts.json()["retention"] == "permanent"
     refused = client.post(_PATH, json={**body, "title": "Citation 51"}, headers=headers)
     assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert refused.json()["params"] == {"allowance": "cite"}
     assert refused.headers["x-ratelimit-limit"] == "50"
     assert refused.headers["x-ratelimit-remaining"] == "0"
     assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'cite'") == [(50,)]
@@ -4507,3 +4530,12 @@ def test_a_page_of_many_cards_runs_the_statements_of_a_page_of_few(
                 "select" in item for item in items[:count]
             ]
         assert counts == {3: statements, 24: statements}
+    lookups = {}
+    for count, page in pages.items():
+        etag = client.get(f"{_PATH}/{page}", headers=owner).headers["etag"]
+        ran.clear()
+        retitled = _patch(client, f"{_PATH}/{page}", {"title": "Cards"}, owner, etag=etag)
+        assert retitled.status_code == 200, retitled.text
+        lookups[count] = sum("pinned_version_map" in sql for sql in ran)
+    # The page of 3 saves one drawing and the page of 24 saves eight.
+    assert lookups[3] == lookups[24] > 0

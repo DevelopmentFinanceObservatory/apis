@@ -56,9 +56,10 @@ from dfo_apis.stores.database.definition_rows import DeadlinePassed
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, NO_FACTS, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
+from dfo_apis.v2.component_edits import merged_state
 from dfo_apis.v2.component_render import LegacyFrames
-from dfo_apis.v2.component_writes import _merged, _visible_members
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.page_items import visible_members
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
@@ -2880,7 +2881,7 @@ def _edit_selection(presentation, component_id, version):
     """Store the revision that an edit of the selection makes, now drawn on `version`."""
     with presentation.transaction() as tx:
         current = component_revision(tx, component_id)
-        state = _merged(current, {"select": {"limit": 1}})
+        state = merged_state(current, {"select": {"limit": 1}})
         assert "legacy_component_id" not in state
         tx.execute(
             "INSERT INTO presentation.v2_component_revision "
@@ -2926,7 +2927,7 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     if edited:
         _edit_selection(presentation, slot, _OTHER)
     with presentation.transaction() as tx:
-        assert set(_visible_members(tx, None, {slot: 0}, page_id=page)) == {slot}
+        assert set(visible_members(tx, None, {slot: 0}, page_id=page)) == {slot}
 
     status, line, _ = _withdraw_lines(capsys, card)
     assert (status, {card, page, slot} <= set(line["purge_tags"])) == (0, True)
@@ -2941,7 +2942,7 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     assert _FIGURE not in shown.text
     assert client.get("/v2/components", params={"listed": "true"}).json()["items"] == []
     with presentation.transaction() as tx:
-        assert _visible_members(tx, None, {slot: 0}, page_id=page) == {}
+        assert visible_members(tx, None, {slot: 0}, page_id=page) == {}
 
     def patch(component, change, caller, etag):
         merge = {"If-Match": etag, "Content-Type": "application/merge-patch+json"}
@@ -3158,7 +3159,7 @@ def test_a_copy_of_a_card_takes_no_title_that_its_reads_leave_out(
     presentation, store, copies, tmp_path, monkeypatch
 ):
     """A copy is made in v2, so nothing takes its title away later."""
-    from dfo_apis.v2 import component_writes
+    from dfo_apis.v2 import component_edits, component_writes
 
     map_fixtures._card_revision(presentation, 1, _DERIVED)
     _title_card(presentation, _FIGURE)
@@ -3180,7 +3181,7 @@ def test_a_copy_of_a_card_takes_no_title_that_its_reads_leave_out(
         stored.extend(edits)
         raise ProblemError("service_unavailable")
 
-    monkeypatch.setattr(component_writes, "_check_selection", lambda *args, **kwargs: None)
+    monkeypatch.setattr(component_edits, "_check_selection", lambda *args, **kwargs: None)
     monkeypatch.setattr(component_writes, "write_components", stop)
     with presentation.transaction() as tx:
         current = component_revision(tx, card)

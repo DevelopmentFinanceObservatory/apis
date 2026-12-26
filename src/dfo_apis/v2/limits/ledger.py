@@ -131,8 +131,17 @@ COMPONENT_CLASS = "component"
 CITE_CLASS = "cite"
 TOKENLESS_COMPONENT_CLASS = "component-tokenless"
 FILE_CLASS = "file"
-_CONTRACT_CLASS = {COMPONENT_CLASS: "component_writes", FILE_CLASS: "file_redirects"}
+_CONTRACT_CLASS = {
+    COMPONENT_CLASS: "component_writes",
+    TOKENLESS_COMPONENT_CLASS: "component_writes",
+    FILE_CLASS: "file_redirects",
+}
 """The contract's name of a class the ledger stores under another."""
+
+
+def allowance(metered_class: str) -> str:
+    """The daily allowance that `metered_class` counts in, by its name in the contract."""
+    return _CONTRACT_CLASS.get(metered_class, metered_class)
 
 
 class Share(StrEnum):
@@ -157,7 +166,7 @@ def daily_limit(tier: Tier, metered_class: str) -> int | None:
     limits = document()["x-limits"][tier.value]
     if metered_class == TOKENLESS_COMPONENT_CLASS:
         return limits.get("component_writes", {}).get("mcp_without_token_day")
-    return limits.get(_CONTRACT_CLASS.get(metered_class, metered_class), {}).get("day")
+    return limits.get(allowance(metered_class), {}).get("day")
 
 
 def component_count_keys(caller: V2Caller, *, cite: bool) -> tuple[tuple[str, str, int], ...]:
@@ -276,7 +285,7 @@ class SpendExhausted(ProblemError):
 
 class CountExhausted(ProblemError):
     """The caller's daily count of a class is at the tier's limit, reported in the
-    `X-RateLimit-*` headers."""
+    `X-RateLimit-*` headers. `params.allowance` names the class as the contract does."""
 
     def __init__(self, *, metered_class: str, window: Window) -> None:
         self.metered_class = metered_class
@@ -285,6 +294,7 @@ class CountExhausted(ProblemError):
             "allowance_exhausted",
             detail=f"this caller has used today's {metered_class} allowance of {window.limit}",
             retry_after=window.reset_seconds,
+            params={"allowance": allowance(metered_class)},
             headers=window.headers(),
         )
 

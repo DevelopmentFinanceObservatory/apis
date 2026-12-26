@@ -1969,11 +1969,13 @@
           },
           "title": {
             "type": "string",
+            "description": "The title of a component as a request gives it.",
             "minLength": 1,
             "maxLength": 120
           },
           "text": {
             "type": "string",
+            "description": "The text of a component as a request gives it.",
             "maxLength": 1000
           },
           "select": {

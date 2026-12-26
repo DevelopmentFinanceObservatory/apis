@@ -89,7 +89,7 @@ def _check_media_type(request: Request, media_type: str) -> None:
         )
 
 
-def _check_origin(request: Request, origins: frozenset[str]) -> None:
+def check_request_origin(request: Request, origins: frozenset[str]) -> None:
     origin = request.headers.get("origin")
     if origin is not None and origin not in origins:
         raise ProblemError("forbidden", detail="This origin may not send this request.")
@@ -114,7 +114,7 @@ def json_body(
 
     async def checked_json_body(request: Request) -> object:
         if check_origin:
-            _check_origin(request, origins)
+            check_request_origin(request, origins)
         _check_media_type(request, media_type)
         encoding = request.headers.get("content-encoding", "identity").strip().lower()
         if encoding not in ("", "identity"):

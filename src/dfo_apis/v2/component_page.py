@@ -14,7 +14,7 @@ the page.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -31,6 +31,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     stored_revisions,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.v2.component_access import missing, withheld
 from dfo_apis.v2.component_render import (
     ROW_ENVELOPE_BYTES,
     Card,
@@ -44,7 +45,7 @@ from dfo_apis.v2.component_render import (
     limited,
     read_drawings,
 )
-from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.problems import ProblemError, problem_body
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import dataset_ref, wire_time
 
@@ -54,32 +55,20 @@ PAGE_DRAWING_BYTES = 8 * 1024 * 1024
 """The most bytes the items of a page have together in one read of them."""
 
 
-def missing() -> ProblemError:
-    return ProblemError("not_found", detail="No readable component has that ID or revision.")
+_ITEM_PROBLEM = ("code", "action", "cause", "detail", "params", "next")
 
 
-def withdrawn(component_id: str) -> ProblemError:
-    return ProblemError(
-        "component_withdrawn",
-        detail="This component was withdrawn.",
-        headers={"Cache-Tag": component_id},
+def item_problem(problem: ProblemError, pointer: str) -> dict[str, Any]:
+    """The contract's `ItemProblem` for the `problem` of the page item at `pointer`: the members
+    of the problem that the item alone would answer (`problem_body`)."""
+    stated = problem_body(
+        problem.code,
+        detail=problem.detail,
+        cause=problem.cause,
+        params=problem.params,
+        next_requests=problem.next_requests,
     )
-
-
-def withheld(
-    component: ComponentRevision | None,
-    closed: Collection[ItemRef],
-    *,
-    owned: bool = False,
-) -> ProblemError | None:
-    """What a reader is told in place of `component`, or `None` where they may read it. A reader who
-    does not own it is told the same of a private component as of one that does not exist. `closed`
-    are the revisions whose v1 card was withdrawn (`mapped_titles.closed_with_card`)."""
-    if component is None or not (component.public or owned):
-        return missing()
-    if component.withdrawn_at is not None:
-        return withdrawn(component.id)
-    return missing() if (component.id, component.revision) in closed else None
+    return {"pointer": pointer} | {name: stated[name] for name in _ITEM_PROBLEM if name in stated}
 
 
 def public_history(read: StoredComponent) -> list[dict[str, Any]]:

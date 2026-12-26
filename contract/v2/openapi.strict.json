@@ -827,7 +827,8 @@
   },
   "allowance_exhausted": {
    "status": 429,
-   "action": "retry"
+   "action": "retry",
+   "description": "A daily allowance of the caller is spent until 00:00 UTC. params.allowance says which."
   },
   "internal_error": {
    "status": 500,
@@ -6401,6 +6402,19 @@
     "type": "object",
     "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others. With cause period_ends_before_it_starts it carries step, from and to.",
     "properties": {
+     "allowance": {
+      "type": "string",
+      "enum": [
+       "answer",
+       "build",
+       "write",
+       "read-heavy",
+       "file_redirects",
+       "component_writes",
+       "cite"
+      ],
+      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made."
+     },
      "rows_estimated": {
       "type": "integer",
       "minimum": 0
@@ -15845,6 +15859,44 @@
      }
     ]
    },
+   "ComponentTitle": {
+    "type": "string",
+    "description": "The title of a component as a request gives it.",
+    "minLength": 1,
+    "maxLength": 120
+   },
+   "ComponentText": {
+    "type": "string",
+    "description": "The text of a component as a request gives it.",
+    "maxLength": 1000
+   },
+   "ComponentRequestBase": {
+    "type": "object",
+    "description": "The members that a component has in a create, whether it is made by itself or as an item of a page.",
+    "properties": {
+     "view": {
+      "$ref": "#/components/schemas/ComponentView",
+      "description": "How a line or bar component is shown. Leave it out to show the component as its kind. It changes neither the rows nor the image, which draws the chart by its kind. A view on another kind answers 400 request_invalid at /view."
+     },
+     "title": {
+      "$ref": "#/components/schemas/ComponentTitle"
+     },
+     "text": {
+      "$ref": "#/components/schemas/ComponentText"
+     },
+     "source": {
+      "$ref": "#/components/schemas/ComponentSourceRequest"
+     },
+     "select": {
+      "$ref": "#/components/schemas/ComponentSelect"
+     },
+     "published": {
+      "type": "boolean",
+      "default": true,
+      "description": "true by default, which is also what makes the component readable by its id. An unpublished component is readable only by its owner. A citation takes no published member."
+     }
+    }
+   },
    "ComponentShownRequest": {
     "type": "object",
     "additionalProperties": false,
@@ -15852,7 +15904,7 @@
      "from",
      "revision"
     ],
-    "description": "An existing component, shown on the page as this item states it. The item is the component itself where it states nothing else than the component has. A title, text or view that differs makes a copy with that change, on the same source and selection, in the same request. The caller owns the copy, which is published when the component is and never listed, and it counts as a component made. Anyone who can read a component can copy it, and the component does not change. Only its owner can save a component's drawing on a page, so an item that saves another owner's is a copy too. A page or a citation is never copied, and an item that needs a copy of one answers 400 request_invalid.",
+    "description": "An existing component, shown on the page as this item states it. The item is the component itself where it states nothing else than the component has. A title, text or view that differs, or a note, makes a copy with that change, on the same source and selection, in the same request. The caller owns the copy, which is published when the component is and never listed, and it counts as a component made. Anyone who can read a component can copy it, and the component does not change. Only its owner can save a component's drawing on a page, so an item that saves another owner's is a copy too. A page or a citation is never copied, and an item that needs a copy of one answers 400 request_invalid.",
     "properties": {
      "from": {
       "$ref": "#/components/schemas/ComponentId"
@@ -15869,25 +15921,35 @@
      "title": {
       "type": "string",
       "minLength": 1,
-      "description": "Left out, the title is the component's. A title that differs from it has at most 120 characters. One equal to it can be longer, as a component mapped from a v1 card holds it."
+      "description": "Left out, the title is the component's. A title that differs from it is a ComponentTitle. One equal to it can be longer, as a component mapped from a v1 card holds it."
      },
      "text": {
       "type": "string",
-      "description": "Left out, the text is the component's. A text that differs from it has at most 1000 characters. One equal to it can be longer, as a component mapped from a v1 card holds it."
+      "description": "Stands in place of the component's text. Left out, the text is the component's. A text that differs from it is a ComponentText. One equal to it can be longer, as a component mapped from a v1 card holds it."
+     },
+     "note": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Words of the page's author, which stand after the component's text, one empty line between them, or alone where it has none. The two together are a ComponentText, and a note that makes them longer answers 400 request_invalid at /items/N/note, N the item's place from 0. An item has a text or a note. One with both answers 400 request_invalid at the item."
      },
      "view": {
       "$ref": "#/components/schemas/ComponentView",
       "description": "Left out, the view is the component's. The kind of a component without a view is the view it is shown by."
      }
+    },
+    "not": {
+     "required": [
+      "text",
+      "note"
+     ]
     }
    },
    "ComponentItemRequest": {
     "type": "object",
-    "additionalProperties": false,
+    "description": "A component created as an item of the page that states it. Its text is its own, so it takes no note.",
     "required": [
      "kind"
     ],
-    "description": "A component created as an item of the page that states it. Its members other than saved are those of ComponentCreateRequest, with the same defaults.",
     "properties": {
      "kind": {
       "type": "string",
@@ -15900,33 +15962,17 @@
        "source"
       ]
      },
-     "view": {
-      "$ref": "#/components/schemas/ComponentView"
-     },
-     "title": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 120
-     },
-     "text": {
-      "type": "string",
-      "maxLength": 1000
-     },
-     "source": {
-      "$ref": "#/components/schemas/ComponentSourceRequest"
-     },
-     "select": {
-      "$ref": "#/components/schemas/ComponentSelect"
-     },
-     "published": {
-      "type": "boolean",
-      "default": true
-     },
      "saved": {
       "const": true,
       "description": "Saves the item on the page as it is made, at its first revision and the version it draws. Without it the item follows the component."
      }
     },
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComponentRequestBase"
+     }
+    ],
+    "unevaluatedProperties": false,
     "if": {
      "properties": {
       "kind": {
@@ -15956,33 +16002,13 @@
    },
    "ComponentCreateRequest": {
     "type": "object",
-    "additionalProperties": false,
+    "description": "A revision's editing state. listed is set only by a first-party token.",
     "required": [
      "kind"
     ],
-    "description": "A revision's editing state. listed is set only by a first-party token.",
     "properties": {
      "kind": {
       "$ref": "#/components/schemas/ComponentKind"
-     },
-     "view": {
-      "$ref": "#/components/schemas/ComponentView",
-      "description": "How a line or bar component is shown. Leave it out to show the component as its kind. It changes neither the rows nor the image, which draws the chart by its kind. A view on another kind answers 400 request_invalid at /view."
-     },
-     "title": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 120
-     },
-     "text": {
-      "type": "string",
-      "maxLength": 1000
-     },
-     "source": {
-      "$ref": "#/components/schemas/ComponentSourceRequest"
-     },
-     "select": {
-      "$ref": "#/components/schemas/ComponentSelect"
      },
      "items": {
       "type": "array",
@@ -16010,17 +16036,15 @@
        "$ref": "#/components/schemas/ComponentLayoutCardRequest"
       }
      },
-     "published": {
-      "type": "boolean",
-      "default": true,
-      "description": "true by default, which is also what makes the component readable by its id. An unpublished component is readable only by its owner. A citation takes no published member."
-     },
      "listed": {
       "type": "boolean",
       "description": "Puts a published component in the Library listing. Set and changed only by a first-party token. Another token that sends it answers 403 forbidden."
      }
     },
     "allOf": [
+     {
+      "$ref": "#/components/schemas/ComponentRequestBase"
+     },
      {
       "if": {
        "properties": {
@@ -16092,7 +16116,8 @@
        }
       }
      }
-    ]
+    ],
+    "unevaluatedProperties": false
    },
    "ComponentPatch": {
     "type": "object",
@@ -16115,20 +16140,26 @@
       ]
      },
      "title": {
-      "type": [
-       "string",
-       "null"
-      ],
-      "minLength": 1,
-      "maxLength": 120,
-      "description": "The new title, or null to remove it. An empty title answers 400 request_invalid at /title."
+      "description": "The new title, or null to remove it. An empty title answers 400 request_invalid at /title.",
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/ComponentTitle"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "text": {
-      "type": [
-       "string",
-       "null"
-      ],
-      "maxLength": 1000
+      "description": "The new text, or null to remove it.",
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/ComponentText"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "source": {
       "$ref": "#/components/schemas/ComponentSourceRequest"
@@ -17769,6 +17800,19 @@
     "type": "object",
     "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others. With cause period_ends_before_it_starts it carries step, from and to.",
     "properties": {
+     "allowance": {
+      "type": "string",
+      "enum": [
+       "answer",
+       "build",
+       "write",
+       "read-heavy",
+       "file_redirects",
+       "component_writes",
+       "cite"
+      ],
+      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made."
+     },
      "rows_estimated": {
       "type": "integer",
       "minimum": 0

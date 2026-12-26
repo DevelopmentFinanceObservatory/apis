@@ -29,6 +29,7 @@ import time
 import zipfile
 import zlib
 from collections import Counter, deque
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -183,10 +184,26 @@ def schema_errors(instance: Any, name: str) -> str | None:
     validator = jsonschema.Draft202012Validator(
         {"$ref": f"urn:dfo#/components/schemas/{name}"}, registry=SCHEMA_REGISTRY
     )
-    error = jsonschema.exceptions.best_match(validator.iter_errors(instance))
+    error = jsonschema.exceptions.best_match(_faults(validator.iter_errors(instance)))
     if error is None:
         return None
     return _written_pointer(error)
+
+
+def _faults(errors: Iterable[jsonschema.ValidationError]) -> list[jsonschema.ValidationError]:
+    """`errors` without those that follow from another. A fault in a member that a body shares with
+    others (`allOf`) also makes every shared member an unevaluated one."""
+    branches: dict[object, list[jsonschema.ValidationError]] = {}
+    for error in errors:
+        if error.context:
+            error.context = _faults(error.context)
+        branch = error.relative_schema_path[0] if error.parent is not None else None
+        branches.setdefault(branch, []).append(error)
+    return [
+        error
+        for found in branches.values()
+        for error in [each for each in found if each.validator != "unevaluatedProperties"] or found
+    ]
 
 
 def _written_pointer(error: jsonschema.ValidationError) -> str:
@@ -2198,6 +2215,7 @@ def post_components(ctx: Ctx) -> Response:
             "allowance_exhausted",
             "50 components a day for callers without a token.",
             retry_after=43200,
+            params={"allowance": "component_writes"},
         )
     drawn, bad = draw(ctx, data)
     if bad:
@@ -2295,7 +2313,13 @@ def page_draft(ctx: Ctx, item: str | dict, *, public: bool) -> tuple[str | dict,
         fault = item_fault("The item has no drawing to save.", cause="item_undrawn")
         return named, False, fault
     own = {"title": "", "text": "", "view": body["kind"], **body}
-    changes = {k: item[k] for k in ("title", "text", "view") if k in item and item[k] != own[k]}
+    stated = {k: item[k] for k in ("title", "text", "view") if k in item}
+    if "note" in item:
+        stated["text"] = "\n\n".join(part for part in (own["text"], item["note"]) if part)
+        if schema_errors(stated["text"], "ComponentText") is not None:
+            detail = "The component's text and the note are too long together."
+            return named, False, item_fault(detail, pointer="/note")
+    changes = {k: v for k, v in stated.items() if v != own[k]}
     if (invalid := schema_errors(changes, "ComponentPatch")) is not None:
         return named, False, item_fault("The change does not match its schema.", pointer=invalid)
     if not changes and (not saved or owns(ctx, component)):
@@ -2342,7 +2366,10 @@ def daily_write(ctx: Ctx, writes: int = 1) -> Response | None:
     limit = SPEC["x-limits"]["signed-in"]["component_writes"]["day"]
     if ctx.world.component_writes[ctx.subject] + writes > limit:
         return ctx.problem(
-            "allowance_exhausted", f"{limit} component writes a day.", retry_after=43200
+            "allowance_exhausted",
+            f"{limit} component writes a day.",
+            retry_after=43200,
+            params={"allowance": "component_writes"},
         )
     ctx.world.component_writes[ctx.subject] += writes
     return None
