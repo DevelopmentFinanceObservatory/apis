@@ -580,12 +580,14 @@ class LiveRootSource:
 
     def _newest_year(self, resolution: RootPlan) -> int | None:
         """The newest year the datasets of the version `resolution` reads report for the
-        variables it holds, whatever years its window asked for, from the bound release's
-        coverage (`CoverageIndex.reported_through`). `None` where the version's trace names no
-        dataset or variable, or the coverage lacks one of its variables."""
+        variables the root reads, those its sum selects (`_selected`) or else all the version
+        holds, whatever years its window asked for, from the bound release's coverage
+        (`CoverageIndex.reported_through`). `None` where the root reads no variable, or the
+        version's trace names no dataset, or the coverage lacks one of the variables."""
         trace = resolution.stored.trace
+        held = [ref for ref, count in resolved_variables(trace) if count != 0]
         return self._deps.coverage.snapshot().index.reported_through(
-            variables=[ref for ref, count in resolved_variables(trace) if count != 0],
+            variables=self._selected(held, resolution.options.get("groupby") or {}),
             provenances=trace_datasets(trace),
         )
 

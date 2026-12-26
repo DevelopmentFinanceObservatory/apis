@@ -33,7 +33,8 @@ or raises `RollingRefInvalid`) names the sibling
 parameter it governs, and a predicate whose `rolling` is set has its `value`
 governed. The overlay itself stays. A `leave_out` entry keeps the members it names
 and drops `covered`, what each name covers, since a replay over newer data takes that
-from the membership of its own day. Two frames computed by one recipe from
+from the membership of its own day. So one normal form, and one replay key, can name sums
+over different memberships, which `left_out_coverage` tells apart. Two frames computed by one recipe from
 different versions of the same datasets therefore share a normal form. A derived
 node that names `anchor_roots`, the roots its tree's latest period is taken over
 (`dfo_analysis_engine.run.evaluate`), keeps them as their roots' normal forms, in order,
@@ -97,6 +98,7 @@ __all__ = [
     "check_rolling_place",
     "derived_nodes",
     "input_slots",
+    "left_out_coverage",
     "normal_form",
     "normal_form_hash",
     "pair",
@@ -227,6 +229,20 @@ def normal_form(tree: Mapping[str, Any], roots: Sequence[Mapping[str, Any]]) -> 
     if anchors := tree.get(_ANCHOR_ROOTS):
         normal[_ANCHOR_ROOTS] = [normal_form(node, roots) for node in anchors]
     return normal
+
+
+def left_out_coverage(tree: Mapping[str, Any]) -> list[Any]:
+    """What each `leave_out` name of a recipe's `tree` covered when it was computed, the part of
+    an op-spec the normal form drops, in one order for every recipe of one normal form. Two of
+    those compute the same sums where it is equal. Empty where no sum leaves a member out."""
+    if "root" in tree:
+        return []
+    entries = tree["op_spec"]["parameters"].get(_LEAVE_OUT) or ()
+    inputs = tree["inputs"]
+    return [
+        *(entry.get(_COVERED) for entry in entries),
+        *(covered for slot in sorted(inputs) for covered in left_out_coverage(inputs[slot])),
+    ]
 
 
 def normal_form_hash(normal: Mapping[str, Any]) -> str:

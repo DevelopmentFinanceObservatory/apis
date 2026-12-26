@@ -104,6 +104,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.provenance_doc import provenance_names, unnamed_provenances
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 
 logger = logging.getLogger(__name__)
 
@@ -395,7 +396,8 @@ def computed_labels(
     `inputs` is named by its title (`dfo_data_tools.description.text.compose.version_title`), as a card's
     description names it. A name fits `LABEL_MAX` characters by shortening the labels of the
     inputs in it (`dfo_data_tools.description.text.names.Name.within`), so both sides of a
-    comparison and the members a sum leaves out stay in it, and is capitalised. A variable the frame `doc` has from its inputs, whose values a step summed
+    comparison and the members a sum leaves out stay in it, and is capitalised. The members a
+    later sum leaves out of a variable a step made follow its name. A variable the frame `doc` has from its inputs, whose values a step summed
     without members it names, says so (`_labels_without`). A dataset version names nothing."""
     steps = record.steps if record is not None and record.computed is not None else None
     if not composed and not steps:
@@ -404,6 +406,8 @@ def computed_labels(
     names = composed_names(composed, bare_labels, join=_joined_within_label_max)
     without: dict[str, str] = {}
     if steps:
+        by_id = {step.id: step for step in steps}
+        families = _step_families(steps, inputs)
         vocabulary = indexed_vocabulary(deps, labels=bare_labels)
         titles = {
             held.id: title
@@ -414,11 +418,23 @@ def computed_labels(
             vocabulary = indexed_vocabulary(deps, labels=bare_labels | titles)
         room = _name_room(doc)
         by_step = step_output_names(steps, vocabulary, families=input_families(inputs))
-        names.update(
-            (step.stat_var, _fitted(by_step[step.id], room))
+        made = {
+            step.stat_var: by_step[step.id]
             for step in steps
             if step.stat_var is not MISSING and step.id in by_step
-        )
+        }
+        # Both sides of a join leave the same members out of a variable they share.
+        through_of = {
+            ref.removeprefix(STAT_VAR_REF_PREFIX): (source, through)
+            for ref, source, through in _kept_variables(steps[-1], by_id=by_id, resolved={})
+            if source in by_id
+        }
+        for variable, (source, through) in through_of.items():
+            if variable in made:
+                made[variable] = _without_members(
+                    made[variable], through, vocabulary, family=families.get(source)
+                )
+        names.update((variable, _fitted(name, room)) for variable, name in made.items())
         without = _labels_without(
             steps, inputs=inputs, labels=labels, vocabulary=vocabulary, doc=doc, room=room
         )
@@ -477,23 +493,12 @@ def _labels_without(
         if held.variables is not None and held.variables.variable is not None
     }
 
-    def sums(step: Step) -> list[tuple[str, str, list[Step]]]:
-        """Each input whose variable `step`'s rows keep: its `stat_var` cell, its id and the
-        steps from it."""
-        if step.stat_var is not MISSING:
-            return []
-        sources = [step.input] if step.input is not MISSING else list(_step_inputs(step).values())
-        found: list[tuple[str, str, list[Step]]] = []
-        for source in sources:
-            if isinstance(source, str):
-                found += [(ref, id, [*through, step]) for ref, id, through in sums(by_id[source])]
-            else:
-                variable = resolved.get(source.id, source.id)
-                found.append((f"{STAT_VAR_REF_PREFIX}{variable}", source.id, [step]))
-        return found
-
     present = _variables(doc)
-    kept = sums(steps[-1])
+    kept = [
+        one
+        for one in _kept_variables(steps[-1], by_id=by_id, resolved=resolved)
+        if one[1] not in by_id
+    ]
     without: dict[str, str] = {}
     for ref, label in labels.items():
         if ref not in present:
@@ -503,12 +508,58 @@ def _labels_without(
         if matched is None:
             continue
         _, version, through = matched
-        name = Name.of(label)
-        for step in through:
-            name = without_left_out(name, step, vocabulary, family=families.get(version))
+        name = _without_members(Name.of(label), through, vocabulary, family=families.get(version))
         if name.omits:
             without |= {ref: name.within(room), ref.removeprefix(STAT_VAR_REF_PREFIX): label}
     return without
+
+
+def _kept_variables(
+    step: Step, *, by_id: Mapping[str, Step], resolved: Mapping[str, str]
+) -> list[tuple[str, str, list[Step]]]:
+    """Each variable `step`'s rows have: its `stat_var` cell, the id of the version it was read
+    from, by the variable `resolved` gives that version, or of the step of `by_id` that made it,
+    and the steps after that which kept it."""
+    if step.stat_var is not MISSING:
+        return [(f"{STAT_VAR_REF_PREFIX}{step.stat_var}", step.id, [])]
+    sources = [step.input] if step.input is not MISSING else list(_step_inputs(step).values())
+    found: list[tuple[str, str, list[Step]]] = []
+    for source in sources:
+        if isinstance(source, str):
+            found += [
+                (ref, id, [*through, step])
+                for ref, id, through in _kept_variables(
+                    by_id[source], by_id=by_id, resolved=resolved
+                )
+            ]
+        else:
+            variable = resolved.get(source.id, source.id)
+            found.append((f"{STAT_VAR_REF_PREFIX}{variable}", source.id, [step]))
+    return found
+
+
+def _step_families(
+    steps: Sequence[Step], inputs: Sequence[DescriptionRecord]
+) -> dict[str, FlowFamily]:
+    """The flow family of what each step reads, by step id, traced to a version of `inputs`
+    through steps of one input. A step of two has none."""
+    families = input_families(inputs)
+    for step in steps:
+        if step.input is MISSING:
+            continue
+        family = families.get(step.input if isinstance(step.input, str) else step.input.id)
+        if family is not None:
+            families[step.id] = family
+    return families
+
+
+def _without_members(
+    name: Name, through: Sequence[Step], vocabulary: Vocabulary, *, family: FlowFamily | None
+) -> Name:
+    """`name` followed by the members each step of `through` leaves out of its sum."""
+    for step in through:
+        name = without_left_out(name, step, vocabulary, family=family)
+    return name
 
 
 def _step_inputs(step: Step) -> Mapping[str, StepInput]:

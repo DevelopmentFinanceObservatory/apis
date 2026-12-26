@@ -44,6 +44,15 @@ it, so a total with a row in the settled input is its group's money, apart from 
 beside it, and goes with the name. A party a name covers that has no row is not present for
 that rule to read, and neither is one total read against another, so `without_members` applies
 it to both (`Covered.classes`): a total stays only where its class differs.
+
+Which rows are totals comes from the party's kind column, so a sum across a party column of a
+frame without one is refused by `LeaveOutRuleError`.
+
+An exclusion outlives the call that makes it. `LeftOutCells` is its record in every later call:
+the cells taken out of each column, as they were covered when the sum was computed. Two results
+leave the same members out where their cells are the same, whatever the names. A total that may
+stand in a list is no figure of a member not listed until a later call pools the column, so
+`refuse_pooled_holders` gives that call the refusal a direct sum gets.
 """
 
 from __future__ import annotations
@@ -54,7 +63,7 @@ from typing import Any, Literal, Protocol
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
+from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN
 
 from dfo_analysis_engine.kernel.columnar import count_distinct, distinct
 from dfo_analysis_engine.kernel.common import may_hold, party_classes
@@ -400,6 +409,80 @@ def without_members(table: pa.Table, named: Sequence[NamedMember]) -> tuple[pa.T
     )
 
 
+type LeftOutCells = frozenset[tuple[str, str]]
+"""The `(column, cell)` pairs a result's sums took out: each name with every cell it covered."""
+
+
+def left_out_cells(leave_out: Sequence[LeftOutColumn[Any]]) -> LeftOutCells:
+    """The cells `leave_out` takes out, by what its entries state they cover."""
+    return frozenset(
+        (entry.column, cell)
+        for entry in leave_out
+        for member in entry.values
+        for cell in (member, *(entry.covered[member].refs if entry.covered else ()))
+    )
+
+
+def refuse_pooled_holders(
+    table: pa.Table,
+    left_out: Mapping[str, LeftOutCells],
+    *,
+    pooled: Collection[str],
+    covers: Checked | None,
+) -> None:
+    """Refuse to pool the `pooled` columns of `table`, the rows a call reduces once its totals are
+    settled, where a row may include the amounts of a cell that the sums behind its variable took
+    out (`left_out`, by `stat_var` cell). A cell another one covers is judged with it. No row
+    shows where a cell taken out earlier was, so each is judged as a name with no row is. A
+    stored call was judged when it was first computed (`NO_HOLDERS`).
+
+    Raises:
+        LeaveOutRuleError: No `covers`, or a party column with no kind column.
+        LeftOutMemberHeldError: A row may include a cell's amount.
+    """
+    if covers == NO_HOLDERS:
+        return
+    for variable in distinct(table, STAT_VAR_COLUMN) if left_out else ():
+        cells_of: dict[str, set[str]] = {}
+        for column, cell in left_out.get(variable, ()):
+            if column in pooled:
+                cells_of.setdefault(column, set()).add(cell)
+        if not cells_of:
+            continue
+        if covers is None:
+            raise LeaveOutRuleError(
+                "this input leaves members out, and what may include them is not available here"
+            )
+        rows = table.filter(_is_one_of(table, STAT_VAR_COLUMN, {variable}))
+        for column, cells in sorted(cells_of.items()):
+            covered = {cell: covers(column, cell) for cell in sorted(cells)}
+            within = {
+                cell
+                for name, held in covered.items()
+                for cell in held.refs & cells
+                if name not in covered[cell].refs | {cell}
+            }
+            for cell, held in covered.items():
+                if cell in within:
+                    continue
+                one = NamedMember(
+                    column=column,
+                    member=cell,
+                    refs=held.refs | {cell},
+                    totals=frozenset(),
+                    held_by=held.held_by - cells,
+                    unstated=frozenset(),
+                    group=held.group,
+                    classes=held.classes,
+                    unlisted=False,
+                    listed=False,
+                )
+                if held_by := _holders_kept(one, (), whole=rows, kept=rows):
+                    raise LeftOutMemberHeldError(
+                        column=column, member=cell, held_by=sorted(held_by)
+                    )
+
+
 def without_listed(table: pa.Table, named: Sequence[NamedMember]) -> pa.Table:
     """`table` less the rows of the `named` members the sum lists, whose groups the result is
     not asked for, so its coverage counts none of them."""
@@ -452,12 +535,21 @@ def _holders_kept(
     `whole`. Settling judged each total against the members beside it, so a total that stays is
     judged here against the parties with no row and the totals that went. A name with no row at
     all was judged against nothing, so its own class counts too, and a place that is no country
-    may include it."""
+    may include it.
+
+    Raises:
+        LeaveOutRuleError: A party column whose totals no kind column tells.
+    """
     held_by = set(one.held_by.intersection(distinct(kept, one.column)))
     if one.classes is None:
         return held_by
     if not went and one.column in TYPED_ROLES and one.column not in PARTY_ROLES:
         return held_by | _regions(kept, one.column)
+    if one.column in PARTY_ROLES and kind_column(one.column) not in kept.column_names:
+        raise LeaveOutRuleError(
+            f"leaving a member out of {one.column!r} needs the {kind_column(one.column)!r} "
+            "column, which tells a party from the totals whose figures include it"
+        )
     if not (totals := _of_kind(kept, one.column, TOTAL_KIND)):
         return held_by
     classes = party_classes(whole, one.column)

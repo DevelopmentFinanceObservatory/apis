@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.evaluate import Policy, RootFrame, evaluate
 from dfo_analysis_engine.run.one_year import MAX_GROUPS, OneYearMembers, RootRead
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -127,6 +128,15 @@ _PER_RECIPIENT = {
     ("dcid:NGA",): ((1, 10.0, ["dcid:GAVI"]), _NONE),
 }
 _BY_RECIPIENT = _sum(_ROOT_NODE, _RECIPIENT)
+_KENYA_CHANGE = _step(
+    "filter",
+    _change(_BY_RECIPIENT, _RECIPIENT),
+    predicates=[{"kind": "category_match", "column": _RECIPIENT, "values": ["dcid:KEN"]}],
+)
+_STEADY: tuple[_Row, ...] = (
+    ("dcid:USA", "dcid:TCD", "2024", 9.0),
+    ("dcid:USA", "dcid:TCD", "2025", 8.0),
+)
 
 
 @pytest.mark.parametrize(
@@ -227,6 +237,44 @@ _BY_RECIPIENT = _sum(_ROOT_NODE, _RECIPIENT)
             {_DONOR: {(): (_PER_RECIPIENT["dcid:NGA",])}},
             id="a-sum-of-the-sums-a-filter-keeps",
         ),
+        pytest.param(
+            _sum(_change(_BY_RECIPIENT, _RECIPIENT)),
+            _flows(*_ROWS),
+            {_DONOR: _PER_RECIPIENT},
+            id="a-total-of-the-changes",
+        ),
+        pytest.param(
+            _sum(_KENYA_CHANGE),
+            _flows(*_ROWS),
+            {_DONOR: {("dcid:KEN",): _PER_RECIPIENT["dcid:KEN",]}},
+            id="a-total-of-the-changes-a-filter-keeps",
+        ),
+        pytest.param(
+            _step(
+                "compare",
+                _change(_BY_RECIPIENT, _RECIPIENT),
+                left_entity={_RECIPIENT: "dcid:NGA"},
+                right_entity={_RECIPIENT: "dcid:TCD"},
+            ),
+            _flows(*_ROWS, *_STEADY),
+            {_DONOR: {("dcid:NGA",): _PER_RECIPIENT["dcid:NGA",]}},
+            id="the-changes-of-the-two-recipients-compared",
+        ),
+        pytest.param(
+            {
+                "op_spec": {
+                    "verb": "share_of",
+                    "parameters": {"numerator_by": [_RECIPIENT]},
+                },
+                "inputs": {
+                    "frame_ref": _KENYA_CHANGE,
+                    "denominator_frame_ref": _change(_BY_RECIPIENT, _RECIPIENT),
+                },
+            },
+            _flows(*_ROWS),
+            {_DONOR: _PER_RECIPIENT},
+            id="a-filtered-change-over-the-total-of-all",
+        ),
     ],
 )
 def test_a_change_states_the_members_with_a_figure_in_one_year(
@@ -306,6 +354,7 @@ def test_two_changes_of_one_total_are_one_entry_with_its_totals_and_roots() -> N
         pytest.param((), 2025, True, id="the-newest-year"),
         pytest.param((), 2026, False, id="a-window-whose-dataset-has-a-later-year"),
         pytest.param(("2026",), 2025, True, id="a-later-year-the-source-does-not-report"),
+        pytest.param((), 2024, False, id="a-window-past-the-last-year-reported"),
         pytest.param((), None, False, id="unknown"),
     ],
 )
@@ -318,6 +367,29 @@ def test_the_end_is_latest_by_the_years_the_source_reports_not_those_read(
 
     assert entries is not None
     assert [entry.end_is_latest for entry in entries] == [end_is_latest]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param(
+            (("dcid:GAVI", "dcid:KEN", "2024", 1e308), ("dcid:OPEC", "dcid:KEN", "2024", 1e308)),
+            id="over-two-members",
+        ),
+        pytest.param(
+            (("dcid:GAVI", "dcid:KEN", "2024", 1e308), ("dcid:GAVI", "dcid:NGA", "2024", 1e308)),
+            id="over-one-members-rows",
+        ),
+    ],
+)
+def test_a_one_year_amount_past_the_float_range_is_refused(rows: tuple[_Row, ...]) -> None:
+    """The totals compared are finite, since the donor of both years offsets the others."""
+    steady = (("dcid:USA", "dcid:KEN", "2024", -1e308), ("dcid:USA", "dcid:KEN", "2025", 1.0))
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _entries(_change(_sum(_ROOT_NODE)), _flows(*rows, *steady))
+
+    assert refused.value.code == "non_finite_result"
 
 
 def test_a_change_counts_the_groups_it_compares_beside_those_with_a_one_year_member() -> None:

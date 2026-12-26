@@ -207,8 +207,14 @@ def _aggregate(
         params["leave_out"] = [
             {"column": one.column, "values": list(one.values)} for one in op_spec.leave_out
         ]
-        if absent := [one.member for one in result.leaving_out.members if not one.refs]:
-            params[WITHOUT_FIGURES_PARAM] = list(dict.fromkeys(absent))
+        absent: dict[str, list[str]] = {}
+        for one in result.leaving_out.members:
+            if not one.refs:
+                absent.setdefault(one.column, []).append(one.member)
+        if absent:
+            params[WITHOUT_FIGURES_PARAM] = [
+                {"column": column, "values": members} for column, members in absent.items()
+            ]
     return build_step(
         op="aggregate",
         trace=trace,
@@ -228,7 +234,8 @@ def _aggregate(
 
 WITHOUT_FIGURES_PARAM = "left_out_without_figures"
 """The parameter of an `aggregate` step that names those of its `leave_out` with no row among the
-rows it reads, by the names the call gives them. A sum with none has no such parameter."""
+rows it reads, in the form of `leave_out`: one name may have a row in one column and none in
+another. A sum with none has no such parameter."""
 
 
 def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:

@@ -84,12 +84,17 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (
     WINDOW_BOUNDS,
     AggregateOpSpec,
+    CompareOpSpec,
+    JoinOpSpec,
     OpSpecRequestVariant,
     OrderedThresholdPredicateRequest,
     ParameterInvalid,
     Populations,
+    QuotientOfOpSpec,
     RelativeYear,
     RollingRef,
+    ShareOfOpSpec,
+    SumOfOpSpec,
     WindowRolling,
 )
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
@@ -279,7 +284,7 @@ def evaluate(
     roots = _admitted_roots(_root_indices(recipe), input_frames)
     periods = _latest_period(recipe, roots)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
-    call, tree, carried, _ = walk.derived(recipe)
+    call, tree, carried, _, changes = walk.derived(recipe)
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -291,7 +296,7 @@ def evaluate(
         tree=tree,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
-        one_year_members=one_year_members(walk.changes.values(), call.frame),
+        one_year_members=one_year_members(changes.values()),
     )
 
 
@@ -593,6 +598,10 @@ def _holds_relative_year(op_spec: OpSpecRequestVariant, *, besides: frozenset[st
     return any(isinstance(value, RelativeYear) for value in (*bounds, *values))
 
 
+# What tells one change over a sum from another (`_Walk._recorded_change`).
+type _Place = tuple[object, ...]
+
+
 @dataclass(kw_only=True)
 class _Walk:
     roots: Mapping[int, _Root]
@@ -602,14 +611,17 @@ class _Walk:
     reached: int = 0
     # Each change over a sum by the totals, years and entities it reads, so the relative
     # and the absolute change of the same totals are read once.
-    changes: dict[tuple[object, ...], Change] = field(default_factory=dict)
+    changes: dict[_Place, Change] = field(default_factory=dict)
 
     def derived(
         self, node: Mapping[str, Any], *, sums_wanted: bool = False
-    ) -> tuple[VerbCall, dict[str, Any], dict[str, Any], tuple[SummedRows, ...]]:
+    ) -> tuple[
+        VerbCall, dict[str, Any], dict[str, Any], tuple[SummedRows, ...], dict[_Place, Change]
+    ]:
         """`node` computed, its computed tree, how its facts were copied from its roots'
-        (`Evaluation.carry`), and, where the step above asks for them (`sums_wanted`), the rows
-        of the sums its result is made of, its own first (`one_year.carries_sums`). Nodes are
+        (`Evaluation.carry`), where the step above asks for them (`sums_wanted`) the rows
+        of the sums its result is made of, its own first (`one_year.carries_sums`), and the
+        changes over a sum at or below it, each with the groups its result keeps. Nodes are
         numbered as they are reached, before their inputs, which is `recipe.derived_nodes`
         order."""
         index = self.reached
@@ -619,6 +631,7 @@ class _Walk:
         trees: dict[str, dict[str, Any]] = {}
         carries: dict[str, dict[str, Any]] = {}
         sums: tuple[SummedRows, ...] = ()
+        below: dict[str, dict[_Place, Change]] = {}
         reads_sums = carries_sums(node["op_spec"].get("verb"), wanted=sums_wanted)
         for slot, child in node["inputs"].items():
             if "root" in child:
@@ -628,7 +641,9 @@ class _Walk:
                 trees[slot] = {"frame": pair(root.ref), "root": child["root"]}
                 carries[slot] = {"root": child["root"]}
             else:
-                call, trees[slot], carries[slot], sums = self.derived(child, sums_wanted=reads_sums)
+                call, trees[slot], carries[slot], sums, below[slot] = self.derived(
+                    child, sums_wanted=reads_sums
+                )
                 inputs[slot] = call.as_input()
                 pairs[slot] = pair(call.ref)
         op_spec = node["op_spec"]
@@ -663,12 +678,16 @@ class _Walk:
             if refused.roots is None:
                 refused.roots = tuple(sorted(set(_root_indices(node))))
             raise
+        changes = _kept_changes(below, built, call)
         if not reads_sums:
             sums = ()
         elif isinstance(call.result, AggregateResult) and isinstance(built, AggregateOpSpec):
             sums = _with_own_rows(built, call.result, sums)
         elif isinstance(call.result, GrowthResult) and sums:
-            self._record_change(node, call.result, read=inputs["frame_ref"], pairs=pairs, sums=sums)
+            place, change = self._recorded_change(
+                node, call.result, read=inputs["frame_ref"], pairs=pairs, sums=sums
+            )
+            changes[place] = change
             sums = ()
         tree = {"frame": pair(call.ref), "op_spec": call.canonical_op_spec, "inputs": trees}
         if anchors := node.get(_ANCHOR_ROOTS):
@@ -700,9 +719,9 @@ class _Walk:
             # `call_verb`'s order: `frame_ref` first, then the other slots as the tree lists them.
             "inputs": [carries.pop("frame_ref"), *carries.values()],
         }
-        return call, tree, carried, sums
+        return call, tree, carried, sums, changes
 
-    def _record_change(
+    def _recorded_change(
         self,
         node: Mapping[str, Any],
         growth: GrowthResult,
@@ -710,14 +729,14 @@ class _Walk:
         read: Input,
         pairs: Mapping[str, Mapping[str, str]],
         sums: tuple[SummedRows, ...],
-    ) -> None:
-        """Keep the one-year members behind `growth`, the result of `node` over the totals `read`
-        of `sums`, unless a change over the same totals already covers its entities."""
+    ) -> tuple[_Place, Change]:
+        """The one-year members behind `growth`, the result of `node` over the totals `read` of
+        `sums`, and their place, read once for every change over the same totals and entities."""
         ref = FrameRef(**pairs["frame_ref"])
         keys = frozenset(one.entity_key for one in growth.entity_growths)
         place = (ref.content_version, growth.window_start, growth.window_end, keys)
         if place in self.changes:
-            return
+            return place, self.changes[place]
         read_roots = data_roots(node)
         newest = self.policy.newest_year
         self.changes[place] = change_of(
@@ -728,6 +747,80 @@ class _Walk:
             roots=tuple(dict.fromkeys(self.roots[index].read for index in sorted(read_roots))),
             newest_year=None if newest is None else newest(read_roots),
         )
+        return place, self.changes[place]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Side:
+    """What a step reads of one input: the `slot`, the `entity` its rows are bound to, and the
+    column of the step's result that `names` gives each input column its rows are matched by,
+    None where the result keeps the input's columns under their own names."""
+
+    slot: str
+    entity: Mapping[str, str] = field(default_factory=dict)
+    names: Mapping[str, str] | None = None
+
+
+def _sides_read(op_spec: OpSpecVariant) -> tuple[_Side, ...]:
+    """The sides `op_spec` reads. Its result takes its columns from one side, a `compare`'s
+    `right_frame_ref` and any other's `frame_ref`, and matches the other side by the columns
+    the op-spec pairs, or by none, as a share does with the one total it divides by. A side
+    with no frame of its own is a second slice of `frame_ref`."""
+
+    def other(paired: Mapping[str, str]) -> dict[str, str]:
+        return {theirs: ours for ours, theirs in paired.items()}
+
+    match op_spec:
+        case CompareOpSpec() | SumOfOpSpec():
+            right = "frame_ref" if op_spec.right_frame_ref is None else "right_frame_ref"
+            names = other(op_spec.on)
+            compares = isinstance(op_spec, CompareOpSpec)
+            return (
+                _Side(
+                    slot="frame_ref",
+                    entity=op_spec.left_entity,
+                    names=names if compares else None,
+                ),
+                _Side(slot=right, entity=op_spec.right_entity, names=None if compares else names),
+            )
+        case ShareOfOpSpec() | QuotientOfOpSpec():
+            return (
+                _Side(slot="frame_ref", entity=op_spec.numerator_entity),
+                _Side(
+                    slot="frame_ref"
+                    if op_spec.denominator_frame_ref is None
+                    else "denominator_frame_ref",
+                    entity=op_spec.denominator_entity,
+                    names=other(op_spec.denominator_by),
+                ),
+            )
+        case JoinOpSpec():
+            keys = op_spec.right_keys or {column: column for column in op_spec.join_keys}
+            return (_Side(slot="frame_ref"), _Side(slot="right_frame_ref", names=other(keys)))
+        case _:
+            return (_Side(slot="frame_ref"),)
+
+
+def _kept_changes(
+    below: Mapping[str, Mapping[_Place, Change]], op_spec: OpSpecVariant, call: VerbCall
+) -> dict[_Place, Change]:
+    """The changes `below` each input of `call`, the call of `op_spec`, each with the groups
+    its result reads. The rows an `aggregate` added name the groups its result pools, and any
+    other result names those it keeps. A change two sides read keeps the groups of either."""
+    tables = [call.frame.table]
+    if isinstance(call.result, AggregateResult) and call.result.reduced_rows is not None:
+        tables.append(call.result.reduced_rows)
+    kept: dict[_Place, Change] = {}
+    for side in _sides_read(op_spec):
+        for place, change in below.get(side.slot, {}).items():
+            read = change.bound(side.entity)
+            names = (
+                {column: column for column in change.columns} if side.names is None else side.names
+            )
+            for table in tables:
+                read = read.kept(table, names)
+            kept[place] = read if place not in kept else kept[place].joined(read)
+    return kept
 
 
 def _with_own_rows(

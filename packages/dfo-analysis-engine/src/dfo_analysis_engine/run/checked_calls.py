@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from time import monotonic
 from typing import Any, assert_never, overload
 
+import pyarrow as pa
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
@@ -21,7 +22,7 @@ from dfo_analysis_engine.identity.identity import (
     canonicalize_op_spec,
 )
 from dfo_analysis_engine.kernel.columnar import distinct, no_sets
-from dfo_analysis_engine.kernel.common import Exclusions, FloorGrid, entity_roles
+from dfo_analysis_engine.kernel.common import Exclusions, FloorGrid, entity_roles, pooled_roles
 from dfo_analysis_engine.paired_verbs.paired import (
     DATA_SIDE,
     PairedResult,
@@ -108,7 +109,12 @@ from dfo_analysis_engine.verbs.compare import run_compare
 from dfo_analysis_engine.verbs.filter import run_filter
 from dfo_analysis_engine.verbs.growth import run_growth
 from dfo_analysis_engine.verbs.join import run_join
-from dfo_analysis_engine.verbs.leave_out import Checked
+from dfo_analysis_engine.verbs.leave_out import (
+    NO_HOLDERS,
+    Checked,
+    left_out_cells,
+    refuse_pooled_holders,
+)
 from dfo_analysis_engine.verbs.rank import (
     CheckedRankInput,
     RankWindow,
@@ -146,8 +152,9 @@ def call_verb(
     whose accounts overlap, which `VerbCall.reporters_summed` counts.
     `total_members` gives each party total's members, which a rank's step counts where it
     leaves totals out of a role it ranks (`call_steps.call_step`).
-    `covers` states which cells may hold each member an `aggregate` leaves out
-    (`dfo_analysis_engine.verbs.leave_out`); None refuses a `leave_out`.
+    `covers` states which cells may hold each member an `aggregate` leaves out, or that the sums
+    behind an input a call pools left out (`dfo_analysis_engine.verbs.leave_out`); None refuses
+    both.
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -168,7 +175,11 @@ def call_verb(
             outcome = growth(op_spec, first, overlapping=overlapping_reporters)
         case RankOpSpec():
             outcome = _rank(
-                op_spec, first, coverage_floor=coverage_floor, overlapping=overlapping_reporters
+                op_spec,
+                first,
+                coverage_floor=coverage_floor,
+                overlapping=overlapping_reporters,
+                covers=covers,
             )
         case FilterOpSpec():
             outcome = _filter(op_spec, first)
@@ -194,7 +205,13 @@ def call_verb(
                 overlapping=overlapping_reporters,
             )
         case JoinOpSpec():
-            outcome = _join(op_spec, first, inputs["right_frame_ref"], max_rows=max_frame_rows)
+            outcome = _join(
+                op_spec,
+                first,
+                inputs["right_frame_ref"],
+                max_rows=max_frame_rows,
+                replayed=covers == NO_HOLDERS,
+            )
         case _:
             assert_never(op_spec)
     # The first slot before the second, whatever order the tree lists them in.
@@ -300,21 +317,26 @@ def _finished(
 
 
 def _left_out_names(op_spec: OpSpecVariant, frame: Frame, inputs: Sequence[Input]) -> LeftOutNames:
-    """What the sums behind each variable of the result `frame` left out: an `aggregate`'s own
-    names, with those of the inputs whose variable the result keeps. A verb that writes a
-    variable of its own names its sides by their frames, so it keeps none."""
-    own = (
-        frozenset((entry.column, value) for entry in op_spec.leave_out for value in entry.values)
-        if isinstance(op_spec, AggregateOpSpec)
-        else frozenset()
-    )
+    """The cells the sums behind each variable of the result `frame` took out
+    (`verbs.leave_out.LeftOutCells`): an `aggregate`'s own, with those of the inputs whose
+    variable the result keeps. A variable the verb writes is computed from every input's, so it
+    has those of them all."""
+    own = left_out_cells(op_spec.leave_out) if isinstance(op_spec, AggregateOpSpec) else frozenset()
     if not own and not any(one.left_out for one in inputs):
         return {}
-    names = {
-        variable: own.union(*(one.left_out.get(variable, ()) for one in inputs))
+    kept = {variable for one in inputs for variable in distinct(one.frame.table, STAT_VAR_COLUMN)}
+    every = [cells for one in inputs for cells in one.left_out.values()]
+    taken = {
+        variable: own.union(
+            *(
+                [one.left_out.get(variable, frozenset()) for one in inputs]
+                if variable in kept
+                else every
+            )
+        )
         for variable in distinct(frame.table, STAT_VAR_COLUMN)
     }
-    return {variable: named for variable, named in names.items() if named}
+    return {variable: cells for variable, cells in taken.items() if cells}
 
 
 def result_facts(
@@ -700,7 +722,11 @@ def checked_call(
 
 @overload
 def checked_call(
-    op_spec: RankOpSpec, frame: Input, *, coverage_floor: float = ...
+    op_spec: RankOpSpec,
+    frame: Input,
+    *,
+    coverage_floor: float = ...,
+    covers: Checked | None = ...,
 ) -> CheckedRankCall: ...
 
 
@@ -726,7 +752,9 @@ def checked_call(
     For `aggregate`: a duplicate `group_by` entry (`op_spec_invalid`) and the engine's
     checks (`engine.aggregate.checked_aggregate_input`: aggregation, columns, `StatVar`,
     place level, party kind, unit, facet, composed unit and `leave_out`, whose names
-    `covers` explains). For `rank`: a duplicate
+    `covers` explains), then a row that may include a member the input's sums left out of a
+    column this call pools (`left_out_member_held`), as for a `rank` with an `aggregation`. For
+    `rank`: a duplicate
     `rank_by` or `partition_by` entry, an input of rank positions (`derived_input_ordinal`),
     the engine's checks (`engine.rank.checked_rank_input`) and a window with no row
     (`rank_no_rows_in_window`). An engine refusal over an input with composite components
@@ -753,6 +781,7 @@ def checked_call(
                 ),
                 [frame],
             )
+            _refuse_pooled_holders(frame, checked.table, pooled=checked.pooled, covers=covers)
             refuse_untyped_keys(frame, keyed("group_by", group_by), table=checked.table)
             grid = aggregate_grid(
                 checked,
@@ -799,6 +828,13 @@ def checked_call(
                 ),
                 [frame],
             )
+            if op_spec.aggregation is not None:
+                _refuse_pooled_holders(
+                    frame,
+                    window.table,
+                    pooled=pooled_roles(checked_rank.frame, (*partition_by, *rank_by)),
+                    covers=covers,
+                )
             refuse_untyped_keys(
                 frame,
                 {**keyed("partition_by", partition_by), **keyed("rank_by", rank_by)},
@@ -818,6 +854,18 @@ def checked_call(
             )
         case _:
             assert_never(op_spec)
+
+
+def _refuse_pooled_holders(
+    frame: Input, table: pa.Table, *, pooled: Collection[str], covers: Checked | None
+) -> None:
+    """`refuse_pooled_holders` for `table`, the rows of `frame` an `aggregate` or a summed `rank`
+    reduces across `pooled`. Its refusals are those `aggregate` gives a `leave_out`."""
+    run_with_refusals(
+        "aggregate",
+        lambda: refuse_pooled_holders(table, frame.left_out, pooled=pooled, covers=covers),
+        [frame],
+    )
 
 
 def _aggregate(
@@ -890,9 +938,14 @@ def growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) 
 
 
 def _rank(
-    op_spec: RankOpSpec, frame: Input, *, coverage_floor: float, overlapping: frozenset[str]
+    op_spec: RankOpSpec,
+    frame: Input,
+    *,
+    coverage_floor: float,
+    overlapping: frozenset[str],
+    covers: Checked | None = None,
 ) -> Outcome:
-    call = checked_call(op_spec, frame, coverage_floor=coverage_floor)
+    call = checked_call(op_spec, frame, coverage_floor=coverage_floor, covers=covers)
     result = run_with_refusals(
         "rank",
         lambda: reduce_rank(
@@ -1116,9 +1169,10 @@ def _quotient_of(
 
 
 def _refuse_two_omissions(left: Input, right: Input) -> None:
-    """Refuse a join of two frames of one variable whose sums left out different members. A
-    joined row names its variable alone, so nothing would tell a reader which members it
-    leaves out.
+    """Refuse a join of two frames of one variable whose sums took out different cells. A joined
+    row names its variable alone, so nothing would tell a reader which members it leaves out,
+    or that one name covered other bodies on each side. The refusal names the cells each side
+    alone took out, or every one of a side where the other took out more.
 
     Raises:
         AnalysisRefused: `join_output_collision`.
@@ -1134,15 +1188,18 @@ def _refuse_two_omissions(left: Input, right: Input) -> None:
             raise AnalysisRefused(
                 Refusal.join_of_two_omissions(
                     stat_var=variable,
-                    left={name for _, name in sides[0]},
-                    right={name for _, name in sides[1]},
+                    left={cell for _, cell in sides[0] - sides[1] or sides[0]},
+                    right={cell for _, cell in sides[1] - sides[0] or sides[1]},
                 )
             )
 
 
-def _join(op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int) -> Outcome:
+def _join(
+    op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int, replayed: bool
+) -> Outcome:
     join_keys = canonical_columns(op_spec.join_keys, description="join_keys")
-    _refuse_two_omissions(left, right)
+    if not replayed:
+        _refuse_two_omissions(left, right)
     result = run_with_refusals(
         "join",
         lambda: run_join(

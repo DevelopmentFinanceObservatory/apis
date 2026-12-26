@@ -12,7 +12,12 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
-from dfo_apis.datasets.analysis.runner.answers import prepare_analysis, run_analysis
+from dfo_apis.datasets.analysis.runner.answers import (
+    prepare_analysis,
+    run_analysis,
+    run_prepared,
+    stored_answer,
+)
 from dfo_apis.datasets.analysis.runner.computing import plan_roots
 from dfo_apis.datasets.analysis.runner.covering import left_out_covers, moved_roots
 from dfo_apis.datasets.analysis.runner.planning import PlannedRoot
@@ -133,6 +138,16 @@ def _sum(data: object, *entries: tuple[str, list[str]]) -> dict:
         group_by=["time_period"],
         leave_out=[{"column": column, "values": values} for column, values in entries],
     )
+
+
+def _listed(tree: dict, column: str) -> dict:
+    """`tree`, a sum, listing the members of `column` too."""
+    arguments = tree["arguments"]
+    return {**tree, "arguments": {**arguments, "group_by": [column, *arguments["group_by"]]}}
+
+
+def _pooling(tree: dict) -> dict:
+    return step("aggregate", tree, aggregation="sum", group_by=["time_period"])
 
 
 def _reading(
@@ -556,10 +571,15 @@ def test_a_relabelled_code_moves_no_stored_sum_over_label_cells() -> None:
     assert asked.output_digest != first.output_digest
 
 
-def test_a_stored_sum_is_not_refused_when_a_total_may_come_to_hold_its_member() -> None:
+@pytest.mark.parametrize("pooled", [False, True], ids=["one-sum", "a-sum-of-a-list"])
+def test_a_stored_sum_is_not_refused_when_a_total_may_come_to_hold_its_member(
+    pooled: bool,
+) -> None:
     """Which totals may hold a member decides refusals alone, so it changes no id: a new request
     refuses, the stored recipe computes, and new data under the recipe is checked."""
     tree = _sum(dataset(AID, AID_V1), ("origin", ["GroupOfSeven"]))
+    if pooled:
+        tree = _pooling(_listed(tree, "origin"))
     frame = _flows(
         _DONOR,
         ("country/GBR", "2024", 1.0),
@@ -654,6 +674,40 @@ def test_the_answer_states_the_donors_with_a_figure_in_one_of_the_years_compared
     assert "one_year_members" not in _run(stores, total, frame, _CRS).body()
 
 
+def test_an_answer_is_not_served_once_its_datasets_report_another_year() -> None:
+    """Another request that computes the same frame writes its facts record again under the new
+    release's stamp, which leaves the first request's answer standing on that record."""
+    frame = _flows(_DONOR, ("GAVI", "2024", 1.0), (_IDA, "2024", 2.0), (_IDA, "2025", 4.0))
+    stores = Stores()
+    reading = _reading(stores, frame, _CRS, _INDEX)
+
+    def prepared(total: dict) -> Any:
+        change = step(
+            "growth",
+            total,
+            window_start="2024",
+            window_end="2025",
+            entity_by=[],
+            change="absolute",
+        )
+        return prepare_analysis(AnalysisRequest.model_validate({"tree": change}), source=reading)
+
+    total = _sum(dataset(AID, AID_V1))
+    respelled = {**total, "arguments": {**total["arguments"], "allow_sparse_breakdowns": False}}
+    held = stores.analysis()
+    first = run_prepared(prepared(total), source=reading, stores=held)
+    assert stored_answer(prepared(total), stores=held) is not None
+
+    reading.newest_years[AID] = 2026
+    released = replace(held, facts_stamp="a-later-release")
+    again = run_prepared(prepared(respelled), source=reading, stores=released)
+
+    assert again.evaluation.ref == first.evaluation.ref
+    assert stored_answer(prepared(total), stores=released) is None
+    (entry,) = again.body()["one_year_members"]
+    assert entry["end_is_latest"] is False
+
+
 def test_a_request_may_not_state_what_a_name_covers() -> None:
     tree = _sum(dataset(AID, AID_V1), ("origin", ["country/GBR"]))
     tree["arguments"]["leave_out"][0]["covered"] = {"country/GBR": {"refs": []}}
@@ -708,6 +762,117 @@ def test_a_sum_that_may_still_include_the_member_is_refused(
 
     assert refused.value.code == code
     assert fix.items() <= refused.value.refusal.fix.items()
+
+
+@pytest.mark.parametrize(
+    ("frame", "read", "column", "name", "held_by"),
+    [
+        pytest.param(
+            _codes(_AID_TYPE, ("DAC1AidType1010", "2024", 3.0), ("DAC1AidType1015", "2024", 1.0)),
+            _DAC1,
+            "dac1AidType",
+            "DAC1AidType1015",
+            ["DAC1AidType1010"],
+            id="a-parents-row",
+        ),
+        pytest.param(
+            _flows(
+                _DONOR,
+                ("country/GBR", "2024", 1.0),
+                ("DACOfficialDonors", "2024", 5.0),
+            ),
+            _DAC2A,
+            "origin",
+            "country/GBR",
+            ["DACOfficialDonors"],
+            id="a-total-left-alone",
+        ),
+        pytest.param(
+            _flows(
+                _DONOR,
+                ("country/GBR", "2024", 1.0),
+                ("country/FRA", "2024", 2.0),
+                ("DACCountriesTotal", "2024", 5.0),
+            ),
+            _DAC2A,
+            "origin",
+            "country/GBR",
+            None,
+            id="a-total-the-sum-drops-beside-a-member",
+        ),
+    ],
+)
+@pytest.mark.parametrize("between", ["nothing", "filter", "sum_of"])
+def test_a_list_without_a_member_is_pooled_only_where_no_row_may_include_it(
+    frame: Frame, read: str, column: str, name: str, held_by: list[str] | None, between: str
+) -> None:
+    """The list stands with the row that includes the member. A later sum across the column
+    does not, whichever steps come between."""
+    tree = _listed(_sum(dataset(AID, AID_V1), (column, [name])), column)
+    _run(Stores(), tree, frame, read)
+    if between == "filter":
+        predicate = {"kind": "category_match", "column": "time_period", "values": ["2024"]}
+        tree = step("filter", tree, predicates=[predicate])
+    elif between == "sum_of":
+        tree = step("sum_of", tree, tree, on=[column])
+
+    if held_by is None:
+        _run(Stores(), _pooling(tree), frame, read)
+        return
+    with pytest.raises(AnalysisRefused) as refused:
+        _run(Stores(), _pooling(tree), frame, read)
+    assert refused.value.code == "left_out_member_held"
+    assert {"member": name, "held_by": held_by}.items() <= refused.value.refusal.fix.items()
+
+
+def test_a_name_with_no_figures_in_one_column_is_noted_under_that_column() -> None:
+    """The United States gives in the data read and receives nothing. A step stored with the name
+    alone states no column."""
+    roles = (_DONOR, "financingRecipient")
+    cells = {"kind": "party", "class": "official", "whole": "false"}
+    described = {f"{role}_party_{cell}": value for role in roles for cell, value in cells.items()}
+    frame = build_frame(
+        role_keys=[*roles, *described],
+        rows=[
+            {
+                "stat_var": "dcid:X",
+                _DONOR: donor,
+                "financingRecipient": "country/KEN",
+                **described,
+                "time_period": "2024",
+                "value": 1.0,
+                "unit": "USDollar",
+            }
+            for donor in ("country/USA", "country/FRA")
+        ],
+    )
+    names = ["country/USA"]
+    tree = _sum(dataset(AID, AID_V1), ("origin", names), ("destination", names))
+
+    (message,) = _left_out_messages(_run(Stores(), tree, frame, _CRS).body())
+
+    assert "The data read here has no figures under the recipient name United States." in message
+
+
+def test_equal_sums_without_other_bodies_are_two_frames_under_one_normal_form() -> None:
+    """The United Kingdom's two offices give the same amount, so which one its name covers moves
+    no number. A frame still states what it left out."""
+    frame = _flows(
+        _AGENCY,
+        ("UKOfficeA", "2024", 5.0),
+        ("UKOfficeB", "2024", 5.0),
+        ("country/FRA", "2024", 1.0),
+    )
+    stores, tree = Stores(), _sum(dataset(AID, AID_V1), ("origin", ["country/GBR"]))
+
+    first, second = (
+        _run(stores, tree, frame, _IATI, index=_index(bodies=(body,)))
+        for body in ("UKOfficeA", "UKOfficeB")
+    )
+
+    assert first.output_digest == second.output_digest
+    assert first.recipe["normal_form_hash"] == second.recipe["normal_form_hash"]
+    assert first.evaluation.ref.spec_id != second.evaluation.ref.spec_id
 
 
 def _root(**record: object) -> Any:

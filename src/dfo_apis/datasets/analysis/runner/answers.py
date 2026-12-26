@@ -12,7 +12,9 @@ from dfo_client_contract.analysis_summary import envelope_kind
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.run.evaluate import Evaluation, carried_through
+from dfo_analysis_engine.run.one_year import carries_sums
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_analysis_engine.spec.recipe import RECIPE_SCHEMA_VERSION, pair
 from dfo_apis.datasets.analysis.published import store_published_frame
 from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
@@ -156,6 +158,20 @@ def _keyed_tree(node: object) -> object:
     return node
 
 
+def _changes_a_sum(node: Mapping[str, Any], *, wanted: bool = False) -> bool:
+    """Whether the working tree `node` has a `growth` over an `aggregate`, through any step whose
+    sums the engine reads for it (`one_year.carries_sums`), so its answer may state the members
+    behind the change. `wanted` is whether the step above reads the sums of `node`."""
+    if "root" in node:
+        return False
+    step = node.get("step")
+    verb = node["op_spec"]["verb"] if step is None else step.verb
+    if wanted and verb == Verb.AGGREGATE:
+        return True
+    below = carries_sums(verb, wanted=wanted)
+    return any(_changes_a_sum(child, wanted=below) for child in node["inputs"].values())
+
+
 def request_key(
     working: Mapping[str, Any],
     resolved: Sequence[ResolvedRoot],
@@ -179,7 +195,11 @@ def request_key(
     (`covering.with_left_out`), so a changed membership keys it anew too. `holders` is the digest
     of what may hold those members (`covering.holders_digest`), which decides whether the run is
     refused: a code index that adds a holder keys the request anew, so no answer stored before it
-    is served. A tree checked for none has no `holders` member.
+    is served. A tree checked for none has no `holders` member. A tree with a change over a sum
+    (`_changes_a_sum`) keys the newest year each root's datasets report
+    (`ResolvedRoot.newest_year`), since its answer says whether the change ends in it
+    (`one_year.OneYearMembers.end_is_latest`): a coverage release that reports another year keys
+    the request anew. Any other tree has no `newest_years` member, and reads no year.
     A `latest: "stored"` request is keyed with `latest` false, over the versions its roots
     resolved to, so it shares its key with a request naming those versions
     (`prepare_analysis`). A request whose roots pin a file (`ResolvedRoot.pinned`) adds each
@@ -196,6 +216,10 @@ def request_key(
     }
     if holders is not None:
         preimage["holders"] = holders
+    if _changes_a_sum(working):
+        preimage["newest_years"] = [
+            None if root.newest_year is None else root.newest_year() for root in resolved
+        ]
     if any(root.pinned is not None for root in resolved):
         preimage["pins"] = [
             None if root.pinned is None else root.pinned.artifact_digest for root in resolved

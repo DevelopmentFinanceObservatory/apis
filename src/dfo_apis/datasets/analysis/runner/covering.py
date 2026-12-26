@@ -159,7 +159,8 @@ def with_left_out(
     """The working tree `working` over `resolved`, each `leave_out` entry given its coverage from
     `codes`. A stored op-spec that states it keeps it and is marked `REPLAYED` while its data's
     roots are all outside `moved`, the indices of roots read at another version than the recipe
-    names (`moved_roots`). Otherwise the stored coverage is dropped and filled again. A tree with
+    names (`moved_roots`), and so is every stored op-spec above it, which reads the sum it was
+    stored for. Otherwise the stored coverage is dropped and filled again. A tree with
     no `leave_out` is unchanged. With no code index an entry to fill has no coverage, which the
     engine refuses."""
     for_roots = left_out_covers(codes, resolved)
@@ -171,9 +172,10 @@ def with_left_out(
         step = node.get("step")
         parameters = node["op_spec"]["parameters"] if step is None else step.arguments
         entries = leave_out_entries(parameters)
-        if not entries or len(entries) != len(parameters["leave_out"]):
-            return node
         roots = data_roots(node)
+        if not entries or len(entries) != len(parameters["leave_out"]):
+            above = step is None and any(map(_leaves_out, node["inputs"].values()))
+            return {**node, REPLAYED: True} if above and not roots.intersection(moved) else node
         if step is None and all("covered" in entry for entry in entries):
             if not roots.intersection(moved):
                 return {**node, REPLAYED: True}
@@ -191,6 +193,20 @@ def with_left_out(
         return {**node, "step": step.model_copy(update={"arguments": parameters})}
 
     return filled(working)
+
+
+def _parameters(node: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The parameters of the derived working node `node`, a request's step or a stored
+    op-spec."""
+    step = node.get("step")
+    return node["op_spec"]["parameters"] if step is None else step.arguments
+
+
+def _leaves_out(node: Mapping[str, Any]) -> bool:
+    """Whether a sum at or under the working node `node` leaves members out."""
+    return "root" not in node and (
+        bool(leave_out_entries(_parameters(node))) or any(map(_leaves_out, node["inputs"].values()))
+    )
 
 
 def _grouped(entries: Sequence[Mapping[str, Any]], group_by: object) -> set[str]:
@@ -227,36 +243,38 @@ def holders_digest(
     working: Mapping[str, Any], resolved: Sequence[ResolvedRoot], *, codes: CodeIndex | None
 ) -> str | None:
     """The sha256 of what may hold each member the tree `working` leaves out, and of the class
-    of each party it covers, and whether the index lists it, `None` where no node is checked for
-    them. All decide refusals alone, so the op-spec leaves them out (`Covered`) and the request key has them
+    of each party it covers, and whether the index lists it, at the sum that leaves it out and
+    at every node above, which may pool a column that sum lists. `None` where no node is checked
+    for them. All decide refusals alone, so the op-spec leaves them out (`Covered`) and the request key has them
     (`answers.request_key`)."""
     for_roots = left_out_covers(codes, resolved)
     if for_roots is None:
         return None
     held: list[object] = []
 
-    def walk(node: Mapping[str, Any]) -> None:
+    def walk(node: Mapping[str, Any]) -> list[tuple[str, str]]:
+        """Record what `node` is checked for, and return each `(column, name)` left out at or
+        under it."""
         if "root" in node:
-            return
-        for _, child in sorted(node["inputs"].items()):
-            walk(child)
-        step = node.get("step")
-        entries = leave_out_entries(
-            node["op_spec"]["parameters"] if step is None else step.arguments
-        )
-        if not entries or node.get(REPLAYED):
-            return
-        covers = for_roots(data_roots(node))
-        for entry in entries:
-            column, values = entry.get("column"), entry.get("values")
-            if not isinstance(column, str) or not isinstance(values, list):
-                continue
-            for value in values:
-                if isinstance(value, str):
-                    covered = covers(column, value)
-                    classes = sorted(covered.classes.items())
-                    unlisted = ["unlisted"] if covered.unlisted else []
-                    held.append([column, value, sorted(covered.held_by), classes, *unlisted])
+            return []
+        below = [name for _, child in sorted(node["inputs"].items()) for name in walk(child)]
+        own = [
+            (column, value)
+            for entry in leave_out_entries(_parameters(node))
+            if isinstance(column := entry.get("column"), str)
+            and isinstance(values := entry.get("values"), list)
+            for value in values
+            if isinstance(value, str)
+        ]
+        named = [*own, *below]
+        if named and not node.get(REPLAYED):
+            covers = for_roots(data_roots(node))
+            for column, value in named:
+                covered = covers(column, value)
+                classes = sorted(covered.classes.items())
+                unlisted = ["unlisted"] if covered.unlisted else []
+                held.append([column, value, sorted(covered.held_by), classes, *unlisted])
+        return named
 
     walk(working)
     if not held:

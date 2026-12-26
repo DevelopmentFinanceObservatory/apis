@@ -34,6 +34,7 @@ from dfo_apis.datasets.analysis.roots import (
     source as analysis_roots,
 )
 from dfo_apis.datasets.analysis.roots import version_facts
+from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner import answers as runner_answers
 from dfo_apis.datasets.analysis.runner import computing, verification
 from dfo_apis.datasets.analysis.runner import (
@@ -275,6 +276,40 @@ def test_a_member_left_out_with_no_row_is_refused_over_http_with_its_name() -> N
     assert body["code"] == "left_out_member_absent"
     assert body["fix"]["parameter"] == "leave_out"
     assert body["fix"]["member"] == "country/ZZZ"
+
+
+@pytest.mark.parametrize(
+    ("counts", "refused"),
+    [
+        pytest.param([("testAxis", 100)], False, id="as-many-as-a-sum-takes"),
+        pytest.param([("testAxis", 101)], True, id="one-more"),
+        pytest.param(
+            [("testAxis", 60), ("stat_var_testAxis", 60)], True, id="over-two-entries-of-a-column"
+        ),
+    ],
+)
+def test_a_list_of_too_many_members_is_refused_before_a_root_is_resolved(
+    monkeypatch: pytest.MonkeyPatch, counts: list[tuple[str, int]], refused: bool
+) -> None:
+    client, _, root = _rig()
+    resolved: list[Any] = []
+    resolve = LiveRootSource.resolve
+
+    def recording(self: LiveRootSource, root: Any, **kwargs: Any) -> Any:
+        resolved.append(root)
+        return resolve(self, root, **kwargs)
+
+    monkeypatch.setattr(LiveRootSource, "resolve", recording)
+    tree = _aggregate(root, group_by=["time_period"])
+    tree["arguments"]["leave_out"] = [
+        {"column": column, "values": ["TestAxisA"] * count} for column, count in counts
+    ]
+
+    response = _post(client, tree)
+
+    assert (response.status_code, bool(resolved)) == ((422, False) if refused else (200, True))
+    if refused:
+        assert response.json()["code"] == "op_spec_invalid"
 
 
 @pytest.mark.parametrize("kind", ["dataset", "spec"])
