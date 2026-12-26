@@ -69,8 +69,8 @@ def test_the_check_runs_in_the_newer_image_on_every_path():
 def test_no_step_runs_the_older_images_migrate_cli():
     """The target's migrate CLI never runs: no step or script names the commands only an older
     image's check answered, and the migration jobs execute only on a forward deploy. The held id
-    check is the one step that starts a migration job through cloud_run_job.sh. Its script
-    starts nothing on a rollback (test_deploy_workflows.py runs it)."""
+    check is the one step that starts a migration job through cloud_run_job.sh. The step
+    starts no migration job on a rollback (test_deploy_workflows.py runs it)."""
     texts = [(_WORKFLOWS / "deploy.yml").read_text()]
     scripts = (_ROOT / ".github" / "scripts").iterdir()
     texts += [p.read_text() for p in scripts if p.is_file() and p.suffix in {".sh", ".py"}]

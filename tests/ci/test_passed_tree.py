@@ -653,8 +653,8 @@ def test_the_test_check_passes_on_passing_jobs_or_a_record(
 
 
 def test_every_run_whose_suites_passed_saves_its_durations_and_none_fails_on_them():
-    """Runs that pass on a record record no durations, so pull requests save theirs too. The
-    durations only balance later runs."""
+    """A run that passes on a record has no durations, so pull request runs save theirs too.
+    The durations only balance later runs."""
     (upload,) = [s for s in _JOBS["test-shard"]["steps"] if "upload-artifact@" in s.get("uses", "")]
     download, merge, save = (s for s in _JOBS["test"]["steps"][1:] if "durations" in s["name"])
 

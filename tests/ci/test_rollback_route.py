@@ -235,10 +235,11 @@ def test_a_v2_dispatch_from_another_ref_fails(tmp_path: Path, ref: str):
 
 def test_the_rollback_check_runs_three_times_around_the_stage_and_switch():
     """The first check comes before the build and every catalogue step. The second reuses the
-    serving image the first read and runs right after the search catalogue build starts and before the
-    stage, whose revision writes to the store as it starts. The third runs after the warm probe
-    and the search catalogue verify, and before the worker, the maintenance job and traffic move. No migration job runs on a
-    rollback. The checkout keeps full history, which the manifest builder reads."""
+    serving image the first read and runs right after the search catalogue build starts and
+    before the stage, whose revision writes to the store as it starts. The third runs after the
+    warm probe and the search catalogue verify, and before the worker, the maintenance job and
+    traffic move. No migration job runs on a rollback. The checkout keeps full history, which
+    the manifest builder reads."""
     names = [step.get("name") for step in _steps()]
     first, again = _step("rollback_check"), _step("rollback_check_again")
     build = next(i for i, step in enumerate(_steps()) if step.get("id") == "build")
