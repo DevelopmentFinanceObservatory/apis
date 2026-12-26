@@ -433,11 +433,12 @@ def resolved_caller(state: Mapping[str, object]) -> V2Caller | None:
 def admit_operation(
     request: Request, *, principals: Principals, grant: Grant = Grant.refresh
 ) -> Principal:
-    """Admit `request` to an internal operation, returning its principal: the Datasets principal proof `principals`
-    reads by `DATASETS_PRINCIPAL_SOURCE`, the `x-dfo-principal` secret or the
-    `x-dfo-service-token`, must hold the requested grant. No relay header or visitor token
-    admits. The component drawing reads its visitor afterwards, through the route admission
-    (`resolve` at `Site.ROUTE`).
+    """Return the service principal if it has the requested grant.
+
+    `DATASETS_PRINCIPAL_SOURCE` selects which credential to check, either the
+    `x-dfo-principal` secret or the `x-dfo-service-token`. A relay header or
+    visitor token cannot authorise the operation. The component drawing route
+    checks the visitor separately through `resolve` at `Site.ROUTE`.
 
     Raises:
         ProblemError: `401 unauthenticated` for a request with no principal proof that passes
