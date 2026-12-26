@@ -357,7 +357,15 @@ def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role
     definition = {
         "identity_version": 2,
         "inputs": {"aid": _A.dataset_id},
-        "steps": [{"as": "g", "op": "growth", "input": "aid", "period": {"to": "latest"}}],
+        "steps": [
+            {
+                "as": "g",
+                "op": "growth",
+                "input": "aid",
+                "operation": "relative",
+                "period": {"to": "latest"},
+            }
+        ],
     }
 
     start = build._start(
@@ -383,7 +391,13 @@ def test_a_growth_start_is_priced_for_no_amounts(monkeypatch):
     monkeypatch.setattr(build, "derived_permit", lambda deps: permit)
     flows: list[_Row] = [("country/DEU", year, 3.0) for year in ("2019", "2020")]
     summed = _sum("provider", name="s")
-    grown = {"as": "g", "op": "growth", "input": "s", "period": {"to": "latest"}}
+    grown = {
+        "as": "g",
+        "op": "growth",
+        "input": "s",
+        "operation": "relative",
+        "period": {"to": "latest"},
+    }
     definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [summed, grown]}
 
     def start() -> str:

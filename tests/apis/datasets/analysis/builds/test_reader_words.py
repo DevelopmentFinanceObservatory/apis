@@ -230,8 +230,11 @@ def test_a_side_has_the_name_of_a_measure_only_where_it_holds_all_of_it(op, unde
 
 def test_two_inputs_of_one_measure_keep_apart_names_in_every_sentence():
     """One name each for the whole calculation, by the last step that has two sides."""
-    grown = [{"as": f"g{at}", "op": "growth", "input": f"in{at}"} for at in (0, 1)]
-    ratio = {"as": "p", "op": "share", "input": "g0", "of": "g1"}
+    grown = [
+        {"as": f"g{at}", "op": "growth", "input": f"in{at}", "operation": "relative"}
+        for at in (0, 1)
+    ]
+    ratio = {"as": "p", "op": "share", "input": "g0", "of": "g1", "operation": "share"}
     sides = Sides([*grown, ratio], _ONE_MEASURE)
     cuts = [TotalsLeftOut(name, TotalsCut(rows=3, parties=_REFS[:1])) for name in _ONE_MEASURE]
     years = [YearsLacking(f"g{at}", f"in{at}", 9, 8, 0, ()) for at in (0, 1)]

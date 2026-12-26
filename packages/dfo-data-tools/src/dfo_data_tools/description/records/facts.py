@@ -27,6 +27,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from dfo_data_tools.description.records.steps import ComposedUnit, SimpleUnit, Step, StepId, Unit
 from dfo_data_tools.description.records.stored import (
@@ -316,11 +317,10 @@ class CaveatFact(Stored):
     two basis periods it concerns; its `reason` says why: `basis_unobserved` when those periods
     hold no observed value, `change_undefined` when the change is undefined over them. No other
     kind carries a `reason`. `entities` holds every place a
-    coverage gap left without data, each one the request named, and the composer serves up to 50
-    of them. `code` is the warning of a `/v2` version that states the same under another
-    name than `kind`. A card reads it from the version's trace, and no record stores it. A
-    caveat naming entities names at most one series, so its entities and `count` are that
-    series' own and a card that narrows the caveat to the series it draws keeps them whole."""
+    coverage gap left without data, each one the request named, and the composer serves up to
+    50 of them. A caveat naming entities
+    names at most one series, so its entities and `count` are that series' own and a card that
+    narrows the caveat to the series it draws keeps them whole."""
 
     kind: Literal[
         "estimated",
@@ -337,7 +337,9 @@ class CaveatFact(Stored):
     step: StepId | None = None
     count: Count | None = None
     reason: Literal["basis_unobserved", "change_undefined"] | MISSING = MISSING
-    code: Text | None = Field(default=None, exclude=True)
+    code: SkipJsonSchema[Text | None] = Field(default=None, exclude=True)
+    """The warning of a `/v2` version that states the same under another name than `kind`. A card
+    reads it from the version's trace, and no record stores it, so the record's schema has none."""
 
     @model_validator(mode="after")
     def _names_a_target(self) -> Self:
