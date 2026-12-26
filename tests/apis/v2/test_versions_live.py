@@ -1410,17 +1410,18 @@ def test_a_request_that_joins_a_job_inserted_since_its_look_gives_its_build_back
     assert _counted("build") == [1]
 
 
-def test_an_anonymous_build_meets_the_kept_slot_and_a_signed_in_one_takes_it(store, tmp_path):
+def test_an_anonymous_build_meets_the_kept_slot_and_queues_and_a_signed_in_one_takes_it(
+    store, tmp_path
+):
     rig = _rig(store, tmp_path, slots=2)
     assert rig.runtime.slots.try_acquire(Tier.SIGNED_IN)
 
     anonymous = rig.post(headers={"Prefer": "wait=1"})
 
-    assert anonymous.status_code == 503
-    problem = anonymous.json()
-    assert (problem["code"], problem["action"]) == ("capacity_exhausted", "retry")
-    assert anonymous.headers["retry-after"] == str(problem["retry_after"])
-    assert rig.post(headers=_FIRST_PARTY).status_code == 201
+    assert (anonymous.status_code, anonymous.json()["status"]) == (202, "queued"), anonymous.text
+    assert rig.tasks.queues == ["background"]
+    other = replace(rig, dataset=register_definition(rig.deps, window={"kind": "latest"}))
+    assert other.post(headers=_FIRST_PARTY).status_code == 201
 
 
 def test_an_anonymous_request_with_no_slot_joins_the_inline_build_in_flight(
