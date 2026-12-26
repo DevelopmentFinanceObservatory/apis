@@ -408,7 +408,10 @@ jobs:
           : "${DFO_DATASET_STORE_LIVE_DSN:?this step needs DFO_DATASET_STORE_LIVE_DSN}"
           : "${DFO_PRESENTATION_STORE_LIVE_DSN:?this step needs DFO_PRESENTATION_STORE_LIVE_DSN}"
           cp .live_durations component.durations
-          uv run pytest -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
+          # The split gives group 1 the longest test, so this suite counts its groups from
+          # the last shard, and no shard gets the longest test of two suites.
+          group=$(( ${{ strategy.job-total }} + 1 - ${{ matrix.shard }} ))
+          uv run pytest -q -rs --splits ${{ strategy.job-total }} --group "$group" --splitting-algorithm least_duration \
             --durations-path=component.durations --store-durations --clean-durations \
             tests/apis/app/test_v2_without_v1_doors.py \
             tests/apis/datasets/test_component_retention_live.py \
