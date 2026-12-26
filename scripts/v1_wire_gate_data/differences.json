@@ -571,6 +571,12 @@
    "why": "`emit_v2_paths` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
   },
   {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/records_principal",
+   "base": "<absent>",
+   "head": "",
+   "why": "The two v2 record reads use a separate credential, disabled by default. No v1 route accepts it."
+  },
+  {
    "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/tasks_background_queue",
    "base": "<absent>",
    "head": null,
@@ -588,6 +594,7 @@
     "principal_header": "<str>",
     "principal_source": "secret",
     "service_token_audience": "",
+    "records_principal": "",
     "verify_principal": ""
    },
    "why": "Graph can load the existing DATASETS_ grants without loading dataset build settings. This records the new settings class separately. The DatasetsBuildSettings values and all replayed responses stay the same."

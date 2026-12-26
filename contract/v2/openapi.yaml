@@ -8844,21 +8844,18 @@ components:
 
     RecordMembers:
       type: object
-      additionalProperties: false
       required: [members, served_count]
       properties:
         members:
           type: array
           items:
             type: object
-            additionalProperties: false
             required: [ref]
             properties:
               ref: { type: string, pattern: "^dcid:.+" }
         served_count: { type: integer, minimum: 0 }
     RecordInputs:
       type: object
-      additionalProperties: false
       required: [inputs]
       properties:
         inputs:
@@ -8866,14 +8863,12 @@ components:
           minItems: 1
           items:
             type: object
-            additionalProperties: false
             required: [id, content_version]
             properties:
               id: { type: [string, "null"], pattern: "^(spec|ops)_[0-9a-f]{32}$" }
               content_version: { type: string, pattern: "^(cv|ocv)_[0-9a-f]{32}$" }
     RecordVerification:
       type: object
-      additionalProperties: false
       required: [outcome]
       properties:
         outcome: { type: string, enum: [same, different, rendering_unproven, not_stored, roots_unavailable] }
@@ -8881,7 +8876,13 @@ components:
         stored_frame_content_version: { type: string }
         output_digest: { type: string }
         stored_output_digest: { type: string }
-        execution_identity: { type: [object, string] }
+        execution_identity:
+          type: object
+          required: [engine_version, frame_grammar_version, reduction_policy_version]
+          properties:
+            engine_version: { type: string }
+            frame_grammar_version: { type: string }
+            reduction_policy_version: { type: string }
         stored_execution_identity: { type: string }
         refusal_code: { type: string }
         refusal_reason: { type: string }
@@ -8889,7 +8890,6 @@ components:
           type: array
           items:
             type: object
-            additionalProperties: false
             required: [code]
             properties:
               code: { type: string }
