@@ -676,6 +676,8 @@ def test_registry_is_rechecked_when_a_record_skips_the_shards():
     preparation = steps[: steps.index(check)]
     (checkout,) = (s for s in preparation if s.get("uses", "").startswith("actions/checkout@"))
     (install,) = (s for s in preparation if "setup-uv@" in s.get("uses", ""))
-    steps = [checkout, install, check]
+    # The workflow sets UV_NO_SYNC, and the check imports the project's packages.
+    (sync,) = (s for s in preparation if s.get("run", "").startswith("uv sync --frozen"))
+    steps = [checkout, install, sync, check]
     for step in steps:
         assert _clauses(step["if"]) == {"needs.passed-tree.outputs.passed == 'true'"}, step["name"]
