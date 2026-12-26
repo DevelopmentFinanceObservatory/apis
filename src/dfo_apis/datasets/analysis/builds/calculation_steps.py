@@ -20,18 +20,16 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from pydantic import MISSING
 
-from dfo_apis.datasets.analysis.builds.lines import (
+from dfo_analysis_engine.definition.lines import (
     PARTY_WORDS,
-    PERIOD,
     by_items,
     by_words,
     is_level,
     pairs_of,
-    years_operation,
 )
+from dfo_analysis_engine.definition.periods import PERIOD, bound_offset, years_operation
 from dfo_apis.stores.database.v2_versions import Naming
 from dfo_apis.stores.specs.definition import public_definition
-from dfo_apis.stores.specs.derived import bound_offset
 from dfo_apis.stores.specs.runtime import bound_codes
 from dfo_data_tools.description.records.steps import Step, VersionRef
 from dfo_data_tools.description.text.steps_text import lead_of

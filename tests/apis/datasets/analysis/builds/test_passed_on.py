@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
 from dfo_apis.datasets.serving.builds.wrong_figures import wrong_figures_cautions

@@ -138,6 +138,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, BinaryIO, Protocol, cast
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.refusal import AnalysisRefused, PeriodReversed, RefusalCode
 from dfo_apis.contract import largest_build
 from dfo_apis.datasets.admission import pricing
@@ -153,7 +154,6 @@ from dfo_apis.datasets.analysis.builds.build import (
     dataset_measure,
     derived_definition,
 )
-from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.shared_series import SharedAmountsRefused, of_an_input
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, step_at

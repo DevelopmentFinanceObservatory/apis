@@ -11,12 +11,12 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 
+from dfo_analysis_engine.definition.lines import Lines, output_lines
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedRows, Divisors
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
 from dfo_apis.datasets.analysis.builds import measure_changes
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.findings import MeasuresInOne, worded
-from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MeasuresMixed,
     measures_mixed,

@@ -14,8 +14,8 @@ import pytest
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.ops_decompile import (
     Held,
     HeldReason,

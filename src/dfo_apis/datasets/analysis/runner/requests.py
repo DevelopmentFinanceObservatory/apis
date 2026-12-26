@@ -295,8 +295,6 @@ logger = logging.getLogger(__name__)
 PLACE_ROLE_WORD = "place"
 PLACE_COLUMN = "observationAbout"
 STAT_VAR_WORD = "stat_var"
-# A groupby keeps a summable axis as `stat_var_<axis>` (conformance C115).
-STAT_VAR_PREFIX = "stat_var_"
 
 # The frame slots of each verb that `data` and `other` fill, in that order.
 SLOTS: Mapping[str, tuple[str, str | None]] = {

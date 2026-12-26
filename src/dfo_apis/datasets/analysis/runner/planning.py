@@ -17,6 +17,7 @@ from dfo_frame_grammar.grammar import (
 )
 from pydantic import JsonValue, TypeAdapter
 
+from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.run.anchor import Asked
@@ -46,7 +47,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     PRIMARY_SLOT,
     ROLLING,
     SLOTS,
-    STAT_VAR_PREFIX,
     AnalysisTooLarge,
     DerivedRoot,
     EvaluationFacts,

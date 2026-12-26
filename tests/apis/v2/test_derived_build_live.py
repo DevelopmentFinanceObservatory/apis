@@ -36,9 +36,13 @@ from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
-from dfo_apis.datasets.analysis.builds import absent_years, measure_changes, variable_names
+from dfo_apis.datasets.analysis.builds import (
+    absent_years,
+    base_definitions,
+    measure_changes,
+    variable_names,
+)
 from dfo_apis.datasets.analysis.builds import build as derived_build
-from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
 from dfo_apis.datasets.doors.worker import v2_jobs
@@ -473,7 +477,7 @@ def _two_purposes(
         base_version,
     )
     _restamp(base_version)
-    base_lines = line_rules.base_lines
+    base_lines = base_definitions.base_lines
 
     def with_purposes(*args, **kwargs):
         lines = base_lines(*args, **kwargs)
@@ -481,7 +485,7 @@ def _two_purposes(
             lines, keys=lines.keys | {"crsPurpose"}, slots=frozenset({"crsPurpose"})
         )
 
-    monkeypatch.setattr(line_rules, "base_lines", with_purposes)
+    monkeypatch.setattr(base_definitions, "base_lines", with_purposes)
     index = _ledger_index(absent_zero=adds_up, dataset=source, flows=True)
     index.parties = current_release().views.code_index.parties
     purpose = dataclasses.replace(index.declarations["crsPurpose"], summable=adds_up)

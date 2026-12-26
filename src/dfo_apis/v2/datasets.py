@@ -111,9 +111,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import APIRouter, Depends, Query, Request, Response
 
+from dfo_analysis_engine.definition.as_input import as_input
 from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.admission.principals import Principals
-from dfo_apis.datasets.analysis.builds.lines import variables_between_parties
+from dfo_apis.datasets.analysis.builds.base_definitions import variables_between_parties
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, dataset_lines
 from dfo_apis.datasets.analysis.builds.variable_names import variable_count
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
@@ -743,7 +744,7 @@ def stored_definition(known: KnownDefinition) -> dict[str, Any] | None:
     return None
 
 
-def _as_input(
+def _input_facts(
     tx: Transaction,
     known: KnownDefinition,
     definition: Mapping[str, Any] | None,
@@ -763,33 +764,13 @@ def _as_input(
         read = dataset_lines(tx, definition, between_parties=observed_between_parties)
     except InputUnreadable:
         return None
-    lines = read.lines
-    states = {
-        "key": lines.keys,
-        "single": lines.columns,
-        "summed": lines.codes,
-        "unstated": lines.unstated,
-    }
-    columns = [
-        {"name": name, "state": state}
-        | ({"one_member": True} if state == "key" and name in lines.one_member else {})
-        for state, names in states.items()
-        for name in names
-    ]
-    return {
-        "columns": sorted(columns, key=lambda column: column["name"]),
-        "kind": lines.kind,
-        "spans": lines.spans,
-        "one_period": lines.one_period,
-        **({"values": lines.values} if lines.values is not None else {}),
-        "depth": read.depth,
-    }
+    return as_input(read.lines, depth=read.depth)
 
 
 def between_parties(runtime: DatasetsRuntime) -> Callable[[str], bool]:
     """Whether the code index of the bound release observes a statistical variable between parties
-    (`lines.variables_between_parties`). Routes take it before their store transaction opens, as
-    they take `builds.serving_release`."""
+    (`base_definitions.variables_between_parties`). Routes take it before their store transaction
+    opens, as they take `builds.serving_release`."""
     with runtime.request_scope():
         return variables_between_parties(runtime.definition_deps().code_index)
 
@@ -808,7 +789,7 @@ def dataset_body(
     has none, and for a calculation, whose sentence is each version's own.
     `latest_version.stale` is whether the head is stale (`staleness.dataset_stale_reason`)
     under the serving release `serving`, also while route 8 leaves its next build for later.
-    `as_input` is what a calculation over the dataset reads (`_as_input`), with
+    `as_input` is what a calculation over the dataset reads (`_input_facts`), with
     `observed_between_parties` from `between_parties`, and `variables` how many variables its
     latest version has."""
     dataset_id = known.dataset.id
@@ -828,9 +809,9 @@ def dataset_body(
         body["sentence"] = sentence
     if definition is not None:
         body["definition"] = definition
-    as_input = _as_input(tx, known, definition, observed_between_parties=observed_between_parties)
-    if as_input is not None:
-        body["as_input"] = as_input
+    facts = _input_facts(tx, known, definition, observed_between_parties=observed_between_parties)
+    if facts is not None:
+        body["as_input"] = facts
     if latest is not None and (variables := variable_count(latest)) is not None:
         body["variables"] = variables
     if head is None or latest is None:

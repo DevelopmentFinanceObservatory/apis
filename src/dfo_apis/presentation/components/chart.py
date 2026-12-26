@@ -29,6 +29,7 @@ from dfo_frame_grammar import (
     unit_codes,
 )
 
+from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_apis.datasets.analysis.builds.variable_names import (
     frame_codes,
     frame_variables,
@@ -36,7 +37,6 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
     variable_labels,
 )
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
-from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.presentation.components.saved_on import OriginalUnread, SavedOn
 from dfo_apis.presentation.components.selection import (
     CHART_PAYLOAD_BYTES,

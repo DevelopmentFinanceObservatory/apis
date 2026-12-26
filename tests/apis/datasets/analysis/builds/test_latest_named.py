@@ -8,14 +8,15 @@ from collections.abc import Mapping, Sequence
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.definition.lines import tree_lines
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.anchor import Newer, ResolvedPeriods
 from dfo_analysis_engine.run.evaluate import Evaluation
+from dfo_apis.datasets.analysis.builds.base_definitions import base_lines
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.findings import (
     keys_left_out,
 )
-from dfo_apis.datasets.analysis.builds.lines import base_lines, tree_lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis

@@ -13,12 +13,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
-from dfo_apis.datasets.analysis.builds.lines import (
-    PARTY_WORDS,
-    base_lines,
-    party_word,
-    variables_between_parties,
-)
+from dfo_analysis_engine.definition.lines import PARTY_WORDS, party_word
+from dfo_apis.datasets.analysis.builds.base_definitions import base_lines, variables_between_parties
 from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS
 from dfo_data_tools.description.text.steps_text import code_noun
 from dfo_data_tools.indexes.binding.release import current_release

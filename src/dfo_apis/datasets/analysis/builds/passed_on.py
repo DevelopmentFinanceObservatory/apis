@@ -16,8 +16,8 @@ import json
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
-from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, Lines
+from dfo_analysis_engine.definition import lines as line_rules
+from dfo_analysis_engine.definition.lines import PARTY_WORDS, Lines
 from dfo_apis.datasets.analysis.builds.measure_changes import MEASURES_MIXED
 from dfo_apis.datasets.analysis.builds.reader_words import DATA, Sides, listed, sentence
 from dfo_apis.datasets.analysis.builds.tree import place_level_columns

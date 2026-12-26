@@ -14,6 +14,7 @@ from typing import Any, cast
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.spec.recipe import (
     derived_nodes,
@@ -23,7 +24,6 @@ from dfo_analysis_engine.spec.recipe import (
 )
 from dfo_apis.datasets.analysis.builds import build, ops_proof
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
-from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.ops_decompile import HeldReason, MappedRoot, Proven
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     Inputs,

@@ -41,6 +41,7 @@ from dfo_frame_grammar import STAT_VAR_COLUMN
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity.core import IdentityError
 
+from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_apis.datasets.analysis.builds.calculation_steps import (
     Calculation,
     Output,
@@ -48,7 +49,6 @@ from dfo_apis.datasets.analysis.builds.calculation_steps import (
     steps_under,
 )
 from dfo_apis.datasets.analysis.builds.reader_words import DATA
-from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.datasets.serving.builds.price_basis import series_prices
 from dfo_apis.datasets.serving.builds.publisher_names import LabelLookup, PublisherNames
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
