@@ -354,6 +354,10 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1037_v2_version_description.sql"): RollbackApproval(
         "97e6400bdfb215baf7b6c73ce02547cba9e06ceb9141e2ed0a89386d11b128d3"
     ),
+    # Two indexes on existing tables. The prior image's statements read and write the same rows.
+    (_BOOKKEEPING_TABLE, "1038_v2_takedown_indexes.sql"): RollbackApproval(
+        "2d693b90501fd59f6ee4b484c8a95e32e5eb8c5915932ffe938e5b13cda2bd4b"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"

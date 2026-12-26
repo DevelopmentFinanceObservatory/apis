@@ -18,6 +18,7 @@ import search.engine.app as search_app_module
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 from dfo_apis.search.models.spec.spec_id import collecting_offers
 from dfo_apis.search.models.terms.dataset_ref import offered_refs
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import response_cache_flow
@@ -25,7 +26,6 @@ from search.engine.deps import SearchDepsCell
 from search.engine.envelope import now_ms
 from search.engine.events import ResponseEvent
 from search.engine.region import phase_answer
-from search.engine.region.observations.party_totals import leaving_party_totals_out
 from search.engine.response_cache_keys import to_bundle, to_entry
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, observe_answer, offline_events
@@ -143,7 +143,7 @@ def test_route_4_and_v1_read_the_row_identities_in_either_order(first: str):
     cache = _cache_shared_with_v2()
 
     def route_4() -> ResolveResponse:
-        with leaving_party_totals_out(), collecting_offers() as listed:
+        with answering(AnswerProfile(party_totals_left_out=True)), collecting_offers() as listed:
             answer = _oda_to_kenya(cache)
         assert listed >= offered_refs(answer) != set()
         return answer
@@ -183,7 +183,7 @@ def test_a_v1_menu_count_does_not_wait_for_the_scope_decision(monkeypatch: pytes
         undecided = asyncio.get_running_loop().create_future()
         count: Any = phase_answer._count_minted_options(state, materialised, setup, undecided)
         assert await asyncio.wait_for(count, timeout=10) is served_filter
-        with leaving_party_totals_out():
+        with answering(AnswerProfile(party_totals_left_out=True)):
             waiting = asyncio.create_task(
                 phase_answer._count_minted_options(state, materialised, setup, undecided)
             )

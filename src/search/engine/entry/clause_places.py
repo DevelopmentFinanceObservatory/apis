@@ -18,36 +18,28 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from functools import cache
 from itertools import pairwise
 from typing import NamedTuple
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
 from dfo_apis.search.reading.matches.qualifier_lookup import (
-    COMPARISON_CONNECTIVES,
     EXCLUSION_CONNECTIVES,
 )
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS, JOINING_PREPOSITIONS
 from dfo_apis.search.reading.words.role_sets import measure_places
 from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, writes_words
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.tokens import word_tokens
-from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
-from search.engine.entry.entity_guard import WrittenPlace, same_place, written_places
-from search.engine.entry.parser_parts import claimed_words
-from search.engine.entry.sector_words import PLAIN_WORDS, sector_spans, sectors_named
+from search.engine.entry.entity_guard import WrittenPlace, same_place
+from search.engine.entry.question_words import (
+    CONJUNCTIONS,
+    PLAIN_WORDS,
+    QuestionWords,
+    question_words,
+)
+from search.engine.entry.sector_words import sectors_named
 
-# Words that join two clauses, or two places of one list.
-_CONJUNCTIONS = COMPARISON_CONNECTIVES | {
-    "and", "or", "plus", "while", "whereas", "but", "than", "with", "against", "as",
-}  # fmt: skip
 _BREAK = re.compile(r"[,;:.!?/()\n\u2013\u2014\uff0c\u3001\u060c]|\s-\s")
 _INITIALS = re.compile(r"\b\w\.\w\Z")
-_HYPHEN_BEFORE = re.compile(r"\w-\Z")
-_HYPHEN_AFTER = re.compile(r"-\w")
-_IN_CODE_BEFORE = re.compile(r"\w[._]\Z|_\Z")
-_IN_CODE_AFTER = re.compile(r"\$|_|\.\w")
 
 
 class _Span(NamedTuple):
@@ -68,21 +60,26 @@ class _Question:
     """The words of a question and the places it writes: countries, regions, and the other names
     its parts have as entities."""
 
-    def __init__(self, query: str, parts: Sequence[ParsedPart], index: CodeIndex) -> None:
-        self.query = query
-        self.tokens = word_tokens(query)
-        self.folded = [token.text.casefold() for token in self.tokens]
-        asked = {*asked_places(query, parts, index=index)}
+    def __init__(self, words: QuestionWords, parts: Sequence[ParsedPart]) -> None:
+        self.query, self.tokens = words.query, words.tokens
+        self.folded = folded_words(words.query)
+        self.sectors = [
+            (_Span(name.start, name.end), name.codes)
+            for name in words.sector_names(parts)
+            if name.sector
+        ]
+        """The names of sectors in the question, each with its codes."""
+        asked = {*asked_places(words, parts)}
         found = [
             _Mention(span, place)
-            for place in _named(query)
+            for place in words.places
             if place in asked or any(_has(part, place) for part in parts)
             if (span := self.span(place.start, place.end)) is not None
         ]
         for text in dict.fromkeys(e.text for part in parts for e in part.entities or ()):
-            words = folded_words(text)
-            for start in run_starts(self.folded, words):
-                span = _Span(start, start + len(words))
+            own = folded_words(text)
+            for start in run_starts(self.folded, own):
+                span = _Span(start, start + len(own))
                 found.append(
                     _Mention(span, WrittenPlace(text, text, *self._chars(span), adjective=False))
                 )
@@ -105,7 +102,7 @@ class _Question:
     def breaks(self, start: int, end: int) -> bool:
         """Whether a conjunction or punctuation stands between the word before `start` and the
         one at `end`."""
-        if not _CONJUNCTIONS.isdisjoint(self.folded[start:end]):
+        if not CONJUNCTIONS.isdisjoint(self.folded[start:end]):
             return True
         after = self.tokens[start - 1].end if start else 0
         if start - 1 in self.placed and _INITIALS.search(self.query, 0, after):
@@ -131,8 +128,8 @@ class _Question:
         return self.lead(mention) in EXCLUSION_CONNECTIVES
 
 
-def lost_places(parts: Sequence[ParsedPart], *, query: str) -> tuple[WrittenPlace, ...]:
-    """The countries and regions `query` writes that are an entity of none of `parts`.
+def lost_places(words: QuestionWords, parts: Sequence[ParsedPart]) -> tuple[WrittenPlace, ...]:
+    """The countries and regions the question writes that are an entity of none of `parts`.
 
     One is not lost whose words are in another entity's ("African countries") or in another field,
     as a publisher or a base is ("share of all German aid"). In a measure an adjective is kept so
@@ -142,7 +139,7 @@ def lost_places(parts: Sequence[ParsedPart], *, query: str) -> tuple[WrittenPlac
     may have read the place in it ("Banco Africano de Desarrollo"). "World" stands for "global"
     or "mondial", and for no country or region."""
     entities = [entity.text for part in parts for entity in part.entities or ()]
-    written = _named(query)
+    query, written = words.query, words.places
     if any(
         not writes_words(query, text) and not any(same_place(place, text) for place in written)
         for text in entities
@@ -155,13 +152,12 @@ def lost_places(parts: Sequence[ParsedPart], *, query: str) -> tuple[WrittenPlac
     # A place's own body is in that place: "Nigeria's government".
     held = [
         [word.removesuffix("'s") for word in folded_words(text)]
-        for text in (*claimed_words(blank), *bases)
+        for text in (*words.claimed(blank), *bases)
     ]
     lost = []
     for place in written:
-        text = query[place.start : place.end]
-        words = folded_words(text)
-        starts = [(own, at) for own in measures for at in run_starts(own, words)]
+        named = folded_words(query[place.start : place.end])
+        starts = [(own, at) for own in measures for at in run_starts(own, named)]
         in_measure = any(
             place.adjective or at == 0 or own[at - 1] not in JOINING_PREPOSITIONS | {"the"}
             for own, at in starts
@@ -169,28 +165,28 @@ def lost_places(parts: Sequence[ParsedPart], *, query: str) -> tuple[WrittenPlac
         if not (
             in_measure
             or any(same_place(place, entity) for entity in entities)
-            or any(run_starts(own, words) for own in held)
+            or any(run_starts(own, named) for own in held)
         ):
             lost.append(place)
     return tuple(lost)
 
 
-def asked_places(
-    query: str, parts: Sequence[ParsedPart], *, index: CodeIndex
-) -> list[WrittenPlace]:
-    """The countries and regions `query` writes as places to answer for, given its reading `parts`.
+def asked_places(words: QuestionWords, parts: Sequence[ParsedPart]) -> list[WrittenPlace]:
+    """The countries and regions the question writes as places to answer for, given its reading `parts`.
 
     One is part of a longer name when the word beside it, or before its "of", is one that no field
     of `parts`, sector or everyday word accounts for: "Bank of Uganda", "African Development Bank",
     "the Ukraine war". A place at the start of the question, or after a conjunction or punctuation,
     stands alone: "Kenya GDP and Uganda inflation"."""
-    tokens = word_tokens(query)
-    folded = [token.text.casefold().removesuffix("'s") for token in tokens]
-    named = _named(query)
-    texts = [query[place.start : place.end] for place in named]
-    texts += [query[start:end] for start, end, _ in sector_spans(parts, query=query, index=index)]
-    known = {_stem(word) for text in (*texts, *claimed_words(parts)) for word in folded_words(text)}
-    known |= {_stem(word) for word in PLAIN_WORDS | _CONJUNCTIONS | EXCLUSION_CONNECTIVES}
+    query, tokens, folded = words.query, words.tokens, words.folded
+    texts = [query[place.start : place.end] for place in words.places]
+    texts += [
+        query[tokens[name.start].start : tokens[name.end - 1].end]
+        for name in words.sector_names(parts)
+        if name.sector
+    ]
+    known = {_stem(word) for text in (*texts, *words.claimed(parts)) for word in folded_words(text)}
+    known |= {_stem(word) for word in PLAIN_WORDS | CONJUNCTIONS | EXCLUSION_CONNECTIVES}
 
     def foreign(at: int, start: int, end: int) -> bool:
         """Whether the word `at` is one of a longer name, across `start` to `end`."""
@@ -199,14 +195,14 @@ def asked_places(
         return _stem(folded[at]) not in known and not folded[at].isdigit()
 
     asked = []
-    for place in named:
+    for place in words.places:
         at = [i for i, t in enumerate(tokens) if t.start < place.end and t.end > place.start]
         if not at:
             continue
         before, after = at[0] - 1, at[-1] + 1
         while before >= 0 and folded[before] in {"the", "of"}:
             before -= 1
-        alone = at[0] == 0 or folded[at[0] - 1] in _CONJUNCTIONS
+        alone = at[0] == 0 or folded[at[0] - 1] in CONJUNCTIONS
         alone |= _BREAK.search(query, tokens[at[0] - 1].end, place.start) is not None
         if before >= 0 and foreign(before, tokens[before].end, place.start):
             continue
@@ -221,53 +217,16 @@ def asked_places(
     return asked
 
 
-def _named(query: str) -> list[WrittenPlace]:
-    """The countries and regions `query` writes, less the words that only look like one: a
-    currency ("US dollars", "US$"), a piece of a code ("DT.TDS.PROP.PS.CD") or of a word
-    ("Inter-American"), and "AND", which is also Andorra's code."""
-    places = written_places(query)
-    edges = {edge for place in places for edge in (place.start, place.end)}
-
-    def in_a_word(place: WrittenPlace) -> bool:
-        """Whether a hyphen joins the place to what is no place, as "Kenya-Uganda" does not."""
-        before = _HYPHEN_BEFORE.search(query, 0, place.start) and place.start - 1 not in edges
-        after = _HYPHEN_AFTER.match(query, place.end) and place.end + 1 not in edges
-        return bool(before or after)
-
-    return [
-        place
-        for place in places
-        if not in_a_word(place)
-        and place.key not in _CONJUNCTIONS
-        and _currency_words().isdisjoint(
-            (*folded_words(query[: place.start])[-1:], *folded_words(query[place.end :])[:1])
-        )
-        and not _IN_CODE_BEFORE.search(query, 0, place.start)
-        and not _IN_CODE_AFTER.match(query, place.end)
-    ]
-
-
-@cache
-def _currency_words() -> frozenset[str]:
-    """The last word of each currency's name: "shillings"."""
-    return frozenset(
-        word
-        for names in (CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS)
-        for noun in names.values()
-        for word in folded_words(noun)[-1:]
-    )
-
-
-def misreads_clauses(parts: Sequence[ParsedPart], *, query: str, index: CodeIndex) -> bool:
-    """Whether `parts` do not have the clauses of `query`, a question of two or more places on
+def misreads_clauses(words: QuestionWords, parts: Sequence[ParsedPart]) -> bool:
+    """Whether `parts` do not have the clauses of a question of two or more places on
     one side of the flow: they merge them (`merges_clauses`), one has another part's place in its
     measure ("aid for Nepal"), none has a sector the question names, or two have pieces of one
     ("conflict", and "peace & security"). Or a part has a place of another clause beside one of its
     own, on any side: "ODA loans to Vietnam and grants from Japan" as Japanese grants to Vietnam.
     The words can mean that place for both, as in "aid from Germany to Kenya for health and to
     Uganda for education", so `merges_clauses` does not count it."""
-    question = _Question(query, parts, index)
-    anchors = _anchors(parts, question, index) if len(parts) > 1 else None
+    question = _Question(words, parts)
+    anchors = _anchors(parts, question) if len(parts) > 1 else None
     if anchors is not None:
         clauses = _clauses(question, anchors)
         if any(all(_sides_written(part, i, question, clauses)) for i, part in enumerate(parts)):
@@ -278,19 +237,19 @@ def misreads_clauses(parts: Sequence[ParsedPart], *, query: str, index: CodeInde
         if any(
             not place.adjective and not _has(part, place)
             for part in parts
-            for place in _named(part.variable_text)
+            for place in question_words(part.variable_text).places
         ):
             return True
-        sectors = [span for span, _ in _sectors(parts, question, index)]
+        sectors = [span for span, _ in question.sectors]
         if anchors is not None and any(
             sum(_overlap((sector, anchor)) for anchor in anchors) != 1 for sector in sectors
         ):
             return True
-    return merges_clauses(parts, query=query, index=index)
+    return merges_clauses(words, parts)
 
 
-def merges_clauses(parts: Sequence[ParsedPart], *, query: str, index: CodeIndex) -> bool:
-    """Whether `parts` have a place of `query` for the measure of another clause, or lack it for
+def merges_clauses(words: QuestionWords, parts: Sequence[ParsedPart]) -> bool:
+    """Whether `parts` have a place of the question for the measure of another clause, or lack it for
     that of its own.
 
     Parts that have both of two places on one side of the flow then have them for the measures of
@@ -299,13 +258,13 @@ def merges_clauses(parts: Sequence[ParsedPart], *, query: str, index: CodeIndex)
     before both or after both. Or one part has a sector on each side of a place, lacks a place its
     clause writes a side for ("to Kenya") or leaves out ("except Kenya"), or has another clause's
     place on the side of its own."""
-    parts = [_without_sectors_as_places(part, index) for part in parts]
-    question = _Question(query, parts, index)
+    parts = [_without_sectors_as_places(part) for part in parts]
+    question = _Question(words, parts)
     pairs = _pairs(question, parts)
     if not pairs:
         return False
-    sectors = [span for span, _ in _sectors(parts, question, index)]
-    if len(parts) > 1 and (anchors := _anchors(parts, question, index)) is not None:
+    sectors = [span for span, _ in question.sectors]
+    if len(parts) > 1 and (anchors := _anchors(parts, question)) is not None:
         clauses = _clauses(question, anchors)
         return (
             any(
@@ -361,10 +320,10 @@ def _has(part: ParsedPart, place: WrittenPlace) -> bool:
     return any(same_place(place, entity.text) for entity in part.entities or ())
 
 
-def _without_sectors_as_places(part: ParsedPart, index: CodeIndex) -> ParsedPart:
+def _without_sectors_as_places(part: ParsedPart) -> ParsedPart:
     """`part` without the sectors its reader took for places: "transport & storage"."""
     entities = part.entities or []
-    kept = [entity for entity in entities if not sectors_named(entity.text, index)]
+    kept = [entity for entity in entities if not sectors_named(entity.text)]
     return part.model_copy(update={"entities": kept}) if len(kept) < len(entities) else part
 
 
@@ -392,15 +351,12 @@ def _stem(word: str) -> str:
     return word[:-1] if len(word) > 3 and word.endswith("s") else word
 
 
-def _anchors(
-    parts: Sequence[ParsedPart], question: _Question, index: CodeIndex
-) -> list[_Span] | None:
+def _anchors(parts: Sequence[ParsedPart], question: _Question) -> list[_Span] | None:
     """The stretch of the question each part's own words stand in: those of its measure, qualifiers
     and codes that no other part has, and the sectors its codes stand for, with the whole of a
     sector's name they are in, or its measure where it has none. None where a part has no such
     stretch, or two have one in common."""
     words = [_content(part) for part in parts]
-    sectors = _sectors(parts, question, index)
     whole = measure_places(question.query, [part.variable_text for part in parts])
     anchors: list[_Span] = []
     for i, own in enumerate(words):
@@ -412,7 +368,7 @@ def _anchors(
         ]
         at += [
             j
-            for span, codes in sectors
+            for span, codes in question.sectors
             if [k for k, each in enumerate(parts) if codes & {*each.purpose_codes}] == [i]
             for j in range(*span)
         ]
@@ -424,7 +380,7 @@ def _anchors(
             return None
     if _overlap(anchors):
         return None
-    for name, _ in sectors:
+    for name, _ in question.sectors:
         wider = [
             _Span(min(anchor.start, name.start), max(anchor.end, name.end))
             if anchor.start < name.end and name.start < anchor.end
@@ -434,17 +390,6 @@ def _anchors(
         if not _overlap(wider):
             anchors = wider
     return anchors
-
-
-def _sectors(
-    parts: Sequence[ParsedPart], question: _Question, index: CodeIndex
-) -> list[tuple[_Span, frozenset[str]]]:
-    """The names of sectors in the question, each with its codes."""
-    return [
-        (span, codes)
-        for start, end, codes in sector_spans(parts, query=question.query, index=index)
-        if (span := question.span(start, end)) is not None
-    ]
 
 
 def _overlap(spans: Sequence[_Span]) -> bool:

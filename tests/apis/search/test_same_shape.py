@@ -49,13 +49,13 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
 from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.scope import build_scope
-from search.engine.region.unshown_reads import leaving_unshown_out
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import NamedGroup, RoleAxisFactInput, build_spec
 from tests.apis.search.support._conjoin_fixtures import region_result
@@ -793,7 +793,7 @@ def test_a_merged_answer_with_no_merged_plan_names_the_variables_its_members_ser
             served_plans=(plan,),
         )
 
-    with leaving_unshown_out():
+    with answering(AnswerProfile(unshown_left_out=True)):
         (merged,), _ = collapse_same_shape([member("country/KEN", 0), member("country/UGA", 1)])
 
     named = merged.spec.resolved.stat_vars.per_series_members

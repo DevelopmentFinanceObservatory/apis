@@ -18,10 +18,9 @@ from dfo_data_tools.indexes.unit_words.currency_nouns import (
     CURRENCY_NOUNS,
     CURRENCY_SINGULAR_NOUNS,
 )
+from search.engine.entry.corrections import normalise_read, read_parser_query
 from search.engine.entry.currency_names import CURRENCY_NAMES_BY_CODE
 from search.engine.entry.interpreted import ReaderContext
-from search.engine.entry.normal_form import normalise_read
-from search.engine.entry.parser_parts import read_parser_query
 from search.engine.entry.parser_read import _request
 
 # A code no question here names, as a reader's wrong one.
@@ -181,7 +180,7 @@ def test_the_unit_of_the_answer_is_no_qualifier_of_its_measure(
     )
     request, _ = _request(target, query=query, routing=False, route_record=None)
     reading = read_parser_query(request.parts, query=query)
-    reader = ReaderContext(query=query, reader="parser:test", unclaimed=reading.unclaimed)
+    reader = ReaderContext(query=query, reader="parser:test", reading=reading)
     ((part,), _) = normalise_read(reading.parts, reader=reader)
     assert (part.unit.currency if part.unit is not None else None) == code
     assert part.qualifiers == qualifiers

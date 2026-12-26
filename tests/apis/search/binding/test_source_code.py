@@ -84,6 +84,7 @@ from dfo_apis.search.reading.matches.quantity import (
 from dfo_apis.search.retrieval.graph_reads import interpret
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
@@ -113,7 +114,6 @@ from search.engine.region import phase_place_materialise, phase_rank_bind, pipel
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_roles import PlaceAssignment
 from search.engine.region.state import ResolveState
-from search.engine.region.unread_base import warning_unread_bases
 from search.engine.spec_build import build_shape_model
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
@@ -871,14 +871,14 @@ def test_a_posted_code_with_a_quantity_reads_it_only_beside_other_words(text, dr
     """`AnswerPart.code`: a part whose text writes nothing beside its code answers the code's
     series and reads no quantity, so a base GDP the words do not ground carries no warning.
     Words beside the code leave the quantity read, and the base warns as not applied
-    (`unread_base.warning_unread_bases`, as route 4 runs it)."""
+    (`AnswerProfile.unread_base_warned`, as route 4 runs it)."""
     part = ParsedPart(
         variable_text=text,
         entities=[ParsedEntity(text="Kenya")],
         source_code=_DEGG,
         quantity=ParsedQuantity(form="share", base="GDP"),
     )
-    with warning_unread_bases():
+    with answering(AnswerProfile(unread_base_warned=True)):
         (answer,) = _respond(part, monkeypatch, _BindLLM()).parts
 
     assert answer.status == "definite", answer

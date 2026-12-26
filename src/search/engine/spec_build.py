@@ -164,6 +164,7 @@ from dfo_apis.search.retrieval.units.conversion import counted_conversion, serve
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.departures import members_left_out
 from dfo_apis.search.retrieval.units.rate_years import request_rate_years
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.axes.basis import identity_window
 from dfo_apis.search.scope.axes.provider import provider_total_code
@@ -194,7 +195,6 @@ from search.engine.region.observations.party_totals import (
     retained_rows,
 )
 from search.engine.region.scope import stated_menus
-from search.engine.region.unshown_reads import leaves_unshown_out
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
@@ -662,10 +662,10 @@ def _per_series_members(
     """The members of `stat_vars` that a plan of `plans` serves (`PairPlan.served`, else
     `stat_vars_with_points`), in their order, where some facet of `facets` is selected per
     series. None for any other answer, with no plan, and where the answer shows its whole
-    preview, which names them (`unshown_reads.leaves_unshown_out`)."""
+    preview, which names them (`AnswerProfile.unshown_left_out`)."""
     if (
         not plans
-        or not leaves_unshown_out()
+        or not answer_profile.current().unshown_left_out
         or all(facet.selection != "per_series" for facet in (facets or {}).values())
     ):
         return None

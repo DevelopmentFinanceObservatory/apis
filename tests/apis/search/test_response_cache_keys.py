@@ -22,6 +22,7 @@ from dfo_apis.search.reading.matches.stated_scope import intake_key_document, pa
 from dfo_apis.search.reading.words.normalise import (
     normalise_query,
 )
+from dfo_apis.search.runtime.answer_profile import AnswerProfile
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.stores.specs.issued import IdentityVersion
 from search.engine.entry.parsed import interpret_parts
@@ -46,6 +47,8 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _scope(
+    profile: AnswerProfile | None = None,
+    /,
     *,
     schema_version: int = 1,
     options: ResolveOptions | None = None,
@@ -93,12 +96,15 @@ def _scope(
         origin_catalogue=origin_catalogue,
         un_system_enabled=un_system_enabled,
         definition_rows=definition_rows,
-        party_totals_left_out=party_totals_left_out,
-        unshown_left_out=unshown_left_out,
-        slot_menus_left_out=slot_menus_left_out,
-        unread_base_warned=unread_base_warned,
+        profile=profile
+        or AnswerProfile(
+            party_totals_left_out=party_totals_left_out,
+            unshown_left_out=unshown_left_out,
+            slot_menus_left_out=slot_menus_left_out,
+            unread_base_warned=unread_base_warned,
+            base_years_settled=base_years_settled,
+        ),
         identity_version=identity_version,
-        base_years_settled=base_years_settled,
     )
 
 
@@ -395,6 +401,7 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         origin_catalogue="build-a",
         un_system_enabled=True,
         definition_rows=False,
+        profile=AnswerProfile(),
         identity_version="spec1",
     )
     scope_reversed = scope_document(
@@ -417,6 +424,7 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         origin_catalogue="build-a",
         un_system_enabled=True,
         definition_rows=False,
+        profile=AnswerProfile(),
         identity_version="spec1",
     )
     key_forward = layer1_key(reader=READER, query="gdp kenya", scope=scope_forward)

@@ -29,8 +29,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
@@ -51,6 +49,7 @@ from dfo_apis.search.retrieval.plans.coverage import (
 )
 from dfo_apis.search.retrieval.plans.plan_series import opt_in
 from dfo_apis.search.retrieval.units.conversion import CountedConversion
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN as SDMX_VARIABLE_COLUMN
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -76,7 +75,7 @@ from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, RoleAxis, role_key_axis
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
+    from collections.abc import Iterator
 
     from dfo_apis.search.models.terms.identity import BaseIdentity
     from dfo_apis.search.render.observations import SeriesRead
@@ -97,33 +96,13 @@ _COLUMNS = (UNIT_COLUMN, METHOD_COLUMN, "provenance")
 
 logger = logging.getLogger(__name__)
 
-_LEFT_OUT: ContextVar[bool] = ContextVar("party_totals_left_out", default=False)
-
-
-@contextmanager
-def leaving_party_totals_out() -> Generator[None]:
-    """Mark the fresh answers the block runs as answers whose definitions leave party totals out,
-    as route 4 mints every definition with an open party role (`stores.specs.v2.
-    PARTY_TOTALS_DEFAULT`). A resubmit of a version 2 definition reads the plan of that definition."""
-    token = _LEFT_OUT.set(True)
-    try:
-        yield
-    finally:
-        _LEFT_OUT.reset(token)
-
-
-def leaves_party_totals_out() -> bool:
-    """Whether the running request's fresh answers leave party totals out
-    (`leaving_party_totals_out`)."""
-    return _LEFT_OUT.get()
-
 
 def minted_party_totals(identity: BaseIdentity) -> LeftOutTotals | None:
     """The cut of a fresh answer minted as `identity`, where the running request's fresh
-    answers leave party totals out (`leaves_party_totals_out`): the cut a build of the
+    answers leave party totals out (`AnswerProfile.party_totals_left_out`): the cut a build of the
     definition makes, read from its definition plan (`plan_party_totals`). `None` outside
     such a request and for a spec1 identity, whose definition keeps the totals."""
-    if not leaves_party_totals_out() or identity.identity_version != 2:
+    if not answer_profile.current().party_totals_left_out or identity.identity_version != 2:
         return None
     return plan_party_totals(definition_plan(identity.model_dump(mode="json", exclude_none=True)))
 
@@ -131,8 +110,10 @@ def minted_party_totals(identity: BaseIdentity) -> LeftOutTotals | None:
 def suggestion_party_totals(open_axes: Collection[RoleAxis]) -> LeftOutTotals | None:
     """The cut of a nearest-real suggestion's preview, which mints no identity before its
     preview is read: its request's open axes `open_axes`, where the running request's fresh
-    answers leave party totals out (`leaves_party_totals_out`), else `None`."""
-    return LeftOutTotals(open_axes=frozenset(open_axes)) if leaves_party_totals_out() else None
+    answers leave party totals out (`AnswerProfile.party_totals_left_out`), else `None`."""
+    if not answer_profile.current().party_totals_left_out:
+        return None
+    return LeftOutTotals(open_axes=frozenset(open_axes))
 
 
 def definition_party_totals(identity: BaseIdentity) -> LeftOutTotals | None:

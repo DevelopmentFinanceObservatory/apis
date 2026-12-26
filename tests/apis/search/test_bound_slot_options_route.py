@@ -14,6 +14,7 @@ import pytest
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.response import DefinitePart
 from dfo_apis.search.models.spec.spec import Slot
+from dfo_apis.search.runtime.answer_profile import current
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.describe import describe_resolution
@@ -22,7 +23,6 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_documents
 from search.engine.deps import SearchDeps, search_deps
 from search.engine.region import option_coverage, phase_answer, promote_finalize
-from search.engine.region.bound_options import counts_bound_options
 from tests.apis.search.support._base_identity import make_base, subject_entity
 from tests.apis.search.support._builders import unbound_slot, value_slot
 from tests.apis.search.support._fake_coverage import patch_coverage
@@ -124,7 +124,7 @@ def _graph_walked_dataset(
 def test_a_v2_describe_counts_the_other_values_of_a_bound_slot(monkeypatch: pytest.MonkeyPatch):
     stored, deps, _ = _graph_walked_dataset(monkeypatch)
 
-    assert not counts_bound_options()
+    assert not current().counts_bound_options
     resolution = asyncio.run(describe_resolution(stored, context=deps, option_coverage=True))
 
     (part,) = resolution.parts

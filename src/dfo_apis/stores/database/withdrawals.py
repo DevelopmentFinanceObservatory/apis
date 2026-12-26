@@ -92,8 +92,7 @@ def withdrawal_of_rows(
     The stored versions it looks at are every v2 one with the digest, every v1 record with the
     digest and the id v1 mints from it, and every revoked v1 record with the digest, whatever its
     id. A takedown revokes the record it closes, so one with an id that an older rule minted is
-    found once it is closed. A record that was never revoked is found by its id alone: no index has
-    the digest of a v1 record."""
+    found once it is closed."""
     found = v2_versions.withdrawals_of(tx, base_version_ids(ids.possible, rows_sha256))
     own = {*base_version_ids(ids.own, rows_sha256)}
     for each in found:
@@ -102,17 +101,13 @@ def withdrawal_of_rows(
     if not found:
         return None
     row = tx.fetch_one(
-        "SELECT EXISTS (SELECT 1 FROM datasets.version_record WHERE content_version = %s "
-        f"AND frame_sha256 = %s AND {has_figures('coverage', 'trace')}) "
-        # `OFFSET 0` keeps the planner from a scan of every record, and `CASE` reads the trace of
-        # a record with the digest alone.
-        "OR EXISTS (SELECT 1 FROM datasets.version_revocation x CROSS JOIN LATERAL ("
-        "SELECT v.frame_sha256, v.coverage, v.trace FROM datasets.version_record v "
-        "WHERE v.subject_id = x.subject_id AND v.content_version = x.content_version OFFSET 0) r "
-        f"WHERE CASE WHEN r.frame_sha256 = %s THEN {has_figures('r.coverage', 'r.trace')} END) "
+        "SELECT EXISTS (SELECT 1 FROM datasets.version_record r WHERE r.frame_sha256 = %s "
+        f"AND {has_figures('r.coverage', 'r.trace')} AND (r.content_version = %s "
+        "OR EXISTS (SELECT 1 FROM datasets.version_revocation x WHERE x.subject_id = r.subject_id "
+        "AND x.content_version = r.content_version))) "
         "OR EXISTS (SELECT 1 FROM datasets.v2_version WHERE facts ->> 'rows_sha256' = %s "
         f"AND {has_figures("(facts -> 'coverage')", "(manifest -> 'trace')")}) AS known",
-        (mint_content_version(frame_sha256=rows_sha256), rows_sha256, rows_sha256, rows_sha256),
+        (rows_sha256, mint_content_version(frame_sha256=rows_sha256), rows_sha256),
     )
     return found[0] if row is not None and row["known"] else None
 

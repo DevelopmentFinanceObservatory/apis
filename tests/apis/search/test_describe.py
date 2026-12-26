@@ -15,6 +15,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLatest
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.errors import MintedQueryMismatch
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -24,7 +25,6 @@ from search.engine.deps import search_deps
 from search.engine.entry import dataset_resubmit
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from search.engine.region import promote_validate
-from search.engine.region.unshown_reads import leaving_slot_menus_out
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader, offline_resolve
@@ -95,7 +95,7 @@ def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
     part = asyncio.run(describe(stored, context=context))
 
     # A describe without option coverage lists no slot menu.
-    with leaving_slot_menus_out():
+    with answering(AnswerProfile(slot_menus_left_out=True)):
         (described,) = offline_resolve(_described(stored), llm=_NoModelLLM()).parts
     assert part.status == "definite"
     assert part.spec.spec_id == stored.spec_id

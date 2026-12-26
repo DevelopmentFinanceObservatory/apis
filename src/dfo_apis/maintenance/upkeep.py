@@ -1354,6 +1354,12 @@ _UNSCHEDULED_NEXT = (
 )
 
 
+_SLOTS_UNREAD = (
+    "the live share slots this takedown would withdraw for good could not be counted: correct the "
+    "cause, or accept them uncounted with --withdraw-live-slots"
+)
+
+
 def _unscheduled_fields(count: int) -> dict[str, object]:
     """The count of live slots a takedown withdraws because no component pass is scheduled, with
     what to do about them when there are any."""
@@ -1429,10 +1435,7 @@ def _refuses_live_slots(
         slots = _planned_slots(store, _reached_versions(store, version, closure))
     except Exception as exc:
         slots = _unread_slots(exc)
-        problem = (
-            "the live share slots this takedown would withdraw for good could not be counted: "
-            "correct the cause, or accept them uncounted with --withdraw-live-slots"
-        )
+        problem = _SLOTS_UNREAD
     else:
         problem = _UNSCHEDULED_NEXT
     if slots["live_slots_unscheduled"] == 0:
@@ -2818,13 +2821,17 @@ def _plan_takedown(
     accept_uncovered: Sequence[str],
     source_corrected: bool,
     again: bool,
+    components_on: bool,
+    withdraw_live_slots: bool,
     search_limit: int | None,
     next_run: _NextTakedown,
     options: Mapping[str, _Option],
 ) -> int:
     """Write what a takedown of `version` would withdraw, the shares it would reach and the
     other versions that may hold the same data, on one `datasets_takedown_planned` line, and
-    write nothing to a store. It exits as the takedown would for those shares and versions."""
+    write nothing to a store. It exits as the takedown would for what these reports leave undone
+    (`_left_undone`), for component takedown that is off, and for live slots that make it refuse
+    (`_refuses_live_slots`), and names each in `not_done`."""
     store = LiveDatasetStore(connections=shared_pool())
     try:
         closure = planned_closure(store, version_id=version, replaced_by=replaced_by, again=again)
@@ -2865,6 +2872,10 @@ def _plan_takedown(
             slots = _planned_slots(store, reached)
         except Exception as exc:
             slots = _unread_slots(exc)
+        drawn = None
+        if not components_on:
+            with contextlib.suppress(Exception):
+                drawn = drawn_components(store, reached)
         waiting = _waiting_fields(store, reached)
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accept_unnamed, left)
@@ -2907,24 +2918,20 @@ def _plan_takedown(
     not_covered = _report_uncovered(version, uncovered, accept_uncovered)
     not_closed = _report_ids(version, ids, closes, accept_standing, standing, next_run, options)
     unscheduled = slots["live_slots_unscheduled"]
-    read = (
-        shares.read
-        and others.read
-        and files_read
-        and cards.left is not None
-        and unscheduled is not None
-    )
+    not_done = [] if components_on else _components_left(drawn)
+    if components_on and unscheduled is None:
+        not_done.append(_NotDone(_SLOTS_UNREAD, status=1))
+    elif components_on and unscheduled and not withdraw_live_slots:
+        not_done.append(_NotDone(_UNSCHEDULED_NEXT, status=1))
+    not_done += _left_undone(cards, files_read, others, standing, not_covered, not_closed, shares)
+    status = _exit_status(not_done)
     emit(
         "datasets_takedown_planned",
         severity="ERROR"
-        if not read
+        if status == 1
         else "WARNING"
-        if shares.owed
-        or standing.owed
-        or not_covered.owed
-        or not_closed.owed
+        if not_done
         or others.check
-        or cards.left
         or unscheduled
         or slots["live_slots_lost"]
         or waiting["live_slots_waiting"] != []
@@ -2932,6 +2939,7 @@ def _plan_takedown(
         version=version,
         replaced_by=replaced_by,
         dry_run=True,
+        not_done=[each.said for each in not_done],
         **next_run.image.fields,
         versions=closure,
         would_block=would_block,
@@ -2952,10 +2960,7 @@ def _plan_takedown(
         **others.fields,
         **_after_dry_run(version, standing, others, next_run, options),
     )
-    if not read:
-        return 1
-    owed = standing.owed or not_covered.owed or not_closed.owed or shares.owed or others.cut_short
-    return TAKEDOWN_AFTERMATH_NOT_RUN if owed else 0
+    return status
 
 
 def _block_fields(outcome: Takedown) -> dict[str, object]:
@@ -3168,7 +3173,7 @@ def _take_down_api(
     store = LiveDatasetStore(connections=shared_pool())
     outcome, purged, done = None, 0, []
     try:
-        components_on = not dry_run and _ComponentTakedownSettings().dfo_takedown_components
+        components_on = _ComponentTakedownSettings().dfo_takedown_components
         edge = configured_purge() if components_on else None
         artifacts = _live_artifacts(store, MaintenanceSettings())
         next_run = next_run.knowing_reopened(store)
@@ -3281,15 +3286,7 @@ def _take_down_api(
         **files,
         **others.fields,
     }
-    not_done = [
-        *shares.not_done,
-        *others.not_done,
-        *cards.not_done,
-        *_files_not_done(files_read),
-        *standing.not_done,
-        *not_covered.not_done,
-        *not_closed.not_done,
-    ]
+    not_done = _left_undone(cards, files_read, others, standing, not_covered, not_closed, shares)
     if outcome is not None:
         if outcome.failed:
             said = f"{len(outcome.failed)} files could not be listed or overwritten"
@@ -3297,10 +3294,10 @@ def _take_down_api(
         if outcome.withdrawing:
             said = "a /v2 build of the rows left a file in a bucket"
             not_done.append(_NotDone(said, status=TAKEDOWN_WITHDRAWING))
-        if not components_on:
-            not_done.append(_NotDone(_EDGE_NOT_PURGED))
-        elif purged is None:
-            not_done.append(_NotDone("purging the edge failed", status=1))
+    if not components_on:
+        not_done.append(_NotDone(_EDGE_NOT_PURGED))
+    elif purged is None:
+        not_done.append(_NotDone("purging the edge failed", status=1))
     status = _exit_status(not_done)
     check = not_done or others.check or family.reached.rows_sha256 is None
     severity = "ERROR" if status == 1 else "WARNING" if check else "INFO"
@@ -3309,6 +3306,7 @@ def _take_down_api(
             "datasets_takedown_planned",
             severity=severity,
             dry_run=True,
+            not_done=[each.said for each in not_done],
             **next_run.image.fields,
             would_revoke=sorted("@".join(each) for each in would_revoke),
             would_block=would_block,
@@ -3355,9 +3353,36 @@ def _take_down_api(
 _EDGE_NOT_PURGED = "copies cached at the edge are not purged"
 
 
-def _files_not_done(files_read: bool) -> list[_NotDone]:
-    said = "the files left in the buckets could not be read"
-    return [] if files_read else [_NotDone(said, status=1)]
+def _components_left(drawn: int | None) -> list[_NotDone]:
+    """What a takedown leaves while component takedown is off, `drawn` being the count of
+    `drawn_components`, `None` when it could not be read."""
+    unread = "no component was withdrawn, and how many draw on these versions could not be read"
+    said = f"{drawn} components and pages that draw on these versions are not withdrawn"
+    left = [_NotDone(unread if drawn is None else said)] if drawn != 0 else []
+    return [*left, _NotDone(_EDGE_NOT_PURGED)]
+
+
+def _left_undone(
+    cards: _CardsReport,
+    files_read: bool,
+    others: _OthersReport,
+    standing: _StandingReport,
+    not_covered: _UncoveredReport,
+    not_closed: _IdsReport,
+    shares: _SharesReport,
+) -> list[_NotDone]:
+    """What the reports of a takedown leave undone. A dry run and a run write the same reports, so
+    both take their exit status from this list."""
+    unread = _NotDone("the files left in the buckets could not be read", status=1)
+    return [
+        *cards.not_done,
+        *([] if files_read else [unread]),
+        *others.not_done,
+        *standing.not_done,
+        *not_covered.not_done,
+        *not_closed.not_done,
+        *shares.not_done,
+    ]
 
 
 def _finish_takedown(
@@ -3548,19 +3573,6 @@ def _take_down(
             next_run=next_run,
             options=accepted,
         )
-    if dry_run:
-        return _plan_takedown(
-            version=version,
-            replaced_by=replaced_by,
-            accept_unnamed=accept_unnamed,
-            accept_standing=accept_standing,
-            accept_uncovered=accept_uncovered,
-            source_corrected=source_corrected,
-            again=again,
-            search_limit=search_limit,
-            next_run=next_run,
-            options={**accepted, "withdraw_live_slots": withdraw_live_slots},
-        )
     try:
         settings = MaintenanceSettings()
         components_on = _ComponentTakedownSettings().dfo_takedown_components
@@ -3573,6 +3585,21 @@ def _take_down(
             error=failure_text(exc),
         )
         return 1
+    if dry_run:
+        return _plan_takedown(
+            version=version,
+            replaced_by=replaced_by,
+            accept_unnamed=accept_unnamed,
+            accept_standing=accept_standing,
+            accept_uncovered=accept_uncovered,
+            source_corrected=source_corrected,
+            again=again,
+            components_on=components_on,
+            withdraw_live_slots=withdraw_live_slots,
+            search_limit=search_limit,
+            next_run=next_run,
+            options={**accepted, "withdraw_live_slots": withdraw_live_slots},
+        )
     store = LiveDatasetStore(connections=shared_pool())
     aftermath: dict[str, object] = {
         "not_covered": "components and pages drawn on these versions are not withdrawn, and cached "
@@ -3716,25 +3743,8 @@ def _take_down(
             # They became movable after the check that refuses such a run, so they were left up.
             steps.append(_UNSCHEDULED_NEXT)
     else:
-        left = aftermath["drawn_components"]
-        if left is None:
-            said = (
-                "no component was withdrawn, and how many draw on these versions could not be read"
-            )
-            not_done.append(_NotDone(said))
-        elif left:
-            said = f"{left} components and pages that draw on these versions are not withdrawn"
-            not_done.append(_NotDone(said))
-        not_done.append(_NotDone(_EDGE_NOT_PURGED))
-    not_done += [
-        *cards.not_done,
-        *_files_not_done(files_read),
-        *others.not_done,
-        *standing.not_done,
-        *not_covered.not_done,
-        *not_closed.not_done,
-        *shares.not_done,
-    ]
+        not_done += _components_left(cast("int | None", aftermath["drawn_components"]))
+    not_done += _left_undone(cards, files_read, others, standing, not_covered, not_closed, shares)
     steps += [*cards.steps, *shares.steps]
     emit(
         "datasets_version_taken_down",

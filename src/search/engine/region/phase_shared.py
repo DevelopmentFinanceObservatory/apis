@@ -54,6 +54,7 @@ from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.units.conversion import settled_base_year
 from dfo_apis.search.retrieval.units.departures import measure_not_applied, price_basis_not_applied
 from dfo_apis.search.retrieval.units.unit_refs import satisfies as unit_satisfies
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.degraded_reads import carry, recording_degraded_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
@@ -71,7 +72,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
 )
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.region.base_year_default import settles_base_years
 from search.engine.region.convertibility import (
     accepted_base_years,
     rate_gap,
@@ -293,7 +293,7 @@ def own_base_year(
     units, converts at (`conversion.settled_base_year`), where the part's words name none and
     `mat` does not convert at the year the request completed to.
 
-    None where the request stays as it is: outside `settling_base_years`, where that year
+    None where the request stays as it is: without `AnswerProfile.base_years_settled`, where that year
     converts or the source publishes the rows so, and where no base year does, which
     refuses. The caller elects units again under the request returned, since a unit the
     source publishes at that base year serves it unconverted."""
@@ -302,7 +302,7 @@ def own_base_year(
         outcome is None
         or outcome.base_year is None
         or outcome.request_basis.get("base_year") != "declared_default"
-        or not settles_base_years()
+        or not answer_profile.current().base_years_settled
     ):
         return None
     accepted = accepted_base_years(mat, state.unit_request, elected)
@@ -388,7 +388,7 @@ def asks_for_declared_unit(state: ResolveState, shape: ShapeDraft) -> bool:
     (`declared_unit`), so that the series answers as it is. Where the words name no base year, any
     declared one is what they ask for. On route 4 of `/v2` alone, as `own_base_year` is."""
     unit = state.unit_request
-    if unit is None or not settles_base_years():
+    if unit is None or not answer_profile.current().base_years_settled:
         return False
     declared = declared_unit((shape.pop_type_dcid, shape.meas_prop_dcid))
     if declared is None:

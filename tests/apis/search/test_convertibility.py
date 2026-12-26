@@ -24,6 +24,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.retrieval.plans.plan_series import plan_window
 from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
@@ -45,7 +46,6 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import CONVERSION_NODE_PROPERTIES
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from search.engine.region.base_year_default import settling_base_years
 from search.engine.region.convertibility import (
     decide_option_units,
     decide_spec_unit,
@@ -469,7 +469,7 @@ def test_the_unit_that_a_series_is_declared_in_is_met_as_it_is(
     monkeypatch.setattr(
         series_prices, "_series_amounts", lambda: {"testConvertExpenditure": amount}
     )
-    with settling_base_years() if route_4 else nullcontext():
+    with answering(AnswerProfile(base_years_settled=True)) if route_4 else nullcontext():
         result = _run_text(
             unit_text=unit_text,
             obs_facets=[obs_facet(unit="CurrencyUSD")],
@@ -499,7 +499,7 @@ def test_a_reading_declared_in_the_unit_asked_for_answers_beside_one_that_is_not
     monkeypatch.setattr(
         series_prices, "_series_amounts", lambda: {"testConvertExpenditure": amount}
     )
-    with settling_base_years():
+    with answering(AnswerProfile(base_years_settled=True)):
         result = _run_text(
             unit_text=unit_text,
             obs_facets=[obs_facet(unit="CurrencyUSD")],

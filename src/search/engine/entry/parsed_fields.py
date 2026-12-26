@@ -17,7 +17,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Collection, Iterator, Sequence
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from pydantic import ValidationError
 
@@ -79,7 +79,6 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
-from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
@@ -89,6 +88,9 @@ from search.engine.entry.exclusions import (
     organisation_exclusions,
 )
 from search.engine.region.state import PartExclusions, qualifier_dropped_warning
+
+if TYPE_CHECKING:
+    from search.engine.entry.question_words import QuestionWords
 
 
 def extracted_dates(dates: Sequence[ParsedDate], *, current_year: int) -> list[ExtractedDate]:
@@ -118,25 +120,33 @@ def extracted_dates(dates: Sequence[ParsedDate], *, current_year: int) -> list[E
     return out
 
 
-def with_local_currency(parts: Sequence[ParsedPart], *, query: str) -> list[ParsedPart]:
-    """`parts`, a reader's, each in its places' own currency where `query` asks for that and the
+def part_dates(part: ParsedPart, *, current_year: int) -> list[ExtractedDate]:
+    """The dates `part` posts, else those of its time text."""
+    if part.dates:
+        return extracted_dates(part.dates, current_year=current_year)
+    return parse_time_text(part.time_text or "", current_year=current_year)[0]
+
+
+def with_local_currency(words: QuestionWords, parts: Sequence[ParsedPart]) -> Sequence[ParsedPart]:
+    """`parts`, each in its places' own currency where the question asks for that and the
     reading gives no part a currency (`unit_text.local_currency_named`). A part with no currency
     answers in the default one, and nothing says that the question named another. The price basis
-    is the reading's, else the one that `query` names."""
-    named, prices = local_currency_named(query)
-    if not named or any(part.unit is not None and part.unit.currency for part in parts):
-        return list(parts)
+    is the reading's, else the one that the question names. A local currency that the measure is
+    held in ("debt denominated in local currency") is not the one it is shown in."""
+    named, prices = local_currency_named(words.query)
+    held = [mention.held for mention in words.currencies if "local" in mention.codes]
+    if not named or (held and all(held)) or any(p.unit and p.unit.currency for p in parts):
+        return parts
+    units = [part.unit or ParsedUnit(currency="local") for part in parts]
     return [
         part.model_copy(
             update={
-                "unit": ParsedUnit(currency="local", prices=prices)
-                if part.unit is None
-                else part.unit.model_copy(
-                    update={"currency": "local", "prices": part.unit.prices or prices}
+                "unit": unit.model_copy(
+                    update={"currency": "local", "prices": unit.prices or prices}
                 )
             }
         )
-        for part in parts
+        for part, unit in zip(parts, units, strict=True)
     ]
 
 
@@ -189,27 +199,27 @@ _ASKED_ABOUT = (*NEGATORS, "without")
 """The cues after which a question can be about the thing negated."""
 
 
-def measure_left_out(measure: str, qualifiers: Sequence[str], *, query: str) -> bool:
-    """Whether `query` writes `measure` only straight after a cue that leaves it out
-    (`stated_scope.negation_start`), so a part that measures it asks for what the question does
+def measure_left_out(words: QuestionWords, measure: str, qualifiers: Sequence[str]) -> bool:
+    """Whether the question writes `measure` only straight after a cue that leaves it out
+    (`QuestionWords.left_out_by`), so a part that measures it asks for what the question does
     not want: "humanitarian aid" of "everything but humanitarian aid to Kenya". The words of its
     `qualifiers` may stand between. "No aid", "not net ODA" and "countries without aid" ask
     about what they negate (`_ASKED_ABOUT`). A reader that posts the exclusion as more words than the measure
     read the two apart: "debt", "excluding debt relief"."""
-    words = folded_words(measure)
+    measured = folded_words(measure)
     negated = [folded_words(negated_words(phrase) or "") for phrase in qualifiers]
-    if any(len(phrase) > len(words) and holds_run(phrase, words) for phrase in negated):
+    if any(len(phrase) > len(measured) and holds_run(phrase, measured) for phrase in negated):
         return False
     beside = FUNCTION_WORDS.union(*map(folded_words, qualifiers))
 
     def led(start: int) -> bool:
-        cue = NEGATION_CUE.match(query, negation_start(query, start), start)
+        cue = words.left_out_by(start)
         if cue is None or cue[0].casefold() in _ASKED_ABOUT:
             return False
-        return beside.issuperset(folded_words(query[cue.end() : start]))
+        return beside.issuperset(folded_words(words.query[cue.end() : start]))
 
-    starts = run_starts(folded_words(query), words)
-    return bool(starts) and all(led(word_tokens(query)[at].start) for at in starts)
+    starts = run_starts(folded_words(words.query), measured)
+    return bool(starts) and all(led(words.tokens[at].start) for at in starts)
 
 
 # "Provider", the word `/v2` has for every giver but a creditor, names a provider of care in health.
@@ -484,17 +494,22 @@ def with_excluded_sources(part: ParsedPart, mentions: Sequence[SourceMention]) -
     return part.model_copy(update={"sources": [*part.sources, *added]})
 
 
-def with_currency_qualifier(part: ParsedPart, *, unclaimed: Sequence[str]) -> ParsedPart:
-    """`part` with its posted currency read from the query's words, as the raw-text door
+def with_currency_qualifier(
+    words: QuestionWords, part: ParsedPart, *, unclaimed: Sequence[str]
+) -> ParsedPart:
+    """`part` with its posted currency read from the question's words, as the raw-text door
     splits a dropped phrase (`unit_text.split_unit_phrases`). The currency's words are
-    among the stretches no field claims (`unclaimed`, `ParserQueryReading.unclaimed`).
+    among the stretches no field claims (`unclaimed`, `interpreted.Reading.unclaimed`).
     Where the one stretch that names the currency also says what the unit grammar cannot
     ("denominated in US dollars"), the stretch qualifies the measure: it joins the
     qualifiers, which the bind reads as a slot value, and the currency leaves the unit.
-    A stretch that is only a unit phrase ("in US dollars"), or a currency no stretch or
-    several stretches name, leaves `part` as posted."""
+    A stretch that is only a unit phrase ("in US dollars"), a currency no stretch or
+    several stretches name, or one the answer is shown in ("in Saudi Arabian riyals", also where a
+    place holds a word of it), leaves `part` as posted."""
     unit = part.unit
     if unit is None or unit.currency is None or unit.currency == "local":
+        return part
+    if any(mention.unit and unit.currency in mention.codes for mention in words.currencies):
         return part
     naming = [stretch for stretch in unclaimed if unit.currency in currencies_named(stretch)]
     if len(naming) != 1 or names_unit_request(naming[0]):
@@ -516,11 +531,7 @@ def with_unit_qualifiers(part: ParsedPart, *, current_year: int) -> ParsedPart:
     "current" alone, which says when and no price basis."""
     if part.unit_text is not None:
         return part
-    dates = (
-        extracted_dates(part.dates, current_year=current_year)
-        if part.dates
-        else parse_time_text(part.time_text or "", current_year=current_year)[0]
-    )
+    dates = part_dates(part, current_year=current_year)
     unit, kept = part.unit, []
     for phrase in part.qualifiers:
         joined = _unit_stated(phrase, unit, dates=dates, current_year=current_year)
@@ -559,9 +570,9 @@ def _unit_stated(
         return None
 
 
-def without_unmatched_sources(part: ParsedPart) -> tuple[ParsedPart, tuple[str, ...]]:
-    """`part` without the included source mentions whose words name no admitted source
-    (`sources.match_source_words`), and those words. A reader's mention is soft, as the
+def with_known_sources(part: ParsedPart) -> ParsedPart:
+    """`part` with each included source mention whose words name no admitted source
+    (`sources.match_source_words`) as a qualifier. A reader's mention is soft, as the
     raw-text door's scan is: words that name no source are no mention, and the part warns
     for them as a dropped phrase in place of refusing `source_not_resolved`."""
     dictionary = source_dictionary(current_catalogue())
@@ -577,9 +588,8 @@ def without_unmatched_sources(part: ParsedPart) -> tuple[ParsedPart, tuple[str, 
             unmatched.append(mention.text)
         else:
             kept.append(mention)
-    if not unmatched:
-        return part, ()
-    return part.model_copy(update={"sources": kept}), tuple(unmatched)
+    qualifiers = [*part.qualifiers, *unmatched]
+    return part.model_copy(update={"sources": kept, "qualifiers": qualifiers})
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -680,8 +690,8 @@ def read_qualifiers(
 ) -> QualifierReading:
     """Read `part`'s qualifiers and breakdowns (`qualifier_phrases`).
 
-    A phrase an operation states (`consumed`, `operations.read_operations`) is that
-    operation's wording and none of these. A breakdown phrase opens its axis where no
+    A phrase an operation states in any case (`consumed`, `operations.read_operations`) is
+    that operation's wording and none of these. A breakdown phrase opens its axis where no
     entity of the part binds that side through role text, as `open_roles` may not. A
     negated phrase is none of these (`QualifierReading.negated`), nor is one that asks for
     givers (`QualifierReading.givers`). Each posted purpose code
@@ -691,12 +701,13 @@ def read_qualifiers(
     bound = {role_axis_for_text(entity.role_text) for entity in part.entities or ()}
     coded: list[CodedQualifier] = []
     dropped: list[str] = []
+    stated = {normalize(phrase) for phrase in consumed}
     axes: set[RoleAxis] = set()
     axis_phrases: list[str] = []
     negated: list[str] = []
     givers: list[str] = []
     for phrase in qualifier_phrases(part):
-        if phrase in consumed:
+        if normalize(phrase) in stated:
             continue
         if negated_words(phrase) is not None:
             negated.append(phrase)

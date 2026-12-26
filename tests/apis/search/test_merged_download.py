@@ -39,12 +39,12 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.models.terms.statvar import DateRange
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.stores.specs.issued import issuing
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine import same_shape
 from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
 from search.engine.region import composite_answer
-from search.engine.region.unshown_reads import leaving_unshown_out
 from tests.apis.search import test_dataset_election_grid as grid
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage
@@ -716,7 +716,7 @@ def test_a_merged_answer_of_many_series_leaves_its_preview_out(monkeypatch):
         resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None),
         resubmit.gender_entry("Male", resubmit.MALE_SV, window=None),
     ]
-    with leaving_unshown_out():
+    with answering(AnswerProfile(unshown_left_out=True)):
         response = offline_resolve(
             ResolveRequest(
                 input=DatasetResubmitInput(entries=entries),

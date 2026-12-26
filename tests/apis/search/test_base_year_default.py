@@ -25,10 +25,10 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.errors import RateGap
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region import candidate_grounding
-from search.engine.region.base_year_default import settling_base_years
 from search.engine.region.candidate_grounding import _CandidateConversion
 from search.engine.region.candidate_unit_election import CandidateUnitElections
 from search.engine.region.candidates import _Candidate
@@ -165,7 +165,7 @@ def _ask(
     )
     with (
         bound_conversion_catalogue(catalogue),
-        settling_base_years() if settles else nullcontext(),
+        answering(AnswerProfile(base_years_settled=True)) if settles else nullcontext(),
     ):
         return asyncio.run(
             resolve_variable(
@@ -319,7 +319,7 @@ def test_the_base_year_of_a_flow_is_settled_on_its_donors_deflators() -> None:
     request takes 2022 although quetzales have a rate in every year."""
     state, catalogue = _flow_state(_german_deflators_to(2022))
     mat = _flow(_plan(2015, 2020))
-    with bound_conversion_catalogue(catalogue), settling_base_years():
+    with bound_conversion_catalogue(catalogue), answering(AnswerProfile(base_years_settled=True)):
         own = own_base_year(state, mat, _elected(_IN_QUETZALES))
 
     assert own is not None
@@ -362,7 +362,7 @@ def test_each_candidate_takes_its_own_base_year(monkeypatch: pytest.MonkeyPatch)
         _Candidate(shape, [], _flow(plan), cast(Any, None), None, None, reading=None)
         for plan in (german, _given_by(german, "country/FRA"))
     ]
-    with bound_conversion_catalogue(catalogue), settling_base_years():
+    with bound_conversion_catalogue(catalogue), answering(AnswerProfile(base_years_settled=True)):
         prep = candidate_grounding._prepare_candidate_context(state, candidates)
 
     taken = [candidate_unit(state, cand) for cand in prep.candidates]

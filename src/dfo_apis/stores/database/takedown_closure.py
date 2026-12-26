@@ -394,7 +394,7 @@ def _closed(stored: _Stored, root: _Root) -> set[Pair]:
 
     What it closes closes others in the same way. A derived version is closed by the first two alone:
     the same sum can come from sound inputs. A v2 version is closed by its own takedown or by that
-    of one of its inputs (`v2_versions.derived_closure`)."""
+    of one of its inputs (`v2_versions.derived_from`)."""
     closed = set(root.pairs)
     owners: dict[str, set[str]] = {}
     if root.token is not None and not (root.api or root.derived):

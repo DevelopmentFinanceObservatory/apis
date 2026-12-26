@@ -10,7 +10,7 @@ answer's part did.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from dfo_apis.search.binding.source_code import PartCode
 from dfo_apis.search.models.doors.request import (
@@ -72,24 +72,36 @@ from search.engine.region.state import PartExclusions, qualifier_dropped_warning
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class ReaderContext:
-    """The reader a request's parts were read by, on the parser contract: the parser
-    service or its Gemini fallback. `query` is the text it read, `reader` the reader's
-    name (`EntryParams.read_by`), and `unclaimed` the stretches of `query` no field of the
-    reading claims (`parser_parts.ParserQueryReading.unclaimed`). `every_place` are the positions
-    of the parts that named every place as an entity they no longer hold
-    (`ParserQueryReading.every_place`), and `unapplied` the words each part does not apply
-    (`ParserQueryReading.unapplied`), empty for none.
-    `unread_sectors` are the sectors' names each part leaves unread
-    (`ParserQueryReading.unread_sectors`). A client's post, a dataset resubmit and a replay have no
-    reader, and every rule that reads a reader's parts apart from a client's tests for it."""
+class Reading:
+    """A reader's `parts` as the corrections leave them (`corrections`), those `posted` to the
+    stage, and what the corrections say beside them. `unread` are words for a currency that no part is in. `unclaimed` are the stretches of
+    the question with a word no field holds. `every_place` are the positions of the parts that
+    named every place as an entity they no longer hold. For each part, `unapplied` are the words
+    it says it did not apply, `unread_sectors` the sectors' names left unread on a measure that
+    does not ask for aid, and `cut` the warnings of the lists past the door's caps. All are empty
+    for none."""
 
-    query: str
-    reader: str
+    parts: Sequence[ParsedPart] = ()
+    posted: Sequence[ParsedPart] = ()
+    unread: tuple[str, ...] = ()
     unclaimed: tuple[str, ...] = ()
     every_place: frozenset[int] = frozenset()
     unapplied: tuple[tuple[str, ...], ...] = ()
     unread_sectors: tuple[tuple[str, ...], ...] = ()
+    cut: tuple[list[Warning], ...] = ()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ReaderContext:
+    """The reader a request's parts were read by, on the parser contract: the parser service or
+    its Gemini fallback. `query` is the text it read, `reader` the reader's name
+    (`EntryParams.read_by`), and `reading` the parts read against the question
+    (`corrections.read_parser_query`). A client's post, a dataset resubmit and a replay have no
+    reader, and every rule that reads a reader's parts apart from a client's tests for it."""
+
+    query: str
+    reader: str
+    reading: Reading = Reading()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -121,7 +133,7 @@ class InterpretedPart:
     phrases that ask for them and open no axis, which the part reports where its answer's data
     has sides. `every_place` is whether the query a part with a `giving_role` was read from names
     every place beside them, by its words ("of all countries", `role_sets.names_every_place`) or
-    as an entity its reading left out (`ReaderContext.every_place`). `each_giver` is whether it
+    as an entity its reading left out (`Reading.every_place`). `each_giver` is whether it
     asks for a figure of each of them (`role_sets.asks_for_each`), and `by_giver` whether it asks
     for its answer giver by giver, "per donor" included (`role_sets.lists_givers`). `by_receiver`
     is what it asks for its answer receiver by receiver in (`role_sets.listed_receiver`).
@@ -137,7 +149,7 @@ class InterpretedPart:
     `coded_qualifiers` are its posted qualifiers read as coded qualifiers, and
     `bind_phrases` the phrases its bind reads beside them, its dropped qualifiers less the
     words of its provider scope (`parsed_fields.read_qualifiers`). `unread_sectors` are the
-    sectors' names it leaves unread (`ReaderContext.unread_sectors`). `measure_qualifiers`
+    sectors' names it leaves unread (`Reading.unread_sectors`). `measure_qualifiers`
     are the words narrowing its measure that no posted qualifier states
     (`dropped_phrases.narrowing_words`). `exclusions` are the stretches of the query it
     discloses, with the requirements judging its answers on them, and
