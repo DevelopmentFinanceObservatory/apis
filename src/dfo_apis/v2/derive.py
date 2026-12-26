@@ -67,7 +67,7 @@ in this order:
      columns, and one whose `by` leaves out a key column of a side: cause `role_ambiguous`.
    - an `aggregate` whose `leave_out` names a column that it does not read by its members:
      cause `role_ambiguous`. One that names a code the code index does not list: cause
-     `left_out_member_absent`, which a build answers for a name with no row.
+     `left_out_member_absent`, which a build answers where no name of the step has a row.
    - a `share` by a column its input lacks, a keyed one over an `of` with no such column, and
      one that states no `match` where its lines leave two readings (`lines.share_match`): cause
      `share_of_key_unknown`.

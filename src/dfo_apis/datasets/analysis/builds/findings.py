@@ -483,13 +483,15 @@ LEAVE_OUT_NOTES = "leave_out_notes"
 
 @dataclass(frozen=True)
 class LeaveOutNotes(Finding):
-    """The sum of the step `step` leaves out `members` that its definition names. `short` are the
-    periods the sum covers in which one of them has no figure. `contributors` are those of them whose
+    """The sum of the step `step` leaves out `members` that its definition names. `absent` are those
+    of them with no row in what the sum reads, and `short` the periods the sum covers in which
+    another has no figure. `contributors` are those of them whose
     core contributions stay in the figures of the multilaterals that the sum still adds
     (`EvaluatedStep.core_contributors`). `period` is what one period is called."""
 
     step: str
     members: tuple[str, ...]
+    absent: tuple[str, ...]
     short: tuple[str, ...]
     contributors: tuple[str, ...]
     period: str
@@ -510,6 +512,11 @@ class LeaveOutNotes(Finding):
         params: dict[str, object] = {
             "step": self.step,
             "members": [node(ref) for ref in self.members],
+            **(
+                {"members_without_figures": [node(ref) for ref in self.absent]}
+                if self.absent
+                else {}
+            ),
             **({"periods_without_figures": list(self.short)} if self.short else {}),
             **(
                 {"core_contributors": [node(ref) for ref in self.contributors]}
@@ -531,15 +538,17 @@ def leave_out_notes(
         if (leaving_out := evaluated.leaving_out) is None:
             continue
         periods = leaving_out.periods
+        absent = tuple(dict.fromkeys(one.member for one in leaving_out.members if not one.refs))
         in_every = set(periods).intersection(
-            *(one.periods for one in leaving_out.members if not one.listed)
+            *(one.periods for one in leaving_out.members if one.refs and not one.listed)
         )
         short = tuple(period for period in periods if period not in in_every)
-        if not short and not evaluated.core_contributors:
+        if not absent and not short and not evaluated.core_contributors:
             continue
         found[step["as"]] = LeaveOutNotes(
             step=step["as"],
             members=tuple(dict.fromkeys(one.member for one in leaving_out.members)),
+            absent=absent,
             short=short,
             contributors=tuple(dict.fromkeys(evaluated.core_contributors)),
             period=reader_words.period_word(periods),

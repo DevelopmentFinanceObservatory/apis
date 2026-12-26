@@ -958,6 +958,21 @@ def test_a_list_without_members_says_nothing_of_the_accounts_a_total_adds() -> N
     assert noted == [True, False]
 
 
+def test_a_name_with_no_row_is_said_to_have_no_figures_and_is_no_body_of_another() -> None:
+    summed = _sum_without("s2", "financingProvider", "A", "B").model_copy(
+        update={"kept": {"left_out_refs": 1}}
+    )
+    params: Any = {**cast("dict[str, Any]", summed.params), "left_out_without_figures": ["dcid:A"]}
+    steps = [_retrieve("s1", _ODA), summed.model_copy(update={"params": params})]
+
+    served = describe_steps(steps, _vocabulary({"A": "Ada", "B": "Bo"}), families={}).served
+
+    assert served is not None
+    text = str(served[-1]["text"])
+    assert "The data read here has no figures under the name Ada." in text
+    assert "counting the bodies" not in text
+
+
 def test_a_name_with_no_room_counts_the_members_left_out_before_it_cuts_them() -> None:
     names = {letter: letter * 40 for letter in "ABC"}
     steps = [

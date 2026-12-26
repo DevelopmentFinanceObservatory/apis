@@ -27,9 +27,16 @@ The refusals:
   members the caller does not state and whose own row the settled input does not have, or has
   on a listed column beside a party that may be one of them. The members' rows would stay in
   the sum.
-- `LeftOutMemberAbsentError`: nothing the name covers has a row among those the sum reads. A
-  total or a residual may have the member's amount, so the sum could still include it.
+- `LeftOutMemberAbsentError`: nothing any name of the call covers has a row among those the sum
+  reads, so the sum would be the whole's under another name.
 - `LeftOutMemberHeldError`: a row that stays may include the member's amount.
+
+A name with no row beside others that have rows takes nothing out, and the sum stands. The
+record says so (`LeftOutMember.refs` empty), on whichever column it is named, since a reader is
+told of the call's names together. No row of its own shows where its amount is, so it is judged
+further than a name with rows: against every total that stays, against the regions that stay
+beside a country, and as a group with no members stated where the caller does not know the name
+(`Covered.unlisted`).
 
 A group goes by the members the caller states and by its own total, which is settled like any
 other. `without_party_totals` keeps a party total only where no member present may belong to
@@ -65,6 +72,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
     TYPED_ROLES,
     PartyKind,
     kind_column,
+    names_a_country,
     type_column,
 )
 
@@ -91,6 +99,9 @@ class Covered:
 
     `classes` gives the class of each party of `refs` (`place_type.PartyClass`). A party with
     no class there may be inside any total.
+
+    `unlisted` says the caller cannot tell the name from that of a group, whose members' rows
+    would stay. It decides nothing for a name with a row.
     """
 
     refs: frozenset[str] = frozenset()
@@ -98,6 +109,7 @@ class Covered:
     unstated: frozenset[str] = frozenset()
     group: bool = False
     classes: Mapping[str, str | None] = field(default_factory=dict)
+    unlisted: bool = False
 
 
 type Covers = Callable[[str, str], Covered]
@@ -151,8 +163,9 @@ def with_coverage(
 class LeftOutMember:
     """One member a sum left out: the `member` named in `column`, every cell `refs` whose rows
     went with it, how many rows, and the `periods` in which it had one, each sorted. `group` is
-    whether members of a group went, which are those the caller states for every period.
-    `listed` is whether the sum groups by `column`."""
+    whether members of a group went, which are those the caller states for every period. A
+    member with no row in the sum has no `refs` and no `periods`. `listed` is whether the sum
+    groups by `column`."""
 
     column: str
     member: str
@@ -197,12 +210,12 @@ class NoMemberLeftError(LeaveOutRuleError):
 
 
 class LeftOutMemberAbsentError(Exception):
-    """Nothing `member` covers in `column` has a row among those the sum reads."""
+    """Nothing any of `members`, each a `(column, member)` the call names, covers has a row among
+    those the sum reads."""
 
-    def __init__(self, *, column: str, member: str) -> None:
-        self.column = column
-        self.member = member
-        super().__init__(f"{member!r} has no row in {column!r}")
+    def __init__(self, members: Sequence[tuple[str, str]]) -> None:
+        self.members = tuple(members)
+        super().__init__(f"no row for any of {self.members!r}")
 
 
 class LeftOutGroupWithoutMembersError(Exception):
@@ -254,7 +267,8 @@ class NamedMember:
     """A member to leave out, with what it covers. `refs` are the cells whose rows are its own,
     the name itself among them. `totals` are those of `refs` that are party totals in the
     frame before its totals are settled. `classes` is `Covered.classes`, None where no total
-    is checked for holding a party (`NO_HOLDERS`). `listed` is `LeftOutMember.listed`."""
+    is checked for holding a party (`NO_HOLDERS`). `unlisted` is `Covered.unlisted`, and
+    `listed` is `LeftOutMember.listed`."""
 
     column: str
     member: str
@@ -264,6 +278,7 @@ class NamedMember:
     unstated: frozenset[str]
     group: bool
     classes: Mapping[str, str | None] | None
+    unlisted: bool
     listed: bool
 
 
@@ -332,6 +347,7 @@ def named_members(
                     unstated=frozenset(covered.unstated),
                     group=covered.group,
                     classes=None if holders is None else holders.classes,
+                    unlisted=holders is not None and holders.unlisted,
                     listed=listed,
                 )
             )
@@ -353,8 +369,9 @@ def without_members(
     Raises:
         LeftOutGroupWithoutMembersError: A name is a group, or covers a party total, whose
             members its coverage does not state, with no row in `table` or, on a listed column,
-            beside a party that may be one of them.
-        LeftOutMemberAbsentError: A member covers none of the rows.
+            beside a party that may be one of them. Or it has no row, and the caller does not
+            know whether it is a group.
+        LeftOutMemberAbsentError: No member covers any of the rows.
         LeftOutMemberHeldError: A row that stays may include a member's amount.
         NoMemberLeftError: No row stays.
     """
@@ -372,8 +389,6 @@ def without_members(
         )
         if group is not None:
             raise LeftOutGroupWithoutMembersError(column=one.column, member=one.member, group=group)
-        if not went:
-            raise LeftOutMemberAbsentError(column=one.column, member=one.member)
         removed = array_kernel("or", removed, covered)
         members.append(
             LeftOutMember(
@@ -382,10 +397,17 @@ def without_members(
                 refs=tuple(went),
                 row_count=rows.num_rows,
                 periods=tuple(distinct(rows, TIME_PERIOD_COLUMN)),
-                group=one.group and went != [one.member],
+                group=one.group and bool(went) and went != [one.member],
                 listed=one.listed,
             )
         )
+    if named and not any(gone.refs for gone in members):
+        raise LeftOutMemberAbsentError([(one.column, one.member) for one in named])
+    for one, gone in zip(named, members, strict=True):
+        if one.unlisted and not gone.refs:
+            raise LeftOutGroupWithoutMembersError(
+                column=one.column, member=one.member, group=one.member
+            )
     kept = table.filter(array_kernel("invert", removed))
     if not kept.num_rows:
         raise NoMemberLeftError("leave_out names every member this sum adds, so none is left")
@@ -479,12 +501,15 @@ def _holders_kept(
     `whole`. Without `memberships`, settling judged each total against every member with a row,
     so a total that stays is judged here against the parties with no row and the totals that
     went. With them, settling judged a total against its own cell alone, so one that stays in any
-    cell is judged against all that `one` covers."""
+    cell is judged against all that `one` covers. A name with no row at all was judged against
+    nothing, so its own class counts too, and a place that is no country may include it."""
     held_by = set(one.held_by.intersection(distinct(kept, one.column)))
     if one.classes is None:
         return held_by
     if memberships is not None and one.column == PLACE_ROLE:
         return held_by | _places_over(one, kept, memberships=memberships)
+    if not went and one.column == PLACE_ROLE:
+        return held_by | _regions(kept, one.column)
     if not (totals := _of_kind(kept, one.column, TOTAL_KIND)):
         return held_by
     classes = party_classes(whole, one.column)
@@ -503,13 +528,25 @@ def _holders_kept(
                 one.refs - {ref} if one.group and ref == one.member else memberships.parties(ref)
             ),
         )
-    judged = [one.classes.get(ref) for ref in one.refs.difference(went, {one.member})]
+    settled = {one.member} if went or one.group else set()
+    judged = [one.classes.get(ref) for ref in one.refs.difference(went, settled)]
     judged += [classes.get(total) for total in one.totals.intersection(went)]
     return held_by | {
         total
         for total in totals
         if any(may_hold(classes.get(total), party_class) for party_class in judged)
     }
+
+
+def _regions(table: pa.Table, column: str) -> set[str]:
+    """The places of `column` that no row's type calls a country, every one where `table` has no
+    type column."""
+    places = set(distinct(table, column))
+    types = type_column(column)
+    if types not in table.column_names:
+        return places
+    countries = {cell for cell in distinct(table, types) if names_a_country(cell)}
+    return places.difference(distinct(table.filter(_is_one_of(table, types, countries)), column))
 
 
 def _places_over(one: NamedMember, kept: pa.Table, *, memberships: Memberships) -> set[str]:

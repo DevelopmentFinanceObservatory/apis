@@ -137,13 +137,12 @@ _DETAILS: Mapping[RefusalCode, str] = {
         "step."
     ),
     RefusalCode.LEFT_OUT_MEMBER_ABSENT: (
-        "{step} leaves out {member}, which has no row of its own in what it reads. A total there "
-        "may still include it. Read an input that has it as a row of its own, or take it out of "
-        "leave_out."
+        "{step} leaves out {members} of its own in what it reads. A total there may still include "
+        "what is left out. Read an input with a row for each one, or remove leave_out from the step."
     ),
     RefusalCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS: (
-        "{step} leaves out {member}, and the members of the group {group} are not known, so their "
-        "rows would stay. Name each member in leave_out."
+        "{step} leaves out {member}, and {group} is a group, or may be one, whose members are not "
+        "known, so their rows would stay. Name each member in leave_out."
     ),
     RefusalCode.LEFT_OUT_MEMBER_HELD: (
         "{step} leaves out {member}, and the rows of {held_by} may include its amounts and would "
@@ -378,6 +377,7 @@ def _step_detail(
         pooled=_pooled_edit(name, definition),
         mean=_OR_A_MEAN if verb in _REDUCING else "",
         member=refusal.fix.get("member", ""),
+        members=_with_no_row([each["member"] for each in refusal.fix.get("members", ())]),
         group=refusal.fix.get("group", ""),
         held_by=_some_of(refusal.fix.get("held_by", ()), count=refusal.fix.get("held_by_count", 0)),
     )
@@ -389,6 +389,14 @@ def _some_of(refs: Sequence[str], *, count: int) -> str:
     if count > _MOST_NAMED:
         return f"{', '.join(refs[:_MOST_NAMED])} and {count - _MOST_NAMED} more"
     return " and ".join(filter(None, (", ".join(refs[:-1]), *refs[-1:])))
+
+
+def _with_no_row(members: Sequence[str]) -> str:
+    """Who has no row, `members`, as a clause that ends in the row."""
+    if len(members) == 1:
+        return f"{_MARK}{members[0]}{_MARK}, which has no row"
+    named = _some_of([f"{_MARK}{ref}{_MARK}" for ref in members], count=len(members))
+    return f"{named}, none of which has a row"
 
 
 def ratio_detail(code: RefusalCode, step: Mapping[str, Any]) -> str:

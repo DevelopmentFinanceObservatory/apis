@@ -256,14 +256,24 @@ def test_a_member_inside_a_total_of_another_year_is_not_left_out():
 
 
 @pytest.mark.parametrize(
-    ("members", "code"),
+    ("members", "code", "named"),
     [
-        (["country/JPN"], RefusalCode.LEFT_OUT_MEMBER_ABSENT),
-        (["country/DEU", "country/FRA"], RefusalCode.STAT_VAR_UNRESOLVED),
+        (["country/JPN"], RefusalCode.LEFT_OUT_MEMBER_ABSENT, "country/JPN"),
+        (
+            ["country/JPN", "country/USA"],
+            RefusalCode.LEFT_OUT_MEMBER_ABSENT,
+            "country/JPN and country/USA",
+        ),
+        (
+            ["country/DEU", "SomewhereUnlisted"],
+            RefusalCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS,
+            "SomewhereUnlisted",
+        ),
+        (["country/DEU", "country/FRA"], RefusalCode.STAT_VAR_UNRESOLVED, ""),
     ],
-    ids=["no-row", "every-member"],
+    ids=["no-row", "two-with-no-row", "no-row-and-not-listed", "every-member"],
 )
-def test_a_refused_sum_is_a_problem_of_the_step(members, code):
+def test_a_refused_sum_is_a_problem_of_the_step(members, code, named):
     step = _without(*members)
     with pytest.raises(AnalysisRefused) as refused:
         _run(_TOTAL_ALONE_IN_2025[:2], step)
@@ -274,6 +284,31 @@ def test_a_refused_sum_is_a_problem_of_the_step(members, code):
 
     assert problem["code"] == code.value
     assert "leave_out" in str(problem["detail"])
+    assert named in str(problem["detail"])
+
+
+def test_a_sum_without_a_name_that_has_no_row_is_rebuilt_as_it_was():
+    """Japan has no row beside Germany, so it takes nothing out. A total that stays may include it,
+    in another year too."""
+    flows = _TOTAL_ALONE_IN_2025[:2]
+    step = _without("country/DEU", "country/JPN")
+    built, read, _ = _run(flows, step)
+    recorded = _stored(built, read)
+
+    again, reread, _ = _run(flows, step, index=_ONE_BODY, recorded=recorded)
+
+    assert _values(built) == _values(again) == {"2024": 4.0}
+    assert _version_id(again, reread) == recorded.version_id
+    for evaluation in (built, again):
+        [evaluated] = evaluation.steps
+        members = evaluated.leaving_out.members
+        assert [one.member for one in members if not one.refs] == ["country/JPN"]
+
+    held = [("country/CHN", "2024", 1.0), ("DACCountriesTotal", "2025", 12.0), *flows[1:2]]
+    with pytest.raises(AnalysisRefused) as refused:
+        _run(held, _without("country/CHN", "country/JPN"))
+    assert refused.value.code is RefusalCode.LEFT_OUT_MEMBER_HELD
+    assert refused.value.refusal.fix["member"] == "country/JPN"
 
 
 def test_a_change_states_the_members_of_one_year_by_the_step_of_the_totals():

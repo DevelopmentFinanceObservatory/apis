@@ -13,7 +13,10 @@ from typing import Any
 
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains
 from dfo_apis.datasets.shared_amounts import GROUP_TOTAL_REASON
-from dfo_data_tools.description.text.steps_text import core_contributions_text
+from dfo_data_tools.description.text.steps_text import (
+    core_contributions_text,
+    without_figures_text,
+)
 from dfo_data_tools.materialise.vocabulary.named_members import NAMED, listed, members_text
 
 _NAMED_SPANS = 3
@@ -166,6 +169,9 @@ def leave_out_text(params: Mapping[str, Any], *, period: str) -> str:
         every = len(contributors) == len(params["members"])
         named = None if every else members_text({"members": contributors})
         text += f" {core_contributions_text(named)}"
+    if absent := params.get("members_without_figures"):
+        named = members_text({"members": absent})
+        text += f" {without_figures_text(named, count=len(absent))}"
     if short := params.get("periods_without_figures"):
         text += (
             f" In {_counted(len(short), period)} the sum covers, a member left out has no figures."

@@ -1405,17 +1405,30 @@ class Refusal:
         )
 
     @classmethod
-    def left_out_member_absent(cls, *, column: str, member: str) -> Self:
-        """`leave_out` names `member`, and nothing it covers has a row of `column` in the sum."""
+    def left_out_member_absent(cls, members: Sequence[tuple[str, str]]) -> Self:
+        """`leave_out` names `members`, each a `(column, member)`, and nothing any of them covers
+        has a row in the sum. `fix` gives them all, the first as `column` and `member` too."""
+        column, member = members[0]
+        columns = dict.fromkeys(name for name, _ in members)
+        names = " and ".join(
+            f"{', '.join(repr(one) for name, one in members if name == each)} in {each!r}"
+            for each in columns
+        )
+        lacks = "which has no row" if len(members) == 1 else "none of which has a row"
         return cls(
             code=RefusalCode.LEFT_OUT_MEMBER_ABSENT,
             message=(
-                f"leave_out names {member!r}, which has no row of its own in {column!r} among "
-                "those this sum reads. A total there may still include it, so the sum cannot be "
-                "given as one without it. Read the data member by member on that column, or drop "
-                "the name from leave_out, then retry."
+                f"leave_out names {names}, {lacks} of its own among those this sum reads. A "
+                "total there may still include what is named, so the sum cannot be given as one "
+                "without it. Read the data member by member on that column, or drop leave_out, "
+                "then retry."
             ),
-            fix={"parameter": "leave_out", "column": column, "member": member},
+            fix={
+                "parameter": "leave_out",
+                "column": column,
+                "member": member,
+                "members": [{"column": name, "member": one} for name, one in members],
+            },
         )
 
     @classmethod

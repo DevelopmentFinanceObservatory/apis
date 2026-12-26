@@ -261,9 +261,9 @@ def holders_digest(
     working: Mapping[str, Any], resolved: Sequence[ResolvedRoot], *, codes: CodeIndex | None
 ) -> str | None:
     """The sha256 of what may hold each member the tree `working` leaves out, and of the class
-    of each party it covers, `None` where no node is checked for them. Both decide refusals
-    alone, so the op-spec leaves them out (`Covered`) and the request key has them
-    (`answers.request_key`)."""
+    of each party it covers, and whether the index lists it, `None` where no node is checked for
+    them. All decide refusals alone, so the op-spec leaves them out (`Covered`) and the request
+    key has them (`answers.request_key`)."""
     for_roots = left_out_covers(codes, resolved)
     if for_roots is None:
         return None
@@ -289,7 +289,8 @@ def holders_digest(
                 if isinstance(value, str):
                     covered = covers(column, value)
                     classes = sorted(covered.classes.items())
-                    held.append([column, value, sorted(covered.held_by), classes])
+                    unlisted = ["unlisted"] if covered.unlisted else []
+                    held.append([column, value, sorted(covered.held_by), classes, *unlisted])
 
     walk(working)
     if not held:

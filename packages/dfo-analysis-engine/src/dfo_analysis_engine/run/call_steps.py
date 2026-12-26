@@ -207,6 +207,8 @@ def _aggregate(
         params["leave_out"] = [
             {"column": one.column, "values": list(one.values)} for one in op_spec.leave_out
         ]
+        if absent := [one.member for one in result.leaving_out.members if not one.refs]:
+            params[WITHOUT_FIGURES_PARAM] = list(dict.fromkeys(absent))
     return build_step(
         op="aggregate",
         trace=trace,
@@ -224,6 +226,11 @@ def _aggregate(
     )
 
 
+WITHOUT_FIGURES_PARAM = "left_out_without_figures"
+"""The parameter of an `aggregate` step that names those of its `leave_out` with no row among the
+rows it reads, by the names the call gives them. A sum with none has no such parameter."""
+
+
 def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:
     """What `leave_out` did to a sum, as counts in its step's `kept`, none of them zero and none
     for a sum without it. The kit's step has no member for the refs and periods themselves, which
@@ -231,7 +238,8 @@ def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:
 
     `left_out_refs` counts the distinct cells whose rows went, `left_out_groups` the names read
     by their members, `periods_short_of_left_out` the sum's periods in which a member of a
-    column it adds across has no figure, `left_out_residuals` the unallocated residuals the
+    column it adds across has no figure, less a member with none in any
+    (`WITHOUT_FIGURES_PARAM`), `left_out_residuals` the unallocated residuals the
     sum still adds in the party columns named, `left_out_unstated` the cells for no stated
     code it still adds in the others, and `groups_left_empty` the result's groups with no row
     left (`LeavingOut.groups_left_empty`)."""
@@ -239,7 +247,7 @@ def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:
         return {}
     members = leaving_out.members
     in_every = set(leaving_out.periods).intersection(
-        *(one.periods for one in members if not one.listed)
+        *(one.periods for one in members if one.refs and not one.listed)
     )
     counts = {
         "left_out_refs": len({(one.column, ref) for one in members for ref in one.refs}),

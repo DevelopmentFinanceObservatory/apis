@@ -2352,6 +2352,48 @@ def test_the_change_of_each_recipient_but_one_builds_and_rebuilds_with_the_same_
     assert _values_of(rig, version) == [-1.0, 3.0]
 
 
+def test_a_sum_without_a_recipient_that_has_no_figure_says_so_and_is_rebuilt_as_it_was(rig):
+    ghana, kenya, uganda = (f"country/{code}" for code in ("GHA", "KEN", "UGA"))
+    _, base = _recipients(
+        rig,
+        {ghana: 3.0, kenya: 10.0},
+        named=(ghana, kenya, uganda),
+        types=dict.fromkeys((ghana, kenya, uganda), ("Country",)),
+    )
+
+    def without(*recipients: str) -> str:
+        step = {**_SUM, "leave_out": [{"column": "recipient", "values": [*recipients]}]}
+        return _derived(rig, {"inputs": {"aid": base}, "steps": [step]})
+
+    derived = without(kenya, uganda)
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    version = created.json()["id"]
+    assert _values_of(rig, version) == [3.0]
+    [note] = _leave_out_notes(created.json())
+    assert [each["id"] for each in note["params"]["members_without_figures"]] == [uganda]
+    assert "periods_without_figures" not in note["params"]
+    read = rig.client.get(f"/v2/datasets/{derived}/versions/{version}").json()
+    assert _leave_out_notes(read) == [note]
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        version,
+    )
+    rebuilt = _build(rig, derived, rebuild=version)
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, version), rebuilt.text
+    assert _leave_out_notes(rebuilt.json()) == [note]
+
+    refused = _build(rig, without(uganda))
+    assert refused.status_code == 422, refused.text
+    assert (refused.json()["code"], refused.json()["cause"]) == (
+        "derive_step_invalid",
+        "left_out_member_absent",
+    )
+    assert uganda in refused.json()["detail"]
+
+
 def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig, monkeypatch):
     """Germany gives Kenya an amount in 2016 and Uganda one in 2017. A total made under earlier
     rules, over the years with a row alone, is built again before a calculation reads it."""

@@ -26,10 +26,12 @@ from tests.apis.v2.support import schema_errors
 
 _USA, _FRA, _KEN = "country/USA", "country/FRA", "country/KEN"
 _IDA, _UNICEF = "InternationalDevelopmentAssociation", "UnitedNationsChildrensFund"
+_IBRD = "InternationalBankForReconstructionAndDevelopment"
 _LABELS = {
     _USA: "United States",
     _FRA: "France",
     _IDA: "IDA",
+    _IBRD: "IBRD",
     "GroupOfSeven": "Group of Seven",
 }
 _STAY = (
@@ -115,6 +117,22 @@ def test_the_years_that_a_member_left_out_has_no_figure_for_are_named() -> None:
     assert warning["detail"] == (
         "Left out of this sum: United States. In 2 years the sum covers, a member left out has no "
         "figures."
+    )
+
+
+@pytest.mark.parametrize("by", [["period"], ["period", "provider"]], ids=["a-total", "a-list"])
+def test_a_member_with_no_row_is_named_and_lacks_no_single_year(by: list[str]) -> None:
+    rows = [(provider, _KEN, year, 1.0) for provider in (_IDA, _FRA) for year in (2019, 2020)]
+
+    [warning] = _warnings(rows, [_IBRD, _IDA], [_KEN], by=by)
+
+    assert warning["params"] == {
+        "step": "t",
+        "members": [{"id": _IBRD, "label": "IBRD"}, {"id": _IDA, "label": "IDA"}],
+        "members_without_figures": [{"id": _IBRD, "label": "IBRD"}],
+    }
+    assert warning["detail"] == (
+        "Left out of this sum: IBRD and IDA. The data read here has no figures under the name IBRD."
     )
 
 
