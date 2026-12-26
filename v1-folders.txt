@@ -7,3 +7,10 @@ src/dfo_apis/datasets/doors/stored
 src/dfo_apis/datasets/doors/minting
 src/dfo_apis/datasets/doors/computed
 src/dfo_apis/datasets/doors/v1
+src/search/engine/v1
+src/dfo_apis/datasets/doors/meta.py
+src/dfo_apis/presentation/reads/newest_frames.py
+src/dfo_apis/presentation/shares/door.py
+src/dfo_apis/presentation/shares/access.py
+src/dfo_apis/presentation/shares/slots.py
+src/dfo_apis/presentation/shares/responses.py

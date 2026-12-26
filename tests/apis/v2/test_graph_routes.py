@@ -4,8 +4,10 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import timedelta
 from hashlib import sha256
+from io import BytesIO
 from types import SimpleNamespace
 
+import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
@@ -36,6 +38,7 @@ from tests.apis.graph.reads.test_node_card import (
 )
 from tests.apis.graph.schema.test_node_view import ARCS, FakeGraph
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.v2.support import WITH_V1
 from tests.data_tools.indexes.origin_catalogue.support import (
     CRS,
     CRS_VARIABLE,
@@ -43,6 +46,7 @@ from tests.data_tools.indexes.origin_catalogue.support import (
     GDP,
     UN_VARIABLE,
     WDI,
+    WDI_DATASET,
 )
 from tests.search_catalogue.support import origin_snapshot
 
@@ -191,6 +195,7 @@ def graph_client(
     outer = create_app(
         [
             graph_surface(
+                with_doors=WITH_V1,
                 graph=graph,
                 deps_cell=cell,
                 read_observations=observation_years,
@@ -237,7 +242,7 @@ def test_graph_group_requires_an_active_surface_cell() -> None:
     assert response.json()["code"] == "service_unavailable"
 
 
-def test_graph_batch_matches_v1_nodes_and_revalidates(graph_client) -> None:
+def test_graph_batch_matches_fixture_nodes_and_revalidates(graph_client) -> None:
     client, _, _ = graph_client
     params = [("id", "country/KEN"), ("id", "missing"), ("id", "country/KEN")]
     response = client.get(_PATH, params=params)
@@ -246,7 +251,11 @@ def test_graph_batch_matches_v1_nodes_and_revalidates(graph_client) -> None:
         "mode": "batch",
         "items": [_KENYA, {"id": "missing", "status": "not_held"}, _KENYA],
     }
-    assert client.get("/api/graph/node/country/KEN").json()["label"] == _KENYA["label"]
+    legacy = client.get("/api/graph/node/country/KEN")
+    if WITH_V1:
+        assert legacy.json()["label"] == _KENYA["label"]
+    else:
+        assert legacy.status_code == 404
     assert (
         client.get(
             _PATH, params=params, headers={"If-None-Match": response.headers["etag"]}
@@ -456,9 +465,18 @@ def test_graph_parquet_is_signed_from_the_same_table_and_deduplicated(graph_clie
     assert first.status_code == 302, first.text
     assert first.headers["Cache-Control"] == "no-store"
     assert "ETag" not in first.headers
+    (content,) = store.objects.values()
     legacy = client.get("/api/graph/variables/table")
-    assert legacy.status_code == 200, legacy.text
-    assert list(store.objects.values()) == [legacy.content]
+    if WITH_V1:
+        assert legacy.status_code == 200 and legacy.content == content
+    else:
+        assert legacy.status_code == 404
+    table = pq.read_table(BytesIO(content))
+    assert table.column_names == ["stat_var", "name", "origins", "datasets", "sources"]
+    rows = {row["stat_var"]: row for row in table.to_pylist()}
+    assert {GDP, CRS_VARIABLE} <= rows.keys()
+    assert WDI_DATASET in rows[GDP]["datasets"]
+    assert CRS in rows[CRS_VARIABLE]["datasets"]
     second = client.get(_PATH, params=params, follow_redirects=False)
     assert second.headers["Location"] == first.headers["Location"]
     assert len(store.objects) == 1

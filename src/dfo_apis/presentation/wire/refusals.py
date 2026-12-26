@@ -28,8 +28,10 @@ __all__ = [
     "EXPIRED_FRAME_FIX",
     "FRAME_UNAVAILABLE_EXEMPLARS",
     "NEWEST_NOT_READY_OUTCOME",
+    "NewestNotReady",
     "binding_invalid_spec",
     "frame_unavailable_spec",
+    "newest_not_ready_spec",
     "request_validation_spec",
     "retry_after_headers",
     "retry_mode",
@@ -114,7 +116,7 @@ def retry_mode_table() -> dict[str, RetryMode]:
 def with_retry_mode(spec: ProblemSpec) -> ProblemSpec:
     """`spec` stating its `retry_mode`, the Presentation surface's `finish`, so every body it
     answers states the member. A refusal of a replayed stored intent arrives with the member
-    set by the components door's classifier (`doors.components.classify_components_exception`)
+    set by the components door's classifier (`wire.drawing_refusal.classify_components_exception`)
     and keeps it. Any other states the mode of a refusal of the request itself."""
     if spec.retry_mode is not None:
         return spec
@@ -213,3 +215,23 @@ def request_validation_spec(exc: BaseException) -> ProblemSpec | None:
         return None
     spec = validation_problem(exc)
     return spec._replace(status=registered_status(spec.code))
+
+
+class NewestNotReady(Exception):
+    """A bare `spec_id`'s newest version is not ready to serve, and a retry after
+    `retry_after_s` seconds may find it. Maps to retryable `service_unavailable` with
+    `Retry-After` (`newest_not_ready_spec`)."""
+
+    def __init__(self, detail: str, *, retry_after_s: float) -> None:
+        self.retry_after_s = retry_after_s
+        super().__init__(detail)
+
+
+def newest_not_ready_spec(exc: NewestNotReady) -> ProblemSpec:
+    code, retryable = NEWEST_NOT_READY_OUTCOME
+    return refused(
+        code,
+        detail=str(exc),
+        retryable=retryable,
+        headers=retry_after_headers(exc.retry_after_s),
+    )

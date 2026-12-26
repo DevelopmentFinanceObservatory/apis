@@ -17,9 +17,9 @@ from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from search.engine.app import (
     STATED_SCOPE_FIRST_PARTY_PATH,
     create_app,
-    read_stated_scopes,
     search_surface,
 )
+from search.engine.v1.routes import read_stated_scopes
 from tests.apis.search.support._harness import EMPTY_SDMX
 from tests.fixtures import FakeGraph, FakeLLM
 

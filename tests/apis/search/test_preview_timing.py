@@ -7,8 +7,8 @@ from dfo_apis.search.models.spec.observations import (
     ObservationSeries,
     SpecObservations,
 )
-from search.engine.app import _has_preview_data
 from search.engine.events import ObservationsEvent
+from search.engine.v1.routes import _has_preview_data
 
 
 @pytest.mark.parametrize(("values", "usable"), [([], False), ([None], False), ([None, 0], True)])

@@ -57,7 +57,7 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
+from tests.apis.datasets._statvar_feed import (
     _CSV_HEADER,
     _FACET,
     _STAT_VAR,

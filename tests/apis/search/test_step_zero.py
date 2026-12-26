@@ -16,8 +16,8 @@ from dfo_apis.search.runtime.degraded_reads import note_lost_read, recording_deg
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.datacommons.graph.read_policy import ReadPolicy
 from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
-from search.engine.app import resolve
 from search.engine.deps import SearchDeps
+from search.engine.v1.routes import resolve
 from tests.apis.search.test_app import make_client
 
 

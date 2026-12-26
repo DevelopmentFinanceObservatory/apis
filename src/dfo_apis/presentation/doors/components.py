@@ -40,8 +40,6 @@ the pipeline, which rejects composition membership on revise.
 from __future__ import annotations
 
 import asyncio
-import json
-import logging
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass
@@ -94,7 +92,6 @@ from dfo_apis.presentation.reads.live import build_live_frame_store
 from dfo_apis.presentation.reads.newest_frames import (
     NewestFrames,
     NewestNotReady,
-    newest_not_ready_spec,
     resolve_bare_spec,
 )
 from dfo_apis.presentation.reads.retention import stated_retention
@@ -109,7 +106,12 @@ from dfo_apis.presentation.store.store_errors import (
     GeneratedIdCollision,
     PresentationStoreUnavailable,
 )
-from dfo_apis.presentation.wire.codes import retryable_for
+from dfo_apis.presentation.wire.drawing_refusal import (
+    PresentationBackpressure as PresentationBackpressure,
+)
+from dfo_apis.presentation.wire.drawing_refusal import (
+    classify_components_exception as classify_components_exception,
+)
 from dfo_apis.presentation.wire.models import (
     ComponentReadResponse,
     CreateReplyResponse,
@@ -124,9 +126,6 @@ from dfo_apis.presentation.wire.openapi_examples import (
 from dfo_apis.presentation.wire.path_params import PathParamInvalid, require_component_id
 from dfo_apis.presentation.wire.refusals import (
     FRAME_UNAVAILABLE_EXEMPLARS,
-    binding_invalid_spec,
-    frame_unavailable_spec,
-    retry_mode,
 )
 from dfo_apis.presentation.wire.reply import serialize_create_reply, serialize_write_reply
 from dfo_apis.presentation.wire.routes import (
@@ -177,16 +176,11 @@ from dfo_data_tools.platform.wire.caller import (
     CallerUnresolved,
     resolve_caller,
 )
-from dfo_data_tools.platform.wire.problem import PROBLEM_JSON, Alternative, ProblemSpec, refused
-from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
+from dfo_data_tools.platform.wire.problem import PROBLEM_JSON
 
 # Includes the write token a create returned; a revise, or a create into an existing
 # composition, sends it back.
 WRITE_TOKEN_HEADER = "x-dfo-write-token"
-
-
-class PresentationBackpressure(Exception):
-    """Raised when the shared components semaphore is full."""
 
 
 # The exemplars the components and shares doors' routes share, whose refusals
@@ -260,180 +254,6 @@ class CreateComponentBody(ComponentBody):
         "retry with the same write_token, intent and composition_id returns the first "
         "create's reply, and a different request with it is refused as request_invalid. Mint "
         'a new one for each create. Not allowed with composition_id "new".',
-    )
-
-
-def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
-    if isinstance(exc, StoredIntentRefused):
-        # The caller replays a stored intent it cannot change.
-        spec = classify_components_exception(exc.refusal)
-        if spec is None:
-            return None
-        return spec._replace(retry_mode=retry_mode(spec, stored_intent=True))
-    if isinstance(exc, PathParamInvalid):
-        return refused(
-            "request_invalid",
-            detail=str(exc),
-            retryable=False,
-        )
-    if isinstance(exc, CreateRequestInvalid):
-        return refused(
-            "request_invalid",
-            detail=exc.detail,
-            pointer=exc.pointer,
-            retryable=False,
-        )
-    if isinstance(exc, SchemaInvalid):
-        return _schema_invalid_spec(exc)
-    if isinstance(exc, BindingInvalid):
-        return binding_invalid_spec(exc)
-    if isinstance(exc, ConstraintViolation):
-        return refused(
-            "constraint_violation",
-            detail=f"{exc.detail} fix: {exc.fix}",
-            pointer=exc.pointer,
-            constraint_id=exc.constraint_id,
-            retryable=retryable_for("constraint_violation"),
-        )
-    if isinstance(exc, EditConflict):
-        return refused(
-            "edit_conflict",
-            detail=str(exc) or "the component or composition moved before this write committed",
-            retryable=retryable_for("edit_conflict"),
-        )
-    if isinstance(exc, WriteRefused):
-        return refused(
-            "write_refused",
-            detail=f"{exc.detail} fix: {exc.fix}",
-            retryable=retryable_for("write_refused"),
-        )
-    if isinstance(exc, DraftNotFound):
-        return refused(
-            "not_found",
-            detail=exc.detail,
-            retryable=retryable_for("not_found"),
-        )
-    if isinstance(exc, RevisionNotFound):
-        return refused(
-            "not_found",
-            detail=exc.detail,
-            retryable=retryable_for("not_found"),
-        )
-    if isinstance(exc, FrameUnavailable):
-        return frame_unavailable_spec(exc)
-    if isinstance(exc, NewestNotReady):
-        return newest_not_ready_spec(exc)
-    if isinstance(exc, ResourceExhausted):
-        return refused(
-            "resource_exhausted",
-            detail=exc.detail,
-            pointer=exc.pointer,
-            limit_name=exc.limit_name,
-            retryable=retryable_for("resource_exhausted"),
-        )
-    if isinstance(exc, ReleaseMismatch):
-        return refused(
-            "release_mismatch",
-            detail=exc.detail,
-            retryable=retryable_for("release_mismatch"),
-        )
-    if isinstance(exc, PresentationBackpressure):
-        return refused(
-            "service_unavailable",
-            detail="the components door is at its concurrent-write capacity right now; retry",
-            retryable=retryable_for("service_unavailable"),
-        )
-    if isinstance(exc, GeneratedIdCollision):
-        return refused(
-            "service_unavailable",
-            log=f"Fresh presentation {exc.subject_kind} ID collision. Retry safely",
-            log_level=logging.WARNING,
-            detail=f"A generated presentation {exc.subject_kind} ID collided. Retry the request.",
-            retryable=retryable_for("service_unavailable"),
-        )
-    if isinstance(exc, PresentationStoreUnavailable):
-        if store_failure_is_permanent(exc.sqlstate):
-            return refused(
-                "internal_error",
-                log=f"Presentation store call failed with a permanent cause: {exc}",
-                detail="a presentation store call failed with a non-retryable cause",
-                retryable=retryable_for("internal_error"),
-            )
-        return refused(
-            "service_unavailable",
-            log=f"Presentation store call failed: {exc}",
-            detail="a presentation store call failed; retry",
-            retryable=retryable_for("service_unavailable"),
-        )
-    if isinstance(exc, (SpecRegistryUnavailable, SpecRegistryStoreError)):
-        # A frame load reads the registry to scope its revocation check, and fails closed.
-        return refused(
-            "service_unavailable",
-            log=f"Spec registry read scoping a frame load's revocation check failed: {exc}",
-            detail="the spec registry could not scope a frame's revocation check; retry",
-            retryable=retryable_for("service_unavailable"),
-        )
-    if isinstance(exc, AllowanceExhausted):
-        return refused(
-            "allowance_exhausted",
-            detail=str(exc),
-            retryable=exc.retryable,
-            headers=exc.headers,
-        )
-    if isinstance(exc, CallerHeaderInvalid):
-        return refused(
-            "request_invalid",
-            detail=str(exc),
-            retryable=False,
-        )
-    if isinstance(exc, CallerUnresolved):
-        # The one Presentation mapping. The shares classifier falls through to this one.
-        return refused(
-            exc.code,
-            log=f"Presentation cannot name a caller: {exc}",
-            detail=str(exc),
-            retryable=exc.retryable,
-        )
-    if isinstance(exc, DatasetsStoreUnavailable):
-        if store_failure_is_permanent(exc.sqlstate):
-            return refused(
-                "internal_error",
-                log=f"Datasets store call underlying a frame load failed with a permanent cause: {exc}",
-                detail="a frame store call failed with a non-retryable cause",
-                retryable=retryable_for("internal_error"),
-            )
-        return refused(
-            "service_unavailable",
-            log=f"Datasets store call underlying a frame load failed: {exc}",
-            detail="a frame store call failed; retry",
-            retryable=retryable_for("service_unavailable"),
-        )
-    return None
-
-
-def _schema_invalid_spec(exc: SchemaInvalid) -> ProblemSpec:
-    """`minimal_intent` and `legal_fields` are mutually exclusive. Minimal intents go in
-    `detail`, and legal fields become `alternatives`. A missing field is fixed by changing the
-    request, so `retryable` comes from `retryable_for`, as for every other refusal. An illegal
-    field is never retryable.
-    """
-    if exc.minimal_intent is not None:
-        detail = (
-            f"{exc.detail} minimal legal intent: {json.dumps(exc.minimal_intent, sort_keys=True)}"
-        )
-        return refused(
-            "schema_invalid",
-            detail=detail,
-            pointer=exc.pointer,
-            retryable=retryable_for("schema_invalid"),
-        )
-    legal_fields = cast(tuple[str, ...], exc.legal_fields)
-    return refused(
-        "schema_invalid",
-        detail=exc.detail,
-        pointer=exc.pointer,
-        alternatives=[Alternative(ref=field, label=field) for field in legal_fields],
-        retryable=False,
     )
 
 

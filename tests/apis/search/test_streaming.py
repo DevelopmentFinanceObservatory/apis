@@ -18,7 +18,7 @@ import pytest
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
-import search.engine.app as app_module
+import search.engine.v1.routes as v1_routes
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.parts.warning_codes import (
@@ -66,7 +66,6 @@ from dfo_data_tools.indexes.entity_resolution.types import NotFound
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
-from search.engine.app import _ENVELOPE, classify_search_exception
 from search.engine.core import resolve_async, resolve_events
 from search.engine.events import (
     DoneEvent,
@@ -80,6 +79,7 @@ from search.engine.region.result import RegionResult
 from search.engine.region.sentence_events import _build_shape_event
 from search.engine.region.state import EngineOptions
 from search.engine.spec_build import build_spec
+from search.engine.v1.routes import _ENVELOPE, classify_search_exception
 from tests.apis.search.support._base_identity import subject_entity
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -597,7 +597,7 @@ def test_sse_terminal_error_is_sanitized(monkeypatch):
         raise RuntimeError(raw_message)
         yield  # pragma: no cover — makes this a generator function
 
-    monkeypatch.setattr("search.engine.app.resolve_events", _raising_stream)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_events", _raising_stream)
 
     app = _fake_app()
     client = TestClient(app, raise_server_exceptions=False)
@@ -624,7 +624,7 @@ def test_sse_terminal_error_carries_engine_input_error_code(monkeypatch):
         raise EngineInputError("posted shape does not match its members", code="shape_mismatch")
         yield  # pragma: no cover — makes this a generator function
 
-    monkeypatch.setattr("search.engine.app.resolve_events", _raising_stream)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_events", _raising_stream)
 
     app = _fake_app()
     client = TestClient(app, raise_server_exceptions=False)
@@ -671,8 +671,8 @@ def test_sse_terminal_error_survives_a_classify_that_itself_raises(monkeypatch, 
     def _broken_classify(exc: BaseException) -> ProblemSpec | None:
         raise ValueError("classify itself is broken")
 
-    monkeypatch.setattr("search.engine.app.resolve_events", _raising_stream)
-    monkeypatch.setattr("search.engine.app.classify_search_exception", _broken_classify)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_events", _raising_stream)
+    monkeypatch.setattr("search.engine.v1.routes.classify_search_exception", _broken_classify)
 
     app = _fake_app()
     client = TestClient(app, raise_server_exceptions=False)
@@ -708,8 +708,8 @@ def test_sse_terminal_error_survives_a_classify_returning_an_unregistered_code(m
     def _bogus_classify(exc: BaseException) -> ProblemSpec | None:
         return ProblemSpec(status=409, code="not_a_real_code", retryable=False)
 
-    monkeypatch.setattr("search.engine.app.resolve_events", _raising_stream)
-    monkeypatch.setattr("search.engine.app.classify_search_exception", _bogus_classify)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_events", _raising_stream)
+    monkeypatch.setattr("search.engine.v1.routes.classify_search_exception", _bogus_classify)
 
     app = _fake_app()
     client = TestClient(app, raise_server_exceptions=False)
@@ -781,7 +781,7 @@ def test_sse_terminal_error_matches_the_json_paths_envelope_render(monkeypatch, 
         raise exc
         yield  # pragma: no cover — makes this a generator function
 
-    monkeypatch.setattr("search.engine.app.resolve_events", _raising_stream)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_events", _raising_stream)
 
     app = _fake_app()
     client = TestClient(app, raise_server_exceptions=False)
@@ -833,8 +833,8 @@ def test_engine_infra_error_line_carries_its_event_on_both_paths(monkeypatch, ca
     async def _raising_resolve(*_args, **_kwargs):
         raise GraphInfraError("simulated transient failure")
 
-    monkeypatch.setattr("search.engine.app.resolve_events", _raising_stream)
-    monkeypatch.setattr("search.engine.app.resolve_async", _raising_resolve)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_events", _raising_stream)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_async", _raising_resolve)
 
     client = TestClient(_fake_app(), raise_server_exceptions=False)
     with caplog.at_level(logging.ERROR):
@@ -1628,13 +1628,13 @@ def test_the_buffered_hard_bound_allows_a_resubmit_its_full_read(
     `resubmit_full_read_timeout_s` for a dataset_resubmit, whose member walk may run its full
     read past the first."""
     search_settings(request_timeout_s=0.05, finalise_grace_s=0.05, resubmit_full_read_timeout_s=5)
-    real = app_module.resolve_async
+    real = v1_routes.resolve_async
 
     async def _slow_resolve_async(*args, **kwargs):
         await asyncio.sleep(0.2)
         return await real(*args, **kwargs)
 
-    monkeypatch.setattr(app_module, "resolve_async", _slow_resolve_async)
+    monkeypatch.setattr(v1_routes, "resolve_async", _slow_resolve_async)
     client = TestClient(_fake_app(), raise_server_exceptions=False)
 
     resp = client.post("/api/search/resolve", json={"input": body})

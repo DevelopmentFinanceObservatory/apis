@@ -84,7 +84,6 @@ from dfo_apis.datasets.render.retention import RetentionUnreadable
 from dfo_apis.datasets.serving.builds.frame_record import V2RecordUnreadable
 from dfo_apis.datasets.serving.builds.share_holds import live_slot_pass_enabled, slot_pass_keeps
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
-from dfo_apis.presentation.doors.components import classify_components_exception
 from dfo_apis.presentation.reads import retention as frame_retentions
 from dfo_apis.presentation.reads.newest_frames import (
     FRESHNESS_WINDOW,
@@ -101,8 +100,12 @@ from dfo_apis.presentation.store.shares import (
     SlotCheck,
 )
 from dfo_apis.presentation.store.v2_components import hides_v1_drawing
+from dfo_apis.presentation.wire.drawing_refusal import (
+    drawing_refusal,
+    drawing_refusal_fields,
+    refusal_fields,
+)
 from dfo_apis.presentation.wire.reply import serialize_read_reply
-from dfo_apis.presentation.wire.routes import SHARES_ENDPOINT
 from dfo_apis.presentation.wire.stored_intent import replaying_stored_intent
 from dfo_data_tools.assembler.core.ports import (
     FRAME_UNAVAILABLE_OUTCOME,
@@ -463,7 +466,7 @@ def _serve_on_slot_frame_once[T](
         except Exception as exc:
             if check.frame == card.frame:
                 raise
-            refusal = _drawing_refusal(exc)
+            refusal = drawing_refusal(exc)
             failing, wait = check.frame, _transient_wait(exc, refusal)
             # The newer frame does not fit the card's intent, or cannot be read. A permanent
             # failure serves the card's frame, which its share pinned, until the next check;
@@ -487,7 +490,7 @@ def _serve_on_slot_frame_once[T](
                 check.frame,
                 "" if wait is None else f" for {wait:g} s",
                 exc_info=True,
-                extra={JSON_FIELDS_ATTR: _refusal_fields(refusal)},
+                extra={JSON_FIELDS_ATTR: refusal_fields(refusal)},
             )
             try:
                 drawn = draw(check.frame)
@@ -595,7 +598,7 @@ def _serve_kept[T](
             key_digest("component", card.component_id),
             check.frame,
             exc_info=True,
-            extra={JSON_FIELDS_ATTR: _refusal_fields(_drawing_refusal(exc))},
+            extra={JSON_FIELDS_ATTR: refusal_fields(drawing_refusal(exc))},
         )
     return SlotServed(
         drawn=draw(card.frame), frame=card.frame, freshness="stale", checked_at=check.checked_at
@@ -933,7 +936,7 @@ def _transient_wait(exc: Exception, refusal: ProblemSpec | None) -> float | None
     """The seconds after which a later read may draw where `exc` refused with nothing done, or
     `None` when it may not: a `FrameUnavailable` whose reason is transient
     (`FrameOutcome.transient`) waits its `retry_after_s`, or `_TRANSIENT_WAIT_S` when it names
-    none, and any other failure whose `refusal` (`_drawing_refusal`) is retryable waits its
+    none, and any other failure whose `refusal` (`drawing_refusal`) is retryable waits its
     `Retry-After`, at least `_TRANSIENT_WAIT_S` so a one-second header cannot drive a recheck
     every second. Each wait is bounded by `_MIN_RETRY_S` and `FRESHNESS_WINDOW`."""
     if isinstance(exc, FrameUnavailable):
@@ -948,26 +951,6 @@ def _transient_wait(exc: Exception, refusal: ProblemSpec | None) -> float | None
     return min(max(wait, _MIN_RETRY_S), FRESHNESS_WINDOW.total_seconds())
 
 
-def _drawing_refusal(exc: Exception) -> ProblemSpec | None:
-    """The refusal `exc` a draw raised, as the components door classifies it, or None for a
-    failure no refusal names. A classifier that raises is logged and reads as None, so the
-    slot still serves a stale frame."""
-    try:
-        # The draw runs off the request's task, where no registry endpoint is bound.
-        with bound_registry_endpoint(SHARES_ENDPOINT):
-            return classify_components_exception(exc)
-    except Exception:
-        logger.exception("Cannot classify why a draw failed: %s", type(exc).__name__)
-        return None
-
-
-def drawing_refusal_fields(exc: Exception) -> dict[str, str]:
-    """The log fields naming the refusal a draw of a card raised (`exc`), as the components
-    door classifies it: `code`, and `constraint_id` where the refusal has one. Empty for a
-    failure no refusal names."""
-    return _refusal_fields(_drawing_refusal(exc))
-
-
 def _newest_refusal_fields(exc: Exception) -> dict[str, str]:
     """The log fields naming the refusal `exc` a newer-data check raised, as the Datasets route
     that raises it classifies it (`dfo_apis.datasets.doors.computed.export_files.resolve_endpoint`): `code`, the
@@ -980,19 +963,10 @@ def _newest_refusal_fields(exc: Exception) -> dict[str, str]:
         if endpoint is None:
             return {}
         with bound_registry_endpoint(endpoint):
-            return _refusal_fields(classify_datasets_exception(exc))
+            return refusal_fields(classify_datasets_exception(exc))
     except Exception:
         logger.exception("Cannot classify why newer data was not read: %s", type(exc).__name__)
         return {}
-
-
-def _refusal_fields(spec: ProblemSpec | None) -> dict[str, str]:
-    if spec is None:
-        return {}
-    fields = {"code": spec.code}
-    if spec.constraint_id is not None:
-        fields["constraint_id"] = spec.constraint_id
-    return fields
 
 
 def _live_check(

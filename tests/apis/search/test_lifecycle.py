@@ -851,7 +851,7 @@ class TestGenerationRefreshBeforeCacheLookup:
             graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX, generation=_SpyGeneration()
         )
         with TestClient(app, raise_server_exceptions=True) as client:
-            monkeypatch.setattr("search.engine.app.resolve_async", _fake_resolve_async)
+            monkeypatch.setattr("search.engine.v1.routes.resolve_async", _fake_resolve_async)
             resp = client.post(
                 "/api/search/resolve", json={"input": {"kind": "raw_text", "query": "x"}}
             )
@@ -891,7 +891,7 @@ class TestGenerationRefreshBeforeCacheLookup:
             skills_index=_PendingIndex(),  # ty: ignore[invalid-argument-type]
         )
         with TestClient(app, raise_server_exceptions=True) as client:
-            monkeypatch.setattr("search.engine.app.resolve_async", _fake_resolve_async)
+            monkeypatch.setattr("search.engine.v1.routes.resolve_async", _fake_resolve_async)
             resp = client.post(
                 "/api/search/resolve",
                 json={

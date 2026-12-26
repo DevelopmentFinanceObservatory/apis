@@ -80,6 +80,7 @@ from dfo_apis.datasets.serving.operations.dispatch import (
 from dfo_apis.datasets.serving.operations.jobs import (
     JOB_KINDS,
     KEEP_RETRY_AFTER,
+    V2_BUILD_RULE,
     LiveJobStore,
     rebuild_mode,
 )
@@ -100,7 +101,6 @@ from dfo_apis.datasets.versions.storage.head_store import (
     delete_aged_file_reads,
     delete_aged_sum_refusals,
 )
-from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.maintenance import conversation_export, overlaps
 from dfo_apis.maintenance.capped_place_lists import run_recheck_place_lists
 from dfo_apis.maintenance.edge import (
@@ -899,7 +899,7 @@ def enqueue_live_refresh(
                 kind="build",
                 dataset=dataset_id,
                 mode=mode,
-                build_rule=DATASETS_CAPABILITY_VERSION,
+                build_rule=V2_BUILD_RULE,
                 estimate=Estimate(rows=0, requests=0),
                 inline=False,
                 priority="background",

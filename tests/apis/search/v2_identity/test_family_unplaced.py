@@ -15,6 +15,7 @@ import pytest
 from dfo_spec_kit.identity import IdentityError
 from fastapi.testclient import TestClient
 
+import search.engine.v1.routes as v1_routes
 from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
@@ -79,13 +80,13 @@ def _doors_issue_version_2(monkeypatch: pytest.MonkeyPatch) -> None:
     """Search's own doors, which issue version 1, here serve what `/v2` runs the engine for."""
     monkeypatch.setattr(search_app_module, "admitting", lambda _version: admitting(2))
     for name in ("resolve_async", "resolve_events"):
-        resolve = getattr(search_app_module, name)
+        resolve = getattr(v1_routes, name)
 
         def version_2(*args, _resolve=resolve, **kwargs):
             kwargs["identity_version"] = 2
             return _resolve(*args, **kwargs)
 
-        monkeypatch.setattr(search_app_module, name, version_2)
+        monkeypatch.setattr(v1_routes, name, version_2)
 
 
 @pytest.fixture

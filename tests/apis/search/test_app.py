@@ -342,7 +342,7 @@ class TestResolveEndpoint:
         async def _slow_resolve(*args, **kwargs):
             raise TimeoutError()
 
-        monkeypatch.setattr("search.engine.app.resolve_async", _slow_resolve)
+        monkeypatch.setattr("search.engine.v1.routes.resolve_async", _slow_resolve)
 
         client = make_client()
         resp = client.post(
@@ -783,7 +783,7 @@ class TestEngineInputError:
         async def _raise_input_error(*args, **kwargs):
             raise EngineInputError("unknown shape_id")
 
-        monkeypatch.setattr("search.engine.app.resolve_async", _raise_input_error)
+        monkeypatch.setattr("search.engine.v1.routes.resolve_async", _raise_input_error)
         client = make_client()
         resp = client.post(
             "/api/search/resolve",
@@ -800,7 +800,7 @@ class TestEngineInputError:
                 "recipient not found in the graph", code="invalid_role_ref", status=422
             )
 
-        monkeypatch.setattr("search.engine.app.resolve_async", _raise_with_code)
+        monkeypatch.setattr("search.engine.v1.routes.resolve_async", _raise_with_code)
         client = make_client()
         resp = client.post(
             "/api/search/resolve",
@@ -817,7 +817,7 @@ class TestEngineInputError:
         async def _raise_routing(*args, **kwargs):
             raise EngineInputError("shape_id mismatch")  # no code kwarg
 
-        monkeypatch.setattr("search.engine.app.resolve_async", _raise_routing)
+        monkeypatch.setattr("search.engine.v1.routes.resolve_async", _raise_routing)
         client = make_client()
         resp = client.post(
             "/api/search/resolve",
@@ -1210,7 +1210,7 @@ def test_sse_pipeline_failure_logs_its_traceback_once(monkeypatch):
         raise boom
         yield  # pragma: no cover - makes this an async generator
 
-    monkeypatch.setattr("search.engine.app.resolve_events", _failing_events)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_events", _failing_events)
     # Handlers on the emitting loggers, since the `search` logger may stop propagation.
     handler = BufferingHandler(capacity=1000)
     loggers = [
@@ -1414,7 +1414,7 @@ def test_json_route_answers_the_partial_200_when_a_leg_runs_past_the_soft_deadli
         budgets.append(request_budget(kind=kind))
         return budgets[-1]
 
-    monkeypatch.setattr("search.engine.app.request_budget", _recording_budget)
+    monkeypatch.setattr("search.engine.v1.routes.request_budget", _recording_budget)
 
     def _blocked_read() -> None:
         deadlines_seen.append(bounded_deadline(None))
@@ -1569,7 +1569,7 @@ def test_sse_route_ends_at_the_hard_cap_with_the_timeout_error_event(monkeypatch
     armed: list[float] = []
 
     class _RecordingAsyncio:
-        """`search.engine.app.asyncio` with `timeout` recording when each timer fires, on the
+        """`search.engine.v1.routes.asyncio` with `timeout` recording when each timer fires, on the
         loop clock, which is `time.monotonic()`."""
 
         def __getattr__(self, name: str) -> object:
@@ -1582,7 +1582,7 @@ def test_sse_route_ends_at_the_hard_cap_with_the_timeout_error_event(monkeypatch
             armed.append(when)
             return timer
 
-    monkeypatch.setattr("search.engine.app.asyncio", _RecordingAsyncio())
+    monkeypatch.setattr("search.engine.v1.routes.asyncio", _RecordingAsyncio())
 
     async def _hanging_events(*_args: object, budget: RequestBudget, **_kwargs: object):
         budgets.append(budget)
@@ -1592,7 +1592,7 @@ def test_sse_route_ends_at_the_hard_cap_with_the_timeout_error_event(monkeypatch
         return
         yield  # pragma: no cover - makes this an async generator
 
-    monkeypatch.setattr("search.engine.app.resolve_events", _hanging_events)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_events", _hanging_events)
     client = make_client()
     resp = client.post(
         "/api/search/resolve",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -25,6 +26,7 @@ from dfo_apis.stores.database.stored_facts import (
 if TYPE_CHECKING:
     from dfo_apis.v2.edit_checks import EditChecks
 
+WITH_V1 = os.environ.get("DFO_TEST_WITHOUT_V1") != "1"
 CONTRACT = Path(__file__).resolve().parents[3] / "contract" / "v2" / "openapi.yaml"
 # The document with every response-only schema closed, so a member the contract does not
 # declare fails a check.

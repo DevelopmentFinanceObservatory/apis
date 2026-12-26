@@ -456,6 +456,23 @@ jobs:
             exit 1
           fi
 
+      - name: Verify v2 without v1 against both stores
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
+          DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
+          PRESENTATION_STORE_RUNTIME_DB_USER: presentation-runtime-placeholder@ci.dev
+        run: |
+          set -o pipefail
+          : "${DFO_DATASET_STORE_LIVE_DSN:?this step needs DFO_DATASET_STORE_LIVE_DSN}"
+          : "${DFO_PRESENTATION_STORE_LIVE_DSN:?this step needs DFO_PRESENTATION_STORE_LIVE_DSN}"
+          uv run python .github/scripts/test_without_v1.py -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
+            --durations-path=.live_durations tests/apis/v2 tests/apis/app/test_v2_without_v1_doors.py | tee v2.log
+          if grep "^SKIPPED" v2.log; then
+            echo "v2 tests skipped"
+            exit 1
+          fi
+
       # The timings only balance later runs, so failing to save them fails no shard.
       - name: Upload this shard's durations
         continue-on-error: true

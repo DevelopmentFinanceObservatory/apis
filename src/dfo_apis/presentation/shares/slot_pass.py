@@ -123,7 +123,6 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.presentation.config import PresentationSettings
 from dfo_apis.presentation.reads.live import LiveFrames, build_live_frame_store
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
-from dfo_apis.presentation.shares.slots import drawing_refusal_fields
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
 from dfo_apis.presentation.store.revisions import SeesWithdrawn, SlotRevisionStore
@@ -134,6 +133,7 @@ from dfo_apis.presentation.store.shares import (
     ShareStore,
     SlotCheck,
 )
+from dfo_apis.presentation.wire.drawing_refusal import drawing_refusal_fields
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction

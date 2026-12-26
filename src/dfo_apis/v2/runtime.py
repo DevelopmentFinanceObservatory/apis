@@ -39,10 +39,9 @@ from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
-from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.serving.operations.jobs import V2_BUILD_RULE, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
-from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.held_digests import report_stale_holds
@@ -205,7 +204,7 @@ class DatasetsRuntime:
     settings: DatasetsBuildSettings
     principals: Principals
     enrichment: EnrichmentLookup | None = None
-    build_rule: str = DATASETS_CAPABILITY_VERSION
+    build_rule: str = V2_BUILD_RULE
     slots: InlineSlots = field(default_factory=InlineSlots)
     waits: OpenWaits = field(default_factory=OpenWaits)
     seat_waits: OpenWaits = field(

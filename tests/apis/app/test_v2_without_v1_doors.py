@@ -298,16 +298,31 @@ def test_v2_composition_with_the_listed_packages_unavailable(tmp_path, monkeypat
     for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
         monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
     code = """
+import os
 import sys
-for folder in sys.argv[1:]:
-    sys.modules[folder.removeprefix('src/').replace('/', '.')] = None
+from pathlib import Path
+import dfo_apis
+import search
+if os.getenv("DFO_TEST_WITHOUT_V1") == "1":
+    source = Path(os.environ["PYTHONPATH"]).resolve()
+    for package in (dfo_apis, search):
+        assert Path(package.__file__).resolve().is_relative_to(source)
+    for folder in sys.argv[1:]:
+        assert not (source / Path(folder).relative_to('src')).exists(), folder
+else:
+    for folder in sys.argv[1:]:
+        sys.modules[folder.removeprefix('src/').removesuffix('.py').replace('/', '.')] = None
 from dfo_apis.app import create_app
-from dfo_apis.datasets.doors.worker import runner
 from fastapi.testclient import TestClient
 client = TestClient(create_app(with_doors=False))
 paths = client.get('/v2/openapi.json').json()['paths']
 for route in ('/v2/graph/node', '/v2/search/resolve', '/v2/components', '/internal/graph/schema'):
     assert route in paths, route
+os.environ["DFO_WORKER_SURFACE"] = "true"
+worker = create_app(with_doors=False)
+assert "/internal/datasets/operations/{operation_id}/run" in worker.openapi()["paths"]
+from dfo_apis.maintenance.cli import build_parser
+assert build_parser().format_help()
 """
     result = subprocess.run(
         [sys.executable, "-c", code, *folders], cwd=root, capture_output=True, text=True, timeout=90

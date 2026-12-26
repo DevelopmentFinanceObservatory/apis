@@ -34,7 +34,7 @@ from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, SearchDepsCell
-from tests.apis.v2.support import fake_graph_checks
+from tests.apis.v2.support import WITH_V1, fake_graph_checks
 
 _SETTINGS = (
     "DFO_V2_MOUNT_SERVICE",
@@ -63,6 +63,7 @@ def composed(monkeypatch: pytest.MonkeyPatch):
     def _fake_search_surface(**kwargs: object):
         graph = FakeGraph()
         return search_surface(
+            with_doors=WITH_V1,
             graph=graph,
             resolver=make_resolver(graph),
             llm=FakeLLM(),
@@ -76,7 +77,7 @@ def composed(monkeypatch: pytest.MonkeyPatch):
     for name in (*_SETTINGS, "DFO_WORKER_SURFACE", "DFO_WARM_BEFORE_READY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
-    return dfo_apis_app.create_app
+    return lambda: dfo_apis_app.create_app(with_doors=WITH_V1)
 
 
 def _checked_by_fake_graph(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -188,7 +189,7 @@ def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
         cells.append(kwargs.get("search_deps"))
         return build(*args, **kwargs)
 
-    # The Search surface's request scope, which v1 Search requests bind, records each entry.
+    # The Search surface's request scope records the v2 binding.
     scoped: list[bool] = []
     request_scope = search_app._request_scope
 
@@ -209,7 +210,7 @@ def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
             return deps
 
     with TestClient(app) as client:
-        assert client.get("/api/search/json-schema").status_code == 200
+        assert client.get("/api/search/json-schema").status_code == (200 if WITH_V1 else 404)
         assert scoped == [True]
         published = getattr(app.state, SEARCH_DEPS_SLOT.name)
         assert cell.get() is published
@@ -657,14 +658,21 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
     _checked_by_fake_graph(monkeypatch)
     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
     monkeypatch.setenv("SEARCH_CATALOGUE_URI", tmp_path.as_uri())
-    publish_catalogue(tmp_path.as_uri())
+    published = publish_catalogue(tmp_path.as_uri())
     path = "/v2/search/catalogue"
     with TestClient(composed()) as client:
         control = client.get("/api/search/catalogue")
-        assert control.status_code == 200
+        assert control.status_code == (200 if WITH_V1 else 404)
         response = client.get(path)
         assert response.status_code == 200
-        assert response.content == control.content
+        if WITH_V1:
+            assert response.content == control.content
+        body = response.json()
+        assert body["catalogue_version"] == published.catalogue_version
+        assert body["counts"] == published.counts.model_dump(mode="json")
+        assert body["examples"] == [
+            example.model_dump(mode="json", exclude={"id"}) for example in published.examples
+        ]
         assert (
             client.get(path, headers={"If-None-Match": response.headers["etag"]}).status_code == 304
         )
@@ -672,7 +680,25 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
             params = {"place": place}
             scoped = client.get(path, params=params)
             assert scoped.status_code == 200
-            assert scoped.content == client.get("/api/search/catalogue", params=params).content
+            if WITH_V1:
+                assert scoped.content == client.get("/api/search/catalogue", params=params).content
+            body = scoped.json()
+            fixture = published.places[place]
+            assert body["catalogue_version"] == published.catalogue_version
+            assert body["counts"] == fixture.counts.model_dump(mode="json")
+            expected = (
+                [
+                    {
+                        "text": "Population of Kenya",
+                        "template": "Population of {place}",
+                        "stat_var": "Count_Person",
+                        "place": "country/KEN",
+                    }
+                ]
+                if place == "country/KEN"
+                else []
+            )
+            assert body["examples"] == expected
         invalid = client.get(path, params={"place": "country/ZZZ"})
         assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
 

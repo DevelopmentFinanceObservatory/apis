@@ -161,7 +161,7 @@ def test_unset_variable_serves_resolve_and_refuses_the_catalogue(
     async def resolve_async(request: ResolveRequest, **_deps: object) -> ResolveResponse:
         return definite("Count_Person")
 
-    monkeypatch.setattr("search.engine.app.resolve_async", resolve_async)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_async", resolve_async)
     resp = unset_client.post(
         "/api/search/resolve", json={"input": {"kind": "raw_text", "query": "population"}}
     )

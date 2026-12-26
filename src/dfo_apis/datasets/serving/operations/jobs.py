@@ -153,6 +153,9 @@ type JobStatus = Literal["queued", "running", "succeeded", "failed"]
 type JobPriority = Literal["foreground", "background"]
 type Clock = Callable[[], datetime]
 
+# Preserve the join key in existing jobs. Change only when the v2 build rule changes.
+V2_BUILD_RULE = "dset_e9b13290142c8b50"
+
 JOB_ID_PREFIX = "job_"
 
 # Every kind of job this code runs, recovers or settles. A `LiveJobStore` changes the state of

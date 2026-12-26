@@ -33,6 +33,12 @@ _STATE: dict[str, OperationState] = {
 _AT = datetime(2026, 12, 16, 12, tzinfo=UTC)
 
 
+def test_v2_builds_keep_the_deployed_join_key():
+    from dfo_apis.v2.runtime import DatasetsRuntime
+
+    assert DatasetsRuntime.build_rule == "dset_e9b13290142c8b50"
+
+
 def _job(status: str, *, read_at: datetime = _AT, **changes: object) -> Job:
     """A build job of `status`, read at `read_at` and last updated then, with a recorded
     dispatch and no lease, so not due a recovery unless `changes` make it so."""

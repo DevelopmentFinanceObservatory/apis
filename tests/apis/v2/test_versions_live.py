@@ -105,13 +105,13 @@ from dfo_data_tools.materialise.vocabulary.window import LatestYear
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from search.engine.definition_rows import definitions_first
 from search.engine.events import SentenceEvent
+from tests.apis.datasets._un_sidecar import _sidecar
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
     build_deps,
     register_definition,
 )
-from tests.apis.datasets.test_un_doors import _sidecar
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,

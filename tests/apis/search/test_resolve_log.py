@@ -56,7 +56,6 @@ from dfo_data_tools.platform.wire.caller import (
     reset_delivery_identity,
     set_delivery_identity,
 )
-from search.engine.app import _event_source, _served_code
 from search.engine.core import ResolveRecord, _log_resolve, resolve_events, resolve_line
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.events import (
@@ -69,6 +68,7 @@ from search.engine.events import (
 )
 from search.engine.resolve_trace import TraceOutcome
 from search.engine.response_cache_flow import CacheScope
+from search.engine.v1.routes import _event_source, _served_code
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     EMPTY_SDMX,
@@ -460,7 +460,7 @@ def test_a_failure_in_the_route_s_own_work_after_the_pipeline_reads_on_the_line(
     def _failing_response(*_args, **_kwargs):
         raise _BOOM
 
-    monkeypatch.setattr("search.engine.app.JSONResponse", _failing_response)
+    monkeypatch.setattr("search.engine.v1.routes.JSONResponse", _failing_response)
 
     with resolve_log_lines() as lines:
         resp = _client().post("/api/search/resolve", json=_RAW_BODY)
@@ -479,7 +479,7 @@ def test_a_failure_classification_cannot_finish_still_reads_as_a_failure(monkeyp
         raise _BOOM
         yield  # pragma: no cover - makes this an async generator
 
-    monkeypatch.setattr("search.engine.app.served_problem", _broken)
+    monkeypatch.setattr("search.engine.v1.routes.served_problem", _broken)
     monkeypatch.setattr("search.engine.core._resolve_pipeline_events", _pipeline)
 
     with resolve_log_lines() as lines:
@@ -511,7 +511,7 @@ def test_a_frame_that_cannot_serialise_ends_the_stream_with_the_error_it_logs(mo
             raise ValueError("no frame")
         return serialize_sse(event)
 
-    monkeypatch.setattr("search.engine.app.serialize_sse", _failing_serialize)
+    monkeypatch.setattr("search.engine.v1.routes.serialize_sse", _failing_serialize)
 
     with resolve_log_lines() as lines:
         resp = _client().post(
@@ -566,7 +566,7 @@ def test_a_stream_with_no_terminal_event_ends_on_the_catch_all(
         raise ValueError("no frame")
 
     if unserialisable:
-        monkeypatch.setattr("search.engine.app.serialize_sse", _failing_serialize)
+        monkeypatch.setattr("search.engine.v1.routes.serialize_sse", _failing_serialize)
     record = ResolveRecord()
 
     async def _run() -> list[str]:
