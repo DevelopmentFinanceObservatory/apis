@@ -808,7 +808,7 @@ class DerivedBuild:
         read: Mapping[str, StoredDescription] | None,
     ) -> StoredDescription | None:
         """How the version was made (`description`), `None` where the descriptions `read` of its inputs
-        are not there, or it goes past what a description may hold, which is logged: a version is
+        are not known, or it goes past what a description may hold, which is logged: a version is
         served without it."""
         if read is None:
             return None
@@ -839,8 +839,8 @@ class DerivedBuild:
 def _input_descriptions(
     version_ids: Sequence[str], *, dataset_id: str, deps: DefinitionDeps, store: DatasetStore
 ) -> Mapping[str, StoredDescription] | None:
-    """The descriptions of `version_ids`, the inputs of a build of `dataset_id`, `None` where they
-    cannot be read, which is logged: the version is then stored without its own."""
+    """The descriptions of `version_ids`, the inputs of a build of `dataset_id`, `None` where one goes
+    past what a description may hold, which is logged: the version is then stored without its own."""
     reads = DescriptionReads(
         datasets=store,
         code_index=deps.code_index,
@@ -849,7 +849,7 @@ def _input_descriptions(
     )
     try:
         return reads.read(version_ids)
-    except Exception:
+    except (StepsError, ValidationError):
         logger.exception("a version of %s is stored without a description", dataset_id)
         return None
 
