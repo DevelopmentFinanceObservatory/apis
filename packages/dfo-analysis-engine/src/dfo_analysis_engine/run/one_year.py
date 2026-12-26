@@ -13,6 +13,10 @@ other step's result, or over a root read already summed, has no such rows, and n
 stated for it. A group a step above the change dropped is dropped here at that step
 (`Change.kept`), so a later step whose result no longer names the groups states those left.
 
+The rows a sum added are held until the `growth` above it has read them, and only where one
+does (`carries_sums`). It copies those of its two years alone, in the columns it reads
+(`change_of`). A `Change` holds figures and no rows.
+
 Every amount stated is finite: one past the float range refuses the call, as a sum's total does.
 
 A role's members are its places or flow parties (`_members_only`). A party total and an
@@ -30,7 +34,7 @@ from typing import cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, array_kernel, scalar_kernel, unit_codes
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, UnitCell
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -227,20 +231,6 @@ class Change:
             compared=tuple(key for key in self.compared if tuple(key[at] for at in places) in held),
         )
 
-    def bound(self, entity: Mapping[str, str]) -> Change:
-        """The change less the groups a step reading `entity` alone does not read."""
-        return replace(
-            self,
-            compared=tuple(
-                key
-                for key in self.compared
-                if all(
-                    entity.get(column, value) == value
-                    for column, value in zip(self.columns, key, strict=True)
-                )
-            ),
-        )
-
     def joined(self, other: Change) -> Change:
         """This change with the groups that `other`, the same change read by another input of a
         step, kept too."""
@@ -269,8 +259,20 @@ def change_of(
         for one in growth.entity_growths
     ]
     columns = tuple(column for column, _ in growth.entity_growths[0].entity_key)
+    read = {
+        VALUE_COLUMN,
+        TIME_PERIOD_COLUMN,
+        *columns,
+        *(column for summed in sums for column in summed.group_by),
+        *(column for role in TYPED_ROLES for column in (role, _described_by(role))),
+    }
+
+    def of_the_years(rows: pa.Table) -> pa.Table:
+        held = rows.select([name for name in rows.column_names if name in read])
+        return held.filter(in_periods(held, (start, end)))
+
     behind = _rows_behind(
-        totals.table.filter(in_periods(totals.table, (start, end))),
+        of_the_years(totals.table),
         pa.table(
             {
                 column: pa.array([key[at] for key, _, _ in keyed], pa.string())
@@ -288,8 +290,7 @@ def change_of(
         if len(entities) < len(keyed):
             break
         by = tuple(columns[at] for at in places)
-        rows = summed.rows.filter(in_periods(summed.rows, (start, end)))
-        behind = _rows_behind(rows, behind, summed.group_by)
+        behind = _rows_behind(of_the_years(summed.rows), behind, summed.group_by)
         for role in TYPED_ROLES:
             members = _members_only(behind, role) if role not in summed.group_by else None
             if members is None:
@@ -328,23 +329,23 @@ def _reaches(period: str, newest_year: int | None) -> bool:
 
 
 def _rows_behind(rows: pa.Table, totals: pa.Table, columns: Sequence[str]) -> pa.Table:
-    """The `rows` whose `columns` name one of `totals`, with their value and string columns
-    alone, since a join takes no struct column such as a unit."""
+    """The `rows` whose `columns` name one of `totals`. `rows` has no struct column such as a
+    unit, which a join does not take."""
     keys = list(dict.fromkeys(columns))
     if not keys:
         return rows
-    held = [
-        name
-        for name in rows.column_names
-        if name == VALUE_COLUMN or pa.types.is_string(rows.schema.field(name).type)
-    ]
-    return rows.select(held).join(totals.select(keys), keys=keys, join_type="left semi")
+    return rows.join(totals.select(keys), keys=keys, join_type="left semi")
+
+
+def _described_by(role: str) -> str:
+    """The column that tells a member of `role` from a group of them."""
+    return kind_column(role) if role in PARTY_ROLES else type_column(role)
 
 
 def _members_only(rows: pa.Table, role: str) -> pa.Table | None:
     """The rows of `role`'s members, None where `rows` cannot tell a member from a group of
     them."""
-    described = kind_column(role) if role in PARTY_ROLES else type_column(role)
+    described = _described_by(role)
     if role not in rows.column_names or described not in rows.column_names:
         return None
     if role not in PARTY_ROLES:
@@ -358,15 +359,21 @@ def _one_year_amounts(rows: pa.Table, columns: Sequence[str]) -> Iterable[tuple[
 
     Raises:
         AnalysisRefused: As `_finite_total`."""
-    bounds = rows.group_by(list(columns)).aggregate(
-        [(TIME_PERIOD_COLUMN, "min"), (TIME_PERIOD_COLUMN, "max")]
-    )
-    alone = bounds.filter(
-        pc.equal(
-            bounds.column(f"{TIME_PERIOD_COLUMN}_min"), bounds.column(f"{TIME_PERIOD_COLUMN}_max")
+    # One number a combination, since a table of the combinations themselves, of the string
+    # columns and beside their periods, takes several times the memory of the rows.
+    codes = unit_codes(
+        pa.StructArray.from_arrays(
+            [rows.column(name).combine_chunks() for name in columns], names=list(columns)
         )
+    ).codes
+    periods = rows.column(TIME_PERIOD_COLUMN).combine_chunks()
+    last = array_kernel("equal", periods, scalar_kernel("max", periods))
+    in_both = array_kernel(
+        "and",
+        array_kernel("is_in", codes, value_set=codes.filter(last)),
+        array_kernel("is_in", codes, value_set=codes.filter(array_kernel("invert", last))),
     )
-    held = _rows_behind(rows, alone, columns)
+    held = rows.filter(array_kernel("invert", in_both))
     amounts: dict[tuple[_Key, str], list[float]] = {}
     for *key, period, value in zip(
         *(held.column(name).to_pylist() for name in (*columns, TIME_PERIOD_COLUMN, VALUE_COLUMN)),

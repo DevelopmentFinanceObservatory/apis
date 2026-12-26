@@ -813,12 +813,11 @@ def _kept_changes(
     kept: dict[_Place, Change] = {}
     for side in _sides_read(op_spec):
         for place, change in below.get(side.slot, {}).items():
-            read = change.bound(side.entity)
-            names = (
-                {column: column for column in change.columns} if side.names is None else side.names
-            )
+            own = {column: column for column in change.columns}
+            bound = pa.table({column: [value] for column, value in side.entity.items()})
+            read = change.kept(bound, own)
             for table in tables:
-                read = read.kept(table, names)
+                read = read.kept(table, own if side.names is None else side.names)
             kept[place] = read if place not in kept else kept[place].joined(read)
     return kept
 

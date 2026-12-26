@@ -199,6 +199,23 @@ _STEADY: tuple[_Row, ...] = (
             id="per-recipient-and-its-kind",
         ),
         pytest.param(
+            _change(_BY_RECIPIENT, _RECIPIENT, f"{_RECIPIENT}_party_class"),
+            _flows(*_ROWS),
+            {_DONOR: {(*key, "official"): stated for key, stated in _PER_RECIPIENT.items()}},
+            id="per-recipient-and-its-class",
+        ),
+        pytest.param(
+            _change(_sum(_ROOT_NODE)),
+            _flows(
+                *_ROWS,
+                ("dcid:OLD", "dcid:KEN", "2023", 50.0),
+                ("dcid:GAVI", "dcid:KEN", "2023", 8.0),
+                ("dcid:NEW", "dcid:KEN", "2026", 6.0),
+            ),
+            {_DONOR: {(): (_GONE, _CAME)}},
+            id="figures-of-other-years-count-nowhere",
+        ),
+        pytest.param(
             _step(
                 "rank",
                 _change(_BY_RECIPIENT, _RECIPIENT),
