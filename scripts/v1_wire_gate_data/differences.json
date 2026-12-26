@@ -577,6 +577,22 @@
    "why": "`tasks_background_queue` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
   },
   {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.PrincipalSettings",
+   "base": "<absent>",
+   "head": {
+    "first_party_principal": "",
+    "live_refresh_principal": "",
+    "pin_first_party_principal": "<str>",
+    "presentation_share_import_principal": "",
+    "principal_accounts": {},
+    "principal_header": "<str>",
+    "principal_source": "secret",
+    "service_token_audience": "",
+    "verify_principal": ""
+   },
+   "why": "Graph can load the existing DATASETS_ grants without loading dataset build settings. This records the new settings class separately. The DatasetsBuildSettings values and all replayed responses stay the same."
+  },
+  {
    "pointer": "/static/settings/dfo_apis.datasets.runtime.v2_serving._MountSettings",
    "base": "<absent>",
    "head": {
