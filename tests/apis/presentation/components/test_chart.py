@@ -14,12 +14,17 @@ import pytest
 from dfo_frame_grammar import Frame
 from PIL import Image, ImageChops, ImageDraw
 
-from dfo_apis.datasets.serving.builds.price_basis import NativePrices, priced_unit
+from dfo_apis.datasets.serving.builds.price_basis import (
+    NativePrices,
+    priced_unit,
+    stored_amounts,
+)
 from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
 from dfo_apis.presentation.components.selection import SelectionRejected, read_rows
 from dfo_apis.presentation.store.v2_component_reads import SavedDrawing
+from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.stores.database.v2_versions import RecordedFile, Version, Withdrawal
 from dfo_apis.v2.component_export import component_png
 from dfo_apis.v2.component_render import (
@@ -856,10 +861,9 @@ def test_a_card_and_its_rows_name_both_sides_of_a_quotients_unit() -> None:
         enrichment=Labels(),
         priced_unit=partial(priced_unit, prices=told),
     )
-    over = replace(version, inputs={"in0": version.version_id})
-    rows = served_rows(
-        Labels(), None, stored_rows(chart.rows), version=over, deadline=None, prices=told
-    )
+    facts = facts_of(build=BuildFacts(amounts=stored_amounts(told)))
+    over = replace(version, inputs={"in0": version.version_id}, facts=facts)
+    rows = served_rows(Labels(), None, stored_rows(chart.rows), version=over, deadline=None)
 
     payload = chart.at_revision(component_id=_COMPONENT, revision=1).public()["resolved_payload"]
     assert payload["component"]["series"][0]["unit"] == {

@@ -264,7 +264,7 @@ def _write(writer: NameWriter, version: Version, frame: Frame) -> Left | None:
             writer.enrichment, frame_refs(chunks), deadline=time.monotonic() + NAMES_READ_SECONDS
         ),
         code_index=writer.code_index,
-        price_basis=version_price_basis(version, writer.code_index, datasets=writer.store),
+        price_basis=version_price_basis(version),
         quotient_prices=quotient_prices(version),
     )
     run = f"names-{uuid.uuid4().hex}"

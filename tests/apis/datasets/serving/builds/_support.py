@@ -40,6 +40,7 @@ from dfo_apis.stores.artifacts.named import (
     SourceObjectMissing,
 )
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.stores.database.v2_versions import RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -430,6 +431,7 @@ def _one_row_facts() -> dict[str, object]:
             files=files,
             release="f" * 64,
             resolved=None,
+            build=BuildFacts(),
         )
 
 

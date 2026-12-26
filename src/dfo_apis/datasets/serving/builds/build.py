@@ -102,7 +102,7 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import lost_files
-from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
+from dfo_apis.datasets.serving.builds.price_basis import native_prices
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -509,14 +509,8 @@ def _build_version(
         deadline=deps.deadline,
     )
     trace = result.trace.to_dict()
-    price_basis = version_price_basis(
-        v2_versions.Described(
-            version_id=version_id,
-            dataset_id=job.dataset,
-            inputs={},
-            manifest={"definition": {"identity": query.identity}, "trace": trace},
-        ),
-        deps.code_index,
+    prices = native_prices(
+        job.dataset, identity=query.identity, trace=trace, code_index=deps.code_index
     )
     try:
         files = write_version_files(
@@ -527,7 +521,7 @@ def _build_version(
             objects=services.objects,
             grant=grant,
             enrichment=CsvEnrichment(
-                fields=fields, code_index=deps.code_index, price_basis=price_basis
+                fields=fields, code_index=deps.code_index, price_basis=prices.named_basis()
             ),
             progress=progress,
         )
@@ -568,7 +562,7 @@ def _build_version(
         files=files,
         release=release.release_id,
         dependencies=dependencies,
-        price_basis=price_basis,
+        prices=prices,
         continuing=continued_series_of_trace(trace),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )

@@ -32,6 +32,7 @@ from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
+from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.v2.contract import warning_params
@@ -99,6 +100,7 @@ def test_an_estimate_continuation_folds_into_the_series_it_continues():
         files=_FILES,
         release="r",
         resolved=None,
+        build=BuildFacts(),
         continuing=(_ESTIMATED,),
     )
 
@@ -129,6 +131,7 @@ def test_the_facts_state_every_resolved_period_with_the_growth_starts(resolved):
         files=_FILES,
         release="r",
         resolved=resolved,
+        build=BuildFacts(),
     )
 
     assert facts["resolved_periods"] == resolved
@@ -150,6 +153,7 @@ def test_the_facts_name_the_unit_with_its_prices(basis, unit):
         files=_FILES,
         release="r",
         resolved=None,
+        build=BuildFacts(),
         price_basis={"dcid:SV": basis}.__getitem__,
     )
 

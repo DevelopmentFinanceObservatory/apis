@@ -20,8 +20,9 @@ from fastapi import FastAPI
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.doors.deps import DepsCell
-from dfo_apis.datasets.serving.builds import expiry, price_basis
-from dfo_apis.datasets.serving.builds.price_basis import NativePrices
+from dfo_apis.datasets.serving.builds import build as base_build
+from dfo_apis.datasets.serving.builds import expiry
+from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
 from dfo_apis.datasets.wire.shared_amounts import STORED_FAULTS
 from dfo_apis.datasets.wire.warnings import stored_fault_caution
 from dfo_apis.presentation.components import chart, component_pass, row_projection
@@ -3010,7 +3011,7 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
 
     shown = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
     with monkeypatch.context() as patch:
-        patch.setattr(component_render, "price_basis_of", lambda *_, **__: None)
+        patch.setattr(component_render, "version_price_basis", lambda _version: None)
         patch.setattr(component_render, "priced_unit", lambda *_, **__: None)
         payload = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
     frame = {"version": version, "dataset": rig.dataset}
@@ -3077,7 +3078,13 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
     def priced(currency):
         amount = SeriesAmount(currency, "current")
         known = NativePrices(prices=frozenset({"current"}), amounts=frozenset({amount}))
-        monkeypatch.setattr(price_basis, "native_prices", lambda *_: known)
+        monkeypatch.setattr(base_build, "native_prices", lambda *_, **__: known)
+        # A version stored before keeps what its own build stored.
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,amounts}', %s)",
+                (stored_amounts(known).document,),
+            )
 
     priced("USD")
     case = _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent)
@@ -3544,7 +3551,8 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
 
     assert "ordinal" not in saved["resolved_payload"]
     with monkeypatch.context() as patch:
-        patch.setattr("dfo_apis.v2.frame_rows.holds_ranks", lambda *_, **__: True)
+        for reader in ("components", "component_render"):
+            patch.setattr(f"dfo_apis.v2.{reader}.holds_positions", lambda _version: True)
         ranked = client.get(path, headers=_FIRST_PARTY).json()
         shown = client.get(f"{_PATH}/{old_page}?expand=items").json()["items"][0]
     assert ranked["resolved_payload"] == {**saved["resolved_payload"], "ordinal": True}

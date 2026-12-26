@@ -56,6 +56,7 @@ from dfo_apis.datasets.serving.builds.native_units import (
     quotient_label,
     stated_unit,
 )
+from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
 from dfo_apis.datasets.serving.builds.publisher_names import PublisherNames, with_publisher_names
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     ServeDeps,
@@ -81,7 +82,7 @@ from dfo_apis.datasets.wire.models.manifest import (
     WarningModel,
 )
 from dfo_apis.datasets.wire.records.versions import log_description_build_failure
-from dfo_apis.stores.database.stored_facts import stored_facts
+from dfo_apis.stores.database.stored_facts import BuildFacts, stored_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
@@ -820,20 +821,21 @@ def version_facts(
     files: Mapping[FileFormat, RecordedFile],
     release: str,
     dependencies: Dependencies,
-    price_basis: Callable[[object], NativeBasis | None],
+    prices: NativePrices,
     continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
 ) -> dict[str, object]:
     """The facts a base version stores (`stored_facts`): every member route 10 serves but `id`,
     `dataset`, `built_at` and `trace`, which route 10 renders from the version row.
-    `release` is the graph release the build bound.
+    `release` is the graph release the build bound, and `prices` what is known of the native units
+    of the rows (`price_basis.native_prices`).
     `continuing` are the continuations the statistics sink counted by, so `series_total` and
     `coverage.series` count the same entries. `party_totals_left_out` are the parties a
     definition that leaves party totals out left out of the frame, `None` for any other
     definition, which states no such member."""
     manifest = described.manifest
     series = series_entries(
-        statistics, fields=fields, price_basis=price_basis, continuing=continuing
+        statistics, fields=fields, price_basis=prices.named_basis(), continuing=continuing
     )
     warnings: Sequence[Mapping[str, object]] = ()
     if manifest.warnings:
@@ -855,6 +857,7 @@ def version_facts(
         party_totals_left_out=None
         if party_totals_left_out is None
         else [{"id": ref, "label": _label(fields, ref)} for ref in party_totals_left_out],
+        build=BuildFacts(amounts=stored_amounts(prices)),
     )
 
 

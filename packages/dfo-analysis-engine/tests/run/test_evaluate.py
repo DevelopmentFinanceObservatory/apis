@@ -1771,10 +1771,10 @@ def test_the_policy_reads_the_units_a_two_sided_step_compares(
         )
         for index, (ref, unit) in enumerate(((_ROOT, "CurrencyUSD"), (_OTHER_ROOT, "USDollar")))
     }
-    read: list[tuple[object, int]] = []
+    read: list[tuple[object, object]] = []
 
-    def compared(unit: object, tree: Mapping[str, Any]) -> ComparedUnit:
-        read.append((unit, tree["root"]))
+    def compared(unit: object, known: object) -> ComparedUnit:
+        read.append((unit, known))
         return ComparedUnit(key="dollars" if one_unit else unit, money=True)
 
     other = "denominator_frame_ref" if verb in ("quotient_of", "share_of") else "right_frame_ref"
@@ -1787,14 +1787,15 @@ def test_the_policy_reads_the_units_a_two_sided_step_compares(
         assert caught.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
     else:
         assert evaluate(tree, roots, policy=policy).frame.num_rows == 1
-    # Each side's unit is read with the tree that made its rows.
-    assert set(read) == (set() if one_unit is None else {("CurrencyUSD", 0), ("USDollar", 1)})
+    # Each side's unit is read with what is known of its own frame.
+    by_side = {("CurrencyUSD", _ROOT.content_version), ("USDollar", _OTHER_ROOT.content_version)}
+    assert set(read) == (set() if one_unit is None else by_side)
 
 
 _KENYA, _GHANA = "country/KEN", "country/GHA"
 
 
-def _local(_unit: object, _tree: Mapping[str, Any]) -> ComparedUnit:
+def _local(_unit: object, _known: object) -> ComparedUnit:
     """An amount in the currency of its own place."""
     return ComparedUnit(key="local", money=True, by_place=True)
 
@@ -1902,13 +1903,15 @@ def test_two_series_are_refused_at_the_places_where_they_are_no_one_unit(
     second = "denominator_frame_ref" if ratio else "right_frame_ref"
     tree = _node(verb, {"frame_ref": _root(0), second: _root(1)}, **parameters)
 
-    def compared(_cell: Any, side: Any) -> ComparedUnit:
+    of_root = dict(zip((_ROOT.content_version, _OTHER_ROOT.content_version), series, strict=True))
+
+    def compared(_cell: Any, known: Any) -> ComparedUnit:
         return ComparedUnit(
             key="local",
             money=True,
             by_place=True,
             apart_at=frozenset(at),
-            series=series[side["root"]],
+            series=of_root[known],
         )
 
     policy = Policy(rules=KnownRules(reads=compared))
@@ -1992,7 +1995,7 @@ def _in_euros(tree: dict[str, Any], *, local: bool, reporters: int = 1) -> Any:
         ],
     )
     unit = ComparedUnit(key="amount", money=True, by_place=local, currencies=_EURO)
-    policy = Policy(rules=KnownRules(reads=lambda _unit, _tree: unit))
+    policy = Policy(rules=KnownRules(reads=lambda _unit, _known: unit))
     return evaluate(tree, {0: RootFrame(ref=_ROOT, frame=frame)}, policy=policy)
 
 

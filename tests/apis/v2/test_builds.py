@@ -7,7 +7,6 @@ import re
 import pytest
 
 from dfo_apis.datasets.doors.worker.v2_jobs import ANONYMOUS_REQUESTS, ANONYMOUS_ROWS
-from dfo_apis.datasets.serving.builds.price_basis import DERIVE_DEPTH
 from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_MAX,
     CALLER_QUEUED_TOTAL_MAX,
@@ -80,10 +79,6 @@ def test_an_anonymous_build_over_a_cap_is_refused_naming_it_with_the_builds_scop
 def test_the_queue_limit_is_sized_by_the_contracts_bound_on_inputs():
     assert input_bounds()["derive_inputs"] == DERIVE_INPUTS_MAX
     assert input_bounds()["derive_steps"] == DERIVE_STEPS_MAX
-
-
-def test_the_prices_of_a_calculation_are_read_as_deep_as_the_contract_lets_one_be():
-    assert input_bounds()["derive_depth"] == DERIVE_DEPTH
 
 
 def test_the_contract_states_both_limits_on_a_callers_queued_jobs():

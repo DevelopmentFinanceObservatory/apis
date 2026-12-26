@@ -503,7 +503,7 @@ class LiveCardCheck:
         from dfo_apis.datasets.serving.builds.native_units import names_another_unit
         from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 
-        basis_of = version_price_basis(version, self._open().code_index, datasets=self._datasets)
+        basis_of = version_price_basis(version)
         units = {
             (hashable_cell(row.get(UNIT_COLUMN)), row.get(STAT_VAR_COLUMN)): row.get(UNIT_COLUMN)
             for row in rows

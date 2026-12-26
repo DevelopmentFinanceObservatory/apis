@@ -112,25 +112,21 @@ from collections import Counter
 from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field, replace
-from types import MappingProxyType
 from typing import Any, Literal, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, build_frame_from_arrow, stream_frame_sha256
-from dfo_frame_grammar.columnar import unit_cells, unit_codes
 from dfo_frame_grammar.grammar import (
     REPORTING_ORGANISATION_COLUMN,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
-    UNIT_COLUMN,
     VALUE_COLUMN,
-    ComposedUnit,
-    StatVarPart,
     UnitCell,
 )
 
+from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import group_rows
 from dfo_analysis_engine.kernel.common import KeyPairs
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
@@ -154,8 +150,8 @@ from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger, CapacityOverCeiling
 from dfo_apis.datasets.admission.pricing import Price
+from dfo_apis.datasets.analysis.builds import frame_facts, reader_words
 from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds import reader_words
 from dfo_apis.datasets.analysis.builds.absent_codes import (
     AbsentCodes,
     ComputedTree,
@@ -189,6 +185,7 @@ from dfo_apis.datasets.analysis.builds.base_years import (
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
 from dfo_apis.datasets.analysis.builds.currency_years import currency_caution, last_years_before
 from dfo_apis.datasets.analysis.builds.description import calculation_description
+from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MEASURES_MIXED,
@@ -242,7 +239,6 @@ from dfo_apis.datasets.analysis.builds.tree import (
     subtree_request,
     takes_from_a_difference,
     value_filtered_inputs,
-    verb_of,
 )
 from dfo_apis.datasets.analysis.builds.variable_names import (
     calculation_words,
@@ -327,9 +323,7 @@ from dfo_apis.datasets.serving.builds.files import (
 from dfo_apis.datasets.serving.builds.keeping import file_location, lost_files
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.datasets.serving.builds.price_basis import (
-    NativePrices,
-    prices_of,
-    versions_under,
+    stored_amounts,
     with_written,
 )
 from dfo_apis.datasets.serving.builds.publication import (
@@ -373,7 +367,6 @@ from dfo_apis.stores.database.stored_facts import (
     ReportedYears,
     build_facts,
     stored_facts,
-    written_variables,
 )
 from dfo_apis.stores.database.v2_versions import (
     Version,
@@ -396,7 +389,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.code_index.views.additivity import is_ratio
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
-from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FIRST_YEAR_COLUMN, LAST_YEAR_COLUMN
 from dfo_data_tools.materialise.frames.statistics import (
@@ -408,7 +400,6 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
-from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
@@ -461,20 +452,6 @@ def _keeps_rows(step: Mapping[str, Any]) -> bool:
     )
 
 
-def _gives_no_amounts(step: Mapping[str, Any]) -> bool:
-    """Whether the values of `step` can be other than amounts of what its inputs are amounts of."""
-    match step["op"]:
-        case "filter" | "join" | "aggregate":
-            return False
-        case "compare":
-            return step["operation"] not in ("sum", "difference")
-        case "growth":
-            return step["operation"] != "difference"
-        case "rank":
-            return step.get("output") == "position"
-    return True
-
-
 def _adds_years(step: Mapping[str, Any]) -> bool:
     """Whether `step` may add up values of several years."""
     return _reduces_years(step) or (step["op"] == "aggregate" and step.get("period") == "all")
@@ -491,10 +468,6 @@ def _chooses_by_value(step: Mapping[str, Any]) -> bool:
         case "aggregate":
             return step["operation"] in ("max", "min")
     return False
-
-
-def _is_share(step: Mapping[str, Any]) -> bool:
-    return step["op"] == "share" and step["operation"] == "share"
 
 
 def _adds(step: Mapping[str, Any]) -> bool:
@@ -781,8 +754,6 @@ class StoredVersions:
     summed_variables: dict[str, tuple[str, ...]] = field(default_factory=dict, init=False)
     # The version each root of a run reads, by the content version of its frame.
     root_versions: dict[str, str] = field(default_factory=dict, init=False)
-    # The prices of the native units under each version (`_native_prices`).
-    native_prices: dict[str, NativePrices] = field(default_factory=dict, init=False)
     # The base each derived version is the rows of (`_rows_of`), `None` where of none.
     bases: dict[str, Version | None] = field(default_factory=dict, init=False)
     # The variables each base version has data for (`_contributors`), by version.
@@ -1910,102 +1881,23 @@ class StoredVersions:
         over years. False for all in a stored version given again (`units_as_stated`)."""
         return not self.units_as_stated and is_ratio(unit)
 
-    def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
-        """`unit`, a cell of the frame `tree` computed, as a step compares it with its other side's
-        (`compared_units`), by the prices the native units of the inputs under it are at."""
+    def of_root(self, content_version: str) -> FrameFacts:
+        """What the version that a root of this run reads states of its rows (`frame_facts`)."""
+        version_id = self.root_versions.get(content_version, content_version)
+        return frame_facts.of_version(self.version(version_id))
+
+    def after(
+        self, op_spec: OpSpecVariant, known_by_slot: Mapping[str, FrameFacts], *, name: str
+    ) -> FrameFacts:
+        """What is known of the result of a step (`frame_facts.after`)."""
+        return frame_facts.after(op_spec, known_by_slot.values(), name=name)
+
+    def compared_unit(self, unit: UnitCell | None, known: FrameFacts) -> ComparedUnit:
+        """`unit`, a cell of a frame of which `known` is known, as a step compares it with its other
+        side's (`compared_units`), by the prices the native units of the inputs under it are at."""
         if self.units_as_stated:
             return ComparedUnit(key=unit)
-        return compared_unit(unit, native=self._prices_under(tree))
-
-    def quotient_prices(self, frame: Frame, tree: Mapping[str, Any]) -> PriceBasis | None:
-        """The prices of the native units that the quotients in `frame`, which `tree` computed,
-        divide. `None` where it has no quotient of a native unit with another unit, or their prices
-        are several or not known."""
-        column = frame.table.column(UNIT_COLUMN)
-        if not any(
-            isinstance(unit, ComposedUnit)
-            and any(isinstance(side, str) for side in (unit.numerator, unit.denominator))
-            and not isinstance(unit.numerator, StatVarPart)
-            and not isinstance(unit.denominator, StatVarPart)
-            for unit in unit_cells(column, unit_codes(column))
-        ):
-            return None
-        return self._prices_under(tree).one
-
-    def amounts_basis(
-        self,
-        version_ids: Iterable[str],
-        *,
-        keeps_amounts: bool,
-        written: Mapping[str, SeriesAmount] = MappingProxyType({}),
-    ) -> Callable[[object], NativeBasis | None]:
-        """What the native units of the rows computed from `version_ids` are at, by `stat_var`
-        (`NativePrices.basis_of`), as `price_basis.version_prices` reads it of the version. A value
-        with no unit is an amount only where every step `keeps_amounts`. `written` is what the
-        variables that calculations wrote are amounts in (`amounts_written`)."""
-        prices = NativePrices()
-        for version_id in version_ids:
-            prices |= self._native_prices(version_id)
-        prices = with_written(prices, written)
-        return (prices if keeps_amounts else replace(prices, unnamed=False)).basis_of
-
-    def amounts_written(self, tree: Mapping[str, Any]) -> dict[str, SeriesAmount]:
-        """What each variable that the steps of `tree` and the calculations it reads wrote is an
-        amount in, by id. One computed from amounts of several kinds, or of a kind not known, has
-        none."""
-        found: dict[str, SeriesAmount] = {}
-        pending = [tree]
-        while pending:
-            node = pending.pop()
-            if "root" in node:
-                content = node["frame"]["content_version"]
-                version = self.version(self.root_versions.get(content, content))
-                if not version.inputs:
-                    continue
-                found |= build_facts(version.facts).written_amounts
-                ref = version.dataset_id
-            else:
-                pending.extend(node["inputs"].values())
-                ref = bare_dcid(node["frame"]["spec_id"])
-            if (amount := self._prices_under(node).declared) is not None:
-                found[ref] = amount
-        return found
-
-    def _prices_under(self, tree: Mapping[str, Any]) -> NativePrices:
-        """What is known of the native units of every input that `tree` reads (`_native_prices`)."""
-        prices = NativePrices()
-        shared = False
-        pending = [tree]
-        while pending:
-            node = pending.pop()
-            shared |= "root" not in node and node["op_spec"]["verb"] == "share_of"
-            if "root" in node:
-                content = node["frame"]["content_version"]
-                prices |= self._native_prices(self.root_versions.get(content, content))
-            else:
-                pending.extend(node["inputs"].values())
-        # The per cent of a share is no native unit.
-        return replace(prices, in_percent=False) if shared else prices
-
-    def _native_prices(self, version_id: str) -> NativePrices:
-        """What is known of the native units of money under `version_id` (`native_prices`): those
-        of its own statistical variables, or of every base it was computed from. A version's inputs
-        have rows for as long as it has one: a definition is not deleted while a stored derived one
-        names it (`v2_versions.delete_definition`)."""
-        if version_id not in self.native_prices:
-            under = versions_under(
-                [version_id], read=lambda ids: {each: self.version(each) for each in ids}
-            )
-            prices = prices_of(under.values(), self.groupby_index)
-            computed = {each.dataset_id for each in under.values() if each and each.inputs}
-            if prices.in_percent and any(
-                verb_of(step) == "share_of"
-                for dataset in computed
-                for step in self._definition(dataset)["steps"]
-            ):
-                prices = replace(prices, in_percent=False)
-            self.native_prices[version_id] = prices
-        return self.native_prices[version_id]
+        return compared_unit(unit, native=known.native)
 
     def _measures_of(self, version_id: str, name: str | None) -> frozenset[Measure]:
         """What the rows of `version_id` under the variable `name`, or all its rows, measure
@@ -2957,15 +2849,10 @@ def build_derived(
             enrichment=input_labels,
             deadline=deps.deadline,
         )
-        quotient_at = source.quotient_prices(frame, computed.evaluation.tree)
-        keeps_amounts = not source.has_step(definition, versions, such=_gives_no_amounts)
-        in_rows = set(map(bare_dcid, variables))
-        written = {
-            ref: amount
-            for ref, amount in source.amounts_written(computed.evaluation.tree).items()
-            if ref in in_rows
-        }
-        price_basis = source.amounts_basis(input_ids, keeps_amounts=keeps_amounts, written=written)
+        known = cast("FrameFacts", computed.evaluation.known)
+        in_rows = known.variables({*map(bare_dcid, variables)}, steps=of_steps)
+        amounts = {ref: each.amount for ref, each in in_rows.items() if each.amount is not None}
+        prices = with_written(known.stored_prices, amounts)
         row_fields = {
             **fields,
             **{ref: {**fields.get(ref, {}), "label": name} for ref, name in names.items()},
@@ -2981,8 +2868,8 @@ def build_derived(
                 enrichment=CsvEnrichment(
                     fields=row_fields,
                     code_index=deps.code_index,
-                    price_basis=price_basis,
-                    quotient_prices=quotient_at,
+                    price_basis=prices.named_basis(),
+                    quotient_prices=prices.one,
                 ),
                 progress=progress,
             )
@@ -3000,7 +2887,7 @@ def build_derived(
         words = series_words(sides, fields)
         asked = Asked(
             years=source.has_step(definition, versions, such=_adds_years),
-            share=source.has_step(definition, versions, such=_is_share),
+            share="share" in known.prices.not_amounts,
         )
         of_series = cautions(
             computed.evaluation,
@@ -3066,18 +2953,17 @@ def build_derived(
             release=release.release_id,
             resolved=resolved,
             continuing=continuing,
-            price_basis=price_basis,
+            price_basis=prices.named_basis(),
             warnings=reader_words.zero_years_said_once(warnings),
             party_totals_left_out=None
             if recorded.keeps_unstated_totals
             else [labelled(party, fields) for party in totals],
             build=BuildFacts(
                 check=check.stated,
-                variables=written_variables(steps=of_steps, amounts=written),
+                amounts=stored_amounts(known.stored_prices),
+                variables=in_rows,
                 years_reported=source.years_reported if states_years else None,
                 sums_cover_years=recorded.sums_cover_years,
-                keeps_amounts=keeps_amounts,
-                quotient_prices=quotient_at,
                 base_year_unchecked=base_year,
             ),
         )
@@ -3853,14 +3739,14 @@ def derived_facts(
     price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None,
     warnings: Sequence[Mapping[str, object]] = (),
     party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
-    build: BuildFacts | None = None,
+    build: BuildFacts,
 ) -> dict[str, object]:
     """The facts of a derived version (`stored_facts`), read from its frame. They state the rows,
     the first, latest, lowest and highest values of every line, and the span of its periods. They state
     the preview, the files and the resolved periods, with every `growth` start the
     build chose. A row `continuing` admits folds into the `series` entry it continues and into
     `series_total` (`facts.folded_series`). `price_basis` gives that of its native units of money
-    by `stat_var` (`StoredVersions.amounts_basis`). `party_totals_left_out` are the group totals its
+    by `stat_var` (`NativePrices.named_basis`). `party_totals_left_out` are the group totals its
     inputs were read without, `None` for a version computed over them."""
     statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0

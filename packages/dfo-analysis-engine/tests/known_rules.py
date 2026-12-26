@@ -20,16 +20,22 @@ class KnownRules:
     row as zero, save as `refuses`, `reads` and `zeros` say."""
 
     refuses: Callable[[Frame, Mapping[str, Any]], Refusal | None] = lambda _frame, _tree: None
-    reads: Callable[[UnitCell | None, Mapping[str, Any]], ComparedUnit] = lambda unit, _tree: (
-        ComparedUnit(key=unit)
+    reads: Callable[[UnitCell | None, object], ComparedUnit] = lambda unit, _known: ComparedUnit(
+        key=unit
     )
     zeros: ZeroYears | None = None
 
     def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> Refusal | None:
         return self.refuses(frame, tree)
 
-    def compared_unit(self, unit: UnitCell | None, tree: Mapping[str, Any]) -> ComparedUnit:
-        return self.reads(unit, tree)
+    def of_root(self, content_version: str) -> object:
+        return content_version
+
+    def after(self, op_spec: Any, known_by_slot: Mapping[str, object], *, name: str) -> object:
+        return name
+
+    def compared_unit(self, unit: UnitCell | None, known: object) -> ComparedUnit:
+        return self.reads(unit, known)
 
     def zero_years(self, _tree: Mapping[str, Any]) -> ZeroYears | None:
         return self.zeros

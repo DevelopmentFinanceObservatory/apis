@@ -36,7 +36,7 @@ from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds import measure_changes, ranks, variable_names
+from dfo_apis.datasets.analysis.builds import measure_changes, variable_names
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
 from dfo_apis.datasets.doors.worker import v2_jobs
@@ -68,7 +68,6 @@ from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
-from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -76,7 +75,7 @@ from dfo_apis.stores.database.stored_facts import build_facts
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.definition import public_definition
-from dfo_apis.stores.specs.errors import SpecRegistryError, SpecRegistryUnavailable
+from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import read_stored_definitions
@@ -184,6 +183,27 @@ def _at_current_prices(monkeypatch):
     """Every figure of the rig is in dollars, and its variables state no prices."""
     declared, dollars = price_basis.declared_amount, SeriesAmount("USD", "current")
     monkeypatch.setattr(price_basis, "declared_amount", lambda names: declared(names) or dollars)
+
+
+def _restate_amounts(*version_ids: str) -> None:
+    """Store with each base version the amounts that its manifest states, as its build does, where
+    a test gives it the manifest of another series."""
+    for version_id in version_ids:
+        [(dataset_id, manifest)] = _sql(
+            "SELECT dataset_id, manifest FROM datasets.v2_version WHERE id = %s", version_id
+        )
+        known = price_basis.native_prices(
+            dataset_id,
+            identity=manifest["definition"]["identity"],
+            trace=manifest["trace"],
+            code_index=None,
+        )
+        _sql(
+            "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,amounts}', %s::jsonb) "
+            "WHERE id = %s",
+            json.dumps(price_basis.stored_amounts(known).document),
+            version_id,
+        )
 
 
 def _base(rig) -> str:
@@ -358,6 +378,7 @@ def _two_purposes(
         json.dumps([{"ref": "dcid:SV_health"}, {"ref": "dcid:SV_malaria"}]),
         base_version,
     )
+    _restate_amounts(base_version)
     base_lines = line_rules.base_lines
 
     def with_purposes(*args, **kwargs):
@@ -611,6 +632,7 @@ def _of_series(rig, monkeypatch: pytest.MonkeyPatch, *variables: str, unit: str 
         json.dumps([{"ref": f"dcid:{variable}"} for variable in variables]),
         base_version,
     )
+    _restate_amounts(base_version)
     return base
 
 
@@ -654,8 +676,10 @@ def test_a_stored_quotient_of_constant_figures_labelled_current_opens_and_its_ne
     with monkeypatch.context() as before:
         dollars = SeriesAmount("USD", "current")
         before.setattr(price_basis, "declared_amount", lambda _names: dollars)
+        _restate_amounts(*frames)
         built = _build(rig, derived)
     assert built.status_code == 201, built.text
+    _restate_amounts(*frames)
     _sql(_STALE_MARK, derived)
 
     refused = _build(rig, derived)
@@ -703,6 +727,7 @@ def test_a_stored_calculation_gains_one_caution_of_a_base_year_that_cannot_be_ch
             json.dumps(trace),
             version,
         )
+        _restate_amounts(version)
 
     def read(version, *, reads):
         found = frames.get(version.version_id)
@@ -727,8 +752,10 @@ def test_a_stored_calculation_gains_one_caution_of_a_base_year_that_cannot_be_ch
 
     with monkeypatch.context() as before:
         before.setattr(price_basis, "base_year_not_checked", lambda _amount: frozenset())
+        _restate_amounts(*frames)
         built = _build(rig, derived)
     assert built.status_code == 201, built.text
+    _restate_amounts(*frames)
     stored = built.json()["id"]
     version_of = {stored: derived}
     assert of_base_year(stored) == []
@@ -856,6 +883,7 @@ def _in_a_wrong_unit(version: str, *, warned: bool) -> None:
         json.dumps([*(warnings or []), *([caution] if warned else [])]),
         version,
     )
+    _restate_amounts(version)
 
 
 @pytest.mark.parametrize("warned", [True, False], ids=["warned", "from-before-the-warning"])
@@ -1003,11 +1031,14 @@ def _mixed_total(rig, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
         json.dumps([{"axis": "unit", "ref": None}]),
         base_version,
     )
+    _restate_amounts(base_version)
     total = {**_SUM, "by": ["recipient"], "period": "all"}
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [total]})
     with monkeypatch.context() as before:
         before.setattr(
-            derived_build.StoredVersions, "compared_unit", lambda _s, unit, _t: ComparedUnit(unit)
+            derived_build.StoredVersions,
+            "compared_unit",
+            lambda _s, unit, known: ComparedUnit(unit),
         )
         built = _build(rig, derived)
     assert built.status_code == 201, built.text
@@ -5738,7 +5769,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
             "SELECT facts FROM datasets.v2_version WHERE id = %s", created.json()["id"]
         )
         assert not stored_facts_errors(facts), stored_facts_errors(facts)
-        quotients.append(facts["build"].get("quotient_prices"))
+        quotients.append(facts["build"]["amounts"]["prices"])
         ids = {name: ref for ref, name in _csv_names(rig, created.json()).items()}
         assert ids.keys() == expected
         # The version over the stored one says what its variables are amounts in as well.
@@ -5777,7 +5808,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         assert set(in_file.values()) == {"Percent", "Ratio"}
         assert len(by_unit) == 2
 
-    assert quotients == ["current", "current"]
+    assert quotients == [["current"], ["current"]]
     reads = []
     read = variable_names._read_lineage
     monkeypatch.setattr(
@@ -5796,7 +5827,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     assert "names" not in drawn
 
 
-def test_a_card_of_ranks_says_so_until_its_steps_cannot_be_read(rig, monkeypatch):
+def test_a_card_of_ranks_says_so(rig):
     base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
     every = {"period": "all", "per_period": True, "limit": "all", "output": "position"}
     placed = _derived(rig, {"inputs": {"aid": base}, "steps": [{**_rank("aid"), **every}]})
@@ -5827,14 +5858,6 @@ def test_a_card_of_ranks_says_so_until_its_steps_cannot_be_read(rig, monkeypatch
     for each in (components["Component"]["properties"]["payload"], drawing):
         assert each["properties"]["ordinal"]["const"] is True
 
-    def unread(*args, **kwargs):
-        raise SpecRegistryError("unread")
-
-    monkeypatch.setattr(ranks, "read_stored_definitions", unread)
-    payload = drawn()
-    assert "ordinal" not in payload and "ordinal" not in payload["chart"]["resolved_payload"]
-    assert values(payload) == [2, 1]
-
 
 def test_a_card_on_a_calculation_and_its_files_state_the_prices_of_the_data_under_it(rig):
     base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
@@ -5862,124 +5885,37 @@ def test_a_card_on_a_calculation_and_its_files_state_the_prices_of_the_data_unde
     assert {each["unit"] for each in created.json()["series"]} == {"Current US dollars"}
 
 
-_INPUT_BECOMES = {
-    "expired": "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
-    "withdrawn": "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
-    "VALUES (%s, 'operator', 'recalled')",
-}
-
-
-@pytest.mark.parametrize(
-    "state_of_input", ["read", "expired", "withdrawn", "read-fails", "too-many"]
-)
-def test_a_card_keeps_its_prices_until_an_input_is_withdrawn_or_cannot_be_read(
-    rig, monkeypatch, state_of_input
-):
-    """One read answers for every level under the card, and a card on a base dataset takes none."""
+def test_a_card_states_the_prices_that_its_own_version_stores(rig, monkeypatch):
+    """The third calculation over a dataset names its unit when its inputs have expired, by the
+    code table of its build."""
     base, _ = _recipients(rig, {"country/GHA": 1000})
     kept = {"as": "kept", "op": "filter", "input": "aid"}
     kept |= {"where": {"column": "recipient", "in": ["country/GHA"]}}
-    middle = _derived(rig, {"inputs": {"aid": base}, "steps": [kept]})
-    both = {"as": "both", "op": "compare", "input": "kept", "of": "other"}
-    both |= {"operation": "difference"}
-    over = _derived(rig, {"inputs": {"aid": middle, "other": base}, "steps": [kept, both]})
-    ids = {}
-    for name, dataset in (("base", base), ("middle", middle), ("over", over)):
-        built = _build(rig, dataset)
+    ids, under = [], base
+    for level in range(4):
+        if level:
+            under = _derived(rig, {"inputs": {"aid": under}, "steps": [kept]})
+        built = _build(rig, under)
         assert built.status_code in (200, 201), built.text
-        ids[name] = built.json()["id"]
-    if state_of_input in _INPUT_BECOMES:
-        _sql(_INPUT_BECOMES[state_of_input], ids["base"])
-    reads = []
-    read = price_basis.described_under
-
-    def counted(*args, **named):
-        reads.append(args)
-        if state_of_input == "read-fails":
-            raise DatasetStoreConnectionError("gone")
-        found = read(*args, **named)
-        for each, described in found.items():
-            whole = v2_versions.get_version(args[0], each)
-            assert whole is not None
-            assert price_basis.native_prices(described, None) == price_basis.native_prices(
-                whole, None
-            )
-        return found
-
-    monkeypatch.setattr(price_basis, "described_under", counted)
-    if state_of_input == "too-many":
-        monkeypatch.setattr(price_basis, "MOST_DESCRIBED", 1)
+        ids.append(built.json()["id"])
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", ids[0]
+    )
+    monkeypatch.setattr(price_basis, "declared_amount", lambda _names: None)
     state = {"select": {"intent": {}}}
     revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
 
-    def drawn(name):
+    for version_id in (ids[0], ids[-1]):
         with rig.store.transaction() as tx:
-            version = v2_versions.get_version(tx, ids[name])
+            version = v2_versions.get_version(tx, version_id)
         assert version is not None
-        assert build_facts(version.facts).keeps_amounts is bool(version.inputs)
         with rig.runtime.request_scope():
             runtime = replace(rig.runtime, enrichment=rig.runtime.definition_deps().enrichment)
             card = version_payload(
                 runtime, version, kind="key_number", state=state, revision=revision
             )
-        labels = {row["unit_label"] for row in card["rows"]}
-        return card["chart"]["fact_summary"]["unit"], labels
-
-    priced = {"currency": "USD", "prices": "current"}
-    unit, labels = drawn("over")
-    assert len(reads) == 1
-    if state_of_input in ("read", "expired"):
-        assert (unit, labels) == (priced, {"Current US dollars"})
-    else:
-        assert isinstance(unit, str)
-        assert labels == {"US dollars"}
-    assert drawn("base") == (priced, {"Current US dollars"})
-    assert len(reads) == 1
-
-
-_COMPONENTS = [{"provenance": "provenance/One"}, {"provenance": "provenance/Two"}]
-
-
-@pytest.mark.parametrize("held_by", ["roles", "entities", "neither"])
-@pytest.mark.parametrize("components", [[], _COMPONENTS], ids=["one-source", "composite"])
-@pytest.mark.parametrize("unit", ["USDollar", "Person", None])
-def test_the_parts_of_a_manifest_read_for_a_card_give_the_prices_of_the_whole(
-    rig, held_by, components, unit
-):
-    base, _ = _recipients(rig, {"country/GHA": 1000})
-    built = _build(rig, base)
-    assert built.status_code == 201, built.text
-    version_id = built.json()["id"]
-    with rig.store.transaction() as tx:
-        stored = v2_versions.get_version(tx, version_id)
-    assert stored is not None and stored.manifest is not None
-    manifest = json.loads(json.dumps(stored.manifest))
-    identity = manifest["definition"]["identity"]
-    for name in ("roles", "entities"):
-        identity.pop(name, None)
-    if held_by != "neither":
-        identity[held_by] = {"place": ["country/GHA"]}
-    series = [{"ref": f"dcid:worldBank/NY_GDP_MKTP_{end}"} for end in ("PP_CD", "CD")]
-    manifest["trace"] |= {"components": components, "resolved_stat_vars": series}
-    manifest["trace"]["facets"] = [
-        *(each for each in manifest["trace"]["facets"] if each["axis"] != "unit"),
-        {"axis": "unit", "ref": unit},
-    ]
-    _sql(
-        "UPDATE datasets.v2_version SET manifest = %s::jsonb WHERE id = %s",
-        json.dumps(manifest),
-        version_id,
-    )
-
-    with rig.store.transaction() as tx:
-        whole = v2_versions.get_version(tx, version_id)
-        [short] = v2_versions.described_under(tx, [version_id], levels=1, most=1).values()
-
-    assert whole is not None and short.manifest != whole.manifest
-    found = price_basis.native_prices(short, None)
-    assert found == price_basis.native_prices(whole, None)
-    assert found.place == (None if held_by == "neither" or unit == "Person" else "country/GHA")
-    assert bool(found.by_variable) is (unit != "Person")
+        assert card["chart"]["fact_summary"]["unit"] == {"currency": "USD", "prices": "current"}
+        assert {row["unit_label"] for row in card["rows"]} == {"Current US dollars"}
 
 
 def _built_ago(version_id: str, days: int) -> datetime:
