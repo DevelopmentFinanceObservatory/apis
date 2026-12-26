@@ -3,7 +3,7 @@
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 
-# Existing builds at the standard limits carry this key. A change to a public
+# Builds with the standard limits already use this key. A change to a public
 # request schema alone must never start another build.
 _DEFAULT_RULE = "dset_e9b13290142c8b50"
 _LIMITS = (
@@ -25,8 +25,7 @@ def _build_rule() -> str:
     if all(getattr(settings, name) == defaults[name].default for name in _LIMITS):
         return _DEFAULT_RULE
 
-    # A deployment with custom limits has its own existing key. Preserve it
-    # until those jobs have drained and the deployment can adopt the common rule.
+    # Keep the key for custom limits until all jobs that use it finish.
     from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 
     return DATASETS_CAPABILITY_VERSION
