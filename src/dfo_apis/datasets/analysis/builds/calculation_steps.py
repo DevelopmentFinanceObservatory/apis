@@ -1,12 +1,12 @@
 """The steps of a calculation and of every calculation under it, from their stored definitions.
 
-`Calculation` puts them in one list, down to the base datasets, each once. A `CalculationStep` has the
-`Step` that the names are made of (`variable_names`) and the members that its definition states, from
-which `described` makes the step of a description, with the parameters that a sentence reads by the
-names the engine records them under.
+`Calculation` puts them in one list, down to the base datasets, each once. A `CalculationStep` has
+the `Step` that the names are made of (`variable_names`) and the members that its definition states.
+From these, `described` makes the step of a description, with the parameters that a sentence reads,
+by the names the engine records them under.
 
-The two differ where a definition states what no name rests on: the `limit` of a rank or the years of
-a total are in the sentence of the step alone.
+The two steps differ where a definition states what no name rests on. The `limit` of a rank and the
+years of a total are in the sentence of the step alone.
 """
 
 from __future__ import annotations
@@ -66,8 +66,8 @@ class Output:
 @dataclass(frozen=True)
 class CalculationStep:
     """A step of a definition, or the read of a base dataset: `step` as the names are made of it,
-    and the members `stated` beside its inputs. `years` are those that an `aggregate` that makes one
-    value of several years reads, where they are known."""
+    and the members `stated` beside its inputs. For an `aggregate` that makes one value of several
+    years, `years` are those it reads, where they are known."""
 
     step: Step
     stated: Mapping[str, Any] = MappingProxyType({})
@@ -114,9 +114,9 @@ class CalculationStep:
 @dataclass
 class Calculation:
     """The steps of a version and of every calculation under it, in one list. `versions` and
-    `definitions` are the rows of them all (`variable_names.ReadLineage`). Without `led` no name
-    says that its values are ranks, none that they are changes unless a later step of two sides
-    reads them, and none its prices."""
+    `definitions` are the rows of them all (`variable_names.ReadLineage`). Without `led`, no name
+    says that its values are ranks, and none says its prices. None says that the values are changes
+    unless a later step of two sides reads them."""
 
     versions: Mapping[str, Naming]
     definitions: Mapping[str, Mapping[str, Any]]

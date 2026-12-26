@@ -1,5 +1,5 @@
-"""The derived version that a run computed: what identifies it, what it calls the things in it,
-and the facts of its row, read from its frame.
+"""Describes a derived version that a run computed: what identifies it, what it calls the things
+in it, and the facts of its row, read from its frame.
 
 Each estimate continuation folds into the entry it continues, by the continuations the base
 versions under the inputs recorded (`StoredInputs.continuations`), as a base build's facts fold
@@ -127,9 +127,9 @@ def named_version(
     labels: LabelsRead,
     deps: DefinitionDeps,
 ) -> NamedVersion:
-    """The names of what the rows of `made` and its sentences name. The sentences name the nodes
-    `named`, and `divided` has the two amounts of each row of a share. `labels` are those of the
-    calculations and datasets of its `lineage`."""
+    """The names of what `made` mentions in its rows and sentences. `named` are the nodes the
+    sentences name. `divided` has the two amounts of each row of a share. `labels` are those of
+    the calculations and datasets of its `lineage`."""
     units = frame_refs(made.chunks)
     refs = [
         *units,
@@ -178,9 +178,9 @@ def named_version(
 
 @contextmanager
 def unworded(version_id: str) -> Generator[None]:
-    """Leave `version_id` without the words made in the block where its definition or a name does not
-    fit what they are made from, which is logged. A failed read of the graph or the store passes, and
-    the build is tried again."""
+    """Log and suppress an error from the block that says the definition or a name of `version_id`
+    does not fit what its words are made from. The version then has no words. A failed read of the
+    graph or the store passes through, and the build is tried again."""
     try:
         yield
     except (IdentityError, ValidationError):
@@ -205,15 +205,17 @@ def derived_facts(
     build: BuildFacts,
 ) -> dict[str, object]:
     """The facts of a derived version (`stored_facts`), read from its frame. They state the rows,
-    the first, latest, lowest and highest values of every line, and the span of its periods. They state
-    the preview and the files. A row `continuing` admits folds into the `series` entry it continues and into
-    `series_total` (`facts.folded_series`). `price_basis` gives that of its native units of money
-    by `stat_var` (`NativePrices.named_basis`), and `quotient_prices` that of the sides of its
-    quotients. `party_totals_left_out` are the group totals its
-    inputs were read without. `share` has the amounts of a version of the rows of a share, which its
-    preview states too. `sentence` is that of the calculation, whose citation and dimensions come
-    from the base versions `bases` under it (`calculation_facts`). The `series` and the `preview`
-    have the `names` of `build` in place of the ids that a calculation wrote."""
+    the first, latest, lowest and highest values of every line, the span of the periods, the
+    preview, and the files.
+
+    A row `continuing` admits folds into the `series` entry it continues and into `series_total`
+    (`facts.folded_series`). `price_basis` gives the price basis of its native units of money by
+    `stat_var` (`NativePrices.named_basis`), and `quotient_prices` that of the sides of its
+    quotients. `party_totals_left_out` are the group totals its inputs were read without. For a
+    version of the rows of a share, `share` has the amounts, which the preview states too.
+    `sentence` is the calculation's. Its citation and dimensions come from the base versions
+    `bases` under it (`calculation_facts`). The `series` and the `preview` have the `names` of
+    `build` in place of the ids that a calculation wrote."""
     statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
     for chunk in chunks():

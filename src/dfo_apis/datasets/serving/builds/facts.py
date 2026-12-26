@@ -289,12 +289,14 @@ class LabelledResult:
 
 @dataclass(frozen=True)
 class Described:
-    """What v1's describe stage gives a version not on record: its manifest, with no
-    artefacts, the facts v1's version record stores for it (`manifest.definition_version_record`),
-    whether its rows were judged against the catalogue, the title its description record
-    composes, `None` when the composer could not word it, whether a definition that names no
-    place was served the countries with data alone, and that description record, `None` when it
-    could not be made. The record names the version by v1's `content_version`."""
+    """What v1's describe stage gives a version not on record.
+
+    `manifest` has no artefacts. `facts` are those v1's version record stores for the version
+    (`manifest.definition_version_record`). `judged` says whether its rows were judged against the
+    catalogue. `title` is the one its description record composes, `None` when the composer could
+    not word it. `countries_fallback` says whether a definition that names no place was served the
+    countries with data alone. `record` is that description record, `None` when it could not be
+    made. It names the version by v1's `content_version`."""
 
     manifest: Manifest
     facts: ManifestFacts
@@ -799,11 +801,12 @@ def warning_facts(
     countries_fallback: bool | None = None,
     fields: EntityFields | None = None,
 ) -> list[dict[str, object]]:
-    """v1's warnings, each with its code, the contract's severity and its message as
-    `detail`. A `coverage_below_scope` states its `reasons` where `countries_fallback` says whether
-    the rows are of the countries with data alone, which no v1 warning has a field for, and with them the `places`
-    it asks for and has no data of, by their labels in `fields`, as far as v1 lists them, and their
-    `count`."""
+    """v1's warnings, each with its code, the contract's severity and its message as `detail`.
+
+    A `coverage_below_scope` states its `reasons` where `countries_fallback` is given. That says
+    whether the rows are of the countries with data alone, which no v1 warning has a field for.
+    With the reasons go the `places` the warning asks for and has no data of, by their labels in
+    `fields`, as far as v1 lists them, and their `count`."""
 
     def params(warning: WarningModel) -> dict[str, object]:
         if warning.code != "coverage_below_scope" or countries_fallback is None:

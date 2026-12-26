@@ -10,7 +10,7 @@ The tree is computed from its roots up. Each derived node's op-spec is rebuilt
 with its slots naming its inputs' new pairs, and run as the verb's call runs it
 (`calls.call_verb`), so each node's frame, `ops_` id and `ocv_` content version
 are those the verbs give called one at a time on the same frames under the same policy. An `ocv_`
-is unique within one policy: it is minted over the op-spec and the versions of the inputs, and the
+is unique within one policy. It is minted over the op-spec and the versions of the inputs, and the
 policy says which rows a step leaves out and which years without a row it reads as zero
 (`missing_years`).
 
@@ -220,7 +220,7 @@ def may_add(
     """Whether a value of the tree `node` may add two amounts: a step sums or averages values, or
     takes a difference from another, which adds what the second takes away. `call_of` reads the call
     of a node, `None` for a root, and `taken` says that a step above takes a difference. `root_adds`
-    says it of each root, given `taken`."""
+    says whether a value of a root may add two amounts, given `taken`."""
     if (call := call_of(node)) is None:
         return root_adds(node["root"], taken)
     verb, parameters = call
@@ -248,12 +248,13 @@ type DropReason = (
         "level_unknown",
     ]
 )
-"""Why a step leaves out a key or some rows of it. A key it has no row for (`GapReason` for a verb
-over one input) the other input lacks in every period (`unmatched_key`), has in other periods only
-(`period_unmatched`), or has as zero in every period both have (`zero_denominator`). A key it keeps
-loses the periods one input alone has (`some_periods_unmatched`) and those with a zero denominator
-(`some_zero_denominators`). `unit_unbound` is rows with no unit beside rows that have one. A `filter` on a level of place leaves
-out a place whose level is not known (`level_unknown`)."""
+"""Why a step leaves out a key or some rows of it. A verb over one input gives a `GapReason` for a
+key it has no row for. Over two inputs, the step has no row for a key that the other input lacks in
+every period (`unmatched_key`), has in other periods only (`period_unmatched`), or has as zero in
+every period both have (`zero_denominator`). A key the step keeps loses the periods one input alone
+has (`some_periods_unmatched`) and those with a zero denominator (`some_zero_denominators`).
+`unit_unbound` is rows with no unit beside rows that have one. A `filter` on a level of place
+leaves out a place whose level is not known (`level_unknown`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,12 +277,13 @@ type _Dropped = tuple[Literal["data", "other"], DropReason, Sequence[KeyPairs], 
 def dropped_keys(
     result: object, *, frame: Frame, exclusions: Exclusions, sides: Mapping[str, str] | None
 ) -> list[DroppedKeys]:
-    """What a verb's `result`, whose rows are `frame`, left out of each input (`DropReason`), a reason with nothing left
-    out. A ratio has what its numerator lost alone, since a denominator no numerator asks for is
-    left out of nothing, and nothing of a group total its own call left out of the denominator.
-    `sides` maps `data` and `other` to the engine sides, `None` for a verb whose `data` is its left
-    side. The rows a predicate or a period leaves out, and those past a limit, were asked for and
-    are no part of this, save the places whose level a `place_level` predicate cannot tell."""
+    """What a verb's `result`, whose rows are `frame`, left out of each input (`DropReason`). A
+    reason that left nothing out has no entry. A ratio has only what its numerator lost, since a
+    denominator that no numerator asks for is left out of nothing. It also has nothing of a group
+    total that its call left out of the denominator. `sides` maps `data` and `other` to the engine
+    sides, `None` for a verb whose `data` is its left side. The rows a predicate or a period leaves
+    out, and those past a limit, were asked for and are no part of this, save the places whose level
+    a `place_level` predicate cannot tell."""
     found: list[_Dropped] = []
     named = sides or {"data": "left", "other": "right"}
     totals: frozenset[KeyPairs] = frozenset()
@@ -487,7 +489,7 @@ class Evaluation[Known]:
     does not have its part, each a fault of its own (`run.amounts`). `amounts` is
     what each row of `frame` adds up, where the policy's `Memberships.with_result` or
     `states_result` asks and a row does not name it itself. Each of the three is `Checked`: what was
-    found, and why the check was cut short where it was. Under the first of the two nothing is.
+    found, and why the check was cut short where it was. Under `with_result` nothing is checked.
     `divided` has the two amounts of each row where the rows are those of a `share_of`
     (`_keeps_values`) and `states_result` asks."""
 
@@ -673,9 +675,9 @@ def _of_a_doubled_sum(
     *,
     memberships: Memberships | None,
 ) -> Checked[CountedTwice]:
-    """`checked`, what the last of `held` counts twice, or where that is possible alone and its
-    values are a mean, or the largest or smallest, of sums that surely count an amount twice, the
-    fault of the step that adds them (`run.amounts.certain_below`)."""
+    """`checked`, what the last of `held` counts twice. Where that is only possible, and its
+    values are a mean, or the largest or smallest, of sums that are certain to count an amount
+    twice, this is the fault of the step that adds them (`run.amounts.certain_below`)."""
     if memberships is None or checked.found is None or checked.certain:
         return checked
     cut = checked.cut
@@ -1101,7 +1103,7 @@ def _without_period(
     op_spec: OpSpecVariant, frame: Frame, columns: Sequence[str], *, period: str
 ) -> tuple[DroppedKeys, ...]:
     """The keys of `columns` in `frame` that a filter to `period` alone leaves out, which have no
-    row in it. None for any other `op_spec`."""
+    row in it. Empty for any other `op_spec`."""
     if not isinstance(op_spec, FilterOpSpec) or len(op_spec.predicates) != 1:
         return ()
     lacking = keys_without_row(frame.table, columns, period=period)

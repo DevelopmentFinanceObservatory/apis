@@ -69,9 +69,9 @@ def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | Non
 def row_dimensions(
     preview: Sequence[Mapping[str, object]], bases: Sequence[Version]
 ) -> list[dict[str, object]] | None:
-    """The columns of the rows of a calculation over `bases`, which its `preview` has, `None` where
-    it has no row. The axis and the noun of one are left out where two of `bases` give it different
-    ones."""
+    """The columns of the rows of a calculation over `bases`, as its `preview` has them. `None`
+    where there is no row or no base. A column's axis and noun are left out where two of `bases`
+    give it different ones."""
     if not preview or not bases:
         return None
     given: dict[str, list[dict[str, object]]] = {}

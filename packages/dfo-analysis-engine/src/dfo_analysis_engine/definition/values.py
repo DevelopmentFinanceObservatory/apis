@@ -1,4 +1,5 @@
-"""What the values of a frame are, what a step may do with them, and what a step makes of them.
+"""Says what the values of a frame are, what a step may do with them, and what a step makes of
+them.
 
 `Values` names the kinds, `_MAY` has what each may be used for, and `result` gives the kind that a
 step's result has. A check of a definition reads them for the kinds that `lines.step_lines` carries
@@ -90,8 +91,8 @@ _GIVES: Mapping[Makes, Values] = {
 
 
 def result(makes: Makes, values: Values | None) -> Values | None:
-    """What a step that `makes` this of `values` gives. Places in a ranking have no sum and no
-    rank, so there is no saying what those are."""
+    """The kind that a step gives where it `makes` this of `values`. Places in a ranking have no
+    sum and no rank, so the kind of either is `None`."""
     if (given := _GIVES.get(makes)) is not None:
         return given
     if values is None or not values.ordinal:
@@ -105,8 +106,8 @@ def result(makes: Makes, values: Values | None) -> Values | None:
 
 
 def of_two_sides(one: Values | None, other: Values | None) -> Values | None:
-    """What the values of two sides are that a step takes from each other or adds up. The two are in
-    one unit, so where one side is known to be no amount, both are what it is."""
+    """The kind of the values of two sides that a step subtracts or adds up. The two are in one
+    unit, so where one side is known to be no amount, both are of its kind."""
     for values in (
         Values.POSITION_CHANGES,
         Values.POSITIONS,
@@ -121,8 +122,8 @@ def of_two_sides(one: Values | None, other: Values | None) -> Values | None:
 
 
 def of_joined(one: Values | None, other: Values | None) -> Values | None:
-    """What the values of a join are, whose rows are those of both sides: places in a ranking where
-    either side has them, and not known where the sides are of two other kinds."""
+    """The kind of the values of a join, whose rows are those of both sides. Where either side has
+    an `ordinal` kind, the join has it. `None` where the sides are of two other kinds."""
     if one == other:
         return one
     return next((each for each in (one, other) if each is not None and each.ordinal), None)

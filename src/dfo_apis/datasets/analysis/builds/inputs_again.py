@@ -5,9 +5,11 @@ twice (`dfo_analysis_engine.run.amounts`). A derived version stores no such stat
 tree that adds values, or reads a dataset of two measures, is priced, each derived input is
 computed once more from its own definition and recorded inputs, under a reservation of its own
 (`read_inputs_again`). Where that cannot be done, what the input's values add up is not known, and
-the evaluation says that it could not be checked. A tree that adds nothing is not checked: a
-filter over an input that itself counts an amount twice gives a version with no warning, though
-the input's version has one.
+the evaluation says that it could not be checked.
+
+A tree that adds nothing is not checked, so a filter over an input that itself counts an amount
+twice gives a version with no warning, though the input's version has one. Such a tree has only the
+inputs computed again that rest on two measures of one dataset, or may, where a definition is gone.
 """
 
 from __future__ import annotations
@@ -80,10 +82,11 @@ def read_inputs_again(
     permit: Permit = nullcontext,
     ledger: ByteLedger | None = None,
 ) -> None:
-    """Compute each derived version among `versions` again from its definition and the inputs
-    it recorded, for what its rows add up, when a step of `definition` checks it. Each run
-    holds `permit` of its own price. A version whose run cannot be made is left out, so what
-    its rows add up is not known, and the result says that it could not be checked."""
+    """Compute each derived version among `versions` again from its definition and the inputs it
+    recorded, for what its rows add up. That is every one where a step of `definition` checks it,
+    and otherwise only those that rest on two measures of one dataset, or may, where a definition is
+    gone. Each run holds `permit` of its own price. A version whose run cannot be made is left out,
+    so what its rows add up is not known, and the result says that it could not be checked."""
     if compares_amounts(definition, versions, inputs=source.stored_inputs):
         source.compares = source.compares or reads_two_roots(definition)
         _read_again(source, versions, permit=permit, ledger=ledger)
@@ -140,8 +143,8 @@ def _read_again(
 def _computed_again(
     built: StoredVersions, version: Version, *, permit: Permit, ledger: ByteLedger | None
 ) -> ComputedAgain | None:
-    """`version`, an input of what `built` reads, computed over a source of its own, `None` where each
-    of its rows names the one amount it counts."""
+    """`version`, an input of what `built` reads, computed over a separate source. `None` where
+    each of its rows is the one amount it counts."""
     if build_facts(version.facts).rules != BUILD_RULES:
         raise InputUnreadable(f"version {version.version_id} was made under other build rules")
     versions = built.stored_inputs.below(version)

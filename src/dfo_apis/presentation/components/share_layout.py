@@ -1,14 +1,15 @@
-"""The arrangement a v1 share stores for its cards, as the layout of its `/v2` page.
+"""Turn the arrangement a v1 share stores for its cards into the layout of its `/v2` page.
 
-A share's `payload` is the website's own JSON. By card id it holds the place and size of each card
-in cells (`layout`), and where the owner set them the empty cells at a card's foot (`pads`), the
-shape of a chart's plot (`ratios`, `pitches`) and the rows a table shows (`shownRows`). `order`
-holds the lines of the board, each a list of stacks of card ids. A share from before the board had
-lines holds no `order`, and its lines are read from the places.
+A share's `payload` is JSON that the website writes. By card id, it gives the place and size of
+each card in cells (`layout`). Where the owner set them, it also gives the empty cells at a
+card's foot (`pads`), the shape of a chart's plot (`ratios`, `pitches`) and the rows a table
+shows (`shownRows`). `order` lists the lines of the board, each a list of stacks of card ids. A
+share from before the board had lines has no `order`, and its lines are read from the places.
 
 This is the rule of the website's `pageLayoutOf` (`src/lib/components/pageBoard.ts`), with what it
-reads from `rows.ts`. The website moves an old link to its page only when both give one layout.
-That rule rounds a size and fills in one a share lacks, and this one gives no layout there.
+reads from `rows.ts`. The website moves an old link to its page only when both rules give the same
+layout. The website's rule rounds a size and fills in one a share lacks. This module's rule does
+neither, so a share that needs either has no layout.
 """
 
 from __future__ import annotations
@@ -59,7 +60,8 @@ def share_layout(
     kind: str, payload: object, filled: Iterable[int]
 ) -> list[dict[str, object]] | LayoutCode | None:
     """The page's layout, one entry for each of the share's `filled` slots in order, or why the
-    page cannot hold the arrangement. `None` for a share of one card or none that saved none."""
+    page cannot hold the arrangement. `None` for a share of at most one card that saved no
+    arrangement."""
     slots = sorted(filled)
     if not slots:
         return None
@@ -167,7 +169,7 @@ def _rows_of_order(order: list[object], ids: Iterable[str]) -> _Rows:
 
 @dataclass(slots=True)
 class _Span:
-    """The rows a stack of small cards runs over. Its cards share one."""
+    """The rows a stack of small cards runs over. The cards of a stack share one span."""
 
     row: float
     h: float
@@ -221,7 +223,8 @@ def _rows_of_rects(cards: Mapping[str, Mapping[str, object]], rects: Mapping[str
 
 
 def _join_spans(items: Sequence[_Placed]) -> None:
-    """Give small cards one under the other one span, when a card beside them runs along both."""
+    """Give one span to small cards that stand one under the other, when a card beside them runs
+    along both."""
     for item in items:
         above = next(
             (
@@ -257,8 +260,8 @@ def _joins(line: Sequence[_Placed], item: _Placed) -> bool:
 
 
 def _stacks(line: Iterable[_Placed]) -> list[list[str]]:
-    """The cards of a line in stacks. Cards whose columns overlap share one, unless they stand
-    side by side with a card of it."""
+    """The cards of a line in stacks. Cards whose columns overlap share a stack, unless they stand
+    side by side with a card already in it."""
     stacks: list[list[_Placed]] = []
     end = -inf
     for item in sorted(line, key=lambda item: (item.rect.col, item.rect.row)):

@@ -140,9 +140,9 @@ def amount_added_twice(
     role: str = "",
 ) -> SharedAmountsRefusal:
     """The refusal of a step that adds one amount of the series `label` twice, in each of
-    `periods`, as part of two sums. `in_every_period` says that they have it in no other period,
-    though the result may have others, and `name`
-    is that of its place or party, of a `role`."""
+    `periods`, as part of two sums. `in_every_period` says that `periods` are all those in which
+    the sums have the amount, though the result may have others. `name` is that of its place or
+    party, of a `role`."""
     where = f"for {_listed(periods)} is in two of the sums added here"
     if in_every_period and len(periods) > 1:
         period = "year" if all(len(each) == 4 for each in periods) else "period"
@@ -335,9 +335,11 @@ def passed_on_message(
 ) -> str:
     """The `AMOUNTS_OVERLAP` message for the `amounts` of two `donors`, one of which may give again
     money that the other gave it, or of one group of donors where some may. Each of the `amounts`
-    has its donor in it (`amount_of`), and there is one where both are called the same. With `funded`
-    the first of the `donors` pays for what the second, the EU Institutions, gives: `itself`, or a
-    group `by_members` of it that do."""
+    has its donor in it (`amount_of`), and there is one where both are called the same.
+
+    With `funded`, the first of the `donors` pays for what the second, the EU Institutions,
+    gives. `itself` says that the first of the `donors` pays, and `by_members` that it is a group
+    whose EU members pay."""
     opening = _figure_of(" and ".join(amounts), period=period, taken_away=taken_away)
     if funded is not None:
         giver, passer = donors

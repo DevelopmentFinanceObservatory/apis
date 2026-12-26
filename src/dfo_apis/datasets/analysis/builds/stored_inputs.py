@@ -4,8 +4,8 @@ the lines of each, the variables each has data for and what each reads of a spli
 A build has one `StoredInputs`, which every run of it shares. `read` takes the whole lineage in
 one transaction, a level at a time, and the rest is worked out from the rows once and kept. A
 stored version does not change, so the answers hold for the length of the build.
-`StoredInputs.under` is the walk of the versions under one, and what is asked of them all is asked
-over it.
+`StoredInputs.under` walks the versions under one version. Questions about all of them go over that
+walk.
 """
 
 from __future__ import annotations
@@ -57,8 +57,9 @@ class InputUnreadable(RuntimeError):
 
 @dataclass(frozen=True)
 class Spliced:
-    """What a version reads of each spliced composite (`reads`), through its inputs too, and
-    whether the definition of a base under it is gone (`base_gone`), which then names none."""
+    """What a version reads of each spliced composite (`reads`), through its inputs too.
+    `base_gone` says that the definition of a base under it is gone. Such a base names no
+    composite."""
 
     reads: tuple[SplicedRead, ...]
     base_gone: bool
@@ -204,8 +205,8 @@ class StoredInputs:
         )
 
     def subtracts(self, version_id: str) -> bool:
-        """Whether `version_id` is computed through a difference or a growth, its inputs included, or
-        a definition cannot be read to tell."""
+        """Whether `version_id` is computed through a difference or a growth, its inputs included,
+        or a definition cannot be read to tell."""
 
         def takes_away(version: Version) -> bool:
             try:
@@ -218,8 +219,8 @@ class StoredInputs:
 
     def held_at_one_date(self, versions: Mapping[str, InputVersion]) -> frozenset[str]:
         """The inputs among `versions` with a variable whose amounts are held at one date, such as a
-        debt or a population, those that a stored calculation reads with them. None without a code
-        index."""
+        debt or a population. The variables of every version under an input count. Empty without a
+        code index."""
         if self.code_index is None:
             return frozenset()
         kind = functools.partial(at_one_date, index=self.code_index)

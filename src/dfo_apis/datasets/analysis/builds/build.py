@@ -5,7 +5,8 @@ The caller resolves the version of every input (`doors.worker.v2_jobs`) and reco
 job. A build then does this, in order:
 
 1. It reads the versions under the calculation and the lines of each input (`stored_inputs`).
-2. It computes each derived input again where a step checks what its rows add up (`inputs_again`).
+2. It computes a derived input again where the build must know what its rows add up
+   (`inputs_again`).
 3. It picks the start of each `growth` that states none (`growth_starts`).
 4. It turns the steps into one analysis request (`tree.derived_request`) and computes it with
    nothing stored (`computing.compute_analysis`) over `stored_versions.StoredVersions`.
@@ -15,22 +16,22 @@ job. A build then does this, in order:
 6. It publishes the version, which locks the input versions and refuses a version one of whose
    inputs is withdrawn (`publication.publish_version`).
 
-Each read of input rows and the evaluation hold a reservation of their analysis price on the
-ledger of the process the build runs in (`derived_permit`), priced from the rows of each input
-version (`version_frames.version_rows`) and checked against the cap of the caller's class first,
-so a read past it is refused (`ledger.CapacityOverCeiling`) before it reads the inputs it prices.
-The tree's reservation lasts until the version's files are written and its facts stated, so the
-frame is freed before its bytes go back. Publication runs after.
+Each read of input rows, and the evaluation, runs under a reservation of its analysis price on the
+ledger of the process the build runs in (`derived_permit`). The price comes from the rows of each
+input version (`version_frames.version_rows`). It is checked against the cap of the caller's class
+first, so a read past the cap is refused (`ledger.CapacityOverCeiling`) before the inputs it
+prices are read. The tree's reservation lasts until the version's files are written and its facts
+stated, so the frame is freed before its bytes go back. Publication runs after.
 
-`cv_` hashes the dataset, the rows, every input's `cv_` and the resolved periods
-(`version_id.derived_version_id`). The names of the files are registered under it with the input
-versions (`write_grants.register`), which refuses a withdrawn `cv_` or input before anything is
-uploaded and lets an input's takedown find the names.
+`cv_` hashes the dataset, the rows, every input's `cv_`, the resolved periods and whether party
+totals were left out (`version_id.derived_version_id`). The names of the files are registered under
+the `cv_` with the input versions (`write_grants.register`). Registration refuses a withdrawn `cv_`
+or input before anything is uploaded, and lets an input's takedown find the names.
 
-A graph read of the check of what the values count twice (`counted_twice.run_memberships`) that
-fails ends the build for a retry, as a failed read of the labels does, unless the finding is
-certain without it: a stored version keeps its facts, so the build stores no doubt that another
-attempt can settle (`counted_twice.BuildReads`).
+The check of what the values count twice reads the graph (`counted_twice.run_memberships`). A
+failed read ends the build for a retry, as a failed read of the labels does, unless the check's
+finding is certain without it. A stored version keeps its facts, so the build stores no doubt that
+another attempt can settle (`counted_twice.BuildReads`).
 """
 
 from __future__ import annotations
@@ -220,11 +221,13 @@ def build_derived(
     progress: JobProgress | None = None,
     stored_fault: AnalysisRefused | None = None,
 ) -> Publication:
-    """Build the version of `job.dataset`, whose canonical derived definition is `definition`,
-    over the input `versions`, and publish it, as the module docstring describes, replacing
-    the files of a row that lost one (`keeping.lost_files`). With `stored_fault`, the refusal of a step
-    that `STORED_FAULTS` names, give the stored version that `recorded` is of again with its units
-    compared by their cells alone and its years of ratios added, and with a warning of what is wrong with it.
+    """Build and publish the version of `job.dataset` over the input `versions`, as the module
+    docstring describes. `definition` is the dataset's canonical derived definition. The build
+    replaces the files of a row that lost one (`keeping.lost_files`).
+
+    With `stored_fault`, the refusal of a step that `STORED_FAULTS` names, the build gives the
+    stored version that `recorded` is of again. Its units are compared by their cells alone, its
+    years of ratios are added, and it has a warning of what is wrong with it.
 
     Raises:
         AnalysisRefused: `stored_fault`, where the build gives another version.
@@ -318,9 +321,10 @@ class _Withdrawn:
 
 @dataclass(frozen=True, kw_only=True)
 class _ReadBefore:
-    """What a build reads of its inputs before its run: the `labels` that names are made of, the
-    stored `descriptions`, `None` where they cannot be read, and, where the build `compares` amounts,
-    the definitions of the series the code index does not list, `None` where that read failed."""
+    """What a build reads of its inputs before its run. `labels` are what names are made of.
+    `descriptions` are the stored ones, `None` where they cannot be read. Where the build
+    `compares` amounts, `unlisted` has the definitions of the series the code index does not list,
+    `None` where that read failed."""
 
     labels: LabelsRead
     descriptions: Mapping[str, StoredDescription] | None
@@ -381,7 +385,8 @@ class DerivedBuild:
         return takedown_causes.Build(read_at=self.read_at, knows_source=True)
 
     def has_step(self, such: Callable[[Mapping[str, Any]], bool]) -> bool:
-        """Whether a step of the definition is `such`, or one of the calculations it is made from."""
+        """Whether `such` is true of a step of the definition, or of a calculation it is made
+        from."""
         return any(map(such, self.definition["steps"])) or any(
             self.stored_inputs.has_step(version_id, such) for version_id in self.input_ids
         )
@@ -508,9 +513,10 @@ class DerivedBuild:
         )
 
     def _refuse_faulty_inputs(self) -> None:
-        """Refuse an input whose own steps, or those under it, surely count amounts twice, as one
-        stored before a build refused them does. The first version of the dataset is refused an
-        input in a wrong unit too, and a calculation that has a version goes on with its caution."""
+        """Refuse an input whose steps, or those under it, are certain to count amounts twice. A
+        version stored before builds refused such steps can do so. For the first version of the
+        dataset, an input in a wrong unit is refused too. A calculation that has a version goes on
+        with the input's caution."""
         with self.services.store.transaction() as tx:
             first = not v2_versions.has_version(tx, self.job.dataset)
         for name, version in sorted(self.versions.items()):
@@ -807,9 +813,9 @@ class DerivedBuild:
         words: CalculationWords | None,
         read: Mapping[str, StoredDescription] | None,
     ) -> StoredDescription | None:
-        """How the version was made (`description`), `None` where the descriptions `read` of its inputs
-        are not known, or it goes past what a description may hold, which is logged: a version is
-        served without it."""
+        """How the version was made (`description`). `None` where the descriptions `read` of its
+        inputs are not known. Also `None` where it goes past what a description may contain. That is
+        logged, and the version is served without it."""
         if read is None:
             return None
         run = self.source.run
@@ -839,8 +845,9 @@ class DerivedBuild:
 def _input_descriptions(
     version_ids: Sequence[str], *, dataset_id: str, deps: DefinitionDeps, store: DatasetStore
 ) -> Mapping[str, StoredDescription] | None:
-    """The descriptions of `version_ids`, the inputs of a build of `dataset_id`, `None` where one goes
-    past what a description may hold, which is logged: the version is then stored without its own."""
+    """The descriptions of `version_ids`, the inputs of a build of `dataset_id`. `None` where one
+    goes past what a description may contain. That is logged, and the version being built is then
+    stored without a description."""
     reads = DescriptionReads(
         datasets=store,
         code_index=deps.code_index,

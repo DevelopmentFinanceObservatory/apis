@@ -1,4 +1,5 @@
-"""What the rows of stored versions measure, by which a step is refused rows of two measures."""
+"""Finds what the rows of stored versions measure, so that a step can be refused rows of two
+measures."""
 
 from __future__ import annotations
 
@@ -50,8 +51,9 @@ class RowMeasures:
 
     def refusal(self, frame: Frame, node: Node) -> Refusal | None:
         """The refusal of a step that puts the rows of `frame`, the result of `node`, under one key
-        though they are of two measures, which names both, `None` where they are of one. The name of
-        a result says nothing of what it measures, so its steps do (`result_measures`)."""
+        though they are of two measures, with both named. `None` where the rows are of one measure.
+        The name of a result does not give what it measures, so its steps do
+        (`result_measures`)."""
         named = distinct_cells(frame.table, STAT_VAR_WORD)
         if len(named) < 2:
             return None

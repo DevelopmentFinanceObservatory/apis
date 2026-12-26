@@ -93,8 +93,8 @@ if TYPE_CHECKING:
     from dfo_apis.presentation.components.card_description import CardDescriber
     from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 
-# The time after which a response no longer reads descriptions. Its cards share it, and one drawn
-# after it has none.
+# The time after which a response makes no more descriptions. Its cards share it. A card drawn after
+# it has a description only where its version stores one.
 _DESCRIPTION_READ_SECONDS = 2.0
 # The largest Parquet whose rows a card counts for a version that stores no description. The counts
 # of a larger one are unknown.
@@ -102,8 +102,8 @@ _COUNTED_BYTES = 2 * 1024 * 1024
 
 
 class StoreOutage(ProblemError):
-    """A store did not answer a drawing. It says nothing of the component drawn, so it fails the
-    whole response, where any other problem of an item of a page is the item's own."""
+    """A store did not answer a drawing. The failure says nothing of the component drawn, so it
+    fails the whole response. Any other problem of an item of a page fails that item alone."""
 
     def __init__(self, detail: str) -> None:
         super().__init__("service_unavailable", detail=detail)
@@ -145,11 +145,10 @@ def version_payload(
     reads: DrawingReads | None = None,
 ) -> dict[str, Any]:
     """Validate writes and render reads with the same bounded selector as live refresh. The
-    selector and a chart's drawing read the Parquet's rows as stored; the rows the payload
-    serves are route 11's JSON rows of them (`frame_rows.served_rows`, bounded
-    on the projected rows without their variable names), read once the frame
-    reader is free. `reads` holds what the drawing reads of the stores, where the caller has read
-    it."""
+    selector and a chart's drawing read the Parquet's rows as stored. The payload serves route 11's
+    JSON rows of them (`frame_rows.served_rows`, bounded on the projected rows without their
+    variable names), read once the frame reader is free. `reads` has what the drawing reads of the
+    stores, where the caller has read it."""
     ordinal = holds_positions(version)
     payload = stored_payload(
         runtime,
@@ -198,12 +197,12 @@ def stored_payload(
     reads: DrawingReads | None = None,
     ordinal: bool = False,
 ) -> dict[str, Any]:
-    """`version_payload` before its rows are projected: the selected rows, a chart's drawn rows
-    included (`row_projection.stored_rows`), as the Parquet stores them, which a write reads only to
-    check that the selection draws a value, and the `names` the drawing gave their variables. A
-    chart states the `prices` of its native units where they are given. Where `reads` describes,
-    the drawing of a `revision` also has the card's `description`, where its version has one.
-    `ordinal` says that the values are ranks (`holds_positions`)."""
+    """`version_payload` before its rows are projected. It has the selected rows as the Parquet
+    stores them, a chart's drawn rows included (`row_projection.stored_rows`), and the `names` the
+    drawing gave their variables. A write reads the rows only to check that the selection draws a
+    value. A chart states the `prices` of its native units where they are given. Where `reads`
+    describes, the drawing of a `revision` also has the card's `description`, where its version has
+    one. `ordinal` says that the values are ranks (`holds_positions`)."""
     select = state.get("select", {})
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
@@ -299,7 +298,7 @@ def _describer(
 
 @dataclass(frozen=True, slots=True)
 class RequestBoundStore:
-    """`store`, each of whose transactions borrows within the bound request deadline
+    """A wrapper of `store` whose transactions borrow within the bound request deadline
     (`bounded_deadline`), or within the earlier `deadline` a caller names. The saved-card and
     frame readers `LegacyFrames` reads through are shared with v1 and name no deadline, so the
     `/v2` mount builds them over this store, and v1 keeps the plain one."""
@@ -393,11 +392,12 @@ class LegacyFrames:
 
 
 def open_legacy_frames(*, presentation: DatasetStore) -> tuple[LegacyFrames, OriginGraphClient]:
-    """The `/v2` component routes' reader of saved legacy cards: a frame store over the datasets
-    pool (`build_live_frame_store`) and `presentation`, each read through `RequestBoundStore`,
-    with the graph client the frame store reads. Success registers one datasets pool borrow,
-    which the caller releases with the graph client. The settings are read before the frame
-    store is built, so a settings error opens neither the borrow nor the graph client."""
+    """Open the `/v2` component routes' reader of saved legacy cards, and return it with the graph
+    client its frame store reads. The reader has a frame store over the datasets pool
+    (`build_live_frame_store`) and `presentation`, each read through `RequestBoundStore`. Success
+    registers one datasets pool borrow, which the caller releases with the graph client. The
+    settings are read before the frame store is built, so a settings error opens neither the borrow
+    nor the graph client."""
     from dfo_apis.presentation.config import PresentationSettings
     from dfo_apis.presentation.reads.live import build_live_frame_store
 
@@ -485,8 +485,8 @@ def read_drawings(
 ) -> tuple[list[Drawn | ProblemError], DrawingReads | None, dict[tuple[str, str], tuple[str, str]]]:
     """What each of `cards` draws, in order, or the problem that its version answers; what their
     drawings read; and the versions of `frames`, the v1 frames of a page's history. One transaction
-    reads it all, in as many statements however many cards there are. Where no card has a version,
-    none is opened."""
+    reads it all, in a number of statements that does not grow with the cards. Where no card has a
+    version and `frames` is empty, no transaction is opened."""
     legacy = {
         place: frame
         for place, card in enumerate(cards)
@@ -621,9 +621,9 @@ def attach_drawing(
     reads: DrawingReads | None,
     preview: ComponentPreview | None = None,
 ) -> str | None:
-    """Attach exactly the rows `card` draws, which are `drawn`, and the warnings of their version,
-    and return the drawn version's cache tag. `reads` is what `read_drawings` read, and where it
-    describes, attach the card's `description` too."""
+    """Attach to `body` exactly the rows `card` draws, which are `drawn`, and the warnings of their
+    version. Return the drawn version's cache tag, or `None` where there is no version. `reads` is
+    what `read_drawings` read, and where it describes, attach the card's `description` too."""
     if not card.draws:
         return None
     component, version, frozen = card.component, drawn.version, card.frozen
@@ -722,7 +722,7 @@ def attach_saved_history(
     start: datetime,
     versions: Mapping[tuple[str, str], tuple[str, str]],
 ) -> None:
-    """Project served versions alongside a frozen item without replacing its saved drawing. A
+    """Add the served versions to a frozen item's `history` without replacing its saved drawing. A
     version withdrawn since it was served keeps its place (`mark_withdrawn_history`)."""
     dataset = (body.get("source") or {}).get("dataset")
     if not drawings or not isinstance(dataset, str):

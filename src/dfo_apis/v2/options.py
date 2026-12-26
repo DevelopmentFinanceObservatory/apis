@@ -1,5 +1,5 @@
-"""Route 7, `GET /v2/datasets/{id}/options?axis=`: the choices on one axis of a stored
-dataset: an entity role, a facet, the unit conversion or a constraint slot.
+"""Serve route 7, `GET /v2/datasets/{id}/options?axis=`, which lists the choices on one axis of a
+stored dataset: an entity role, a facet, the unit conversion or a constraint slot.
 
 The route serves one list, picked by `axis`, which takes the axis names the answer's scope
 alternatives use (`AlternativeScope.axis`). Each item states its `kind`: `entity` on the
@@ -50,15 +50,15 @@ class none, since the edge can serve it to every caller.
 An axis the dataset does not take answers `400 request_invalid` with `parameter` `axis`, its
 detail listing the axes it takes. An entity role whose options the options door refuses answers
 that refusal's problem. A bound place its peers scope cannot anchor on is the exception, and lists
-none. So does `currency` with any axis but `base_year`, `base_year` without `currency`, or a
-currency the part does not convert to.
+none. `currency` with any axis but `base_year`, `base_year` without `currency`, and a currency that
+the part does not convert to answer `400 request_invalid` with `parameter` `currency`.
 
 A page has at most `page_size` items. `page_token` names the next page of the same dataset,
 axis and currency. A token issued for another answers `400 request_invalid` with `parameter`
-`page_token`. The token is compared with the dataset once its id is resolved, so a token appended to an id
-that moved answers `308`. A page is in the `short` cache class with an `ETag` and `partial`
-false. A page is `partial`, and `no-store`, when a read behind the part or behind an entity
-role's options was cut, which marks every page of the listing. It is also `partial` and
+`page_token`. The token is compared with the dataset once its id is resolved, so a token appended
+to an id that moved answers `308`. A page is in the `short` cache class with an `ETag` and
+`partial` false. A page is `partial`, and `no-store`, when a read behind the part or behind an
+entity role's options was cut, which marks every page of the listing. It is also `partial` and
 `no-store` when the graph did not answer an edit check of the page. An item that
 needs the missing answer then has no edit (`edit_checks.CheckScope.unanswered`).
 
@@ -67,7 +67,8 @@ behind the listing (`RoleListing`). Only the page's items are checked and given 
 (`RoleListing.decorate`), so a page's edit checks grow with its size, not the role's.
 
 A figure of a dataset whose current stored version is withdrawn, or whose block stands, is left
-out after every cache, as an answer leaves it out (`search.engine.withheld_figures.withhold_options`).
+out after every cache, as an answer leaves it out
+(`search.engine.withheld_figures.withhold_options`).
 An option of an entity role or a slot whose edit gives such a dataset has its name and its edit,
 and no `coverage` or `rows`. The years of a currency are those the listed dataset converts, so
 they stay while the dataset its edit gives is withdrawn, as an answer keeps them.
@@ -329,8 +330,8 @@ async def _with_its_spec(
     listing: RoleListing, page: slice, withdrawn: frozenset[str] | None
 ) -> tuple[RoleListing, frozenset[str] | None]:
     """`listing` with the content of the Spec `RoleListing.described` gives, and the datasets to
-    withhold. The dataset is described only while one is withdrawn and the page states a figure.
-    One that cannot be described leaves the page without figures (None)."""
+    withhold. The dataset is described only while some dataset is withdrawn and the page states a
+    figure. A dataset that cannot be described leaves the page without figures (None)."""
     if not withdrawn or listing.described is None:
         return listing, withdrawn
     if not any(states_figures(option) for option in listing.options[page]):
@@ -371,9 +372,9 @@ def _decorated(
     listing: RoleListing, shown: Sequence[Any], *, checks: edit_checks.EditChecks, subject: str
 ) -> tuple[list[dict[str, Any]], dict[str, Any], bool]:
     """The items of the options `shown`, a page of `listing`, the page's `clear` member, and
-    whether the graph left an edit check of the page unanswered, every edit checked by
-    `checks` in one scope serving `subject`. An item whose check the graph
-    left unanswered has no edit (`edit_checks.checking`)."""
+    whether the graph left an edit check of the page unanswered. `checks` checks every edit in
+    one scope serving `subject`. An item whose check the graph left unanswered has no edit
+    (`edit_checks.checking`)."""
     with edit_checks.checking(checks, subject=subject) as scope:
         items = listing.decorate(shown)
         clear = listing.clear()
@@ -391,9 +392,10 @@ async def _role_listing(
 ) -> RoleListing:
     """The options `role` lists on the dataset `dataset_id`. An entity role reads the
     dataset's stored identity (`described_identity`) and runs the options door's coverage
-    once (`entity_listing`), beside a describe where the definition states a unit, which the
-    engine can refuse for every member the role could take (`_unit_refusal`). It has the `clear` member (`_role_clear`). Any other role reads
-    the described part (`role_listing`), asking for option coverage for a constraint slot alone.
+    once (`entity_listing`). Where the definition states a unit, it also describes the dataset,
+    since the engine can refuse the unit for every member the role could take (`_unit_refusal`).
+    An entity role has the `clear` member (`_role_clear`). Any other role reads the described part
+    (`role_listing`), asking for option coverage for a constraint slot alone.
 
     Raises:
         ProblemError: for a dataset the engine cannot describe (`_undescribed`) or refuses

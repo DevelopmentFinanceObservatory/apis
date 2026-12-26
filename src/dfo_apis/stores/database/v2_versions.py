@@ -1,20 +1,24 @@
-"""Rows of the v2 dataset, version and retention tables (`1002_v2_versions.sql`), and the
-head's source revisions (`1006_v2_head_source.sql`).
+"""Read and write the rows of the v2 dataset, version and retention tables
+(`1002_v2_versions.sql`), and the head's source revisions (`1006_v2_head_source.sql`).
 
-Every function runs inside a caller's `Transaction`, so one publication transaction can
-insert a version, record its sources and move `latest_version` together. The functions apply
-only the rules the SQL states. A version row is written once, and only an expired one is
-rewritten, whole, from a later build, as an unkept version, or an unexpired one whose recorded
-object went missing or whose withdrawal ended, whole but for its retention columns, from a build of
-the same `cv_` (`replace_build`). The dataset's head moves only to an
-observation no earlier than the one that established it (`observe_head`), ordered by the
-activation of the release pointer the build read under and then by the build's read
-(`1015_v2_head_activation.sql`). A holder has one
-live `hold` row on a version. A kept version has no `expires_at` while a `hold` row on it is
-live and gets one when the last ends, and a withdrawal is kept until a build
-issues the version again after a lift (`takedown_causes.end`). Timestamps the
-functions write come from the database clock, read by `database_now` where a caller passes
-them.
+Every function runs inside a caller's `Transaction`, so one publication transaction can insert a
+version, record its sources and move `latest_version` together. The functions apply only the rules
+the SQL states. A version row is written once, and a later build rewrites three kinds of row:
+
+- An expired one, whole, as an unkept version.
+- An unexpired one whose recorded object went missing, whose withdrawal ended or whose facts of its
+  rows differ (`stored_facts.bound_facts`), from a build of the same `cv_`, whole but for its
+  retention columns (`replace_build`).
+- One that no release built, from a build of the same `cv_`, but for its files and its retention
+  columns (`complete_unbuilt_version`).
+
+The dataset's head moves only to an observation no earlier than the one that established it
+(`observe_head`). Observations are ordered by the activation of the release pointer the build
+read under, then by the build's read (`1015_v2_head_activation.sql`). A holder has one live
+`hold` row on a version. A kept version has no `expires_at` while a `hold` row on it is live, and
+gets one when the last ends. A withdrawal is kept until a build issues the version again after a
+lift (`takedown_causes.end`). Timestamps the functions write come from the database clock, read by
+`database_now` where a caller passes them.
 """
 
 from __future__ import annotations
@@ -71,7 +75,7 @@ def can_make(files: Mapping[FileFormat, object], file_format: FileFormat) -> boo
     """Whether a version that records `files` can make `file_format`: it records the file, or can
     make every file it is written from. Route 10 lists a link for each public format a version can
     make, and route 11 answers `404 not_found` for any other. A version with no named Parquet can
-    make one, and so its xlsx, while `can_make_sql` waits for the file itself."""
+    make that file, and so its xlsx, while `can_make_sql` waits for the named Parquet itself."""
     return file_format in files or all(
         source != file_format and can_make(files, source) for source in _WRITTEN_FROM[file_format]
     )
@@ -123,7 +127,7 @@ class Dataset:
     release pointer that observation's build read under, and `head_activation_read_at` the
     `head_read_at` of the observation that recorded it (`observed_activation`).
     `head_scope_unsettled_read_at` is the `head_read_at` of an observation whose build took the
-    countries with data for the full list of places (`scope_unsettled`), and `head_kept_at` when
+    countries with data for the full list of places (`scope_unsettled`). `head_kept_at` is when
     a build last left the head in place because it failed or fell short, or when a request last
     queued a repair of it (`keep_head`). `head_refused` is why the build of the next version was
     refused for good (`refuse_head`)."""
@@ -429,9 +433,9 @@ def observe_head(
 
 @dataclass(frozen=True)
 class Head:
-    """A dataset row and the source revisions the observation that established its head read,
-    by source, read in one statement (`get_head`), so the sources belong to the head the row
-    names. `sources` is `None` when no observation recorded them: the dataset has no head, or a
+    """A dataset row and the source revisions, by source, that the observation which established
+    its head read. `get_head` reads both in one statement, so the sources belong to the head the
+    row names. `sources` is `None` when no observation recorded them: the dataset has no head, or a
     writer that records none moved it (`Dataset.head_sources_read_at`)."""
 
     dataset: Dataset
@@ -488,10 +492,11 @@ def keep_head(tx: Transaction, *, dataset_id: str) -> None:
 
 
 def refuse_head(tx: Transaction, *, dataset_id: str, refusal: Mapping[str, object]) -> None:
-    """Record why the build of the next version was refused (`Dataset.head_refused`) beside the head
-    of the dataset, which stays in place. A dataset with no latest version records nothing. A move
-    of the head and a stale mark clear it, and one written after a mark set during its build does not
-    stand (`refusals.Refusal.stands`). The caller fails the refused job in the same transaction."""
+    """Record why the build of the next version was refused (`Dataset.head_refused`) beside the
+    head of the dataset, which stays in place. A dataset with no latest version records nothing. A
+    move of the head and a stale mark clear the refusal, and one written after a mark set during
+    its build does not stand (`refusals.Refusal.stands`). The caller fails the refused job in the
+    same transaction."""
     tx.execute(
         "UPDATE datasets.v2_dataset SET head_refused = %s "
         "WHERE dataset_id = %s AND latest_version IS NOT NULL",
@@ -520,11 +525,11 @@ def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
 
 _MARKED = "stale_at = clock_timestamp(), head_kept_at = NULL, head_refused = NULL"
 """What every stale mark sets. It moves the time of an earlier mark, so that neither a build that
-began reading before it (`clear_stale`) nor the refusal of one (`refusals.Refusal.stands`) outlasts it,
-and ends a hold of the head (`Dataset.head_kept_at`) and its refusal (`Dataset.head_refused`). The
-clock is read once the caller holds the dataset row. A build of the latest version takes that lock
-before it reads anything, so one that began after the mark's time reads what the mark's transaction
-committed."""
+began reading before it (`clear_stale`) nor the refusal of one (`refusals.Refusal.stands`) outlasts
+it, and ends a hold of the head (`Dataset.head_kept_at`) and its refusal (`Dataset.head_refused`).
+The clock is read once the caller holds the dataset row. A build of the latest version takes that
+lock before it reads anything, so one that began after the mark's time reads what the mark's
+transaction committed."""
 
 
 def mark_stale(tx: Transaction, dataset_id: str) -> bool:
@@ -781,9 +786,9 @@ def replace_build(
 ) -> bool:
     """Write the build `version` onto the unexpired row of the same `cv_` whose `files` are
     still `expected`, those a repair found an object of missing or a takedown overwrote: every
-    column the build wrote (`_BUILD_COLUMNS`) but `expires_at`, the files whole, so an xlsx or bundle written
-    from the old CSV goes with it. The row keeps its `kept_at`, `released_at`, `cited_at`,
-    `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row whose
+    column the build wrote (`_BUILD_COLUMNS`) but `expires_at`, the files whole, so an xlsx or
+    bundle written from the old CSV goes with it. The row keeps its `kept_at`, `released_at`,
+    `cited_at`, `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row whose
     `files` moved since stays as it was, and so does an expired one. The caller locks the row
     first (`lock_version`) and replaces the version's sources with the same build's
     (`record_version_sources`)."""
@@ -836,9 +841,8 @@ def restate(
 ) -> None:
     """Make `statement` what the version of the locked `row` states of its figures, and `periods`,
     where given, the `resolved_periods` that a rebuild of it reads under and a reader gets
-    (`stored_facts.served_periods`). It is the one write that
-    changes a stored version without a build of its files: the rows, the files and the facts bound
-    to them stay (`stored_facts.Statement`). `row` is as the caller read it under its lock
+    (`stored_facts.served_periods`). No file is built: the rows, the files and the facts bound to
+    them stay (`stored_facts.Statement`). `row` is as the caller read it under its lock
     (`lock_version`)."""
     tx.execute(
         "UPDATE datasets.v2_version SET facts = %s, "
@@ -1109,7 +1113,8 @@ def _clean_latest(column: str) -> str:
 
 
 def api_latest(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, str]:
-    """The current version behind `/api` (`api_heads.api_latest`) of each of `dataset_ids` that has one."""
+    """The current version behind `/api` (`api_heads.api_latest`) of each of `dataset_ids` that
+    has one."""
     rows = tx.fetch_all(
         f"SELECT * FROM (SELECT n.id, {api_heads.api_latest('n.id')} AS latest "
         "FROM unnest(%s::text[]) AS n(id)) AS read WHERE latest IS NOT NULL",
@@ -1160,17 +1165,18 @@ def read_withdrawn_datasets(tx: Transaction) -> tuple[WithdrawnDataset, ...]:
     """Every dataset whose current stored version is withdrawn, or whose block stands
     (`datasets.dataset_block`) with no clean latest version. The current version is
     `latest_version` for one of `/v2`, and `api_heads.api_latest` for one a takedown blocked behind
-    `/api`, whose versions are in no v2 table. It is the one statement of which datasets Search shows no
-    figure of. A dataset leaves the set when its block is lifted and a clean version becomes its
-    latest, or on `/v2` by that version alone. Behind `/api` the clean version can be that of the id
-    the dataset is served under since, when an export of the code index moved it. Search withholds a figure
-    while any dataset of the set has its content (`search.families.dataset_content`), so the figure
-    returns when a clean version is the latest of every one taken down.
+    `/api`, whose versions are in no v2 table. It is the one statement of which datasets' figures
+    Search does not show. A dataset leaves the set when its block is lifted and a clean version
+    becomes its latest, or on `/v2` by that version alone. Behind `/api` the clean version can be
+    that of the id the dataset is served under since, when an export of the code index moved it.
+    Search withholds a figure while any dataset of the set has its content
+    (`search.families.dataset_content`), so the figure returns when a clean version is the latest of
+    every one taken down.
 
-    The ids of one are those `id_map` pairs, and the posted and served ids `spec_alias` pairs. An
-    id whose own current version is clean stays out, and ends the walk. The walk starts from the
-    withdrawals and blocks and follows indexes, so its cost grows with those and stays clear of the
-    number of datasets. A database without the table of blocks answers from the withdrawals
+    The ids of one dataset are those `id_map` pairs, and the posted and served ids `spec_alias`
+    pairs. An id with a clean current version stays out, and ends the walk. The walk starts from
+    the withdrawals and blocks and follows indexes, so its cost grows with those and stays clear of
+    the number of datasets. A database without the table of blocks answers from the withdrawals
     alone."""
     blocks = tx.fetch_one("SELECT to_regclass('datasets.dataset_block') IS NOT NULL AS present")
     with_blocks = blocks is not None and bool(blocks["present"])
@@ -1291,8 +1297,8 @@ def _traces(
 
 
 def _withheld_walk(*, with_blocks: bool) -> str:
-    """The `WITH` clause of `read_withdrawn_datasets`: `withdrawn` has each `id` with the `root` it is
-    reached from, a dataset whose own version or block withholds the figures."""
+    """The `WITH` clause of `read_withdrawn_datasets`: `withdrawn` has each `id` with the `root`
+    it is reached from, a dataset whose version or block withholds the figures."""
     blocked = _BLOCKED_DATASETS if with_blocks else ""
     return f"""
         WITH RECURSIVE withdrawn(id, root) AS (
@@ -1395,7 +1401,8 @@ def get_lineages(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Linea
 
 
 DATA_BUILT_AT = "data_built_at"
-"""The member of a derived version's facts that states when its data were built, an ISO 8601 time."""
+"""The member of a derived version's facts that states when its data were built, an ISO 8601
+time."""
 
 
 def stated_data_built_at(version: Version) -> datetime | None:
@@ -1429,10 +1436,11 @@ def data_built_ats(tx: Transaction, versions: Sequence[Version]) -> dict[str, da
 
 
 def oldest_built_at(tx: Transaction, read: Mapping[str, datetime]) -> dict[str, datetime | None]:
-    """When the data of the versions with the ids of `read` were built, by id, from their rows alone.
-    `read` has the `built_at` each row had when the caller read it. `None` where a row has another
-    now, where a version under one has no row, or where one was built after the version that read
-    it: it was built again since, and the date of the build that was read is not recorded."""
+    """When the data of the versions with the ids of `read` were built, by id, from their rows
+    alone. `read` has the `built_at` each row had when the caller read it. `None` where a row has
+    another now, where a version under one has no row, or where one was built after the version
+    that read it: it was built again since, and the date of the build that was read is not
+    recorded."""
     if not read:
         return {}
     rows = tx.fetch_all(
@@ -1778,11 +1786,11 @@ def insert_withdrawal(
 
 
 def drop_figures(tx: Transaction, version_ids: Sequence[str]) -> None:
-    """Take the figures out of the stored facts of the withdrawn `version_ids`: the preview rows, the
-    first, latest, lowest and highest value of each series, the sentence, and the names a calculation
-    gave its variables, which state the titles of the datasets under it, and drop the stored
-    description whole (`put_description`). The version rows stay in the store, and a read answers
-    `410` before it opens the facts."""
+    """Take the figures out of the stored facts of the withdrawn `version_ids`: the preview rows,
+    the first, latest, lowest and highest value of each series, the sentence, and the names a
+    calculation gave its variables, which state the titles of the datasets under it, and drop the
+    stored description whole (`put_description`). The version rows stay in the store, and a read
+    answers `410` before it opens the facts."""
     tx.execute(
         "UPDATE datasets.v2_version SET "
         f"facts = (facts - '{{preview,series,sentence}}'::text[]) #- '{{{BUILD},names}}', "
@@ -2010,8 +2018,8 @@ def mark_kept(tx: Transaction, version_id: str) -> bool:
 def end_keep(tx: Transaction, version_id: str, *, lifetime: timedelta) -> bool:
     """When a kept version has no live `hold` row, set its `released_at` to now, its `expires_at`
     `lifetime` later unless it is cited, and its dataset's `last_used_at` to now. Return
-    whether it did. A version never kept, or with a live `hold` row, stays as it was. The caller locks the
-    version row first (`lock_version`)."""
+    whether it did. A version never kept, or with a live `hold` row, stays as it was. The caller
+    locks the version row first (`lock_version`)."""
     return end_keeps(tx, [version_id], lifetime=lifetime)
 
 

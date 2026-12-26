@@ -1,7 +1,8 @@
-"""The codes that the steps of a run add without one of them (`absent_codes`).
+"""Finds the codes that the steps of a run lack where they add codes up (`absent_codes`).
 
-A sum over codes one of them has no data for in a year is refused. The rows a sum read are kept by
-the run (`run.CodeRows`), and checked once the tree tells which of them its steps keep.
+A sum over codes that lacks one of them in a year is refused where their code system is declared
+summable, and otherwise has a warning (`findings.CodesLacking`). The run keeps the rows that a sum
+read (`run.CodeRows`). They are checked once the tree shows which of them its steps keep.
 """
 
 from __future__ import annotations
@@ -36,8 +37,8 @@ def codes_lacking(
 ) -> AbsentCodes:
     """The codes that the steps of `computed`, and the totals they read (`Run.total_rows`), lack
     where they add codes up (`absent_codes`), in the rows they keep alone. `chooses` says that
-    a step chooses rows by their values: one it cut off may rest on a group total, so none is
-    taken as left out. A calculation among the inputs that could not be computed again
+    a step chooses rows by their values. A row it cut off may rest on a group total, so no group
+    total is taken as left out. A calculation among the inputs that could not be computed again
     (`inputs_again`) is not checked, and the check of its amounts says so.
 
     Raises:

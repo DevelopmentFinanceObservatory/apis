@@ -1,10 +1,11 @@
-"""The edit that stores the body of a component: its checks, the version it draws and the versions
-it keeps.
+"""Build the edit that stores the body of a component: its checks, the version it draws and the
+versions it keeps.
 
-`checked_body` holds a request to the contract's schema. `component_edit` makes the edit of one body,
-new or revised, and draws a new source or selection first, so that no write stores one a read would
-refuse. `merged_state` and `revision_edit` make those of a stored component. The routes
-(`component_writes`) and the items of a page (`page_items`) both build their edits here.
+`checked_body` checks a request against the contract's schema. `component_edit` makes the edit of
+one body, new or revised, and draws a new source or selection first, so that no write stores one a
+read would refuse. For a stored component, `merged_state` gives the state its patch leaves and
+`revision_edit` makes the edit. The routes (`component_writes`) and the items of a page
+(`page_items`) both build their edits here.
 """
 
 from __future__ import annotations
@@ -308,8 +309,9 @@ type Frame = tuple[str, str]
 
 
 def saved_versions(tx: Transaction, frames: Collection[Frame]) -> dict[Frame, str]:
-    """The version that each of `frames` has now, which is its own unless it was mapped from v1, in
-    one read. The frame itself stays stored, since it is what the item renders."""
+    """The version that each of `frames` has now, in one read. It is the version in the frame unless
+    the frame was mapped from v1. The frame itself stays stored, since it is what the item
+    renders."""
     mapped = pinned_versions_under(tx, frames)
     return {frame: mapped[frame].new_version if frame in mapped else frame[1] for frame in frames}
 
@@ -344,9 +346,9 @@ def original_versions(
 def fix_source(
     state: dict[str, Any], current: ComponentRevision, *, originals: Mapping[Frame, str]
 ) -> bool:
-    """Name in the source of `state` the version that `current` draws. False where it has no source
-    or names a version already. `originals` are the versions of the original frames
-    (`original_versions`).
+    """Name in the source of `state` the version that `current` draws. Returns False where `state`
+    has no source or its source already has a version. `originals` are the versions of the
+    original frames (`original_versions`).
 
     Raises:
         ProblemError: `request_invalid` where `current` draws nothing or has another source.

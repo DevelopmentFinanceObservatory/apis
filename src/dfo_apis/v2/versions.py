@@ -1,4 +1,4 @@
-"""Version bodies and version states, as routes 8 to 12 serve them.
+"""Render version bodies and judge version states, as routes 8 to 12 serve them.
 
 Routes 8 and 10 serve one body (`version_facts`): the public members of the version row's `facts`
 (`stored_facts.public_facts`) with the row's `id`, `built_at` and
@@ -16,10 +16,10 @@ read:
   `expires_at` when the row has one.
 - `cite_as`, the version's citation link outside the API major (`citations.cite_as`), under
   the public site origin.
-- `files`: each recorded file but the internal ones with its link, bytes, SHA-256 and `state`
-  `stored`, and each prepared file (`jobs.FILE_KINDS`) the version can make
-  (`v2_versions.can_make`) `pending`, with its `ready_in` (`jobs.ready_in`) while its newest
-  job is queued or running, and with none when there is no such job.
+- `files`: each file the version has or can make (`version_files`) with its link and `state`.
+  A recorded file but the internal ones is `stored`, with its bytes and SHA-256 unless it is a
+  prepared file (`jobs.FILE_KINDS`). A prepared file still to be made is `pending`, with its
+  `ready_in` (`jobs.ready_in`) while its newest job is queued or running.
 - At most `SERIES_PAGE_SIZE` entries of `series`. A version with more has a
   `next_page_token`, bound to that version, for route 10 to serve the next entries
   (`series_offset`).
@@ -28,12 +28,11 @@ A version kept from a pinned frame records no release (`release` is `None`), and
 leave `release` and `trace` out. Route 9 lists `version_ref` items: id, `built_at`,
 `data_built_at`, `release`, `retention`, `expires_at` and the version's `href`.
 
-`version_problem` names a version's state as its `410`: a withdrawal record answers
-`version_withdrawn`, or `version_replaced` with `next` reading its successor under the
-successor's dataset, read from the successor's row, and a version past its `expires_at` on
-the database clock answers `version_expired` with `next` the rebuild request
-(`rebuild_request`). A successor with no row, or one that is withdrawn or expired itself,
-leaves `next` out.
+`version_problem` names a version's state as its `410`. A withdrawal record answers
+`version_withdrawn`, or `version_replaced` with `next` reading the successor under the
+successor's dataset, read from the successor's row. A version past its `expires_at` on the
+database clock answers `version_expired` with `next` the rebuild request (`rebuild_request`). A
+successor with no row, or one that is withdrawn or expired itself, leaves `next` out.
 """
 
 from __future__ import annotations
@@ -179,9 +178,9 @@ def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
 def version_files(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, dict[str, Any]]:
     """The body's `files`: every public format (`v2_versions.STORED_KEYS`) the version can make
     (`v2_versions.can_make`). The `parquet` and the xlsx of a version with no named Parquet are
-    `pending` with no `ready_in`, an xlsx it records included (`v2_versions.names_pending`). Any
-    other recorded file is `stored`, one whose newest job is queued or running `pending` with its
-    `ready_in`, and the rest `pending` with none."""
+    `pending` with no `ready_in`, even where the version records an xlsx
+    (`v2_versions.names_pending`). Any other recorded file is `stored`, one whose newest job is
+    queued or running `pending` with its `ready_in`, and the rest `pending` with none."""
     files: dict[str, dict[str, Any]] = {}
     for file_format, stored_key in sorted(v2_versions.STORED_KEYS.items()):
         if not v2_versions.can_make(version.files, stored_key):
@@ -282,9 +281,9 @@ def _data_built_at(value: datetime | None) -> dict[str, str]:
 
 
 def is_kept(version: Version) -> bool:
-    """Whether something keeps `version`: a citation made it permanent, or it has a live
-    `hold` row, `kept_at` set and no `released_at`, since the last `hold` row to end sets
-    `released_at` and a keep clears it (`v2_versions.end_keep`, `mark_kept`)."""
+    """Whether something keeps `version`: a citation made it permanent, or it has a live `hold`
+    row. A live `hold` row shows as `kept_at` set with no `released_at`, because the last `hold` row
+    to end sets `released_at` and a keep clears it (`v2_versions.end_keep`, `mark_kept`)."""
     return version.cited_at is not None or (
         version.kept_at is not None and version.released_at is None
     )
@@ -424,7 +423,8 @@ class VersionStates:
 
 
 def version_states(tx: Transaction, version_ids: Collection[str]) -> VersionStates:
-    """The rows and the state of `version_ids`, in as many reads however many there are."""
+    """The rows and the state of `version_ids`, in a number of reads that does not grow with the
+    ids."""
     if not version_ids:
         return VersionStates({}, {}, {}, None)
     versions = v2_versions.get_versions(tx, sorted(set(version_ids)))

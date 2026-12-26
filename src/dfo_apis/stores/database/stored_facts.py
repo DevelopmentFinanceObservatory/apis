@@ -1,4 +1,5 @@
-"""The stored form of a version's facts: a `datasets.v2_version` row's `facts` column.
+"""Write and read the stored form of a version's facts, the `facts` column of a
+`datasets.v2_version` row.
 
 `stored_facts` makes the document, and every writer goes through it: the build of a base version
 (`facts.version_facts`), the build of a derived one (`derived_version.derived_facts`) and the import of a v1
@@ -8,8 +9,8 @@ knows, `data_built_at`.
 The document holds the members that routes 8 and 10 serve, and two that no route serves:
 `facts_format`, the number of this form, and `build`, what a build records for later builds and
 checks (`BuildFacts`). `public_facts` is the document without the two, and `build_facts` reads
-`build`. Both refuse a document in another format. The periods that a version resolved are in a
-column of its row alone, from which `served_periods` gives a reader's.
+`build`. Both refuse a document in another format. The periods that a version resolved are stored
+only in a column of its row. `served_periods` gives a reader's periods from that column.
 
 A new private member is a field of `BuildFacts`. Its writer sets the field and its reader takes it
 from `build_facts`.
@@ -32,15 +33,15 @@ FACTS_FORMAT = 2
 
 BUILD_RULES = 1
 """The version of the rules by which a build makes rows. It is raised with a change of code that can
-give a dataset other rows from the same reads. Each version states the one it was made under
-(`BuildFacts.rules`): the latest version of a dataset with a lower one is built again
-(`staleness.StaleReason.RULES`), and a rebuild of one by its id builds under today's. The rules of
-the check for a double count, which change no rows, have a number of their own
+give a dataset other rows from the same reads. Each version states the number it was made under
+(`BuildFacts.rules`). A dataset whose latest version has a lower number is built again
+(`staleness.StaleReason.RULES`), and a rebuild of a version by its id builds under the current
+number. The rules of the check for a double count, which change no rows, have a number of their own
 (`memberships.SHARED_AMOUNTS_RULES`)."""
 
 AMOUNT_COLUMNS = ("part_value", "whole_value")
-"""The names by which a version of the rows of a share has the two amounts of each, in its
-preview and in the files that a reader gets. They are no dimension of the rows."""
+"""The names under which a version whose rows are shares holds the two amounts of each share, in its
+preview and in the files that a reader gets. They are not dimensions of the rows."""
 
 BUILD = "build"
 """The member of the document that holds `BuildFacts`."""
@@ -49,8 +50,8 @@ type YearRuns = tuple[tuple[int, int], ...]
 """Years as the first and last of each run of them."""
 
 SERVED_PERIODS = "served"
-"""The member of a base version's `resolved_periods` that has what a reader gets of them. The others
-are what a rebuild reads under."""
+"""The member of a base version's `resolved_periods` that holds what a reader gets of them. A
+rebuild reads under the other members."""
 
 _DERIVED_PERIODS = ("period", "rule", "left_out", "from")
 """The members of a calculation's `resolved_periods` that a reader gets."""
@@ -285,10 +286,10 @@ def stored_facts(
     amounts_unit: Mapping[str, object] | None = None,
     build: BuildFacts,
 ) -> dict[str, object]:
-    """The document a version stores. A member given as `None`, and `warnings` with none, is left
-    out, but for `unit`, whose `None` says that the rows are in several units or name none.
-    `amounts_unit` is stated, `None` included, where the version `has_amounts`
-    (`AMOUNT_COLUMNS`)."""
+    """The document a version stores. A member given as `None` is left out, as are empty
+    `warnings`. `unit` is always stated, and its `None` says that the rows are in several units or
+    name none. `amounts_unit` is stated only where the version `has_amounts` (`AMOUNT_COLUMNS`),
+    `None` included."""
     members: dict[str, object] = {
         "release": release,
         "sentence": sentence or None,
@@ -318,9 +319,9 @@ _OF_THE_STATEMENT = ("rules", "check", "findings")
 
 @dataclass(frozen=True, slots=True)
 class Caution:
-    """A caution of a version: the `warning` that a route serves, and the `finding` it words. The
-    sentence is made from the `params` of the warning, so a rule on what was found reads the finding
-    and the `code`."""
+    """A caution of a version: the `warning` that a route serves, and the `finding` that the
+    warning words. The warning's sentence is made from its `params`, so a rule on what was found
+    reads the `finding` and the warning's `code`."""
 
     warning: Mapping[str, Any]
     finding: FindingFacts
@@ -351,8 +352,8 @@ def findings_of(cautions: Sequence[Caution]) -> tuple[FindingFacts, ...]:
 @dataclass(frozen=True, slots=True)
 class Statement:
     """What a version states of its figures that another build of the same rows can state
-    otherwise: its `cautions`, the `rules` of that build, and how the check of its amounts ended. Every other member is bound to the rows or to
-    the files, which print it."""
+    otherwise: its `cautions`, the `rules` of its build, and how the check of its amounts ended.
+    Every other member of the stored facts is bound to the rows or to the files, which print it."""
 
     cautions: Sequence[Caution] = ()
     rules: int = 0
@@ -388,8 +389,8 @@ class Statement:
 
 def bound_facts(facts: Mapping[str, object]) -> BuildFacts:
     """What the build with the stored `facts` recorded of its rows and files, which name their units
-    by it: all but the members of its `Statement` and the `names`, which the files of a version have
-    as its first build worded them."""
+    by it. The members of its `Statement` and the `names` are left blank. The files of a version
+    have the `names` as its first build worded them."""
     blank = BuildFacts()
     return build_facts(facts).model_copy(
         update={name: getattr(blank, name) for name in (*_OF_THE_STATEMENT, "names")}
@@ -413,9 +414,9 @@ def public_facts(facts: Mapping[str, object]) -> dict[str, object]:
 
 
 def served_periods(resolved: Mapping[str, object] | None) -> Mapping[str, object] | None:
-    """The `resolved_periods` that a reader gets of a version whose row has those `resolved`, `None`
-    where it states none: a base version's under `SERVED_PERIODS`, and a calculation's own but for
-    the newer period that a caution tells of."""
+    """The `resolved_periods` that a reader gets of a version whose row has those `resolved`, or
+    `None` where there are none to state. A base version's are those under `SERVED_PERIODS`. A
+    reader gets the periods of a calculation without the newer period that a caution tells of."""
     if resolved is None:
         return None
     if SERVED_PERIODS in resolved:

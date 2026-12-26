@@ -230,9 +230,10 @@ class _Partners:
 @dataclass(frozen=True, kw_only=True)
 class _Search:
     """Some amounts and what their codes stand for. `codes` has a row for each amount: its cell,
-    side, its `_MARKS`, `_NOUGHT` where any amount is 0, and a code for each of `names`, the columns compared. `texts` has the text
-    of each code, from 1, and 0 is a cell with none. `partly` are the columns that a cell of the
-    code 0 may still state, each with the column of what it states (`_of_families`)."""
+    side, its `_MARKS`, `_NOUGHT` where any amount is 0, and a code for each of `names`, the
+    columns compared. `texts` has the text of each code, from 1, and 0 is a cell with none.
+    `partly` are the columns that a cell of the code 0 may still state, each with the column of
+    what it states (`_of_families`)."""
 
     codes: pa.Table
     names: tuple[str, ...]
@@ -277,8 +278,9 @@ def shared_amount(
     taken_away: bool = False,
     beside: SeriesCheck | None = None,
 ) -> Checked[CountedTwice]:
-    """What a cell of `added` counts twice, the surest found. With `taken_away`, what it takes away twice. `beside` is the check of the same amounts by
-    their series: an overlap that an amount of another series may take away could not be checked."""
+    """What a cell of `added` counts twice, the surest found. With `taken_away`, what it takes
+    away twice. `beside` is the check of the same amounts by their series. An overlap that an
+    amount of another series may take away could not be checked."""
     search = _coded(added, turned=taken_away)
     if beside is not None:
         search = _ranked(_noughts_once(search))
@@ -611,8 +613,8 @@ def same_years(
     has `counted` and, by its number in `sums`, what the `whole` of each adds. The years cancel, as
     those of a debt and of the income of the country that owes it do, and the value is an average.
 
-    Every series of each place, recipient and breakdown, on either side, has to have all of the years. Which
-    donors gave in a year is no matter, since one that did not is none of its sum."""
+    Every series of each place, recipient and breakdown, on either side, has to have all of the
+    years. Which donors gave in a year is no matter, since one that did not is none of its sum."""
     parts = [*counted, *whole]
     if not all(TIME_PERIOD_COLUMN in part.source.column_names for part in parts):
         return pa.array([], pa.int32())
@@ -1188,9 +1190,9 @@ class _Pairs:
         unsure: bool,
     ) -> tuple[CountedTwice | None, Cut | None]:
         """What two amounts of `periods` count twice beside what is taken `away`, and why the rest
-        is not known, `None` where it is. They share the days from the start of the later of the two. `held` are the
-        amounts of the first period. `unsure` says
-        that a value may add but one of the two."""
+        is not known, `None` where it is. The two amounts share the days from the start of the
+        later period. `held` are the amounts of the first period. `unsure` says that a value may
+        add but one of the two."""
         when, then = (self.search.text(TIME_PERIOD_COLUMN, code) or "" for code in periods)
         start = _later_start(when, then)
         key, against = one[0], other[0]
@@ -2173,9 +2175,9 @@ class _Kin:
 
 @dataclass(frozen=True, slots=True)
 class _Box:
-    """The amounts of a cell, with no difference between them, that differ in their series alone: `series` has the bit of each.
-    `side` is that of amounts in doubt, from 1, of which a value counts one, and 0 for the rest. An
-    amount taken away more than once is in as many boxes."""
+    """The amounts of a cell, with no difference between them, that differ in their series alone.
+    `series` has the bit of each. `side` is that of amounts in doubt, from 1, of which a value
+    counts one, and 0 for the rest. An amount taken away more than once is in as many boxes."""
 
     cell: int
     period: int

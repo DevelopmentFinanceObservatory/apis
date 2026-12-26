@@ -16,13 +16,13 @@ it or after it:
    names in the same transaction, so a version further up the lineage was withdrawn exactly
    when the direct input was. A takedown that comes after this transaction finds this
    version's row in its closure. A base version has no inputs. A `latest` build refused for
-   the `cv_` it builds read the sources as they stand and found the withdrawn bytes, so it
-   observes the head as step 6 does when the `cv_` has a row in the dataset, and when the
-   head moved it counts as the dataset's check: `checked_at` becomes the build's `read_at`
-   and the stale mark is cleared when it was set at or before it, so a takedown's stale mark
-   costs one build and route 8 then answers the `410` without building again. A newer head,
-   a `cv_` whose row is gone, or a withdrawal the `cv_` inherits from an input
-   (`Withdrawal.inherited_from`), leaves the head, `checked_at` and the stale mark: an
+   the `cv_` it builds read the sources as they stand and found the withdrawn bytes. It
+   therefore observes the head as step 6 does when the `cv_` has a row in the dataset. When
+   the head moved, this counts as the dataset's check: `checked_at` becomes the build's
+   `read_at` and the stale mark is cleared when it was set at or before it. So a takedown's
+   stale mark costs one build and route 8 then answers the `410` without building again. A
+   newer head, a `cv_` whose row is gone, or a withdrawal the `cv_` inherits from an input
+   (`Withdrawal.inherited_from`), leaves the head, `checked_at` and the stale mark, since an
    inherited refusal says nothing about the sources the build read. When the head's own version
    is withdrawn and no block refuses its builds, the head is then recorded as kept
    (`_space_withdrawn_head`), so the next build is due a window later
@@ -32,8 +32,9 @@ it or after it:
    build writes no objects. This check stays for a takedown that commits in between.
    The block a takedown puts on the dataset (`dataset_ids.build_block`) refuses a build
    whose `cv_` is not withdrawn too, when the dataset, one it is derived from, or one that reads
-   the same content under another id is blocked, or was until after the build's `read_at`. Takedown writes the block under the retention lock
-   held exclusive, so a build that began before a takedown publishes before it or not at all.
+   the same content under another id is blocked, or was until after the build's `read_at`.
+   Takedown writes the block under the retention lock held exclusive, so a build that began
+   before a takedown publishes before it or not at all.
    Such a refusal observes nothing: the head, `checked_at` and the stale mark stay. Under a
    block every refusal here is `410 version_withdrawn`, for a replaced version too
    (`admission.build_refusal`, the rule of this whole step).
@@ -81,7 +82,8 @@ it or after it:
    figures (`v2_versions.restate`): the warnings, how the check of its amounts ended and the periods
    it resolved. Its rows, its files and the facts the files rest on stay. A build whose own check
    failed does not state it over a check that was settled (`_leaves_settled`), and a repair of the
-   files keeps the settled one too. Either way its cautions of figures listed as wrong are stated. One that took the countries with data does not complete a row
+   files keeps the settled one too. Either way its cautions of figures listed as wrong are
+   stated. A build that took the countries with data does not complete a row
    that no release built. A version issued again takes this build whole: its
    withdrawal moves to the history (`takedown_causes.end`), and an unexpired row, whose files are
    tombstones and whose facts lost their figures, is replaced as one with a lost object is.
@@ -108,11 +110,10 @@ it or after it:
    may have moved to another head meanwhile. The caller dispatches it after the commit
    (`Published.pass_job`).
 8. The file jobs, when this publication wrote the files of the version row, one it inserted,
-   refreshed or repaired: one `pending`
-   row per prepared file, xlsx and bundle (`jobs.insert_file_jobs`), which the caller
-   dispatches after the commit (`Published.file_jobs`). Route 8 lists those files as
-   `pending` until the worker records them in `files`. A crash between the commit and the
-   dispatch leaves the rows for the `recover` task (`dispatch.recover_jobs`).
+   refreshed or repaired: one `pending` row per prepared file, xlsx and bundle
+   (`jobs.insert_file_jobs`), which the caller dispatches after the commit (`Published.file_jobs`).
+   Route 8 lists those files as `pending` until the worker records them in `files`. A crash between
+   the commit and the dispatch leaves the rows for the `recover` task (`dispatch.recover_jobs`).
 9. The job, `succeeded` with the `cv_` as its result (`jobs.complete_job`).
 
 A `latest` build that took the countries with data because a read of the full list of places
@@ -218,7 +219,8 @@ class BuiltVersion:
     the ids the rows had before a definition that leaves party totals out cut them, under the
     dataset that keeps them and under this one. A takedown behind `/api` withdraws the rows under
     the ids of their own dataset, which need not be the one that keeps the totals. The withdrawal
-    of any refuses the build as an input's does, unless a lift named that id. `cut` says whether the cut left a row out."""
+    of any refuses the build as an input's does, unless a lift named that id. `cut` says whether
+    the cut left a row out."""
 
     dataset_id: str
     version_id: str
@@ -250,17 +252,16 @@ class BuiltVersion:
 @dataclass(frozen=True)
 class Published:
     """The version a job published. `inserted` says whether this publication wrote its row,
-    `refreshed` whether it rewrote an expired row, `completed` whether it completed a row no
-    release built, `repaired` whether it replaced the files of a row whose recorded object went
-    missing or whose withdrawal it ended, and `latest` whether the version is the
-    dataset's latest afterwards.
-    `file_jobs` are the version's live file jobs when this publication inserted, refreshed or
-    repaired the row, for the caller to dispatch, and empty otherwise. `pass_job` is the pass
-    job to the version when this publication moved the head of a dataset that live share slots
-    keep a version of, for the caller to dispatch too, and `None` otherwise.
-    `component_pass_job` is the independent pass over live component subscribers. `kept` says
-    whether the build left the head in place, and the version is then the head's, whose build
-    began reading its sources `head_age` before."""
+    `refreshed` whether it rewrote an expired row, `completed` whether it completed a row no release
+    built, `repaired` whether it replaced the files of a row whose recorded object went missing,
+    whose withdrawal it ended or whose facts of its rows differ (`stored_facts.bound_facts`), and
+    `latest` whether the version is the dataset's latest afterwards. `file_jobs` are the version's
+    live file jobs when this publication inserted, refreshed or repaired the row, for the caller to
+    dispatch, and empty otherwise. `pass_job` is the pass job to the version when this publication
+    moved the head of a dataset that live share slots keep a version of, for the caller to dispatch
+    too, and `None` otherwise. `component_pass_job` is the independent pass over live component
+    subscribers. `kept` says whether the build left the head in place, and the version is then the
+    head's, whose build began reading its sources `head_age` before."""
 
     version_id: str
     inserted: bool
@@ -626,7 +627,8 @@ def _refuse(
     withdrawal the `cv_` inherits from an input, or one of an input, observes nothing. The head
     can only name a version row of its dataset, so a `cv_` with no such row observes
     nothing. A `latest` build that observed nothing over a withdrawn head starts that head's
-    window (`_space_withdrawn_head`). A build that keeps the head (`_keep_full_head`) refuses nothing."""
+    window (`_space_withdrawn_head`). A build that keeps the head (`_keep_full_head`) refuses
+    nothing."""
     kept = _keep_full_head(tx, job=job, observation=observation)
     if kept is not None:
         return kept
@@ -673,9 +675,10 @@ def _keepable(
     tx: Transaction, *, job: Job, observation: v2_versions.Observation
 ) -> tuple[str, ...]:
     """The head version `_keep_full_head` can complete `job` with, or the version a rebuild was to
-    give again, whose row the end of the job can write (`amounts_check.record_unmade_check`), for the
-    caller to lock with its other version rows: the job names the first through a foreign key, and every
-    transaction locks version rows in id order, before the dataset row."""
+    give again, whose row the end of the job can write (`amounts_check.record_unmade_check`).
+
+    The caller locks it with its other version rows: the job names the head version through a
+    foreign key, and every transaction locks version rows in id order, before the dataset row."""
     if job.mode.startswith(REBUILD_MODE_PREFIX):
         return (job.mode.removeprefix(REBUILD_MODE_PREFIX),)
     if job.mode != "latest" or not observation.scope_unsettled:
@@ -799,12 +802,12 @@ def _write_version(
     copied: bool,
     lost: Mapping[FileFormat, RecordedFile] | None,
 ) -> _Written | v2_versions.Withdrawal:
-    """Insert the version row, rewrite an expired one, complete an unexpired one no release
-    built, or repair an unexpired one that still records `lost` or knows its rows by other facts
-    (`stored_facts.bound_facts`). A withdrawal that `_withdrawn` let pass ends first, and an
-    unexpired row then takes the build whole. Returns what it did, or the version's withdrawal when
-    a takedown committed while this waited on the row lock. A refresh or a repair fails the
-    version's live file jobs in the same transaction.
+    """Insert the version row, rewrite an expired one, complete an unexpired one no release built,
+    or repair an unexpired one that still records `lost` or knows its rows by other facts
+    (`stored_facts.bound_facts`). A withdrawal whose every cause a lift freed ends first
+    (`takedown_causes.end`), and an unexpired row then takes the build whole. Returns what it did,
+    or the version's withdrawal when a takedown committed while this waited on the row lock. A
+    refresh or a repair fails the version's live file jobs in the same transaction.
 
     Each of the four writes stores the build's description. A rewrite with none leaves the one the
     row has, since the equal `cv_` proves equal rows, but a version issued again after its
