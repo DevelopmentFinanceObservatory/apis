@@ -684,6 +684,7 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
         if edit.legacy is not None or not has_account(edit.owner)
         else tuple(sorted(set(edit.saved_versions).intersection(versions))),
         keep=keep,
+        require_keep="answer" in edit.editing_state,
         keep_existing=edit.operation == "switch" or edit.preserve_legacy_hold,
         checked=edit.retention_checked,
         moving=edit.operation == "move",

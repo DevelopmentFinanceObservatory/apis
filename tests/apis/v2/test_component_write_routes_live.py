@@ -4723,3 +4723,112 @@ def test_a_page_of_many_cards_runs_the_statements_of_a_page_of_few(
         lookups[count] = sum("pinned_version_map" in sql for sql in ran)
     # The page of 3 saves one drawing and the page of 24 saves eight.
     assert lookups[3] == lookups[24] > 0
+
+
+def _answer_page(dataset, version=None):
+    part = {"part_index": 0, "dataset": dataset, "question": "Aid"}
+    if version is not None:
+        part["version"] = version
+    return {"kind": "page", "answer": {"query": "Aid by year", "parts": [part]}}
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+def test_answer_page_keeps_only_the_versions_it_names(
+    store, presentation, tmp_path, monkeypatch, snapshot
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    body = _answer_page(rig.dataset, version if snapshot else None)
+    headers = {**owner, "Idempotency-Key": "answer-page-create"}
+    made = client.post(_PATH, json=body, headers=headers)
+    assert made.status_code == 201, made.text
+    page = made.json()
+    assert not schema_errors("ComponentStored", page)
+    assert page["kind"] == "page" and page["items"] == []
+    path = made.headers["location"]
+    repeat = client.post(_PATH, json=body, headers=headers)
+    assert repeat.status_code == 200 and repeat.json()["id"] == page["id"]
+    opened = client.get(path)
+    assert opened.status_code == 200, opened.text
+    assert not schema_errors("Component", opened.json())
+    assert opened.json()["answer"] == page["answer"]
+    part = page["answer"]["parts"][0]
+    assert part["dataset"] == rig.dataset
+    assert page["live"] is (not snapshot)
+    if snapshot:
+        assert part["version"] == version
+        assert part["artifact_digest"].startswith("sha256:")
+        assert _component_holds(version) == {page["id"]}
+    else:
+        assert "version" not in part and "artifact_digest" not in part
+        assert not _component_holds(version)
+    read = client.get(path, headers=owner)
+    deleted = client.delete(path, headers={**owner, "If-Match": read.headers["etag"]})
+    assert deleted.status_code in (200, 204), deleted.text
+    assert client.get(path).status_code in (404, 410)
+    assert not _component_holds(version)
+
+
+def test_answer_page_refuses_mixed_parts_and_nested_items(
+    store, presentation, tmp_path, monkeypatch
+):
+    client, rig = _writer_client(store, presentation, tmp_path)
+    owner = install_signer(tmp_path, monkeypatch)()
+    body = _answer_page(rig.dataset)
+    part = body["answer"]["parts"][0]
+    for invalid in (
+        {**body, "items": []},
+        {**body, "kind": "note"},
+        {**body, "published": False},
+        {**body, "answer": {"query": " ", "parts": [part]}},
+        {**body, "answer": {"query": "Aid", "parts": [part, part]}},
+        {
+            **body,
+            "answer": {
+                "query": "Aid",
+                "parts": [part, {**part, "part_index": 1, "version": "cv_" + "1" * 32}],
+            },
+        },
+    ):
+        result = client.post(_PATH, json=invalid, headers=owner)
+        assert (result.status_code, result.json()["code"]) == (400, "request_invalid")
+    assert _component_count() == 0
+
+
+def test_answer_page_refuses_a_snapshot_when_the_guest_cannot_keep_every_part(
+    store, presentation, tmp_path, monkeypatch
+):
+    guest = install_signer(tmp_path, monkeypatch)(
+        tier="guest", sub=GUEST, scope="components", adr=ADDRESS
+    )
+    client, rig = _writer_client(store, presentation, tmp_path, open_pins=0)
+    version = version_fixtures._built(rig)["id"]
+    body = _answer_page(rig.dataset, version)
+    refused = client.post(_PATH, json=body, headers=guest)
+    assert (refused.status_code, refused.json()["code"]) == (503, "service_unavailable"), (
+        refused.text
+    )
+    assert not _component_holds(version)
+    assert _component_count() == 0
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+def test_answer_page_rechecks_a_takedown_even_with_an_old_validator(
+    store, presentation, tmp_path, monkeypatch, snapshot
+):
+    client, rig = _writer_client(store, presentation, tmp_path)
+    owner = install_signer(tmp_path, monkeypatch)()
+    version = version_fixtures._built(rig)["id"]
+    body = _answer_page(rig.dataset, version if snapshot else None)
+    made = client.post(_PATH, json=body, headers=owner)
+    assert made.status_code == 201, made.text
+    path = made.headers["location"]
+    read = client.get(path)
+    assert read.status_code == 200 and read.headers["cache-control"] == "no-store, no-transform"
+    with store.transaction() as tx:
+        insert_withdrawal(tx, version_id=version, withdrawn_by="operator", reason="takedown")
+    for headers in ({}, {"If-None-Match": read.headers["etag"]}):
+        gone = client.get(path, headers=headers)
+        assert (gone.status_code, gone.json()["code"]) == (410, "version_withdrawn")
+        assert "answer" not in gone.json()

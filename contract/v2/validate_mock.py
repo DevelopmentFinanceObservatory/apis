@@ -297,6 +297,94 @@ TOKEN = {"Authorization": "Bearer eyJhbGciOiJFUzI1NiIs.trial"}
 JSON = {"Content-Type": "application/json"}
 
 
+def probe_answer_pages(http: httpx.Client, sid: str, cv: str) -> None:
+    version_path = f"/v2/datasets/{sid}/versions/{cv}"
+    before = http.get(version_path).raise_for_status().json()
+    part = {"part_index": 0, "dataset": sid, "question": None}
+    versioned = {**part, "version": cv}
+
+    def create(parts: list[dict], *, key: str | None = None) -> httpx.Response:
+        return http.post(
+            "/v2/components",
+            headers=TOKEN | {"Idempotency-Key": key or token_urlsafe(18)},
+            json={"kind": "page", "answer": {"query": "ODA", "parts": parts}},
+        )
+
+    live = create([part])
+    assert live.status_code == 201, live.text
+    live_body = live.json()
+    assert live_body["live"] and live_body["items"] == []
+    assert live_body["answer"]["parts"] == [part]
+    live_read = http.get(f"/v2/components/{live_body['id']}").raise_for_status()
+    assert live_read.headers["cache-control"].split(", ")[0] == "no-store"
+    assert live_read.json()["answer"] == live_body["answer"]
+    assert http.get(version_path).raise_for_status().json()["retention"] == before["retention"]
+
+    for parts in ([part, part], [part, {**versioned, "part_index": 1}]):
+        refused = create(parts)
+        assert refused.status_code == 400 and refused.json()["code"] == "request_invalid", (
+            refused.text
+        )
+        assert refused.json()["pointer"] == "/answer/parts"
+
+    key = token_urlsafe(18)
+    snapshot = create([versioned, {**versioned, "part_index": 3}], key=key)
+    assert snapshot.status_code == 201, snapshot.text
+    body = snapshot.json()
+    assert not body["live"] and body["items"] == []
+    digest = f"sha256:{before['files']['csv']['sha256']}"
+    expected = [{**versioned, "part_index": index, "artifact_digest": digest} for index in (0, 3)]
+    assert body["answer"]["parts"] == expected
+    assert http.get(version_path).raise_for_status().json()["retention"] == "kept"
+    repeated = create([versioned, {**versioned, "part_index": 3}], key=key)
+    assert repeated.status_code == 200 and repeated.json()["id"] == body["id"]
+
+    path = f"/v2/components/{body['id']}"
+    current = http.get(path, headers=TOKEN).raise_for_status()
+    assert current.json()["answer"] == body["answer"]
+    edit_headers = TOKEN | {"If-Match": current.headers["etag"]}
+    patched = http.patch(
+        path,
+        json={"title": "Changed"},
+        headers=edit_headers | {"Content-Type": "application/merge-patch+json"},
+    )
+    fixed = http.post(f"{path}/fix", json={}, headers=edit_headers)
+    for refused in (patched, fixed):
+        assert refused.status_code == 400 and refused.json()["code"] == "request_invalid", (
+            refused.text
+        )
+    removed = http.delete(path, headers=edit_headers).raise_for_status()
+    assert removed.json()["withdrawn"] is True
+    gone = http.get(path)
+    assert gone.status_code == 410 and gone.json()["code"] == "component_withdrawn"
+
+
+def probe_saved_frame_reference(http: httpx.Client, ids: dict) -> None:
+    sid, cv = ids["ke_ug"], ids["ke_ug_cv"]
+    root = "/internal/presentation/datasets"
+    path = f"{root}/{sid}/versions/{cv}/reference"
+    proof = {"X-DFO-Principal": "trial-refresh"}
+
+    denied = http.get(path, headers=TOKEN)
+    assert denied.status_code == 401 and denied.json()["code"] == "unauthenticated"
+    denied = http.get(path, headers={"X-DFO-Principal": "trial-no-grant"})
+    assert denied.status_code == 403 and denied.json()["code"] == "forbidden"
+
+    known = http.get(path, headers=proof).raise_for_status()
+    assert known.json() == {"dataset": sid, "version": cv}
+    assert known.headers["cache-control"] == "no-store"
+    for pair in (
+        f"{ids['sector']}/versions/{cv}",
+        f"{sid}/versions/{ids['ke_ug_old']}",
+        f"ops_{'1' * 32}/versions/ocv_{'2' * 32}",
+    ):
+        unknown = http.get(f"{root}/{pair}/reference", headers=proof)
+        assert unknown.status_code == 404 and unknown.json()["code"] == "version_unknown"
+        assert "location" not in unknown.headers
+    wrong_method = http.post(path, headers=proof)
+    assert wrong_method.status_code == 405 and wrong_method.headers["allow"] == "GET"
+
+
 def run_probes(base: str, world: str) -> None:
     """Call every operation of the document once, in the journeys' world, beside the request
     checks each route runs. check_http judges each response and `uncovered` the coverage."""
@@ -348,6 +436,8 @@ def run_probes(base: str, world: str) -> None:
         call("GET", "/v2/graph/node", params={"kind": "place"})
         call("GET", "/v2/graph/node/detail", params={"id": "country/KEN"})
         call("GET", "/v2/graph/node/members", params={"id": "dc/g/DAC", "relation": "includes"})
+        probe_saved_frame_reference(http, ids)
+        probe_answer_pages(http, sid, cv)
         made = create({"kind": "source", "source": {"dataset": sid, "version": cv}})
         cid = made.json()["id"]
         call("GET", "/v2/components", params={"owner": "me"}, headers=TOKEN)

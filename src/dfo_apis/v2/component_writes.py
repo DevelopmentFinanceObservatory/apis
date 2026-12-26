@@ -68,6 +68,7 @@ from dfo_apis.v2.component_access import (
     withdrawal_validator,
     writable_component,
 )
+from dfo_apis.v2.component_answers import prepare_answer
 from dfo_apis.v2.component_edits import (
     checked_body,
     component_edit,
@@ -405,7 +406,7 @@ def _create_or_replay(
     window: Window,
     stored: StoredAnswer,
 ) -> None:
-    body = {"published": True, **payload}
+    body: dict[str, Any] = {"published": True, **payload}
     if body.get("listed") is False:
         body.pop("listed")
     body_hash = request_key(body)
@@ -438,8 +439,10 @@ def _create_or_replay(
         creates = [member.create for member in members if member.create is not None]
         if "items" in body:
             body["items"] = [item.id for item in items]
-        root = component_edit(runtime=runtime, caller=caller, body=body, key=key, items=items)
         update: dict[str, Any] = {"body_hash": body_hash}
+        if "answer" in body:
+            body["answer"], update["versions"] = prepare_answer(runtime.store, body["answer"])
+        root = component_edit(runtime=runtime, caller=caller, body=body, key=key, items=items)
         if creates:
             update["component_id"] = mint_v2_component_id()
         if saved := {member.version for member in members if member.version is not None}:
@@ -585,6 +588,10 @@ def _revise(
     check_listed(caller, payload)
     curates = payload.keys() == {"listed"}
     component = writable_component(presentation, caller, component_id, curates=curates)
+    if "answer" in component.editing_state:
+        raise ProblemError(
+            "request_invalid", detail="To change a shared answer, create a new page."
+        )
     match = _if_match(request)
     key = request_key([component_id, match, payload])
 
@@ -651,6 +658,10 @@ def _fix(
     """Fix a live component on the version it draws, and on a page each item the caller owns, in
     one batch."""
     component = writable_component(presentation, caller, component_id)
+    if "answer" in component.editing_state:
+        raise ProblemError(
+            "request_invalid", detail="To change a shared answer, create a new page."
+        )
     strict = "require_snapshot" in payload
     if strict and component.kind != "page":
         raise ProblemError(

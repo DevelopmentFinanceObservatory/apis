@@ -82,6 +82,7 @@ from dfo_apis.v2.component_access import (
     withdrawal_validator,
     withdrawn,
 )
+from dfo_apis.v2.component_answers import withdrawn_answers
 from dfo_apis.v2.component_compatibility import legacy_card_projection, read_legacy_card_record
 from dfo_apis.v2.component_export import component_csv, component_png
 from dfo_apis.v2.component_page import (
@@ -221,9 +222,11 @@ def _list(
         details = stored_revisions(tx, page)
     if not mine:
         page = without_withdrawn_titles(page, presentation=store, datasets=datasets)
+    withdrawn = withdrawn_answers(datasets, page)
     bodies = [
         revision_body(replace(read, revision=row), private=mine)
         for read, row in zip(details, page, strict=True)
+        if row.id not in withdrawn
     ]
     mark_withdrawn_history(bodies, store=datasets)
     items = [response_body(item) for item in bodies]
@@ -408,6 +411,8 @@ def _get(
         if access is not None:
             access.resolve(selected, caller)
         read = read_component(tx, selected, expand=expand)
+    if "answer" in selected.editing_state and withdrawn_answers(runtime.store, [selected]):
+        raise ProblemError("version_withdrawn")
     read = read.titled(presentation=store, datasets=runtime.store)
     selected = read.component.revision
     frozen_revision = (not selected.current and format_ != "json") or (
@@ -465,7 +470,7 @@ def _get(
     passing = any(problem["action"] == "retry" for problem in body.get("problems", ()))
     cache = (
         CacheClass.NO_STORE
-        if etag_state is not None or not selected.public or passing
+        if etag_state is not None or not selected.public or passing or "answer" in body
         else CacheClass.SHORT
         if selected.current or expand or "payload" in body
         else CacheClass.STORED

@@ -151,6 +151,7 @@ def digest_tag(content: bytes) -> str:
 
 STATE_HEX = 16
 CURATOR_TOKEN = "trial-curator"
+REFRESH_PRINCIPAL = "trial-refresh"
 ENVELOPE_BYTES = 2 * 1024 * 1024
 PAGE_BYTES = 8 * 1024 * 1024
 OWNER_TAG = re.compile(rf'"([0-9a-f]{{{STATE_HEX}}})(?:[0-9a-f]{{64}})?"')
@@ -745,20 +746,19 @@ def series_chunk(world: World, vid: str, entry: dict, token: str) -> dict:
 
 
 def retention_of(world: World, vid: str, entry: dict) -> dict:
-    """retention, and expires_at exactly when it is temporary (Retention, RetentionRule). A
-    citation makes a version permanent, and it stays when the citation is withdrawn. A
-    component keeps the version it draws. The mock's day has no kept versions left for a caller
-    without a token, whose component keeps nothing."""
+    """A citation keeps a version permanently. Active snapshots hold their named versions."""
     if entry.get("permanent", False) or vid in world.cited:
         return {"retention": "permanent"}
-    held = any(
-        c.get("owner")
-        and c["revs"][-1].get("drawn_on", {}).get("version") == vid
-        and not c.get("withdrawn")
-        for c in world.components.values()
-    )
-    if entry.get("kept", False) or held:
+    if entry.get("kept", False):
         return {"retention": "kept"}
+    for component in world.components.values():
+        if component.get("withdrawn"):
+            continue
+        revision = component["revs"][-1]
+        if component.get("owner") and revision.get("drawn_on", {}).get("version") == vid:
+            return {"retention": "kept"}
+        if any(part.get("version") == vid for part in revision.get("answer", {}).get("parts", [])):
+            return {"retention": "kept"}
     return {"retention": "temporary", "expires_at": entry["expires_at"]}
 
 
@@ -2036,7 +2036,10 @@ def component_view(world: World, component: dict, revision: int | None = None) -
         # Retention is read when the component is, as the version's is.
         drawn |= retention_of(world, drawn["version"], entry)
     if body["kind"] == "page":
-        body["live"] = has_live_item(world, body.get("items", []), pins)
+        if answer := body.get("answer"):
+            body["live"] = "version" not in answer["parts"][0]
+        else:
+            body["live"] = has_live_item(world, body.get("items", []), pins)
     body["revisions"] = [
         {"revision": r["revision"], "created_at": r["created_at"]}
         | ({"version": r["drawn_on"]["version"]} if "drawn_on" in r else {})
@@ -2123,7 +2126,17 @@ def new_component(ctx: Ctx, data: dict, drawn: dict) -> dict:
         "revision": 1,
         **{
             k: data[k]
-            for k in ("view", "title", "text", "source", "select", "items", "layout", "_pins")
+            for k in (
+                "view",
+                "title",
+                "text",
+                "source",
+                "select",
+                "items",
+                "layout",
+                "_pins",
+                "answer",
+            )
             if k in data
         },
         **drawn,
@@ -2152,6 +2165,51 @@ def new_component(ctx: Ctx, data: dict, drawn: dict) -> dict:
     if not owner:
         ctx.world.components_today += 1
     return component
+
+
+def answer_withdrawn(world: World, answer: dict) -> bool:
+    for part in answer["parts"]:
+        vid = part.get("version") or newest_of(world, part["dataset"])
+        entry = world.version(vid) if vid else None
+        if entry and entry["state"] not in {"available", "expired"}:
+            return True
+    return False
+
+
+def prepare_answer(ctx: Ctx, answer: dict) -> tuple[dict | None, Response | None]:
+    parts = answer["parts"]
+    if len({part["part_index"] for part in parts}) != len(parts):
+        return None, ctx.problem(
+            "request_invalid", "Each answer position must be distinct.", pointer="/answer/parts"
+        )
+    fixed = "version" in parts[0]
+    if any(("version" in part) != fixed for part in parts):
+        return None, ctx.problem(
+            "request_invalid",
+            "Name a version for every snapshot part and none for a live answer.",
+            pointer="/answer/parts",
+        )
+    for dataset in dict.fromkeys(part["dataset"] for part in parts):
+        if not ctx.world.dataset(dataset):
+            return None, dataset_unknown(ctx, dataset)
+    if not fixed:
+        if answer_withdrawn(ctx.world, answer):
+            return None, ctx.problem("version_withdrawn", "A live part's version was withdrawn.")
+        return answer, None
+
+    digests = {}
+    captured = []
+    for part in parts:
+        dataset, vid = part["dataset"], part["version"]
+        entry, bad = version_or_problem(ctx, dataset, vid)
+        if bad:
+            return None, bad
+        if "csv" not in entry["files"]:
+            return None, ctx.problem("version_expired", "The version has no CSV to share.")
+        if vid not in digests:
+            digests[vid] = hashlib.sha256(file_bytes(ctx.world, vid, entry, "csv")).hexdigest()
+        captured.append({**part, "artifact_digest": f"sha256:{digests[vid]}"})
+    return {**answer, "parts": captured}, None
 
 
 def post_components(ctx: Ctx) -> Response:
@@ -2218,6 +2276,12 @@ def post_components(ctx: Ctx) -> Response:
             retry_after=43200,
             params={"allowance": "component_writes"},
         )
+    if answer := data.get("answer"):
+        prepared, bad = prepare_answer(ctx, answer)
+        if bad:
+            return bad
+        data["answer"] = prepared
+        data["items"] = []
     drawn, bad = draw(ctx, data)
     if bad:
         return bad
@@ -2243,6 +2307,7 @@ def post_components(ctx: Ctx) -> Response:
         ctx.world.fixture.get("components", {}).get("conflict_once")
         and not ctx.world.conflicted
         and owner
+        and "answer" not in data
     ):
         # Another session of the same owner revises the component once, so the next PATCH meets 412.
         ctx.world.conflicted = True
@@ -2397,6 +2462,10 @@ def get_component(ctx: Ctx, id: str) -> Response:
     published = body.get("published", True)
     if not published and not owns(ctx, component):
         return ctx.problem("not_found", f"No component has the id {id}.")
+    if (answer := body.get("answer")) and answer_withdrawn(ctx.world, answer):
+        return ctx.problem("version_withdrawn", "A version of the answer was withdrawn.")
+    if answer and ctx.query.get("format") == "csv":
+        return ctx.problem("not_found", "This component shows no rows.")
     expand = ctx.query.get("expand") == "items"
     historical = revision is not None and revision != component["revision"]
     # An older revision's PNG of a chart or table draws its rows, whose labels are live.
@@ -2410,7 +2479,7 @@ def get_component(ctx: Ctx, id: str) -> Response:
     # A tag with a stored-state part is for who may write the component, so no cache shares it.
     cache = (
         "no-store"
-        if not published or state is not None
+        if answer or not published or state is not None
         else ("stored" if historical and not expand and not rows else "short")
     )
     if ctx.query.get("format") == "png":
@@ -2603,6 +2672,8 @@ def change_component(ctx: Ctx, id: str, schema: str) -> Response:
     kind = component["revs"][-1]["kind"]
     if kind == "citation":
         return ctx.problem("request_invalid", "A citation is not revised. DELETE removes it.")
+    if "answer" in component["revs"][-1]:
+        return ctx.problem("request_invalid", "To change a shared answer, create a new page.")
     fix = schema == "ComponentFixRequest"
     if data.get("require_snapshot") and kind != "page":
         return ctx.problem(
@@ -2800,6 +2871,20 @@ def first_party(ctx: Ctx, **_: str) -> Response:
     return ctx.problem("unauthenticated", "A first-party operation needs a principal proof.")
 
 
+def saved_frame_reference(ctx: Ctx, id: str, cv: str) -> Response:
+    """Resolve only a canonical, available pair that the mock holds."""
+    if ctx.request.headers.getlist("x-dfo-principal") != [REFRESH_PRINCIPAL]:
+        return first_party(ctx)
+    entry = (
+        ctx.world.version(cv)
+        if ID_GRAMMAR["spec"].fullmatch(id) and ID_GRAMMAR["cv"].fullmatch(cv)
+        else None
+    )
+    if entry is None or entry["dataset"] != id or entry["state"] != "available":
+        return ctx.problem("version_unknown", "No saved frame is available.")
+    return ctx.json({"dataset": id, "version": cv})
+
+
 # ------------------------------------------------------------------ service, mcp
 
 
@@ -2898,6 +2983,11 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
             "GET",
             rf"internal/presentation/datasets/{ID}/versions/(?P<cv>[^/]+)/drawing",
             first_party,
+        ),
+        (
+            "GET",
+            rf"internal/presentation/datasets/{ID}/versions/(?P<cv>[^/]+)/reference",
+            saved_frame_reference,
         ),
         ("GET", r"internal/graph/schema", first_party),
         ("GET", r"internal/graph/schema/terms", first_party),
