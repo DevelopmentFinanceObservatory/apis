@@ -59,6 +59,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     ready_in,
 )
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.saved_frames import SavedFrameRefusal
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import build_facts, public_facts, served_periods
 from dfo_apis.stores.database.v2_versions import Version, VersionSource
@@ -320,6 +321,13 @@ def version_ref(
         **retention(version),
         "href": version_href(version.dataset_id, version.version_id),
     }
+
+
+def saved_frame_replacement_problem(tx: Transaction, found: SavedFrameRefusal) -> ProblemError:
+    """Use the canonical withdrawal response for an exact saved-frame replacement."""
+    if found.withdrawal is None:
+        return ProblemError("version_unknown")
+    return withdrawal_problem(tx, found.withdrawal)
 
 
 def withdrawal_problem(

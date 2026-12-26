@@ -133,9 +133,14 @@ def test_unsafe_versions_are_not_returned(store, reason):  # noqa: F811
                 (_DATASET, b"bad"),
             )
         elif reason == "blocked":
+            _put(tx, 2, digest="sha256:" + "b" * 64)
             tx.execute(
                 "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) VALUES (%s, %s, 'version_withdrawn', 'test')",
-                (_DATASET, _cv(1)),
+                (_DATASET, _cv(2)),
+            )
+            tx.execute(
+                "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'test')",
+                (_cv(2),),
             )
         else:
             _dataset(tx, _OTHER)
@@ -145,7 +150,11 @@ def test_unsafe_versions_are_not_returned(store, reason):  # noqa: F811
                 (_cv(2),),
             )
         assert _resolve(tx, _DATASET, _cv(1)) == (
-            "identity_quarantined" if reason == "quarantined" else "version_withdrawn"
+            (_DATASET, _cv(1))
+            if reason == "blocked"
+            else "identity_quarantined"
+            if reason == "quarantined"
+            else "version_withdrawn"
         )
 
 
@@ -175,6 +184,15 @@ def test_ops_requires_recipe_proof_mapping_and_exact_rows(store):  # noqa: F811
             (_OPS, _DATASET),
         )
         assert _resolve(tx, _OPS, _OCV) == (_DATASET, _cv(2))
+        _put(tx, 4, digest="sha256:" + "e" * 64)
+        tx.execute("SAVEPOINT replacement_control")
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+            "VALUES (%s, 'test', 'replaced', %s)",
+            (_cv(2), _cv(4)),
+        )
+        assert _resolve(tx, _OPS, _OCV) == "version_replaced"
+        tx.execute("ROLLBACK TO SAVEPOINT replacement_control")
         _put(tx, 3, inputs={"root": _cv(1)})
         assert _resolve(tx, _OPS, _OCV) is None
 
@@ -387,6 +405,42 @@ def test_posted_alias_honours_revocation_under_served_id(store, revoked):  # noq
         )
         tx.execute(
             "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'removed', now())",
+            (_OTHER, _cv(revoked)),
+        )
+        assert _resolve(tx, _OLD, _cv(9)) == "version_withdrawn"
+
+
+@pytest.mark.parametrize("revoked", [3, 9], ids=["served-base", "served-rendering"])
+def test_replacement_does_not_hide_an_alias_revocation(store, revoked):  # noqa: F811
+    with store.transaction() as tx:
+        _dataset(tx, _OLD)
+        _dataset(tx, _OTHER)
+        _dataset(tx, _DATASET)
+        _put(tx, 1)
+        _put(tx, 2, digest="sha256:" + "b" * 64)
+        tx.execute(
+            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+            (_OLD, _OTHER),
+        )
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_OTHER, _cv(3), _DATASET, _cv(1), "rows_equal")
+        )
+        _name_rendering(tx, spec=_OTHER, name=9, base=3)
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+            "VALUES (%s, 'test', 'replaced', %s)",
+            (_cv(1), _cv(2)),
+        )
+        assert _resolve(tx, _OLD, _cv(9)) == "version_replaced"
+        tx.execute(
+            "INSERT INTO datasets.version_record "
+            "(subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) "
+            "VALUES (%s, 'spec', %s, 1, '{}', now())",
+            (_OTHER, _cv(revoked)),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_revocation "
+            "(subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'removed', now())",
             (_OTHER, _cv(revoked)),
         )
         assert _resolve(tx, _OLD, _cv(9)) == "version_withdrawn"

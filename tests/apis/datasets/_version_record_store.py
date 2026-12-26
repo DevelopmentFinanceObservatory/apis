@@ -744,8 +744,10 @@ class _VersionRecordFakeTransaction:
         return [{"version_id": version} for version in versions if version in held]
 
     def _revoked_pairs(
-        self, datasets: list[str], versions: list[str]
+        self, datasets: list[str], versions: list[str], exclude_withdrawal: str | None
     ) -> list[Mapping[str, object]]:
+        if exclude_withdrawal is not None:
+            raise AssertionError("Replacement causes require the PostgreSQL store")
         revoked = {
             tuple(row)
             for row in self._conn.execute(
