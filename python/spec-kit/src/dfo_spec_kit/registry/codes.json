@@ -3357,7 +3357,7 @@
     {
       "code": "leave_out_notes",
       "classification": "warning",
-      "definition": "A sum leaves out the members its request names, and the message says what that sum still includes of them and how they were read: amounts recorded under no party or code, core contributions that stay in another organisation's figures, periods in which a member has no figure, and groups read by their current members.",
+      "definition": "A sum leaves out the members its request names, and the message says what that sum still includes of them and how they were read: amounts recorded under no party or code, core contributions that stay in another organisation's figures, names the data has no figures under, periods in which a member has no figure, and groups read by their current members.",
       "owning_contract": "datasets",
       "owner": "platform",
       "introduced_in": "v1",
@@ -3375,7 +3375,7 @@
     {
       "code": "left_out_group_without_members",
       "classification": "refusal",
-      "definition": "A sum is asked to leave out a group whose members are not known.",
+      "definition": "A sum is asked to leave out a group whose members are not known, or a name with no row that may be one.",
       "owning_contract": "datasets",
       "owner": "platform",
       "introduced_in": "v1",
@@ -3398,7 +3398,7 @@
     {
       "code": "left_out_member_absent",
       "classification": "refusal",
-      "definition": "A sum is asked to leave out a member that has no row of its own among those it adds.",
+      "definition": "A sum is asked to leave out members none of which has a row of its own among those it adds.",
       "owning_contract": "datasets",
       "owner": "platform",
       "introduced_in": "v1",
