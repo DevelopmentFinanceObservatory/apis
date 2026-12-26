@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from resolvekit.core.model.result import CandidateSummary
 
-from dfo_apis.graph.doors.node import NODE_MEMBERSHIP_SLOT
+from dfo_apis.graph.operations.node import NODE_MEMBERSHIP_SLOT
 from dfo_apis.graph.wire import cursor
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

@@ -110,7 +110,7 @@ from dfo_apis.datasets.serving.operations.task_client import (
     TaskLookupDenied,
     TaskQueue,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 
 logger = logging.getLogger(__name__)
 

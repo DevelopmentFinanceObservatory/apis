@@ -33,13 +33,13 @@ from dfo_spec_kit.identity import IDENTITY_VERSION
 from dfo_apis.search.families.identity_edit import TableRead, composite_table_identity, open_within
 from dfo_apis.search.families.shape import entities_by_role, identity_shape_for
 from dfo_apis.search.families.values.measure_election import bound_source
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import ROLE_SCOPE_DEFAULTED
+from dfo_apis.search.models.request import (
+    Operation,
+)
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )

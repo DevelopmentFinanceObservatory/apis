@@ -6,14 +6,14 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
-    RawTextInput,
-    ResolveRequest,
-)
 from dfo_apis.search.models.parts.envelope import (
     Diagnostics,
     QueryEcho,
     Timing,
+)
+from dfo_apis.search.models.request import (
+    RawTextInput,
+    ResolveRequest,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,

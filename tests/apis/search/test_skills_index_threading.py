@@ -11,10 +11,10 @@ import pytest
 from pydantic import ValidationError
 
 import dfo_data_tools.indexes.skills_index.build as build_module
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResolveOptions,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,

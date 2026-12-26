@@ -16,7 +16,7 @@ from dfo_apis.search.families.dataset_content import (
     stored_names,
     withdrawn_names,
 )
-from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.scope import SlotBinding
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id

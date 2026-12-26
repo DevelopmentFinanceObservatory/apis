@@ -19,9 +19,9 @@ import search.engine.region.observations.bulk_role_series
 import tests.fixtures
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
-from dfo_apis.datasets.doors.deps import build_ledger
 from dfo_apis.datasets.doors.stored.observations import build_observations_door, observations_body
 from dfo_apis.datasets.doors.stored.pin import pin_artifact
+from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION

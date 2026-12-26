@@ -10,13 +10,13 @@ import pytest
 
 import search.engine.fanout as fanout_module
 from dfo_apis.search.binding.binders.fallback import Fallbacks
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ParsedInput,
     ParsedPart,
     RawTextInput,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from search.engine.core import resolve_async, resolve_events

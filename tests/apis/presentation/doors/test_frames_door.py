@@ -19,9 +19,9 @@ import dfo_apis.presentation.frames.frame_store as frame_store_module
 from dfo_apis.datasets.admission.allowance import AllowanceExhausted
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.refresh import RefreshRebuildFailed
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.config import PRESENTATION_FRAMES_TIMEOUT_SECONDS
 from dfo_apis.presentation.doors.frames import classify_frames_exception

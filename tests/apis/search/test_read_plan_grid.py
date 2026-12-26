@@ -27,7 +27,7 @@ import pytest
 
 import search.engine.region.observations.fetch as region_fetch
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (

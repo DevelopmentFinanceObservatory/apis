@@ -21,7 +21,7 @@ from dfo_apis.search.binding.binders.house_policy import (
     shape_facts,
 )
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.frame import Frame, FrameNormalisation, Stated, door_frame
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch

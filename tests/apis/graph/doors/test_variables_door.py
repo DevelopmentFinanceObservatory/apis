@@ -34,10 +34,11 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.graph.capability.codes import GRAPH_CODE_CATALOGUE
 from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
-from dfo_apis.graph.doors import members, variables
-from dfo_apis.graph.doors.schema import new_schema_cache
-from dfo_apis.graph.doors.sources import new_provenance_doc_cache
-from dfo_apis.graph.doors.variables import VariablesPage, build_variables_door, warm_variables
+from dfo_apis.graph.doors.variables import build_variables_door
+from dfo_apis.graph.operations import members, variables
+from dfo_apis.graph.operations.schema import new_schema_cache
+from dfo_apis.graph.operations.sources import new_provenance_doc_cache
+from dfo_apis.graph.operations.variables import VariablesPage, warm_variables
 from dfo_apis.graph.reads.deps import (
     GRAPH_DEPS_SLOT,
     DcpReadExecutor,

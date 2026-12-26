@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -15,7 +15,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     EntityRefs,

@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import ResolveRequest
-from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.models.response import ResolveResponse
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from search.engine.app import create_app
 from tests.apis.search.support._harness import EMPTY_SDMX

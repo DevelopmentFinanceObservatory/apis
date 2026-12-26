@@ -21,8 +21,8 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import DraftBindingKind, SlotBindingDraft
-from dfo_apis.search.models.doors.outcomes import NoData
-from dfo_apis.search.models.doors.response import NoDataPart
+from dfo_apis.search.models.outcomes import NoData
+from dfo_apis.search.models.response import NoDataPart
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.trace import ResolvedQualifier

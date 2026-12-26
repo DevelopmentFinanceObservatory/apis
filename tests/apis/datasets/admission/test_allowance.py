@@ -28,7 +28,7 @@ from dfo_apis.datasets.admission.retention_admission import (
     PreparingCopy,
     copy_to_pinned,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError, ArtifactWriteError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.platform.wire.caller import Caller

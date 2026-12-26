@@ -30,7 +30,7 @@ from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
-from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.interpretation import Interpretation

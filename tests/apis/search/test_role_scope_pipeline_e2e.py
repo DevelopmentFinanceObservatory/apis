@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBreadth
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.statvar import DateRange

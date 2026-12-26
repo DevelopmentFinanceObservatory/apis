@@ -12,7 +12,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,

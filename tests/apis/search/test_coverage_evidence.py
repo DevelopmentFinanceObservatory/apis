@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
+from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage

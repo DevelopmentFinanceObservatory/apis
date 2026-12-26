@@ -7,8 +7,8 @@ and mints the part under the stored id. So no extraction or bind runs and the pa
 departure from a question.
 """
 
-from dfo_apis.search.models.doors.request import ResolveOptions
-from dfo_apis.search.models.doors.response import Part, Resolution
+from dfo_apis.search.models.request import ResolveOptions
+from dfo_apis.search.models.response import Part, Resolution
 from dfo_apis.search.runtime.answer_profile import answering, description
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.identity_entry import describe_entry

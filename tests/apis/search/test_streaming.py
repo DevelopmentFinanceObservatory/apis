@@ -21,7 +21,11 @@ from fastapi.testclient import TestClient
 import search.engine.app as app_module
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, ShapeDraft, SlotKeyDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import (
+    PLACE_SCOPE_DEFAULTED,
+    QUERY_QUALIFIER_DROPPED,
+)
+from dfo_apis.search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -29,12 +33,8 @@ from dfo_apis.search.models.doors.request import (
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
-)
-from dfo_apis.search.models.parts.warning_codes import (
-    PLACE_SCOPE_DEFAULTED,
-    QUERY_QUALIFIER_DROPPED,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,

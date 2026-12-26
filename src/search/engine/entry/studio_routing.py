@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveInput
-from dfo_apis.search.models.doors.response import StudioRoute
+from dfo_apis.search.models.request import RawTextInput, ResolveInput
+from dfo_apis.search.models.response import StudioRoute
 
 type Decision = Literal["auto", "offer", "none"]
 

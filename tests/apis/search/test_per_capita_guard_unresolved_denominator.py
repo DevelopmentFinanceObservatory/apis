@@ -27,8 +27,8 @@ from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-from dfo_apis.search.models.doors.request import ParsedQuantity, ResubmitIdentityPayload
-from dfo_apis.search.models.doors.response import NoDataPart, Resolution
+from dfo_apis.search.models.request import ParsedQuantity, ResubmitIdentityPayload
+from dfo_apis.search.models.response import NoDataPart, Resolution
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import QuantityOutput, posted_quantity_answer

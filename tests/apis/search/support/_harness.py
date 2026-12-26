@@ -22,15 +22,15 @@ from dfo_frame_grammar import Frame
 
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.series.member_facts import MemberFacts
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     ResolveResponse,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
 )
 from dfo_apis.search.models.spec.coverage import (
     BreadthDim,

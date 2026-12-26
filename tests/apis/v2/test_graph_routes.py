@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.runtime.config import Grant
 from dfo_apis.graph.app import graph_surface
-from dfo_apis.graph.doors.schema import SchemaReadFailed, freeze
 from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE
+from dfo_apis.graph.operations.schema import SchemaReadFailed, freeze
 from dfo_apis.graph.reads.deps import GraphDepsCell, GraphDepsNotSet
 from dfo_apis.graph.schema.schema_models import SchemaTerm, SchemaTerms
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError

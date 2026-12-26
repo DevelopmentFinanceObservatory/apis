@@ -9,9 +9,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from dfo_apis.datasets.doors import routing  # noqa: F401
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.examples import ContentVersionPath, SpecIdPath
 from dfo_apis.datasets.doors.headers import no_store_headers
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render.bundle import linked_under
 from dfo_apis.datasets.render.retention import with_retention

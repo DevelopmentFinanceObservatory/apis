@@ -48,8 +48,8 @@ from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
 from dfo_apis.datasets.analysis.builds.version_frames import read_version_frame
-from dfo_apis.datasets.doors.worker import v2_jobs
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, tree_estimate
+from dfo_apis.datasets.execution import v2_jobs
+from dfo_apis.datasets.execution.v2_jobs import run_build_job, run_file_job, tree_estimate
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape

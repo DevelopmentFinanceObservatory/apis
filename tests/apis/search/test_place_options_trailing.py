@@ -15,7 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
+from dfo_apis.search.models.request import ResubmitIdentityEntry
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine import enrichment
 from search.engine.app import create_app, search_surface

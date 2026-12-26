@@ -29,7 +29,7 @@ import search.engine.region.related_read as related_read
 import tests.apis.search.test_cited_sources as cited_sources
 import tests.apis.search.test_parsed_pipeline as parsed
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec import (

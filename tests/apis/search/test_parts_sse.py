@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
+from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
 from search.engine.core import resolve_events
 from search.engine.events import (
     ResponseEvent,

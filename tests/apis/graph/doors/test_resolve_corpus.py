@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 import yaml
 
-from dfo_apis.graph.doors.node import NODE_MEMBERSHIP_SLOT
+from dfo_apis.graph.operations.node import NODE_MEMBERSHIP_SLOT
 from tests.apis.graph.conftest import FakeGraphNodeReader, make_client, make_resolver
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")

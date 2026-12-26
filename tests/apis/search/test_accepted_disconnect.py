@@ -12,7 +12,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import StreamingResponse
 
-from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.models.request import ResolveRequest
 from dfo_apis.search.retrieval.clients.graph import UN_REFUSED
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError

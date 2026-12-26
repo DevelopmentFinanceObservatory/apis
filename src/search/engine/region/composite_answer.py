@@ -45,9 +45,6 @@ from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, cast
 
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -63,6 +60,9 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_SERIES_TRUNCATED,
     OBSERVATIONS_TIMED_OUT,
     UN_SYSTEM_UNAVAILABLE,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (
     HeldBack,

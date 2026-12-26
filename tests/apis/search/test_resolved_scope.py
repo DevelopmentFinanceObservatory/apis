@@ -7,11 +7,11 @@ import asyncio
 import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.warning_codes import (
     PLACE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,

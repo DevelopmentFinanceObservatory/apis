@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from dfo_apis.search.models.doors.request import ResolveOptions
+from dfo_apis.search.models.request import ResolveOptions
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 

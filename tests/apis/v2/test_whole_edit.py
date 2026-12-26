@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityEntry, WholeRequest
+from dfo_apis.search.models.request import ResubmitIdentityEntry, WholeRequest
 from dfo_apis.search.models.spec.scope import Entry, PartScope
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLatest

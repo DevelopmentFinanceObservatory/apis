@@ -165,8 +165,8 @@ from dfo_apis.datasets.admission.class_executor import Seat
 from dfo_apis.datasets.admission.classes import WorkClass, current_classes
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.builds.build import derived_definition
-from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
-from dfo_apis.datasets.doors.worker.v2_jobs import (
+from dfo_apis.datasets.execution.definition import classify_definition_exception
+from dfo_apis.datasets.execution.v2_jobs import (
     ANONYMOUS_REQUESTS,
     ANONYMOUS_ROWS,
     CEILING_REQUESTS,
@@ -206,7 +206,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError

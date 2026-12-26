@@ -15,11 +15,11 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NO_POINTS,
     OBSERVATIONS_TIMED_OUT,
 )
+from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE

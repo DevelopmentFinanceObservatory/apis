@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     Operation,
     SourceMention,
 )

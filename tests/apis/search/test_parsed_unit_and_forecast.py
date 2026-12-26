@@ -10,7 +10,7 @@ from typing import Literal
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     Operation,
     ParsedInput,
     ParsedPart,

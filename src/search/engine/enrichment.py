@@ -16,12 +16,12 @@ from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from typing import cast
 
-from dfo_apis.search.models.doors.response import DefinitePart, Resolution
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_TIMED_OUT,
     OPTION_COVERAGE_TIMED_OUT,
 )
+from dfo_apis.search.models.response import DefinitePart, Resolution
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.options import FacetOptions
 from dfo_apis.search.models.spec.spec_id import held_offers, note_offers

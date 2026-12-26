@@ -16,7 +16,7 @@ from functools import cache, cached_property, lru_cache
 from itertools import groupby
 from typing import NamedTuple
 
-from dfo_apis.search.models.doors.request import ParsedPart
+from dfo_apis.search.models.request import ParsedPart
 from dfo_apis.search.reading.matches.qualifier_lookup import COMPARISON_CONNECTIVES
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.function_words import (

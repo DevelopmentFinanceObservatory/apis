@@ -103,7 +103,7 @@ from dfo_apis.datasets.doors.worker.runner import (
     operation_kind,
     run_operation,
 )
-from dfo_apis.datasets.doors.worker.v2_jobs import JOB_RUNNERS, JobRunner
+from dfo_apis.datasets.execution.v2_jobs import JOB_RUNNERS, JobRunner
 from dfo_apis.datasets.runtime.config import (
     DatasetsBuildSettings,
     DatasetsConfigError,

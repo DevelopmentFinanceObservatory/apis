@@ -48,7 +48,7 @@ from dfo_apis.datasets.admission.principals import (
 from dfo_apis.datasets.analysis.builds.frame_facts import holds_positions
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.staleness import StaleReason, dataset_stale_reasons
-from dfo_apis.datasets.wire.shared_amounts import REFUSED_REASONS
+from dfo_apis.datasets.shared_amounts import REFUSED_REASONS
 from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
 from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS

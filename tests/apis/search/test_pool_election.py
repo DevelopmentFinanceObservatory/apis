@@ -28,15 +28,15 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWord, StatedWordsOutput
 from dfo_apis.search.families.shape import Pool, ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ParsedQuantity,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import NoDataPart, Part, ResolveResponse
-from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.response import NoDataPart, Part, ResolveResponse
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
 from dfo_apis.search.render.parts.no_data import NO_DATA_PHRASES

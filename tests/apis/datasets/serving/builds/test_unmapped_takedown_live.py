@@ -19,9 +19,9 @@ from dfo_spec_kit import identity
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, V2Ids, import_base, v2_ids
 from dfo_apis.datasets.serving.builds.keeping import import_refusal
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionWrite
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import upkeep
 from dfo_apis.search.families.dataset_content import (
     lookup_names,

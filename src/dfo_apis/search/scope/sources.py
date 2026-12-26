@@ -47,7 +47,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from dfo_apis.search.models.doors.request import ParsedPart, SourceMention
+from dfo_apis.search.models.request import ParsedPart, SourceMention
 from dfo_apis.search.models.terms.vocab import SourceRefKind
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope

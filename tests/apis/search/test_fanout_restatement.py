@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -17,7 +17,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.models.doors.response import DeclinedAnswer
+from dfo_apis.search.models.response import DeclinedAnswer
 from dfo_apis.search.reading.words.role_text import ROLE_TEXT_TO_AXIS
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from search.engine.core import _quick_no_data

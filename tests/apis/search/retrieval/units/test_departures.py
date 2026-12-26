@@ -7,11 +7,11 @@ from collections.abc import Sequence
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
+)
+from dfo_apis.search.models.request import (
+    Operation,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationSeries,

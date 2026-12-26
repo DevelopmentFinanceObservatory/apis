@@ -16,16 +16,16 @@ import logging
 from collections.abc import Iterable, Iterator
 from typing import Final, Literal
 
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import ARTIFACT_PAIR_STALE, CATALOGUE_INDEX_DRIFT
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     Resolution,
     ResolveResponse,
 )
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.parts.warning_codes import ARTIFACT_PAIR_STALE, CATALOGUE_INDEX_DRIFT
 from dfo_apis.search.models.spec.resolved_facts import (
     MembersNotStated,
 )

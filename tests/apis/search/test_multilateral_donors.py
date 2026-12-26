@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -26,7 +26,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
     Resolution,

@@ -21,8 +21,8 @@ from dfo_apis.datasets.serving.operations.submit import (
     submit_over_budget,
 )
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.models.mint import MintOptions
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

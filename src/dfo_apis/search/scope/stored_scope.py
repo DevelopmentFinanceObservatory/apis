@@ -6,7 +6,7 @@ import dataclasses
 from collections.abc import Sequence
 
 from dfo_apis.search.families.values.measure_election import identity_dataset
-from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.models.spec.scope import Entry, PartScope
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity

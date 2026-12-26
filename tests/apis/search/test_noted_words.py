@@ -21,19 +21,6 @@ from typing import cast
 import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
-from dfo_apis.search.models.doors.request import (
-    DatasetResubmitInput,
-    PartOrigin,
-    ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
-)
-from dfo_apis.search.models.doors.response import (
-    CandidatesPart,
-    DefinitePart,
-    Resolution,
-)
 from dfo_apis.search.models.parts.asked import (
     MAX_NOTED_WORD_CHARS,
     MAX_NOTED_WORDS,
@@ -44,6 +31,19 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    PartOrigin,
+    ResolveRequest,
+    ResubmitCandidate,
+    ResubmitCandidatesEntry,
+    ResubmitIdentityEntry,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    Resolution,
+)
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )

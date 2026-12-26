@@ -160,7 +160,7 @@ def run_operation(worker: Any, store: Any, operation_id: str) -> dict[str, Any]:
 def offline_task_queue() -> None:
     """Give the Datasets lifespan the tree's own `FakeTaskClient` for its Cloud Tasks
     client, so a task it creates (the startup move facts sweep) is recorded and never sent."""
-    from dfo_apis.datasets.doors import deps
+    from dfo_apis.datasets.execution import deps
     from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 
     class RecordedTasks(FakeTaskClient):
@@ -168,7 +168,9 @@ def offline_task_queue() -> None:
             pass
 
     if not callable(getattr(deps, "build_live_task_client", None)):
-        raise SystemExit("dfo_apis.datasets.doors.deps has no build_live_task_client to replace")
+        raise SystemExit(
+            "dfo_apis.datasets.execution.deps has no build_live_task_client to replace"
+        )
     deps.build_live_task_client = lambda **_: RecordedTasks()  # type: ignore[assignment]
 
 

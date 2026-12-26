@@ -15,9 +15,6 @@ import httpx
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
     NO_MEMBER_HAS_DATA_AT_PLACE,
@@ -25,6 +22,9 @@ from dfo_apis.search.models.parts.warning_codes import (
     ORIGIN_CATALOGUE_STALE,
     UN_SYSTEM_UNAVAILABLE,
     WITHHELD_BY_REGISTRY,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.observations import (
     SeriesFacetRef,

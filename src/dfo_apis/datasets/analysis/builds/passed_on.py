@@ -30,7 +30,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     YEARS_WITHOUT_DATA,
 )
 from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER, of_years
-from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP
+from dfo_apis.datasets.shared_amounts import AMOUNTS_OVERLAP
 from dfo_apis.datasets.wire.warnings import (
     PLACES_OR_DONORS_OVERLAP,
     REPORTERS_COMBINED,

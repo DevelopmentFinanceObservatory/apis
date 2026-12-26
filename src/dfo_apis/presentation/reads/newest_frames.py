@@ -75,7 +75,6 @@ from dfo_apis.datasets.doors.computed.analysis import (
     analysis_stores,
 )
 from dfo_apis.datasets.doors.computed.export_files import resolve_endpoint
-from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.doors.minting.definition import definition_deps, inline_definition_deps
 from dfo_apis.datasets.doors.minting.refresh import (
     FramePending,
@@ -84,6 +83,7 @@ from dfo_apis.datasets.doors.minting.refresh import (
     answer_frame_refresh,
 )
 from dfo_apis.datasets.doors.surface import classify_datasets_exception
+from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.serving.operations.renewal import renew_on_hit
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps

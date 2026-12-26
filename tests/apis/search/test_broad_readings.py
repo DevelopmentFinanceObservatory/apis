@@ -19,14 +19,14 @@ from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
 from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED
+from dfo_apis.search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import Resolution
-from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED
+from dfo_apis.search.models.response import Resolution
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import BroadReading
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames

@@ -18,7 +18,8 @@ import pytest
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -26,11 +27,10 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
 )
-from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,

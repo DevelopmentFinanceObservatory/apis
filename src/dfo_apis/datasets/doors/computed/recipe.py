@@ -60,7 +60,6 @@ from dfo_apis.datasets.analysis.recipes.store import (
     ReplayKeyHeld,
 )
 from dfo_apis.datasets.doors.computed.publish import classify_publish_exception
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.examples import (
     DERIVED_CONTENT_VERSION,
     DERIVED_SPEC_ID,
@@ -70,6 +69,7 @@ from dfo_apis.datasets.doors.examples import (
     REPLAY_KEY,
 )
 from dfo_apis.datasets.doors.headers import no_store_headers
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
 from dfo_apis.datasets.wire.models.publish import (

@@ -12,11 +12,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from dfo_apis.graph.doors import resolve as resolve_door
-from dfo_apis.graph.doors.node import NODE_MEMBERSHIP_SLOT
-from dfo_apis.graph.doors.schema import new_schema_cache
-from dfo_apis.graph.doors.sources import new_provenance_doc_cache
 from dfo_apis.graph.nodes.resolve_models import GraphResolveRequest
+from dfo_apis.graph.operations import resolve as resolve_door
+from dfo_apis.graph.operations.node import NODE_MEMBERSHIP_SLOT
+from dfo_apis.graph.operations.schema import new_schema_cache
+from dfo_apis.graph.operations.sources import new_provenance_doc_cache
 from dfo_apis.graph.reads.deps import GraphDeps, new_check_executor
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.entity_resolution.group_wordings import EntityResolutionError

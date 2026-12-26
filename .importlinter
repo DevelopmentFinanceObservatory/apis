@@ -332,6 +332,7 @@ containers = dfo_apis.datasets
 exhaustive = True
 layers =
     doors
+    execution
     analysis
     serving
     render
@@ -339,12 +340,13 @@ layers =
     admission | identities
     frames
     wire
+    shared_amounts | store_errors
     runtime
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.analysis.derived
     dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.wire.models.manifest
-    dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.doors.deps
+    dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.execution.deps
     dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
 
 [importlinter:contract:datasets-doors-layers]
@@ -358,7 +360,7 @@ layers =
     computed
     stored
     minting
-    deps | routing | headers | examples
+    routing | headers | examples
 
 [importlinter:contract:datasets-analysis-layers]
 name = Datasets analysis: the root source above the runner, recipes at the bottom
@@ -390,7 +392,7 @@ layers =
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.datasets.serving.operations.renewal -> dfo_apis.datasets.serving.reads.definition_deps
-    dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.doors.deps
+    dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.execution.deps
 
 [importlinter:contract:datasets-versions-layers]
 name = Datasets versions: version storage above the manifest records it writes
@@ -413,7 +415,7 @@ exhaustive = True
 layers =
     version
     schema | capabilities
-    models | records | shared_amounts | warnings
+    models | records | warnings
     codes | refusals
 
 [importlinter:contract:maintenance-layers]
@@ -475,13 +477,14 @@ layers =
     app
     capability
     doors
+    operations
     reads
     nodes | schema
     wire | config | reader
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
-    dfo_apis.graph.reads.deps -> dfo_apis.graph.doors.schema
-    dfo_apis.graph.reads.deps -> dfo_apis.graph.doors.schema_search
+    dfo_apis.graph.reads.deps -> dfo_apis.graph.operations.schema
+    dfo_apis.graph.reads.deps -> dfo_apis.graph.operations.schema_search
 
 [importlinter:contract:presentation-layers]
 name = Presentation: the surface factory on top, its own database at the bottom
@@ -680,20 +683,21 @@ containers = dfo_apis.search.models
 exhaustive = True
 layers =
     doors
+    response
+    outcomes
+    options | request | stated_scope
     parts
     spec
     terms
 
 [importlinter:contract:search-models-doors-layers]
-name = Search models.doors: schema on top, openapi_examples, options_door, request, stated_scope_door at the bottom
+name = Search v1 schema and examples
 type = layers
 containers = dfo_apis.search.models.doors
 exhaustive = True
 layers =
     schema
-    response
-    outcomes
-    openapi_examples | options_door | request | stated_scope_door
+    openapi_examples
 
 [importlinter:contract:search-models-parts-layers]
 name = Search models.parts: asked, assumption, departure, envelope, refusing_departures, warning_codes import none of each other
@@ -971,7 +975,7 @@ ignore_imports =
     # Route 7 describes a language answer and reads the Search dependency cell.
     dfo_apis.v2.options -> dfo_apis.v2.answer.described
     dfo_apis.v2.options -> dfo_apis.v2.search
-    dfo_apis.v2.options -> search.engine.app
+    dfo_apis.v2.options -> search.engine.role_options
     dfo_apis.v2.options -> search.engine.deps
     # Route 7 leaves out a withdrawn dataset's figures by the rule the answers follow.
     dfo_apis.v2.options -> search.engine.withheld_figures
@@ -990,3 +994,42 @@ layers =
     pinned_map
     withdrawals
     dataset_blocks
+
+[importlinter:contract:version-independent-operations]
+name = V2 and shared operations cannot call v1 routes
+type = forbidden
+source_modules =
+    dfo_apis.v2
+    dfo_apis.graph.operations
+    dfo_apis.datasets.execution
+    search.engine.core
+    search.engine.role_options
+forbidden_modules =
+    dfo_apis.graph.doors
+    dfo_apis.graph.app
+    dfo_apis.datasets.doors
+    dfo_apis.presentation.doors
+    search.engine.app
+
+[importlinter:contract:version-independent-models]
+name = V2 and engine code import shared models directly
+type = forbidden
+source_modules =
+    dfo_apis.v2
+    search.engine
+    dfo_apis.search.retrieval
+    dfo_apis.search.binding
+    dfo_apis.search.reading
+    dfo_apis.search.scope
+    dfo_apis.search.families
+forbidden_modules =
+    dfo_apis.search.models.doors
+    dfo_apis.datasets.wire.models
+    dfo_apis.graph.doors
+    dfo_apis.datasets.doors
+    dfo_apis.presentation.doors
+allow_indirect_imports = True
+ignore_imports =
+    # The v1 HTTP adapter publishes its own schema and examples.
+    search.engine.app -> dfo_apis.search.models.doors.schema
+    search.engine.app -> dfo_apis.search.models.doors.openapi_examples

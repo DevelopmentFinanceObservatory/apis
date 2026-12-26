@@ -10,9 +10,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
+from dfo_apis.search.models.options import OptionsFor, OptionsRequest
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine import app as app_module
+from search.engine import role_options as options_module
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._held_loop import HeldLoop
@@ -47,12 +47,12 @@ def test_option_reads_finished_while_the_loop_was_held_are_kept(
     """Other work holds the loop past the deadline's timer and each of the door's two reads
     finishes inside the hold, so the options are served instead of a timeout."""
     computed = object()
-    monkeypatch.setattr(app_module, "resolve_options_target", lambda *_a, **_k: object())
-    monkeypatch.setattr(app_module, "compute_options", lambda *_a, **_k: computed)
+    monkeypatch.setattr(options_module, "resolve_options_target", lambda *_a, **_k: object())
+    monkeypatch.setattr(options_module, "compute_options", lambda *_a, **_k: computed)
     monkeypatch.setattr(
-        app_module, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: None)
+        options_module, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: None)
     )
-    monkeypatch.setattr(app_module, "current_catalogue", lambda: None)
+    monkeypatch.setattr(options_module, "current_catalogue", lambda: None)
     deps = SimpleNamespace(
         graph=object(),
         materialise_graph=object(),
@@ -62,7 +62,7 @@ def test_option_reads_finished_while_the_loop_was_held_are_kept(
     )
     body = options_request(entities={"observationAbout": [KENYA_DCID]})
 
-    served = asyncio.run(app_module.role_options(body, deps))  # type: ignore[arg-type]
+    served = asyncio.run(options_module.role_options(body, deps))  # type: ignore[arg-type]
 
     assert served is computed
     assert len(held_loop.loops) == 2

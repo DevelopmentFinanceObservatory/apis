@@ -75,7 +75,7 @@ Refusals:
   recipe has no roots or a root cannot be cited, refuses `provenance_unavailable`.
 - A render linked incomplete (`render.incomplete_rendering`) refuses retryable
   `service_unavailable` (`ExportFileIncomplete`) and pins and records nothing.
-- A source on the licence deny-list, `licence_restrictions.json` beside this module, keyed by
+- A source on the licence deny-list, `licence_restrictions.json` in datasets/execution, keyed by
   source ref, refuses `licence_not_redistributable` at prepare and at the link. Every source is
   checked against the list as read when the process started, and the link checks the sources
   the record names, so a source added to the list withdraws its exports' links.
@@ -93,7 +93,6 @@ import zipfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from pathlib import Path
 from typing import IO, Any, Literal, cast
 
 import openpyxl
@@ -121,7 +120,6 @@ from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.roots.source import newest_spec_version
 from dfo_apis.datasets.analysis.runner.requests import AnalysisPending
 from dfo_apis.datasets.doors.computed.derived import derived_file
-from dfo_apis.datasets.doors.deps import Deps
 from dfo_apis.datasets.doors.stored.files import (
     artifact_file_name,
     listed_file_location,
@@ -130,11 +128,14 @@ from dfo_apis.datasets.doors.stored.files import (
     signed_download_url,
 )
 from dfo_apis.datasets.doors.stored.pin import record_pin_reference
+from dfo_apis.datasets.execution.deps import Deps
+from dfo_apis.datasets.execution.licences import restricted_sources
 from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
 from dfo_apis.datasets.render.renditions import is_incomplete_rendering
 from dfo_apis.datasets.runtime.delivery import record_export
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.store_errors import store_answering
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest_facts
 from dfo_apis.datasets.versions.storage.export_store import ExportRecord
 from dfo_apis.datasets.versions.storage.reference_store import EXPORT_REFERENCE_KIND
@@ -150,7 +151,6 @@ from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
 from dfo_apis.datasets.wire.models.manifest import CitationModel, CoverageModel
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
-from dfo_apis.datasets.wire.refusals.store_errors import store_answering
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
 from dfo_apis.stores.artifacts.store import ArtifactStore, StoredArtifact, Tier
@@ -175,7 +175,6 @@ EXPORT_LINK_PREFIX = "/api/datasets/exports"
 
 _SPENT_REFUSALS = (AllowanceExhausted, PinBudgetExhausted, OpenPinBudgetExhausted, PinUnitHeld)
 
-_LICENCE_RESTRICTIONS = Path(__file__).with_name("licence_restrictions.json")
 
 type ExportFormat = Literal["csv", "xlsx", "parquet"]
 
@@ -290,13 +289,6 @@ def export_id(request: ExportRequest) -> str:
         "bundle": request.bundle,
     }
     return "exp_" + hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()[:32]
-
-
-@functools.cache
-def restricted_sources() -> Mapping[str, str]:
-    """The licence deny-list: each source ref whose licence does not allow redistribution, with
-    the reason."""
-    return cast(Mapping[str, str], json.loads(_LICENCE_RESTRICTIONS.read_text(encoding="utf-8")))
 
 
 def check_licences(refs: Iterable[str]) -> None:

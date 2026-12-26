@@ -8,7 +8,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from dfo_apis.datasets.doors.minting.definition import sdmx_deadline
+from dfo_apis.datasets.execution.definition import sdmx_deadline
 from dfo_apis.presentation.components import row_projection
 from dfo_apis.presentation.components.selection import (
     ROW_ENVELOPE_BYTES,

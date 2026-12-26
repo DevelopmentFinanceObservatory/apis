@@ -85,7 +85,7 @@ from dfo_apis.datasets.admission.allowance import (
     seconds_to_reset,
     utc_day,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import (
     ArtifactNotFoundError,
 )

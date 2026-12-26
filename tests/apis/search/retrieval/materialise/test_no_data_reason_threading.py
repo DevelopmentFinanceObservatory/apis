@@ -13,8 +13,8 @@ import json
 import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import ParsedQuantity
 from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_ASSERTS_BOUND_PROPERTIES
+from dfo_apis.search.models.request import ParsedQuantity
 from dfo_apis.search.retrieval.materialise.dispatch import materialise as _real_materialise
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft, UnsupportedDraft
 from dfo_apis.search.runtime.clients.llm_clients import parse

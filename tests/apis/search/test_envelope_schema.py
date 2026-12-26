@@ -8,8 +8,8 @@ import jsonschema
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.outcomes import NoData
-from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.outcomes import NoData
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.models.terms.grammar import Slot
 from dfo_apis.search.models.terms.vocab import NoDataReason
 from search.engine.assemble import build_unsupported_part

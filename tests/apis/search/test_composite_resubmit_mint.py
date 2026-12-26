@@ -14,13 +14,13 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
 )

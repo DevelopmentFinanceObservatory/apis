@@ -52,9 +52,7 @@ from dfo_apis.datasets.analysis.builds.tree import step_names, steps_running
 from dfo_apis.datasets.serving.builds.facts import CODES_WITHOUT_DATA, unit_text
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis, stated_unit
 from dfo_apis.datasets.serving.operations.amounts_check import stored_fault
-from dfo_apis.datasets.versions.manifests.description_facts import unit_from_cell
-from dfo_apis.datasets.versions.manifests.version_descriptions import release_vocabulary
-from dfo_apis.datasets.wire.shared_amounts import (
+from dfo_apis.datasets.shared_amounts import (
     AMOUNTS_OVERLAP,
     AMOUNTS_OVERLAP_SEVERITY,
     base_year_unchecked_message,
@@ -65,6 +63,8 @@ from dfo_apis.datasets.wire.shared_amounts import (
     share_unchecked_message,
     years_unchecked_message,
 )
+from dfo_apis.datasets.versions.manifests.description_facts import unit_from_cell
+from dfo_apis.datasets.versions.manifests.version_descriptions import release_vocabulary
 from dfo_apis.datasets.wire.warnings import (
     CURRENCY_NOT_YET_SHARED,
     CURRENCY_NOT_YET_SHARED_SEVERITY,

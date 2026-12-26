@@ -19,7 +19,10 @@ from typing import Any
 import httpx
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -29,13 +32,10 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     WholeRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
     Resolution,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
 )
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,

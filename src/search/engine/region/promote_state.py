@@ -25,11 +25,11 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.families.values.walked_members import (
     WalkedMembers,
 )
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (
     Coverage,

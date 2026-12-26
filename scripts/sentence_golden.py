@@ -78,13 +78,13 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     Part,
-)
-from dfo_apis.search.models.parts.assumption import (
-    Assumption,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,

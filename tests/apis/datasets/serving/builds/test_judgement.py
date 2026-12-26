@@ -11,7 +11,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
-from dfo_apis.datasets.doors.worker import v2_jobs
+from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.serving.builds import admission, staleness
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.maintenance import upkeep

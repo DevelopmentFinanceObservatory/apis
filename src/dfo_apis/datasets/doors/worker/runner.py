@@ -137,11 +137,11 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import (
     refill_target,
 )
 from dfo_apis.datasets.serving.reads.snapshots import rendering_servable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import HeadFence, HeadFenceLost
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import ArtifactInventoryError, ArtifactWriteError
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot

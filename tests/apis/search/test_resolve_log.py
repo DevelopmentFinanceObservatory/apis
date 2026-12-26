@@ -17,18 +17,18 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     CandidateSet,
     NoData,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     CandidatesPart,
     CatalogueAnswer,

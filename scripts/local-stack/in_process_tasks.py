@@ -13,9 +13,9 @@ from __future__ import annotations
 import logging
 import threading
 
-from dfo_apis.datasets.doors.deps import DepsCell
-from dfo_apis.datasets.doors.minting.definition import definition_deps
-from dfo_apis.datasets.doors.worker.v2_jobs import JOB_RUNNERS
+from dfo_apis.datasets.execution.definition import definition_deps
+from dfo_apis.datasets.execution.deps import DepsCell
+from dfo_apis.datasets.execution.v2_jobs import JOB_RUNNERS
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore

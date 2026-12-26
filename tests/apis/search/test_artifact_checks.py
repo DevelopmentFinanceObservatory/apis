@@ -10,8 +10,8 @@ import logging
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.parts.warning_codes import ARTIFACT_PAIR_STALE, CATALOGUE_INDEX_DRIFT
+from dfo_apis.search.models.request import ResolveRequest
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow

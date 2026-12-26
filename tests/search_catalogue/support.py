@@ -7,10 +7,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     DefinitePart,
     Resolution,

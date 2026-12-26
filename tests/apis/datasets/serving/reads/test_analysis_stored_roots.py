@@ -53,6 +53,7 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import (
     refill_due,
     refill_move_facts,
 )
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests import contributors
 from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
@@ -62,7 +63,6 @@ from dfo_apis.datasets.versions.storage.version_store import (
 )
 from dfo_apis.datasets.wire.models.manifest import DERIVED_JUDGED, FactsKey, facts_row
 from dfo_apis.datasets.wire.records.versions import SubjectHead
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.database import withdrawals
 from dfo_apis.stores.database.version_id import base_version_id

@@ -17,12 +17,12 @@ import pytest
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import DatasetResubmitInput, Operation, ResolveRequest
 from dfo_apis.search.models.parts.warning_codes import (
     ELECTED_SHAPE_NO_DATA,
     MEMBERSHIP_UNVERIFIED,
     PLACE_SCOPE_DEFAULTED,
 )
+from dfo_apis.search.models.request import DatasetResubmitInput, Operation, ResolveRequest
 from dfo_apis.search.retrieval.clients.graph import force_full_facets
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from search.engine.assemble import build_no_data_part

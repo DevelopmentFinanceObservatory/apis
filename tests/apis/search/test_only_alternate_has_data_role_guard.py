@@ -15,8 +15,8 @@ import pytest
 
 from dfo_apis.search.families.series import equivalent_series
 from dfo_apis.search.families.series.equivalent_series import EquivalentCluster
-from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED, ONLY_ALTERNATE_HAS_DATA
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.v2.answer.projection import project
 from dfo_apis.v2.edit_checks import unchecked

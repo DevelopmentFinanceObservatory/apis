@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.response import CatalogueAnswer
+from dfo_apis.search.models.response import CatalogueAnswer
 from tests.apis.search.test_dispositions import (
     ReadingOnlyLLM,
     StubResolver,

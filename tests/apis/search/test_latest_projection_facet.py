@@ -16,14 +16,14 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
 )
 from dfo_apis.search.models.spec.coverage import (

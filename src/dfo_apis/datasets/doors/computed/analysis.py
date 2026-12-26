@@ -243,8 +243,8 @@ from dfo_apis.datasets.analysis.runner.verification import (
     run_anchor,
 )
 from dfo_apis.datasets.doors.computed.derived import DerivedManifest, derived_manifest_model
-from dfo_apis.datasets.doors.deps import Deps
 from dfo_apis.datasets.doors.headers import NO_STORE_HEADERS
+from dfo_apis.datasets.execution.deps import Deps
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import PhaseTimings, phase

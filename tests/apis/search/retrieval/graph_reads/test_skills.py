@@ -8,12 +8,12 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.response import (
-    CandidatesPart,
-    DefinitePart,
-)
 from dfo_apis.search.models.parts.envelope import (
     QueryEcho,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,

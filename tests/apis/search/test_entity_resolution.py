@@ -10,12 +10,12 @@ import pytest
 
 from dfo_apis.search.families.places.place import PlaceExpansion, expand_places
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     ResolveResponse,
 )
 from dfo_apis.search.models.spec.coverage import (

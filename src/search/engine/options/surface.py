@@ -19,7 +19,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from dfo_apis.search.families.places.place import REGION_MEMBER_TYPE, expand_places
-from dfo_apis.search.models.doors.options_door import (
+from dfo_apis.search.models.options import (
     OptionsRequest,
     OptionsResponse,
     OptionsSet,

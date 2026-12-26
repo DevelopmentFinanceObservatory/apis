@@ -47,9 +47,6 @@ from dfo_apis.search.families.values.walked_members import (
     apply_declaration_version,
     apply_slot_expansions,
 )
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -58,6 +55,9 @@ from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     ROLE_DECLARATION_UNVERIFIED,
     ROLE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.request import (
+    Operation,
 )
 from dfo_apis.search.models.spec.options import (
     SlotOption,

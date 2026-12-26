@@ -34,7 +34,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
-from dfo_apis.datasets.wire.shared_amounts import (
+from dfo_apis.datasets.shared_amounts import (
     AMOUNTS_OVERLAP,
     AMOUNTS_OVERLAP_SEVERITY,
     STORED_FAULTS,

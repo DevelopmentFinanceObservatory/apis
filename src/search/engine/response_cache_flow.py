@@ -20,15 +20,15 @@ from typing import TYPE_CHECKING, Literal
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.fallback import Fallbacks
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.request import (
     ParsedInput,
     ResolveRequest,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     ResolveResponse,
 )
-from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec_id import collects_offers, note_offers
 from dfo_apis.search.models.terms.dataset_ref import offered_refs
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document, without_scope_phrases

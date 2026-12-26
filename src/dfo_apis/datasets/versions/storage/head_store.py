@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import cast
 
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests.excluded_series import serves_excluded_series
 from dfo_apis.datasets.versions.storage.version_lister import (
     ServedIdFailed,
@@ -23,7 +24,6 @@ from dfo_apis.datasets.wire.records.versions import (
     StoredHeadRead,
     SubjectHead,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions

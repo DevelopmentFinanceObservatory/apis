@@ -25,7 +25,7 @@ import pytest
 from dfo_apis.search.families.values import measure_election
 from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.families.values.measure_families import log_refused_election
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity

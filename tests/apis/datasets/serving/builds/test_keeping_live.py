@@ -39,7 +39,7 @@ from dfo_apis.datasets.doors.stored.files import build_files_door
 from dfo_apis.datasets.doors.stored.observations import build_observations_door
 from dfo_apis.datasets.doors.stored.pin import build_pin_door
 from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import frame_record, keeping

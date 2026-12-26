@@ -777,7 +777,7 @@ def _readings_pair(reason: str = "entity_ambiguous") -> tuple[dict, dict, list[d
 
     from pydantic import TypeAdapter
 
-    from dfo_apis.search.models.doors.response import ResolveResponse
+    from dfo_apis.search.models.response import ResolveResponse
     from dfo_apis.v2 import edit_checks
     from dfo_apis.v2.answer.expand import expand_candidates
     from dfo_apis.v2.answer.projection import project_named, projection_context

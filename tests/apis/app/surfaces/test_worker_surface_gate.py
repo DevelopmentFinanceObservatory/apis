@@ -92,7 +92,7 @@ def test_the_worker_registers_and_closes_both_pass_runners(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from dfo_apis.datasets.doors.worker import app as worker_app
-    from dfo_apis.datasets.doors.worker.v2_jobs import JOB_RUNNERS
+    from dfo_apis.datasets.execution.v2_jobs import JOB_RUNNERS
     from dfo_apis.presentation.components.component_pass import LiveComponentPass
     from dfo_apis.presentation.shares.slot_pass import LiveSlotPass
 

@@ -54,7 +54,7 @@ from dfo_apis.search.families.values.measure_election import shape_vocabulary
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
-from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.reading.frame import Frame, door_frame
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,

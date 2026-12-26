@@ -37,7 +37,7 @@ from dfo_apis.datasets.admission.principals import (
     Principals,
     granted_route_class,
 )
-from dfo_apis.search.models.doors.request import PARSED_MAX_PARTS
+from dfo_apis.search.models.request import PARSED_MAX_PARTS
 from dfo_apis.search.models.spec.scope import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import admit_operation
@@ -143,7 +143,7 @@ def _presentation_release() -> dict[str, object]:
         ROW_ENVELOPE_BYTES,
         ROW_LIMIT,
     )
-    from dfo_apis.presentation.doors.release import release_document
+    from dfo_apis.presentation.reads.release import release_document
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 
     served = release_document(BakedReleaseRegistry().pinned())

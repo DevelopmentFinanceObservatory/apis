@@ -90,13 +90,13 @@ from dfo_apis.search.families.values.walked_members import (
     shape_invariants,
     stated_members,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
     SourceMention,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
 )
 from dfo_apis.search.models.spec.coverage import (

@@ -9,14 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,

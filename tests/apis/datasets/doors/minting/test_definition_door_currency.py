@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-import dfo_apis.datasets.doors.deps as deps_module
+import dfo_apis.datasets.execution.deps as deps_module
 import dfo_apis.datasets.serving.reads.frame_rendering as current_module
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.admission.pricing import frame1_decode_bytes, stored_render_charge
@@ -26,9 +26,9 @@ from dfo_apis.datasets.render.renditions import (
     servable_frame_location,
 )
 from dfo_apis.datasets.runtime.config import stored_render_bytes
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter, rendering_key
 from dfo_apis.datasets.wire.records.versions import SubjectHead
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import (
     ArtifactNotFoundError,
 )

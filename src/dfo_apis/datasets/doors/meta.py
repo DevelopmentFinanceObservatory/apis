@@ -82,9 +82,9 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 
-from dfo_apis.datasets.doors.deps import DepsCell, index_source
 from dfo_apis.datasets.doors.examples import OPERATION_ID
 from dfo_apis.datasets.doors.headers import no_store_headers
+from dfo_apis.datasets.execution.deps import DepsCell, index_source
 from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.identities.adapter import family_basis
@@ -459,7 +459,7 @@ def build_meta_door(
 ) -> DoorContribution:
     """Build the meta door over the surface's dependency cell. `settings` sets the published
     capability limits. The capabilities document reads the serving code index as a request
-    does (`dfo_apis.datasets.doors.deps.index_source`): `dfo_data_tools.indexes.code_index` when given, else `get_index()`. It
+    does (`dfo_apis.datasets.execution.deps.index_source`): `dfo_data_tools.indexes.code_index` when given, else `get_index()`. It
     reads no lifespan dependency, so it answers before the lifespan opens them. Operation
     polls run on the read executor.
     """

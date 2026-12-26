@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     Operation,
     OperationAxis,
     OperationVerb,
@@ -21,7 +21,7 @@ from dfo_apis.search.models.doors.request import (
     ParsedPart,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
+from dfo_apis.search.models.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.search.scope.axes import headline
 from dfo_apis.search.scope.axes.basis import HEADLINE_OPTION, held_option
 from dfo_apis.search.scope.axes.headline import headline_providers, is_headline

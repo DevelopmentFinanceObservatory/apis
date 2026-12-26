@@ -25,7 +25,6 @@ from dfo_apis.search.families.values.walked_members import (
     apply_slot_expansions,
     canonicalise_identity,
 )
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -33,6 +32,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
     NO_MEMBER_HAS_DATA_AT_PLACE,
 )
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )

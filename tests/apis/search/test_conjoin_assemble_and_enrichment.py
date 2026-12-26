@@ -10,17 +10,17 @@ import time
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
-    ParsedEntity,
-    ParsedPart,
-)
-from dfo_apis.search.models.doors.response import (
-    CandidatesPart,
-    NoDataPart,
-)
 from dfo_apis.search.models.parts.envelope import (
     QueryEcho,
     Warning,
+)
+from dfo_apis.search.models.request import (
+    ParsedEntity,
+    ParsedPart,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    NoDataPart,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,

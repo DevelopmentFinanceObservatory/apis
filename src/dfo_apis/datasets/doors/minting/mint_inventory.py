@@ -10,6 +10,7 @@ from dfo_frame_grammar import FrameError
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
 from dfo_apis.datasets.serving.heads.kinds.spec_id import EntityKindRefused, WindowOverCap
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.codes.materialise import (
     CapabilityUnavailable,
     CompositeUnservable,
@@ -27,7 +28,6 @@ from dfo_apis.datasets.wire.codes.materialise import (
     UnSystemUnavailable,
 )
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.role_kinds import RoleKindRefused
 from dfo_apis.search.models.terms.scope_window import WindowTooLong

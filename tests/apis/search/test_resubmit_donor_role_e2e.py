@@ -11,10 +11,10 @@ import re
 import pytest
 
 from dfo_apis.search.families.identity_edit import refuse_over_place_bound
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,

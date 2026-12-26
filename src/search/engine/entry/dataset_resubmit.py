@@ -109,19 +109,6 @@ from dfo_apis.search.families.identity_edit import (
     composite_table_identity,
     validate_edited_identity,
 )
-from dfo_apis.search.models.doors.request import (
-    DatasetResubmitInput,
-    PartOrigin,
-    ResubmitCandidatesEntry,
-    ResubmitEntry,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-    ResubmitParsedEntry,
-    ResubmitPlaceholderEntry,
-)
-from dfo_apis.search.models.doors.response import (
-    Unsupported,
-)
 from dfo_apis.search.models.parts.asked import (
     AskedQuestion,
     AskedSet,
@@ -132,6 +119,19 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import STATED_CHOICE_NOT_APPLIED
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    PartOrigin,
+    ResubmitCandidatesEntry,
+    ResubmitEntry,
+    ResubmitIdentityEntry,
+    ResubmitIdentityPayload,
+    ResubmitParsedEntry,
+    ResubmitPlaceholderEntry,
+)
+from dfo_apis.search.models.response import (
+    Unsupported,
+)
 from dfo_apis.search.models.spec.scope import (
     Entry,
     PartScope,

@@ -9,7 +9,7 @@ import pytest
 
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values.measure_election import expand_values
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.grammar import (

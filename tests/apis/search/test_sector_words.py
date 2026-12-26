@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.doors.request import PARSED_MAX_PART_QUALIFIERS, ParsedPart
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.request import PARSED_MAX_PART_QUALIFIERS, ParsedPart
 from dfo_apis.search.reading.words.word_runs import folded_words
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

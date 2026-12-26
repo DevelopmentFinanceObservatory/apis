@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     MAX_FORECAST_TARGET_YEAR,
     PARSED_MAX_OPERATION_PHRASE_CHARS,
     PARSED_MAX_PART_OPERATIONS,
@@ -18,7 +18,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     Resolution,
 )
 from dfo_apis.search.runtime.config import SearchSettings

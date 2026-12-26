@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import cast
 
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key, json_key
 from dfo_apis.datasets.wire.records.versions import (
     NO_PARTY_ROLE,
@@ -17,7 +18,6 @@ from dfo_apis.datasets.wire.records.versions import (
     carries_party_kind,
     holds_party_role,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics

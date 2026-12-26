@@ -23,7 +23,7 @@ from dfo_apis.search.families.values.measure_election import (
 from dfo_apis.search.families.values.walked_members import (
     shape_pins,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,

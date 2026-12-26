@@ -143,6 +143,9 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import (
 from dfo_apis.datasets.serving.reads.stored_reads import (
     load_stored,
 )
+from dfo_apis.datasets.store_errors import (
+    read_stored_frame,
+)
 from dfo_apis.datasets.versions.manifests.description_record import summed_refs
 from dfo_apis.datasets.versions.manifests.manifest import (
     stored_output_profile,
@@ -154,9 +157,6 @@ from dfo_apis.datasets.wire.models.manifest import (
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import (
     enrichment_stamp,
-)
-from dfo_apis.datasets.wire.refusals.store_errors import (
-    read_stored_frame,
 )
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier

@@ -3,13 +3,13 @@
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     CandidateSet,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
     CoverageBare,

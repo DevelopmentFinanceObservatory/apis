@@ -73,10 +73,10 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResolveInput,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DeclinedAnswer,
     DefinitePart,

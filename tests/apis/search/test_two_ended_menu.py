@@ -48,7 +48,7 @@ from dfo_apis.search.binding.binders.jev.binder import JevBinder, JevCall, JevFa
 from dfo_apis.search.binding.binders.jev.menu import jev_menu
 from dfo_apis.search.binding.binders.jev.request import bind_request
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.runtime.clients.llm_clients import sum_usage
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_degraded_read
 from dfo_apis.search.scope.sources import SourceScope

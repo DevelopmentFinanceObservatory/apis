@@ -10,7 +10,7 @@ import pytest
 
 import search.engine.region.promote_shape as promote_shape
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

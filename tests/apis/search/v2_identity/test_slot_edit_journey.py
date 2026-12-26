@@ -30,7 +30,7 @@ import dfo_apis.v2.definitions as definitions_module
 import search.engine.core as search_core
 from dfo_apis import contract
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError

@@ -13,7 +13,7 @@ makes and the route 5 edit ready to post. `set` makes the option what the datase
 
 - `provider`, `recipient` and `place` list the entities on that role axis
   (`stores.specs.definition.ROLES`) with data. They are the options the version 1 options door
-  lists for the dataset's identity (`search.engine.app.role_options`). For a bound role they are
+  lists for the dataset's identity (`search.engine.role_options.role_options`). For a bound role they are
   the bound entity's peers. For an open role they are every entity on the axis, with its
   coverage over the dataset's window and no parent. A flow-axis option counts only the facets
   the dataset's unit and method bindings admit, the facets its edits read. An item offers the
@@ -97,8 +97,8 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query, Request, Response
 
 from dfo_apis.contract import code_rules, document
-from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
-from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Part
+from dfo_apis.search.models.options import OptionsFor, OptionsRequest
+from dfo_apis.search.models.response import DefinitePart, NoDataPart, Part
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.spec.spec import ResolvedSpec
@@ -142,8 +142,8 @@ from dfo_apis.v2.versions import decode_page_token, encode_page_token
 from dfo_apis.v2.work import blocking
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
-from search.engine.app import role_options
 from search.engine.deps import SearchDeps, SearchDepsCell
+from search.engine.role_options import role_options
 from search.engine.withheld_figures import (
     Content,
     OptionAxis,

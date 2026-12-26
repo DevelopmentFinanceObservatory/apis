@@ -17,12 +17,12 @@ from dfo_frame_grammar import Frame
 
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values.bound_values import served_members
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, Resolution
+from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER, Resolution
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.identity import BaseIdentity

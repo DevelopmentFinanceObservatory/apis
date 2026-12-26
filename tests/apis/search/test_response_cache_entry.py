@@ -7,17 +7,17 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     NoData,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.response import (
     CatalogueAnswer,
     DeclinedAnswer,
     NoDataPart,
     Scope,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
 )
 from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT

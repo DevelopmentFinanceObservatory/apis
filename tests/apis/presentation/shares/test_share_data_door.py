@@ -27,7 +27,7 @@ import dfo_apis.presentation.shares.slots as share_slots
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_apis.datasets.analysis.recipes.store import StoredRecipeInvalid
 from dfo_apis.datasets.render.retention import RetentionUnreadable
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.reads.newest_frames import (
     NewestNotReady,

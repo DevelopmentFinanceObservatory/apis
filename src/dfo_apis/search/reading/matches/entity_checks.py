@@ -9,7 +9,7 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import NoReturn
 
-from dfo_apis.search.models.doors.request import ParsedPart
+from dfo_apis.search.models.request import ParsedPart
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.surface_resolution import is_surface
 from dfo_apis.search.runtime.config import settings

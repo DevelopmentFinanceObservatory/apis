@@ -884,7 +884,7 @@ def _ambiguous_groups(part: Mapping[str, Any]) -> list[list[Mapping[str, Any]]]:
 def reask_key(query: Mapping[str, Any]) -> str:
     """The key of a re-ask: its parsed input as the engine reads it, without unset
     members."""
-    from dfo_apis.search.models.doors.request import ParsedInput
+    from dfo_apis.search.models.request import ParsedInput
 
     parsed = ParsedInput.model_validate(query).model_dump(mode="json", exclude_none=True)
     return json.dumps(parsed, sort_keys=True)
@@ -1866,7 +1866,7 @@ def unchanged_base(request: Mapping[str, Any]) -> str | None:
     identity entry with no member set besides its identity and text echo, so the definition
     route 4 describes for a `base` body is the one v1 resolves again. Any other resubmit is a
     change, which route 5 answers."""
-    from dfo_apis.search.models.doors.request import ResolveRequest, ResubmitIdentityEntry
+    from dfo_apis.search.models.request import ResolveRequest, ResubmitIdentityEntry
     from dfo_apis.search.models.spec.spec_id import identity_spec_id
 
     v1 = ResolveRequest.model_validate(request)
@@ -1891,7 +1891,7 @@ def route_4_body(request: Mapping[str, Any]) -> dict[str, Any] | None:
     Raises:
         NotAskable: no route 4 body states the request.
     """
-    from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
+    from dfo_apis.search.models.request import RawTextInput, ResolveRequest
     from dfo_apis.v2.answer.request_map import ask_body
 
     v1 = ResolveRequest.model_validate(request)
@@ -1918,7 +1918,7 @@ def mapping(request: Mapping[str, Any]) -> dict[str, Any]:
     problems), else `mapped`, with `differences` the members that differ outside
     `MAPPING_DIFFERENCES`.
     """
-    from dfo_apis.search.models.doors.request import ResolveRequest
+    from dfo_apis.search.models.request import ResolveRequest
     from dfo_apis.v2.answer.request_map import NotAskable, RequestInvalid, to_resolve_request
 
     try:
@@ -2119,7 +2119,7 @@ class _CaseStore:
 def _stored(request: Mapping[str, Any]) -> dict[str, Any]:
     """The stored definition of the dataset a resubmit posts back unchanged, by id: the
     definition its `base` body names, the identity the resubmit posts."""
-    from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
+    from dfo_apis.search.models.request import ResubmitIdentityEntry
     from dfo_apis.stores.specs.reader import StoredDefinition
 
     base = unchanged_base(request)

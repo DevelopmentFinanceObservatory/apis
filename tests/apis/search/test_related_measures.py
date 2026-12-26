@@ -25,7 +25,7 @@ import pytest
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.families.series.facts import read_five_tuple
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.resolved_facts import (

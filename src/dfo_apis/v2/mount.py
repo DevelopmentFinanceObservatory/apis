@@ -56,7 +56,7 @@ import dfo_apis.search.runtime.config as search_config
 from dfo_apis.contract import served_openapi_bytes
 from dfo_apis.datasets.admission.classes import install_class_admission
 from dfo_apis.datasets.admission.principals import Principals
-from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime

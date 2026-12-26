@@ -14,28 +14,28 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     AmbiguousEntityCandidate,
     AmbiguousEntityGroup,
     AmbiguousSourceCandidate,
     AmbiguousSourceGroup,
     NoDataOption,
 )
-from dfo_apis.search.models.doors.request import (
-    ParsedEntity,
-    ParsedInput,
-    ParsedPart,
-    SourceMention,
-)
-from dfo_apis.search.models.doors.response import (
-    EntityRefs,
-    Resolution,
-)
 from dfo_apis.search.models.parts.envelope import (
     Timing,
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import STATED_CHOICE_NOT_APPLIED
+from dfo_apis.search.models.request import (
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
+    SourceMention,
+)
+from dfo_apis.search.models.response import (
+    EntityRefs,
+    Resolution,
+)
 from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
@@ -92,8 +92,8 @@ from search.engine.same_shape import (
 )
 
 if TYPE_CHECKING:
-    from dfo_apis.search.models.doors.response import Part
     from dfo_apis.search.models.parts.envelope import QueryEcho
+    from dfo_apis.search.models.response import Part
     from dfo_apis.search.models.spec.scope import PartScope
     from dfo_apis.search.models.terms.grammar import GraphRef
     from search.engine.region.composite_answer import ComponentReads

@@ -90,7 +90,7 @@ refuses `ArtifactExpired`, and a keep whose copy did not finish refuses the retr
 `pinned_at` is when the holder's live `hold` row was written, so a repeat pin answers the same
 time. With the setting off, or for any other version, the pin takes the v1 path above.
 
-Pin calls run on the surface's read executor (`dfo_apis.datasets.doors.deps`). Full capacity
+Pin calls run on the surface's read executor (`dfo_apis.datasets.execution.deps`). Full capacity
 returns retryable 503 `PinBackpressure`. Shutdown rejection maps to the same
 refusal. A broken executor logs and returns a non-retryable 500.
 """
@@ -126,8 +126,8 @@ from dfo_apis.datasets.admission.retention_admission import (
     spend_keep_units,
 )
 from dfo_apis.datasets.doors import routing  # noqa: F401 -- registers dfo_spec_id before route construction
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.examples import PIN_BODY, ContentVersionPath, SpecIdPath
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.render.recorded_rendering import serving_frames
 from dfo_apis.datasets.render.retention import retained_frame_location
 from dfo_apis.datasets.runtime import v2_serving
@@ -136,6 +136,7 @@ from dfo_apis.datasets.runtime.timings import door_call, phase, run_with_timings
 from dfo_apis.datasets.serving.builds import frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.reads.snapshots import read_under_served_id
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.reference_store import (
     ARTIFACT_REFERENCE_WRITE_FAILED_MARKER,
     PIN_REFERENCE_KIND,
@@ -147,7 +148,6 @@ from dfo_apis.datasets.wire.codes.snapshot import (
 from dfo_apis.datasets.wire.models.pin import PinnedCoordinates, PinRequest, PinResponse
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.database import v2_versions

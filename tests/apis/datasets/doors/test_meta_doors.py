@@ -36,11 +36,11 @@ from dfo_apis.datasets.serving.operations.submit import (
     retry_after_headers,
 )
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key, rendering_key
 from dfo_apis.datasets.wire.capabilities import build_capabilities
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter, RenderingName
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.schema import (
     Manifest,
     MintRequest,

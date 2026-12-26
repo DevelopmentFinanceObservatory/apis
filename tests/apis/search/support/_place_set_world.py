@@ -34,7 +34,7 @@ from typing import Any
 import httpx
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     Operation,
     ParsedEntity,
@@ -47,7 +47,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     Resolution,
     ResolveResponse,
 )

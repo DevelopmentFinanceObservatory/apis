@@ -11,8 +11,8 @@ import pytest
 
 from dfo_apis.datasets.admission.admission import RebuildFlights
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.doors import deps as deps_module
-from dfo_apis.datasets.doors.deps import (
+from dfo_apis.datasets.execution import deps as deps_module
+from dfo_apis.datasets.execution.deps import (
     Deps,
     DepsCell,
     build_analysis_executor,

@@ -14,7 +14,10 @@ import pytest
 from dfo_apis.search.binding.binder_choice import configured_binder
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.fallback import Fallbacks
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -24,11 +27,8 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitParsedEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     ResolveResponse,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
 )
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
 from dfo_apis.search.retrieval.units.conversion_catalogue import (

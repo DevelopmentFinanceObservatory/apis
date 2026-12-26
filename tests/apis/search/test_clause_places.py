@@ -8,8 +8,8 @@ import time
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedInput
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.request import ParsedInput
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.parser_contract import Target

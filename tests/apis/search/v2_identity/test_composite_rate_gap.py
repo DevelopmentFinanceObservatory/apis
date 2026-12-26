@@ -14,12 +14,12 @@ import httpx
 import pytest
 
 from dfo_apis.search.families.values.bound_values import served_members
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart
+from dfo_apis.search.models.response import DefinitePart, NoDataPart
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.units.conversion_catalogue import (

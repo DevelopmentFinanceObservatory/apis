@@ -18,12 +18,13 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from dfo_apis.search.families.dataset_content import lookup_names
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.request import (
     ParsedInput,
     ResolveOptions,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
@@ -33,7 +34,6 @@ from dfo_apis.search.models.doors.response import (
     ResolveResponse,
     UnsupportedPart,
 )
-from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.observations import SpecObservations
 from dfo_apis.search.models.spec.options import SlotOption

@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis import contract
-from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
+from dfo_apis.search.models.request import DatasetResubmitInput, ResolveRequest
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope import stored_scope
 from dfo_apis.search.scope.edits import ScopeTableError

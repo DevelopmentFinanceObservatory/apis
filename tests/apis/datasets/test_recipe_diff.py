@@ -62,6 +62,7 @@ from dfo_apis.datasets.render.renditions import (
     linked_stored_frame,
 )
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, frame1_decode_fitting
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
     rendering_key,
@@ -71,7 +72,6 @@ from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.models.publish import Recipe
 from dfo_apis.datasets.wire.records.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import frame1_backfill
 from dfo_apis.maintenance.cli import (
     main,

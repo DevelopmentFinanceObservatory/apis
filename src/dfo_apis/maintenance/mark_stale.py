@@ -60,7 +60,7 @@ from datetime import datetime, timedelta
 from itertools import batched
 from typing import Any, NamedTuple
 
-from dfo_apis.datasets.doors.worker.v2_jobs import ANONYMOUS_ROWS
+from dfo_apis.datasets.execution.v2_jobs import ANONYMOUS_ROWS
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsConfigError
 from dfo_apis.datasets.serving.builds.share_holds import live_shares, live_slot_pass_enabled
 from dfo_apis.stores.database import component_live, dataset_blocks, v2_versions

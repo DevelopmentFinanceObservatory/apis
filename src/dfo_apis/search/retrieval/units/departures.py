@@ -45,9 +45,6 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.families.values.measure_election import identity_dataset
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
 from dfo_apis.search.models.parts.departure import (
     SOURCE_REF,
     UNIT_REF,
@@ -56,6 +53,9 @@ from dfo_apis.search.models.parts.departure import (
 )
 from dfo_apis.search.models.parts.envelope import (
     Warning,
+)
+from dfo_apis.search.models.request import (
+    Operation,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationSeries,

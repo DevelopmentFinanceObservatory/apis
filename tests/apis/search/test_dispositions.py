@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
@@ -24,7 +24,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitParsedEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CatalogueAnswer,
     DeclinedAnswer,
     Resolution,

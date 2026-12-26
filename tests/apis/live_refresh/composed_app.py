@@ -83,10 +83,10 @@ from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.minting.definition import DefinitionDeps
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.doors.worker.runner import run_operation
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient

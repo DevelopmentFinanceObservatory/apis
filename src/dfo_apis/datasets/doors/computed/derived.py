@@ -93,7 +93,6 @@ from dfo_apis.datasets.analysis.runner.requests import overlapping_reporters
 from dfo_apis.datasets.doors import (
     routing,  # noqa: F401
 )
-from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.doors.examples import (
     DerivedContentVersionPath,
     DerivedDigestPath,
@@ -114,6 +113,7 @@ from dfo_apis.datasets.doors.stored.files import (
     selector_options,
     signed_download_url,
 )
+from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
 from dfo_apis.datasets.render.retention import version_retention
@@ -125,6 +125,7 @@ from dfo_apis.datasets.runtime.delivery import (
 )
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable, store_answering
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SnapshotSigningFailed
 from dfo_apis.datasets.wire.models.manifest import (
     CitationModel,
@@ -140,7 +141,6 @@ from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, store_answering
 from dfo_apis.stores.artifacts.errors import ArtifactSigningError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW

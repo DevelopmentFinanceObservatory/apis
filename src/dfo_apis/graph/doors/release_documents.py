@@ -25,14 +25,14 @@ from tempfile import TemporaryDirectory
 from pydantic import BaseModel, ConfigDict
 
 from dfo_apis.graph.config import SCHEMA_FLIGHT_TIMEOUT_SECONDS, GraphSettings
-from dfo_apis.graph.doors.schema import (
+from dfo_apis.graph.operations.schema import (
     UN_TERMS_KEY,
     SchemaKey,
     UsageKey,
     freeze,
     freeze_schema,
 )
-from dfo_apis.graph.doors.variables import (
+from dfo_apis.graph.operations.variables import (
     PreparedVariables,
     VariablesMismatch,
     decode_variables,

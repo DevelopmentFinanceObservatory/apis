@@ -64,12 +64,12 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.families.values.walked_members import (
     phrases_within,
 )
-from dfo_apis.search.models.doors.request import (
-    MAX_DIRECTION_READINGS,
-)
 from dfo_apis.search.models.parts.asked import (
     AskedReading,
     AskedReadingKind,
+)
+from dfo_apis.search.models.request import (
+    MAX_DIRECTION_READINGS,
 )
 from dfo_apis.search.models.spec.scope import (
     Entry,

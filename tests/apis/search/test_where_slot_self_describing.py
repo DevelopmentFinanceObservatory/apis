@@ -6,7 +6,7 @@ import pytest
 
 from dfo_apis.search.binding.bind import _build_universal_bind_prompt
 from dfo_apis.search.families.shape import shape_draft_from
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveRequest,
     ResubmitIdentityPayload,

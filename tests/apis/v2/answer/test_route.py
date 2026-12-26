@@ -30,8 +30,8 @@ from pydantic import ValidationError
 
 from dfo_apis import contract
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.request import ParsedInput, ResolveRequest
+from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
     Resolution,

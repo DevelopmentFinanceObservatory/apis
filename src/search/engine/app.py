@@ -61,28 +61,28 @@ from dfo_apis.search.models.doors.openapi_examples import (
     RESOLVE_BODY,
     STATED_SCOPE_BODY,
 )
-from dfo_apis.search.models.doors.options_door import (
+from dfo_apis.search.models.doors.schema import schema_payload
+from dfo_apis.search.models.options import (
     OptionsRequest,
     OptionsResponse,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     Resolution,
     ResolveResponse,
 )
-from dfo_apis.search.models.doors.schema import schema_payload
-from dfo_apis.search.models.doors.stated_scope_door import (
+from dfo_apis.search.models.spec.scope import (
+    TextOrigin,
+)
+from dfo_apis.search.models.stated_scope import (
     StatedScopeEntry,
     StatedScopeReading,
     StatedScopeRequest,
     StatedScopeResponse,
-)
-from dfo_apis.search.models.spec.scope import (
-    TextOrigin,
 )
 from dfo_apis.search.reading.matches.stated_scope import read_stated_scope
 from dfo_apis.search.reading.words.normalise import normalise_query
@@ -97,7 +97,6 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     bound_conversion_catalogue,
     load_conversion_catalogue,
 )
-from dfo_apis.search.runtime.budgets.deadline import await_read
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, build_memo
 from dfo_apis.search.runtime.clients.spend import unmetered
@@ -113,14 +112,12 @@ from dfo_apis.search.runtime.errors import (
     served_problem,
 )
 from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
-from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
-from dfo_data_tools.indexes.binding.read_identity import reader_identity
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import (
     ServedRevisions,
     bound_release,
@@ -234,17 +231,13 @@ from search.engine.events import (
     serialize_sse,
 )
 from search.engine.options.options_response_cache import (
-    ComputedOptions,
     OptionsResponseCache,
-    options_response_cache_key,
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.options.resolve import resolve_options_target
-from search.engine.options.surface import compute_options
 from search.engine.region.place_options import PlaceOptionsPool
-from search.engine.region.resubmit_request import options_definition_plan, plan_scoped_reads
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
+from search.engine.role_options import role_options
 from search.engine.sources.mint import warm_target_rows
 from search.engine.withheld_figures import Content, WithdrawnReader, withhold_options, withholding
 
@@ -756,98 +749,6 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
             if degraded:
                 headers[DEGRADED_LEG_HEADER] = "1"
             return JSONResponse(result.model_dump(mode="json", exclude_none=True), headers=headers)
-
-
-async def role_options(
-    body: OptionsRequest, deps: SearchDeps, *, directional_coverage: bool = False
-) -> ComputedOptions:
-    """The options of `body`'s role and the warnings they have, through the options response
-    cache when `deps` has one: the options door's work, which route 7 shares.
-    `directional_coverage` is `compute_options`'s, which route 7 sets.
-
-    An identity version 2 `body.identity` is read under its definition plan's scope
-    (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read,
-    the plan read once the identity validates (`resubmit_request.options_definition_plan`).
-    The one plan reaches both the cache key and the compute, so a definition that leaves
-    party totals out never shares options with one that keeps them.
-
-    The caller refreshes the generation stamp first, which keys the memos read here:
-    `list_options` before its clock starts, and route 7 in `SearchDepsCell.bound`.
-
-    Raises:
-        EngineInputError: a refusal `resolve_options_target` or `compute_options` raises,
-            the identity core's refusals at `/identity` first, and
-            `requested_option_unavailable` at `/identity/family` for a family the working
-            taxonomy does not state (`resubmit_request.options_definition_plan`).
-        EngineInfraError: the materialise graph client is not initialised.
-        TimeoutError: the request deadline passed.
-    """
-    plan = options_definition_plan(body.identity)
-    with plan_scoped_reads(plan):
-        return await _role_options(body, deps, plan=plan, directional_coverage=directional_coverage)
-
-
-async def _role_options(
-    body: OptionsRequest,
-    deps: SearchDeps,
-    *,
-    plan: DefinitionPlan | None,
-    directional_coverage: bool,
-) -> ComputedOptions:
-    # `plan` is the one definition plan both the cache key and the compute read.
-    # The options population is derived through the materialise `GraphReader`.
-    materialise_graph = deps.materialise_graph
-    if materialise_graph is None:
-        raise EngineInfraError("materialise graph client not initialised")
-    # Share one coverage snapshot and one origin catalogue (the request's bound build, which
-    # compute_options reads too) between response computation and the cache key.
-    coverage_snapshot = get_coverage_service().snapshot()
-    catalogue = current_catalogue()
-    # Separate worker hops provide a cancellation boundary. An elapsed deadline maps to 504.
-    deadline = time.monotonic() + settings().request_timeout_s
-    target = await await_read(
-        functools.partial(
-            resolve_options_target,
-            body,
-            graph=deps.graph,
-            materialise_graph=materialise_graph,
-            population_memo=deps.population_memo,
-            deadline=deadline,
-            coverage=coverage_snapshot,
-        ),
-        deadline=deadline,
-    )
-
-    def _compute(compute_deadline: float) -> ComputedOptions:
-        return compute_options(
-            body,
-            target,
-            graph=deps.graph,
-            deadline=compute_deadline,
-            materialise_graph=materialise_graph,
-            materialise_sdmx=deps.materialise_sdmx,
-            coverage=coverage_snapshot,
-            plan=plan,
-            directional_coverage=directional_coverage,
-        )
-
-    engine_build = build_commit()
-    options_response_cache = deps.options_response_cache
-    if options_response_cache is not None:
-        key = options_response_cache_key(
-            body,
-            target,
-            build_commit=engine_build,
-            coverage=coverage_snapshot,
-            catalogue=catalogue,
-            read=reader_identity(materialise_graph),
-            plan=plan,
-            directional_coverage=directional_coverage,
-        )
-        # A shared compute reads by its flight's deadline, so this request's deadline never
-        # cuts a result others reuse. get_or_compute bounds this request's wait.
-        return await options_response_cache.get_or_compute(key, _compute, deadline=deadline)
-    return await await_read(functools.partial(_compute, deadline), deadline=deadline)
 
 
 async def list_options(

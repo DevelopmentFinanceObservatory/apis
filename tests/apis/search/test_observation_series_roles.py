@@ -13,12 +13,12 @@ import pytest
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NO_POINTS,
     OBSERVATIONS_PROBE_FAILED,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,

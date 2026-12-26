@@ -60,11 +60,11 @@ from dfo_apis.datasets.serving.reads.serve import (
     serve_definition,
 )
 from dfo_apis.datasets.serving.reads.stored_reads import load_stored
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable, store_answering
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import HeadFenceLost, SubjectHead, Trigger
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, store_answering
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, select_servable_locations
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate

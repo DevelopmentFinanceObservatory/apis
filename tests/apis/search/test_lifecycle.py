@@ -17,8 +17,8 @@ import dfo_apis.search.retrieval.clients.graph_client as graph_module
 import dfo_apis.search.runtime.clients.llm as llm_module
 import dfo_data_tools.indexes.skills_index.shared as skills_shared_module
 import search as search_package
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
-from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.request import RawTextInput, ResolveRequest
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 from dfo_apis.search.runtime.config import settings
@@ -913,7 +913,7 @@ class TestGenerationRefreshBeforeCacheLookup:
             raise RuntimeError("stand-in: this test asserts call order, never a real response")
 
         monkeypatch.setattr(
-            "search.engine.app.resolve_options_target", _fake_resolve_options_target
+            "search.engine.role_options.resolve_options_target", _fake_resolve_options_target
         )
         app = create_app(
             graph=FakeGraph(),

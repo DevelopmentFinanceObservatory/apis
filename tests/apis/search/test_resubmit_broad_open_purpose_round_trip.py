@@ -15,7 +15,7 @@ from dfo_apis.search.families.values.measure_families import (
     elect_default_partition,
     measure_family_partitions,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.grammar import (

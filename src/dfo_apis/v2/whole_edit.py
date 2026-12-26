@@ -24,7 +24,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import WholeRequest
+from dfo_apis.search.models.request import WholeRequest
 from dfo_apis.search.models.spec.scope import DerivedWhole, PartScope
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import ScopeAxis

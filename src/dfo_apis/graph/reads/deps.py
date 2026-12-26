@@ -55,7 +55,7 @@ from dfo_data_tools.platform.web.state import StateSlot
 
 if TYPE_CHECKING:
     # `card_reads` imports this module's executor refusals.
-    from dfo_apis.graph.doors.schema import (
+    from dfo_apis.graph.operations.schema import (
         NodeViewEntry,
         NodeViewKey,
         NodeViewMiss,
@@ -64,7 +64,7 @@ if TYPE_CHECKING:
         UnTermsEntry,
         UsageKey,
     )
-    from dfo_apis.graph.doors.schema_search import SchemaSearchDeps
+    from dfo_apis.graph.operations.schema_search import SchemaSearchDeps
     from dfo_apis.graph.reads.card_reads import CardReadCaches
     from dfo_apis.graph.schema.node_view import NodeViewReader
     from dfo_apis.graph.schema.origin_usage import OriginUsageKey

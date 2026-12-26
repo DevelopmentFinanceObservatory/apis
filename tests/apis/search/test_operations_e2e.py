@@ -17,7 +17,8 @@ import pytest
 from dfo_spec_kit.registry import load_registry
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     Operation,
     ParsedDate,
@@ -30,11 +31,10 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
 )
-from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.core import resolve_events
 from search.engine.entry.parsed import interpret_parts

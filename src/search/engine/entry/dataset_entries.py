@@ -17,13 +17,6 @@ import dataclasses
 
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.identity_edit import composite_table_identity
-from dfo_apis.search.models.doors.request import (
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-    ResubmitParsedEntry,
-)
 from dfo_apis.search.models.parts.asked import (
     AskedReading,
     PartAsked,
@@ -33,6 +26,13 @@ from dfo_apis.search.models.parts.assumption import (
 )
 from dfo_apis.search.models.parts.envelope import (
     Warning,
+)
+from dfo_apis.search.models.request import (
+    ResubmitCandidate,
+    ResubmitCandidatesEntry,
+    ResubmitIdentityEntry,
+    ResubmitIdentityPayload,
+    ResubmitParsedEntry,
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient

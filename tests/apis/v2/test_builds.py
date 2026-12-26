@@ -7,7 +7,7 @@ import re
 import pytest
 
 from dfo_apis.contract import document, largest_build
-from dfo_apis.datasets.doors.worker.v2_jobs import (
+from dfo_apis.datasets.execution.v2_jobs import (
     ANONYMOUS_REQUESTS,
     ANONYMOUS_ROWS,
     CEILING_REQUESTS,

@@ -64,9 +64,9 @@ from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.doors import (
     routing,  # noqa: F401
 )
-from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.doors.examples import ContentVersionPath, SpecIdPath
 from dfo_apis.datasets.doors.headers import no_store_headers
+from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.render.renditions import (
     refuse_frame1_past_decode_bound,
     rendition_token,
@@ -80,6 +80,7 @@ from dfo_apis.datasets.serving.reads.snapshots import (
     read_under_served_id,
     servable_listable_locations,
 )
+from dfo_apis.datasets.store_errors import stored_frame_rows
 from dfo_apis.datasets.versions.manifests.manifest import (
     stored_manifest,
     stored_manifest_facts,
@@ -94,7 +95,6 @@ from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.datasets.wire.refusals.store_errors import stored_frame_rows
 from dfo_apis.search.models.spec.observations import SpecObservations
 from dfo_apis.search.render.observations import (
     PreviewMode,

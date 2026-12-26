@@ -50,7 +50,7 @@ from search.engine.deps import SearchDepsCell
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-    from dfo_apis.datasets.doors.deps import DepsCell
+    from dfo_apis.datasets.execution.deps import DepsCell
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.datasets.serving.operations.jobs import Job
     from dfo_apis.graph.reads.deps import GraphDepsCell
@@ -144,7 +144,7 @@ def datasets_link() -> DatasetsLink:
     """A new `DatasetsLink`, for one app's Datasets surface and the Presentation surface beside
     it."""
     from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-    from dfo_apis.datasets.doors.deps import DepsCell
+    from dfo_apis.datasets.execution.deps import DepsCell
 
     return DatasetsLink(cell=DepsCell(), running_analyses=RunningAnalyses())
 
@@ -412,7 +412,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
     flags = _SurfaceFlags()
     if flags.worker_surface:
         from dfo_apis.datasets.doors.worker.app import build_worker_app
-        from dfo_apis.datasets.doors.worker.v2_jobs import JOB_RUNNERS
+        from dfo_apis.datasets.execution.v2_jobs import JOB_RUNNERS
         from dfo_apis.presentation.components.component_pass import LiveComponentPass
         from dfo_apis.presentation.shares.slot_pass import LiveSlotPass
 

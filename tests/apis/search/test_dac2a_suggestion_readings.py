@@ -16,11 +16,11 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.doors.response import (
-    NoDataPart,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
+)
+from dfo_apis.search.models.response import (
+    NoDataPart,
 )
 from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,

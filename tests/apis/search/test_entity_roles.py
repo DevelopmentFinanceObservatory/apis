@@ -7,8 +7,8 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
-from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.request import ParsedEntity, ParsedPart
+from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, contradicts
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames

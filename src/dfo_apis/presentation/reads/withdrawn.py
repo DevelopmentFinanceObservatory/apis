@@ -18,7 +18,7 @@ import time
 from collections.abc import Set
 from typing import cast
 
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.store.revisions import FrameCheck
 from dfo_apis.stores.database.definition_rows import bound_statement
 from dfo_apis.stores.database.ops_proofs import recipe_roots_of, withdrawn_frame

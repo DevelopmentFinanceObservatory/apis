@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from itertools import pairwise
 from typing import NamedTuple
 
-from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
+from dfo_apis.search.models.request import ParsedEntity, ParsedPart
 from dfo_apis.search.reading.matches.qualifier_lookup import (
     EXCLUSION_CONNECTIVES,
 )

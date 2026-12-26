@@ -15,7 +15,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
+from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_data_tools.platform.wire.problem import ProblemDetails
 from search.eval.cases import Case

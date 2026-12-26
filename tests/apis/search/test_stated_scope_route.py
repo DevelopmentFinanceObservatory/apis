@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.app import _publish_admits
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.search.models.doors.stated_scope_door import STATED_SCOPE_MAX_TEXTS
+from dfo_apis.search.models.stated_scope import STATED_SCOPE_MAX_TEXTS
 from dfo_apis.search.runtime.config import SEARCH_MAX_STATED_SCOPE_TEXTS, settings
 from dfo_apis.v2.problems import problem_body
 from dfo_data_tools.platform.web.app import create_app as platform_create_app

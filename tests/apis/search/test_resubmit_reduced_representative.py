@@ -13,7 +13,7 @@ import pytest
 
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec_id import build_spec_identity

@@ -16,7 +16,10 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     Operation,
     RawTextInput,
@@ -26,13 +29,10 @@ from dfo_apis.search.models.doors.request import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     ResolveResponse,
-)
-from dfo_apis.search.models.parts.assumption import (
-    Assumption,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,

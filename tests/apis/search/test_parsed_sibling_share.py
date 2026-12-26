@@ -7,8 +7,8 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
-from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.request import ParsedInput, ResolveRequest
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.reading.matches.quantity import share_spans_variable
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
 from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed

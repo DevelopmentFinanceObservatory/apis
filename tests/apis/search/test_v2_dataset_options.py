@@ -24,8 +24,8 @@ from fastapi.testclient import TestClient
 import dfo_apis.v2.answer.described as described_module
 import dfo_apis.v2.options as options_module
 from dfo_apis import contract
-from dfo_apis.search.models.doors.outcomes import NoData
-from dfo_apis.search.models.doors.response import NoDataPart
+from dfo_apis.search.models.outcomes import NoData
+from dfo_apis.search.models.response import NoDataPart
 from dfo_apis.search.models.spec.resolved_facts import (
     ConversionCurrency,
     PriceBasisRoute,

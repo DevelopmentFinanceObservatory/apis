@@ -90,7 +90,7 @@ _OLD, _NEW = "dcid", "ref"
 
 _MODEL_FILES: dict[str, tuple[str, ...]] = {
     "src/dfo_apis/search/models/terms/grammar.py": ("GraphRef", "ProvenanceRef"),
-    "src/dfo_apis/search/models/doors/outcomes.py": ("AmbiguousEntityCandidate",),
+    "src/dfo_apis/search/models/outcomes.py": ("AmbiguousEntityCandidate",),
     "src/dfo_apis/search/models/terms/entity.py": ("EntityGroup",),
 }
 # The names ty prints for the renamed models' instances.
@@ -436,7 +436,7 @@ def _refuse_chain_misreads(chained: dict[Path, list[_Edit]]) -> None:
 
 
 def _renamed_models() -> tuple[type[BaseModel], ...]:
-    from dfo_apis.search.models.doors.outcomes import AmbiguousEntityCandidate
+    from dfo_apis.search.models.outcomes import AmbiguousEntityCandidate
     from dfo_apis.search.models.terms.entity import EntityGroup
     from dfo_apis.search.models.terms.grammar import GraphRef
 
@@ -530,7 +530,7 @@ class _Record:
 
 
 def _fixture_types() -> dict[str, Any]:
-    from dfo_apis.search.models.doors.response import Part
+    from dfo_apis.search.models.response import Part
     from dfo_apis.search.models.spec.spec import Spec
     from dfo_apis.search.models.terms.grammar import SentenceToken
     from dfo_apis.search.models.terms.statvar import SentenceFacts

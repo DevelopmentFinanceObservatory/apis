@@ -6,7 +6,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Sequence
 
-from dfo_apis.search.models.doors.request import ParsedUnit
+from dfo_apis.search.models.request import ParsedUnit
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES, CURRENCY_ALIASES
 from dfo_apis.search.reading.words.unit_text import split_unit_phrases
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES

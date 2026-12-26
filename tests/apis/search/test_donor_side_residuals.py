@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import EntityGroup, ResolvedEntity
 from dfo_apis.search.retrieval.units import departures

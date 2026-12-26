@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec_id import build_spec_identity

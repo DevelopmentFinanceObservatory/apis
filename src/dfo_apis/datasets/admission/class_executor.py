@@ -1,6 +1,6 @@
 """An executor, its admission semaphore, and its shutdown drain.
 
-The Datasets surface owns two (`dfo_apis.datasets.doors.deps`), one for reads and one for materialising
+The Datasets surface owns two (`dfo_apis.datasets.execution.deps`), one for reads and one for materialising
 work, and every Datasets door submits to one of them. Presentation's doors one each. The
 module imports only the standard library, `dfo_data_tools.platform`, `dfo_apis.datasets.admission.background_admission`,
 `dfo_apis.datasets.admission.ledger` and `dfo_apis.datasets.runtime.shutdown`, so any surface's doors can use it.

@@ -1,6 +1,6 @@
 """The mint door: `POST /api/datasets`.
 
-Mints run on the surface's work executor (`dfo_apis.datasets.doors.deps`), whose non-blocking semaphore
+Mints run on the surface's work executor (`dfo_apis.datasets.execution.deps`), whose non-blocking semaphore
 is sized by `DATASETS_WORK_MAX_CONCURRENCY`. A full executor returns retryable 503
 `MintBackpressure`. A mint's deadline is `DATASETS_MINT_TIMEOUT_SECONDS` from its arrival, less
 an unwind margin, and is bound as the request deadline (`dfo_data_tools.platform.runtime.request_deadline`), so every
@@ -44,7 +44,6 @@ from fastapi.responses import JSONResponse
 
 from dfo_apis.datasets.admission.background_admission import BACKGROUND_HEADER, BACKGROUND_VALUE
 from dfo_apis.datasets.admission.ledger import CallerClass, admitting_as
-from dfo_apis.datasets.doors.deps import MATERIALISE_RAW_FETCH_GUARD_ROWS, Deps, DepsCell
 from dfo_apis.datasets.doors.examples import MINT_BODY
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.doors.minting.definition import (
@@ -56,6 +55,7 @@ from dfo_apis.datasets.doors.minting.mint_inventory import (
     MINT_EXCEPTION_EXEMPLARS,
     MINT_EXCEPTION_TYPES,
 )
+from dfo_apis.datasets.execution.deps import MATERIALISE_RAW_FETCH_GUARD_ROWS, Deps, DepsCell
 from dfo_apis.datasets.render.reshape import check_options_supported
 from dfo_apis.datasets.render.retention import retaining
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings

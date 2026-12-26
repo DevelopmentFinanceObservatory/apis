@@ -40,9 +40,9 @@ from dfo_apis.search.families.values.walked_members import (
     HeldMembers,
     index_member_rows,
 )
-from dfo_apis.search.models.doors.request import Operation
-from dfo_apis.search.models.doors.response import DefinitePart, Resolution
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.request import Operation
+from dfo_apis.search.models.response import DefinitePart, Resolution
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.interpretation import Interpretation, InterpretationSet
 from dfo_apis.search.reading.matches.qualifier_match import (

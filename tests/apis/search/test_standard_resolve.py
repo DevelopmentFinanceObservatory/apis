@@ -854,7 +854,7 @@ def _two_axis_graph(members: dict[str, dict]) -> FakeGraph:
 def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str, dict]):
     """Resubmit an unemployment identity posting `posted` values on their properties, a
     list as a set binding, over `members`."""
-    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from search.engine.region.resubmit import resolve_spec_resubmit
     from tests.apis.search.support._base_identity import make_identity, subject_entity
     from tests.apis.search.support._builders import binding_set_slot, value_slot
@@ -1929,11 +1929,11 @@ class TestFamilyTotalAbsentWarning:
     def test_a_resubmit_warns_exactly_when_it_runs_the_election(self):
         """The warning belongs to the door that elects. The resubmit's walk settles the
         family, so the resubmit elects again among it and warns as the first answer does."""
-        from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
         from dfo_apis.search.models.parts.warning_codes import (
             FAMILY_TOTAL_ABSENT,
             MEMBERSHIP_UNVERIFIED,
         )
+        from dfo_apis.search.models.request import ResubmitIdentityPayload
         from search.engine.region.resubmit import resolve_spec_resubmit
         from search.engine.region.state import EngineOptions
         from tests.apis.search.support._harness import member_walk_reader
@@ -1984,8 +1984,8 @@ class TestFamilyTotalAbsentWarning:
         names no sex value."""
         import asyncio
 
-        from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
         from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT
+        from dfo_apis.search.models.request import ResubmitIdentityPayload
         from search.engine.region.pipeline import resolve_variable
         from search.engine.region.resubmit import resolve_spec_resubmit
         from search.engine.region.state import EngineOptions
@@ -3215,7 +3215,7 @@ class TestNamedMemberBinding:
         """ "top 5 flow types" asks for every flow type, so the slot stays open under a
         phrase that names one member."""
         from dfo_apis.search.families.values.measure_election import RoleKeys
-        from dfo_apis.search.models.doors.request import Operation
+        from dfo_apis.search.models.request import Operation
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
         from search.engine.region.phase_rank_bind import _open_operation_slots
 
@@ -3259,7 +3259,7 @@ class TestNamedMemberBinding:
         slot leaves the flow type to the name."""
         from dfo_apis.search.families.shape import SlotKeyDraft
         from dfo_apis.search.families.values.measure_election import RoleKeys
-        from dfo_apis.search.models.doors.request import Operation
+        from dfo_apis.search.models.request import Operation
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
         from search.engine.region.phase_rank_bind import operation_slot_phrases
 

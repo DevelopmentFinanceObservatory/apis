@@ -19,8 +19,9 @@ from dfo_spec_kit import identity
 from pydantic import ValidationError
 
 from dfo_apis.contract import code_rules
-from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.request import ParsedInput, ResolveRequest
+from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     CandidatesPart,
     CatalogueAnswer,
@@ -30,7 +31,6 @@ from dfo_apis.search.models.doors.response import (
     ResolveResponse,
     StudioRoute,
 )
-from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.resolved_facts import ResolvedScope
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.identity import BaseIdentity

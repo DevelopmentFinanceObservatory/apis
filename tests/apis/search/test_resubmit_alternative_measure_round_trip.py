@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import IdentityBindingUnbound, IdentitySlot
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

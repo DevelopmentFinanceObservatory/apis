@@ -16,7 +16,7 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.client as dc_graph_client
 import dfo_data_tools.datacommons.graph.reads.node_arcs as dc_graph_node_arcs
-from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.retrieval.clients import graph_client
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, DetectLegs, admit_legs
 from dfo_apis.search.retrieval.clients.graph_client import UN_RESOLVE_WORKERS, LiveGraphClient

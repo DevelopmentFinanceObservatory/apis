@@ -70,7 +70,7 @@ from dfo_apis.datasets.analysis.runner.verification import (
     run_anchor,
 )
 from dfo_apis.datasets.doors.computed.analysis import AnalysisReady, classify_analysis_exception
-from dfo_apis.datasets.doors.deps import build_ledger
+from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.render.renditions import (
     CANONICAL_FRAME_RENDERING,

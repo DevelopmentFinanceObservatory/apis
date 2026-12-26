@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.grammar import GraphRef
 from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity

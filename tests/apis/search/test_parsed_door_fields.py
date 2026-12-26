@@ -9,7 +9,7 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     Operation,
     ParsedDate,
     ParsedEntity,
@@ -20,7 +20,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     asked_open_axes,
 )
-from dfo_apis.search.models.doors.response import CatalogueAnswer, DeclinedAnswer
+from dfo_apis.search.models.response import CatalogueAnswer, DeclinedAnswer
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import (
     QuantityOutput,

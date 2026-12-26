@@ -19,7 +19,11 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import MAX_EXCLUDED_DATASETS, MAX_MEASURE_AXES
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.request import (
     MAX_EXCLUDED_SOURCES,
     DatasetResubmitInput,
     ParsedEntity,
@@ -30,14 +34,10 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     SourceMention,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
     Resolution,
-)
-from dfo_apis.search.models.parts.asked import MAX_EXCLUDED_DATASETS, MAX_MEASURE_AXES
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
 )
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,

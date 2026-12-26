@@ -12,7 +12,7 @@ import pytest
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.response import NoDataPart
+from dfo_apis.search.models.response import NoDataPart
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import RatingBinder, elected_reply

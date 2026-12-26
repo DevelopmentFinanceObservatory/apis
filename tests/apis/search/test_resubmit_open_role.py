@@ -26,7 +26,7 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis.search.binding.binders.base import BindRequest
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -36,7 +36,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
 )

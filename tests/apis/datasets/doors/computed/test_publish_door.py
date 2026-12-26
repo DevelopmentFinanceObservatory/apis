@@ -41,6 +41,7 @@ from dfo_apis.datasets.render.renditions import (
     frame_file_rendering,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.store_errors import StoredFrameUnreadable
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.publish import (
@@ -58,7 +59,6 @@ from dfo_apis.datasets.wire.records.versions import (
     NullVersionRecordWriter,
     VersionRecord,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import StoredFrameUnreadable
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import (

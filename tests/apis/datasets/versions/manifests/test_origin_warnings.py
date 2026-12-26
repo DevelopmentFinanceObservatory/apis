@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
-from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
+from dfo_apis.datasets.execution.definition import classify_definition_exception
 from dfo_apis.datasets.versions.manifests.origin import (
     WITHHELD_READ_MAX_BYTES,
     WithheldReader,

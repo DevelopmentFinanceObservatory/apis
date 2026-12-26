@@ -16,17 +16,17 @@ from typing import Literal
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL, DEFLATOR_PROJECTED
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
 )
-from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL, DEFLATOR_PROJECTED
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )

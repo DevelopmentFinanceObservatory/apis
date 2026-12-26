@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from rapidfuzz.distance import OSA
 
-from dfo_apis.search.models.doors.request import ParsedDate, ParsedPart, ParsedUnit
+from dfo_apis.search.models.request import ParsedDate, ParsedPart, ParsedUnit
 from dfo_apis.search.reading.matches.source_spans import unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS, TIME_WORDS
 from dfo_apis.search.reading.words.unit_lexicon import (

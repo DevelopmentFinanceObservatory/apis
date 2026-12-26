@@ -522,7 +522,7 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
 ):
     """The identity of a parsed answer reading 2010 to 2012, resubmitted as it stands with no
     parse, states the same years with data, its gap included."""
-    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
     from search.engine.region.resubmit import resolve_spec_resubmit
     from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing

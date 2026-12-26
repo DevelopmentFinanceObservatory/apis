@@ -5,12 +5,12 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import AskedQuestion, AskedSet, PartAsked
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.parts.asked import AskedQuestion, AskedSet, PartAsked
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure

@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     PARSED_MAX_PARTS,
     ParsedEntity,
     ParsedInput,

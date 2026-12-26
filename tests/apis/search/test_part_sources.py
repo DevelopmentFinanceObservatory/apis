@@ -23,10 +23,18 @@ import pytest
 from pydantic import BaseModel
 
 from dfo_apis.search.families.dataset_content import content_names
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     NoData,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import (
+    AskedExclusion,
+    AskedOrganisation,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.request import (
     MAX_PLACEHOLDER_WARNINGS,
     DatasetResubmitInput,
     OriginPublisher,
@@ -45,7 +53,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitPlaceholderEntry,
     SourceMention,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
@@ -53,14 +61,6 @@ from dfo_apis.search.models.doors.response import (
     PartSource,
     Resolution,
     ResolveResponse,
-)
-from dfo_apis.search.models.parts.asked import (
-    AskedExclusion,
-    AskedOrganisation,
-    PartAsked,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
 )
 from dfo_apis.search.models.spec.options import (
     FacetOptions,

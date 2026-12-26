@@ -206,7 +206,7 @@ def test_enabled_service_round_trip():
         assert spec_id == identity_spec_id(document)
         stored = recompute_identity(document.model_dump(exclude_none=True))
         assert stored.spec_id == spec_id
-        from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+        from dfo_apis.search.models.request import ResubmitIdentityPayload
         from dfo_apis.search.models.terms.identity import legacy_read_identity
         from search.engine.region.resubmit import _member_query_payload
 

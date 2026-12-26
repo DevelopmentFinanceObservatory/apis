@@ -28,6 +28,7 @@ from dfo_apis.datasets.doors.stored.pin import (
 )
 from dfo_apis.datasets.render.renditions import servable_frame_location
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.reference_store import (
     ARTIFACT_REFERENCE_WRITE_FAILED_MARKER,
     PIN_REFERENCE_KIND,
@@ -36,7 +37,6 @@ from dfo_apis.datasets.wire.codes.snapshot import (
     ArtifactExpired,
     SpecNotFound,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (

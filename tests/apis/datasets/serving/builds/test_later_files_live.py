@@ -27,8 +27,8 @@ import pyarrow.parquet as pq
 import pytest
 
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
-from dfo_apis.datasets.doors.worker import v2_jobs
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job
+from dfo_apis.datasets.execution import v2_jobs
+from dfo_apis.datasets.execution.v2_jobs import run_build_job, run_file_job
 from dfo_apis.datasets.serving.builds import expiry, keeping, later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.files import attempt_prefix

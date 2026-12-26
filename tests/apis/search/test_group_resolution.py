@@ -12,13 +12,13 @@ import json
 import pytest
 from dfo_spec_kit.identity import spec_id_from_value
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import (
+    AskedReading,
+)
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveRequest,
     ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.parts.asked import (
-    AskedReading,
 )
 from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,

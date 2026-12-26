@@ -1007,7 +1007,7 @@ class TestMidStreamAndFinalIdsAgreeAcrossPlaceConstraintModes:
         """Return sentence and final ids, setting place-as-constraint through seam_default."""
         import asyncio
 
-        from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
+        from dfo_apis.search.models.request import RawTextInput, ResolveRequest
         from search.engine.core import resolve_events
         from tests.apis.search.support._fake_sdmx import FakeSdmxClient
         from tests.fixtures import FakeGraph, FakeLLM

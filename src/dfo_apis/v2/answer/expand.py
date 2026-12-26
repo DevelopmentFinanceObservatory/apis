@@ -30,16 +30,16 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import cast
 
-from dfo_apis.search.models.doors.outcomes import NoDataOption
-from dfo_apis.search.models.doors.request import ParsedInput
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.outcomes import NoDataOption
+from dfo_apis.search.models.parts.departure import Departure
+from dfo_apis.search.models.request import ParsedInput
+from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
     Part,
     Resolution,
     ResolveResponse,
 )
-from dfo_apis.search.models.parts.departure import Departure
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import DEPARTURE_ORDER
 from dfo_apis.search.render.parts.envelope import compose_envelope_sentence, part_sentence_plan

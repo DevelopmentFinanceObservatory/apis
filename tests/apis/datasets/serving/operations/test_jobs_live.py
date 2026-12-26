@@ -70,7 +70,7 @@ from dfo_apis.datasets.serving.operations.task_client import (
     LiveTaskClient,
     TaskCallTimedOut,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2

@@ -13,8 +13,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedInput, RawTextInput, ResolveRequest
-from dfo_apis.search.models.doors.response import CatalogueAnswer, ResolveResponse
+from dfo_apis.search.models.request import ParsedInput, RawTextInput, ResolveRequest
+from dfo_apis.search.models.response import CatalogueAnswer, ResolveResponse
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.llm_clients import parse

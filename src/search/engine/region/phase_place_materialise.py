@@ -61,7 +61,7 @@ from dfo_apis.search.families.values.walked_members import (
     sole_shared_value,
     spans_ratio_twins,
 )
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     NoDataDenominator,
     UnitAlternative,
 )

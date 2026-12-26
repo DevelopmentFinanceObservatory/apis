@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
-from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.models.spec.scope import Option
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.vocab import ScopeAxis

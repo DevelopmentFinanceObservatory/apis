@@ -29,7 +29,12 @@ from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.binding.stated_words_read import WORDS_HEADER, StatedWord, StatedWordsOutput
 from dfo_apis.search.families.series.facts import FiveTuple
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import (
+    MEMBERSHIP_UNVERIFIED,
+    ROLE_DECLARATION_UNVERIFIED,
+    ROLE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     Operation,
     ParsedEntity,
@@ -40,15 +45,10 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     SourceMention,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     Resolution,
-)
-from dfo_apis.search.models.parts.warning_codes import (
-    MEMBERSHIP_UNVERIFIED,
-    ROLE_DECLARATION_UNVERIFIED,
-    ROLE_SCOPE_DEFAULTED,
 )
 from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,

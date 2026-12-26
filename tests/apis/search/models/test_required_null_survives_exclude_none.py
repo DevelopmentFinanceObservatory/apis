@@ -13,7 +13,7 @@ import pkgutil
 from pydantic import BaseModel
 
 import dfo_apis.search.models
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     StudioRoute,
 )
 from dfo_apis.search.models.spec.coverage import (

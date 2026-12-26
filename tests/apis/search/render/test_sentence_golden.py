@@ -23,16 +23,16 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter
 
-from dfo_apis.search.models.doors.response import (
-    CandidatesPart,
-    DefinitePart,
-    Part,
-)
 from dfo_apis.search.models.parts.departure import (
     SOURCE_REF,
     UNIT_REF,
     WHERE_REF,
     role_ref,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    Part,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,

@@ -406,7 +406,7 @@ def test_cut_read_cannot_publish_an_answer(monkeypatch: pytest.MonkeyPatch) -> N
 
 @pytest.mark.usefixtures("pinned_recording")
 def test_stream_replays_only_after_done() -> None:
-    from dfo_apis.search.models.doors.request import ResolveOptions
+    from dfo_apis.search.models.request import ResolveOptions
     from tests.apis.search.support._harness import member_walk_reader, offline_events
     from tests.apis.search.test_response_cache_sse_bundle import _from_response, _replays
     from tests.fixtures import FakeGraph

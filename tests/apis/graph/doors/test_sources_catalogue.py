@@ -7,9 +7,9 @@ from collections.abc import Iterator
 
 import pytest
 
-from dfo_apis.graph.doors import sources as sources_door
-from dfo_apis.graph.doors.sources import build_source_catalogue, to_wire
 from dfo_apis.graph.nodes.source_models import DatasetEntry, SourceCatalogue, SourceDocumentation
+from dfo_apis.graph.operations import sources as sources_door
+from dfo_apis.graph.operations.sources import build_source_catalogue, to_wire
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.origin_catalogue.build.job import (
     build_provenance_table,

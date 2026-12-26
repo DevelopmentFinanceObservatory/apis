@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Final
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     Operation,
 )
 from dfo_apis.search.models.spec.scope import (

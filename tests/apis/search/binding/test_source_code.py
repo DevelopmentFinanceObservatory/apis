@@ -57,7 +57,7 @@ from dfo_apis.search.families.values.walked_members import (
     ratio_twins_of,
     shape_ratio_twins,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,

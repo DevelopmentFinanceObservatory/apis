@@ -1,7 +1,7 @@
 """Compose the Datasets API doors into one `dfo_data_tools.platform.web.app.Surface`.
 
 `datasets_surface()` combines each door's router, classifier, exception types, and admission
-checks, and owns the one lifespan that builds the doors' shared `Deps` (`dfo_apis.datasets.doors.deps`). The
+checks, and owns the one lifespan that builds the doors' shared `Deps` (`dfo_apis.datasets.execution.deps`). The
 meta door mounts first. Static paths are disjoint from subject-id routes. Those routes accept only
 `spec_` ids, but for the description routes and the derived door's, which take an `ops_` id.
 
@@ -57,7 +57,6 @@ from dfo_apis.datasets.doors.computed.derived import build_derived_door, build_d
 from dfo_apis.datasets.doors.computed.exports import build_export_link_door, build_exports_door
 from dfo_apis.datasets.doors.computed.publish import build_publish_door, classify_publish_exception
 from dfo_apis.datasets.doors.computed.recipe import build_recipe_door, classify_recipe_exception
-from dfo_apis.datasets.doors.deps import DepsCell, DepsOverrides, open_deps
 from dfo_apis.datasets.doors.meta import build_meta_door, classify_meta_exception
 from dfo_apis.datasets.doors.minting.definition import (
     build_definition_door,
@@ -83,6 +82,7 @@ from dfo_apis.datasets.doors.stored.observations import (
 from dfo_apis.datasets.doors.stored.pin import build_pin_door, classify_pin_exception
 from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
 from dfo_apis.datasets.doors.stored.versions import build_versions_door
+from dfo_apis.datasets.execution.deps import DepsCell, DepsOverrides, open_deps
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.move_facts_sweep import follow_stamp_moves
 from dfo_apis.datasets.serving.operations.store import (
@@ -92,12 +92,12 @@ from dfo_apis.datasets.serving.operations.store import (
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreates
 from dfo_apis.datasets.serving.reads.move_facts_refill import ServedRefillQueue
+from dfo_apis.datasets.store_errors import classify_store_exception
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.export_store import ExportStore
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.records.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
-from dfo_apis.datasets.wire.refusals.store_errors import classify_store_exception
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock, utc_now
@@ -224,7 +224,7 @@ def datasets_surface(
 
     `settings` defaults to `DatasetsBuildSettings.from_env()` and sizes the read and work
     executors and the byte ledger. Each dependency keyword replaces the live one the
-    lifespan would build (`dfo_apis.datasets.doors.deps.open_deps`). The caller owns what it passes. A
+    lifespan would build (`dfo_apis.datasets.execution.deps.open_deps`). The caller owns what it passes. A
     store left out is built over one `dataset_store` pool borrow shared by every omitted store.
     `head_writer` is the head store. `task_creates` defaults to a `TaskCreatePool` the lifespan
     builds and drains. `now` is the clock every door reads.

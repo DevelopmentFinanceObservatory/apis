@@ -68,7 +68,7 @@ from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.config import (
     PRESENTATION_COMPONENTS_MAX_CONCURRENCY,
     PRESENTATION_COMPONENTS_TIMEOUT_SECONDS,

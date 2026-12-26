@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 import dfo_apis.search.models.terms.vocab
-from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.clients.parser_fallback import read_with_gemini

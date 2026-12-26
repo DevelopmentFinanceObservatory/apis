@@ -21,7 +21,7 @@ from typing import cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import provenance_pin
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     SourceMention,
 )
 from dfo_apis.search.models.terms.grammar import (

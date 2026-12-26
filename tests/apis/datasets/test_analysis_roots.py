@@ -81,6 +81,7 @@ from dfo_apis.datasets.serving.heads.heads import JudgedHead
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
 from dfo_apis.datasets.serving.operations.task_create_pool import InlineTaskCreates
 from dfo_apis.datasets.serving.reads import frame_rendering as current
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
 )
@@ -92,7 +93,6 @@ from dfo_apis.datasets.wire.models.manifest import CoverageModel, WarningModel
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.records.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
 from dfo_apis.datasets.wire.refusals.refresh import RefreshRebuildFailed
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.warnings import reporters_summed_message
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked

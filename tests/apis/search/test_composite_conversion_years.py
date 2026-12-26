@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import pytest
 
-from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.coverage import YearsWithData
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityFacetValueRequest

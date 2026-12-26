@@ -23,15 +23,15 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.refusing_departures import REFUSING_DEPARTURES
+from dfo_apis.search.models.request import (
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
     ResolveResponse,
 )
-from dfo_apis.search.models.parts.refusing_departures import REFUSING_DEPARTURES
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )

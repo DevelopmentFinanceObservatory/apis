@@ -83,7 +83,7 @@ SEARCH_MAX_PART_ENTITIES: int = 16
 SEARCH_MAX_VARIABLE_TEXT_CHARS: int = 200
 SEARCH_MAX_ENTITY_TEXT_CHARS: int = 128
 # Text cap per stated-scope request, duplicated as the Field literal in
-# dfo_apis.search.models.doors.stated_scope_door. Each text may have up to `max_query_chars` characters.
+# dfo_apis.search.models.stated_scope. Each text may have up to `max_query_chars` characters.
 SEARCH_MAX_STATED_SCOPE_TEXTS: int = 64
 SEARCH_MAX_ROLE_TEXT_CHARS: int = 64
 SEARCH_MAX_TIME_TEXT_CHARS: int = 100

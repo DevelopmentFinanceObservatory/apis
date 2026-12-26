@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient

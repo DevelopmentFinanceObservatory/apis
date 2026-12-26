@@ -31,7 +31,7 @@ from datetime import datetime
 from typing import Any, cast
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
-from dfo_apis.datasets.wire.shared_amounts import certain_cause
+from dfo_apis.datasets.shared_amounts import certain_cause
 from dfo_apis.stores.database.stored_facts import BUILD_RULES
 from dfo_apis.stores.database.v2_versions import Dataset
 

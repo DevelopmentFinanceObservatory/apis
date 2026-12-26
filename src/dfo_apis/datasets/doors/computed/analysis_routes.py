@@ -91,7 +91,6 @@ from dfo_apis.datasets.doors.computed.analysis import (
     unsettled_pending,
     wants_summary,
 )
-from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.doors.examples import ANALYSIS_BODY, ANCHOR_BODY
 from dfo_apis.datasets.doors.headers import NO_STORE_HEADERS
 from dfo_apis.datasets.doors.minting.definition import (
@@ -100,6 +99,7 @@ from dfo_apis.datasets.doors.minting.definition import (
     definition_deps,
     run_retrieval,
 )
+from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.runtime.delivery import record_analysis
 from dfo_apis.datasets.runtime.timings import PhaseTimings, door_call
 from dfo_apis.datasets.serving.operations.renewal import renew_on_hit

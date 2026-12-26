@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     Operation,
     ParsedDate,
     ParsedEntity,

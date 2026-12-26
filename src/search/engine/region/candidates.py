@@ -40,13 +40,13 @@ from dfo_apis.search.families.values.walked_members import (
     canonical_pin_bindings,
     sole_shared_value,
 )
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
+from dfo_apis.search.models.request import (
+    Operation,
+)
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
     omitted_observations,

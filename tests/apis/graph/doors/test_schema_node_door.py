@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from dfo_apis.graph import app as graph_app
-from dfo_apis.graph.doors import schema as schema_door
+from dfo_apis.graph.operations import schema as schema_door
 from dfo_apis.graph.reads.deps import DcpExecutorSaturated
 from dfo_apis.graph.schema import node_view
 from dfo_data_tools.datacommons.graph.client import (

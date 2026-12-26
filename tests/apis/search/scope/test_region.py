@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.models.spec.scope import PartScope
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.entity import EntityGroup

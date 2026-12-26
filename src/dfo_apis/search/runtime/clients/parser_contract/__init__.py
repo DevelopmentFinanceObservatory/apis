@@ -31,7 +31,7 @@ from pydantic import (
 )
 from pydantic_core import ErrorDetails, PydanticCustomError
 
-from dfo_apis.search.models.doors.request import PARSED_MAX_PART_DATES, ParsedInput
+from dfo_apis.search.models.request import PARSED_MAX_PART_DATES, ParsedInput
 
 SCHEMA_FILE = "schema.json"
 PROMPT_FILE = "prompt.md"

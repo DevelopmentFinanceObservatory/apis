@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
+from dfo_apis.search.models.request import ParsedEntity, ParsedPart
 from dfo_apis.search.reading.words.role_text import (
     DoorRole,
     Party,

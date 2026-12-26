@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.graph.app import graph_surface
-from dfo_apis.graph.doors.schema_search import IndicatorResolver
+from dfo_apis.graph.operations.schema_search import IndicatorResolver
 from dfo_apis.graph.reader import NodeArcsByDcid
 from dfo_apis.graph.reads.code_lookup import CodeIndexCodes
 from dfo_apis.graph.schema.node_view import NodeViewReader

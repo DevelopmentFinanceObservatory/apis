@@ -11,10 +11,10 @@ import rfc8785
 from dfo_spec_kit import identity
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit

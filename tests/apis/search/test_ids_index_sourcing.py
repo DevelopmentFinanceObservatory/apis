@@ -36,7 +36,7 @@ from dfo_apis.search.families.values.walked_members import (
     ResubmitWalk,
     query_phrases_read,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.grammar import (

@@ -34,47 +34,8 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from dfo_apis.datasets.admission.principals import Principals
-from dfo_apis.datasets.doors.deps import DepsNotStarted
-from dfo_apis.graph.app import classify_runtime_exception
+from dfo_apis.datasets.execution.deps import DepsNotStarted
 from dfo_apis.graph.config import GRAPH_NODE_TIMEOUT_SECONDS, GRAPH_RESOLVE_TIMEOUT_SECONDS
-from dfo_apis.graph.doors.members import (
-    CodeItem,
-    MembersRelation,
-    catalogue_lists,
-    classify_members_exception,
-    code_roots,
-    membership_policy,
-    membership_roots,
-    read_members_page,
-)
-from dfo_apis.graph.doors.node import (
-    NodeNotHeld,
-    build_node_batch,
-    build_node_response,
-    classify_node_exception,
-)
-from dfo_apis.graph.doors.resolve import classify_resolve_exception, run_resolve
-from dfo_apis.graph.doors.schema import (
-    SchemaBuildExpired,
-    SchemaBuildPending,
-    SchemaReadFailed,
-    UnOriginNotServed,
-    classify_schema_exception,
-    frozen_node_view,
-    frozen_schema,
-    frozen_un_terms,
-)
-from dfo_apis.graph.doors.sources import (
-    classify_sources_exception,
-    frozen_source_catalogue,
-    read_source_documentation,
-)
-from dfo_apis.graph.doors.variables import (
-    bind_variables,
-    classify_variables_exception,
-    variable_page,
-    variables_of,
-)
 from dfo_apis.graph.nodes.node_models import (
     DatasetNode,
     NodeResponse,
@@ -92,6 +53,45 @@ from dfo_apis.graph.nodes.resolve_models import (
 )
 from dfo_apis.graph.nodes.source_models import SourceCatalogue, SourceCatalogueEntry
 from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE
+from dfo_apis.graph.operations.members import (
+    CodeItem,
+    MembersRelation,
+    catalogue_lists,
+    classify_members_exception,
+    code_roots,
+    membership_policy,
+    membership_roots,
+    read_members_page,
+)
+from dfo_apis.graph.operations.node import (
+    NodeNotHeld,
+    build_node_batch,
+    build_node_response,
+    classify_node_exception,
+)
+from dfo_apis.graph.operations.resolve import classify_resolve_exception, run_resolve
+from dfo_apis.graph.operations.runtime import classify_runtime_exception
+from dfo_apis.graph.operations.schema import (
+    SchemaBuildExpired,
+    SchemaBuildPending,
+    SchemaReadFailed,
+    UnOriginNotServed,
+    classify_schema_exception,
+    frozen_node_view,
+    frozen_schema,
+    frozen_un_terms,
+)
+from dfo_apis.graph.operations.sources import (
+    classify_sources_exception,
+    frozen_source_catalogue,
+    read_source_documentation,
+)
+from dfo_apis.graph.operations.variables import (
+    bind_variables,
+    classify_variables_exception,
+    variable_page,
+    variables_of,
+)
 from dfo_apis.graph.reads.deps import GraphDepsCell, GraphRuntime, run_dcp_read
 from dfo_apis.graph.schema.node_view import NodeNotHeldError
 from dfo_apis.graph.schema.node_view_models import SchemaNodeView

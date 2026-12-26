@@ -111,7 +111,6 @@ from dfo_apis.datasets.admission.principals import (
     RefreshNotPermitted,
     granted_route_class,
 )
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.examples import REFRESH_BODY
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.doors.minting.definition import (
@@ -120,6 +119,7 @@ from dfo_apis.datasets.doors.minting.definition import (
     request_definition_deps,
     run_retrieval,
 )
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.render.recorded_rendering import (
     MintingOptions,
     RenderingNotRecorded,

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from dfo_apis.datasets.wire.models.mint import MintRequest
-from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.models.request import ResolveRequest
 from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
     IdentityFacetValueRequest,

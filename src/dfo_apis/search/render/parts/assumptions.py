@@ -43,10 +43,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.doors.request import (
-    Operation,
-    asked_open_axes,
-)
 from dfo_apis.search.models.parts.assumption import (
     MAX_ASSUMPTION_TEXT_CHARS,
     Assumption,
@@ -55,6 +51,10 @@ from dfo_apis.search.models.parts.departure import (
     UNIT_REF,
     WHERE_REF,
     role_ref,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+    asked_open_axes,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,
@@ -334,7 +334,7 @@ def _open_roles(
     (`resolved.scope` on a flow axis), named or counted ("to Norway", "to 2 recipients"),
     and a role stated with no entity ("from 164 providers", "owed to all
     creditors"). A role is asked when the identity binds it in `entities`, or when
-    `dfo_apis.search.models.doors.request.asked_open_axes` contains it: the identity lists it in `open_roles`, it is
+    `dfo_apis.search.models.request.asked_open_axes` contains it: the identity lists it in `open_roles`, it is
     in ``asked_axes``, or one of ``operations`` runs over it. The noun is the role's in the
     answer's flow family (`role_wording`). A role a spoken how value narrows ("owed to bondholders")
     states no open role, so it assumes none. The destination shares the where slot, so a

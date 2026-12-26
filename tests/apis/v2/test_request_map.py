@@ -11,7 +11,7 @@ import jsonschema
 import pytest
 
 from dfo_apis import contract
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ParsedDate,
     ParsedEntity,
     ParsedInput,

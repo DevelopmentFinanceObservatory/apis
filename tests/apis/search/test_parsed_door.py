@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.search.models.doors.schema as schema_module
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
-from dfo_apis.search.models.doors.request import ParsedPart
+from dfo_apis.search.models.request import ParsedPart
 from dfo_apis.search.reading.matches.entity_checks import check_entity_count
 from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.config import (

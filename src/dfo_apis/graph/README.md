@@ -511,7 +511,7 @@ The response comes from the app built with the variable-card fixtures of `tests/
 
 #### Property allowlist
 
-Reads retrieve a fixed property allowlist to avoid oversized properties such as polygon geometries (`dfo_apis.graph.doors.node.ALLOWLIST`):
+Reads retrieve a fixed property allowlist to avoid oversized properties such as polygon geometries (`dfo_apis.graph.operations.node.ALLOWLIST`):
 
 ```python
 (

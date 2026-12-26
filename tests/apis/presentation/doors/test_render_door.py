@@ -20,7 +20,7 @@ from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.doors.minting.refresh import StoredRendering
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.wire.refusals import EXPIRED_FRAME_FIX
 from dfo_apis.stores.dataset_records.snapshot import Revocation

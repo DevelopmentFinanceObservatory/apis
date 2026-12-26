@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from dfo_apis.graph import app as app_module
-from dfo_apis.graph.doors import schema as schema_door
+from dfo_apis.graph.operations import schema as schema_door
 from dfo_apis.graph.reader import NodeArcsByDcid
 from dfo_apis.graph.schema.dataset_usage import SHAPE_FIELDS, ProvenanceNodes, build_usage
 from dfo_data_tools.datacommons.graph.errors import GraphReadError

@@ -177,7 +177,7 @@ from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 
 if TYPE_CHECKING:
-    from dfo_apis.datasets.doors.deps import Deps
+    from dfo_apis.datasets.execution.deps import Deps
     from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
     from dfo_apis.datasets.wire.models.manifest import Manifest
     from dfo_apis.stores.dataset_records.snapshot import (

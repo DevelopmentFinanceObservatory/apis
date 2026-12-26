@@ -22,6 +22,7 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.release.parts.coverage import withheld_rows
 from search.engine import app as search_app
 from search.engine import core as search_core
+from search.engine import role_options
 from tests.data_tools.indexes.series_coverage.support import coverage_table
 from tests.fixtures.provenance import index_provenance
 
@@ -122,7 +123,7 @@ def patch_coverage(
     role_names: Mapping[str, RoleNames],
     facet_metadata: Mapping[str, FacetMetadata] | None = None,
 ) -> CoverageIndex:
-    """Build an index and patch `app` and `core` service bindings for this test.
+    """Build an index and patch `app`, `core`, and role-options service bindings for this test.
 
     Route tests receive snapshots through those entry points; direct consumers need an explicit
     snapshot because they take coverage as a required argument. `monkeypatch` reverts the bindings.
@@ -132,4 +133,5 @@ def patch_coverage(
     service = FakeCoverageService(index)
     monkeypatch.setattr(search_app, "get_coverage_service", lambda: service)
     monkeypatch.setattr(search_core, "get_coverage_service", lambda: service)
+    monkeypatch.setattr(role_options, "get_coverage_service", lambda: service)
     return index

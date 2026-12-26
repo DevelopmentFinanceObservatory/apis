@@ -9,8 +9,8 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart, ResolveRequest
-from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
+from dfo_apis.search.models.request import ParsedInput, ParsedPart, ResolveRequest
+from dfo_apis.search.models.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.issued import issuing
 from dfo_apis.stores.specs.reader import StoredDefinition

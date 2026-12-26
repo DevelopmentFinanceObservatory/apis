@@ -26,11 +26,6 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.families.values.walked_members import (
     held_family_memo,
 )
-from dfo_apis.search.models.doors.request import (
-    Operation,
-    ParsedQuantity,
-    SourceMention,
-)
 from dfo_apis.search.models.parts.asked import (
     AskedReading,
 )
@@ -42,6 +37,11 @@ from dfo_apis.search.models.parts.warning_codes import (
     ALTERNATES_UNEVALUATED,
     STATED_CHOICE_NOT_APPLIED,
     UN_SYSTEM_UNAVAILABLE,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+    ParsedQuantity,
+    SourceMention,
 )
 from dfo_apis.search.models.spec.scope import (
     Entry,

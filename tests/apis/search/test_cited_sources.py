@@ -18,7 +18,7 @@ import pytest
 import search.engine.region.candidate_grounding as candidate_grounding
 import search.engine.region.phase_answer as phase_answer
 import search.engine.region.promote_ground as promote_ground
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec import (

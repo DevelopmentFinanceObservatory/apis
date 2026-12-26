@@ -16,15 +16,15 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
-from dfo_apis.search.models.doors.response import (
-    CandidatesPart,
-    DefinitePart,
-)
 from dfo_apis.search.models.parts.assumption import (
     Assumption,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
 )
 from dfo_apis.search.models.spec.coverage import (
     BreadthDim,

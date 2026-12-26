@@ -68,7 +68,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     PARSED_MAX_PART_SOURCES,
     PARSED_MAX_SOURCE_MENTION_CHARS,
     SourceMention,

@@ -36,8 +36,8 @@ from dfo_apis.search.families.values.walked_members import (
     MembershipAuthority,
     ResubmitWalk,
 )
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.words.role_text import DoorRole

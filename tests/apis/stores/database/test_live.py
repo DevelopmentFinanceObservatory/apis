@@ -71,6 +71,7 @@ from dfo_apis.datasets.serving.operations.store import (
     fail_abandoned_operations,
     live_at,
 )
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.head_store import (
     LiveHeadStore,
 )
@@ -94,7 +95,6 @@ from dfo_apis.datasets.wire.records.versions import (
     SubjectHead,
     VersionRecord,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import (
     ArtifactNotFoundError,
     ArtifactWriteError,

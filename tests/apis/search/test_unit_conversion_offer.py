@@ -14,7 +14,7 @@ import pyarrow as pa
 import pytest
 
 from dfo_apis.search.families.series.facts import FiveTuple
-from dfo_apis.search.models.doors.outcomes import NoData
+from dfo_apis.search.models.outcomes import NoData
 from dfo_apis.search.models.parts.departure import Departure
 from dfo_apis.search.models.spec.resolved_facts import (
     ConversionCurrency,

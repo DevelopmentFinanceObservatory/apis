@@ -321,14 +321,14 @@ class _GcsVersionFiles:
 @asynccontextmanager
 async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGenerator[None]:
     """Set `cell` to the runtime built from the Datasets surface's dependency cell `datasets`
-    (`dfo_apis.datasets.doors.deps.DepsCell`) for the block, over a borrow of the shared
+    (`dfo_apis.datasets.execution.deps.DepsCell`) for the block, over a borrow of the shared
     dataset-store pool. Call it inside the composed app's lifespan, after the Datasets
     surface's has set its `Deps`. It keeps the process's catalogue and graph release services
     for the block, taken in a worker thread since a first take loads them, and gives both back
     on exit. It logs every `datasets.held_id` digest other than the
     packaged rules' (`held_digests.report_stale_holds`) before serving."""
-    from dfo_apis.datasets.doors.deps import DepsCell
-    from dfo_apis.datasets.doors.minting.definition import definition_deps
+    from dfo_apis.datasets.execution.definition import definition_deps
+    from dfo_apis.datasets.execution.deps import DepsCell
     from dfo_apis.stores.artifacts.store import LiveArtifactStore
     from dfo_apis.stores.artifacts.store import Tier as StorageTier
     from dfo_apis.stores.database.provider import close_shared_pool, shared_pool

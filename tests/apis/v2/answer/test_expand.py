@@ -14,15 +14,15 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.doors.outcomes import NoDataOption
-from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart, ResolveRequest
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.outcomes import NoDataOption
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.request import ParsedInput, ParsedPart, ResolveRequest
+from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
     Resolution,
     ResolveResponse,
 )
-from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.v2.answer.expand import expand_candidates
 from dfo_apis.v2.answer.projection import MAX_CANDIDATES, MAX_CANDIDATES_ALONE, project
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache

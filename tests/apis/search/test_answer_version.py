@@ -18,7 +18,7 @@ from dfo_apis.search.binding import bind, stated_words_read
 from dfo_apis.search.binding.binders.gemini import decision as gemini_decision
 from dfo_apis.search.binding.binders.jev import menu as jev_menu
 from dfo_apis.search.binding.binders.jev import request as jev_request
-from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
+from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
 from dfo_apis.search.runtime.clients import parser_contract, parser_fallback
 from scripts.check_answer_version import check_version
 from search.engine import memo_keys

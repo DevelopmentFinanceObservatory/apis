@@ -83,9 +83,9 @@ from dfo_apis.datasets.serving.operations.task_create_pool import (
     TaskCreates,
     offered_creates,
 )
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id
 from dfo_apis.datasets.wire.models.mint import MintOptions
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 logger = logging.getLogger(__name__)

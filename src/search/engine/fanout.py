@@ -21,7 +21,7 @@ from dfo_apis.search.binding.source_code import (
     SourceCodeRefusal,
     without_code_words,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     Operation,
     asked_open_axes,
 )

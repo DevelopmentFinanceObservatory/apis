@@ -17,13 +17,13 @@ from dfo_spec_kit import identity as identity_kit
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
     WholeRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     DeclinedAnswer,
     Resolution,

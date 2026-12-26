@@ -17,7 +17,7 @@ import dfo_apis.search.models.terms.scope_window
 import search.engine.region.related_read as related_read_module
 import search.engine.region.trailing as trailing_module
 from dfo_apis.search.binding.binders.base import Binder
-from dfo_apis.search.models.doors.response import Part
+from dfo_apis.search.models.response import Part
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings

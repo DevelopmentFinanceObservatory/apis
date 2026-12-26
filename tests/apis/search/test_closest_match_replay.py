@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart
+from dfo_apis.search.models.response import CandidatesPart, DefinitePart
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.render.heading import heading_for
 from scripts.sentence_golden import golden_parts

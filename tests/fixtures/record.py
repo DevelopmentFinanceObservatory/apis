@@ -847,7 +847,7 @@ def failure_report(failures: Mapping[str, Exception]) -> str:
 def main() -> None:
     import argparse
 
-    from dfo_apis.search.models.doors.request import ResolveRequest
+    from dfo_apis.search.models.request import ResolveRequest
     from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
     from dfo_apis.search.runtime.clients.llm import LLM
     from search.eval.cases import load_case_files

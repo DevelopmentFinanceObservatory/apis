@@ -29,7 +29,7 @@ from dfo_apis.search.binding.binders.base import (
     BindResult,
     StatedWordsRequest,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ParsedPart,
     ResubmitParsedEntry,
     ResubmitPlaceholderEntry,

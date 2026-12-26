@@ -25,6 +25,7 @@ from dfo_apis.datasets.render.renditions import (
 from dfo_apis.datasets.render.reshape import FrameMode
 from dfo_apis.datasets.runtime.config import DatasetsConfigError, DatasetsSettings
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable, read_stored_frame
 from dfo_apis.datasets.versions.manifests.description_facts import (
     unrecorded_sets,
 )
@@ -45,7 +46,6 @@ from dfo_apis.datasets.wire.records.lineage_continuations import (
     derived_continuations,
     lineage_inputs,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, read_stored_frame
 from dfo_apis.maintenance.upkeep import run_over_artifacts
 from dfo_apis.maintenance.warning_backfill import (
     Readers,

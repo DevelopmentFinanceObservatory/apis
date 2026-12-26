@@ -10,7 +10,7 @@ from dataclasses import replace
 import httpx
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec_id import mint_identity

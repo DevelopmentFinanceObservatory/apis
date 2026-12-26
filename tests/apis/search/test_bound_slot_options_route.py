@@ -12,7 +12,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.spec import Slot
 from dfo_apis.search.runtime.answer_profile import current
 from dfo_apis.stores.specs.reader import StoredDefinition

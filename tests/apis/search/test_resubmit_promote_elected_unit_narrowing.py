@@ -18,12 +18,6 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from dfo_apis.search.models.doors.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -33,6 +27,12 @@ from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     OBSERVATIONS_NO_MATCHING_SOURCE,
     OBSERVATIONS_PROBE_FAILED,
+)
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    ResolveRequest,
+    ResubmitIdentityEntry,
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (
     YearsWithData,

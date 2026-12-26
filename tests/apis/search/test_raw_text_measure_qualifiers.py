@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedPart
+from dfo_apis.search.models.request import ParsedPart
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.retrieval.units.departures import (
     measure_not_applied,

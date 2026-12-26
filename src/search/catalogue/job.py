@@ -87,8 +87,8 @@ from typing import TYPE_CHECKING, Final, Protocol
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
-from dfo_apis.search.models.doors.request import ResolveRequest
-from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_apis.stores.specs.issued import issuing
 from dfo_data_tools.datacommons.graph.errors import GraphReadError

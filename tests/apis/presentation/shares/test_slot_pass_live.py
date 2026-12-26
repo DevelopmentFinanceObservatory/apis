@@ -21,7 +21,7 @@ import dfo_apis.presentation.shares.door as door_module
 import dfo_apis.presentation.shares.slot_pass as slot_pass
 from dfo_apis.app import DatasetsLink
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-from dfo_apis.datasets.doors.deps import Deps, DepsCell
+from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.builds.publication import Published

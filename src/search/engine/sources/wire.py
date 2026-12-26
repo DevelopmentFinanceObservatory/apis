@@ -21,7 +21,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import (
+    PartAsked,
+)
+from dfo_apis.search.models.parts.envelope import (
+    QueryEcho,
+    Warning,
+)
+from dfo_apis.search.models.request import (
     MAX_PLACEHOLDER_WARNINGS,
     PARSED_MAX_RAW_QUERY_CHARS,
     DatasetResubmitInput,
@@ -34,7 +41,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
@@ -43,13 +50,6 @@ from dfo_apis.search.models.doors.response import (
     PartSourceYears,
     Resolution,
     UnsupportedPart,
-)
-from dfo_apis.search.models.parts.asked import (
-    PartAsked,
-)
-from dfo_apis.search.models.parts.envelope import (
-    QueryEcho,
-    Warning,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,

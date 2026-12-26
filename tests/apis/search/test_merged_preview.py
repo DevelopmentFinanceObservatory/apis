@@ -15,16 +15,6 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
-    DatasetResubmitInput,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.doors.response import (
-    DefinitePart,
-    Resolution,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -35,6 +25,16 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_SCOPE_PARTIAL,
     OBSERVATIONS_TIMED_OUT,
     UN_SYSTEM_UNAVAILABLE,
+)
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    ResolveOptions,
+    ResolveRequest,
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.response import (
+    DefinitePart,
+    Resolution,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,

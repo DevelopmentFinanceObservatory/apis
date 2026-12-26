@@ -112,7 +112,7 @@ version's recorded files alone, with the same progress writes, so the lease rene
 A job whose version cannot make its file (`v2_versions.can_make`), such as a bundle of a version
 with no codebook, fails with `404 not_found`. An xlsx job whose version has no named Parquet yet
 fails with the retryable `503 service_unavailable`, cause `file_pending`. A bundle of a version one
-of whose sources is on the licence deny-list (`export_files.restricted_sources`) fails with `403
+of whose sources is on the licence deny-list (`licences.restricted_sources`) fails with `403
 licence_not_redistributable` before anything is read. An xlsx of more than
 `later_files.XLSX_MAX_ROWS` rows, counted from the version's facts, or from the canonical Parquet's
 footer when they record none, fails with `422 too_many_rows`, its `next` the Parquet file, before
@@ -154,9 +154,9 @@ from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded
 from dfo_apis.datasets.analysis.builds.shared_series import SharedAmountsRefused, of_an_input
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, step_at
-from dfo_apis.datasets.doors.computed.export_files import restricted_sources
-from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
-from dfo_apis.datasets.doors.worker.step_refusals import (
+from dfo_apis.datasets.execution.definition import classify_definition_exception
+from dfo_apis.datasets.execution.licences import restricted_sources
+from dfo_apis.datasets.execution.step_refusals import (
     Labels,
     levels_mixed_detail,
     ratio_of_totals,
@@ -225,8 +225,8 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.other_amounts import refuse_relabelled
+from dfo_apis.datasets.shared_amounts import STORED_FAULTS, certain_cause
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.datasets.wire.shared_amounts import STORED_FAULTS, certain_cause
 from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions

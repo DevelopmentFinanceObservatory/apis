@@ -14,9 +14,9 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-from dfo_apis.graph.doors import members as members_door
-from dfo_apis.graph.doors import node as node_door
 from dfo_apis.graph.nodes.availability import AVAILABILITY_GAP, COUNTRIES_ONLY_GAP
+from dfo_apis.graph.operations import members as members_door
+from dfo_apis.graph.operations import node as node_door
 from dfo_apis.graph.reads.card_reads import (
     LABELS_GAP,
     NATIONAL_CURRENCY_GAP,

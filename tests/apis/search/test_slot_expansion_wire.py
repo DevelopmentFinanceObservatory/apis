@@ -22,7 +22,7 @@ from dfo_apis.search.families.values.walked_members import (
     apply_declaration_version,
     apply_slot_expansions,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (

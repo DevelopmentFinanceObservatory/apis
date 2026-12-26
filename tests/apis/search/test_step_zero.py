@@ -10,7 +10,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import StreamingResponse
 
-from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.models.request import ResolveRequest
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_lost_read, recording_degraded_reads
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError

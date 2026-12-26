@@ -16,7 +16,13 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import composite_components
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    MEMBERS_ABSENT_FROM_GRAPH,
+)
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -26,15 +32,9 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.parts.warning_codes import (
-    MEMBERS_ABSENT_FROM_GRAPH,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,

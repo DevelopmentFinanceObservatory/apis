@@ -36,7 +36,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     WholeRequest,
 )
 from dfo_apis.search.models.spec.scope import (

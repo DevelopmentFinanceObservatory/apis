@@ -21,11 +21,11 @@ from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.places.place import expand_places
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.measure_election import identity_dataset
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.asked import (
     AskedSet,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.scope import (
     Entry,
@@ -255,7 +255,7 @@ def posted_definition_plan(
     Raises:
         EngineInputError: `requested_option_unavailable` (422) at `{pointer}/family` for a
             definition whose family the working taxonomy does not state, the refusal a build
-            of it gives (`dfo_apis.datasets.doors.worker.v2_jobs.not_buildable_problem`).
+            of it gives (`dfo_apis.datasets.execution.v2_jobs.not_buildable_problem`).
     """
     try:
         return definition_plan(identity.model_dump(mode="json", exclude_none=True))

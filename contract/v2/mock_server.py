@@ -42,7 +42,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from referencing import Registry, Resource
 
-from dfo_apis.search.models.doors.request import PARSED_MAX_PARTS
+from dfo_apis.search.models.request import PARSED_MAX_PARTS
 from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition

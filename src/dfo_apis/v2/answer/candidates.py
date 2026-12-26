@@ -17,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from dfo_apis.search.models.doors.response import DefinitePart, ResolveResponse
+from dfo_apis.search.models.response import DefinitePart, ResolveResponse
 
 
 @dataclass(frozen=True, slots=True)

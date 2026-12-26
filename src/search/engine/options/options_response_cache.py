@@ -88,7 +88,7 @@ from typing import cast
 import rfc8785
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
-from dfo_apis.search.models.doors.options_door import OptionsRequest
+from dfo_apis.search.models.options import OptionsRequest
 from dfo_apis.search.models.terms.identity import IdentityFacetValueNationalCurrency
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads

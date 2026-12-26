@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains
-from dfo_apis.datasets.wire.shared_amounts import GROUP_TOTAL_REASON
+from dfo_apis.datasets.shared_amounts import GROUP_TOTAL_REASON
 from dfo_data_tools.materialise.vocabulary.named_members import NAMED, listed, members_text
 
 _NAMED_SPANS = 3

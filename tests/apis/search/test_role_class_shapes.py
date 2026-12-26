@@ -59,7 +59,7 @@ from dfo_apis.search.families.values.walked_members import (
     bind_shared_values,
     query_phrases_read,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     Operation,
     ParsedEntity,

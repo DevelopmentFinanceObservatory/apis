@@ -39,7 +39,7 @@ from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.roots.version_facts import VersionFacts
 from dfo_apis.datasets.analysis.runner.requests import DatasetRoot
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
 from dfo_data_tools.assembler.core.ports import FrameRef

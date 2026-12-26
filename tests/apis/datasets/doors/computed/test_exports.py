@@ -59,6 +59,7 @@ from dfo_apis.datasets.doors.computed.recipe import RecipeNotFound
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound
 from dfo_apis.datasets.serving.reads.definition_deps import StoredTraceMissingResolvedStatVars
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.export_store import LiveExportStore
 from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
 from dfo_apis.datasets.versions.storage.version_lister import (
@@ -75,7 +76,6 @@ from dfo_apis.datasets.wire.codes.materialise import SpecNotExportable
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.refresh import RefreshRebuildFailed
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.stores.artifacts.errors import (
     ArtifactInventoryError,

@@ -12,8 +12,8 @@ import httpx
 import pytest
 
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
-from dfo_apis.search.models.doors.response import Resolution, ResolveResponse
+from dfo_apis.search.models.request import RawTextInput, ResolveRequest
+from dfo_apis.search.models.response import Resolution, ResolveResponse
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime import config

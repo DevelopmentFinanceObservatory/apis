@@ -20,7 +20,7 @@ from dfo_apis.datasets.doors.computed.publish import (
     publish_body_over_cap,
     publish_decoded_cap,
 )
-from dfo_apis.datasets.doors.deps import build_ledger
+from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE

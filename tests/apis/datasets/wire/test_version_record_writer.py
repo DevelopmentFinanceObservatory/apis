@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter, rendering_key
 from dfo_apis.datasets.wire.models.manifest import CoverageModel
 from dfo_apis.datasets.wire.records.versions import (
@@ -18,7 +19,6 @@ from dfo_apis.datasets.wire.records.versions import (
     VersionWrite,
     WrittenVersion,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     FrameLineage,

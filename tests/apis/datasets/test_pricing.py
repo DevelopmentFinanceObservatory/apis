@@ -26,8 +26,8 @@ from dfo_apis.datasets.admission.ledger import (
 from dfo_apis.datasets.admission.pricing import OperatorClass, PriceKind, RootRead, Step
 from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.doors.computed import export_files as exports
-from dfo_apis.datasets.doors.deps import build_ledger
 from dfo_apis.datasets.doors.stored import files as files_door
+from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,

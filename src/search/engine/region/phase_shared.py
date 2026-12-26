@@ -23,13 +23,13 @@ from dfo_apis.search.families.values.walked_members import (
     shape_ratio_twins,
     spans_ratio_twins,
 )
-from dfo_apis.search.models.doors.response import (
-    Unsupported,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, ROLE_SCOPE_DEFAULTED
+from dfo_apis.search.models.response import (
+    Unsupported,
+)
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )

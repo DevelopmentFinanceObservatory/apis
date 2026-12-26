@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from dfo_apis.graph import app as app_module
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.graph.config import GRAPH_SCHEMA_CHECK_CONCURRENCY
-from dfo_apis.graph.doors import schema as schema_door
+from dfo_apis.graph.operations import schema as schema_door
 from dfo_apis.graph.schema.schema_check import SchemaLookup
 from dfo_apis.graph.schema.schema_document import (
     SchemaListingTruncatedError,

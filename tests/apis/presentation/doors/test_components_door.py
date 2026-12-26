@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.presentation.app as presentation_app
 import dfo_apis.presentation.doors.components as components_door
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.reads.newest_frames import NewestPending
 from dfo_apis.presentation.store.store_errors import (

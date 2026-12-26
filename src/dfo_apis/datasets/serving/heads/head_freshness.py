@@ -25,11 +25,11 @@ from dfo_apis.datasets.serving.reads.definition_deps import (
 )
 from dfo_apis.datasets.serving.reads.frame_rendering import head_rendering
 from dfo_apis.datasets.serving.reads.snapshots import read_stored_version
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.models.manifest import Manifest, year_coverage_counted
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import SubjectHead, Trigger
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import BuildBlocked
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import bound_release_or_none

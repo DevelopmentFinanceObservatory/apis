@@ -23,8 +23,8 @@ from dfo_spec_kit import identity
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
 from dfo_apis.datasets.serving.builds.engine_query import scope_to_family
-from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
-from dfo_apis.search.models.doors.response import Part
+from dfo_apis.search.models.request import DatasetResubmitInput, ResolveRequest
+from dfo_apis.search.models.response import Part
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs import runtime

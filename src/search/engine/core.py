@@ -26,24 +26,24 @@ from dfo_apis.search.binding.binder_choice import configured_binder
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.fallback import Fallbacks, recording_fallbacks
 from dfo_apis.search.families.values.walked_members import held_family_memo
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import (
+    QueryEcho,
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import ORIGIN_CATALOGUE_STALE
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     RawTextInput,
     ResolveInput,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     NoDataPart,
     Resolution,
     ResolveResponse,
     UnsupportedPart,
 )
-from dfo_apis.search.models.parts.envelope import (
-    QueryEcho,
-    Warning,
-)
-from dfo_apis.search.models.parts.warning_codes import ORIGIN_CATALOGUE_STALE
 from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )

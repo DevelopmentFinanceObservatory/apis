@@ -12,8 +12,8 @@ import pytest
 
 from dfo_apis.graph import app as graph_app
 from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
-from dfo_apis.graph.doors import node as node_door
 from dfo_apis.graph.nodes.node_models import NODES_MAX_DCIDS
+from dfo_apis.graph.operations import node as node_door
 from dfo_apis.graph.wire import routing
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs

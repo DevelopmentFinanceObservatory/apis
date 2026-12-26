@@ -8,7 +8,7 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.doors.request import Operation, ParsedPart
+from dfo_apis.search.models.request import Operation, ParsedPart
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.scope.state import ScopeIntake
 from search.engine.entry.interpreted import InterpretedPart, ReaderContext

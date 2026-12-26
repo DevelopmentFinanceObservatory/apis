@@ -36,14 +36,14 @@ from dfo_apis.search.families.values.measure_families import (
     elect_default_partition,
     measure_axis_value,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.departure import (
+    role_ref,
+)
+from dfo_apis.search.models.request import (
     MAX_ORIGIN_OFFERS,
     Operation,
     PartOrigin,
     ResubmitIdentityEntry,
-)
-from dfo_apis.search.models.parts.departure import (
-    role_ref,
 )
 from dfo_apis.search.models.spec.spec_id import identity_spec_id, note_offers
 from dfo_apis.search.models.terms.entity import (

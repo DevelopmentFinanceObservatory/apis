@@ -19,11 +19,12 @@ from contextlib import aclosing
 from pydantic import ValidationError
 
 from dfo_apis.search.binding.source_code import PartCode, compile_part_code, without_code_words
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
+from dfo_apis.search.models.request import (
     ParsedInput,
     ParsedPart,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CatalogueAnswer,
     DeclinedAnswer,
     ResolveResponse,
@@ -31,7 +32,6 @@ from dfo_apis.search.models.doors.response import (
     ScopeSource,
     StudioRoute,
 )
-from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import EntryPath
 from dfo_apis.search.reading.matches.entity_checks import (

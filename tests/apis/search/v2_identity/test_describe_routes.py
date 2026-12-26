@@ -22,7 +22,7 @@ from dfo_spec_kit import identity
 from pydantic import TypeAdapter
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
-from dfo_apis.search.models.doors.response import PartSource
+from dfo_apis.search.models.response import PartSource
 from dfo_apis.search.models.spec.spec_id import identity_spec_id, mint_identity
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.identity import BaseIdentity, WireIdentity

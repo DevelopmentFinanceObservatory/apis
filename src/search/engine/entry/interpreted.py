@@ -13,15 +13,15 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 
 from dfo_apis.search.binding.source_code import PartCode
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.request import (
     PARSED_MAX_PART_QUALIFIERS,
     Operation,
     ParsedPart,
     ParsedQuantity,
     SourceMention,
 )
-from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.models.terms.vocab import EntryPath

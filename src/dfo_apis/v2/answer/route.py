@@ -100,8 +100,8 @@ from dfo_apis.datasets.admission.classes import (
 )
 from dfo_apis.datasets.admission.ledger import admitting_as
 from dfo_apis.datasets.admission.principals import Principals
-from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
-from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.models.request import ParsedInput, ResolveRequest
+from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.runtime.answer_profile import V2, answering
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, QuestionUnread
 from dfo_apis.stores.database.store import DatasetStore

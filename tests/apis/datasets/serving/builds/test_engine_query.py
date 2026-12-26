@@ -13,7 +13,7 @@ from unittest.mock import patch
 import pytest
 from dfo_spec_kit import identity
 
-from dfo_apis.datasets.doors.worker.v2_jobs import not_buildable_problem
+from dfo_apis.datasets.execution.v2_jobs import not_buildable_problem
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,

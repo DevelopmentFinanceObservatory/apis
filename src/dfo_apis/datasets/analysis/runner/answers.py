@@ -70,6 +70,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
 from dfo_apis.datasets.runtime.timings import phase
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.models.manifest import (
     DERIVED_JUDGED,
     FactsKey,
@@ -83,7 +84,6 @@ from dfo_apis.datasets.wire.models.publish import (
     RecipeAnchor,
     RecipeLeftOut,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 

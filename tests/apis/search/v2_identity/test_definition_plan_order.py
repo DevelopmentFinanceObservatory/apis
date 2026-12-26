@@ -17,8 +17,8 @@ import pytest
 from dfo_spec_kit import identity
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
-from dfo_apis.search.models.doors.options_door import OptionsRequest
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.options import OptionsRequest
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
@@ -26,7 +26,7 @@ from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_pla
 from dfo_apis.stores.specs.v2 import Taxonomy, canonical_projection
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from search.engine import app
+from search.engine import role_options as app
 from search.engine.options import surface
 from search.engine.options.options_response_cache import (
     ComputedOptions,

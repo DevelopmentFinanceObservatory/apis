@@ -17,9 +17,9 @@ from datetime import UTC, datetime, timedelta
 import pg8000.exceptions
 import pytest
 
-from dfo_apis.datasets.doors import deps as deps_module
 from dfo_apis.datasets.doors.stored import files as files_module
 from dfo_apis.datasets.doors.stored.files import build_files_door
+from dfo_apis.datasets.execution import deps as deps_module
 from dfo_apis.datasets.render.renditions import (
     DATA_LAYOUT_VERSION,
     artifact_rendering,

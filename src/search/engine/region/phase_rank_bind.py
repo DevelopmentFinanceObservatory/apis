@@ -116,15 +116,15 @@ from dfo_apis.search.families.values.walked_members import (
     query_phrases_read,
     shape_constraint_values,
 )
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import (
     AVAILABILITY_PROBE_FAILED,
     DEGENERATE_BINDING_DETECTED,
+)
+from dfo_apis.search.models.request import (
+    Operation,
 )
 from dfo_apis.search.models.spec.scope import (
     Entry,

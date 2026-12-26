@@ -42,7 +42,7 @@ matching `If-None-Match`. Any other call moves to the work executor, where the f
 compares the head's dependency fingerprint and rebuilds or serves the head, rendering a missing
 format from the stored frame. `/members` runs on the read executor and reports the served id.
 Admitted worker calls finish after a client timeout. The door reads its clients and stores from
-the surface's `Deps` (`dfo_apis.datasets.doors.deps`) and builds none.
+the surface's `Deps` (`dfo_apis.datasets.execution.deps`) and builds none.
 """
 
 from __future__ import annotations
@@ -53,7 +53,6 @@ import functools
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
-from datetime import timedelta
 from itertools import chain
 from typing import Annotated, Any
 
@@ -66,7 +65,6 @@ from dfo_apis.datasets.admission.class_executor import ClassExecutor
 
 # registers the `dfo_spec_id` convertor
 from dfo_apis.datasets.doors import routing  # noqa: F401
-from dfo_apis.datasets.doors.deps import MATERIALISE_RAW_FETCH_GUARD_ROWS, Deps, DepsCell
 from dfo_apis.datasets.doors.examples import (
     DEFINITION_MEMBERS_BODY,
     DEFINITION_OPTIONS_BODY,
@@ -81,7 +79,13 @@ from dfo_apis.datasets.doors.headers import (
     no_store_headers,
 )
 from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
-from dfo_apis.datasets.doors.minting.register import classify_register_exception
+from dfo_apis.datasets.execution.definition import (
+    classify_definition_exception,
+    definition_deps,
+    sdmx_deadline,
+    unwind_seconds,
+)
+from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.frames.query_options import (
     QueryOptionsInvalid,
     parse_query_options,
@@ -137,6 +141,7 @@ from dfo_apis.datasets.serving.reads.definition_deps import (
     without_pointers,
 )
 from dfo_apis.datasets.serving.reads.move_facts_refill import deliver_manifest
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.codes.materialise import (
     CapabilityUnavailable,
     CompositeUnservable,
@@ -158,10 +163,8 @@ from dfo_apis.datasets.wire.models.mint import (
 )
 from dfo_apis.datasets.wire.models.register import CanonicalDefinition
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
-from dfo_apis.datasets.wire.refusals.mint import MintBackpressure, classify_mint_exception
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.schema import MembersEnvelope, OperationResource, ServedMember
-from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.role_kinds import RoleKindRefused
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
@@ -193,7 +196,6 @@ from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.indexes.statvar_members.member_groups import MemberReadDeadline
 from dfo_data_tools.materialise.output.formats import (
     ExcelIllegalCharacterError,
@@ -235,24 +237,12 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
-from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 logger = logging.getLogger(__name__)
 
 # `DefinitionOptionsRequest` body paths the options route's refusals point at.
 _DEFINITION_POINTER = "/definition"
 _STAT_VAR_PREFIX = "dcid:"
-
-
-def _unwind_seconds(timeout: float) -> float:
-    """Up to one second, or 10% of the timeout, left after the work deadline for `wait_for` to
-    unwind."""
-    return min(1.0, timeout * 0.1)
-
-
-def sdmx_deadline(timeout: float) -> float:
-    """The work deadline of a request answered within `timeout` from now."""
-    return time.monotonic() + max(0.0, timeout - _unwind_seconds(timeout))
 
 
 class DefinitionBackpressure(Backpressure):
@@ -264,12 +254,6 @@ class DefinitionBackpressure(Backpressure):
         "the definition retrieval door is at its concurrent-materialisation capacity right "
         "now; retry"
     )
-
-
-def classify_definition_exception(exc: BaseException) -> ProblemSpec | None:
-    """Classify retrieval refusals, and the registry, materialisation, and snapshot errors a
-    retrieval can raise."""
-    return classify_register_exception(exc) or classify_mint_exception(exc)
 
 
 def resolve_spec_requests(
@@ -460,43 +444,6 @@ def _to_options_envelope(manifest: Manifest) -> OptionsEnvelope:
     )
 
 
-def definition_deps(deps: Deps, *, deadline: float | None) -> DefinitionDeps:
-    """The retrieval view of the surface's `Deps`, with this request's SDMX deadline. Every
-    request's view shares the surface's `RebuildFlights`."""
-    settings = deps.settings
-    return DefinitionDeps(
-        registry=deps.registry,
-        spec_reader=deps.spec_reader,
-        graph=deps.graph,
-        sdmx=deps.sdmx,
-        artifact_store=deps.artifact_store,
-        materialiser_build=deps.materialiser_build,
-        capability_version=DATASETS_CAPABILITY_VERSION,
-        ceiling=MATERIALISE_RAW_FETCH_GUARD_ROWS,
-        member_concurrency=settings.mint_member_max_concurrency,
-        enumerator=shared_enumerator(),
-        enrichment=deps.enrichment,
-        code_index=deps.code_index,
-        rate_cache=deps.rate_cache,
-        coverage=deps.coverage,
-        version_writer=deps.version_writer,
-        head_store=deps.head_store,
-        snapshot_reader=deps.snapshot_reader,
-        materialise_ledger=deps.materialise_ledger,
-        head_recheck_interval=timedelta(seconds=settings.head_recheck_seconds),
-        head_max_age=timedelta(seconds=settings.head_max_age_seconds),
-        now=deps.now,
-        deadline=deadline,
-        operation_store=deps.operation_store,
-        task_client=deps.task_client,
-        task_creates=deps.task_creates,
-        settings=settings,
-        rebuilds=deps.rebuilds,
-        version_lister=deps.version_lister,
-        variable_breadth=deps.variable_breadth,
-    )
-
-
 def inline_definition_deps(deps: Deps, *, seconds: float) -> DefinitionDeps:
     """`definition_deps` for a caller that waits `seconds`, less than the
     `definition_timeout_seconds` the sync budgets are sized for, and retries. The budgets shrink
@@ -559,7 +506,7 @@ async def run_retrieval[T](
                 on_done=on_done,
             ),
             timeout=max(0.0, deadline - time.monotonic())
-            + _unwind_seconds(deps.settings.definition_timeout_seconds),
+            + unwind_seconds(deps.settings.definition_timeout_seconds),
         )
 
 

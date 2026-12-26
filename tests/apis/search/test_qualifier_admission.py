@@ -34,8 +34,8 @@ from dfo_apis.search.families.values.measure_election import (
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
-from dfo_apis.search.models.doors.request import ParsedPart, SourceMention
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.request import ParsedPart, SourceMention
 from dfo_apis.search.reading.matches.qualifier_lookup import (
     bindable_codes,
 )

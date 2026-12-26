@@ -59,8 +59,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.doors.computed import analysis as analysis_door
 from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.minting import definition
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.render import render_and_store, renditions, streaming
 from dfo_apis.datasets.render import reshape as render_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings

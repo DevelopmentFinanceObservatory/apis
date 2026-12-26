@@ -8,7 +8,7 @@ import pytest
 
 from dfo_analysis_engine.kernel.memberships import CountedTwice, SeriesRelation
 from dfo_apis.contract import document, warning_codes
-from dfo_apis.datasets.wire.shared_amounts import (
+from dfo_apis.datasets.shared_amounts import (
     AMOUNTS_OVERLAP,
     REFUSED_REASONS,
     STORED_FAULTS,

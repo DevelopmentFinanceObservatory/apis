@@ -2,7 +2,7 @@
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedPart
+from dfo_apis.search.models.request import ParsedPart
 from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_CHOICES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.entry.parsed import interpret_parts

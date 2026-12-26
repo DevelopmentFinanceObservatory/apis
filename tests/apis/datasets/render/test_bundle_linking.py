@@ -14,7 +14,7 @@ from io import BytesIO
 import pytest
 
 from dfo_apis.datasets.admission.ledger import holding
-from dfo_apis.datasets.doors import deps as deps_module
+from dfo_apis.datasets.execution import deps as deps_module
 from dfo_apis.datasets.frames.frame_name import METADATA_KEY
 from dfo_apis.datasets.render.renditions import (
     METADATA_INCOMPLETE,

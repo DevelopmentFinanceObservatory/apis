@@ -14,7 +14,7 @@ from types import UnionType
 import pytest
 
 import dfo_apis.search.models as models
-from dfo_apis.search.models.doors.response import Part, ResolveResponse
+from dfo_apis.search.models.response import Part, ResolveResponse
 from dfo_apis.search.models.spec.coverage import Coverage
 from dfo_apis.search.models.spec.spec import ResolvedSpec
 from scripts.consumer_equality import (
