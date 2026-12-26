@@ -6,10 +6,12 @@ perturbation), and every refusal condition.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, frame_sha256
+from dfo_frame_grammar.grammar import UnitRequest, unit_cell_to_json
 from frame_fixtures import join_compatible_frame_pair, multi_unit_frame
 
 from dfo_analysis_engine.kernel.common import UnitHeterogeneousError
@@ -516,6 +518,56 @@ def test_ambiguous_key_on_one_side_refuses() -> None:
     with pytest.raises(JoinAmbiguousKeyError) as exc_info:
         run_join(left, right)
     assert exc_info.value.side == "left"
+
+
+_CURRENT = UnitRequest(currency="USD", prices="current")
+_DEFLATED = UnitRequest(
+    currency="USD", prices="constant", base_year=2024, deflation_basis="recipient"
+)
+
+
+_BY_DONOR = replace(_DEFLATED, deflation_basis="donor")
+
+
+@pytest.mark.parametrize(
+    ("units", "sha256"),
+    [
+        # A pair of like columns, whose joined bytes are those every stored join of it has.
+        pytest.param(
+            ("CurrencyUSD", "CurrencyUSD"),
+            "d00dfbcf7ac4a31353ab149bdbe0208633e5930acfdef16600c57d63d2755149",
+            id="units",
+        ),
+        pytest.param(
+            (None, None),
+            "e5c9da836866f2431649d94cb8b313dc286459fd3eac53da15f1d6a2020e0d63",
+            id="no-units",
+        ),
+        pytest.param(
+            (_BY_DONOR, _DEFLATED),
+            "8e1dd0a20e6abe05e7f936d03fc0dab80db7899576e3713562ced85bae958194",
+            id="two-deflators",
+        ),
+        # A unit that names its deflator beside one that does not is stored in another layout.
+        pytest.param((_DEFLATED, _CURRENT), None, id="deflator-left"),
+        pytest.param((_CURRENT, _DEFLATED), None, id="deflator-right"),
+        pytest.param((_DEFLATED, None), None, id="deflator-and-no-unit"),
+    ],
+)
+def test_each_joined_row_keeps_the_unit_of_its_side(units, sha256) -> None:
+    left, right = (
+        _frame([_row(stat_var=f"dcid:{name}", unit=unit_cell_to_json(unit))])
+        for name, unit in zip(("Left", "Right"), units, strict=True)
+    )
+
+    joined = run_join(left, right).frame
+
+    cells = [dict(zip(joined.columns, row, strict=True)) for row in joined.rows]
+    assert [(cell["stat_var"], cell["unit"]) for cell in cells] == [
+        ("dcid:Left", units[0]),
+        ("dcid:Right", units[1]),
+    ]
+    assert sha256 is None or frame_sha256(joined) == sha256
 
 
 def test_heterogeneous_unit_frame_refuses() -> None:
