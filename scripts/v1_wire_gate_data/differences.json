@@ -2283,6 +2283,1918 @@
    "base": 16312,
    "head": 16402,
    "why": "The instructions of the Gemini reader, which reads the question where no parser service is set, gain one rule: \"from\" after a group of people says where they come from. The request is 90 tokens longer."
+  },
+  {
+   "pointer": "/reads/search/POST https:~1~1api.typesafe.ai~1v1~1systemone? 57d5d3782c33d8568a3843551587e72038506be20014dc58f89ad5ca4272f822",
+   "base": "<absent>",
+   "head": 1,
+   "why": "The model that chooses the series is given the words of each part, and the head's reading states the whole of the share without \"untied\". The gate keys a model request by its body, so the head's request has another key."
+  },
+  {
+   "pointer": "/reads/search/POST https:~1~1api.typesafe.ai~1v1~1systemone? d1d22677b2945a983ea69e0faf0b2850b434435fcd124e394aea2c4f822b1f85",
+   "base": 1,
+   "head": "<absent>",
+   "why": "The model that chooses the series is given the words of each part, and the head's reading states the whole of the share without \"untied\". The gate keys a model request by its body, so the head's request has another key."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/diagnostics/llm_usage/cached_tokens",
+   "base": 0,
+   "head": 14948,
+   "why": "The head's reading of the question states the whole of the share without \"untied\", so the model's calls differ in length."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/diagnostics/llm_usage/jev_input_tokens",
+   "base": 16483,
+   "head": 16228,
+   "why": "The head's reading of the question states the whole of the share without \"untied\", so the model's calls differ in length."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/diagnostics/llm_usage/jev_output_tokens",
+   "base": 3554,
+   "head": 3396,
+   "why": "The head's reading of the question states the whole of the share without \"untied\", so the model's calls differ in length."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/diagnostics/llm_usage/output_tokens",
+   "base": 152,
+   "head": 183,
+   "why": "The head's reading of the question states the whole of the share without \"untied\", so the model's calls differ in length."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/parts/1/departures",
+   "base": [
+    {
+     "asked": "untied",
+     "code": "measure_not_applied",
+     "text": "You asked for \"untied\". This check left it out."
+    }
+   ],
+   "head": [],
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/parts/1/entry/restatement/qualifiers",
+   "base": [
+    "untied"
+   ],
+   "head": "<absent>",
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/parts/1/entry/warnings",
+   "base": [
+    {
+     "code": "query_qualifier_dropped",
+     "message": "The requested qualifier \"untied\" was not applied.",
+     "severity": "degraded"
+    }
+   ],
+   "head": "<absent>",
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/parts/1/rendered_sentence",
+   "base": "No data for France's net disbursements to Senegal for official development assistance in the indicators checked. You asked for \"untied\". This check left it out.",
+   "head": "No data for France's net disbursements to Senegal for official development assistance in the indicators checked.",
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/parts/1/restatement/qualifiers",
+   "base": [
+    "untied"
+   ],
+   "head": "<absent>",
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/parts/1/sentence_plan",
+   "base": [
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "No data for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "net disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "Senegal"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "official development assistance"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " in the indicators checked"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "departure",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "departure",
+     "states": [],
+     "text": "You asked for \"untied\". This check left it out."
+    }
+   ],
+   "head": [
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "No data for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "net disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "Senegal"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "official development assistance"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " in the indicators checked"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    }
+   ],
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/parts/1/warnings",
+   "base": [
+    {
+     "code": "query_qualifier_dropped",
+     "message": "The requested qualifier \"untied\" was not applied.",
+     "severity": "degraded"
+    }
+   ],
+   "head": [],
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/rendered_sentence",
+   "base": "Answered 1 of 2 parts. France's gross ODA disbursements to Senegal, 1995 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). You asked for a share. This shows the amounts behind it, because Search does not compute shares. No data for France's net disbursements to Senegal for official development assistance in the indicators checked. You asked for \"untied\". This check left it out.",
+   "head": "Answered 1 of 2 parts. France's gross ODA disbursements to Senegal, 1995 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). You asked for a share. This shows the amounts behind it, because Search does not compute shares. No data for France's net disbursements to Senegal for official development assistance in the indicators checked.",
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/0/body/sentence_plan",
+   "base": [
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "coverage",
+     "states": [],
+     "text": "Answered 1 of 2 parts."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "coverage",
+     "states": [],
+     "text": " "
+    },
+    {
+     "binding_ref": "origin:",
+     "entity_refs": [
+      "country/FRA"
+     ],
+     "kind": "slot",
+     "part_index": 0,
+     "role": "origin",
+     "segment": "heading",
+     "states": [
+      "origin:"
+     ],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "axis": "what",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [
+      "how:crsPurpose",
+      "how:crsTypeOfFinance",
+      "how:crsTypeOfFlow",
+      "how:financialFlowType",
+      "how:nettingBasis",
+      "axis:populationType",
+      "axis:measuredProperty"
+     ],
+     "text": "gross ODA disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "axis": "where",
+     "binding_ref": "where:",
+     "entity_refs": [
+      "country/SEN"
+     ],
+     "kind": "slot",
+     "part_index": 0,
+     "role": "destination",
+     "segment": "heading",
+     "states": [
+      "where:"
+     ],
+     "text": "Senegal"
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsCooperationModality",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsCooperationModality",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsPurpose",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsPurpose",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsTypeOfFinance",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsTypeOfFinance",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsTypeOfFlow",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsTypeOfFlow",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:financialFlowType",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "financialFlowType",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:nettingBasis",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "nettingBasis",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": ", "
+    },
+    {
+     "axis": "when",
+     "binding_ref": "when:",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [
+      "when:"
+     ],
+     "text": "1995 to 2024"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": " "
+    },
+    {
+     "axis": "unit",
+     "binding_ref": "unit:",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [
+      "unit:",
+      "axis:measurementQualifier"
+     ],
+     "text": "Current US dollars"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": " · "
+    },
+    {
+     "axis": "source",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [
+      "source:"
+     ],
+     "text": "OECD Creditor Reporting System (CRS)"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "departure",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "departure",
+     "states": [],
+     "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "No data for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "net disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "Senegal"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "official development assistance"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " in the indicators checked"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "departure",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "departure",
+     "states": [],
+     "text": "You asked for \"untied\". This check left it out."
+    }
+   ],
+   "head": [
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "coverage",
+     "states": [],
+     "text": "Answered 1 of 2 parts."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "coverage",
+     "states": [],
+     "text": " "
+    },
+    {
+     "binding_ref": "origin:",
+     "entity_refs": [
+      "country/FRA"
+     ],
+     "kind": "slot",
+     "part_index": 0,
+     "role": "origin",
+     "segment": "heading",
+     "states": [
+      "origin:"
+     ],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "axis": "what",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [
+      "how:crsPurpose",
+      "how:crsTypeOfFinance",
+      "how:crsTypeOfFlow",
+      "how:financialFlowType",
+      "how:nettingBasis",
+      "axis:populationType",
+      "axis:measuredProperty"
+     ],
+     "text": "gross ODA disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "axis": "where",
+     "binding_ref": "where:",
+     "entity_refs": [
+      "country/SEN"
+     ],
+     "kind": "slot",
+     "part_index": 0,
+     "role": "destination",
+     "segment": "heading",
+     "states": [
+      "where:"
+     ],
+     "text": "Senegal"
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsCooperationModality",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsCooperationModality",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsPurpose",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsPurpose",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsTypeOfFinance",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsTypeOfFinance",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsTypeOfFlow",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsTypeOfFlow",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:financialFlowType",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "financialFlowType",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:nettingBasis",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "nettingBasis",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": ", "
+    },
+    {
+     "axis": "when",
+     "binding_ref": "when:",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [
+      "when:"
+     ],
+     "text": "1995 to 2024"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": " "
+    },
+    {
+     "axis": "unit",
+     "binding_ref": "unit:",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [
+      "unit:",
+      "axis:measurementQualifier"
+     ],
+     "text": "Current US dollars"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": " · "
+    },
+    {
+     "axis": "source",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [
+      "source:"
+     ],
+     "text": "OECD Creditor Reporting System (CRS)"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "departure",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "departure",
+     "states": [],
+     "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "No data for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "net disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "Senegal"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "official development assistance"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " in the indicators checked"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    }
+   ],
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/1/body/parts/1/departures",
+   "base": [
+    {
+     "asked": "untied",
+     "code": "measure_not_applied",
+     "text": "You asked for \"untied\". This check left it out."
+    }
+   ],
+   "head": [],
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/1/body/parts/1/entry/restatement/qualifiers",
+   "base": [
+    "untied"
+   ],
+   "head": "<absent>",
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/1/body/parts/1/entry/warnings",
+   "base": [
+    {
+     "code": "query_qualifier_dropped",
+     "message": "The requested qualifier \"untied\" was not applied.",
+     "severity": "degraded"
+    }
+   ],
+   "head": "<absent>",
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/1/body/parts/1/rendered_sentence",
+   "base": "No data for France's net disbursements to Senegal for official development assistance in the indicators checked. You asked for \"untied\". This check left it out.",
+   "head": "No data for France's net disbursements to Senegal for official development assistance in the indicators checked.",
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/1/body/parts/1/restatement/qualifiers",
+   "base": [
+    "untied"
+   ],
+   "head": "<absent>",
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/1/body/parts/1/sentence_plan",
+   "base": [
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "No data for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "net disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "Senegal"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "official development assistance"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " in the indicators checked"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "departure",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "departure",
+     "states": [],
+     "text": "You asked for \"untied\". This check left it out."
+    }
+   ],
+   "head": [
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "No data for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "net disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "Senegal"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "official development assistance"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " in the indicators checked"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    }
+   ],
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/1/body/parts/1/warnings",
+   "base": [
+    {
+     "code": "query_qualifier_dropped",
+     "message": "The requested qualifier \"untied\" was not applied.",
+     "severity": "degraded"
+    }
+   ],
+   "head": [],
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/1/body/rendered_sentence",
+   "base": "Answered 1 of 2 parts. France's gross ODA disbursements to Senegal, 1995 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). You asked for a share. This shows the amounts behind it, because Search does not compute shares. No data for France's net disbursements to Senegal for official development assistance in the indicators checked. You asked for \"untied\". This check left it out.",
+   "head": "Answered 1 of 2 parts. France's gross ODA disbursements to Senegal, 1995 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). You asked for a share. This shows the amounts behind it, because Search does not compute shares. No data for France's net disbursements to Senegal for official development assistance in the indicators checked.",
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
+  },
+  {
+   "pointer": "/replay/search/resolve-q-untied-share/1/body/sentence_plan",
+   "base": [
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "coverage",
+     "states": [],
+     "text": "Answered 1 of 2 parts."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "coverage",
+     "states": [],
+     "text": " "
+    },
+    {
+     "binding_ref": "origin:",
+     "entity_refs": [
+      "country/FRA"
+     ],
+     "kind": "slot",
+     "part_index": 0,
+     "role": "origin",
+     "segment": "heading",
+     "states": [
+      "origin:"
+     ],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "axis": "what",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [
+      "how:crsPurpose",
+      "how:crsTypeOfFinance",
+      "how:crsTypeOfFlow",
+      "how:financialFlowType",
+      "how:nettingBasis",
+      "axis:populationType",
+      "axis:measuredProperty"
+     ],
+     "text": "gross ODA disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "axis": "where",
+     "binding_ref": "where:",
+     "entity_refs": [
+      "country/SEN"
+     ],
+     "kind": "slot",
+     "part_index": 0,
+     "role": "destination",
+     "segment": "heading",
+     "states": [
+      "where:"
+     ],
+     "text": "Senegal"
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsCooperationModality",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsCooperationModality",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsPurpose",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsPurpose",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsTypeOfFinance",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsTypeOfFinance",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsTypeOfFlow",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsTypeOfFlow",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:financialFlowType",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "financialFlowType",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:nettingBasis",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "nettingBasis",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": ", "
+    },
+    {
+     "axis": "when",
+     "binding_ref": "when:",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [
+      "when:"
+     ],
+     "text": "1995 to 2024"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": " "
+    },
+    {
+     "axis": "unit",
+     "binding_ref": "unit:",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [
+      "unit:",
+      "axis:measurementQualifier"
+     ],
+     "text": "Current US dollars"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": " · "
+    },
+    {
+     "axis": "source",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [
+      "source:"
+     ],
+     "text": "OECD Creditor Reporting System (CRS)"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "departure",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "departure",
+     "states": [],
+     "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "No data for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "net disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "Senegal"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "official development assistance"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " in the indicators checked"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "departure",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "departure",
+     "states": [],
+     "text": "You asked for \"untied\". This check left it out."
+    }
+   ],
+   "head": [
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "coverage",
+     "states": [],
+     "text": "Answered 1 of 2 parts."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "coverage",
+     "states": [],
+     "text": " "
+    },
+    {
+     "binding_ref": "origin:",
+     "entity_refs": [
+      "country/FRA"
+     ],
+     "kind": "slot",
+     "part_index": 0,
+     "role": "origin",
+     "segment": "heading",
+     "states": [
+      "origin:"
+     ],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "axis": "what",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [
+      "how:crsPurpose",
+      "how:crsTypeOfFinance",
+      "how:crsTypeOfFlow",
+      "how:financialFlowType",
+      "how:nettingBasis",
+      "axis:populationType",
+      "axis:measuredProperty"
+     ],
+     "text": "gross ODA disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "axis": "where",
+     "binding_ref": "where:",
+     "entity_refs": [
+      "country/SEN"
+     ],
+     "kind": "slot",
+     "part_index": 0,
+     "role": "destination",
+     "segment": "heading",
+     "states": [
+      "where:"
+     ],
+     "text": "Senegal"
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsCooperationModality",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsCooperationModality",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsPurpose",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsPurpose",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsTypeOfFinance",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsTypeOfFinance",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:crsTypeOfFlow",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "crsTypeOfFlow",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:financialFlowType",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "financialFlowType",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "axis": "how",
+     "binding_ref": "how:nettingBasis",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "property_dcid": "nettingBasis",
+     "segment": "heading",
+     "states": [],
+     "text": ""
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": ", "
+    },
+    {
+     "axis": "when",
+     "binding_ref": "when:",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [
+      "when:"
+     ],
+     "text": "1995 to 2024"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": " "
+    },
+    {
+     "axis": "unit",
+     "binding_ref": "unit:",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [
+      "unit:",
+      "axis:measurementQualifier"
+     ],
+     "text": "Current US dollars"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": " · "
+    },
+    {
+     "axis": "source",
+     "entity_refs": [],
+     "kind": "slot",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [
+      "source:"
+     ],
+     "text": "OECD Creditor Reporting System (CRS)"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "byline",
+     "states": [],
+     "text": "."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "departure",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 0,
+     "segment": "departure",
+     "states": [],
+     "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "No data for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "France"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "'s"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "net disbursements"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " to "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "Senegal"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " for "
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "official development assistance"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": " in the indicators checked"
+    },
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "part_index": 1,
+     "segment": "heading",
+     "states": [],
+     "text": "."
+    }
+   ],
+   "why": "\"Untied\" describes the part of this share and not the whole. The base's reading put the word on both, could not apply it to the whole, and said so. The head's reading gives it to the part alone, so the whole is all ODA and nothing is left out."
   }
  ],
  "pending": []
