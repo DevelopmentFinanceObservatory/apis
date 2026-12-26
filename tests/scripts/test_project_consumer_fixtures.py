@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import subprocess
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ import pytest
 from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_publishable
+from dfo_apis.stores.specs.issued import issued_version
 from dfo_apis.stores.specs.runtime import runtime_rules
 from scripts import project_consumer_fixtures, replay_v1_v2
 from scripts.consumer_equality import envelope_paths, load_register, walk
@@ -297,6 +299,25 @@ def test_an_envelope_that_cannot_be_parsed_is_a_row_with_its_reason(
     row = next(r for r in manifest["rows"] if r["source"] == "answer-declined.json")
     assert (row["status"], row["reason"]) == ("not_projected", "v1_invalid")
     assert "v2" not in row
+
+
+def test_an_envelope_is_projected_with_the_identities_v2_issues(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A scope option of a recorded answer can compile a definition, which needs the version."""
+    adapter, _, *rest = project_consumer_fixtures._engine()
+    issued: list[object] = []
+
+    def project(*_: object, **__: object) -> dict[str, object]:
+        issued.append(issued_version())
+        return {}
+
+    monkeypatch.setattr(project_consumer_fixtures, "_engine", lambda: (adapter, project, *rest))
+    scenario = json.loads((SCENARIOS / "answer-declined.json").read_text(encoding="utf-8"))
+    envelope = scenario["exchanges"][0]["response"]["json"]
+    project_consumer_fixtures.project_envelope(envelope, release="r", as_of=date(2026, 1, 1))
+
+    assert issued == [2]
 
 
 def test_the_committed_v2_scenarios_match_their_projection() -> None:
