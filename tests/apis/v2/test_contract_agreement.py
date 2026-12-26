@@ -98,7 +98,11 @@ def test_a_whole_create_always_answers_with_the_whole(monkeypatch, stored, statu
     monkeypatch.setattr(definitions, "serving_release", lambda _: None)
     monkeypatch.setattr(definitions, "served_definition", lambda *_: None)
     monkeypatch.setattr(definitions, "dataset_body", lambda *_, **__: dict(body))
-    runtime = SimpleNamespace(store=SimpleNamespace(transaction=lambda **_: nullcontext()))
+    runtime = SimpleNamespace(
+        store=SimpleNamespace(transaction=lambda **_: nullcontext()),
+        request_scope=nullcontext,
+        definition_deps=lambda: SimpleNamespace(code_index=None),
+    )
     request = {"base": _DATASET, "whole": {"axis": "recipient"}}
 
     response = definitions._post(runtime, request, {})  # type: ignore[arg-type]

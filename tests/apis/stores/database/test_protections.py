@@ -45,6 +45,12 @@ _BY_MIGRATION = {
     "datasets/doors/stored/versions.py": {"read_version_state"},
     "datasets/doors/worker/v2_jobs.py": {"get_withdrawal", "has_version"},
     "datasets/render/retention.py": {"read_version_state"},
+    "datasets/serving/builds/admission.py": {
+        "get_withdrawal",
+        "readable_replacement",
+        "uncut_withdrawal",
+        "withdrawals_of",
+    },
     "datasets/serving/builds/component_retention.py": {
         "end_keeps",
         "get_withdrawal",
@@ -62,11 +68,10 @@ _BY_MIGRATION = {
     "datasets/serving/builds/publication.py": {
         "get_withdrawal",
         "lock_version",
-        "readable_replacement",
-        "uncut_withdrawal",
         "withdrawals_of",
     },
     "datasets/serving/builds/share_holds.py": {"end_keeps"},
+    "datasets/serving/builds/staleness.py": {"get_withdrawal"},
     "datasets/serving/builds/takedown.py": {
         "closed_with",
         "get_withdrawal",
@@ -117,8 +122,10 @@ _BY_MIGRATION = {
 marker's migration (`V2_STATE`). Add one only when it ships with the migration that creates what it
 reads, or when it guards a write of its own module alone, which an image without the module does not
 make (`amounts_check.py`), or when it decides only whether a new version may be built
-(`has_version`), whose rows the reads of its build and its publication check. Any other new read of
-an older marker goes in `_BY_STATEMENT`, since an image can hold the migration and lack the read."""
+(`has_version`), whose rows the reads of its build and its publication check, or when an image
+without the module makes the same read in another one (`admission.py` and `staleness.py`, in
+`publication.py` and `v2/versions.py`). Any other new read of an older marker goes in
+`_BY_STATEMENT`, since an image can hold the migration and lack the read."""
 
 _BY_STATEMENT = {
     "dataset_blocks_in_api": {

@@ -557,7 +557,8 @@ def _slowed(check: Callable[..., bool], seconds: float) -> Callable[..., bool]:
 
 
 def _count_tries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The dataset of every look for a live job, one for each try that finds no seat."""
+    """The dataset of every look for a live job, one for each try that finds no seat. A try that
+    finds one looks too, before it counts the build, so the count starts once the seat is taken."""
     tries: list[str] = []
     join_live = LiveJobStore.join_live
 
@@ -615,8 +616,8 @@ def test_a_request_whose_wait_for_a_build_seat_ends_is_refused(
         # The bound passes while a check runs, and the last look is still taken.
         for owner, name in ((InlineSlots, "has_slot"), (ClassAdmission, "has_seat")):
             monkeypatch.setattr(owner, name, _slowed(getattr(owner, name), seat_wait - 0.02))
-    tries = _count_tries(monkeypatch)
     with _seat_taken(one_seat, monkeypatch):
+        tries = _count_tries(monkeypatch)
         refused = one_seat.post(headers={"Prefer": prefer})
 
     assert refused.status_code == 503, refused.text
@@ -643,9 +644,9 @@ def test_a_request_waiting_for_a_build_seat_joins_a_job_another_request_starts(
 
 def test_a_request_past_the_instances_seat_waits_is_refused_at_once(one_seat, monkeypatch):
     monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", 0.3)
-    tries = _count_tries(monkeypatch)
     waits = one_seat.runtime.seat_waits
     with _seat_taken(one_seat, monkeypatch), contextlib.ExitStack() as held:
+        tries = _count_tries(monkeypatch)
         for n in range(waits.instance_limit):
             assert held.enter_context(waits.holding(f"other:{n}"))
         refused = one_seat.post()
@@ -657,7 +658,6 @@ def test_a_request_past_the_instances_seat_waits_is_refused_at_once(one_seat, mo
 def test_a_reader_who_disconnects_stops_waiting_for_a_build_seat(one_seat, monkeypatch):
     monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", 30.0)
     monkeypatch.setattr(builds, "SEAT_LOOK_SECONDS", 60.0)
-    tries = _count_tries(monkeypatch)
     messages = [{"type": "http.request", "body": b"{}"}]
     statuses: list[int] = []
 
@@ -683,6 +683,7 @@ def test_a_reader_who_disconnects_stops_waiting_for_a_build_seat(one_seat, monke
         "server": ("testserver", 80),
     }
     with _seat_taken(one_seat, monkeypatch):
+        tries = _count_tries(monkeypatch)
         asyncio.run(asyncio.wait_for(one_seat.client.app(scope, receive, send), timeout=20))
 
     assert statuses == [503]

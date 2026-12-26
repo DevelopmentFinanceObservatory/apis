@@ -4,18 +4,54 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any, cast
 
+from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_apis.datasets.analysis.builds import frame_facts
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.findings import Finding, Words, worded
+from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import SeriesWords
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
-from dfo_apis.stores.database.stored_facts import AmountsFacts, BuildFacts, Caution
+from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_amounts
+from dfo_apis.stores.database.stored_facts import (
+    BUILD,
+    AmountsFacts,
+    BuildFacts,
+    Caution,
+    build_facts,
+)
 
 IN_CURRENT_PRICES = BuildFacts(amounts=AmountsFacts(prices=("current",)))
 """What a build states of rows in current prices. Without it a step combines no two inputs."""
+
+
+def as_built(row: Any, *, code_index: Any, known: FrameFacts | None = None) -> Any:
+    """`row`, which stands for a stored version, with what a build states of its amounts in its
+    facts. For a base that comes from the definition and the trace in its manifest, and for a
+    calculation it is what is `known` of its frame."""
+    if known is None:
+        manifest = row.manifest or {}
+        prices = native_prices(
+            row.dataset_id,
+            identity=manifest.get("definition", {}).get("identity", {}),
+            trace=manifest.get("trace", {}),
+            code_index=code_index,
+        )
+    else:
+        prices = known.stored_prices
+    build = build_facts(row.facts).model_copy(update={"amounts": stored_amounts(prices)})
+    row.facts = {**row.facts, BUILD: build.document}
+    return row
+
+
+def kept_from(*versions: Any) -> FrameFacts:
+    """What is known of a calculation over `versions` whose steps keep their amounts."""
+    join = SimpleNamespace(verb=Verb.JOIN)
+    return frame_facts.after(join, [*map(frame_facts.of_version, versions)], name="ops_kept")
 
 
 def no_store(**held: Any) -> StoredInputs:

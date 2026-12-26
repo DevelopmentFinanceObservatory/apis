@@ -65,7 +65,13 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.output import formats, groupby_codes
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds._inputs import OwnInputs, inputs_of, no_store
+from tests.apis.datasets.analysis.builds._inputs import (
+    OwnInputs,
+    as_built,
+    inputs_of,
+    kept_from,
+    no_store,
+)
 from tests.apis.datasets.frames.test_groupby import _profile
 from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
@@ -729,23 +735,26 @@ class _Stored(StoredVersions):
         # those `rows` states. Its manifest, `None` as a derived version's, may bound the
         # groups a sum of it keeps. A base has one, and the base of a calculation no rows here.
         if version_id in self.inputs.values():
-            return SimpleNamespace(
+            below = SimpleNamespace(
                 dataset_id=_BELOW,
                 version_id=version_id,
                 facts=facts_of(),
                 inputs={},
                 manifest=_NOMINAL,
             )
+            return as_built(below, code_index=self.groupby_index)
         if version_id not in self.frames:
             raise InputUnreadable(f"version {version_id} has no row")
         rows = self.recorded.get(version_id, self.frames[version_id].num_rows)
-        return SimpleNamespace(
+        row = SimpleNamespace(
             dataset_id=(_B if version_id == _B.version_id else _A).dataset_id,
             version_id=version_id,
             facts=facts_of(coverage={"rows": rows}),
             inputs=self.inputs,
             manifest=self.manifest if self.inputs else {**_NOMINAL, **(self.manifest or {})},
         )
+        known = kept_from(*map(self.version, self.inputs.values())) if self.inputs else None
+        return as_built(row, code_index=self.groupby_index, known=known)
 
     def stored_frame(self, version) -> Frame:
         return self.frames[version.version_id]
@@ -765,7 +774,7 @@ class _Counted(_Stored):
     def version(self, version_id: str):
         version = super().version(version_id)
         version.manifest = {"trace": _counts([self.frames[version_id]])}
-        return version
+        return as_built(version, code_index=self.groupby_index)
 
 
 _SECTOR = frozenset({"crsPurpose"})
@@ -1928,7 +1937,8 @@ class _Again(OwnInputs, StoredVersions):
             manifest={**_NOMINAL, "trace": _counts([self.frames[version_id]])} if base else None,
             resolved_periods=None,
         )
-        return row
+        known = None if base else kept_from(self.version(_C.version_id))
+        return as_built(row, code_index=self.groupby_index, known=known)
 
     def stored_frame(self, version) -> Frame:
         return self.frames[version.version_id]

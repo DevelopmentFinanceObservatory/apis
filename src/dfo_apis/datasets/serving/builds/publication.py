@@ -62,13 +62,16 @@ it or after it:
    (`lost`, which every build checks with `keeping.lost_files`) and the row still records them,
    takes this build's files, facts, release, reads, window, periods, inputs and manifest whole, so
    an xlsx or bundle written from the old CSV goes with them, and keeps its `kept_at`, `cited_at`,
-   `expires_at` and `hold` rows (`v2_versions.replace_build`). The equal `cv_` proves equal rows, so
+   `expires_at` and `hold` rows (`v2_versions.replace_build`). So does an unexpired row whose build
+   knew the rows by other amounts or variables, since the files name the units by those
+   (`stored_facts.bound_facts`). The equal `cv_` proves equal rows, so
    the file digests may differ. A kept row reads its files from the pinned bucket, so this build's
    files are copied there first (`copy_to_pinned`). A transaction that finds such a row before they
    are copied rolls back, copies them and runs again. The pinned copies are registered first
    (`write_grants.register`), and a registration or a copy refused for a withdrawal leaves the
-   refusal to the transaction that follows. Any other unexpired row stays as it was, but for a
-   description it lacks (`v2_versions.fill_description`). So publishing
+   refusal to the transaction that follows. Any other unexpired row keeps its files, and takes what
+   this build states of the rows (`v2_versions.restate`) and a description where it lacks one
+   (`v2_versions.fill_description`). So publishing
    is idempotent on the `cv_`. A refresh and a repair fail the version's live file jobs, which read
    the replaced CSV, with `jobs.FILES_REPLACED` in the same transaction
    (`jobs.fail_live_file_jobs`), so a running attempt records nothing and step 8 inserts fresh ones.

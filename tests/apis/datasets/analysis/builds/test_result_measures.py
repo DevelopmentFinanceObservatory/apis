@@ -5,18 +5,19 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
+from tests.apis.datasets.analysis.builds._inputs import OwnInputs, as_built, no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _enrichment
 from tests.apis.datasets.analysis.builds.test_tree import _counts, _measures_by_place
@@ -66,8 +67,7 @@ class _Datasets(OwnInputs, StoredVersions):
         name = _name(version_id)
         if version_id not in self.stored_inputs.versions:
             base = self.bases_of.get(name)
-            self.stored_inputs.versions[version_id] = cast(
-                Any,
+            self.stored_inputs.versions[version_id] = as_built(
                 SimpleNamespace(
                     dataset_id=_dataset(name),
                     version_id=version_id,
@@ -78,6 +78,8 @@ class _Datasets(OwnInputs, StoredVersions):
                     manifest=None if base is None else {"trace": _counts([base])},
                     facts=facts_of(),
                 ),
+                code_index=self.groupby_index,
+                known=None if base is not None else self.evaluated_when_stored(name).known,
             )
         return self.stored_inputs.versions[version_id]
 
@@ -115,17 +117,23 @@ class _Datasets(OwnInputs, StoredVersions):
         name = _name(version.dataset_id)
         if name in self.bases_of:
             return self.bases_of[name]
-        return replace(self, gone=frozenset(), stored_inputs=no_store()).run(self.stored[name])
+        return self.evaluated_when_stored(name).frame
+
+    def evaluated_when_stored(self, name: str) -> Evaluation:
+        """The run that made the result `name`, whose definitions were all there."""
+        source = replace(self, gone=frozenset(), stored_inputs=no_store())
+        return source.evaluated(self.stored[name])
 
     def run(self, steps: _Steps) -> Frame:
+        return self.evaluated(steps).frame
+
+    def evaluated(self, steps: _Steps) -> Evaluation:
         definition, lines = self.tree(steps)
         source = self.reading(definition)
         request = derived_request(
             definition, versions={name: _version(name) for name in lines}, lines=lines
         )
-        return compute_analysis(
-            request, source=source, memberships=source.memberships
-        ).evaluation.frame
+        return compute_analysis(request, source=source, memberships=source.memberships).evaluation
 
 
 def _read(steps: _Steps) -> list[str]:

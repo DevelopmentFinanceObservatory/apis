@@ -311,15 +311,20 @@ def test_an_ocv_under_a_mapped_ops_id_has_no_drawing_and_names_the_new_dataset(
 
 
 @pytest.mark.parametrize(
-    "path", ["", f"/versions/{_OCV}", f"/versions/cv_{'0' * 32}"], ids=["route-6", "ocv", "cv"]
+    ("path", "code"),
+    [
+        pytest.param("", "not_found", id="route-6"),
+        pytest.param(f"/versions/{_OCV}", "not_found", id="ocv"),
+        pytest.param(f"/versions/cv_{'0' * 32}", "version_unknown", id="cv"),
+    ],
 )
-def test_an_ops_id_the_map_does_not_have_answers_not_found(store, tmp_path: Path, path):
+def test_an_ops_id_the_map_does_not_have_answers_404(store, tmp_path: Path, path, code):
     rig = _rig(store, tmp_path)
 
     response = rig.client.get(f"/v2/datasets/{_OPS}{path}")
 
     assert response.status_code == 404
-    assert response.json()["code"] == "not_found"
+    assert response.json()["code"] == code
 
 
 @pytest.mark.parametrize("path", ["", "/versions"], ids=["route-6", "route-9"])

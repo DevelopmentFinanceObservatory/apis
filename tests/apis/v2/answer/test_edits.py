@@ -582,7 +582,7 @@ def test_a_node_the_graph_omits_costs_the_other_sources_nothing(
     assert [sorted(read) for read in graph.reads] == [keys, *([readable] if readable else [])]
 
 
-_SWITCH_REFUSED = "On a unit or source switch route 5 refuses, the code it answers: "
+_SWITCH_REFUSED = "On a unit or source switch that POST /v2/datasets refuses, the code it answers: "
 
 _REFUSING = {
     "src/dfo_apis/v2/edits.py": "ProblemError",

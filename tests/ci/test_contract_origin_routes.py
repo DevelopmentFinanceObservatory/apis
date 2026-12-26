@@ -8,6 +8,7 @@ handler reaches fails the test with its file and line.
 
 import ast
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,6 +19,8 @@ _V2_SOURCE = _ROOT / "src" / "dfo_apis" / "v2"
 DOCUMENT = yaml.safe_load((_ROOT / "contract" / "v2" / "openapi.yaml").read_text(encoding="utf-8"))
 # Documented and served by the MCP servers, outside this repository.
 _SERVED_ELSEWHERE = {("post", "/v2/mcp")}
+# What stands between the phrases of the text on the Origin check that each name routes.
+_PHRASES = re.compile(r"^A request to |, | or ")
 _METHODS = {"get", "post", "put", "patch", "delete"}
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 # `json_body` itself calls `_check_origin` for every body it checks.
@@ -181,6 +184,22 @@ def _documented() -> dict[tuple[str, str], dict]:
     }
 
 
+def _named(phrase: str, documented: Collection[tuple[str, str]]) -> set[tuple[str, str]]:
+    """The documented routes that `phrase` of the document's text on the Origin check names."""
+    if phrase == "a version request":
+        return {("post", "/v2/datasets/{}/versions")} & set(documented)
+    if phrase == "a component write":
+        return {
+            (method, path)
+            for method, path in documented
+            if method != "get" and path.startswith("/v2/components")
+        }
+    method, _, path = phrase.rpartition(" ")
+    return {
+        (verb, each) for verb, each in documented if each == path and method.lower() in ("", verb)
+    }
+
+
 def test_the_document_lists_every_route_that_refuses_a_foreign_origin() -> None:
     documented = _documented()
     found = _code_scan()
@@ -194,10 +213,10 @@ def test_the_document_lists_every_route_that_refuses_a_foreign_origin() -> None:
     }
     assert refusing <= documented.keys(), refusing - documented.keys()
     assert reading - _SERVED_ELSEWHERE == refusing
-    # The route numbers before the condition, not the 2 of /v2.
     sentence = DOCUMENT["x-request-checks"]["origin"].split(" whose ")[0]
-    listed = {int(n) for n in re.findall(r"(?<![\w/])\d+", sentence)}
-    assert listed == {documented[key]["x-route"] for key in refusing}
+    named = [_named(phrase, documented) for phrase in _PHRASES.split(sentence)[1:]]
+    assert all(named), f"a phrase of the origin check names no route: {sentence}"
+    assert set().union(*named) == refusing | _SERVED_ELSEWHERE
 
 
 _SYNTHETIC = """

@@ -2940,9 +2940,8 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     assert (shown.status_code, shown.json()["items"]) == (200, [slot])
     assert _FIGURE not in shown.text
     assert client.get("/v2/components", params={"listed": "true"}).json()["items"] == []
-    with presentation.transaction() as tx, pytest.raises(ProblemError) as unavailable:
-        _visible_members(tx, None, {slot: 0}, page_id=page)
-    assert unavailable.value.code == "not_found"
+    with presentation.transaction() as tx:
+        assert _visible_members(tx, None, {slot: 0}, page_id=page) == {}
 
     def patch(component, change, caller, etag):
         merge = {"If-Match": etag, "Content-Type": "application/merge-patch+json"}

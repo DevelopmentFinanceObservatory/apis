@@ -42,6 +42,7 @@ from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds._inputs import (
+    as_built,
     no_store,
     warnings_of,
 )
@@ -196,8 +197,7 @@ def _stored(
         coverage=lambda: _HELD_COVERAGE,
         checks_codes=True,
     )
-    source.stored_inputs.versions[_A.version_id] = cast(
-        Any,
+    source.stored_inputs.versions[_A.version_id] = as_built(
         SimpleNamespace(
             dataset_id=_A.dataset_id,
             version_id=_A.version_id,
@@ -212,6 +212,7 @@ def _stored(
                 }
             },
         ),
+        code_index=index,
     )
     return source
 

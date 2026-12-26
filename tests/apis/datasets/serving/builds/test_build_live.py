@@ -1056,8 +1056,9 @@ def _stating(caution: str, *, check: CheckFacts | None = None, amount: str = "US
 
 @pytest.mark.parametrize("kind", ["base", "derived", "imported"])
 def test_a_build_of_stored_rows_restates_them_unless_its_check_failed(store, jobs, kind):
-    """The rows, the files and what the files rest on stay. A base build checks the list of places,
-    and a derived one its amounts."""
+    """The rows, the files and what the files rest on stay, unless the build knows the rows by other
+    amounts, which the files name them by. A base build checks the list of places, and a derived one
+    its amounts."""
     settled = CheckFacts(rules=SHARED_AMOUNTS_RULES) if kind == "derived" else None
     deps = build_deps(store)
     dataset = register_definition(deps)
@@ -1090,7 +1091,7 @@ def test_a_build_of_stored_rows_restates_them_unless_its_check_failed(store, job
     stored = _version(store, _A)
 
     open_check = CheckFacts(rules=SHARED_AMOUNTS_RULES, tries=1) if kind == "derived" else None
-    unchecked = _stating("not checked", check=open_check, amount="local")
+    unchecked = _stating("not checked", check=open_check)
 
     publish(unchecked, scope_unsettled=kind != "derived")
     assert _version(store, _A) == stored
@@ -1107,7 +1108,7 @@ def test_a_build_of_stored_rows_restates_them_unless_its_check_failed(store, job
     assert _version(store, _A) == stored
 
     periods = {"latest_years": [{"stat_var": "dcid:SV", "served": 2024}]}
-    publish(_stating("second", check=settled, amount="local"), resolved_periods=periods)
+    publish(_stating("second", check=settled), resolved_periods=periods)
 
     again = _version(store, _A)
     assert [each["detail"] for each in again.facts["warnings"]] == ["second"]
@@ -1115,6 +1116,16 @@ def test_a_build_of_stored_rows_restates_them_unless_its_check_failed(store, job
     if kind != "imported":
         # A build completes a row that no release built, and restates any other.
         assert again.facts["build"] == stored.facts["build"]
+
+    other = _stating("not checked", check=open_check, amount="local")
+    publish(other, scope_unsettled=kind != "derived")
+
+    named = _version(store, _A)
+    assert named.files != again.files
+    facts = cast("dict[str, Any]", named.facts)
+    assert facts["build"]["variables"] == other["build"]["variables"]
+    assert [each["detail"] for each in facts["warnings"]] == ["second"]
+    assert named.resolved_periods == periods
 
 
 def test_a_publication_ends_with_its_job_and_reads_no_staleness(store, jobs, monkeypatch):
@@ -1396,15 +1407,15 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 # leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "45d52e4593788d329c4b9d925d0351f4e2c25f21d204c6afebb2ae4e5930128e",
+        "23609be7a8952d143794bf39d5f07aa1145e3ed3d8630dfce7e8ade11d1867f0",
         "cecff6a63373ea251d5f8c39af6e75851baf3fef1ee27b2bff4a33389106cd5b",
     ),
     "kept": (
-        "7fb04dfcf410dd0ac64c02d6c8ff44d6344fb38aeb7b6daef13cb7202b6f9f81",
+        "9c74c8530c7ce0788d91104085273c7489922b2e397b692c2b794a9f08878a6e",
         "b9a36c3713bb2a2024289bda2a2367c837bfc1f0ebf4f226c8cea344e63c0496",
     ),
     "left_out": (
-        "6328a11e15b1817b6297b7754092f8a5505402c38eca34f12988e1eb1b619e2d",
+        "851883aac71d55640079030776e1d393f3ae206f184406eed1f9fa8959f7ce59",
         "71b6b3ae833d4582fb63a27d0c7f5a99a6991bd46e851305e304ce3166d9d3bb",
     ),
 }

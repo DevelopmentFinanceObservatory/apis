@@ -23,8 +23,10 @@ from dfo_apis.datasets.serving.builds import files
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment
 from dfo_apis.datasets.serving.builds.later_files import write_xlsx
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
+from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_amounts
 from dfo_apis.presentation.components.row_projection import page_rows, read_enrichment
 from dfo_apis.presentation.components.selection import read_rows
+from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.v2.datasets import page_table
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.jobs import prefer_wait
@@ -256,12 +258,18 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
         store=None,
     )
 
+    prices = native_prices(
+        "spec_example",
+        identity={"shape": {"measurement_qualifier": "Nominal"}},
+        trace={},
+        code_index=None,
+    )
     version = SimpleNamespace(
         version_id="cv_example",
         dataset_id="spec_example",
-        facts=facts_of(),
+        facts=facts_of(build=BuildFacts(amounts=stored_amounts(prices))),
         inputs={},
-        manifest={"definition": {"identity": {"shape": {"measurement_qualifier": "Nominal"}}}},
+        manifest=None,
     )
 
     served = served_rows(runtime, selected, version=version)  # ty: ignore[invalid-argument-type]
