@@ -1450,7 +1450,9 @@ def oldest_built_at(tx: Transaction, read: Mapping[str, datetime]) -> dict[str, 
 class Naming:
     """What the names of a version's variables rest on (`builds.variable_names`): the version and
     its dataset, the versions it read, the title its facts state, the step they record for each
-    variable it wrote, and the `dcid:` variables that the trace of a base version resolved to."""
+    variable it wrote, and the `dcid:` variables that the trace of a base version resolved to.
+    `citation` and `dimensions` are what the facts of a base version state of each
+    (`builds.calculation_facts`), `None` where they state none."""
 
     version_id: str
     dataset_id: str
@@ -1458,6 +1460,8 @@ class Naming:
     sentence: str | None = None
     written_by: Mapping[str, str] = field(default_factory=dict)
     resolved: tuple[str, ...] = ()
+    citation: Sequence[Mapping[str, object]] | None = None
+    dimensions: Sequence[Mapping[str, object]] | None = None
 
 
 def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming]:
@@ -1467,7 +1471,8 @@ def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming
         "jsonb_build_object('facts_format', facts -> 'facts_format', "
         f"'{BUILD}', jsonb_strip_nulls(jsonb_build_object("
         f"'variables', facts #> '{{{BUILD},variables}}'))) AS recorded, "
-        "manifest #> '{trace,resolved_stat_vars}' AS resolved "
+        "manifest #> '{trace,resolved_stat_vars}' AS resolved, "
+        "facts -> 'citation' AS citation, facts -> 'dimensions' AS dimensions "
         "FROM datasets.v2_version WHERE id = ANY(%s)",
         (list(version_ids),),
     )
@@ -1483,6 +1488,8 @@ def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming
             else tuple(
                 each["ref"] for each in cast("Sequence[Mapping[str, str]]", row["resolved"] or ())
             ),
+            citation=cast("Sequence[Mapping[str, object]] | None", row["citation"]),
+            dimensions=cast("Sequence[Mapping[str, object]] | None", row["dimensions"]),
         )
         for row in rows
     }

@@ -345,6 +345,7 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert empty.json() == {
         "id": rig.dataset,
         "kind": "base",
+        "as_input": _ONE_RECIPIENT,
         "latest_version": None,
         "links": links,
     }
@@ -367,6 +368,7 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert body["sentence"] == "Malaria grants to Kenya"
     # An edit's base is not a member: two edits from different bases reach one dataset.
     assert "based_on" not in body
+    assert (body["as_input"], body["variables"]) == (_ONE_RECIPIENT, 1)
     assert body["links"] == links
     assert "definition" not in body
     assert response.headers["cache-control"] == _SHORT
@@ -376,6 +378,17 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert again.status_code == 304
 
 
+# A flow to one recipient that says nothing of who gives it.
+_ONE_RECIPIENT = {
+    "columns": [
+        {"name": "provider", "state": "unstated"},
+        {"name": "recipient", "state": "single"},
+    ],
+    "kind": "points",
+    "spans": False,
+    "positions": False,
+    "depth": 0,
+}
 _STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s"
 # The head's observation and the sources it recorded age together.
 _READ_DAYS_AGO = (
@@ -487,6 +500,7 @@ def test_routes_6_and_9_serve_a_definition_row_and_write_nothing(
         "id": dataset_id,
         "kind": "base",
         "definition": json.loads(canonical),
+        "as_input": _ONE_RECIPIENT,
         "latest_version": None,
         "links": {"versions": f"/v2/datasets/{dataset_id}/versions"},
     }

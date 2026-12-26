@@ -4,9 +4,10 @@
 - Route 6, `GET /v2/datasets/{id}`, serves the dataset in the `short` class: its `id`, `kind`,
   the canonical public definition of an identity version 2 dataset, its latest version as a
   route 9 item with `stale`, or `null` when it has none or the latest is withdrawn, the
-  `sentence` of that latest version's facts, `checked_at` once a build confirmed it, and the
-  link to its versions, with `Cache-Tag` naming the latest version. `stale` is `true` when
-  the head is stale (`staleness.dataset_stale_reason`). A
+  `sentence` of that latest version's facts, the number of its `variables`, `as_input`, what a
+  calculation over the dataset reads (`stored_inputs.dataset_lines`), `checked_at` once a build
+  confirmed it, and the link to its versions, with `Cache-Tag` naming the latest version.
+  `stale` is `true` when the head is stale (`staleness.dataset_stale_reason`). A
   quarantined id answers `409 identity_quarantined`. The dataset is looked up read-only
   (`known.known_definition`). A dataset known only through a definition row an answer stored
   is served from that row while it hashes to the id, with `latest_version` `null`. The GET
@@ -35,7 +36,8 @@
   nothing more is published about it. `since=` of one still lists the versions built after it.
   `version=` answers `400 request_invalid` naming the parameter: route 10 reads one version.
 - Route 10, `GET /v2/datasets/{id}/versions/{cv}`, serves route 8's body
-  (`versions.version_facts`) in the `short` class with its strong ETag and
+  (`versions.version_facts`, and for a calculation `calculation_facts`) in the `short` class with
+  its strong ETag and
   `Cache-Tag: cv_...`. `page_token` pages `series` past the first `SERIES_PAGE_SIZE` entries,
   and a token of another version answers `400 request_invalid`. `view=`, `dimension=` or `q=`
   answers `400 request_invalid` naming the parameter: the drawing operation
@@ -98,8 +100,9 @@ import json
 import math
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
@@ -109,7 +112,18 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.admission.principals import Principals
-from dfo_apis.datasets.analysis.builds.variable_names import facts_ids, named_facts, variable_labels
+from dfo_apis.datasets.analysis.builds.calculation_facts import calculation_facts
+from dfo_apis.datasets.analysis.builds.lines import variables_between_parties
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, dataset_lines
+from dfo_apis.datasets.analysis.builds.variable_names import (
+    facts_ids,
+    named_facts,
+    one_read,
+    stored_lineage,
+    summed_datasets,
+    variable_count,
+    variable_labels,
+)
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.files import NAMED_MEDIA_TYPE
 from dfo_apis.datasets.serving.builds.keeping import file_location
@@ -125,6 +139,7 @@ from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import PublicFormat, Version, VersionCursor
+from dfo_apis.stores.specs.runtime import unread_members
 from dfo_apis.v2.builds import (
     Served,
     end_inline,
@@ -311,21 +326,45 @@ def _facts_body(
     )
 
 
+@dataclass(frozen=True)
+class _BoundLabels:
+    """The labels of the graph that `runtime` is bound to, which nothing opens before a name is
+    looked up."""
+
+    runtime: DatasetsRuntime
+
+    def lookup(
+        self, refs: Sequence[str], *, deadline: float | None = None
+    ) -> Mapping[str, Mapping[str, str]]:
+        return self.runtime.definition_deps().enrichment.lookup(refs, deadline=deadline)
+
+
 def _named_body(runtime: DatasetsRuntime, version: Version, body: dict[str, Any]) -> dict[str, Any]:
     """`body` with a name for each variable that a calculation wrote
-    (`variable_names.named_facts`), read outside the transaction that read the facts."""
+    (`variable_names.named_facts`), and with what a calculation states of itself
+    (`calculation_facts`). Both are read outside the transaction that read the facts, from one read
+    of the versions under it."""
     ids = facts_ids(body)
-    if not ids:
+    if not ids and not version.inputs:
         return body
+    deadline = bounded_deadline(None)
+    lineage = one_read(stored_lineage(runtime.store, deadline=deadline), also=summed_datasets(ids))
     with runtime.request_scope():
+        enrichment = _BoundLabels(runtime)
         labels = variable_labels(
             dict.fromkeys(ids),
             version=version,
             datasets=runtime.store,
-            enrichment=runtime.definition_deps().enrichment,
-            deadline=bounded_deadline(None),
+            enrichment=enrichment,
+            deadline=deadline,
+            lineage=lineage,
         )
-    return named_facts(body, labels)
+        stated = (
+            calculation_facts(version, lineage=lineage, enrichment=enrichment, deadline=deadline)
+            if version.inputs
+            else {}
+        )
+    return named_facts(body, labels) | stated
 
 
 def _refuse_parameters(request: Request, names: tuple[str, ...], *, detail: str) -> None:
@@ -401,8 +440,14 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id)
         serving = serving_release(runtime)
+        observed_between_parties = between_parties(runtime)
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-            body = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
+            body = dataset_body(
+                tx,
+                served_definition(tx, dataset_id),
+                serving=serving,
+                observed_between_parties=observed_between_parties,
+            )
         latest = body["latest_version"]
         tags = (latest["id"],) if latest is not None else ()
         return cached_response(request, _dumps(body), CacheClass.SHORT, tags=tags)
@@ -752,15 +797,67 @@ def stored_definition(known: KnownDefinition) -> dict[str, Any] | None:
     return None
 
 
+def _as_input(
+    tx: Transaction,
+    known: KnownDefinition,
+    definition: Mapping[str, Any] | None,
+    *,
+    observed_between_parties: Callable[[str], bool],
+) -> dict[str, Any] | None:
+    """What a calculation over the dataset `known` reads (`stored_inputs.dataset_lines`), whose
+    public form is `definition`. `None` for a dataset this process does not read, one that no
+    version of can build (`unread_members`), and one with a definition under it that is gone."""
+    if definition is None:
+        if known.stored is None:
+            return None
+        definition = json.loads(known.stored.identity_bytes)
+    elif "steps" not in definition and unread_members(definition):
+        return None
+    try:
+        read = dataset_lines(tx, definition, between_parties=observed_between_parties)
+    except InputUnreadable:
+        return None
+    lines = read.lines
+    states = {
+        "key": lines.keys,
+        "single": lines.columns,
+        "summed": lines.codes,
+        "unstated": lines.unstated,
+    }
+    columns = [{"name": name, "state": state} for state, names in states.items() for name in names]
+    return {
+        "columns": sorted(columns, key=lambda column: column["name"]),
+        "kind": lines.kind,
+        "spans": lines.spans,
+        "positions": lines.positions,
+        "depth": read.depth,
+    }
+
+
+def between_parties(runtime: DatasetsRuntime) -> Callable[[str], bool]:
+    """Whether the code index of the bound release observes a statistical variable between parties
+    (`lines.variables_between_parties`). Routes take it before their store transaction opens, as
+    they take `builds.serving_release`."""
+    with runtime.request_scope():
+        return variables_between_parties(runtime.definition_deps().code_index)
+
+
 def dataset_body(
-    tx: Transaction, known: KnownDefinition, *, serving: ServingRelease
+    tx: Transaction,
+    known: KnownDefinition,
+    *,
+    serving: ServingRelease,
+    observed_between_parties: Callable[[str], bool],
 ) -> dict[str, Any]:
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`
     (`stored_definition`), since a version 1 definition has no public form in the contract's
     schema. A dataset known only by its definition row has no dataset row, so no latest version.
     `sentence` is the latest version's, and is left out while the dataset has none.
     `latest_version.stale` is whether the head is stale (`staleness.dataset_stale_reason`)
-    under the serving release `serving`, also while route 8 leaves its next build for later."""
+    under the serving release `serving`, also while route 8 leaves its next build for later.
+    `as_input` is what a calculation over the dataset reads (`_as_input`), with
+    `observed_between_parties` from `between_parties`, and `variables` how many variables its
+    latest version has."""
     dataset_id = known.dataset.id
     body: dict[str, Any] = {"id": dataset_id}
     definition = stored_definition(known)
@@ -778,6 +875,11 @@ def dataset_body(
         body["sentence"] = sentence
     if definition is not None:
         body["definition"] = definition
+    as_input = _as_input(tx, known, definition, observed_between_parties=observed_between_parties)
+    if as_input is not None:
+        body["as_input"] = as_input
+    if latest is not None and (variables := variable_count(latest)) is not None:
+        body["variables"] = variables
     if head is None or latest is None:
         body["latest_version"] = None
     else:
@@ -1006,6 +1108,7 @@ __all__ = [
     "DEFAULT_WAIT_SECONDS",
     "DRAWING_PATH",
     "PAGE_SIZE_MAX",
+    "between_parties",
     "dataset_body",
     "datasets_router",
     "drawing_router",

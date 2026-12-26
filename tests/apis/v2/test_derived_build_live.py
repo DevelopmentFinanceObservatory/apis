@@ -294,6 +294,72 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
     assert again.json()["id"] == facts["id"]
 
 
+def test_routes_6_and_10_state_what_a_calculation_is_at_every_depth(rig, monkeypatch):
+    """What a calculation reads of a dataset comes from the definitions, before any build and in
+    the same number of statements at every depth. What a version states of itself comes from the
+    base version at the bottom."""
+    from dfo_apis.stores.database import store as store_module
+
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000})
+    shares = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM, _EACH_SHARE]})
+    ranked = {**_rank("shares"), "output": "position", "per_period": True}
+    ranked |= {"limit": "all", "period": "all"}
+    ranks = _derived(rig, {"inputs": {"shares": shares}, "steps": [ranked]})
+    kenya = {"column": "recipient", "in": ["country/KEN"]}
+    kept = {"as": "one", "op": "filter", "input": "ranks", "where": kenya}
+    one = _derived(rig, {"inputs": {"ranks": ranks}, "steps": [kept]})
+    asked: list[str] = []
+    fetch_all = store_module._LiveTransaction.fetch_all
+    monkeypatch.setattr(
+        store_module._LiveTransaction,
+        "fetch_all",
+        lambda self, sql, params=(): asked.append(sql) or fetch_all(self, sql, params),
+    )
+
+    def read(path: str) -> tuple[dict, int]:
+        asked.clear()
+        answer = rig.client.get(path)
+        assert answer.status_code == 200, answer.text
+        return answer.json(), len(asked)
+
+    chain = [read(f"/v2/datasets/{each}") for each in (base, shares, ranks, one)]
+
+    for body, _count in chain:
+        assert not schema_errors("Dataset", body), schema_errors("Dataset", body)
+    states = [
+        {column["name"]: column["state"] for column in body["as_input"].pop("columns")}
+        for body, _count in chain
+    ]
+    assert states[0] == {"provider": "single", "recipient": "key"}
+    assert states[1:] == [{"recipient": "key"}] * 3
+    points = {"kind": "points", "spans": False, "positions": False}
+    ratio = {"kind": "ratio", "spans": False}
+    assert [body["as_input"] for body, _count in chain] == [
+        {**points, "depth": 0},
+        {**ratio, "positions": False, "depth": 1},
+        {**ratio, "positions": True, "depth": 2},
+        {**ratio, "positions": True, "depth": 3},
+    ]
+    assert len({count for _body, count in chain[1:]}) == 1
+
+    built = _build(rig, one)
+    assert built.status_code == 201, built.text
+    facts, _count = read(f"/v2/datasets/{one}/versions/{built.json()['id']}")
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    [(cited,)] = _sql(
+        "SELECT v.facts -> 'citation' FROM datasets.v2_dataset d "
+        "JOIN datasets.v2_version v ON v.id = d.latest_version WHERE d.dataset_id = %s",
+        base,
+    )
+    assert cited and facts["citation"] == cited
+    # The measure, the operation and the noun of what it keeps.
+    assert all(words in facts["sentence"] for words in ("Kept", "share of", "recipient"))
+    [column] = facts["dimensions"]
+    assert column["axis"] == "destination" and "count" not in column
+    assert column["name"] in facts["preview"][0]
+    assert read(f"/v2/datasets/{one}")[0]["variables"] == 1
+
+
 def test_a_calculation_passes_on_the_caution_of_its_input_at_every_depth(rig):
     base = _base(rig)
     assert _build(rig, base).status_code == 201

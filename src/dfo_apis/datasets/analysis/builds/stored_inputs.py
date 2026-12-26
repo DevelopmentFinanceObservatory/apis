@@ -18,7 +18,7 @@ from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.measure_changes import SplicedRead, combined, spliced_read
 from dfo_apis.datasets.analysis.builds.tree import InputVersion
 from dfo_apis.datasets.analysis.builds.variable_names import naming_of
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.v2_versions import Lineage, Naming, Version
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.inputs import resolved_inputs
@@ -151,7 +151,7 @@ class StoredInputs:
 
     @functools.cached_property
     def _lines_of_base(self) -> Callable[[Mapping[str, Any]], Lines]:
-        return _base_lines(self.code_index)
+        return _base_lines(line_rules.variables_between_parties(self.code_index))
 
     def spliced(self, version_id: str) -> Spliced:
         """What `version_id` reads of the spliced composites (`measure_changes`)."""
@@ -216,11 +216,10 @@ class StoredInputs:
         }
 
 
-def _base_lines(code_index: CodeIndex | None) -> Callable[[Mapping[str, Any]], Lines]:
-    """The lines of a base definition. `code_index` says what a statistical variable is observed at
-    (`lines.variables_between_parties`)."""
+def _base_lines(between_parties: Callable[[str], bool]) -> Callable[[Mapping[str, Any]], Lines]:
+    """The lines of a base definition. `between_parties` says what a statistical variable is
+    observed at (`lines.variables_between_parties`)."""
     aliases = enabled_rules().aliases
-    between_parties = line_rules.variables_between_parties(code_index)
 
     def lines_of(definition: Mapping[str, Any]) -> Lines:
         return line_rules.base_lines(
@@ -232,27 +231,100 @@ def _base_lines(code_index: CodeIndex | None) -> Callable[[Mapping[str, Any]], L
     return lines_of
 
 
+@dataclass(frozen=True)
+class DatasetLines:
+    """What a calculation over a dataset reads, from stored definitions alone: the `lines` of the
+    dataset and the `depth` of its definition, 0 for a base dataset and one more than its deepest
+    input for a calculation."""
+
+    lines: Lines
+    depth: int
+
+
+def dataset_lines(
+    tx: Transaction, definition: Mapping[str, Any], *, between_parties: Callable[[str], bool]
+) -> DatasetLines:
+    """What a calculation over the dataset of the stored `definition` reads, where
+    `between_parties` says what a variable is observed at (`_base_lines`). A base definition
+    costs no read, and a calculation five statements at any depth, with one or two more for each
+    input it fixes to a version.
+
+    Raises:
+        InputUnreadable: a definition under it is not stored.
+    """
+    of_base = _base_lines(between_parties)
+    if "steps" not in definition:
+        return DatasetLines(of_base(definition), depth=0)
+    return _over(definition, _lines_under(tx, definition, of_base=of_base))
+
+
 def input_lines(
     tx: Transaction, definition: Mapping[str, Any], *, code_index: CodeIndex | None
 ) -> dict[str, Lines]:
     """The lines of each input of a `definition` that has no version yet, from the definitions of
-    the datasets it names. `StoredInputs.lines` gives those of a build's versions."""
-    of_base = _base_lines(code_index)
-    found: dict[str, Lines] = {}
+    the datasets it names. `StoredInputs.lines` gives those of a build's versions.
 
-    def lines_of(dataset_id: str) -> Lines:
+    Raises:
+        InputUnreadable: a definition under it is not stored.
+    """
+    between_parties = line_rules.variables_between_parties(code_index)
+    under = _lines_under(tx, definition, of_base=_base_lines(between_parties))
+    return {name: each.lines for name, each in under.items()}
+
+
+def _over(definition: Mapping[str, Any], inputs: Mapping[str, DatasetLines]) -> DatasetLines:
+    return DatasetLines(
+        line_rules.output_lines(definition, {name: each.lines for name, each in inputs.items()}),
+        depth=1 + max(each.depth for each in inputs.values()),
+    )
+
+
+def _lines_under(
+    tx: Transaction,
+    definition: Mapping[str, Any],
+    *,
+    of_base: Callable[[Mapping[str, Any]], Lines],
+) -> dict[str, DatasetLines]:
+    """What the calculation `definition` reads of each input, by name. The definitions of the whole
+    tree are read at once (`dataset_blocks.built_from`). A fixed version can belong to a dataset
+    that the tree does not name, which is then read too."""
+    documents: dict[str, Mapping[str, Any]] = {}
+    moved: dict[str, str] = {}
+    calculations = {"": definition}
+    unread, asked = {_dataset_of(value) for value in definition["inputs"].values()}, set[str]()
+    while unread:
+        if gone := unread & asked:
+            raise InputUnreadable(f"no stored definition of {', '.join(sorted(gone))}")
+        asked |= dataset_blocks.built_from(tx, *unread)
+        _, stored = read_stored_definitions(tx, sorted(asked - documents.keys()))
+        read = {each: json.loads(held.identity_bytes) for each, held in stored.items()}
+        documents |= read
+        calculations |= {each: held for each, held in read.items() if "steps" in held}
+        named = {
+            f"{dataset_id}/{name}": value
+            for dataset_id, document in calculations.items()
+            for name, value in document["inputs"].items()
+        }
+        moved |= {at: _dataset_of(value) for at, value in resolved_inputs(tx, named).items()}
+        calculations = {}
+        unread = set(moved.values()) - documents.keys()
+
+    found: dict[str, DatasetLines] = {}
+
+    def lines_of(dataset_id: str) -> DatasetLines:
         if dataset_id not in found:
-            _, stored = read_stored_definitions(tx, [dataset_id])
-            document = json.loads(stored[dataset_id].identity_bytes)
-            if "steps" in document:
-                inputs = resolved_inputs(tx, document["inputs"])
-                inner = {name: lines_of(_dataset_of(value)) for name, value in inputs.items()}
-                found[dataset_id] = line_rules.output_lines(document, inner)
-            else:
-                found[dataset_id] = of_base(document)
+            document = documents[dataset_id]
+            found[dataset_id] = (
+                _over(document, inputs_of(dataset_id, document))
+                if "steps" in document
+                else DatasetLines(of_base(document), depth=0)
+            )
         return found[dataset_id]
 
-    return {name: lines_of(_dataset_of(value)) for name, value in definition["inputs"].items()}
+    def inputs_of(dataset_id: str, document: Mapping[str, Any]) -> dict[str, DatasetLines]:
+        return {name: lines_of(moved[f"{dataset_id}/{name}"]) for name in document["inputs"]}
+
+    return inputs_of("", definition)
 
 
 def _dataset_of(value: Any) -> str:
@@ -286,4 +358,12 @@ def input_continuations(
     return tuple(found)
 
 
-__all__ = ["InputUnreadable", "Spliced", "StoredInputs", "input_continuations", "input_lines"]
+__all__ = [
+    "DatasetLines",
+    "InputUnreadable",
+    "Spliced",
+    "StoredInputs",
+    "dataset_lines",
+    "input_continuations",
+    "input_lines",
+]
