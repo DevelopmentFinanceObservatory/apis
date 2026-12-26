@@ -11,7 +11,10 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Request, Response
 
 from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
+from dfo_apis.datasets.render.renditions import rendition_token
 from dfo_apis.datasets.serving.reads.signed_location import artifact_file_name, signed_download_url
+from dfo_apis.datasets.serving.reads.snapshots import servable_listable_locations
 from dfo_apis.datasets.wire.codes.snapshot import SnapshotSigningFailed, SpecNotFound
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
 from dfo_apis.stores.artifacts.signing import (
@@ -30,6 +33,7 @@ from dfo_apis.v2.service import first_party_route_class
 from dfo_apis.v2.work import page_handler
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
+STORED_DOWNLOAD_PATH = "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/download"
 STORED_FILE_PATH = (
     "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/files/{digest}"
 )
@@ -44,14 +48,14 @@ def _unknown() -> ProblemError:
     return ProblemError("version_unknown", detail="No stored file is available.")
 
 
-def _resolve(runtime, *, dataset_id: str, version_id: str, digest: str) -> str:
-    matched = _DIGEST.fullmatch(digest)
-    if not matched or not (
+def _resolve(runtime, *, dataset_id: str, version_id: str, digest: str | None) -> str:
+    matched = _DIGEST.fullmatch(digest) if digest is not None else None
+    if (digest is not None and matched is None) or not (
         (_SPEC.fullmatch(dataset_id) and _CV.fullmatch(version_id))
         or (_OPS.fullmatch(dataset_id) and _OCV.fullmatch(version_id))
     ):
         raise _unknown()
-    digest = f"sha256:{matched.group(1)}"
+    digest = f"sha256:{matched.group(1)}" if matched else None
     with runtime.request_scope():
         deps = runtime.definition_deps()
         try:
@@ -66,6 +70,27 @@ def _resolve(runtime, *, dataset_id: str, version_id: str, digest: str) -> str:
             raise _unknown() from None
         except SpecRegistryError:
             raise ProblemError("service_unavailable") from None
+        now = deps.now()
+
+        def select_download(stored):
+            listed = servable_listable_locations(
+                stored.servable,
+                now=now,
+                rendition=rendition_token(deps.settings.site),
+                enrichment_digest=deps.code_index.enrichment_digest,
+            )
+            files = [
+                location
+                for location in listed
+                if isinstance(location.rendering.get("format"), str)
+                and location.rendering["format"] not in ("", "frame")
+                and not is_statistics_rendering(location.rendering)
+            ]
+            return next(
+                (location for location in files if location.rendering.get("bundle") is True),
+                next(iter(files), None),
+            )
+
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             result = read_saved_file(
@@ -74,7 +99,8 @@ def _resolve(runtime, *, dataset_id: str, version_id: str, digest: str) -> str:
                 version_id=version_id,
                 digest=digest,
                 ids=ids,
-                now=deps.now(),
+                now=now,
+                select=select_download if digest is None else None,
             )
 
         # Signing can call IAM. Release the database connection first.
@@ -95,7 +121,7 @@ def _resolve(runtime, *, dataset_id: str, version_id: str, digest: str) -> str:
         )
         try:
             url = signed_download_url(
-                digest,
+                location.artifact_digest,
                 tier=Tier(location.tier),
                 bucket=location.bucket,
                 object_name=location.object_name,
@@ -139,6 +165,12 @@ def stored_files_router(cell: RuntimeCell, *, principals: Callable[[], Principal
         dataset_id: str, version_id: str, digest: str, request: Request
     ) -> Response:
         url = _resolve(cell.get(), dataset_id=dataset_id, version_id=version_id, digest=digest)
+        return cached_response(request, json.dumps({"url": url}).encode(), CacheClass.NO_STORE)
+
+    @router.get(STORED_DOWNLOAD_PATH, include_in_schema=False)
+    @page_handler
+    def get_stored_download(dataset_id: str, version_id: str, request: Request) -> Response:
+        url = _resolve(cell.get(), dataset_id=dataset_id, version_id=version_id, digest=None)
         return cached_response(request, json.dumps({"url": url}).encode(), CacheClass.NO_STORE)
 
     return router

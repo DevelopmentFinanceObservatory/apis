@@ -52,7 +52,7 @@ from dfo_apis.datasets.shared_amounts import REFUSED_REASONS
 from dfo_apis.presentation.components.mapping import current_alias
 from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
-from dfo_apis.presentation.reads.withdrawn import draws_withdrawn, withdrawn_among
+from dfo_apis.presentation.reads.withdrawn import withdrawn_among
 from dfo_apis.presentation.shares.mapped_titles import closed_with_card, without_withdrawn_titles
 from dfo_apis.presentation.shares.visible import share_document, visible_share
 from dfo_apis.presentation.shares.withdrawn_cards import ShareWithheld
@@ -117,7 +117,6 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class, refuse_view
 from dfo_apis.v2.versions import decode_page_token, encode_page_token, wire_time
 from dfo_apis.v2.work import blocking
-from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 
 SAMPLE_PATH = "/internal/components/sample"
@@ -548,9 +547,15 @@ def _withhold_search_parts(
         parts = payload.get(group)
         if not isinstance(parts, list):
             raise missing()
+        seen: set[int] = set()
         for part in parts:
-            if not isinstance(part, Mapping) or type(part.get("part_index")) is not int:
+            if (
+                not isinstance(part, Mapping)
+                or type(part.get("part_index")) is not int
+                or part["part_index"] in seen
+            ):
                 raise missing()
+            seen.add(part["part_index"])
             by_position.setdefault(part["part_index"], set()).update(
                 frame_references(part.get("spec_id"), part.get("content_version"))
             )
@@ -561,15 +566,32 @@ def _withhold_search_parts(
     # A live answer can also carry a pinned copy for older readers. Withdrawing
     # that copy leaves the live reference subject to the current dataset check.
     kept = dict(payload)
-    for group in groups:
-        kept[group] = [part for part in payload[group] if part["part_index"] not in lost]
-    if document["mode"] == "live" and "version_parts" in payload:
+    live = {
+        part["part_index"]: part["spec_id"]
+        for part in payload.get("version_parts", [])
+        if document["mode"] == "live"
+        and isinstance(part.get("spec_id"), str)
+        and all(part.get(key) is None for key in ("content_version", "version", "artifact_digest"))
+    }
+    remaining = []
+    for part in payload["parts"]:
+        index = part["part_index"]
+        if index not in lost:
+            remaining.append(part)
+        elif (
+            index in live
+            and live[index] == part.get("spec_id")
+            and isinstance(part.get("identity"), Mapping)
+        ):
+            fallback = dict(part, content_version=None, artifact_digest=None)
+            fallback.pop("version", None)
+            remaining.append(fallback)
+    kept["parts"] = remaining
+    lost.difference_update(live)
+    if "version_parts" in payload:
         kept["version_parts"] = [
-            part
-            for part in payload["version_parts"]
-            if part["part_index"] not in lost or part.get("content_version") is None
+            part for part in payload["version_parts"] if part["part_index"] not in lost
         ]
-        lost.difference_update(part["part_index"] for part in kept["version_parts"])
     if lost:
         document["withdrawn_parts"] = sorted(lost)
     document["payload"] = kept
@@ -655,9 +677,12 @@ def saved_drawing(
             ):
                 raise missing()
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-                if saved_frames.quarantined(tx, {frame["spec_id"]}):
+                refusal = saved_frames.drawing_refusal(
+                    tx, (frame["spec_id"], frame["content_version"])
+                )
+                if refusal == "quarantined":
                     raise missing()
-                if draws_withdrawn(tx, FrameRef(frame["spec_id"], frame["content_version"])):
+                if refusal is not None:
                     raise withdrawn(component_id)
         projection = original_card_projection(record)
         if projection is None:

@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.v2.mount import RequestLine
@@ -48,6 +49,8 @@ def _client(store, signer):  # noqa: F811
         spec_reader=LiveSpecReader(store=store),
         artifact_store=signer,
         now=lambda: datetime.now(UTC),
+        settings=DatasetsBuildSettings(),
+        code_index=SimpleNamespace(enrichment_digest=None),
     )
     runtime = cast(
         DatasetsRuntime,
@@ -134,6 +137,102 @@ def test_exact_file_auth_ownership_and_withdrawal(store):  # noqa: F811
     revoked = client.get(_path(), headers=headers)
     assert (revoked.status_code, revoked.json()["code"]) == (410, "version_withdrawn")
     assert len(signer.calls) == 1
+
+
+def test_stored_download_prefers_the_bundle_and_checks_standing(store):  # noqa: F811
+    signer = _Signer()
+    bundle = "sha256:" + "c" * 64
+    with store.transaction() as tx:
+        _seed(tx)
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, 7)",
+            (bundle,),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_location "
+            "(artifact_digest, tier, bucket, object_name, stored_at) "
+            "VALUES (%s, 'pinned', 'example', %s, now())",
+            (bundle, bundle),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact "
+            "(subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) "
+            "VALUES (%s, %s, %s, 'bundle', %s, 'application/zip')",
+            (_DATASET, _VERSION, bundle, {"format": "csv", "bundle": True}),
+        )
+    client = _client(store, signer)
+    path = f"/internal/presentation/datasets/{_DATASET}/versions/{_VERSION}/download"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers={"x-dfo-principal": "publish"}).status_code == 403
+    headers = {"x-dfo-principal": "refresh"}
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"url": _URL}
+    assert response.headers["cache-control"] == "no-store"
+    assert "location" not in response.headers
+    assert [call[0] for call in signer.calls] == [bundle]
+    unknown = client.get(path.replace(_VERSION, _cv(9)), headers=headers)
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "version_unknown")
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.identity_quarantine "
+            "(id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
+            (_DATASET, b"collision"),
+        )
+    quarantined = client.get(path, headers=headers)
+    assert (quarantined.status_code, quarantined.json()["code"]) == (409, "identity_quarantined")
+    assert [call[0] for call in signer.calls] == [bundle]
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.identity_quarantine WHERE subject_id = %s", (_DATASET,))
+        tx.execute(
+            "INSERT INTO datasets.version_revocation "
+            "(subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'removed', now())",
+            (_DATASET, _VERSION),
+        )
+    refused = client.get(path, headers=headers)
+    assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+    assert [call[0] for call in signer.calls] == [bundle]
+
+
+def test_stored_download_uses_first_data_file_and_never_frame_or_statistics(store):  # noqa: F811
+    signer = _Signer()
+    with store.transaction() as tx:
+        _seed(tx)
+        for digest, key, rendering in [
+            ("sha256:" + "0" * 64, "frame", {"format": "frame"}),
+            ("sha256:" + "1" * 64, "stats", {"statistics": "series"}),
+        ]:
+            tx.execute(
+                "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, 7)",
+                (digest,),
+            )
+            tx.execute(
+                "INSERT INTO datasets.artifact_location "
+                "(artifact_digest, tier, bucket, object_name, stored_at) "
+                "VALUES (%s, 'pinned', 'example', %s, now())",
+                (digest, digest),
+            )
+            tx.execute(
+                "INSERT INTO datasets.version_artifact "
+                "(subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) "
+                "VALUES (%s, %s, %s, %s, %s, 'application/x-parquet')",
+                (_DATASET, _VERSION, digest, key, rendering),
+            )
+    client = _client(store, signer)
+    path = f"/internal/presentation/datasets/{_DATASET}/versions/{_VERSION}/download"
+    headers = {"x-dfo-principal": "refresh"}
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200, response.text
+    assert [call[0] for call in signer.calls] == [_DIGEST]
+    with store.transaction() as tx:
+        tx.execute(
+            "DELETE FROM datasets.version_artifact WHERE subject_id = %s "
+            "AND content_version = %s AND artifact_digest = %s",
+            (_DATASET, _VERSION, _DIGEST),
+        )
+    missing = client.get(path, headers=headers)
+    assert (missing.status_code, missing.json()["code"]) == (404, "version_unknown")
+    assert [call[0] for call in signer.calls] == [_DIGEST]
 
 
 def test_mapped_v2_withdrawal_and_quarantine_never_sign(store):  # noqa: F811

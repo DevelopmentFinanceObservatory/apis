@@ -61,6 +61,22 @@ _WITHDRAWN = SavedFrameRefusal("version_withdrawn")
 _QUARANTINED = SavedFrameRefusal("identity_quarantined")
 
 
+def drawing_refusal(
+    tx: Transaction, pair: tuple[str, str], *, mapped: str | None = None
+) -> Literal["revoked", "unknown", "quarantined"] | None:
+    """Check the original drawing and all its inputs before trusting a mapped identity."""
+    pairs = {pair}
+    if pair[1].startswith("ocv_"):
+        pairs.update(ops_proofs.recipe_roots_of(tx, {pair}).get(pair, set()))
+    subjects = {dataset for dataset, _ in pairs}
+    if mapped is not None:
+        subjects.add(mapped)
+    if _quarantined(tx, subjects):
+        return "quarantined"
+    refusal = ops_proofs.refused_inputs(tx, {pair: pairs})
+    return refusal[1] if refusal else None
+
+
 def resolve_saved_frame(
     tx: Transaction, *, dataset_id: str, version_id: str
 ) -> SavedFrame | SavedFrameRefusal | None:
@@ -76,15 +92,15 @@ def resolve_saved_frame(
         if pinned_map.withdrawn_references(tx, references):
             return _WITHDRAWN
     elif _OPS.fullmatch(dataset_id) and _OCV.fullmatch(version_id):
-        if refusal := ops_proofs.withdrawn_frame(tx, [pair]):
-            if refusal[1] == "revoked":
+        if refusal := drawing_refusal(tx, pair):
+            if refusal == "revoked":
                 return _WITHDRAWN
-            return _QUARANTINED if quarantined(tx, {dataset_id}) else None
+            return _QUARANTINED if refusal == "quarantined" else None
         target = _ops_target(tx, pair)
     else:
         return None
     if target is None:
-        return _QUARANTINED if quarantined(tx, {dataset_id}) else None
+        return _QUARANTINED if _quarantined(tx, {dataset_id}) else None
     return _available_frame(tx, target, original=dataset_id)
 
 
@@ -214,7 +230,7 @@ def _available_frame(
     }
     if dataset_blocks.refusing_block(tx, dataset, also=datasets) is not None:
         return _WITHDRAWN
-    if quarantined(tx, datasets):
+    if _quarantined(tx, datasets):
         return _QUARANTINED
     root = next(row for row in rows if row["id"] == version)
     if root["dataset_id"] != dataset or any(row["dataset_id"] is None for row in rows):
@@ -224,7 +240,7 @@ def _available_frame(
     return SavedFrame(dataset, version, frozenset(cast(str, row["id"]) for row in rows))
 
 
-def quarantined(tx: Transaction, datasets: set[str]) -> bool:
+def _quarantined(tx: Transaction, datasets: set[str]) -> bool:
     ids = sorted(datasets)
     return (
         tx.fetch_one(

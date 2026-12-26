@@ -6568,6 +6568,96 @@
     }
    }
   },
+  "/internal/presentation/datasets/{id}/versions/{cv}/download": {
+   "get": {
+    "operationId": "getStoredDownload",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Read the preferred download for a saved version",
+    "description": "Select the listed bundle or first downloadable data file of the exact stored version. Never renders a replacement.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/DatasetPathId"
+     },
+     {
+      "$ref": "#/components/parameters/VersionIdPath"
+     }
+    ],
+    "x-problem-codes": [
+     "capacity_exhausted",
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_unknown",
+     "version_expired",
+     "version_withdrawn",
+     "identity_quarantined",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "Read the preferred download for a saved version.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredArtifact"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
   "/internal/presentation/datasets/{id}/versions/{cv}/drawing": {
    "get": {
     "operationId": "getVersionDrawing",
@@ -18476,183 +18566,192 @@
       "pattern": "^ocv_[a-f0-9]{32}$"
      },
      "recipe": {
-      "allOf": [
+      "anyOf": [
        {
-        "type": [
-         "object",
-         "null"
-        ]
+        "$ref": "#/components/schemas/SavedRecipeBody"
+       },
+       {
+        "type": "null"
        }
-      ],
-      "required": [
-       "schema_version",
-       "replay_key",
-       "normal_form_hash",
-       "execution_identity",
-       "roots",
-       "tree",
-       "anchor",
-       "left_out"
-      ],
-      "properties": {
-       "schema_version": {
-        "type": "integer",
-        "enum": [
-         1,
-         2
-        ]
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "SavedRecipeBody": {
+    "type": "object",
+    "required": [
+     "schema_version",
+     "replay_key",
+     "normal_form_hash",
+     "execution_identity",
+     "roots",
+     "tree",
+     "anchor",
+     "left_out"
+    ],
+    "properties": {
+     "schema_version": {
+      "type": "integer",
+      "enum": [
+       1,
+       2
+      ]
+     },
+     "replay_key": {
+      "type": "string"
+     },
+     "normal_form_hash": {
+      "type": "string"
+     },
+     "execution_identity": {
+      "type": "string"
+     },
+     "roots": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SavedRecipeRoot"
+      }
+     },
+     "tree": {
+      "$ref": "#/components/schemas/SavedRecipeTree"
+     },
+     "anchor": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SavedRecipeAnchor"
        },
-       "replay_key": {
-        "type": "string"
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "left_out": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SavedRecipeOmissions"
        },
-       "normal_form_hash": {
-        "type": "string"
-       },
-       "execution_identity": {
-        "type": "string"
-       },
-       "roots": {
-        "type": "array",
-        "items": {
-         "$ref": "#/components/schemas/SavedRecipeRoot"
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "frozen": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "SavedRecipeAnchor": {
+    "type": "object",
+    "required": [
+     "period",
+     "rule",
+     "left_out"
+    ],
+    "properties": {
+     "period": {
+      "type": "string"
+     },
+     "rule": {
+      "const": "half1"
+     },
+     "left_out": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "root",
+        "coordinates"
+       ],
+       "properties": {
+        "root": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "coordinates": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "label": {
+         "type": [
+          "string",
+          "null"
+         ]
         }
        },
-       "tree": {
-        "$ref": "#/components/schemas/SavedRecipeTree"
-       },
-       "anchor": {
-        "allOf": [
-         {
-          "type": [
-           "object",
-           "null"
-          ]
-         }
-        ],
-        "required": [
-         "period",
-         "rule",
-         "left_out"
-        ],
-        "properties": {
-         "period": {
+       "additionalProperties": false
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "SavedRecipeOmissions": {
+    "type": "object",
+    "required": [
+     "series",
+     "complete"
+    ],
+    "properties": {
+     "complete": {
+      "type": "boolean"
+     },
+     "series": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "coordinates",
+        "step",
+        "side",
+        "reason",
+        "rows"
+       ],
+       "properties": {
+        "coordinates": {
+         "type": "object",
+         "additionalProperties": {
           "type": "string"
-         },
-         "rule": {
-          "const": "half1"
-         },
-         "left_out": {
-          "type": "array",
-          "items": {
-           "type": "object",
-           "required": [
-            "root",
-            "coordinates"
-           ],
-           "properties": {
-            "root": {
-             "type": "integer",
-             "minimum": 0
-            },
-            "coordinates": {
-             "type": "object",
-             "additionalProperties": {
-              "type": "string"
-             }
-            },
-            "label": {
-             "type": [
-              "string",
-              "null"
-             ]
-            }
-           },
-           "additionalProperties": false
-          }
          }
         },
-        "unevaluatedProperties": false
-       },
-       "left_out": {
-        "allOf": [
-         {
-          "type": [
-           "object",
-           "null"
-          ]
-         }
-        ],
-        "required": [
-         "series",
-         "complete"
-        ],
-        "properties": {
-         "complete": {
-          "type": "boolean"
-         },
-         "series": {
-          "type": "array",
-          "items": {
-           "type": "object",
-           "required": [
-            "coordinates",
-            "step",
-            "side",
-            "reason",
-            "rows"
-           ],
-           "properties": {
-            "coordinates": {
-             "type": "object",
-             "additionalProperties": {
-              "type": "string"
-             }
-            },
-            "step": {
-             "type": "object",
-             "required": [
-              "verb",
-              "node"
-             ],
-             "properties": {
-              "verb": {
-               "type": "string"
-              },
-              "node": {
-               "type": "integer",
-               "minimum": 0
-              }
-             },
-             "additionalProperties": false
-            },
-            "side": {
-             "enum": [
-              "data",
-              "other"
-             ]
-            },
-            "reason": {
-             "type": "string"
-            },
-            "rows": {
-             "type": "integer",
-             "minimum": 1
-            }
-           },
-           "additionalProperties": false
+        "step": {
+         "type": "object",
+         "required": [
+          "verb",
+          "node"
+         ],
+         "properties": {
+          "verb": {
+           "type": "string"
+          },
+          "node": {
+           "type": "integer",
+           "minimum": 0
           }
-         }
+         },
+         "additionalProperties": false
         },
-        "unevaluatedProperties": false
+        "side": {
+         "enum": [
+          "data",
+          "other"
+         ]
+        },
+        "reason": {
+         "type": "string"
+        },
+        "rows": {
+         "type": "integer",
+         "minimum": 1
+        }
        },
-       "frozen": {
-        "type": [
-         "string",
-         "null"
-        ]
-       }
-      },
-      "unevaluatedProperties": false
+       "additionalProperties": false
+      }
      }
     },
     "additionalProperties": false

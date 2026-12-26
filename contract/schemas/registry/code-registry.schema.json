@@ -1593,6 +1593,7 @@
                     "GET /internal/presentation/components/{id}/drawing",
                     "GET /internal/presentation/components/{id}/legacy",
                     "GET /internal/presentation/components/{id}/legacy/data",
+                    "GET /internal/presentation/datasets/{id}/versions/{cv}/download",
                     "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
                     "GET /internal/presentation/datasets/{id}/versions/{cv}/files/{digest}",
                     "GET /internal/presentation/datasets/{id}/versions/{cv}/recipe",

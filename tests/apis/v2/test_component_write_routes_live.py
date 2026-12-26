@@ -4823,7 +4823,14 @@ def test_live_search_keeps_the_live_reference_when_its_old_fallback_is_withdrawn
     _, rig = _writer_client(store, presentation, tmp_path)
     version = version_fixtures._built(rig)["id"]
     live = {"part_index": 0, "spec_id": rig.dataset, "content_version": None}
-    pinned = {**live, "content_version": version}
+    identity = {"query": "Aid"}
+    pinned = {
+        **live,
+        "identity": identity,
+        "content_version": version,
+        "version": version,
+        "artifact_digest": "sha256:" + "d" * 64,
+    }
     payload = {"query": "Aid", "parts": [pinned], "version_parts": [live]}
     share = LiveShareStore(store=presentation).create_share(
         kind="search",
@@ -4841,9 +4848,24 @@ def test_live_search_keeps_the_live_reference_when_its_old_fallback_is_withdrawn
         insert_withdrawal(tx, version_id=version, withdrawn_by="operator", reason="takedown")
     opened = client.get(path, headers=_FIRST_PARTY)
     assert opened.status_code == 200, opened.text
-    assert opened.json()["payload"] == {**payload, "parts": []}
+    fallback = {**live, "identity": identity, "artifact_digest": None}
+    assert opened.json()["payload"] == {**payload, "parts": [fallback]}
     assert "withdrawn_parts" not in opened.json()
     assert version not in opened.text
+
+    duplicate = LiveShareStore(store=presentation).create_share(
+        kind="search",
+        mode="live",
+        title="Duplicate",
+        write_token_sha256=None,
+        cards=[],
+        renderings={},
+        payload={**payload, "version_parts": [live, pinned]},
+    )
+    refused = client.get(f"/internal/presentation/shares/{duplicate.id}", headers=_FIRST_PARTY)
+    assert refused.status_code == 404, refused.text
+    assert refused.json()["code"] == "not_found"
+    assert version not in refused.text
 
 
 @pytest.fixture
@@ -5016,6 +5038,75 @@ def test_share_slot_and_exact_card_download(share_service, monkeypatch):
     for url in (drawing, export):
         denied = client.get(url, headers=_FIRST_PARTY)
         assert (denied.status_code, denied.json()["code"]) == (404, "not_found")
+
+
+def test_saved_derived_card_refuses_a_quarantined_input(store, presentation, tmp_path):
+    from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
+    from dfo_apis.presentation.store.revisions import LivePresentationStore
+    from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+    from dfo_data_tools.assembler.core.ports import FrameRef
+    from tests.data_tools.assembler.pipeline import test_export_component as exports
+
+    _, rig = _writer_client(store, presentation, tmp_path)
+    base = "spec_" + "a" * 32
+    base_version = "cv_" + "b" * 32
+    derived = FrameRef("ops_" + "c" * 32, "ocv_" + "d" * 32)
+    root = {"spec_id": base, "content_version": base_version}
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record "
+            "(subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) "
+            "VALUES (%s, 'spec', %s, 1, %s, now())",
+            (base, base_version, {"prepared_at": "2026-01-01T00:00:00Z"}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_record "
+            "(subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at) "
+            "VALUES (%s, 'spec', %s, 1, %s, now())",
+            (derived.spec_id, derived.content_version, {"input_content_versions": [base_version]}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe "
+            "(subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) "
+            "VALUES (%s, %s, %s, %s, %s, now())",
+            (
+                derived.spec_id,
+                derived.content_version,
+                "rnf_" + "e" * 32,
+                "rpk_" + "f" * 32,
+                {"roots": [{"dataset": root}]},
+            ),
+        )
+
+    frames = FakeFrameStore()
+    revisions = LivePresentationStore(store=presentation, check=refusing_withdrawn(store))
+    card = exports._create(
+        member="bar_chart",
+        frame_store=frames,
+        revision_store=revisions,
+        release_registry=BakedReleaseRegistry(),
+        frame_ref=derived,
+    )
+    client = _drawing_client(presentation, rig)
+    path = _legacy(card.component_id, card.revision)
+    before = client.get(path, headers=_FIRST_PARTY)
+    assert before.status_code == 200, before.text
+    shown = before.json()
+    assert shown["stored_intent"]["frame_ref"] == exports._frame_ref_body(derived)
+    assert shown["resolved_payload"]["component"] == card.resolved_payload["component"]
+    assert shown["fact_summary"] == card.fact_summary
+    assert shown["fact_summary"]["series"]
+
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.identity_quarantine "
+            "(id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
+            (base, b"collision"),
+        )
+    blocked = client.get(path, headers=_FIRST_PARTY)
+    assert (blocked.status_code, blocked.json()["code"]) == (404, "not_found")
+    assert "resolved_payload" not in blocked.json()
+    assert "fact_summary" not in blocked.json()
 
 
 def test_private_search_share_follows_its_dataset_and_keeps_a_rollback_payload(share_service):

@@ -73,6 +73,7 @@ _BY_MIGRATION = {
     "datasets/serving/builds/share_holds.py": {"end_keeps"},
     "datasets/serving/builds/staleness.py": {"get_withdrawal"},
     "datasets/serving/builds/takedown.py": {
+        "api_versions",
         "closed_with",
         "get_withdrawal",
         "insert_purge",
@@ -208,7 +209,7 @@ def _used(tree: ast.AST) -> set[str]:
 def _marker_readers(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
     """The modules outside `_WRITERS` that read a marker, each with the names it does so by: a
     public function that names a marker table in a query, a store's public function that uses one
-    of those, and `_QUERY`. Where in the module a name is used plays no part."""
+    of those, a wrapper in the same store module, and `_QUERY`."""
     functions = [
         (path, node)
         for path, tree in trees.items()
@@ -223,7 +224,19 @@ def _marker_readers(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
         for path, node in functions
         if path.startswith((*_STORES, _SHARED)) and _used(node) & (direct - _COMMON)
     }
-    named = {name for name in direct | helpers if not name.startswith("_")} - _COMMON
+    local_helpers = {
+        (path, node.name) for path, node in functions if node.name in helpers - _COMMON
+    }
+    wrappers = {
+        node.name
+        for path, node in functions
+        if path.startswith(_STORES)
+        and isinstance(last := node.body[-1], ast.Return)
+        and isinstance(last.value, ast.Call)
+        and isinstance(last.value.func, ast.Name)
+        and (path, last.value.func.id) in local_helpers
+    }
+    named = {name for name in direct | helpers | wrappers if not name.startswith("_")} - _COMMON
     found = {
         path: (_used(tree) & named)
         | ({_QUERY} if any(_MARKERS.search(text) for text in _strings(tree)) else set())

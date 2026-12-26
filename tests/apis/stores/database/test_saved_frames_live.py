@@ -179,7 +179,9 @@ def test_ops_requires_recipe_proof_mapping_and_exact_rows(store):  # noqa: F811
         assert _resolve(tx, _OPS, _OCV) is None
 
 
-@pytest.mark.parametrize("fault", ["digest", "inputs", "release", "withdrawn_root", "revoked_old"])
+@pytest.mark.parametrize(
+    "fault", ["digest", "inputs", "release", "withdrawn_root", "revoked_old", "quarantined_root"]
+)
 def test_ops_refuses_unmatched_proof_or_withdrawal(store, fault):  # noqa: F811
     with store.transaction() as tx:
         _dataset(tx)
@@ -193,7 +195,8 @@ def test_ops_refuses_unmatched_proof_or_withdrawal(store, fault):  # noqa: F811
             "VALUES (%s, 'spec', %s, 1, '{}', now(), %s)",
             (_OPS, _OCV, digest),
         )
-        recipe = {"roots": [{"dataset": {"spec_id": _OTHER, "content_version": _cv(1)}}]}
+        source = _OLD if fault == "quarantined_root" else _OTHER
+        recipe = {"roots": [{"dataset": {"spec_id": source, "content_version": _cv(1)}}]}
         normal = "rnf_" + "a" * 32
         tx.execute(
             "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
@@ -216,6 +219,15 @@ def test_ops_refuses_unmatched_proof_or_withdrawal(store, fault):  # noqa: F811
             "VALUES (%s, %s, 'ops', 'rows_equal')",
             (_OPS, _DATASET),
         )
+        if fault == "quarantined_root":
+            assert _resolve(tx, _OPS, _OCV) == (_DATASET, _cv(2))
+            tx.execute(
+                "INSERT INTO datasets.identity_quarantine "
+                "(id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
+                (source, b"collision"),
+            )
+            assert _resolve(tx, _OPS, _OCV) == "identity_quarantined"
+            return
         if fault == "withdrawn_root":
             tx.execute(
                 "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "

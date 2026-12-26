@@ -304,6 +304,13 @@ def withdrawn_frame(
         tx, {frame for frame in frames if frame[1].startswith("ocv_")}, unstored=unstored
     )
     drawn = {frame: {frame} | inputs.get(frame, set()) for frame in frames}
+    return refused_inputs(tx, drawn)
+
+
+def refused_inputs(
+    tx: Transaction, drawn: Mapping[tuple[str, str], set[tuple[str, str]]]
+) -> tuple[tuple[str, str], Literal["revoked", "unknown"]] | None:
+    """Check frames whose inputs have already been traced, including each frame itself."""
     references: dict[tuple[str, str], set[VersionReference]] = {
         frame: {*pairs, *(version for _, version in pairs)} for frame, pairs in drawn.items()
     }

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -294,9 +294,10 @@ def read_saved_file(
     *,
     dataset_id: str,
     version_id: str,
-    digest: str,
+    digest: str | None,
     ids: Sequence[str],
     now: datetime,
+    select: Callable[[ServableVersion], StoredArtifactLocation | None] | None = None,
 ) -> SavedFile | FileRefusal:
     """Return the linked, servable location or its typed refusal, without signing."""
     inputs = _expand_roots(tx, dataset_id=dataset_id, version_id=version_id, ids=ids)
@@ -318,7 +319,13 @@ def read_saved_file(
             return FileRefusal.WITHDRAWN
         except (SnapshotNotFound, ArtifactNotFound):
             continue
-        location = stored.servable_digest(digest)
+        location = (
+            stored.servable_digest(digest)
+            if digest is not None
+            else select(stored)
+            if select
+            else None
+        )
         if location is not None:
             return SavedFile(stored, location)
     return FileRefusal.UNKNOWN
