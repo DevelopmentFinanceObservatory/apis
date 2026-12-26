@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts a Cloud Run job execution, or waits for one and reads its exit code, so
 # a deploy step can start several and wait for each by name. A scheduled run of
-# the same job can start meanwhile, so the newest execution is never the one read.
+# the same job can start meanwhile, so the newest execution may be another run's.
 #
 #   cloud_run_job.sh start JOB [ARGS]
 #     Starts an execution of JOB, with its args overridden to the comma-separated
@@ -10,8 +10,8 @@
 #     Waits for the execution NAME and prints its task's exit code, 0 on success.
 #     Any code it could read exits 0 here, so the caller must compare the printed
 #     code. Fails, printing nothing, on an empty NAME, when the execution has not
-#     finished in WAIT_SECONDS, and when a failed execution has no exit code
-#     that says so, as after a cancellation.
+#     finished in WAIT_SECONDS, and when a failed execution has no non-zero exit
+#     code, as after a cancellation.
 #
 # stdout holds only the name or the code. Why a command failed goes to stderr as
 # a `::warning::`, and the caller decides whether the deploy stops.

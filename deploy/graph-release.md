@@ -29,7 +29,7 @@ Pruning keeps the ten newest manifests of this format, every manifest younger th
 
 ### Stored series table
 
-The series statement scans every observation and takes most of a build's time, so the builder stores its rows and a later build of the same import and DC serving revision reads them from the bucket (`dfo_data_tools.release.parts.series_cache`). A build for a new image, a changed declaration or a retry after an outage then runs every other statement and skips that one. The first build after an import or a DC restart still reads the series from Spanner.
+The series statement scans every observation and takes most of a build's time, so the builder stores its rows and a later build of the same import and DC serving revision reads them from the bucket (`dfo_data_tools.release.parts.series_cache`). A build for a new image, a changed declaration or a retry after an outage then runs every other statement and skips that one. The first build after an import or a DC restart reads the series from Spanner.
 
 The object's name is a hash of the Spanner database, the import's execution id, the DC serving revision, the statement, its Arrow schema and the source of `dfo_data_tools.release.parts.reads`, which turns Spanner's rows into the table, so a change to any of them reads Spanner again. The builder uses the rows only when the import key in the build's snapshot equals step 1's: the lock is free and the newest import is the success the object is named for. It stores rows only after the same check, while it holds the lease, and then deletes every other object under `series-cache/`.
 

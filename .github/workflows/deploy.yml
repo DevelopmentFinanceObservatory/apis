@@ -600,7 +600,7 @@ jobs:
             --quiet
 
       # Two read-only checks of the new image, each an execution of a job that
-      # already runs it. They start together, and the step waits for both
+      # holds that image. They start together, and the step waits for both
       # before it acts on either result.
       #
       # The held id check reads the datasets store as an execution of the datasets
@@ -830,7 +830,7 @@ jobs:
       # the job once on the new image before traffic moves. The run builds in
       # about 90 seconds, or exits at once when the new image's root already
       # carries its key. A run started by a graph release publish may hold the
-      # lease; this run waits for it and then builds what the pointers name.
+      # lease. This run waits for it and then builds what the pointers name.
       #
       # The candidate revision loads the search catalogue as it starts and looks
       # again only after SEARCH_CATALOGUE_RECHECK_SECONDS (300), so one staged
@@ -1030,7 +1030,7 @@ jobs:
       # an earlier build of the same release (deploy/search-catalogue.md).
       # A verify that exits 4 (`release_mismatch`: a graph release published
       # after the run started) runs the job and verify again, up to two more
-      # rounds; any other exit, or a mismatch after the last round, fails the step.
+      # rounds. Any other exit, or a mismatch after the last round, fails the step.
       - name: Wait for the search catalogue build and verify it
         if: steps.decide.outputs.deploy == 'true'
         env:
