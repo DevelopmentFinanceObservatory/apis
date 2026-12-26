@@ -982,7 +982,10 @@ jobs:
       # error, since no other URL reaches it. When the staged revision's
       # environment sets DFO_V2_MOUNT_SERVICE=true, the first probe reads
       # `GET /v2` in place of `/api/skills`, and it must answer 200 in every
-      # environment; with the mount off the step never reads it. See
+      # environment; with the mount off the step never reads it. When Search
+      # and Graph also mount, v2 readiness routes replace the v1 probes and
+      # every probe must pass. An explicit rollback to a target without the
+      # readiness module retains the earlier probes. See
       # .github/scripts/deploy_warm.sh.
       - name: Warm the candidate revision
         id: warm
@@ -994,6 +997,7 @@ jobs:
           DEPLOYER: ${{ secrets.WIF_SA }}
           REVISION: ${{ steps.stage.outputs.revision }}
           PROBE_TAG: candidate
+          ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
           REQUIRE_PROBE: ${{ inputs.environment == 'production' || inputs.environment == 'v2' }}
         run: '"$DEPLOY_SCRIPTS/deploy_warm.sh"'
 

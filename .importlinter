@@ -315,7 +315,7 @@ exhaustive = True
 layers =
     app
     v2
-    serving_refresh
+    serving_refresh | readiness
     maintenance
     presentation
     datasets

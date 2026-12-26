@@ -12,7 +12,7 @@ class OperationFailed(Exception):
     code alone.
 
     Use the stored refusal's `retryable` flag when present. Otherwise use the row's flag.
-    The row permits a new build after a takedown ends. The refusal tells the caller whether to
+    The row permits a new build after a takedown ends. Use the refusal to decide whether to
     retry now. Retrying while the version remains withdrawn would rebuild it on every request."""
 
     def __init__(

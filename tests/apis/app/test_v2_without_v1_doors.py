@@ -27,7 +27,7 @@ from dfo_apis.v2.service import CATALOGUE_PATH
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_surface
-from tests.apis.graph.conftest import FakeGraphNodeReader
+from tests.apis.graph.schema_fixture import NODES, schema_graph
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.stores.database.live_database import SERVER_DSN, live_database  # noqa: F401
 from tests.apis.v2 import test_versions_live as versions
@@ -152,7 +152,9 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
 
     graph_factory = graph.graph_surface
     skill_factory = skills.skills_surface
-    nodes = FakeGraphNodeReader(nodes={"country/KEN": {"typeOf": ("Country",), "name": ("Kenya",)}})
+    nodes = schema_graph(
+        nodes={**NODES, "country/KEN": {"typeOf": ("Country",), "name": ("Kenya",)}}
+    )
     monkeypatch.setattr(entry, "search_surface", search)
     monkeypatch.setattr(graph, "graph_surface", lambda **kw: graph_factory(**kw, graph=nodes))
     monkeypatch.setattr(
@@ -225,6 +227,28 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             "/api/skills/healthz",
         ):
             assert client.get(path).status_code == 404
+        for name in ("schema", "un-terms", "stated-scope"):
+            warmed = client.get(f"/readyz/v2/{name}")
+            assert warmed.status_code == 200, name
+            assert warmed.content == b""
+            assert warmed.headers["cache-control"] == "no-store"
+        from dfo_apis.graph.operations import explorer
+        from dfo_apis.graph.operations.schema import SchemaBuildPending, UnOriginNotServed
+
+        async def pending(deps):
+            raise SchemaBuildPending()
+
+        async def disabled(deps):
+            raise UnOriginNotServed()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(explorer, "get_schema", pending)
+            patch.setattr(explorer, "get_un_schema_terms", disabled)
+            retry = client.get("/readyz/v2/schema")
+            assert retry.status_code == 503 and int(retry.headers["retry-after"]) > 0
+            assert client.get("/readyz/v2/un-terms").status_code == 200
+        assert client.get("/internal/graph/schema").status_code == 401
+        assert client.post("/internal/search/stated-scope", json={"texts": []}).status_code == 401
         denied = client.get("/internal/presentation/shares/Ab3dEf7h/history")
         assert denied.status_code == 401, denied.text
         assert denied.json()["code"] == "unauthenticated"

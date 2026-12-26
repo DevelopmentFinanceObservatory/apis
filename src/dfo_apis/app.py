@@ -553,6 +553,10 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
 
             install_class_admission(app)
         install_serving_refresh(app)
+        if graph_deps is not None and flags.v2_mount_service and flags.v2_mount_search:
+            from dfo_apis.readiness import install_readiness_probes
+
+            install_readiness_probes(app, graph_deps)
         if flags.warm_before_ready:
             _install_readiness(app)
     log_event(

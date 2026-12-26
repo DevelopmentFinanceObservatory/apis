@@ -73,8 +73,8 @@ def frame_lineage(
 ) -> FrameLineage:
     """Follow aliases, pinned mappings, and exact v2 inputs in one read.
 
-    A legacy frame need not have a v2 mapping. Once a v2 version names an
-    input, however, a missing input record prevents us from serving the data.
+    A legacy frame need not have a v2 mapping. For a v2 version, every record
+    in its input chain must exist before we can serve the data.
     """
     datasets, versions = zip(*sorted(pairs), strict=True)
     rows = tx.fetch_all(

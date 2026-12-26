@@ -2962,6 +2962,7 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
         ("GET", rf"internal/presentation/shares/{ID}/slots/[0-9]+/data", first_party),
         ("GET", rf"internal/presentation/components/{ID}/legacy/data", first_party),
         ("GET", rf"internal/presentation/datasets/{ID}/versions/[^/]+/recipe", first_party),
+        ("GET", rf"internal/presentation/datasets/{ID}/versions/[^/]+/download", first_party),
         ("GET", rf"internal/presentation/datasets/{ID}/versions/[^/]+/files/[^/]+", first_party),
     ]
 ]

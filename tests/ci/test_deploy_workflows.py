@@ -1041,6 +1041,10 @@ def test_the_deploy_fails_on_a_warm_error_before_traffic_moves(
     assert warm["env"]["DEPLOYER"] == "${{ secrets.WIF_SA }}"
     assert warm["env"]["PROBE_TAG"] == "candidate"
     assert (
+        warm["env"]["ROLLBACK"]
+        == "${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}"
+    )
+    assert (
         warm["env"]["REQUIRE_PROBE"]
         == "${{ inputs.environment == 'production' || inputs.environment == 'v2' }}"
     )

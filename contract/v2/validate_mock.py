@@ -394,6 +394,7 @@ def run_probes(base: str, world: str) -> None:
             ("GET", share + "/slots/1/data"),
             ("GET", "/internal/presentation/components/cmp_1/legacy/data?revision=1"),
             ("GET", saved + "/recipe"),
+            ("GET", f"/internal/presentation/datasets/{sid}/versions/{cv}/download"),
             ("GET", f"/internal/presentation/datasets/{sid}/versions/{cv}/files/" + "a" * 64),
         ):
             refused = call(method, path)
