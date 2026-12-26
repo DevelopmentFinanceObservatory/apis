@@ -952,7 +952,7 @@ def test_only_an_unpublish_that_keeps_its_source_revises_a_component_on_an_expir
     # A page of the live component: fix fixes its version, and a change of items does not.
     page = client.post(
         "components",
-        json={"kind": "page", "items": [made.json()["id"]]},
+        json={"kind": "page", "published": False, "items": [made.json()["id"]]},
         headers=owner | {"Idempotency-Key": token_urlsafe(24)},
     )
     assert page.status_code == 201, page.text
