@@ -560,10 +560,10 @@ def test_format_answers_303_to_the_data_link(store, tmp_path):
     assert response.headers["location"] == (
         f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=parquet"
     )
-    # The redirect is the request's second counted build request.
+    # The redirect is the caller's second version request.
     assert tuple(
         response.headers.get(f"x-ratelimit-{name}") for name in ("limit", "remaining", "reset")
-    ) == ("10", "8", "12")
+    ) == ("60", "58", "2")
 
 
 @pytest.mark.parametrize(
@@ -1327,10 +1327,15 @@ def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_i
     store, tmp_path
 ):
     rig = _rig(store, tmp_path)
-    responses = [rig.post() for _ in range(10)]
-    assert [response.status_code for response in responses] == [201] + [200] * 9
+    cv = _built(rig)["id"]
+    # Stored versions and refusals take no build token.
+    assert [rig.post().status_code for _ in range(10)] == [200] * 10
+    assert rig.post(body=_rebuild("cv_" + "0" * 32)).status_code == 404
+    rebuilds = [rig.post(body=_rebuild(cv)) for _ in range(9)]
+    assert {response.status_code for response in rebuilds} == {201}
 
-    refused = rig.post(body=_rebuild("cv_" + "0" * 32))
+    refused = rig.post(body=_rebuild(cv))
+    served = rig.post()
 
     assert refused.status_code == 429
     problem = refused.json()
@@ -1338,11 +1343,14 @@ def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_i
     assert refused.headers["retry-after"] == str(problem["retry_after"]) == "6"
     counts = [
         tuple(response.headers[f"x-ratelimit-{name}"] for name in ("limit", "remaining", "reset"))
-        for response in [*responses, refused]
+        for response in (rebuilds[-1], refused, served)
     ]
-    assert counts == [("10", str(9 - n), str(6 * (n + 1))) for n in range(10)] + [("10", "0", "60")]
-    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
-    assert rig.post(headers=_SIGNED_IN).status_code == 200
+    assert counts == [("60", "39", "21"), ("10", "0", "60"), ("60", "37", "23")]
+    assert served.status_code == 200
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(10,)]
+    assert _counted("build") == [10]
+    assert _counted("read-heavy") == []
+    assert rig.post(body=_rebuild(cv), headers=_SIGNED_IN).status_code == 201
 
 
 def _counted(metered_class: str) -> list[int]:
@@ -1376,7 +1384,7 @@ def test_a_caller_at_the_daily_build_limit_reads_and_joins_and_starts_nothing(st
     served, refused = rig.post(), unbuilt.post()
 
     assert (served.status_code, served.json()["id"]) == (200, cv)
-    assert served.headers["x-ratelimit-limit"] == "10"
+    assert served.headers["x-ratelimit-limit"] == "60"
     assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
     assert refused.headers["x-ratelimit-limit"] == str(limit)
     assert refused.headers["x-ratelimit-remaining"] == "0"
@@ -3316,7 +3324,7 @@ def test_an_anonymous_caller_is_refused_before_joining_a_signed_in_visitors_work
     monkeypatch.setattr(LiveJobStore, "join_live", unexpected_join)
     refused = rig.post(headers={"Prefer": "wait=0"})
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
-    assert refused.headers["x-ratelimit-remaining"] == "9"
+    assert refused.headers["x-ratelimit-remaining"] == "59"
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
 
 
@@ -3329,7 +3337,7 @@ def test_counted_dataset_routes_report_the_unspent_address_window_on_a_bad_token
     invalid = {"Authorization": "Bearer invalid"}
     for call, limit in (
         (lambda: client.post("/v2/datasets", json={}, headers=invalid), "20"),
-        (lambda: rig.post(headers=invalid), "10"),
+        (lambda: rig.post(headers=invalid), "60"),
     ):
         refused = call()
         assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
