@@ -691,7 +691,6 @@ def datasets_router(
         )
         event = Delivery(spec_id=found.dataset_id)
         _record_delivery_version(event, found)
-        event.rows_served = event.rows_available
         return _delivered(response, door="file_selector", event=event)
 
     return router
