@@ -100,6 +100,7 @@ from dfo_analysis_engine.spec.op_spec import (
 from dfo_analysis_engine.spec.steps import Step, TotalMembers
 from dfo_analysis_engine.verbs.aggregate import (
     AggregateGrid,
+    AggregateResult,
     CheckedAggregateInput,
     aggregate_grid,
     checked_aggregate_input,
@@ -109,12 +110,7 @@ from dfo_analysis_engine.verbs.compare import run_compare
 from dfo_analysis_engine.verbs.filter import run_filter
 from dfo_analysis_engine.verbs.growth import run_growth
 from dfo_analysis_engine.verbs.join import run_join
-from dfo_analysis_engine.verbs.leave_out import (
-    NO_HOLDERS,
-    Checked,
-    left_out_cells,
-    refuse_pooled_holders,
-)
+from dfo_analysis_engine.verbs.leave_out import Checked, refuse_pooled_holders
 from dfo_analysis_engine.verbs.rank import (
     CheckedRankInput,
     RankWindow,
@@ -210,7 +206,6 @@ def call_verb(
                 first,
                 inputs["right_frame_ref"],
                 max_rows=max_frame_rows,
-                replayed=covers == NO_HOLDERS,
             )
         case _:
             assert_never(op_spec)
@@ -304,7 +299,7 @@ def _finished(
             inputs=inputs,
             overlapping=overlapping,
         ),
-        left_out=_left_out_names(op_spec, frame, inputs),
+        left_out=_left_out_names(outcome.result, inputs),
         step=_step(
             op_spec,
             outcome,
@@ -316,16 +311,16 @@ def _finished(
     )
 
 
-def _left_out_names(op_spec: OpSpecVariant, frame: Frame, inputs: Sequence[Input]) -> LeftOutNames:
-    """The cells the sums behind each variable of the result `frame` took out
-    (`verbs.leave_out.LeftOutCells`): an `aggregate`'s own, with those of the inputs whose
-    variable the result keeps. A variable the verb writes is computed from every input's, so it
-    has those of them all."""
-    own = left_out_cells(op_spec.leave_out) if isinstance(op_spec, AggregateOpSpec) else frozenset()
+def _left_out_names(result: Any, inputs: Sequence[Input]) -> LeftOutNames:
+    """The members the sums behind each variable of the engine's `result` left out: an
+    `aggregate`'s own, with those of the inputs whose variable the result keeps. A variable the
+    verb writes is computed from every input's, so it has those of them all."""
+    leaving_out = result.leaving_out if isinstance(result, AggregateResult) else None
+    own = frozenset(() if leaving_out is None else leaving_out.members)
     if not own and not any(one.left_out for one in inputs):
         return {}
     kept = {variable for one in inputs for variable in distinct(one.frame.table, STAT_VAR_COLUMN)}
-    every = [cells for one in inputs for cells in one.left_out.values()]
+    every = [members for one in inputs for members in one.left_out.values()]
     taken = {
         variable: own.union(
             *(
@@ -334,9 +329,9 @@ def _left_out_names(op_spec: OpSpecVariant, frame: Frame, inputs: Sequence[Input
                 else every
             )
         )
-        for variable in distinct(frame.table, STAT_VAR_COLUMN)
+        for variable in distinct(result.frame.table, STAT_VAR_COLUMN)
     }
-    return {variable: cells for variable, cells in taken.items() if cells}
+    return {variable: members for variable, members in taken.items() if members}
 
 
 def result_facts(
@@ -1183,7 +1178,14 @@ def _refuse_two_omissions(left: Input, right: Input) -> None:
         distinct(right.frame.table, STAT_VAR_COLUMN)
     )
     for variable in sorted(shared):
-        sides = [one.left_out.get(variable, frozenset()) for one in (left, right)]
+        sides = [
+            {
+                (gone.column, cell)
+                for gone in one.left_out.get(variable, ())
+                for cell in gone.covered
+            }
+            for one in (left, right)
+        ]
         if sides[0] != sides[1]:
             raise AnalysisRefused(
                 Refusal.join_of_two_omissions(
@@ -1194,12 +1196,9 @@ def _refuse_two_omissions(left: Input, right: Input) -> None:
             )
 
 
-def _join(
-    op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int, replayed: bool
-) -> Outcome:
+def _join(op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int) -> Outcome:
     join_keys = canonical_columns(op_spec.join_keys, description="join_keys")
-    if not replayed:
-        _refuse_two_omissions(left, right)
+    _refuse_two_omissions(left, right)
     result = run_with_refusals(
         "join",
         lambda: run_join(

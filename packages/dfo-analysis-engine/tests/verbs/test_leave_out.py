@@ -871,3 +871,82 @@ def test_a_summed_rank_of_a_list_is_refused_only_where_it_pools_the_member_left_
     with pytest.raises(AnalysisRefused) as refused:
         evaluate(tree, roots, policy=policy)
     assert refused.value.code == "left_out_member_held"
+
+
+def _listed_then_pooled(frame: Frame, column: str, name: str, listed: Covers, now: Covers) -> Any:
+    """The sum over `frame` listed by `column` without `name`, which covers what `listed` says,
+    then pooled across `column` where the index says `now`."""
+    ref = _ROOT.model_dump(mode="json")
+    leave_out = with_coverage([{"column": column, "values": [name]}], listed, grouped=[column])
+    tree: dict[str, Any] = {"root": 0}
+    for parameters in (
+        {"group_by": [column, "time_period"], "leave_out": leave_out},
+        {"group_by": ["time_period"]},
+    ):
+        op_spec = build_op_spec(
+            {"verb": "aggregate", "frame_ref": ref, "aggregation": "sum", **parameters}
+        )
+        tree = {
+            "op_spec": json.loads(canonicalize_op_spec(op_spec)),
+            "inputs": {"frame_ref": tree},
+        }
+    roots = {0: RootFrame(ref=_ROOT, frame=frame)}
+    return evaluate(tree, roots, policy=Policy(covers=lambda _: now))
+
+
+def test_a_pooled_list_is_refused_under_the_name_left_out() -> None:
+    """The index no longer puts `B1` in the group, and gives the code that includes it."""
+    frame = _cells(_SECTOR, ("A1", "2024", 1), ("B1", "2024", 2), ("B", "2024", 5))
+    listed = _covering({"group": Covered(refs=frozenset({"A1", "B1"}), group=True)})
+    now = _covering(
+        {
+            "group": Covered(refs=frozenset({"A1"}), group=True),
+            "B1": Covered(held_by=frozenset({"B"})),
+        }
+    )
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _listed_then_pooled(frame, _SECTOR, "group", listed, now)
+
+    assert refused.value.code == "left_out_member_held"
+    assert {"member": "group", "held_by": ["B"]}.items() <= refused.value.refusal.fix.items()
+
+
+_ASIA_AND_KENYA = Covered(refs=frozenset({"dcid:asia", "dcid:country/KEN"}), group=True)
+
+
+@pytest.mark.parametrize(
+    ("name", "covered", "level", "held_by"),
+    [
+        ("dcid:asia", Covered(), "Continent", None),
+        ("dcid:asia", Covered(), "UNGeoRegion", ["dcid:africa"]),
+        ("dcid:both", _ASIA_AND_KENYA, "Continent", ["dcid:africa"]),
+    ],
+    ids=["one-level", "no-shared-level", "a-group-with-a-member-that-has-no-row"],
+)
+def test_a_list_of_regions_without_one_is_pooled_only_beside_regions_of_its_level(
+    name: str, covered: Covered, level: str, held_by: list[str] | None
+) -> None:
+    rows = [("dcid:africa", level, 1.0), ("dcid:asia", "Continent", 2.0)]
+    frame = Frame.build(
+        role_keys=[_PLACE, f"{_PLACE}_type"],
+        rows=[
+            {
+                "stat_var": "dcid:X",
+                _PLACE: place,
+                f"{_PLACE}_type": of_type,
+                "time_period": "2024",
+                "value": value,
+            }
+            for place, of_type, value in rows
+        ],
+    )
+    covers = _covering({name: covered})
+
+    if held_by is None:
+        assert _yearly(_listed_then_pooled(frame, _PLACE, name, covers, covers)) == {"2024": 1}
+        return
+    with pytest.raises(AnalysisRefused) as refused:
+        _listed_then_pooled(frame, _PLACE, name, covers, covers)
+    assert refused.value.code == "left_out_member_held"
+    assert {"member": name, "held_by": held_by}.items() <= refused.value.refusal.fix.items()

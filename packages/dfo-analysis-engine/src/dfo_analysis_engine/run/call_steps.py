@@ -213,7 +213,7 @@ def _aggregate(
                 absent.setdefault(one.column, []).append(one.member)
         if absent:
             params[WITHOUT_FIGURES_PARAM] = [
-                {"column": column, "values": members} for column, members in absent.items()
+                {"column": column, "values": list(members)} for column, members in absent.items()
             ]
     return build_step(
         op="aggregate",

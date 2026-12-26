@@ -153,6 +153,7 @@ from dfo_analysis_engine.verbs.aggregate import (
     UntypedCodeGroupError,
     refuse_untyped_code_groups,
 )
+from dfo_analysis_engine.verbs.leave_out import LeftOutMember
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains, is_interval, time_grain
 
 if TYPE_CHECKING:
@@ -266,9 +267,9 @@ class CarriedFacts:
 
 _UNKNOWN = CarriedFacts()
 
-type LeftOutNames = Mapping[str, frozenset[tuple[str, str]]]
-"""The `(column, name)` pairs left out of each variable's rows, by its `stat_var` cell. A
-variable no sum left members out of has no entry."""
+type LeftOutNames = Mapping[str, frozenset[LeftOutMember]]
+"""The members left out of each variable's rows, by its `stat_var` cell. A variable no sum left
+members out of has no entry."""
 
 
 @dataclass(frozen=True, kw_only=True)
