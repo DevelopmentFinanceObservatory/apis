@@ -276,7 +276,7 @@ REASON='The 2021 figure for Kenya is wrong at the source'
 datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON" --serving "${SERVING:?}" --dry-run
 ```
 
-A good answer has the line `== datasets_takedown_planned` and ends with `exit 0` or `exit 4`. Exit 4 is common: the run lists other versions for you to read in step 6. For any other exit, go to [its section](#what-each-exit-status-means).
+A good answer has the line `== datasets_takedown_planned` and ends with `exit 0` or `exit 4`. Exit 4 is common: the run lists other versions for you to read in step 6, or something in `not_done` will be left after the run. Exit 0 means that the reports found nothing that the run would leave, though a write that fails during the run can still change its exit. Exit 1 with `live share slots` in `not_done` means that the run would refuse until you [choose](#live-charts-that-a-takedown-withdraws). For any other exit, go to [its section](#what-each-exit-status-means).
 
 Read these fields of `datasets_takedown_planned`, in this order:
 
@@ -428,7 +428,9 @@ Go to step 8. Exit 0 has [limits](#what-exit-0-does-not-prove).
 
 Look for the line `datasets_version_taken_down`. If it is there, the version is closed and a later part failed. If the line is not there, the version can still be public, so check it with `rows "$VERSION"`.
 
-Without that line, read `error` on the `datasets_maintenance_failed` line:
+After a dry run that wrote `datasets_takedown_planned`, read `not_done` on that line instead: it names what could not be read, or the live charts for which the run would refuse.
+
+Without either line, read `error` on the `datasets_maintenance_failed` line:
 
 | `error` says | Do this |
 | --- | --- |
@@ -466,7 +468,7 @@ The API refuses the version, but one of its files was written again after the ru
 
 ### Exit 4: something is left for you
 
-The version is closed. The last line, `datasets_takedown_unfinished`, has `not_done` with what is left, `next` with the steps, and `command` to repeat after them. Find each `next` entry here by its words. After a dry run there is no such line, so use `standing_versions` as in step 6, and `not_closed`.
+The version is closed. The last line, `datasets_takedown_unfinished`, has `not_done` with what is left, `next` with the steps, and `command` to repeat after them. Find each `next` entry here by its words. After a dry run nothing is closed and there is no such line: `not_done` on the `datasets_takedown_planned` line says what the run would leave.
 
 #### `--accept-standing DATASET accepts the N versions of it`
 

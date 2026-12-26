@@ -316,23 +316,43 @@ def test_a_repeat_after_the_daily_delete_names_what_the_first_run_named(
     assert (first, status, taken["standing_versions"]) == (4, 4, {grouping: "equal_digest"})
 
 
+# The `command` fixture replaces it.
+_REFUSES_LIVE_SLOTS = upkeep._refuses_live_slots
+
+
 def _one_old_card(store, versions) -> list[str]:
     return ["cmp_1"]
 
 
-@pytest.mark.parametrize("path", ["v2", "api"])
 @pytest.mark.parametrize(
-    ("left", "exit_status", "said"),
+    ("path", "left", "planned", "exit_status", "said"),
     [
-        ("nothing", 0, None),
-        ("old-card", 4, "old cards (cmp_)"),
-        ("edge", 4, "copies cached at the edge"),
-        ("files-unread", 1, "files left in the buckets"),
-        ("write-failed", 1, "files could not be listed or overwritten"),
+        (path, *case)
+        for path in ("v2", "api")
+        for case in (
+            ("nothing", 0, 0, None),
+            ("old-card", 4, 4, "old cards (cmp_)"),
+            ("components-off", 4, 4, "copies cached at the edge"),
+            ("files-unread", 1, 1, "files left in the buckets"),
+            # A dry run cannot know what a write will leave.
+            ("write-failed", 0, 1, "files could not be listed or overwritten"),
+            ("slots-unscheduled", 1, 1, "withdraw these live share slots for good"),
+        )
+        # No component draws on a version behind /api.
+        if (path, case[0]) != ("api", "slots-unscheduled")
     ],
 )
 def test_a_run_that_says_it_is_unfinished_never_exits_0(
-    store, buckets, command, publish, monkeypatch: pytest.MonkeyPatch, path, left, exit_status, said
+    store,
+    buckets,
+    command,
+    publish,
+    monkeypatch: pytest.MonkeyPatch,
+    path,
+    left,
+    planned,
+    exit_status,
+    said,
 ):
     dataset = _posted(store, _OPEN)
     down = (
@@ -344,6 +364,13 @@ def test_a_run_that_says_it_is_unfinished_never_exits_0(
         monkeypatch.setattr(upkeep, "old_cards_on", _one_old_card)
     elif left == "files-unread":
         monkeypatch.setattr(upkeep, "_report_api_files", lambda *_: ({}, False))
+    elif left == "components-off":
+        monkeypatch.setattr(upkeep, "drawn_components", lambda store, versions: 1)
+    elif left == "slots-unscheduled":
+        monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "false")
+        monkeypatch.setattr(upkeep, "_refuses_live_slots", _REFUSES_LIVE_SLOTS)
+        slots = {"live_slots_unscheduled": 1, "live_slots_lost": 0}
+        monkeypatch.setattr(upkeep, "_planned_slots", lambda store, versions: slots)
     elif left == "write-failed":
         name = "take_down_api" if path == "api" else "take_down"
         take_down = getattr(upkeep, name)
@@ -354,12 +381,23 @@ def test_a_run_that_says_it_is_unfinished_never_exits_0(
 
         monkeypatch.setattr(upkeep, name, failing)
 
-    status, lines = command(buckets, down, components=left != "edge")
+    components = left != "components-off"
+    status, lines = command(buckets, down, dry_run=True, components=components)
+    foretold = _line(lines, "datasets_takedown_planned")["not_done"]
+    assert (status, bool(foretold)) == (planned, planned != 0)
 
-    not_done = [each for line in lines for each in line.get("not_done", ())]
-    assert (status, len(not_done)) == (exit_status, 0 if said is None else 1)
-    assert (lines[-1]["event"] == "datasets_takedown_unfinished") is (said is not None)
-    assert said is None or said in not_done[0]
+    status, lines = command(buckets, down, components=components)
+
+    refused = left == "slots-unscheduled"
+    key = "error" if refused else "not_done"
+    not_done = [lines[-1][key]] if refused else lines[-1].get(key, [])
+    count = 0 if said is None else 2 if (path, left) == ("v2", "components-off") else 1
+    assert (status, len(not_done)) == (exit_status, count)
+    ends = "datasets_maintenance_failed" if refused else "datasets_takedown_unfinished"
+    assert (lines[-1]["event"] == ends) is (said is not None)
+    assert said is None or said in not_done[-1]
+    if planned:
+        assert [each.removeprefix("nothing was written: ") for each in not_done] == foretold
 
 
 @pytest.mark.parametrize("digest", [None, "f" * 64], ids=["missing", "wrong"])
