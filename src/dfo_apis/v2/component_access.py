@@ -63,12 +63,6 @@ def owner_model(owner: tuple[OwnerKind | None, str | None] | None) -> Owner | No
     return Owner(kind=kind, subject=subject) if kind is not None and subject is not None else None
 
 
-def keeps_versions(owner: Owner | None) -> bool:
-    """Whether the versions that components of `owner` draw are kept, which those of a guest's
-    components and of components without an owner are not."""
-    return owner is not None and owner.kind != "guest"
-
-
 def actor_key(caller: V2Caller) -> str:
     identity = component_owner(caller)
     return f"{identity[0]}:{identity[1]}" if identity else f"mcp:{caller.key}"
