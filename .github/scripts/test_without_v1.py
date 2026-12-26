@@ -22,6 +22,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as work:
         source = Path(work).resolve() / "src"
         shutil.copytree(root / "src", source, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(root / "corpus", source.parent / "corpus")
         for entry in entries:
             path = source / entry.relative_to("src")
             if source not in path.resolve().parents:

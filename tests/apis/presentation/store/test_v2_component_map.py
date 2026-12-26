@@ -64,7 +64,6 @@ from tests.apis.datasets.test_component_retention_live import (
 from tests.apis.maintenance._holder_guide import holder_queries
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
 from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
-from tests.apis.presentation.shares.test_shares_door import Allowances
 from tests.apis.presentation.store.conftest import none_withdrawn
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -164,6 +163,8 @@ def _share(
 
 
 def _legacy_client(presentation):
+    from tests.apis.presentation.shares.test_shares_door import Allowances
+
     surface = presentation_surface(
         frame_store=FakeFrameStore(),
         revision_store=FakeRevisionStore(),
