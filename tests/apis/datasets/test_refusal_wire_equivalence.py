@@ -42,7 +42,6 @@ from dfo_apis.datasets.doors.computed.recipe import (
 from dfo_apis.datasets.doors.meta import OperationFailed, OperationNotFound
 from dfo_apis.datasets.doors.minting.definition import (
     DefinitionBackpressure,
-    StoredTraceMissingResolvedStatVars,
 )
 from dfo_apis.datasets.doors.minting.refresh import (
     FrameNotRefreshable,
@@ -65,6 +64,7 @@ from dfo_apis.datasets.serving.heads.heads import (
 from dfo_apis.datasets.serving.heads.heads import (
     SpecNotFound as DefinitionSpecNotFound,
 )
+from dfo_apis.datasets.serving.reads.definition_deps import StoredTraceMissingResolvedStatVars
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.codes.materialise import (
     CapabilityUnavailable,

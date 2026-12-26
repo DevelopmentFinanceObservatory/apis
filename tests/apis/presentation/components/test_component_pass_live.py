@@ -13,9 +13,9 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from dfo_apis.datasets.doors.minting import definition as definition_module
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.execution import definition as definition_module
 from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished, VersionExpired
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -81,7 +81,7 @@ _NOW = datetime.now(UTC) - timedelta(hours=2)
 _OLD_KINDS = ("build", "xlsx", "bundle", "pass")
 
 
-def _component(presentation, store, copies, owner, *, drawn_on=_A, series="region"):
+def _component(presentation, store, copies, owner, *, drawn_on=_A, series="region", published=True):
     return writer_fixtures._write(
         presentation,
         store,
@@ -91,7 +91,7 @@ def _component(presentation, store, copies, owner, *, drawn_on=_A, series="regio
             dedup_key="live",
             owner=owner,
             address_key="ip" if owner is None else None,
-            editing_state={"kind": "line", "published": True, "select": {"series": series}},
+            editing_state={"kind": "line", "published": published, "select": {"series": series}},
             source_dataset=_DATASET,
             drawn_on=drawn_on,
         ),
@@ -99,35 +99,27 @@ def _component(presentation, store, copies, owner, *, drawn_on=_A, series="regio
 
 
 @pytest.mark.parametrize(
-    ("owner", "held"),
+    ("owner", "published"),
     [
-        (Owner(kind="user", subject="account"), True),
+        (Owner(kind="user", subject="account"), False),
+        (Owner(kind="guest", subject="visitor"), True),
         (Owner(kind="guest", subject="visitor"), False),
-        (None, False),
         (None, True),
     ],
-    ids=["account", "guest", "tokenless", "ownerless-held"],
+    ids=["account", "guest", "guest-unpublished", "tokenless"],
 )
 def test_independent_publication_switches_twice_and_records_fallback(
-    presentation, store, copies, owner, held, monkeypatch
+    presentation, store, copies, owner, published, monkeypatch
 ):
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
     jobs = LiveJobStore(store=store, backlog_max=20)
     assert _publish(store, copies, jobs, _A).component_pass_job is None
-    item = _component(presentation, store, copies, owner)
-    if owner is None and held:
-        # A card mapped from a share keeps its drawing without an owner.
-        with store.transaction() as tx:
-            tx.execute(
-                "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
-                "VALUES (%s, 'component', %s)",
-                (_A, item.component_id),
-            )
-            tx.execute(
-                "UPDATE datasets.component_hold SET drawn = ARRAY[%s] WHERE component_id = %s",
-                (_A, item.component_id),
-            )
+    item = _component(presentation, store, copies, owner, published=published)
+    # An unpublished component of a guest is the one that keeps nothing.
+    held = published or (owner is not None and owner.kind == "user")
+    expected = {("component", item.component_id)} if held else set()
+    assert _holders(store, _A) == expected
     _run(presentation, store, copies, jobs, _publish(store, copies, jobs, _B, step=1))
     _run(presentation, store, copies, jobs, _publish(store, copies, jobs, _C, step=2))
     row = writer_fixtures._component(presentation, item.component_id)
@@ -135,7 +127,6 @@ def test_independent_publication_switches_twice_and_records_fallback(
     assert row["current_revision"] == 1
     assert [entry["version"] for entry in row["history"]] == [_C, _B, _A]
     assert _holders(store, _A) == _holders(store, _B) == set()
-    expected = {("component", item.component_id)} if held else set()
     assert _holders(store, _C) == expected
 
     _run(
@@ -196,7 +187,7 @@ def test_daily_refresh_and_old_worker_compatibility(presentation, store, copies,
     _run(presentation, store, copies, jobs, publication)
     row = writer_fixtures._component(presentation, item.component_id)
     assert row["drawn_on"] == _C
-    assert _holders(store, _C) == set()
+    assert _holders(store, _C) == {("component", item.component_id)}
 
 
 def test_a_block_leaves_a_card_on_a_version_that_stands_as_it_was(

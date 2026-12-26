@@ -5,11 +5,10 @@ on:
   # updating to dev's latest tip, so a merged tree can be one that no pull
   # request run tested, and the push run tests it. A merged tree that a run
   # already passed has a record, and the push run skips the suite (see the
-  # `passed-tree` job). The push run is also the run deploy-dev.yml waits on,
-  # and when its shards run it records the test durations they split by. main
-  # moves either by fast-forward to a dev commit that already ran here or
-  # through a pull request whose own run tested the merge, so a push there
-  # runs nothing.
+  # `passed-tree` job). The push run is also the run deploy-dev.yml and
+  # deploy-v2.yml wait on. main moves either by fast-forward to a dev commit
+  # that already ran here or through a pull request whose own run tested the
+  # merge, so a push there runs nothing.
   push:
     branches: [dev, v2]
   pull_request:
@@ -64,8 +63,8 @@ jobs:
   # and skips when it reports `passed == 'true'`. GitHub counts a skipped
   # required check as satisfied, which is the intent here: `lint` and
   # `docker` skip, and `test` passes on the record. A squash merge of a PR
-  # that was level with dev has the tree the PR's run tested, so its push run
-  # ends in seconds and deploy-dev.yml starts on it.
+  # that was level with dev or v2 has the tree the PR's run tested, so its push
+  # run ends in seconds and the deployment starts on it.
   #
   # Those jobs skip on this job's `passed` output and nothing else about it,
   # and only 'true' skips them. A lookup that fails leaves the output empty, and
@@ -108,32 +107,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           REPO_ID: ${{ github.repository_id }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ github.base_ref || github.ref_name }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: python3 .github/scripts/passed_tree.py lookup
 
-      # Every shard of a run has to split the test files by one durations file,
-      # and so does a shard that "Re-run failed jobs" runs alone hours later. A
-      # shard splitting by a newer file leaves out files it held the first
-      # time, and no other shard runs them. So this job reads the durations
-      # once and hands them to the shards as an artifact, and a shard fails
-      # without it. They are the per-test durations of a push to dev or v2
-      # whose shards ran (the `test` job saves them). The key matches only on
-      # a re-run of that push, so restore-keys takes the newest entry of the
-      # first ref that has one: the run's own, then a PR's base branch, then
-      # dev, the default branch.
-      - name: Restore recorded test durations
+      # Every shard of a run has to split the tests by one durations file, and so
+      # does a shard that "Re-run failed jobs" runs alone hours later. A shard
+      # splitting by a newer file leaves out tests it held the first time, and
+      # no other shard runs them. So this job reads the durations once and hands
+      # them to the shards as an artifact, and a shard fails without it. They
+      # are the newest per-test durations a run of this repository recorded (the
+      # `test` job uploads them), a pull request's run included and a fork's
+      # left out. With none that can be read the shards get empty records and
+      # split without them. They decide which shard runs a test and nothing else.
+      - name: Read the recorded test durations
         if: ${{ !cancelled() && steps.lookup.outputs.passed != 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .test_durations
-          key: test-durations-${{ github.sha }}
-          restore-keys: test-durations-
-
-      # With no entry the shards get an empty record and split by path alone.
-      - name: Record that no durations exist
-        if: ${{ !cancelled() && steps.lookup.outputs.passed != 'true' }}
-        run: test -f .test_durations || echo '{}' > .test_durations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+        run: python3 .github/scripts/passed_tree.py durations
 
       # A day covers a re-run of failed jobs. Later, a shard fails on the
       # missing artifact and "Re-run all jobs" uploads a fresh one.
@@ -142,7 +135,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shard-split-durations
-          path: .test_durations
+          path: |
+            .test_durations
+            .live_durations
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
@@ -194,10 +189,10 @@ jobs:
   # across machines instead of adding cores to one keeps every shard inside a
   # fresh runner, so one shard's xdist workers never compete with another
   # shard's for memory. `ubuntu-latest` in a public repository is a 4 vCPU /
-  # 16 GB runner, which gives `-n auto` four workers. Eight shards because five
-  # ran a median of 11 minutes and up to 16, the slowest shard sets the run's
-  # wall time, and timing-sensitive tests fail on a shard that long. The `test`
-  # job's durations merge counts one file per shard, so its literal 8 changes
+  # 16 GB runner, which gives `-n auto` four workers. The slowest shard sets the
+  # run's wall time, and timing-sensitive tests fail on a long one. Twelve
+  # shards hold about 215 seconds of tests each when balanced. The `test` job's
+  # durations merge counts one file per shard, so its literal 12 changes
   # with this matrix (tests/ci/test_ci_workflow.py checks the two agree).
   # `fail-fast: false` because a failing shard should not
   # cancel the others: one run reporting every failure costs less than two runs
@@ -214,7 +209,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4, 5, 6, 7, 8]
+        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -247,12 +242,12 @@ jobs:
         # interleave output and break pdb. `--shard` runs this group's test
         # files and imports no others (tests/file_shards.py), and
         # `strategy.job-total` is the matrix length above. A file with no test
-        # in the restored durations goes by a checksum of its path, so files
-        # added since those were saved shift the balance only slightly.
+        # in the downloaded durations goes by a checksum of its path, so files
+        # added since those were recorded shift the balance only slightly.
         # `--dist worksteal` lets an idle worker take tests queued behind a
         # slow one on another worker, which the default `load` leaves waiting.
         # `--clean-durations` rewrites the file with the timings of this
-        # shard's tests alone, so the `test` job's union of the eight files
+        # shard's tests alone, so the `test` job's union of the shards' files
         # holds every current test and none that was deleted. `tests` is named
         # because testpaths also lists the engine package's tests, which the
         # `--shard` hook in tests/conftest.py does not split.
@@ -264,21 +259,23 @@ jobs:
           --store-durations --clean-durations
           -o faulthandler_timeout=900 -o faulthandler_exit_on_timeout=true tests
 
+      # The timings only balance later runs, so failing to save them fails no shard.
       - name: Upload this shard's durations
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/v2')
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-durations-${{ matrix.group }}
           path: .test_durations
           include-hidden-files: true
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
-  # The suites and checks the shards leave out, each run once. A job of their
-  # own keeps them from lengthening one shard. `test` needs this job and fails
-  # unless it succeeded, because branch protection requires `test` and does not
-  # name this job. This job has no matrix, so a step condition on `matrix.group`
-  # would be false and skip the step without failing.
+  # The suites and checks the shards and `contract-tools` leave out, each run
+  # once. A job of their own keeps them from lengthening one shard. `test` needs
+  # this job and fails unless it succeeded, because branch protection requires
+  # `test` and does not name this job. This job has no matrix, so a step
+  # condition on `matrix.group` would be false and skip the step without failing.
   test-extras:
     needs: passed-tree
     if: >-
@@ -304,9 +301,6 @@ jobs:
 
       - name: Install dependencies
         run: uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups --group test
-
-      - name: Exercise v2 with the legacy packages removed
-        run: uv run pytest -q -n auto --dist worksteal tests/apis/v2 tests/apis/app/test_v2_without_v1_doors.py
 
       # The whole bank runs here so the normal CI result covers it.
       # Configure the digest only after clearing the archive for PR authors.
@@ -355,6 +349,35 @@ jobs:
       - name: Check the served schema, mirror and v2 preview
         run: uv run --no-sync bash contract/tools/check_preview.sh
 
+  # The tests of the contract validators, in a job of their own because they take
+  # about as long as the rest of `test-extras`. `test` needs this job and fails
+  # unless it succeeded.
+  contract-tools:
+    needs: passed-tree
+    if: >-
+      !cancelled() &&
+      needs.passed-tree.outputs.passed != 'true' &&
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # test_validator_baseline.py reads the repository's Git history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies
+        run: uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups --group test
+
       - name: Run the moved contract validator tests
         run: uv run pytest -q -n auto contract/tools/tests
 
@@ -383,7 +406,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [passed-tree, test-shard, test-extras, live-stores, package-install]
+    needs: [passed-tree, test-shard, test-extras, contract-tools, live-stores, package-install]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -392,10 +415,11 @@ jobs:
           PASSED: ${{ needs.passed-tree.outputs.passed }}
           SHARDS: ${{ needs.test-shard.result }}
           EXTRAS: ${{ needs.test-extras.result }}
+          CONTRACT: ${{ needs.contract-tools.result }}
           LIVE: ${{ needs.live-stores.result }}
           PACKAGES: ${{ needs.package-install.result }}
         run: |
-          if [ "$PASSED" = "true" ] && [ "$SHARDS" = "skipped" ] && [ "$EXTRAS" = "skipped" ] && [ "$LIVE" = "skipped" ] && [ "$PACKAGES" = "skipped" ]; then
+          if [ "$PASSED" = "true" ] && [ "$SHARDS" = "skipped" ] && [ "$EXTRAS" = "skipped" ] && [ "$CONTRACT" = "skipped" ] && [ "$LIVE" = "skipped" ] && [ "$PACKAGES" = "skipped" ]; then
             echo "this tree has a record of passing; see the passed-tree job"
             exit 0
           fi
@@ -409,6 +433,10 @@ jobs:
           fi
           if [ "$EXTRAS" != "success" ]; then
             echo "test-extras reported: $EXTRAS"
+            exit 1
+          fi
+          if [ "$CONTRACT" != "success" ]; then
+            echo "contract-tools reported: $CONTRACT"
             exit 1
           fi
           if [ "$LIVE" != "success" ]; then
@@ -430,43 +458,65 @@ jobs:
         if: needs.passed-tree.outputs.passed == 'true'
         with:
           version: "0.13.13"
+      # UV_NO_SYNC holds for this workflow, so `uv run` installs nothing, and the
+      # identity rules check imports the project's packages.
+      - name: Install the packages the cached registry check imports
+        if: needs.passed-tree.outputs.passed == 'true'
+        run: uv sync --frozen --no-default-groups
       - name: Check codes and invariants against this event's baseline
         if: needs.passed-tree.outputs.passed == 'true'
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash contract/tools/validate_all.sh "$BASE" --registry-only
 
-      # A push to dev or v2 whose shards ran saves their timings for the next runs
-      # to split by; a push that passed on a record has none to save. The
-      # count of 8 is test-shard's matrix length, written out because this job
-      # cannot read another job's matrix.
+      # A run whose suites passed uploads their timings for later runs to split
+      # by; a run that passed on a record has none. The shards' and the live
+      # stores' timings stay in two files, because a live test also runs in a
+      # shard, where it skips in no time. The counts are test-shard's matrix
+      # length and three suites for each of migrations.yml's shards, written out
+      # because this job cannot read another job's matrix. The timings only
+      # balance shards, so failing to save them fails no run.
       - name: Download the shards' durations
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/v2') && needs.test-shard.result == 'success'
+        if: needs.test-shard.result == 'success'
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: test-durations-*
+          pattern: "*-durations-*"
 
       - name: Merge the shards' durations
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/v2') && needs.test-shard.result == 'success'
+        id: merge
+        if: needs.test-shard.result == 'success'
+        continue-on-error: true
         run: |
           python3 - <<'PY'
           import json, pathlib, sys
-          files = sorted(pathlib.Path().glob("test-durations-*/.test_durations"))
-          if len(files) != 8:
-              sys.exit(f"expected one durations file per shard, found {len(files)}")
-          merged = {}
-          for path in files:
-              merged.update(json.loads(path.read_text()))
-          pathlib.Path(".test_durations").write_text(json.dumps(merged, sort_keys=True))
-          print(f"merged {len(merged)} test durations from {len(files)} shards")
+          for target, pattern, count in (
+              (".test_durations", "test-durations-*/.test_durations", 12),
+              (".live_durations", "live-durations-*/*.durations", 30),
+          ):
+              files = sorted(pathlib.Path().glob(pattern))
+              if len(files) != count:
+                  sys.exit(f"expected {count} files for {target}, found {len(files)}")
+              merged = {}
+              for path in files:
+                  merged.update(json.loads(path.read_text()))
+              pathlib.Path(target).write_text(json.dumps(merged, sort_keys=True))
+              print(f"merged {len(merged)} test durations from {len(files)} files into {target}")
           PY
 
-      - name: Save the merged durations
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/v2') && needs.test-shard.result == 'success'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Upload the merged durations
+        if: steps.merge.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: .test_durations
-          key: test-durations-${{ github.sha }}
+          name: recorded-test-durations
+          path: |
+            .test_durations
+            .live_durations
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
 
   install:
     # Verifies the dependency resolves and installs from a clean environment
@@ -915,7 +965,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [passed-tree, lint, test-shard, test-extras, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
+    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -950,9 +1000,11 @@ jobs:
   # and the commit it checked out (.github/scripts/passed_tree.py). GitHub
   # signs the token's claims, which name that commit and the commit this
   # workflow file came from, so a record vouches only for a tree whose own
-  # ci.yml ran on it. A pull request into a branch other than dev restores
-  # caches that branch's own runs saved, so its run writes no record and the
-  # lookup refuses a token from one. The `if` names every job's result because
+  # ci.yml ran on it. The lookup accepts a token only from a push to the branch
+  # it tests or a pull request into that branch, and pushes run on dev and v2
+  # alone, so a pull request into any other branch writes no record. One into v2
+  # looks for no record, which leaves the lookup's `passed` output empty, so the
+  # `if` asks that it is not 'true'. The `if` names every job's result because
   # a job that skipped, as each does on a draft, tested nothing. A run that
   # passed on a record writes none, so every record comes from a run that ran
   # the suite. A re-run writes none either, and the lookup refuses a token
@@ -964,14 +1016,15 @@ jobs:
   # keeps a failed upload from failing a run whose suite passed.
   record-passed-tree:
     continue-on-error: true
-    needs: [passed-tree, lint, test-shard, test-extras, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
+    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
     if: >-
       github.run_attempt == 1 &&
-      (github.event_name == 'push' || github.base_ref == github.event.repository.default_branch) &&
-      needs.passed-tree.outputs.passed == 'false' &&
+      (github.event_name == 'push' || github.base_ref == 'dev' || github.base_ref == 'v2') &&
+      needs.passed-tree.outputs.passed != 'true' &&
       needs.lint.result == 'success' &&
       needs.test-shard.result == 'success' &&
       needs.test-extras.result == 'success' &&
+      needs.contract-tools.result == 'success' &&
       needs.live-stores.result == 'success' &&
       needs.test.result == 'success' &&
       needs.install.result == 'success' &&

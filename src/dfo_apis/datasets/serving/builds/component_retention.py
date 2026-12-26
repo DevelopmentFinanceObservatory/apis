@@ -9,12 +9,18 @@ fence and checks the reserved attempt and active component in that transaction.
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date
 from functools import partial
 from typing import Literal, cast
 
+from dfo_apis.datasets.admission.allowance import AllowanceExhausted
+from dfo_apis.datasets.admission.retention_admission import (
+    OpenPinBudgetExhausted,
+    PinBudgetExhausted,
+    PinUnitHeld,
+)
 from dfo_apis.datasets.serving.builds import keeping, permanent_bytes
 from dfo_apis.datasets.serving.operations.jobs import insert_pass_job, pass_fingerprint
 from dfo_apis.stores.artifacts.named import NamedCopies
@@ -27,10 +33,13 @@ from dfo_apis.stores.database import (
 from dfo_apis.stores.database.component_counts import Count
 from dfo_apis.stores.database.component_counts import CountRefused as CountRefused
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import Withdrawal
+from dfo_apis.stores.database.v2_versions import HoldCharge, Withdrawal
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 type SettlementState = Literal["settled", "refunded", "withdrawn"]
+type Spend = Callable[[Transaction], HoldCharge | None]
+
+_PINS_SPENT = (PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted, PinUnitHeld)
 
 
 class ComponentWithdrawn(Exception):
@@ -114,13 +123,24 @@ def check_sources(store: DatasetStore, versions: Sequence[str]) -> None:
 
 
 def reserve(
-    store: DatasetStore, copies: NamedCopies, *, write: Write, deadline: float | None = None
+    store: DatasetStore,
+    copies: NamedCopies,
+    *,
+    write: Write,
+    spend: Spend | None = None,
+    deadline: float | None = None,
 ) -> None:
     """Charge and record every planned `hold` row, then copy and keep its versions.
 
     Retry the same intent after an unfinished keep. After cancellation the same
     intent can neither charge nor write another `hold` row. Every connection borrow, the keeps'
     included, ends by `deadline`, a `time.monotonic` instant, when one is given.
+
+    `spend` pays for each new pinned copy (`keeping.keep`). A version it refuses is left out,
+    with the inputs that only that version needs, and the write goes on with the others. A
+    version that is kept already costs nothing, so a refusal never lets one go. A
+    `keep_existing` write of a component that keeps its drawing pays nothing, since the version
+    it lets go paid.
     """
     with store.transaction(deadline=deadline) as tx:
         component = _lock_component(tx, write.component_id)
@@ -153,19 +173,31 @@ def reserve(
         else:
             raise ReservationCancelled(write.intent_key)
 
+    if write.keep_existing and component["drawn"]:
+        spend = None
+    if spend is not None:
+        # The sources come first, so that no unit is spent on the inputs of a refused one.
+        kept = sorted(kept, key=lambda version_id: version_id not in write.versions)
+    left_out: set[str] = set()
     for version_id in kept:
+        if version_id in left_out:
+            continue
         try:
             keeping.keep(
                 store,
                 copies,
                 version_id=version_id,
                 holder=keeping.Holder("component_attempt", write.intent_key),
+                spend=spend,
                 before_hold=partial(_require_active_reservation, write=write),
                 deadline=deadline,
             )
         except (keeping.VersionExpired, keeping.VersionUnknown):
-            if not _drop_saved_input(store, write=write, version_id=version_id, deadline=deadline):
+            if not _is_spare_input(store, write=write, version_id=version_id, deadline=deadline):
                 raise
+            left_out |= _leave_out(store, write=write, version_id=version_id, deadline=deadline)
+        except _PINS_SPENT:
+            left_out |= _leave_out(store, write=write, version_id=version_id, deadline=deadline)
 
 
 def settle(
@@ -176,6 +208,7 @@ def settle(
     outcome: Literal["committed", "lost"],
     page_roots: tuple[str, ...] | None = None,
     checked: bool = True,
+    release: bool = False,
     deadline: float | None = None,
 ) -> Settlement:
     """Record the Presentation outcome once and release superseded or provisional `hold` rows.
@@ -184,8 +217,8 @@ def settle(
     outcome checks for takedowns before updating the newest drawn state or citing.
     A page keeps the inputs reachable from its surviving frame references. An unchecked write
     (`Write.checked`) settles without reading its versions and leaves the draw, its `hold` rows
-    and the live subscription as they are. The connection
-    borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
+    and the live subscription as they are. With `release` it lets the `hold` rows go. The
+    connection borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
     """
     total = None
     with store.transaction(deadline=deadline) as tx:
@@ -224,7 +257,13 @@ def settle(
             result = Settlement(cast(SettlementState, row["state"]), withdrawal)
         else:
             result, total = _finish_reservation(
-                tx, component, row, outcome=outcome, page_roots=page_roots, checked=checked
+                tx,
+                component,
+                row,
+                outcome=outcome,
+                page_roots=page_roots,
+                checked=checked,
+                release=release,
             )
             tx.execute(
                 "UPDATE datasets.component_settlement SET state = %s, withdrawn_version = %s "
@@ -359,24 +398,38 @@ def _keep_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]
     return versions, v2_versions.saved_frames(tx, write.versions).holds
 
 
-def _drop_saved_input(
+def _is_spare_input(
     store: DatasetStore, *, write: Write, version_id: str, deadline: float | None
 ) -> bool:
-    """Leave an input of a saved source out of the reservation when it can no longer be copied.
-    Return whether the write can go without it."""
+    """Whether the write can go without a version that can no longer be copied, as it can without
+    an input of a saved source."""
     if write.moving:
         # A guest move starts a new attempt that excludes the version.
         return False
     with store.transaction(deadline=deadline) as tx:
         _require_active_reservation(tx, write=write)
-        if version_id in _required_versions(tx, write):
-            return False
-        tx.execute(
-            "UPDATE datasets.component_settlement "
-            "SET kept_versions = array_remove(kept_versions, %s) WHERE intent_key = %s",
-            (version_id, write.intent_key),
+        return version_id not in _required_versions(tx, write)
+
+
+def _leave_out(
+    store: DatasetStore, *, write: Write, version_id: str, deadline: float | None
+) -> set[str]:
+    """Take `version_id` out of the versions the reservation keeps, and with a source the inputs
+    that no other kept source needs. Return the versions left out."""
+    with store.transaction(deadline=deadline) as tx:
+        _require_active_reservation(tx, write=write)
+        row = _lock_settlement(tx, write.component_id, write.intent_key)
+        assert row is not None
+        before = set(cast(list[str], row["kept_versions"]))
+        rest = before - {version_id}
+        kept = rest.intersection(
+            v2_versions.input_closure(tx, sorted(rest.intersection(write.versions)))
         )
-    return True
+        tx.execute(
+            "UPDATE datasets.component_settlement SET kept_versions = %s WHERE intent_key = %s",
+            (sorted(kept), write.intent_key),
+        )
+    return before - kept
 
 
 def _move_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]:
@@ -598,6 +651,7 @@ def _finish_reservation(
     outcome: Literal["committed", "lost"],
     page_roots: tuple[str, ...] | None,
     checked: bool,
+    release: bool,
 ) -> tuple[Settlement, int | None]:
     if outcome == "lost":
         recorded = cast(dict[str, dict[str, int]], row["counts"])
@@ -618,6 +672,11 @@ def _finish_reservation(
             tx.execute(
                 "UPDATE datasets.component_hold SET drawn_seq = %s WHERE component_id = %s",
                 (_settled_through(tx, component_id, seq), component_id),
+            )
+        if release:
+            tx.execute(
+                "UPDATE datasets.component_hold SET drawn = '{}' WHERE component_id = %s",
+                (component_id,),
             )
         return Settlement("settled"), None
 

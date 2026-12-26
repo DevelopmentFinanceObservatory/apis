@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Record that a tree passed CI, and look such a record up.
+"""Record that a tree passed CI, look such a record up, and read recorded test durations.
 
 ci.yml's `record-passed-tree` job runs `record` once every suite job has succeeded, and
-its `passed-tree` job runs `lookup` ahead of every suite job. Both run inside a checkout of the
-commit under test, on the runner's own Python with the standard library alone.
+its `passed-tree` job runs `lookup`, then `durations`, ahead of every suite job. All run
+inside a checkout of the commit under test, on the runner's own Python with the standard
+library alone.
 
 A tree hash names the content of every tracked file, the workflow and the lock file
 included, so two commits with one tree give CI the same tracked inputs. A squash merge of
@@ -24,18 +25,18 @@ recorded a tree therefore ran the workflow file that tree holds, on that tree. A
 another branch can upload an artifact of any name, and its token names its own commit.
 
 A run also restores Actions caches, which a tree hash leaves unnamed. The token must
-therefore come from a push to the default branch or a pull request into it. Those runs
-restore caches saved on the default branch and, for a pull request, by that pull request's
-own earlier runs. The token must also come from a run's first attempt, so a job re-run
-weeks later mints no record for an old tree.
+therefore come from a push to the branch under test or a pull request into it. Those runs
+restore caches saved on that branch or the default one and, for a pull request, by that
+pull request's own earlier runs. The token must also come from a run's first attempt, so a
+job re-run weeks later mints no record for an old tree.
 
 The token expires minutes after issue and names the audience `ci-passed-tree` alone,
 which nothing else accepts. `lookup` reads its signature, ignores its expiry, and bounds
 its age by `iat`.
 
-`lookup` reads REPO, REPO_ID, DEFAULT_BRANCH and RUN_ATTEMPT (github.repository,
-github.repository_id, github.event.repository.default_branch, github.run_attempt) and
-needs GH_TOKEN with `actions: read`. It writes `tree=<sha>` and
+`lookup` reads REPO, REPO_ID, BRANCH and RUN_ATTEMPT (github.repository,
+github.repository_id, the branch pushed to or a pull request's base, github.run_attempt)
+and needs GH_TOKEN with `actions: read`. It writes `tree=<sha>` and
 `passed=true|false` to $GITHUB_OUTPUT, and `run=<id>` of the recording run when
 passed=true. Any attempt after the first reports passed=false without looking, so "Re-run
 all jobs" runs the suite on a tree that has a record. A listing, key set or record that
@@ -44,12 +45,24 @@ runs.
 
 `record <dir>` needs `id-token: write`. It writes the two files into <dir> and the
 artifact name to $GITHUB_OUTPUT as `name=`.
+
+`durations` reads REPO, REPO_ID and GH_TOKEN and writes `.test_durations` and
+`.live_durations`, the files the test shards and the live store shards split by, into the
+working directory. They come from the newest `recorded-test-durations` artifact a run of
+this repository's own branches uploaded; one from a fork is passed over. The `test` job of
+any run whose suites passed uploads it, a pull request's included, so its content is
+untrusted: each file must map test ids to finite, non-negative numbers. An id outside the
+test files of this checkout is dropped and every weight is above zero, since a shard given
+only files without tests, or no file, is empty and pytest fails it. The files decide which
+shard runs a test and nothing else. Without a readable artifact both hold `{}`. Deleting
+the artifact makes the next run split without it.
 """
 
 import base64
 import hashlib
 import io
 import json
+import math
 import os
 import subprocess
 import sys
@@ -62,9 +75,13 @@ AUDIENCE = "ci-passed-tree"
 ISSUER = "https://token.actions.githubusercontent.com"
 JWKS_URL = f"{ISSUER}/.well-known/jwks"
 WORKFLOW = ".github/workflows/ci.yml"
+DURATIONS_ARTIFACT = "recorded-test-durations"
+DURATIONS_FILES = (".test_durations", ".live_durations")
 MAX_AGE_SECONDS = 7 * 24 * 3600
 # A recording runner's clock may run ahead of this one's.
 CLOCK_SKEW_SECONDS = 300
+# The least weight a recorded test carries when the shards are split.
+MIN_TEST_SECONDS = 0.001
 # DER prefix of a SHA-256 DigestInfo (RFC 8017, section 9.2).
 _SHA256_DIGEST_INFO = bytes.fromhex("3031300d060960864801650304020105000420")
 
@@ -129,7 +146,7 @@ def recorded_run(
 ) -> str:
     """Return the id of the run whose record vouches for `tree`, or raise Refused.
 
-    `branch` is the repository's default branch.
+    `branch` is the branch under test: the one pushed to, or a pull request's base.
     """
     claims = verified_claims(token, jwks)
     sha = claims.get("sha")
@@ -159,7 +176,7 @@ def _git(*args: str) -> bytes:
 
 
 def _gh(path: str) -> bytes:
-    return subprocess.run(["gh", "api", path], check=True, capture_output=True).stdout
+    return subprocess.run(["gh", "api", path], check=True, capture_output=True, timeout=60).stdout
 
 
 def _fetch_json(request: str | urllib.request.Request) -> dict:
@@ -182,7 +199,7 @@ def _head_tree() -> str:
 
 def lookup() -> int:
     repo, repo_id = os.environ["REPO"], os.environ["REPO_ID"]
-    branch = os.environ["DEFAULT_BRANCH"]
+    branch = os.environ["BRANCH"]
     attempt = os.environ["RUN_ATTEMPT"]
     tree = _head_tree()
     _emit(f"tree={tree}")
@@ -245,6 +262,54 @@ def lookup() -> int:
     return 0
 
 
+def _checked_durations(content: bytes) -> dict[str, float]:
+    """Parse a durations file, or raise ValueError unless it maps ids to usable numbers."""
+    recorded = json.loads(content)
+    if not isinstance(recorded, dict) or not all(
+        type(seconds) in (int, float) and math.isfinite(seconds) and seconds >= 0
+        for seconds in recorded.values()
+    ):
+        raise ValueError("not a map of test ids to seconds")
+    return {
+        test: max(seconds, MIN_TEST_SECONDS)
+        for test, seconds in recorded.items()
+        if (path := Path(test.split("::", 1)[0])).match("test_*.py") and path.is_file()
+    }
+
+
+def durations() -> int:
+    repo, repo_id = os.environ["REPO"], os.environ["REPO_ID"]
+    files: dict[str, dict[str, float]] = {name: {} for name in DURATIONS_FILES}
+    try:
+        listing = json.loads(
+            _gh(f"repos/{repo}/actions/artifacts?name={DURATIONS_ARTIFACT}&per_page=100")
+        )
+        own = [
+            item
+            for item in listing["artifacts"]
+            if item["expired"] is False
+            and str(item["workflow_run"]["head_repository_id"]) == str(repo_id)
+        ]
+        if own:
+            newest = max(own, key=lambda item: item["created_at"])
+            archive = zipfile.ZipFile(
+                io.BytesIO(_gh(f"repos/{repo}/actions/artifacts/{newest['id']}/zip"))
+            )
+            files = {name: _checked_durations(archive.read(name)) for name in DURATIONS_FILES}
+            print(f"splitting by the durations of run {newest['workflow_run']['id']}.")
+        else:
+            print("no recorded durations; splitting without them.")
+    # An artifact holds whatever the run that uploaded it chose to put there.
+    except Exception as error:
+        print(
+            f"::warning::could not read recorded durations ({type(error).__name__}); "
+            "splitting without them."
+        )
+    for name, recorded in files.items():
+        Path(name).write_text(json.dumps(recorded))
+    return 0
+
+
 def record(directory: Path) -> int:
     request = urllib.request.Request(
         f"{os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']}&audience={AUDIENCE}",
@@ -262,9 +327,11 @@ def main(argv: list[str]) -> int:
     match argv:
         case ["lookup"]:
             return lookup()
+        case ["durations"]:
+            return durations()
         case ["record", directory]:
             return record(Path(directory))
-    print("usage: passed_tree.py lookup | record <dir>", file=sys.stderr)
+    print("usage: passed_tree.py lookup | durations | record <dir>", file=sys.stderr)
     return 2
 
 

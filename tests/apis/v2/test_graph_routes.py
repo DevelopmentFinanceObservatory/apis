@@ -4,8 +4,10 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import timedelta
 from hashlib import sha256
+from io import BytesIO
 from types import SimpleNamespace
 
+import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
@@ -43,6 +45,7 @@ from tests.data_tools.indexes.origin_catalogue.support import (
     GDP,
     UN_VARIABLE,
     WDI,
+    WDI_DATASET,
 )
 from tests.search_catalogue.support import origin_snapshot
 
@@ -237,7 +240,7 @@ def test_graph_group_requires_an_active_surface_cell() -> None:
     assert response.json()["code"] == "service_unavailable"
 
 
-def test_graph_batch_matches_v1_nodes_and_revalidates(graph_client) -> None:
+def test_graph_batch_matches_fixture_nodes_and_revalidates(graph_client) -> None:
     client, _, _ = graph_client
     params = [("id", "country/KEN"), ("id", "missing"), ("id", "country/KEN")]
     response = client.get(_PATH, params=params)
@@ -246,7 +249,7 @@ def test_graph_batch_matches_v1_nodes_and_revalidates(graph_client) -> None:
         "mode": "batch",
         "items": [_KENYA, {"id": "missing", "status": "not_held"}, _KENYA],
     }
-    assert client.get("/api/graph/node/country/KEN").json()["label"] == _KENYA["label"]
+    assert client.get("/api/graph/node/country/KEN").status_code == 404
     assert (
         client.get(
             _PATH, params=params, headers={"If-None-Match": response.headers["etag"]}
@@ -456,9 +459,14 @@ def test_graph_parquet_is_signed_from_the_same_table_and_deduplicated(graph_clie
     assert first.status_code == 302, first.text
     assert first.headers["Cache-Control"] == "no-store"
     assert "ETag" not in first.headers
-    legacy = client.get("/api/graph/variables/table")
-    assert legacy.status_code == 200, legacy.text
-    assert list(store.objects.values()) == [legacy.content]
+    assert client.get("/api/graph/variables/table").status_code == 404
+    (content,) = store.objects.values()
+    table = pq.read_table(BytesIO(content))
+    assert table.column_names == ["stat_var", "name", "origins", "datasets", "sources"]
+    rows = {row["stat_var"]: row for row in table.to_pylist()}
+    assert {GDP, CRS_VARIABLE} <= rows.keys()
+    assert WDI_DATASET in rows[GDP]["datasets"]
+    assert CRS in rows[CRS_VARIABLE]["datasets"]
     second = client.get(_PATH, params=params, follow_redirects=False)
     assert second.headers["Location"] == first.headers["Location"]
     assert len(store.objects) == 1

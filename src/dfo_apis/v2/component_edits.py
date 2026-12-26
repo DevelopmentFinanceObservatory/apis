@@ -17,7 +17,13 @@ from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from dfo_apis.contract import validator
-from dfo_apis.presentation.components.write import Edit, PageItem, page_layout
+from dfo_apis.presentation.components.write import (
+    Edit,
+    PageItem,
+    has_account,
+    keeps_drawing,
+    page_layout,
+)
 from dfo_apis.presentation.store.v2_component_reads import (
     ROWS_KINDS,
     ComponentRevision,
@@ -27,7 +33,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.pinned_map import pinned_version_under, pinned_versions_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.callers import V2Caller
-from dfo_apis.v2.component_access import actor_key, component_owner, keeps_versions, owner_model
+from dfo_apis.v2.component_access import actor_key, component_owner, owner_model
 from dfo_apis.v2.component_render import stored_payload
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.known import dataset_unknown
@@ -247,7 +253,6 @@ def component_edit(
             _check_selection(runtime, version, kind=kind, state=body)
     else:
         dataset, fixed, drawn = _source(runtime, body)
-    kept = keeps_versions(owner)
     cite_requested = kind == "citation" and current is None
     return Edit(
         actor_key=actor_key(caller),
@@ -257,6 +262,7 @@ def component_edit(
         expected_owner=owner if current else None,
         owner=owner,
         address_key=caller.key if owner is None and current is None else None,
+        pin_key=None if has_account(owner) else caller.address_key or caller.key,
         editing_state=body,
         listed=listed,
         source_dataset=dataset,
@@ -265,7 +271,7 @@ def component_edit(
         fallback=fallback,
         preserve_legacy_hold=preserve_legacy_hold,
         retention_checked=checked,
-        versions=(drawn,) if kept and drawn is not None else (),
+        versions=(drawn,) if drawn is not None and keeps_drawing(owner, body) else (),
         saved_versions=saved,
         cite=fixed if cite_requested else None,
         counts=component_count_keys(caller, cite=cite_requested),
@@ -397,7 +403,8 @@ def revision_edit(
     )
     if component.kind != "page" or (edit.owner is None and not preserve_legacy_hold):
         return edit
-    # Keep the mapped archive and record guest frames for the move at sign-in.
+    # Keep the mapped archive and the saved frames. Those of an unpublished guest page are only
+    # recorded, for the move at sign-in.
     with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         archived = mapped_page_versions(tx, component.id)
     frames = {frame for item in items if (frame := item_frame(item)) is not None}
