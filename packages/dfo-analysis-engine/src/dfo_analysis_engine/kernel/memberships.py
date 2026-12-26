@@ -229,7 +229,7 @@ pays an organisation, and one of those named next all that the organisation give
 `None` where the amounts name none."""
 
 
-SHARED_AMOUNTS_RULES = 6
+SHARED_AMOUNTS_RULES = 7
 """The version of the rules by which a result is refused, or has a caution, for what its values add
 up: the checks of `run.amounts`, the facts of series, places and parties that they are given, and
 the refusal of amounts in the currencies of several places, or at a place whose series have no one
