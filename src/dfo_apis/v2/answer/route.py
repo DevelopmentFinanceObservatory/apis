@@ -241,6 +241,7 @@ async def answer_events(
                 )
         record.mark("project_checked")
         early = None
+        stale: list[int] = []
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])
         context = projection_context(release=release, as_of=as_of, question=question)
@@ -272,7 +273,7 @@ async def answer_events(
             early = read.interpretation.result() if read.interpretation.done() else None
             if early is not None:
                 yield await emit("interpretation", early)
-            projected = await run
+            projected, stale = await run
         finally:
             if not run.done():
                 run.cancel()
@@ -284,6 +285,8 @@ async def answer_events(
     # (`quarantined_named`).
     with request_deadline(budget.hard):
         await _by_deadline(withhold_quarantined(answer, store=definitions), budget.hard)
+    if stale:
+        warn_stale_edits(answer, stale)
     record.mark("withhold_quarantined")
     if early is None:
         interpretation: dict[str, Any] = {
@@ -440,8 +443,8 @@ async def _engine_answer(
     named: Named,
     on_interpretation: Callable[[InterpretationEvent, RouteEvent | None], None],
     saved: SavedSearch | None = None,
-) -> Projected:
-    """Run the engine buffered with observations, read the ambiguous names, and project,
+) -> tuple[Projected, list[int]]:
+    """Return the edited answer and the indices of skipped edits after projection,
     putting every id the projection mints into `named`. The run fills `record`, the request's
     `resolve` line (`_Run`), and marks the projection on it. The run and the readings share
     `budget`. The readings stop at its soft deadline and both end at its hard one.
@@ -511,9 +514,8 @@ async def _engine_answer(
             project_checked(expanded, context=context, named=named, checks=checks()),
             budget.hard,
         )
-    warn_stale_edits(projected.answer, stale)
     record.mark("project_checked")
-    return projected
+    return projected, stale
 
 
 _PHASES = {None: "engine", "engine": "projection"}
