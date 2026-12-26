@@ -112,6 +112,13 @@ _AFTER_CODE_WORDS = (
     FUNCTION_WORDS | _SIDE_WORDS | {"during", "last", "latest", "today", "now"}
 ) - {"of", "or", "per", "than", "a", "an"}
 
+# The signs that stand between a sector's name and its number: "health (120)", "health, code 120".
+_NUMBER_SIGNS = frozenset("(,:- ")
+
+# Words that make what follows them another party, beside those of a side of a flow: "Kenya and
+# recipient code 236", "GDP of country code 404".
+_NEXT_PARTY_WORDS = frozenset({"and", "or", "plus", "of", "for", "in", "by"})
+
 # What joins the codes of one list: "120, 130 and 140".
 _LIST_JOINS = re.compile(r"\s*(?:[,;/&]|\band\b|\bor\b|\s)*\s*", re.IGNORECASE)
 
@@ -158,9 +165,10 @@ def with_written_codes(words: QuestionWords, parts: Sequence[ParsedPart]) -> lis
 
     Such a part's qualifier that is a code, or a sector's whole name in the query, is posted as
     the code (`_PartWords.stated_code`). A code that the reader posts for a number of another
-    system leaves its part (`_PartWords.of_another_system`). A part of another kind with the same
-    qualifier loses it where the query writes it once and not for both ("exports and aid for
-    agriculture").
+    system leaves its part (`_PartWords.of_another_system`). A sector's name that the query writes
+    with its number leaves the part for the number (`_with_numbers`). A part of another kind with
+    the same qualifier loses it where the query writes it once and not for both ("exports and aid
+    for agriculture").
 
     Each code of a party that `query` writes (`_PartWords.party_codes`) is an entity of the parts it
     stands with, unless one there is the party (`_PartWords.has_party`). Nothing resolves it, so
@@ -174,6 +182,7 @@ def with_written_codes(words: QuestionWords, parts: Sequence[ParsedPart]) -> lis
         )
         for part in parts
     ]
+    parts = _with_numbers(parts, held)
     read = list(parts)
     takes = [held.bare(part, coded=True) for part in parts]
 
@@ -218,6 +227,99 @@ def with_written_codes(words: QuestionWords, parts: Sequence[ParsedPart]) -> lis
             entities = [*(read[i].entities or ()), entity]
             read[i] = read[i].model_copy(update={"entities": entities, "open_roles": still_open})
     return read
+
+
+def _with_numbers(parts: Sequence[ParsedPart], words: _PartWords) -> list[ParsedPart]:
+    """`parts` with a purpose code in place of its name where the query writes both ("health
+    (120)", `_PartWords.numbered`), in a part that asks for aid. By its name alone "health" stands
+    for a group of codes, and the number says which is asked.
+
+    Of several parts with the name, each takes the number of its own place, in the order of the
+    query. Where the query writes the name more or fewer times, all take a number that stands at
+    each, and else none does."""
+    read = list(parts)
+    for (start, end), codes in words.numbered.items():
+        without = {
+            i: stripped
+            for i, part in enumerate(read)
+            if _asks_for_aid(part) and (stripped := _without_name(part, codes)) is not None
+        }
+        places = words.words.runs(words.folded[start:end])
+        if len(without) > 1 and len(places) == len(without):
+            own = [*without][places.index((start, end))]
+            without = {own: without[own]}
+        elif len(without) > 1 and any(place not in words.numbered for place in places):
+            continue
+        for i, part in without.items():
+            posted = [*dict.fromkeys([*part.purpose_codes, *codes])]
+            if len(posted) <= PARSED_MAX_PART_PURPOSE_CODES:
+                read[i] = part.model_copy(update={"purpose_codes": posted})
+    return read
+
+
+def _without_name(part: ParsedPart, codes: Sequence[str]) -> ParsedPart | None:
+    """`part` without the sector's name that `codes` are the numbers of, in its measure and its
+    qualifiers. None where neither has it, where the measure's name has the one code ("energy
+    aid (230)"), or where the measure would ask for no aid ("food aid")."""
+    if any(
+        name.codes == {*codes} and concept_grouping(PURPOSE_SYSTEM, own.text(*name[:2])) is None
+        for own in (question_words(part.variable_text),)
+        for name in own.sector_names()
+    ):
+        return None
+    measure = _cut_name(part.variable_text, codes)
+    qualifiers = [_cut_name(text, codes) for text in part.qualifiers]
+    if measure == part.variable_text and qualifiers == part.qualifiers:
+        return None
+    left = part.model_copy(
+        update={"variable_text": measure, "qualifiers": [text for text in qualifiers if text]}
+    )
+    return left if measure and _asks_for_aid(left) else None
+
+
+def _cut_name(text: str, codes: Sequence[str]) -> str:
+    """`text` without the name of the sector that `codes` are the numbers of, the numbers, and the
+    words that say what they are: "aid" of "aid for health (code 120)", and "aid for education" of
+    "aid for health and education"."""
+    words = question_words(text)
+    name = next((name for name in words.sector_names() if _numbers_name(words, name, codes)), None)
+    if name is None:
+        return text
+    start, end = name.start, name.end
+    beside = [
+        words.folded[at] in {*_CODE_WORDS, *codes} or _is_kind(words, at)
+        for at in range(len(words.tokens))
+    ]
+    while start and beside[start - 1]:
+        start -= 1
+    while end < len(beside) and beside[end]:
+        end += 1
+    before, after = [*words.folded[:start]], [*words.folded[end:]]
+    if after[:1] in (["and"], ["or"]):
+        end += 1
+    elif before[-1:] in (["and"], ["or"]):
+        start -= 1
+    elif not after or after[0] in FUNCTION_WORDS:
+        while start and words.folded[start - 1] in FUNCTION_WORDS:
+            start -= 1
+    left = text[: words.tokens[start - 1].end] if start else ""
+    right = text[words.tokens[end].start :] if end < len(words.tokens) else ""
+    return f"{left} {right}".strip()
+
+
+def _numbers_name(words: QuestionWords, name: SectorName, codes: Iterable[str]) -> bool:
+    """Whether each of `codes` is one `name` has, one of the group it stands for, or a purpose
+    within one of these: 120, 130 and 12220 for "health"."""
+    index = words.index
+    rows = (index.code_by_code(PURPOSE_SYSTEM, code) for code in name.codes)
+    grouping = concept_grouping(PURPOSE_SYSTEM, words.text(name.start, name.end))
+    named = {row.dcid for row in rows if row}.union(grouping.codes if grouping else ())
+    asked = [index.code_by_code(PURPOSE_SYSTEM, code) for code in codes]
+    return all(
+        row is not None
+        and (row.dcid in named or any(index.code_within(row.dcid, dcid) for dcid in named))
+        for row in asked
+    )
 
 
 def sectors_named(text: str) -> dict[str, str]:
@@ -331,6 +433,15 @@ class _Place(NamedTuple):
     start: int
     end: int
     codes: frozenset[str]
+
+
+class _Numbers(NamedTuple):
+    """The numbers of one list, with the sector's name beside them (`_PartWords._name_beside`),
+    and whether they are sure to be codes, None where they count or are a sum."""
+
+    places: list[_Place]
+    name: SectorName | None
+    sure: bool | None
 
 
 def _sector_places(
@@ -622,6 +733,14 @@ class _PartWords:
         for at, word in enumerate(self.folded):
             self.unread[at] &= at in named or fold_word(word) not in held
         self.measures = [run for part in parts for run in self._measure_runs(part)]
+        # A part's code holds the name that the query writes with it, and the words between.
+        posted = {code for part in parts for code in part.purpose_codes}
+        for (start, end), codes in self.numbered.items():
+            if posted.issuperset(codes):
+                number = next(
+                    (n for n in range(end, len(words.tokens)) if self.folded[n] in codes), end
+                )
+                self.unread[start:number] = [False] * (number - start)
         # An unread word may stand for a place posted under another name, "Canadian" for Canada.
         self.places_written = all(words.runs(entity) for entity in self.entities)
 
@@ -671,9 +790,8 @@ class _PartWords:
         return left
 
     @functools.cached_property
-    def written_codes(self) -> dict[str, tuple[_Place, bool]]:
-        """Each purpose code the query writes as a number that does not count (`_states_codes`),
-        with the first such place, and whether it is sure to be a code. A sure one comes first."""
+    def _number_lists(self) -> list[_Numbers]:
+        """The numbers of purposes' codes that the query writes, those of one list together."""
         numbers = {n for n in re.findall(r"\d+", self.query) if len(n) in _CODE_DIGITS}
         places = sorted(
             _Place(*span, frozenset({code}))
@@ -687,9 +805,20 @@ class _PartWords:
                 lists[-1].append(place)
             else:
                 lists.append([place])
-        written: dict[str, tuple[_Place, bool]] = {}
+        found = []
         for listed in lists:
             sure = self._states_codes(listed[0].start, listed[-1].end)
+            name = self._name_beside(listed, counts=sure is None)
+            found.append(_Numbers(listed, name, sure if name is None else True))
+        return found
+
+    @functools.cached_property
+    def written_codes(self) -> dict[str, tuple[_Place, bool]]:
+        """Each purpose code the query writes as a number that does not count (`_states_codes`),
+        with the first such place, and whether it is sure to be a code, as one beside its name is
+        (`_name_beside`). A sure one comes first."""
+        written: dict[str, tuple[_Place, bool]] = {}
+        for listed, _, sure in self._number_lists:
             for place in listed if sure is not None else ():
                 code = self.query[place.start : place.end]
                 if code not in written or (sure and not written[code][1]):
@@ -700,6 +829,45 @@ class _PartWords:
     def stated_codes(self) -> dict[str, _Place]:
         """The `written_codes` that are sure to be codes, with their places."""
         return {code: place for code, (place, sure) in self.written_codes.items() if sure}
+
+    @functools.cached_property
+    def numbered(self) -> dict[Run, list[str]]:
+        """Each sector's name that the query writes with its number (`_name_beside`), and the codes
+        that the number or the list of them states."""
+        return {
+            (name.start, name.end): [self.query[place.start : place.end] for place in listed]
+            for listed, name, _ in self._number_lists
+            if name is not None
+        }
+
+    def _name_beside(self, listed: Sequence[_Place], *, counts: bool) -> SectorName | None:
+        """The name of the sector whose numbers are `listed`, directly before them ("health (120)",
+        "health aid, code 120") or in brackets after them ("120 (health)"). Where the numbers may be
+        a count (`counts`), "health 120 projects", brackets alone tell."""
+        start, end = listed[0].start, listed[-1].end
+        codes = [self.query[place.start : place.end] for place in listed]
+        own = _CODE_WORDS | _PURPOSE_CODE_NOUNS
+
+        def beside(name: SectorName) -> bool:
+            first, last = self.tokens[name.start].start, self.tokens[name.end - 1].end
+            if last > start:
+                return first >= end and self.query[end:first].strip() == "("
+            gap = self.query[last:start]
+            at = sum(token.end <= start for token in self.tokens)
+            signs = re.sub(r"\w+", "", gap)
+            return (
+                _NUMBER_SIGNS.issuperset(signs)
+                and (not counts or "(" in signs)
+                and all(
+                    self.folded[i] in own or _is_kind(self.words, i) for i in range(name.end, at)
+                )
+            )
+
+        names = widest(self.written, lambda name: True)
+        return next(
+            (n for n in names if beside(n) and _numbers_name(self.words, n, codes)),
+            None,
+        )
 
     def stated_code(self, text: str) -> str | None:
         """The purpose code `text` is, as a number the query states (`stated_codes`) or a whole
@@ -860,21 +1028,46 @@ class _PartWords:
     def has_party(
         self, parts: Sequence[ParsedPart], i: int, place: _Place, side: str | None
     ) -> bool:
-        """Whether an entity is the party whose code stands at `place`: one of any part with its
-        words, or one of part `i` that may be on its `side`, or else the one the
-        word before the code names, which the code explains ("Kenya, recipient code 248"). After
-        "and" or "or" the code is another party's."""
+        """Whether an entity is the party whose code stands at `place`: one of any part that has the
+        code, or one of part `i` that the code explains ("Kenya, recipient code 248").
+
+        A code explains the party in brackets after it. It explains one before it unless a word
+        makes it a party of its own ("US aid to recipient code 248"). That party is on the code's
+        `side`, by its role or the preposition the query writes before it. Where either has no side,
+        only a time or plain words stand between the two ("Kenya in 2020, country code 404")."""
         code = folded_words(self.query[place.start : place.end])
-        if any(run_starts(folded_words(e.text), code) for p in parts for e in p.entities or ()):
+        entities = [folded_words(e.text) for part in parts for e in part.entities or ()]
+        if any(run_starts(entity, code) or code[-len(entity) :] == entity for entity in entities):
             return True
-        before = [self.folded[at] for at, t in enumerate(self.tokens) if t.end <= place.start]
-        side = side or role_axis_for_text(before[-1] if before else None)
-        while before and before[-1] in {"to", "from", "the"}:
-            before.pop()
-        if side is not None and before and before[-1] in {"and", "or"}:
-            return False
-        axes = {role_axis_for_text(entity.role_text) for entity in parts[i].entities or ()}
-        return bool(axes) and (side is None or not axes.isdisjoint({side, None}))
+        at = sum(token.end <= place.start for token in self.tokens)
+        after = sum(token.start < place.end for token in self.tokens)
+        lead = self._word_before(at)
+        own = lead in _NEXT_PARTY_WORDS or role_axis_for_text(lead) is not None
+        side = side or role_axis_for_text(lead)
+
+        def explained(last: int) -> bool:
+            return last <= at and all(
+                word in PLAIN_WORDS or _YEAR.fullmatch(word) for word in self.folded[last:at]
+            )
+
+        for entity in parts[i].entities or ():
+            role = role_axis_for_text(entity.role_text)
+            runs = self.words.entity_places([parts[i].model_copy(update={"entities": [entity]})])
+            if any(first == after and "(" in self.words.between(first) for first, _ in runs):
+                return True
+            if own:
+                continue
+            sides = {role, *(role_axis_for_text(self._word_before(first)) for first, _ in runs)}
+            sides.discard(None)
+            if sides <= {side} if sides and side else any(explained(last) for _, last in runs):
+                return True
+        return False
+
+    def _word_before(self, at: int) -> str | None:
+        """The word before the one at `at`, across "the"."""
+        while at and self.folded[at - 1] == "the":
+            at -= 1
+        return self.folded[at - 1] if at else None
 
     def _names_a_code(self, at: int) -> bool:
         """Whether the word at `at` says that a purpose code follows: "purpose", "CRS", or "code"
