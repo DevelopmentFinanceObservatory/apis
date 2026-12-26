@@ -33,6 +33,7 @@ from search.engine.region.observations.dispatch import (
     PreviewRead,
     PreviewReader,
     _attach_observations,
+    bind_preview_reader,
 )
 from search.engine.region.observations.party_totals import LeftOutTotals, plan_party_totals
 from search.engine.region.option_coverage import (
@@ -110,16 +111,7 @@ def _party_totals(state: _PromoteState) -> LeftOutTotals | None:
 
 def _preview_reader(state: _PromoteState, read: PreviewRead) -> PreviewReader:
     """`read` bound to the resubmit's clients."""
-    return PreviewReader(
-        read=read,
-        graph=state.graph,
-        sdmx=state.sdmx,
-        materialise_graph=state.materialise_graph,
-        materialise_sdmx=state.materialise_sdmx,
-        rate_cache=state.rate_cache,
-        deadline=state.deadline,
-        coverage=state.coverage,
-    )
+    return bind_preview_reader(state, read)
 
 
 def _fetch_finalize_observations(

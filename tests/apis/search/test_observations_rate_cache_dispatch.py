@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from types import SimpleNamespace
 
 import pytest
 
@@ -146,6 +147,48 @@ def _reader(rate_cache: RateTableCache) -> PreviewReader:
         deadline=None,
         coverage=empty_coverage_snapshot(),
     )
+
+
+def test_resolve_and_resubmit_bind_the_same_preview_inputs(monkeypatch: pytest.MonkeyPatch):
+    """Both paths send their own read and every request input to the preview."""
+    from search.engine.region import phase_answer, promote_finalize
+
+    original = _reader(RateTableCache())
+    state = SimpleNamespace(
+        graph=original.graph,
+        sdmx=original.sdmx,
+        materialise_graph=original.materialise_graph,
+        materialise_sdmx=original.materialise_sdmx,
+        rate_cache=original.rate_cache,
+        deadline=12.5,
+        coverage=original.coverage,
+    )
+    seen = []
+
+    def observe(*args, **kwargs):
+        seen.append((args, kwargs))
+        return omitted_observations(OBSERVATIONS_NOTHING_TO_PROBE, "nothing to fetch"), None
+
+    monkeypatch.setattr(region_dispatch, "_build_observations", observe)
+    for bind in (phase_answer._preview_reader, promote_finalize._preview_reader):
+        reader = bind(state, original.read)
+        assert reader.read is original.read
+        reader.observations()
+    assert len(seen) == 2
+    for args, kwargs in seen:
+        assert args[1] == list(original.read.sv_dcids)
+        assert args[2] is original.read.obs_entities
+        for name in (
+            "graph",
+            "sdmx",
+            "materialise_graph",
+            "materialise_sdmx",
+            "rate_cache",
+            "coverage",
+        ):
+            assert kwargs[name] is getattr(state, name)
+        assert kwargs["deadline"] == state.deadline
+    assert seen[0] == seen[1]
 
 
 @pytest.mark.parametrize("streamed", [False, True])
