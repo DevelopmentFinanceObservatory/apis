@@ -35,10 +35,13 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
+from dfo_apis.stores.specs.issued import issued_version
 from dfo_apis.stores.specs.runtime import family_datasets, import_search_query
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
+    composite_ref,
     provenance_datasets,
+    reads_one_line,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.measure_basis import edit_basis
@@ -169,7 +172,8 @@ def _edit_provider(
     identity: BaseIdentity, binding: OptionBinding, siblings: Sequence[OptionBinding]
 ) -> BaseIdentity:
     """Bind the stacked composite the option names (`ProviderBinding.provenance`) as the
-    identity's source, with the option's window when it sets one (`ProviderBinding.window`):
+    identity's source, with the option's window when it sets one (`ProviderBinding.window`) and
+    the composite's dataset does not follow the latest year (`follows_latest_year`):
     the bilateral and imputed multilateral spending of the inclusive scope, or the bilateral
     destinations alone of the bilateral scope on a published total that counts core
     contributions (`dfo_data_tools.indexes.code_index.model.scope_conventions.BILATERAL_SOURCES`). Such a composite reads
@@ -189,7 +193,10 @@ def _edit_provider(
             raise ScopeTableError("the inclusive option names no composite source")
         return spanning_destinations(identity, _with_source(identity, None, kind="stacked"))
     edited = _with_source(identity, binding.provenance, kind="stacked")
-    return _with_window(rebound_destinations(edited, binding.provenance), binding.window)
+    rebound = rebound_destinations(edited, binding.provenance)
+    if follows_latest_year(rebound):
+        return rebound
+    return _with_window(rebound, binding.window)
 
 
 def _edit_side(
@@ -280,6 +287,17 @@ def counted_bilateral_source(
         return None
     dataset = dataset_of(identity)
     return next((row for row in sources if row.dataset == dataset), None)
+
+
+def follows_latest_year(identity: BaseIdentity) -> bool:
+    """Whether a dataset of composite `identity` keeps its `latest` window, so that each build
+    elects its year: the request issues identity version 2, whose build elects one, and the
+    composite reads one line (`reads_one_line`). The Datasets mint refuses any other
+    composite's `latest` window."""
+    if identity.requested_window.kind != "latest" or issued_version() != 2:
+        return False
+    ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
+    return ref is not None and reads_one_line(DECLARED_COMPOSITES[ref])
 
 
 def _with_window(identity: BaseIdentity, window: YearSpan | None) -> BaseIdentity:

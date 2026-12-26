@@ -115,6 +115,7 @@ from dfo_apis.search.scope.edits import (
     applies_in_pass,
     apply_binding,
     counted_bilateral_source,
+    follows_latest_year,
     rebound_destinations,
 )
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
@@ -691,19 +692,21 @@ def elect_latest_window(identity: BaseIdentity, facts: ScopeFacts) -> BaseIdenti
     """`identity`, served as it reads: a composite a provider option binds asking for the
     latest year is read over the year `inclusive_reach` elects among those its lines cover, a
     one-year range, since its lines can elect different latest years and the Datasets mint
-    refuses a composite's `latest` window. The bilateral destinations of DAC2a's total ODA
-    (`BILATERAL_SOURCES`) are one line, read over the latest year it serves. Any other
-    identity, or one whose tables elect no year, is `identity` itself.
+    refuses such a composite's `latest` window. On `/v2` a composite of one line, as the
+    bilateral destinations of DAC2a's total ODA (`BILATERAL_SOURCES`), keeps its `latest`
+    window (`edits.follows_latest_year`), and each build elects its year. The mint `/api`
+    names refuses that window too, so there it is read over the latest year it serves. Any
+    other identity, or one whose tables elect no year, is `identity` itself.
 
     A part's base keeps its `latest` window, so an option that removes the composite
-    compiles to its table's latest year. A composite compiles here to one year."""
+    compiles to its table's latest year."""
     if identity.requested_window.kind != "latest":
         return identity
     try:
         ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
     except CompositeNotServable:
         return identity
-    if ref not in PROVIDER_COMPOSITES:
+    if ref not in PROVIDER_COMPOSITES or follows_latest_year(identity):
         return identity
     try:
         year = inclusive_reach(

@@ -115,7 +115,7 @@ from dfo_apis.search.scope.composite import (
     component_preview,
     component_spec_id,
     compose_observations,
-    served_components,
+    elected_components,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
@@ -215,13 +215,12 @@ class ComponentReads:
 
 def composite_served(identity: BaseIdentity, *, reads: ComponentReads) -> list[ServedComponent]:
     """Each component of composite `identity` with the years it serves
-    (`scope.composite.served_components`), read through `reads.catalogue` and the component's facts, outside any source scope on the part. The answer the
+    (`scope.composite.elected_components`), read through `reads.catalogue` and the component's facts, outside any source scope on the part. The answer the
     composite is minted as (`scope.composite.CompositeMint`) and its preview read these same
     components."""
     facts = composite_facts(reads.coverage, catalogue=current_conversion_catalogue())
-    document = identity.model_dump(mode="json", exclude_none=True)
     with bound_catalogue(reads.catalogue):
-        return served_components(document, facts=facts)
+        return elected_components(identity, facts=facts)
 
 
 async def read_composite_preview(

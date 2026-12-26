@@ -289,7 +289,7 @@ def _normalize_entities(entities: list[Entity] | list[ResolvedEntity]) -> list[_
 
 def _asks_latest(spec: Spec) -> bool:
     """Whether `spec` answers a request for the latest year: its identity requests it, or,
-    for a composite, whose identity has the latest year it elected
+    for a composite whose identity has the latest year it elected
     (`provider.elect_latest_window`), the request did (`ResolutionTrace.requested_window`)."""
     return (
         spec.definition.identity.requested_window.kind == "latest"

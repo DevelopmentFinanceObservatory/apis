@@ -122,14 +122,15 @@ def build_part_scope(
     it resolved that sets its source (the inclusive or bilateral provider scope, the OECD
     headline per year) is applied to `base` first (`_with_recorded_composites`), so the
     scope's base is the identity the answer serves.
-    A composite asking for the latest year compiles to the one year its tables both cover
+    A composite asking for the latest year compiles to the one year its tables both cover,
+    or keeps its `latest` window where its dataset follows the latest year
     (`provider.elect_latest_window`), while the base keeps the `latest` window. `held` are
     the options a stored `base` has (`PartTables.held`), which compile ranks below every
     entry and above defaults (`compile.HeldEntry`). A stored dataset compiled with its stored
     options alone compiles to itself, and one that conflicts with an entry moves as a
     default does. With `stored`, `base` is a stored dataset, which elects no year while its
     source stays the one it has, so a stored `latest` composite compiles to itself. It
-    elects one only where its entries switch it onto another source, such as a composite,
+    elects one only where its entries switch it onto another source, such as a composite
     whose mint refuses a `latest` window. A posted base elects one whenever it compiles to a
     `latest` composite, since a version 1 resubmit posts the scope's `latest` base.
     `prepared` are the part's tables read once over `base`, `records`, `facts`

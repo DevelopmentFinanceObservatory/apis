@@ -74,12 +74,14 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_apis.v2.edits import public_base
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.description.text import compose
 from dfo_data_tools.indexes.binding.release import (
     current_release,
 )
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL, DAC2A_INCLUSIVE
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -1201,6 +1203,68 @@ def v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     identity_runtime.opens_new_definitions.cache_clear()
     yield
     identity_runtime.opens_new_definitions.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("composite", "problem"),
+    [
+        pytest.param(DAC2A_BILATERAL, None, id="one-line"),
+        pytest.param(DAC2A_INCLUSIVE, "request_invalid", id="two-lines"),
+    ],
+)
+def test_a_latest_composite_of_one_line_builds_the_year_its_data_reaches(
+    store, jobs, objects, monkeypatch, composite, problem
+):
+    """Each build elects the year, so the dataset keeps its id when a year arrives, and a rebuild
+    of a version reads the year that version recorded. A composite whose lines can end in
+    different years is refused."""
+    packaged = Path(identity_runtime.__file__).with_name("taxonomy")
+    rules = identity_runtime.load_rules(packaged)
+    monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: rules)
+    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
+    identity_runtime.opens_new_definitions.cache_clear()
+    aid = composite_mint._dac2a_oda_identity("Net") | {
+        "facets": {"provenance": {"state": "value", "ref": composite}},
+        "requested_window": {"kind": "latest"},
+    }
+    dataset = _store_v2(store, public_base(aid, rules=rules))
+    total = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+
+    def build(last_year: int, **mode) -> Job:
+        held = {total: (composite_mint._DAC2A_FACET, 100, tuple(range(2019, last_year + 1)))}
+        graph, transport, coverage = composite_mint.riyal_reads((), populated=held)
+        job = _claimed(jobs, dataset, **mode)
+        run_build_job(
+            job=job,
+            job_store=jobs,
+            deps=replace(
+                build_deps(store),
+                graph=graph,
+                sdmx=SdmxClient(base_url=MATERIALISE_BASE_URL, transport=transport),
+                enrichment=EnrichmentLookup(graph),
+                coverage=coverage,
+            ),
+            services=BuildServices(store=store, objects=objects),
+        )
+        final = jobs.get(job.id)
+        assert final is not None
+        return final
+
+    first = build(2021)
+    if problem is not None:
+        assert first.status == "failed"
+        assert first.problem is not None and first.problem["code"] == problem
+        return
+    assert first.problem is None and first.result_version is not None
+    newer = build(2022)
+    rebuilt = build(2022, mode=rebuild_mode(first.result_version))
+
+    assert newer.problem is None and newer.result_version is not None
+    assert _rows(store, objects, first.result_version) == [("2021", 100.0)]
+    assert _rows(store, objects, newer.result_version) == [("2022", 100.0)]
+    assert rebuilt.result_version == first.result_version
+    resolved = _version(store, newer.result_version).facts["resolved_periods"]
+    assert (resolved["period"], resolved["rule"]) == ("2022", "latest")
 
 
 def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(

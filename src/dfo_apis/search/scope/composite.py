@@ -88,6 +88,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.render.observations import composite_facet_ref, provenance_refs
 from dfo_apis.search.render.parts.role_scope_warning import role_scope_defaulted_message
 from dfo_apis.search.render.phrases.labels import join_labels
+from dfo_apis.search.scope.edits import follows_latest_year
 from dfo_apis.search.scope.sources import read_provenances
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_apis.stores.specs.runtime import legacy_member_document
@@ -401,11 +402,24 @@ def served_components(
         return _served(identity, components, facts=facts)
 
 
+def elected_components(identity: BaseIdentity, *, facts: ScopeFacts) -> list[ServedComponent]:
+    """`served_components` of composite `identity`, over the one year its build elects where it
+    follows the latest year (`follows_latest_year`): the year `elected_year` gives over the
+    observation groups of its one component, counted before any conversion, as a build elects
+    before it converts."""
+    document = identity.model_dump(mode="json", exclude_none=True)
+    if follows_latest_year(identity):
+        (line,) = served_components(document, facts=replace(facts, kept_years=None))
+        year = elected_year({year: line.years.counts.get(year, 0) for year in line.served})
+        if year is not None:
+            document["requested_window"] |= {"kind": "range", "start_year": year, "end_year": year}
+    return served_components(document, facts=facts)
+
+
 def unconverted_components(identity: BaseIdentity, facts: ScopeFacts) -> list[ServedComponent]:
     """The components composite `identity` would serve with no conversion
-    (`served_components`)."""
-    document = identity.model_dump(mode="json", exclude_none=True)
-    return served_components(document, facts=replace(facts, kept_years=None))
+    (`elected_components`)."""
+    return elected_components(identity, facts=replace(facts, kept_years=None))
 
 
 def _served(
@@ -597,7 +611,7 @@ def component_preview(item: ServedComponent) -> tuple[dict[str, object], frozens
     election keeps that window (`read_plan.read_in_years`), and keeps the points in the
     years alone, so its preview shows points only in those years. Its counts follow
     the span of the served years and are exact when the served years are contiguous. A
-    composite under a `latest` window, which no mint serves, previews the year it elects
+    composite whose `latest` window no mint serves previews the year it elects
     (`ServedComponent.elected`): each component serving that year reads it alone as a
     range, so every component plan reads a range or every date."""
     identity = dict(item.component.identity)
@@ -655,7 +669,7 @@ def _dispatched(read: SpecObservations) -> int:
 class CompositeMint:
     """What `spec_build.build_spec` mints a Spec as the composite `identity` from: its
     identity and `spec_id`, its components with the years each serves
-    (`served_components`), the part's `facts`, and the request's `catalogue`, which its
+    (`elected_components`), the part's `facts`, and the request's `catalogue`, which its
     provenance facet and download licence read (`ComponentReads.catalogue`), else the bound
     one.
 
@@ -1002,7 +1016,7 @@ def composite_components(identity: BaseIdentity, *, facts: ScopeFacts) -> list[C
     document = legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
     if component_identities(facts.index, document) is None:
         return None
-    return _components(served_components(document, facts=facts))
+    return _components(elected_components(identity, facts=facts))
 
 
 def _components(served: Sequence[ServedComponent]) -> list[Component]:
@@ -1107,9 +1121,9 @@ def composite_download(
     (`CoverageIndex.covers`) of a component that writes its members' source rows, as
     `download._coverage_extent` returns None for a plan reading one, since the count would
     leave that member's rows out. A zero-filling component's members count one row per cell
-    whether or not the snapshot contains them. None for a `latest` window, which no mint of a
-    composite serves."""
-    if identity.requested_window.kind == "latest":
+    whether or not the snapshot contains them. None for a `latest` window no mint of a
+    composite serves (`follows_latest_year`)."""
+    if identity.requested_window.kind == "latest" and not follows_latest_year(identity):
         return None
     licence = _shared_licence(served)
     coverage = facts.coverage.index
