@@ -23,9 +23,8 @@ anonymous and ownerless, even when its relay has a Datasets grant.
 At the `RATE_WINDOW` site (`address_caller`), a refused request is counted for its rate headers
 under the address a relay names, else the client address. It names no caller to serve.
 
-A first-party operation under `/internal/presentation/` or `/internal/graph/` admits its
-caller by `admit_operation`: a Datasets principal proof holding the `refresh` grant.
-Once a grant admits a private operation, a vouched caller counts under its own key.
+A private operation checks the required grant before reading the request.
+When the relay also vouches for a visitor, the visitor's key determines the limit.
 A visitor token still takes precedence.
 
 The caller key is what per-caller counts (queued jobs, open waits, daily counts) count under.
