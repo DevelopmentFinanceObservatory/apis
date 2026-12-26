@@ -778,8 +778,9 @@ class AggregateOpSpec(_OpSpecBase):
     keeps leave the grid, so a breakdown cell no row fills counts as no gap
     (`dfo_analysis_engine.kernel.common.grid_columns`).
 
-    `leave_out` names members a `sum` leaves out of each total, on columns it
-    adds across. The totals and units are settled as for the whole first
+    `leave_out` names members a `sum` leaves out: of each total on a column it
+    adds across, and of the groups listed on a column in `group_by`. The totals
+    and units are settled as for the whole first
     (`dfo_analysis_engine.verbs.leave_out`). The named members are hashed with
     what each covers (`LeaveOut.covered`).
     """
@@ -796,16 +797,9 @@ class AggregateOpSpec(_OpSpecBase):
     ] = ()
 
     @model_validator(mode="after")
-    def _leaves_out_of_a_pooled_sum(self) -> Self:
-        if not self.leave_out:
-            return self
-        if self.aggregation != "sum":
+    def _leaves_out_of_a_sum(self) -> Self:
+        if self.leave_out and self.aggregation != "sum":
             raise ValueError("leave_out takes the sum aggregation only")
-        if grouped := [one.column for one in self.leave_out if one.column in self.group_by]:
-            raise ValueError(
-                f"leave_out names {grouped}, which group_by keeps apart; it takes columns the "
-                "sum adds across"
-            )
         return self
 
 

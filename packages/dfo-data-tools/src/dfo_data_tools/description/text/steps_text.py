@@ -1039,9 +1039,12 @@ def _left_out_notes(words: _Words, named: int) -> list[str]:
     amounts that still are or may include a member's, the periods one has no figure in, the
     groups with no row, then groups read by their current members and the names the data has the
     members under. A noun or a fact of one flow family is stated only where the summed variable
-    belongs to it (`_Words.summed_family`)."""
+    belongs to it (`_Words.summed_family`). On a column the sum groups by, each row that stays is
+    its own member's figure, so what may include a left-out member's is said of the others alone."""
     kept = words.step.kept if words.step.kept is not MISSING else {}
-    columns = [column for column, _ in _left_out_members(words.step)]
+    group_by = _params(words.step).get("group_by")
+    grouped = group_by if isinstance(group_by, list) else []
+    columns = [column for column, _ in _left_out_members(words.step) if column not in grouped]
     axes = {axis for column in columns if (axis := role_key_axis(column)) is not None}
     family = words.summed_family()
     notes: list[str] = []

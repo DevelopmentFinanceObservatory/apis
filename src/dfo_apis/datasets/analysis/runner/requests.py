@@ -40,7 +40,8 @@ none where a rolling overlay states its population, which counts every row. A
 one code of the axis. The planner resolves it before the request is keyed
 (`resolved_breakdown_values`), and a label naming several codes refuses
 `breakdown_label_ambiguous`. An `aggregate`'s `leave_out`,
-`[{"column": "origin", "values": ["country/GBR"]}]`, sums without the members it names. A column
+`[{"column": "origin", "values": ["country/GBR"]}]`, sums without the members it names, and lists
+every other member where `group_by` names the column too. A column
 is named as in `group_by`, and a code as a filter names it (`resolved_left_out`). A party goes
 with the bodies below it, a code with the codes below it, and a group with its current members
 (`covering.left_out_covers`), and the sum's step counts what went in `kept`. The runner

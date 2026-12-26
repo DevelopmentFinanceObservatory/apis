@@ -42,7 +42,9 @@ into the reduction loop.
 `leave_out` takes named members out of a sum once all of that is settled for the
 whole (`dfo_analysis_engine.verbs.leave_out`). The coverage grid is read before they
 go, so a group they alone filled is no gap: it has no row in the result and is named
-in `AggregateResult.leaving_out`.
+in `AggregateResult.leaving_out`. A member named on a `group_by` column is a group the
+result was asked to do without, so the grid counts none of its cells and nothing names it
+as empty.
 
 Every function here raises a typed exception on refusal rather than
 returning one. `dfo_analysis_engine.run.engine_refusals.refusal_for_engine_error` maps
@@ -113,6 +115,7 @@ from dfo_analysis_engine.verbs.leave_out import (
     LeavingOut,
     LeftOutColumn,
     named_members,
+    without_listed,
     without_members,
 )
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED
@@ -474,7 +477,8 @@ class AggregateResult:
     None when no cell names any beside the member it shows.
 
     `leaving_out` is what `leave_out` took out of the sum, None without one. The
-    coverage counts then describe the whole's groups, and `group_summaries` the result's.
+    coverage counts then describe the whole's groups, less those of members named on a
+    `group_by` column, and `group_summaries` the result's.
     `reduced_rows` are the rows the reduction read, once every other was left out.
     """
 
@@ -517,7 +521,8 @@ class CheckedAggregateInput:
     statistical variables of `frame`, and `table`, `resolved` and `exclusions` what
     `narrow_and_resolve` gave over `frame`, with the party exclusions first.
     `leaving_out` is what `leave_out` then took out of `table`, None without one, and
-    `whole` the rows before it did, which the coverage grid reads.
+    `whole` the rows before it did, which the coverage grid reads. Neither `whole` nor `frame`
+    has the rows of a member named on a `group_by` column.
     """
 
     frame: Frame
@@ -568,8 +573,9 @@ def checked_aggregate_input(
         columns=[
             column
             for column in entity_roles(frame)
-            if column in pooled and _iso_role(frame, column) is None
+            if (column in pooled or column in group_by) and _iso_role(frame, column) is None
         ],
+        group_by=group_by,
         covers=covers,
     )
     require_one_place_level(frame, pooled)
@@ -598,6 +604,11 @@ def checked_aggregate_input(
     whole, leaving_out = table, None
     if named:
         table, leaving_out = without_members(whole, named)
+        if any(one.listed for one in named):
+            whole = without_listed(whole, named)
+            frame = Frame.from_table(
+                columns=frame.columns, table=without_listed(frame.table, named)
+            )
     return CheckedAggregateInput(
         frame=frame,
         pooled=pooled,

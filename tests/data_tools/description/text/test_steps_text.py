@@ -953,6 +953,23 @@ def test_each_sum_with_notes_is_worded_alone_with_what_changes_its_figure_first(
     assert second.startswith("Left out of this sum: Member B. The group left out goes by")
 
 
+def test_a_list_without_members_says_nothing_of_the_accounts_a_total_adds() -> None:
+    summed = _sum_without("s2", "financingProvider", "A").model_copy(
+        update={"reporters_summed": True}
+    )
+    params: Any = summed.params
+    listed = summed.model_copy(update={"params": {**params, "group_by": ["financingProvider"]}})
+
+    texts = [
+        left_out_texts(
+            [_retrieve("s1", _ODA), one], _vocabulary({"A": "A"}), grain=None, families={}
+        )
+        for one in (summed, listed)
+    ]
+
+    assert [len(one) for one in texts] == [1, 0]
+
+
 def test_a_name_with_no_room_counts_the_members_left_out_before_it_cuts_them() -> None:
     names = {letter: letter * 40 for letter in "ABC"}
     steps = [
