@@ -293,14 +293,14 @@ def _request(case: _WholeCase) -> WholeRequest:
 
 
 @pytest.mark.parametrize("name", list(_WHOLE_CASES))
+@issuing(2)
 def test_route_5_mints_the_whole_a_version_1_resubmit_resolves(
     monkeypatch: pytest.MonkeyPatch, name: str
 ):
     """The stored part's whole is the whole version 1 resolves from the part's base and
     entries: the same identity, so the same id once each is imported, the same kind and
     options, or the same refusal."""
-    with issuing(2):
-        case = _WHOLE_CASES[name](monkeypatch)
+    case = _WHOLE_CASES[name](monkeypatch)
     part, expected = _version_1(case)
 
     found = stored_whole(part.compiled.identity, _request(case), coverage=case.coverage)
@@ -322,6 +322,7 @@ def test_route_5_mints_the_whole_a_version_1_resubmit_resolves(
     assert member.get("rebind", {}).get("id") == derived.rebind
 
 
+@issuing(2)
 def test_a_composite_whole_of_a_latest_part_reads_one_year(monkeypatch: pytest.MonkeyPatch):
     """A part asking for the latest year whose provider whole is the inclusive composite:
     the part keeps `latest`, and the whole reads the one year its tables both cover, so the
@@ -338,6 +339,7 @@ def test_a_composite_whole_of_a_latest_part_reads_one_year(monkeypatch: pytest.M
     assert window.kind == "range" and window.start_year == window.end_year
 
 
+@issuing(2)
 def test_a_stored_latest_composite_describes_to_itself_and_an_edit_onto_one_elects_its_year(
     monkeypatch: pytest.MonkeyPatch,
 ):
