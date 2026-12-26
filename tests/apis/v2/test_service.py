@@ -16,6 +16,13 @@ from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
 from dfo_apis.datasets.runtime.config import Grant
 from dfo_apis.search.runtime.config import settings as search_settings
+from dfo_apis.v2.callers import Tier
+from dfo_apis.v2.limits.ledger import (
+    BUILD_CLASS,
+    TOKENLESS_COMPONENT_CLASS,
+    daily_limit,
+    tier_limits,
+)
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.service import CATALOGUE_PATH, ServedRelease
 from dfo_data_tools.release.serving.service import get_release_service, release_release_service
@@ -96,6 +103,26 @@ def test_the_service_document_names_the_release_and_the_contract_figures() -> No
     assert document["limits"]["anonymous"] == contract()["x-limits"]["anonymous"]
     assert document["deprecations"] == []
     assert schema_errors("ServiceDocument", document) == []
+
+
+def test_a_deployment_scales_its_daily_limits_alone_and_publishes_them(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    monkeypatch.setenv("DFO_V2_DAILY_LIMIT_SCALE", "100")
+    tier_limits.cache_clear()
+    request.addfinalizer(tier_limits.cache_clear)
+    published = contract()["x-limits"]["anonymous"]
+    served = _client().get("/v2").json()["limits"]["anonymous"]
+    assert served["build"] == {
+        "minute": published["build"]["minute"],
+        "day": 100 * published["build"]["day"],
+    }
+    assert served["largest_build"] == published["largest_build"]
+    assert daily_limit(Tier.ANONYMOUS, BUILD_CLASS) == served["build"]["day"]
+    assert (
+        daily_limit(Tier.ANONYMOUS, TOKENLESS_COMPONENT_CLASS)
+        == 100 * published["component_writes"]["mcp_without_token_day"]
+    )
 
 
 @pytest.mark.parametrize("view", ["presentation", "unknown"])

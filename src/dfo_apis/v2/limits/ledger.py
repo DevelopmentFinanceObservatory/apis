@@ -64,7 +64,7 @@ so the cause is `spend_in_flight` with `Retry-After: 5`. Otherwise the share is 
 cause is `spend_share_spent` with `Retry-After` until the window ends. Of several rows that
 refuse a reservation, one whose spent total alone refuses it is reported, with its own window.
 
-A daily count over the tier's limit (`x-limits` in the contract) refuses
+A daily count over the tier's limit (`tier_limits`) refuses
 `429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
 (`CountExhausted`).
 
@@ -94,7 +94,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
+from functools import cache
 from typing import Protocol
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.contract import document
 from dfo_apis.datasets.admission.allowance import seconds_to_reset, utc_day
@@ -137,6 +141,8 @@ _CONTRACT_CLASS = {
     FILE_CLASS: "file_redirects",
 }
 """The contract's name of a class the ledger stores under another."""
+_DAILY_WINDOWS = frozenset({"day", "mcp_without_token_day"})
+"""The windows of the contract's limits that count a UTC day."""
 
 
 def allowance(metered_class: str) -> str:
@@ -160,10 +166,38 @@ def share_of(tier: Tier) -> Share:
     return Share.ANONYMOUS if tier is Tier.ANONYMOUS else Share.OTHER
 
 
+class _DailyLimitSettings(BaseSettings):
+    """`DFO_V2_DAILY_LIMIT_SCALE` multiplies every daily limit of the contract, so a deployment
+    used for testing can allow more than the published limits. The per-minute rates, the largest
+    build and the model-spend ceiling keep their values."""
+
+    model_config = SettingsConfigDict(env_prefix="DFO_V2_", extra="ignore")
+
+    daily_limit_scale: int = Field(default=1, ge=1, le=1_000)
+
+
+@cache
+def tier_limits() -> dict[str, dict[str, dict[str, int]]]:
+    """The limits this process applies, by tier and class: the contract's `x-limits` with each
+    daily limit times `DFO_V2_DAILY_LIMIT_SCALE`, read once per process."""
+    scale = _DailyLimitSettings().daily_limit_scale
+    return {
+        tier: {
+            name: {
+                window: value * scale if window in _DAILY_WINDOWS else value
+                for window, value in limits.items()
+            }
+            for name, limits in classes.items()
+        }
+        for tier, classes in document()["x-limits"].items()
+        if isinstance(classes, dict)
+    }
+
+
 def daily_limit(tier: Tier, metered_class: str) -> int | None:
-    """The contract's daily limit (`x-limits`) of `metered_class` for `tier`, or `None` when
-    the tier has none."""
-    limits = document()["x-limits"][tier.value]
+    """The daily limit (`tier_limits`) of `metered_class` for `tier`, or `None` when the tier
+    has none."""
+    limits = tier_limits()[tier.value]
     if metered_class == TOKENLESS_COMPONENT_CLASS:
         return limits.get("component_writes", {}).get("mcp_without_token_day")
     return limits.get(allowance(metered_class), {}).get("day")
@@ -900,4 +934,5 @@ __all__ = [
     "rate_limit_headers",
     "reservation_slot",
     "share_of",
+    "tier_limits",
 ]
