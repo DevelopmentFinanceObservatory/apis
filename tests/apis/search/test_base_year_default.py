@@ -357,7 +357,9 @@ def test_each_candidate_takes_its_own_base_year(monkeypatch: pytest.MonkeyPatch)
             mat.coverage, None, mat.read_plan, date_request
         ),
     )
-    shape = cast(Any, SimpleNamespace(pop_type_dcid=None, meas_prop_dcid=None))
+    shape = cast(
+        Any, SimpleNamespace(pop_type_dcid="DevelopmentFinanceFlow", meas_prop_dcid="amount")
+    )
     candidates = [
         _Candidate(shape, [], _flow(plan), cast(Any, None), None, None, reading=None)
         for plan in (german, _given_by(german, "country/FRA"))
