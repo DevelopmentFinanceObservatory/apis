@@ -1647,7 +1647,7 @@ def test_a_share_of_the_world_is_sound(place, whole, fault, series, every_series
     assert _fault_of(*sides, index=every_series, role="observationAbout") == fault
 
 
-_EU, _EU_MEMBERS = "EuropeanUnionInstitutions", "DACEUMembers"
+_EU_DONOR, _EU_MEMBERS = "EuropeanUnionInstitutions", "DACEUMembers"
 _DAC1_MULTILATERAL = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType2000_Nominal"
 _DAC1_BILATERAL = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType1015_Nominal"
 _ALL = "DACAllRecipients"
@@ -1680,7 +1680,7 @@ def test_a_figure_with_what_its_donor_pays_the_eu_institutions_beside_their_own(
     """`funded` is `None` where nothing is counted twice, and false where it only may be."""
     rows = pa.array([0], pa.int32())
     parts = []
-    for series, giver in ((theirs, _EU), (ours, donor)):
+    for series, giver in ((theirs, _EU_DONOR), (ours, donor)):
         cells = {"stat_var": f"dcid:{series}", "time_period": period, "financingProvider": giver}
         cells |= {} if to is None else {"financingRecipient": to}
         source = pa.table({name: [cell] for name, cell in cells.items()})
@@ -1698,4 +1698,4 @@ def test_a_figure_with_what_its_donor_pays_the_eu_institutions_beside_their_own(
     found = amounts.counted_twice(Amounts(parts=tuple(parts)), memberships=memberships).found
 
     assert (found and found.funded) == funded
-    assert not funded or (found.donors, found.refs) == ((donor, _EU), ())
+    assert not funded or (found.donors, found.refs) == ((donor, _EU_DONOR), ())
