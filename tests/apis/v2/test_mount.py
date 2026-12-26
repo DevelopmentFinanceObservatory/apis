@@ -319,13 +319,14 @@ _OPERATIONS = (
     "/internal/presentation/datasets/ds_1/versions/cv_1/drawing",
     "/internal/graph/nodes",
     "/internal/graph/names",
+    "/internal/graph/codes",
 )
 _CITATIONS = ("/v/cv_1", "/v/cv_1/data")
 _RUN = "/internal/datasets/operations/{operation_id}/run"
 
 
 def _stand_in(groups: list[RouteGroup]) -> TestClient:
-    """A composed app over a stand-in `/v2` app that serves the six first-party operations and
+    """A composed app over a stand-in `/v2` app that serves the first-party operations and
     claims the prefixes `groups` claim, beside an outer app with the worker's run route, the
     components sample path and a catch-all."""
     v2 = FastAPI()
@@ -342,7 +343,7 @@ def _stand_in(groups: list[RouteGroup]) -> TestClient:
 
 
 @pytest.mark.conformance_exempt("a stand-in /v2 app answers {'by': ...} on the operation paths")
-def test_the_six_first_party_operations_reach_the_v2_app() -> None:
+def test_the_first_party_operations_reach_the_v2_app() -> None:
     client = _stand_in([RouteGroup.SERVICE, RouteGroup.GRAPH])
     for path in _OPERATIONS:
         assert client.get(path).json() == {"by": "v2"}, path
@@ -583,6 +584,7 @@ def test_a_group_that_is_off_leaves_its_paths_out(monkeypatch) -> None:
         "/v2/graph/node/members",
         "/internal/graph/nodes",
         "/internal/graph/names",
+        "/internal/graph/codes",
         *{
             f"/internal/graph/schema{suffix}"
             for suffix in (
@@ -625,8 +627,9 @@ def test_component_writes_off_leave_the_write_methods_out_of_the_shared_path_ite
         "/internal/presentation/datasets/spec_x/versions/cv_x/drawing",
         "/internal/graph/nodes?id=country/KEN",
         "/internal/graph/names?name=Kenya",
+        "/internal/graph/codes?code_system=CRSPurposeCodeEnum&name=PHC",
     ],
-    ids=["catalogue", "component-drawing", "legacy", "version-drawing", "nodes", "names"],
+    ids=["catalogue", "component-drawing", "legacy", "version-drawing", "nodes", "names", "codes"],
 )
 def test_a_first_party_operation_before_the_runtime_starts_answers_service_unavailable(
     monkeypatch, path

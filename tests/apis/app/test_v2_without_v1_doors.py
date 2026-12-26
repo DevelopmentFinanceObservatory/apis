@@ -322,7 +322,7 @@ def test_graph_explorer_can_authenticate_without_a_dataset_runtime(monkeypatch):
     monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "reader")
     client = TestClient(entry.create_app(with_doors=False))
-    for route in ("/internal/graph/nodes", "/internal/graph/names"):
+    for route in ("/internal/graph/nodes", "/internal/graph/names", "/internal/graph/codes"):
         absent = client.get(route)
         assert (absent.status_code, absent.json()["code"]) == (401, "unauthenticated")
         malformed = client.get(route, headers={"x-dfo-principal": "reader"})
