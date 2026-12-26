@@ -133,6 +133,8 @@ class Principal:
                 return RefreshNotPermitted(presented=self.presented is not None)
             case Grant.verify:
                 return VerifyNotPermitted(presented=self.presented is not None)
+            case Grant.records:
+                raise ValueError("the v2 record operations raise their own refusal")
             case Grant.component_accounts:
                 raise ValueError("the website account operations raise their own refusal")
             case Grant.share_import:
@@ -164,6 +166,7 @@ class Principals:
         refresh: frozenset[str] | None = None,
         share_import: frozenset[str] | None = None,
         verify: frozenset[str] | None = None,
+        record_reads: bool = False,
     ) -> Self:
         """Default the header and each grant's secrets to `settings`."""
         by_grant = {
@@ -177,13 +180,20 @@ class Principals:
             ),
             Grant.verify: verify if verify is not None else {settings.verify_principal},
         }
+        # General routes can take any grant as proof of a first-party caller. Keep the
+        # records credential out of that set, including when a workload token is authoritative.
+        accounts = dict(settings.principal_accounts)
+        if record_reads:
+            by_grant[Grant.records] = {settings.records_principal}
+        else:
+            accounts.pop(Grant.records, None)
         return cls(
             header=principal_header if principal_header is not None else settings.principal_header,
             secrets=tuple(
                 (secret, grant) for grant, secrets in by_grant.items() for secret in sorted(secrets)
             ),
             source=settings.principal_source,
-            accounts=settings.principal_accounts,
+            accounts=accounts,
             audience=settings.service_token_audience,
         )
 

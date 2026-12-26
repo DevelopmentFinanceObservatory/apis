@@ -184,7 +184,13 @@ def _verify(
 
 
 def records_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -> APIRouter:
-    router = APIRouter(route_class=first_party_route_class(principals, grant=Grant.verify))
+    def readers() -> Principals:
+        if not cell.is_set:
+            raise ProblemError("service_unavailable")
+        return Principals.resolve(settings=cell.get().settings, record_reads=True)
+
+    router = APIRouter(route_class=first_party_route_class(readers, grant=Grant.records))
+    replay = APIRouter(route_class=first_party_route_class(principals, grant=Grant.verify))
 
     async def read(request: Request, fn: Callable[..., dict[str, Any]], *args: Any) -> Response:
         result = await blocking(fn, cell.get(), *args, work=WorkClass.background)
@@ -198,10 +204,11 @@ def records_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -
     async def inputs(dataset_id: str, version_id: str, request: Request) -> Response:
         return await read(request, _inputs, dataset_id, version_id)
 
-    @router.post(_VERSION + "/verify", include_in_schema=False)
+    @replay.post(_VERSION + "/verify", include_in_schema=False)
     async def verify(dataset_id: str, version_id: str, request: Request) -> Response:
         return await read(
             request, _verify, dataset_id, version_id, getattr(request.state, "trace_id", None)
         )
 
+    router.include_router(replay)
     return router

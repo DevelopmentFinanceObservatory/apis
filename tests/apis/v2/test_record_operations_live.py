@@ -1,4 +1,4 @@
-"""Verify-granted record reads use the exact named versions, without a build."""
+"""Protected record reads use the exact named versions, without a build."""
 
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -7,7 +7,7 @@ from typing import cast
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.v2.mount import RequestLine
 from dfo_apis.v2.problems import install_problem_handlers
@@ -26,23 +26,28 @@ from tests.apis.stores.database.test_v2_versions_live import (
 
 _BASE = f"/internal/datasets/records/{_DATASET}"
 _DRAWN = f"{_BASE}/versions/{_cv(2)}"
+_RECORDS = {"x-dfo-principal": "records"}
 _VERIFY = {"x-dfo-principal": "verify"}
 
 
 def _client(db, *, verify=None, **options):
+    from dfo_apis.datasets.runtime.config import PrincipalSettings
+
+    settings = PrincipalSettings(
+        live_refresh_principal="refresh", verify_principal="verify", records_principal="records"
+    )
+    principals = Principals.resolve(settings=settings)
     deps = SimpleNamespace(spec_reader=LiveSpecReader(store=db), deadline=None, **options)
     runtime = cast(
         DatasetsRuntime,
         SimpleNamespace(
             store=db,
+            settings=settings,
             verify_record=verify,
             build_services=None,
             definition_deps=lambda: deps,
             request_scope=nullcontext,
         ),
-    )
-    principals = Principals(
-        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("verify", Grant.verify))
     )
     app = FastAPI()
     install_problem_handlers(app)
@@ -52,7 +57,7 @@ def _client(db, *, verify=None, **options):
     return TestClient(app)
 
 
-def test_all_record_operations_require_verify_before_a_lookup(store):  # noqa: F811
+def test_record_access_does_not_authorise_replay(store):  # noqa: F811
     with _client(store) as client:
         for method, path in (
             ("GET", f"{_BASE}/members"),
@@ -63,7 +68,10 @@ def test_all_record_operations_require_verify_before_a_lookup(store):  # noqa: F
             refused = client.request(method, path, headers={"x-dfo-principal": "refresh"})
             assert refused.status_code == 403
             assert refused.json()["code"] == "forbidden"
-        missing = client.get(f"{_BASE}/members", headers=_VERIFY)
+        denied = client.post(f"{_DRAWN}/verify", headers=_RECORDS)
+        assert denied.status_code == 401
+        assert denied.json()["code"] == "unauthenticated"
+        missing = client.get(f"{_BASE}/members", headers=_RECORDS)
         assert missing.status_code == 404
         assert missing.json()["code"] == "dataset_unknown"
 
@@ -76,11 +84,11 @@ def test_inputs_include_the_drawn_version_and_owner_even_after_a_newer_read(stor
         _put(tx, 2, inputs={"root": _cv(1)})
         _put(tx, 3, dataset=_OTHER)
     with _client(store) as client:
-        result = client.get(f"{_DRAWN}/inputs", headers=_VERIFY)
+        result = client.get(f"{_DRAWN}/inputs", headers=_RECORDS)
         assert result.status_code == 200, result.text
         assert result.headers["cache-control"] == "no-store"
         assert result.json() == {"inputs": [{"id": _OTHER, "content_version": _cv(1)}]}
-        mismatch = client.get(f"{_BASE}/versions/{_cv(1)}/inputs", headers=_VERIFY)
+        mismatch = client.get(f"{_BASE}/versions/{_cv(1)}/inputs", headers=_RECORDS)
         assert mismatch.status_code == 404
         assert mismatch.json()["code"] == "version_unknown"
 
@@ -118,7 +126,7 @@ def test_members_read_all_registered_variables_without_a_build(store):  # noqa: 
         code_index=get_index(),
         settings=DatasetsBuildSettings(),
     ) as client:
-        response = client.get(f"/internal/datasets/records/{spec_id}/members", headers=_VERIFY)
+        response = client.get(f"/internal/datasets/records/{spec_id}/members", headers=_RECORDS)
         assert response.status_code == 200, response.text
         assert response.json() == {"members": [{"ref": "dcid:" + ref}], "served_count": 1}
 

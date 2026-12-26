@@ -2398,7 +2398,7 @@ paths:
       description: Resolves all members under the bound catalogue without building data. For a calculation, read the inputs of the exact version instead.
       x-internal: true
       x-cache-class: no-store
-      x-caller: first-party principal proof with the verify grant
+      x-caller: first-party principal proof with the records grant
       parameters:
         - $ref: "#/components/parameters/DatasetPathId"
       x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, dataset_unknown, member_not_resolvable, derived_membership_requires_version, identity_quarantined, internal_error, service_unavailable]
@@ -2432,7 +2432,7 @@ paths:
       description: Lists direct inputs at their recorded versions. An archived input may have no known owner.
       x-internal: true
       x-cache-class: no-store
-      x-caller: first-party principal proof with the verify grant
+      x-caller: first-party principal proof with the records grant
       parameters:
         - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/VersionIdPath"
