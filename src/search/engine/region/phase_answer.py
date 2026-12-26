@@ -85,6 +85,7 @@ from dfo_apis.search.retrieval.units.conversion import (
 )
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -159,7 +160,6 @@ from search.engine.region.observations.entities import (
     scope_axis_dcids,
 )
 from search.engine.region.observations.party_totals import (
-    leaves_party_totals_out,
     minted_party_totals,
 )
 from search.engine.region.option_coverage import (
@@ -238,7 +238,6 @@ from search.engine.region.state import (
 from search.engine.region.trailing import SettledTrailing, passed_over_departure, settle_trailing
 from search.engine.region.un_system import member_labels
 from search.engine.region.unshown_reads import (
-    leaves_unshown_out,
     reads_preview_early,
     shows_preview,
 )
@@ -1084,11 +1083,14 @@ async def _count_minted_options(
     scope: asyncio.Task[ReadScope],
 ) -> CountedSlotOptions:
     """The answer's counted menus (`counted_slot_options`). Where the request's answers leave
-    party totals out (`leaves_party_totals_out`), the count waits for the scope and takes the
+    party totals out (`AnswerProfile.party_totals_left_out`), the count waits for the scope and takes the
     cut of the definition the answer is minted as (`_minted_setup`). Any other count runs
     beside the scope decision, as does one of an answer that leaves the unshown out, which
     counts nothing (`counted_slot_options`)."""
-    if leaves_party_totals_out() and not leaves_unshown_out():
+    if (
+        answer_profile.current().party_totals_left_out
+        and not answer_profile.current().unshown_left_out
+    ):
         setup = _minted_setup(setup, (await scope).answer)
     return await asyncio.to_thread(
         counted_slot_options,

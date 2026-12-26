@@ -21,6 +21,7 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -33,7 +34,6 @@ from search.engine.region import materialise_step as materialise_step_module
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from search.engine.region.unshown_reads import leaving_unshown_out
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
@@ -837,7 +837,7 @@ def test_a_nearest_real_suggestion_counts_the_points_its_preview_serves(
 
 
 def test_a_suggestion_of_an_answer_leaving_the_unshown_out_reads_no_preview(monkeypatch):
-    with leaving_unshown_out():
+    with answering(AnswerProfile(unshown_left_out=True)):
         result = _relaxed_usa_to_kenya(monkeypatch, None)
 
     assert result.nearest_real

@@ -17,10 +17,10 @@ from dfo_apis.search.models.doors.response import Resolution, ResolveResponse
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.v2.answer.projection import project
 from dfo_apis.v2.answer.request_map import to_resolve_request
-from dfo_apis.v2.answer.route import _unread_base_switch
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     Catalogue,
     ProvenanceRow,
@@ -29,7 +29,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
 from search.engine.core import resolve_async
-from search.engine.region.unread_base import warning_unread_bases
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_per_capita_guard_unresolved_denominator import (
     _GDP_REAL,
@@ -230,14 +229,14 @@ def _gdp_warnings(warnings) -> list:
 
 
 def test_route_4_warns_on_the_part_whose_posted_base_no_base_is_read_from(monkeypatch) -> None:
-    """Under route 4's switch (`warning_unread_bases`) the part whose words do not ground its
+    """Under route 4's switch (`AnswerProfile.unread_base_warned`) the part whose words do not ground its
     posted base GDP carries `query_qualifier_dropped` naming it, on its own part after the
     engine collapses the duplicate first part, and the parts whose words ground it ("share
     of GDP", "debt-to-GDP ratio") carry none. The same request outside the switch, as the
     version 1 parsed door runs it, carries no such warning."""
     _materialise_every_shape(monkeypatch)
     parts = [_SHARE_OF_GDP_PART, _SHARE_OF_GDP_PART, _UNWRITTEN_BASE, _HYPHENATED_BASE]
-    with warning_unread_bases():
+    with answering(AnswerProfile(unread_base_warned=True)):
         warned = _resolve_parts(parts, elect=_SHARE_OF_GDP)
     answer = project(warned, context=CONTEXT)
     by_question = {part["question"]: part for part in answer["parts"]}
@@ -252,20 +251,18 @@ def test_route_4_warns_on_the_part_whose_posted_base_no_base_is_read_from(monkey
 
 
 def test_route_4_leaves_a_question_body_base_the_reading_posted_unwarned(monkeypatch) -> None:
-    """A question body's base comes from the engine's reading, so route 4's switch
-    (`_unread_base_switch`) stays off for it: a reading of "debt as a share of exports" that
+    """A question body's base comes from the engine's reading, so route 4 does not set
+    `unread_base_warned` for it (`test_route`): a reading of "debt as a share of exports" that
     posts base GDP answers with no `query_qualifier_dropped` for GDP. The same reading
-    under the switch itself warns, so the reading does carry an ungrounded base."""
+    with it set warns, so the reading does carry an ungrounded base."""
     query = "Ghana debt as a share of exports"
     part = {"measure": "debt as a share of exports", "quantity": {"form": "share", "base": "GDP"}}
-    question = ResolveRequest(input=RawTextInput(query=query))
-    with _unread_base_switch(question):
-        answer = _resolve(monkeypatch, query, part, elect=_SHARE_OF_GDP)
+    answer = _resolve(monkeypatch, query, part, elect=_SHARE_OF_GDP)
     parts = project(answer, context=CONTEXT)["parts"]
     assert parts
     assert not [w for p in parts for w in _gdp_warnings(p.get("warnings", ()))]
 
-    with warning_unread_bases():
+    with answering(AnswerProfile(unread_base_warned=True)):
         control = _resolve(monkeypatch, query, part, elect=_SHARE_OF_GDP)
     parts = project(control, context=CONTEXT)["parts"]
     assert [w for p in parts for w in _gdp_warnings(p.get("warnings", ()))]

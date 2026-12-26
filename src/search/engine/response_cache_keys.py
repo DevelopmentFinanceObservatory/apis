@@ -50,6 +50,7 @@ from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.statvar import SentenceFacts
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document
 from dfo_apis.search.reading.words.normalise import normalise_query
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, key_members
 from dfo_apis.stores.specs.issued import IdentityVersion
 from search.engine.envelope import iter_response_specs, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
@@ -100,14 +101,9 @@ def scope_document(
     definition_rows: bool,
     bundle: bool = False,
     studio_routing: bool = False,
-    party_totals_left_out: bool = False,
-    unshown_left_out: bool = False,
-    slot_menus_left_out: bool = False,
-    counts_bound_options: bool = False,
     row_identities: bool = False,
-    unread_base_warned: bool = False,
+    profile: AnswerProfile,
     identity_version: IdentityVersion,
-    base_years_settled: bool = False,
 ) -> dict:
     """Build shared key material from caller-supplied values.
 
@@ -136,31 +132,12 @@ def scope_document(
     buffered request's entry is not. Without trailing events both transports answer the
     same response and share one entry. `studio_routing` is whether the request routes to
     Studio (`studio_routing.routes`), so a routed answer is never served to a request that
-    did not ask for routing. `party_totals_left_out` is whether the request's fresh answers
-    leave party totals out of their previews
-    (`observations.party_totals.leaves_party_totals_out`), as route 4's do. The member
-    appears only when it is true, so a version 1 request keys as it did without it.
-    `unshown_left_out` is whether its answers leave out the previews and menus route 4 does
-    not show (`region.unshown_reads.leaves_unshown_out`), so such an answer never serves a
-    request that shows them. The member appears only when it is true.
-    `slot_menus_left_out` is whether its answers list no slot menu
-    (`region.unshown_reads.leaves_slot_menus_out`). It appears only where it is true and
-    `unshown_left_out`, which covers it, is not.
+    did not ask for routing.
     `row_identities` is whether the entry stores its source rows' identities (`to_entry`),
     so an entry stored without them never serves a process whose `/v2` routes read them. The
     member appears only when it is true.
-    `counts_bound_options` is whether its answers count the other values of a bound slot
-    (`bound_options.counts_bound_options`), as route 7's and the description of a base do,
-    and appears only when true.
-    `base_years_settled` is whether a constant-price question that names no base year takes
-    one its currency has a rate for (`base_year_default.settles_base_years`), and appears
-    only when true.
-    `unread_base_warned` is whether the request warns of a posted base it reads no base from
-    (`unread_base.warns_unread_bases`), as route 4's do, so a warned answer never serves a
-    version 1 request. The member appears only when it is true.
-    `identity_version` is the version the request issues its ids at
-    (`stores.specs.issued.issued_version`), so an answer issued at one version never serves the
-    other. The member appears only when it is 2.
+    `profile` states how the request's answers differ from `/api`'s, and `identity_version`
+    the version it issues its ids at (`answer_profile.key_members`).
     """
     document = {
         "schema_version": schema_version,
@@ -183,23 +160,9 @@ def scope_document(
         "bundle": bundle,
         "studio_routing": studio_routing,
     } | ({"definition_rows": True} if definition_rows else {})
-    if party_totals_left_out:
-        document["party_totals_left_out"] = True
-    if unshown_left_out:
-        document["unshown_left_out"] = True
-    elif slot_menus_left_out:
-        document["slot_menus_left_out"] = True
-    if counts_bound_options:
-        document["counts_bound_options"] = True
     if row_identities:
         document["row_identities"] = True
-    if unread_base_warned:
-        document["unread_base_warned"] = True
-    if identity_version == 2:
-        document["identity_version"] = 2
-    if base_years_settled:
-        document["base_years_settled"] = True
-    return document
+    return document | key_members(profile, identity_version)
 
 
 def _digest(prefix: str, document: dict) -> str:
@@ -330,10 +293,7 @@ def part_memo_key(
     origin_catalogue: str,
     un_system_enabled: bool,
     today: str,
-    party_totals_left_out: bool = False,
-    unshown_left_out: bool = False,
-    slot_menus_left_out: bool = False,
-    counts_bound_options: bool = False,
+    profile: AnswerProfile,
     identity_version: IdentityVersion,
 ) -> str:
     """Key one resubmitted identity's region in the part memo.
@@ -356,15 +316,9 @@ def part_memo_key(
     origin catalogue build with its UN System setting, and UTC day cover what the graph,
     coverage and conversion reads return and what the answer admits. Its entries come from
     regions that do not make any model call (`region.resolve_spec_resubmit`), so the binder a
-    request was routed to is not in the key. `party_totals_left_out`, whether the request's
-    fresh answers leave party totals out (`observations.party_totals.leaves_party_totals_out`),
-    which a spec1 payload's preview reads, enters only when true, and so do
-    `unshown_left_out`, whether its answers leave out the previews and menus route 4 does not
-    show (`region.unshown_reads.leaves_unshown_out`), or else `slot_menus_left_out`, whether
-    they list no slot menu (`region.unshown_reads.leaves_slot_menus_out`), and
-    `counts_bound_options`, whether its answers count the other values of a bound slot
-    (`bound_options.counts_bound_options`). `identity_version`, the version the request issues
-    its ids at (`stores.specs.issued.issued_version`), enters only when it is 2."""
+    request was routed to is not in the key. `profile` states how the call's answers differ
+    from `/api`'s, and `identity_version` the version the call issues its ids at
+    (`answer_profile.key_members`)."""
     document: dict[str, object] = {
         "payload": payload.model_dump(mode="json"),
         "engine_flags": dict(engine_flags),
@@ -389,17 +343,7 @@ def part_memo_key(
         document["stored"] = True
     if preview_years is not None:
         document["preview_years"] = sorted(preview_years)
-    if party_totals_left_out:
-        document["party_totals_left_out"] = True
-    if unshown_left_out:
-        document["unshown_left_out"] = True
-    elif slot_menus_left_out:
-        document["slot_menus_left_out"] = True
-    if counts_bound_options:
-        document["counts_bound_options"] = True
-    if identity_version == 2:
-        document["identity_version"] = 2
-    return _digest("m", document)
+    return _digest("m", document | key_members(profile, identity_version))
 
 
 # ---------------------------------------------------------------------------

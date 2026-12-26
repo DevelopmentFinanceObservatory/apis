@@ -31,6 +31,7 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.runtime.answer_profile import AnswerProfile
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, fail_open_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.stores.specs.issued import IdentityVersion
@@ -64,6 +65,7 @@ from tests.apis.search.test_membership_authority import (
     debt_coverage,
 )
 from tests.apis.search.test_membership_authority import run as _first_answer
+from tests.apis.search.test_response_cache_keys import _scope
 from tests.apis.search.test_resubmit_entity_groups import CONFIRMED, NODE, TRIANGLE, nodes
 from tests.apis.search.test_resubmit_entity_groups import OBS as _TRIANGLE_OBS
 from tests.apis.search.test_resubmit_entity_groups import group_identity as _triangle_identity
@@ -125,6 +127,8 @@ _STAMPS: dict[str, str | None] = {
 
 def _key(
     payload: ResubmitIdentityPayload | None = None,
+    profile: AnswerProfile | None = None,
+    /,
     *,
     flag: str | None = None,
     un_system_enabled: bool = True,
@@ -147,8 +151,11 @@ def _key(
         conversion_catalogue=scope["conversion_catalogue"],
         origin_catalogue=scope["origin_catalogue"] or "",
         un_system_enabled=un_system_enabled,
-        unshown_left_out=unshown_left_out,
-        slot_menus_left_out=slot_menus_left_out,
+        profile=profile
+        or AnswerProfile(
+            unshown_left_out=unshown_left_out,
+            slot_menus_left_out=slot_menus_left_out,
+        ),
         identity_version=identity_version,
         today=scope["today"] or "",
     )
@@ -177,6 +184,15 @@ _GROUPS = {"observationAbout": EntityGroup(ref=None, label="East Africa")}
 )
 def test_each_key_input_alone_changes_the_key(perturbed):
     assert perturbed() != _key()
+
+
+def test_every_profile_field_reaches_both_cache_keys():
+    """A field off its default changes the scope, which layers 1 and 2 key on, and the part
+    memo key."""
+    for field in dataclasses.fields(AnswerProfile):
+        profile = dataclasses.replace(AnswerProfile(), **{field.name: not field.default})
+        assert _scope(profile) != _scope(), field.name
+        assert _key(None, profile) != _key(), field.name
 
 
 def test_equal_inputs_built_independently_share_a_key():

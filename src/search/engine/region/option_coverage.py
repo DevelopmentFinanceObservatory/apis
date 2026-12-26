@@ -114,6 +114,7 @@ from dfo_apis.search.retrieval.units.conversion import (
     merged_conversion,
 )
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
@@ -160,7 +161,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine.events import EntityOptionsEvent, FacetOptionsEvent, SlotOptionsEvent
 from search.engine.facet_refusals import pin_admitted, pins_admit_facet
-from search.engine.region.bound_options import counts_bound_options
 from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
@@ -176,7 +176,7 @@ from search.engine.region.probe_results import (
 )
 from search.engine.region.refs import provenance_labels
 from search.engine.region.un_system import un_unavailable_warning
-from search.engine.region.unshown_reads import facet_menu_axes, leaves_slot_menus_out
+from search.engine.region.unshown_reads import facet_menu_axes
 from search.engine.spec_build import RoleAxisFactInput
 
 logger = logging.getLogger(__name__)
@@ -690,9 +690,9 @@ def _known_option_members(
     the code index lists for the five-tuple (`listed_group`). Reads no graph. A listed
     five-tuple's variables are whole, so a value none of them includes beside the other bound
     slots has no members and serves nothing. A value left out is undecided. Outside a block
-    that counts bound options (`bound_options.counting_bound_options`) no value is known,
+    that counts bound options (`AnswerProfile.counts_bound_options`) no value is known,
     so the slot is not counted."""
-    if not counts_bound_options():
+    if not answer_profile.current().counts_bound_options:
         return {}
     if shape.bound_option_members is not None and prop in shape.bound_option_members:
         walked = shape.bound_option_members[prop]
@@ -1164,8 +1164,8 @@ def counted_slot_options(
     `count_slot_options`). `facets_pinned` is whether the answer's identity binds a facet
     value, which makes every count an upper bound, and `conversion` how its unit request
     changes the counts (`unit.conversion.counted_conversion`). An answer that leaves
-    slot menus out lists none and counts none (`unshown_reads.leaves_slot_menus_out`)."""
-    if leaves_slot_menus_out():
+    slot menus out lists none and counts none (`AnswerProfile.lists_no_slot_menu`)."""
+    if answer_profile.current().lists_no_slot_menu:
         return CountedSlotOptions(options=[], facts=())
     facts = option_axis_facts(
         shape,

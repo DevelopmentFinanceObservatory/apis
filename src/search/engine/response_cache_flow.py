@@ -36,6 +36,7 @@ from dfo_apis.search.reading.words.role_text import (
     parsed_role_query,
 )
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
@@ -54,13 +55,8 @@ from search.engine.entry.parsed_fields import parsed_bind_query
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
 from search.engine.memo_keys import memo_scope
-from search.engine.region.base_year_default import settles_base_years
-from search.engine.region.bound_options import counts_bound_options
-from search.engine.region.observations.party_totals import leaves_party_totals_out
 from search.engine.region.result import RegionResult, without_relaunches
 from search.engine.region.state import EngineOptions
-from search.engine.region.unread_base import warns_unread_bases
-from search.engine.region.unshown_reads import leaves_slot_menus_out, leaves_unshown_out
 from search.engine.response_cache_keys import (
     StoredBundle,
     from_bundle,
@@ -331,14 +327,9 @@ class CacheScope:
                 definition_rows=self._rows_first,
                 bundle=trailing,
                 studio_routing=studio_routing,
-                party_totals_left_out=leaves_party_totals_out(),
-                unshown_left_out=leaves_unshown_out(),
-                slot_menus_left_out=leaves_slot_menus_out(),
-                counts_bound_options=counts_bound_options(),
                 row_identities=self._row_identities,
-                unread_base_warned=warns_unread_bases(),
+                profile=answer_profile.current(),
                 identity_version=issued_version(),
-                base_years_settled=settles_base_years(),
             )
             if self.active or durable is not None
             else None
@@ -1029,10 +1020,7 @@ class PartMemoScope:
             origin_catalogue=self._origin_catalogue,
             un_system_enabled=self._un_system_enabled,
             today=self._today,
-            party_totals_left_out=leaves_party_totals_out(),
-            unshown_left_out=leaves_unshown_out(),
-            slot_menus_left_out=leaves_slot_menus_out(),
-            counts_bound_options=counts_bound_options(),
+            profile=answer_profile.current(),
             identity_version=issued_version(),
         )
 

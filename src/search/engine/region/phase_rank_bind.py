@@ -215,7 +215,7 @@ from dfo_apis.search.retrieval.clients.graph import (
 )
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.units.departures import qualifier_property
-from dfo_apis.search.runtime import durable_memo
+from dfo_apis.search.runtime import answer_profile, durable_memo
 from dfo_apis.search.runtime.clients.llm_clients import UNCOUNTED_CALLS, sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
@@ -351,7 +351,6 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.undirected import settle_undirected_axis
-from search.engine.region.unread_base import warns_unread_bases
 from search.engine.region.value_labels import (
     draft_value_labels,
     named_values,
@@ -675,7 +674,7 @@ def _read_quantity_answer(
     if not _names_base(state, quantity.base_words, shapes):
         posted = state.posted_quantity
         if (
-            warns_unread_bases()
+            answer_profile.current().unread_base_warned
             and posted is not None
             and posted.base is not None
             and not state.share_spans_variable

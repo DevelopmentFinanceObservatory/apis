@@ -21,6 +21,7 @@ from dfo_apis.search.families.values.measure_election import OptionServedFact, S
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -28,7 +29,6 @@ from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-from search.engine.region.bound_options import counting_bound_options
 from search.engine.region.option_coverage import RoleServedFilter, option_axis_facts
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
@@ -60,7 +60,7 @@ pytestmark = pytest.mark.usefixtures(
 @pytest.fixture
 def _counting_bound_options() -> Iterator[None]:
     """Run each test as routes 4 and 7 of `/v2` run their answers, counting bound options."""
-    with counting_bound_options():
+    with answering(AnswerProfile(counts_bound_options=True)):
         yield
 
 
