@@ -19,6 +19,7 @@ from dfo_spec_kit import identity
 from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.principals import ACCOUNT_LABEL_PATTERN
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
@@ -44,6 +45,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 )
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
+    check_due,
     judge,
 )
 from dfo_apis.datasets.serving.builds.takedown import (
@@ -79,6 +81,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JOB_KINDS,
     KEEP_RETRY_AFTER,
     LiveJobStore,
+    rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
@@ -169,7 +172,7 @@ from dfo_apis.stores.database import (
     withdrawals,
 )
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
-from dfo_apis.stores.database.dataset_blocks import DatasetBlock
+from dfo_apis.stores.database.dataset_blocks import DatasetBlock, refused_among
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
@@ -834,14 +837,61 @@ def stale_live_datasets(
     return [(dataset.dataset_id, mode) for dataset, mode in stale]
 
 
+PINNED_CHECKS_BATCH = 100
+"""The most checks of kept versions that one pass queues."""
+
+
+def pinned_checks_due(store: DatasetStore) -> list[tuple[str, str]]:
+    """The dataset of each calculated version that a card, a share or a citation keeps and whose
+    amounts are to be checked again (`staleness.check_due`), with the mode of the rebuild that checks
+    it, at most `PINNED_CHECKS_BATCH`, the longest unchecked first. The rebuild gives the version
+    again under its id and moves no head. A dataset a block refuses has none due, by id alone."""
+    due: list[tuple[str, str]] = []
+    with store.transaction() as tx:
+        now = v2_versions.database_now(tx)
+        for ids in batched(
+            v2_versions.kept_checks(tx, rules=SHARED_AMOUNTS_RULES),
+            PINNED_CHECKS_BATCH,
+        ):
+            versions = v2_versions.get_versions(tx, ids)
+            blocked = refused_among(tx, {each.dataset_id for each in versions.values()})
+            for version_id in ids:
+                version = versions.get(version_id)
+                if version is None or version.dataset_id in blocked:
+                    continue
+                dataset = v2_versions.get_dataset(tx, version.dataset_id)
+                if dataset is not None and check_due(dataset, version, now=now):
+                    due.append((version.dataset_id, rebuild_mode(version_id)))
+                    if len(due) == PINNED_CHECKS_BATCH:
+                        return due
+    return due
+
+
+def enqueue_pinned_checks(
+    store: DatasetStore, *, jobs: LiveJobStore, task_client: TaskClient
+) -> tuple[int, int]:
+    """Queue the checks of `pinned_checks_due` as `enqueue_live_refresh` queues builds. A caller
+    runs it after the builds of the live datasets, which take the free places of the backlog first."""
+    return enqueue_live_refresh(
+        pinned_checks_due(store),
+        jobs=jobs,
+        task_client=task_client,
+        refusal_event="datasets_pinned_checks_left",
+        full_fails=False,
+    )
+
+
 def enqueue_live_refresh(
     due: Sequence[tuple[str, str]],
     *,
     jobs: LiveJobStore,
     task_client: TaskClient,
     refusal_event: str = "datasets_live_build_refused",
+    full_fails: bool = True,
 ) -> tuple[int, int]:
-    """Join or enqueue the background build of each dataset `due`, in its mode. Stop when the background backlog is full."""
+    """Join or enqueue the background build of each dataset `due`, in its mode. Stop when the
+    background backlog is full, which counts as a failure unless `full_fails` is off. Return how many
+    builds were joined or enqueued, and how many failures there were."""
     builds = failed = 0
     for index, (dataset_id, mode) in enumerate(due):
         try:
@@ -862,7 +912,7 @@ def enqueue_live_refresh(
                 error=failure_text(exc),
                 left=len(due) - index,
             )
-            return builds, failed + 1
+            return builds, failed + full_fails
         builds += 1
         started = dispatch_job_if_due(job, job_store=jobs, task_client=task_client)
         if started.state == "pending" and started.dispatched_at is None:
@@ -873,14 +923,16 @@ def enqueue_live_refresh(
 def run_refresh_live_components(
     *, store: DatasetStore, task_client: TaskClient, job_store: LiveJobStore | None = None
 ) -> tuple[int, int]:
-    """Refresh subscribed components without opening Presentation or visiting v1 slots."""
+    """Refresh subscribed components without opening Presentation or visiting v1 slots, then queue
+    the checks that kept versions are due (`enqueue_pinned_checks`)."""
     if not component_live.scheduling_enabled():
         return 0, 0
-    return enqueue_live_refresh(
-        stale_live_datasets(store, component_live.datasets),
-        jobs=job_store if job_store is not None else LiveJobStore(store=store),
-        task_client=task_client,
+    jobs = job_store if job_store is not None else LiveJobStore(store=store)
+    builds, failed = enqueue_live_refresh(
+        stale_live_datasets(store, component_live.datasets), jobs=jobs, task_client=task_client
     )
+    checks, checks_failed = enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
+    return builds + checks, failed + checks_failed
 
 
 def refresh_live_components_command() -> int:

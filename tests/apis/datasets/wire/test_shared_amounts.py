@@ -8,6 +8,8 @@ from dfo_analysis_engine.kernel.memberships import SeriesRelation
 from dfo_apis.contract import document, warning_codes
 from dfo_apis.datasets.wire.shared_amounts import (
     AMOUNTS_OVERLAP,
+    REFUSED_REASONS,
+    STORED_FAULTS,
     SharedAmountsCause,
     SharedAmountsRefusal,
     added_over_years_message,
@@ -193,6 +195,12 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
     assert {refusal.cause for refusal, *_ in REFUSALS} == set(SharedAmountsCause)
     assert set(SharedAmountsCause) <= set(declared)
     assert AMOUNTS_OVERLAP in warning_codes()
+
+
+def test_every_certain_cause_gives_a_held_chart_a_reason_of_the_contract() -> None:
+    drawn_on = document()["components"]["schemas"]["Component"]["properties"]["drawn_on"]
+    assert REFUSED_REASONS.keys() == {*SharedAmountsCause, *STORED_FAULTS}
+    assert set(REFUSED_REASONS.values()) == set(drawn_on["properties"]["stale_reason"]["enum"])
 
 
 @pytest.mark.parametrize(

@@ -66,6 +66,17 @@ ratio, which the rows of its inputs settle, with what a stored version that has 
 itself: a warning names no step and no input."""
 
 
+REFUSED_REASONS: Mapping[str, str] = {
+    **{cause.value: cause.value for cause in SharedAmountsCause},
+    RefusalCode.CROSS_FRAME_UNIT_MISMATCH.value: "unlike_units",
+    RefusalCode.CROSS_FRAME_UNIT_UNBOUND.value: "unlike_units",
+    RefusalCode.UNIT_HETEROGENEOUS.value: "unlike_units",
+    RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value: "ratio_added_over_years",
+}
+"""The `stale_reason` that a component states while the next version of its dataset stays refused, by
+the `certain_cause` of that refusal. The refusals for unlike units share one."""
+
+
 def certain_cause(problem: Mapping[str, object]) -> str | None:
     """The `SharedAmountsCause` or the one of `STORED_FAULTS` that a build failed with `problem` for.
     `None` for any other lasting refusal, which can come from a fault or a limit of the service that a

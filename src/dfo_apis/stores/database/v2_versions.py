@@ -1896,6 +1896,30 @@ def held_or_kept_versions(tx: Transaction, *, limit: int) -> tuple[int, list[str
     return total, [cast(str, row["id"]) for row in rows]
 
 
+def kept_checks(tx: Transaction, *, rules: int) -> list[str]:
+    """The ids of the calculations that something kept is fixed to, by a live `hold` row or a
+    citation, and whose check for amounts counted twice is not settled under `rules`: it was made
+    under earlier ones, or none, or left open (`stored_facts.CheckFacts`). Those whose last try, or
+    whose build where there was none, is oldest come first. A withdrawn or expired one is left out.
+
+    The `kept` part is materialised, so that the facts of a version, which are large, are read only
+    once a hold or a citation has selected it."""
+    rows = tx.fetch_all(
+        "WITH held AS (SELECT version_id AS id FROM datasets.hold WHERE released_at IS NULL "
+        "UNION SELECT id FROM datasets.v2_version WHERE cited_at IS NOT NULL), "
+        "kept AS MATERIALIZED ("
+        f"SELECT v.id, v.built_at, v.facts #> '{{{BUILD},check}}' AS stated "
+        "FROM held JOIN datasets.v2_version v ON v.id = held.id "
+        "WHERE v.inputs <> '{}'::jsonb AND (v.expires_at IS NULL OR v.expires_at > now()) "
+        f"AND NOT {withdrawn_condition('v.id')}) "
+        "SELECT id FROM kept "
+        "WHERE COALESCE((stated ->> 'rules')::int, 0) < %s OR stated -> 'tries' IS NOT NULL "
+        "ORDER BY COALESCE((stated ->> 'tried_at')::timestamptz, built_at), id",
+        (rules,),
+    )
+    return [cast(str, row["id"]) for row in rows]
+
+
 def cite(tx: Transaction, version_ids: Sequence[str]) -> int:
     """Make locked, available versions permanent and return their newly cited bytes."""
     if not version_ids:

@@ -5,7 +5,7 @@ units into one figure or adds several years of a ratio (`shared_amounts.STORED_F
 The worker records the refusal beside the dataset's head (`Dataset.head_refused`), and only a certain
 fault is recorded: a graph that is down or a time limit says nothing of the calculation. The dataset
 keeps its latest version, and a component that follows it keeps its drawing, whose `drawn_on` states
-a `SharedAmountsCause`.
+why (`shared_amounts.REFUSED_REASONS`).
 
 While the refusal `stands`, the same inputs under the same release and rules would be refused again.
 So route 8 answers with it, the daily refresh asks for no build, and a build that finds it once it has

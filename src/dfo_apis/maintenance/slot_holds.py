@@ -16,7 +16,8 @@ run it while the rest are inserted. A slot read runs no check while the pass kee
 build is what moves a slot over data no other caller builds. The first build the backlog cap
 refuses ends the run's builds, since every later insert meets the same cap; a build moves its
 dataset's head observation to the back, so the next run starts with the datasets this one
-left.
+left. Then, in the places of the backlog left free, it queues the check for amounts counted twice of
+the versions that a card, a share or a citation keeps (`upkeep.enqueue_pinned_checks`).
 
 With the setting off every settle ends the slot's `hold` rows, so a run after the setting goes
 off leaves none. Before it does, each slot a live share shows with a frame pins the version the
@@ -69,6 +70,7 @@ from dfo_apis.datasets.serving.operations.task_client import (
 )
 from dfo_apis.maintenance.upkeep import (
     enqueue_live_refresh,
+    enqueue_pinned_checks,
     run_over_artifacts,
     stale_live_datasets,
 )
@@ -300,7 +302,9 @@ def run_reconcile_slot_holds(
             task_client=task_client,
             refusal_event="datasets_slot_build_refused",
         )
-        failed += build_failures
+        checks, check_failures = enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
+        builds += checks
+        failed += build_failures + check_failures
     released, release_failed = _release_orphaned_answer_keeps(store, presentation)
     return Reconciled(
         settled=settled,
