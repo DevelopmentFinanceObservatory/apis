@@ -1,39 +1,25 @@
-"""Refusals shared by Graph reads."""
+"""Runtime failures shared by Graph readers."""
 
-from __future__ import annotations
+from enum import Enum
 
 from dfo_apis.graph.reads.deps import (
     DcpExecutorSaturated,
     DcpExecutorShutDown,
     GraphDepsNotSet,
 )
-from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
 
 
-def classify_runtime_exception(exc: BaseException) -> ProblemSpec | None:
-    """Classify requests that arrive before the lifespan publishes `GRAPH_DEPS_SLOT`, reads
-    refused because every DCP-read worker is busy, and reads submitted after teardown shut
-    the DCP-read executor down."""
+class RuntimeFailure(Enum):
+    NOT_READY = "the Graph surface has not finished starting; retry"
+    BUSY = "the Graph surface is busy; retry"
+    SHUTTING_DOWN = "the Graph surface is shutting down; retry"
+
+
+def runtime_failure(exc: BaseException) -> RuntimeFailure | None:
     if isinstance(exc, GraphDepsNotSet):
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail="the Graph surface has not finished starting; retry",
-            retryable=True,
-        )
+        return RuntimeFailure.NOT_READY
     if isinstance(exc, DcpExecutorSaturated):
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail="the Graph surface is busy; retry",
-            retryable=True,
-            headers=BACKPRESSURE_HEADERS,
-        )
+        return RuntimeFailure.BUSY
     if isinstance(exc, DcpExecutorShutDown):
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail="the Graph surface is shutting down; retry",
-            retryable=True,
-        )
+        return RuntimeFailure.SHUTTING_DOWN
     return None

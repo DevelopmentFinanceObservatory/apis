@@ -413,27 +413,29 @@ class TestRefusals:
 
     def test_classify_sources_exception_maps_every_reused_code_directly(self):
         assert (
-            sources.classify_sources_exception(SourceDocumentNotFound("dcid")).code
+            sources_door.classify_sources_exception(SourceDocumentNotFound("dcid")).code
             == "node_not_held"
         )
         assert (
-            sources.classify_sources_exception(NotASourceNode("dcid", ("Country",))).code
+            sources_door.classify_sources_exception(NotASourceNode("dcid", ("Country",))).code
             == "request_invalid"
         )
         assert (
-            sources.classify_sources_exception(TooManyChildProvenances("dc/d/Dataset1")).code
+            sources_door.classify_sources_exception(TooManyChildProvenances("dc/d/Dataset1")).code
             == "service_unavailable"
         )
         assert (
-            sources.classify_sources_exception(GraphReadError("exemplar", upstream_status=404)).code
+            sources_door.classify_sources_exception(
+                GraphReadError("exemplar", upstream_status=404)
+            ).code
             == "upstream_error"
         )
-        assert sources.classify_sources_exception(ValueError("unrelated")) is None
+        assert sources_door.classify_sources_exception(ValueError("unrelated")) is None
 
     def test_classify_sources_exception_maps_deadline_exceeded_to_timeout(self):
         # `GraphDeadlineExceededError` subclasses `GraphReadError`. Its 504
         # arm must precede the general read-error arm.
-        problem = sources.classify_sources_exception(GraphDeadlineExceededError("exemplar"))
+        problem = sources_door.classify_sources_exception(GraphDeadlineExceededError("exemplar"))
         assert problem is not None
         assert problem.status == 504
         assert problem.code == "timeout"

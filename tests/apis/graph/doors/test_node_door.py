@@ -701,7 +701,7 @@ class TestDcidLengthCeiling:
         assert graph.calls["node_arcs_many"] == 0
 
     def test_classify_node_exception_maps_dcid_too_long_directly(self):
-        problem = node.classify_node_exception(node.DcidTooLong(600))
+        problem = node_door.classify_node_exception(node.DcidTooLong(600))
         assert problem is not None
         assert problem.status == 400
         assert problem.code == "request_invalid"
@@ -1114,14 +1114,14 @@ def test_a_read_while_a_timed_out_read_holds_the_worker_is_refused_at_once(monke
 
 class TestGraphReadErrorClassification:
     def test_upstream_4xx_maps_to_502_upstream_error(self):
-        problem = node.classify_node_exception(GraphReadError("exemplar", upstream_status=404))
+        problem = node_door.classify_node_exception(GraphReadError("exemplar", upstream_status=404))
         assert problem is not None
         assert problem.status == 502
         assert problem.code == "upstream_error"
         assert problem.retryable is True
 
     def test_no_upstream_status_maps_to_503_service_unavailable(self):
-        problem = node.classify_node_exception(GraphReadError("exemplar"))
+        problem = node_door.classify_node_exception(GraphReadError("exemplar"))
         assert problem is not None
         assert problem.status == 503
         assert problem.code == "service_unavailable"
@@ -1132,7 +1132,7 @@ class TestGraphDeadlineExceededClassification:
     def test_maps_to_504_timeout_before_the_general_graph_read_error_arm(self):
         # `GraphDeadlineExceededError` subclasses `GraphReadError`. Its 504
         # arm must precede the general read-error arm.
-        problem = node.classify_node_exception(GraphDeadlineExceededError("exemplar"))
+        problem = node_door.classify_node_exception(GraphDeadlineExceededError("exemplar"))
         assert problem is not None
         assert problem.status == 504
         assert problem.code == "timeout"

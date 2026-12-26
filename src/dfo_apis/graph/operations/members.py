@@ -79,10 +79,9 @@ import weakref
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Literal
+from typing import Literal
 
-from fastapi import Request
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import ConfigDict, Field
 
 from dfo_apis.graph.config import GRAPH_NODE_TIMEOUT_SECONDS
 from dfo_apis.graph.nodes.availability import NO_METHOD, FacetFilter, FacetItem
@@ -90,8 +89,6 @@ from dfo_apis.graph.nodes.node_models import BuiltFromTable
 from dfo_apis.graph.operations.node import (
     DcidTooLong,
     NodeNotHeld,
-    classify_node_exception,
-    graph_read_problem,
     holds_node,
 )
 from dfo_apis.graph.operations.sources import build_source_catalogue
@@ -106,7 +103,7 @@ from dfo_apis.graph.reads.deps import (
 )
 from dfo_apis.graph.wire import cursor
 from dfo_apis.graph.wire.kinds import code_system_of
-from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.five_tuples import code_order
@@ -124,8 +121,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 from dfo_data_tools.indexes.series_coverage.served_variables import split_dataset
-from dfo_data_tools.platform.web.examples import openapi_example
-from dfo_data_tools.platform.wire.problem import ProblemSpec
 from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 logger = logging.getLogger(__name__)
@@ -235,51 +230,6 @@ class ListRequestInvalid(Exception):
     def __init__(self, pointer: str, detail: str) -> None:
         super().__init__(detail)
         self.pointer = pointer
-
-
-_LIMIT_INT = TypeAdapter(int)
-
-
-def page_limit(request: Request, *, default: int, maximum: int) -> int:
-    """The `limit` query parameter, `default` where the request names none. It accepts what a
-    declared `int` query parameter accepts, through pydantic's lax int coercion: surrounding
-    whitespace, a sign, leading zeros, `_` between digits and a zero fraction such as `1.0`.
-    The handler reads it from the query string, so a value that is no whole number refuses
-    `ListRequestInvalid` at `/limit` as one outside 1 to `maximum` does. A declared `int`
-    parameter would refuse through the platform's query validation, which names no pointer."""
-    raw = request.query_params.get("limit")
-    if raw is None:
-        return default
-    try:
-        value = _LIMIT_INT.validate_python(raw)
-    except ValidationError:
-        value = None
-    if value is not None and 1 <= value <= maximum:
-        return value
-    raise ListRequestInvalid("/limit", f"limit must be a whole number from 1 to {maximum}")
-
-
-def limit_openapi(*, default: int, maximum: int) -> dict[str, Any]:
-    """The `openapi_extra` documenting the `limit` parameter `page_limit` reads, with its
-    bounds."""
-    return {
-        "parameters": [
-            {
-                "name": "limit",
-                "in": "query",
-                "required": False,
-                "description": f"items per page, 1 to {maximum}",
-                "examples": openapi_example(f"{default} items, the default", default),
-                "schema": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": maximum,
-                    "default": default,
-                    "title": "Limit",
-                },
-            }
-        ]
-    }
 
 
 class RelationLacked(ListRequestInvalid):
@@ -776,22 +726,25 @@ def code_roots(index: CodeIndex) -> list[RootEntry]:
     )
 
 
-def classify_members_exception(exc: BaseException) -> ProblemSpec | None:
-    if isinstance(exc, ListRequestInvalid):
-        return ProblemSpec(
-            status=400,
-            code="request_invalid",
-            detail=str(exc),
-            pointer=exc.pointer,
-            retryable=False,
-        )
-    if isinstance(exc, MembershipUnavailable | NodeTypesUnread):
-        return ProblemSpec(status=503, code="service_unavailable", detail=str(exc), retryable=True)
-    if isinstance(exc, DcidTooLong | NodeNotHeld | GraphDeadlineExceededError):
-        # The node read that tells a stored node from an unheld one refuses as the node route does.
-        return classify_node_exception(exc)
-    if isinstance(exc, GraphReadError):
-        return graph_read_problem(exc)._replace(
-            log=f"Graph members door's DCP read failed: {exc}", log_traceback=True
-        )
+def members_failure(
+    exc: BaseException,
+) -> (
+    ListRequestInvalid
+    | MembershipUnavailable
+    | NodeTypesUnread
+    | DcidTooLong
+    | NodeNotHeld
+    | GraphReadError
+    | None
+):
+    if isinstance(
+        exc,
+        ListRequestInvalid
+        | MembershipUnavailable
+        | NodeTypesUnread
+        | DcidTooLong
+        | NodeNotHeld
+        | GraphReadError,
+    ):
+        return exc
     return None

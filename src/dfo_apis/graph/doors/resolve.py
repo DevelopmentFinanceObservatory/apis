@@ -9,12 +9,12 @@ from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
 from dfo_apis.graph.config import GRAPH_RESOLVE_TIMEOUT_SECONDS
+from dfo_apis.graph.doors.context import published_membership
 from dfo_apis.graph.nodes.resolve_models import (
     GraphResolveRequest,
     ResolveResponse,
 )
-from dfo_apis.graph.operations.node import published_membership
-from dfo_apis.graph.operations.resolve import classify_resolve_exception, run_resolve
+from dfo_apis.graph.operations.resolve import ResolveFailure, resolve_failure, run_resolve
 from dfo_apis.graph.reads.deps import GraphDepsDep
 from dfo_apis.graph.wire.openapi_examples import RESOLVE_BODY
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
@@ -22,6 +22,30 @@ from dfo_data_tools.indexes.entity_resolution.group_wordings import (
     EntityResolutionError,
 )
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
+from dfo_data_tools.platform.wire.problem import ProblemSpec
+
+
+def classify_resolve_exception(exc: BaseException) -> ProblemSpec | None:
+    failure = resolve_failure(exc)
+    if failure is None:
+        return None
+    if failure is ResolveFailure.DEADLINE:
+        return ProblemSpec(
+            status=TIMEOUT_DEFAULT.status,
+            code=TIMEOUT_DEFAULT.code,
+            detail="the request's deadline expired during a graph read; retry",
+            retryable=TIMEOUT_DEFAULT.retryable,
+        )
+    return ProblemSpec(
+        status=502 if failure is ResolveFailure.UPSTREAM_CLIENT else 503,
+        code="upstream_error"
+        if failure is ResolveFailure.UPSTREAM_CLIENT
+        else "service_unavailable",
+        retryable=True,
+        log=f"Graph resolve door's DCP confirmation read failed: {exc}",
+        log_traceback=True,
+    )
 
 
 async def resolve(

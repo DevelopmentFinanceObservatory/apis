@@ -58,7 +58,6 @@ import time
 from dataclasses import dataclass, field
 from datetime import date
 
-from fastapi import Request
 from pydantic import BaseModel, TypeAdapter
 
 from dfo_apis.graph.config import GRAPH_NODE_TIMEOUT_SECONDS
@@ -100,7 +99,7 @@ from dfo_apis.graph.reads.node_cache import NodeKey
 from dfo_apis.graph.wire import routing
 from dfo_apis.graph.wire.kinds import code_system_of
 from dfo_apis.graph.wire.refs import DOCUMENTATION_PATH, NodeRef, first_value
-from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -120,9 +119,7 @@ from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
 from dfo_data_tools.materialise.reads.cadence import cadence_label
-from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
-from dfo_data_tools.platform.web.state import StateNotSet, StateSlot
-from dfo_data_tools.platform.wire.problem import ProblemSpec
+from dfo_data_tools.platform.web.state import StateSlot
 
 logger = logging.getLogger(__name__)
 
@@ -601,28 +598,6 @@ def _role_properties(code_index: CodeIndex) -> tuple[str, ...]:
     )
 
 
-def published_membership(request: Request) -> MembershipPolicy | None:
-    """The membership policy the surface's lifespan published, or `None` where none is."""
-    try:
-        return NODE_MEMBERSHIP_SLOT(request)
-    except StateNotSet:
-        return None
-
-
-def request_runtime(request: Request, deps: GraphDeps) -> GraphRuntime:
-    """The v1 runtime, sharing the generation-keyed admission cache across requests."""
-    held: tuple[GraphDeps, Admission] | None = getattr(
-        request.app.state, NODE_ADMISSION_STATE, None
-    )
-    if held is None or held[0] is not deps:
-        held = (
-            deps,
-            Admission(deps.graph, graph_executor=deps.dcp_executor, generation=deps.generation),
-        )
-        setattr(request.app.state, NODE_ADMISSION_STATE, held)
-    return GraphRuntime(deps, published_membership(request), held[1])
-
-
 def node_tables(runtime: GraphRuntime) -> _Tables:
     return _Tables(
         code_index=get_index(),
@@ -781,45 +756,9 @@ async def build_node_batch(
     return NodesResponse(nodes=[entries[dcid] for dcid in dcids]), cut
 
 
-def classify_node_exception(exc: BaseException) -> ProblemSpec | None:
-    if isinstance(exc, DcidTooLong):
-        return ProblemSpec(
-            status=400,
-            code="request_invalid",
-            detail=(
-                f"dcid exceeds the {routing.DCID_MAX_LENGTH}-character ceiling "
-                f"(received {exc.length} characters)"
-            ),
-            pointer="/dcid",
-            retryable=False,
-        )
-    if isinstance(exc, AsOfNotRecorded):
-        return ProblemSpec(
-            status=400, code="request_invalid", detail=str(exc), pointer="/as_of", retryable=False
-        )
-    if isinstance(exc, NodeNotHeld):
-        return ProblemSpec(
-            status=404, code="node_not_held", detail=str(exc), pointer="/dcid", retryable=False
-        )
-    if isinstance(exc, GraphDeadlineExceededError):
-        # This subclass maps to 504, so it must precede `GraphReadError`.
-        return ProblemSpec(
-            status=TIMEOUT_DEFAULT.status,
-            code=TIMEOUT_DEFAULT.code,
-            detail="the request's deadline expired during the graph node read; retry",
-            retryable=TIMEOUT_DEFAULT.retryable,
-        )
-    if isinstance(exc, GraphReadError):
-        return graph_read_problem(exc)._replace(
-            log=f"Graph node door's DCP read failed: {exc}", log_traceback=True
-        )
+def node_failure(
+    exc: BaseException,
+) -> DcidTooLong | AsOfNotRecorded | NodeNotHeld | GraphReadError | None:
+    if isinstance(exc, DcidTooLong | AsOfNotRecorded | NodeNotHeld | GraphReadError):
+        return exc
     return None
-
-
-def graph_read_problem(exc: GraphReadError) -> ProblemSpec:
-    """Refuse a failed graph read short of its deadline: 502 `upstream_error` where the graph
-    answered 4xx, 503 `service_unavailable` otherwise."""
-    upstream_status = exc.upstream_status
-    if isinstance(upstream_status, int) and 400 <= upstream_status < 500:
-        return ProblemSpec(status=502, code="upstream_error", retryable=True)
-    return ProblemSpec(status=503, code="service_unavailable", retryable=True)

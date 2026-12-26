@@ -182,7 +182,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import time
 from collections.abc import Callable
 from concurrent.futures import Executor
@@ -196,7 +195,8 @@ from dfo_apis.graph.config import (
     GRAPH_SCHEMA_CHECK_CONCURRENCY,
     SCHEMA_FLIGHT_TIMEOUT_SECONDS,
 )
-from dfo_apis.graph.operations.node import DcidTooLong, graph_read_problem
+from dfo_apis.graph.operations.node import DcidTooLong
+from dfo_apis.graph.operations.resolve import ResolveFailure, resolve_failure
 from dfo_apis.graph.reader import GraphNodeReader
 from dfo_apis.graph.reads.deps import (
     GraphDeps,
@@ -232,7 +232,6 @@ from dfo_apis.graph.schema.un_terms import (
 from dfo_apis.graph.wire.routing import DCID_MAX_LENGTH
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
-    GraphDeadlineExceededError,
     GraphNotAdvancingError,
     GraphReadError,
 )
@@ -245,9 +244,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dc
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY, GenerationStamp
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache, WaitTimeout
-from dfo_data_tools.platform.web.refusal import SERVER_ERROR_FALLBACK_CODE, TIMEOUT_DEFAULT
 from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
-from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 
 logger = logging.getLogger(__name__)
 
@@ -625,122 +622,64 @@ async def frozen_schema(deps: GraphDeps, *, code_index: CodeIndex, deadline: flo
     return entry
 
 
-def classify_schema_exception(exc: BaseException) -> ProblemSpec | None:
-    """Classify the build's waits and read failures, which this door raises as its types,
-    and the check's concurrency limit. The two retryable waits include `cause.code`
-    `schema_building` or `check_busy`, so a caller can tell a build in progress from a full
-    check pool."""
-    if isinstance(exc, SchemaBuildPending | SchemaCheckBusy):
-        busy = isinstance(exc, SchemaCheckBusy)
-        retry_after = CHECK_BUSY_RETRY_AFTER_SECONDS if busy else SCHEMA_RETRY_AFTER_SECONDS
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail=str(exc),
-            retryable=True,
-            cause=Cause(code="check_busy" if busy else "schema_building"),
-            headers={"Retry-After": str(retry_after)},
-        )
-    if isinstance(exc, UnOriginNotServed | OriginUsageNotServed | NodeNotHeldError):
-        return ProblemSpec(
-            status=404,
-            code="not_found",
-            detail=str(exc),
-            retryable=False,
-            cause=Cause(
-                code="node_not_held" if isinstance(exc, NodeNotHeldError) else "origin_not_served"
-            ),
-        )
-    if isinstance(exc, NodeViewTooLarge):
-        return ProblemSpec(
-            status=500,
-            code=SERVER_ERROR_FALLBACK_CODE,
-            detail=str(exc),
-            retryable=False,
-            cause=Cause(code="node_view_too_large"),
-            log=f"Graph schema door refused a node view past its byte cap: {exc}",
-        )
-    if isinstance(exc, NodeViewNotAdvancing):
-        return ProblemSpec(
-            status=500,
-            code=SERVER_ERROR_FALLBACK_CODE,
-            detail=str(exc),
-            retryable=False,
-            cause=Cause(code="graph_not_advancing"),
-            log=f"Graph schema door refused a node view whose paged read did not advance: {exc}",
-        )
-    if isinstance(exc, NodeViewTimedOut):
-        return ProblemSpec(
-            status=TIMEOUT_DEFAULT.status,
-            code=TIMEOUT_DEFAULT.code,
-            detail=str(exc),
-            retryable=TIMEOUT_DEFAULT.retryable,
-        )
-    if isinstance(exc, SchemaBuildExpired):
-        return ProblemSpec(
-            status=TIMEOUT_DEFAULT.status,
-            code=TIMEOUT_DEFAULT.code,
-            detail="the schema build passed its deadline; retry",
-            retryable=TIMEOUT_DEFAULT.retryable,
-            log="Graph schema door's build passed its flight deadline",
-        )
-    if not isinstance(exc, SchemaReadFailed):
-        return None
-    error = exc.error
-    if error.upstream_status == _RATE_LIMITED:
-        retry_after = (
-            error.retry_after
-            if error.retry_after is not None
-            else GRAPH_RATE_LIMITED_RETRY_AFTER_SECONDS
-        )
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail="the graph is limiting the rate of reads; retry",
-            retryable=True,
-            cause=Cause(code="upstream_rate_limited"),
-            headers={"Retry-After": str(math.ceil(retry_after))},
-            log=f"Graph schema door's graph read still answered 429: {error}",
-        )
+class SchemaReadKind(Enum):
+    RATE_LIMITED = "rate_limited"
+    EMPTY_LISTING = "empty_listing"
+    TRUNCATED = "truncated"
+    MISSING_DFO = "missing_dfo"
+    DEADLINE = "deadline"
+    UPSTREAM_CLIENT = "upstream_client"
+    UPSTREAM_UNAVAILABLE = "upstream_unavailable"
+
+
+def schema_read_kind(error: GraphReadError) -> SchemaReadKind:
+    if error.upstream_status == 429:
+        return SchemaReadKind.RATE_LIMITED
     if isinstance(error, UnTermsListingEmptyError):
-        retry_after = (
-            error.retry_after if error.retry_after is not None else SCHEMA_REFUSAL_TTL_SECONDS
-        )
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail=str(error),
-            retryable=True,
-            cause=Cause(code="listing_incomplete"),
-            headers={"Retry-After": str(math.ceil(retry_after))},
-            log=f"Graph schema door refused a UN terms build: {error}",
-        )
+        return SchemaReadKind.EMPTY_LISTING
     if isinstance(error, SchemaListingTruncatedError):
-        return ProblemSpec(
-            status=500,
-            code=SERVER_ERROR_FALLBACK_CODE,
-            detail=str(error),
-            retryable=False,
-            log=f"Graph schema door refused a truncated term listing: {error}",
-        )
+        return SchemaReadKind.TRUNCATED
     if isinstance(error, SchemaNoDfoDeclarationError):
-        return ProblemSpec(
-            status=500,
-            code=SERVER_ERROR_FALLBACK_CODE,
-            detail=str(error),
-            retryable=False,
-            log=f"Graph schema door refused a document no DFO provenance declares: {error}",
-        )
-    if isinstance(error, GraphDeadlineExceededError):
-        return ProblemSpec(
-            status=TIMEOUT_DEFAULT.status,
-            code=TIMEOUT_DEFAULT.code,
-            detail="the deadline expired during the schema door's graph reads; retry",
-            retryable=TIMEOUT_DEFAULT.retryable,
-        )
-    return graph_read_problem(error)._replace(
-        log=f"Graph schema door's DCP read failed: {error}", log_traceback=True
-    )
+        return SchemaReadKind.MISSING_DFO
+    match resolve_failure(error):
+        case ResolveFailure.DEADLINE:
+            return SchemaReadKind.DEADLINE
+        case ResolveFailure.UPSTREAM_CLIENT:
+            return SchemaReadKind.UPSTREAM_CLIENT
+        case _:
+            return SchemaReadKind.UPSTREAM_UNAVAILABLE
+
+
+def schema_failure(
+    exc: BaseException,
+) -> (
+    SchemaBuildPending
+    | SchemaCheckBusy
+    | UnOriginNotServed
+    | OriginUsageNotServed
+    | NodeNotHeldError
+    | NodeViewTooLarge
+    | NodeViewNotAdvancing
+    | NodeViewTimedOut
+    | SchemaBuildExpired
+    | SchemaReadFailed
+    | None
+):
+    if isinstance(
+        exc,
+        SchemaBuildPending
+        | SchemaCheckBusy
+        | UnOriginNotServed
+        | OriginUsageNotServed
+        | NodeNotHeldError
+        | NodeViewTooLarge
+        | NodeViewNotAdvancing
+        | NodeViewTimedOut
+        | SchemaBuildExpired
+        | SchemaReadFailed,
+    ):
+        return exc
+    return None
 
 
 def _freeze_usage(

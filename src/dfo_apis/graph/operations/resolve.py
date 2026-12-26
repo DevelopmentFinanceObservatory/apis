@@ -18,6 +18,7 @@ worker until it returns.
 from __future__ import annotations
 
 import time
+from enum import Enum
 
 from dfo_apis.graph.config import GRAPH_RESOLVE_TIMEOUT_SECONDS
 from dfo_apis.graph.nodes.node_models import LinkRelation, members_link
@@ -47,8 +48,6 @@ from dfo_data_tools.indexes.entity_resolution.types import (
     Resolution,
     Resolved,
 )
-from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
-from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 # The relation in the link for a known group or region, by the kind the policy gives it.
 _RELATION_BY_KIND: dict[str, LinkRelation] = {
@@ -199,28 +198,18 @@ async def run_resolve(
     )
 
 
-def classify_resolve_exception(exc: BaseException) -> ProblemSpec | None:
-    """Classify the resolve route's graph-read failures. `EntityResolutionError` falls through
-    to the platform's 500 handler. `GraphDeadlineExceededError` subclasses `GraphReadError`, so
-    its 504 branch must come first.
-    """
+class ResolveFailure(Enum):
+    DEADLINE = "deadline"
+    UPSTREAM_CLIENT = "upstream_client"
+    UPSTREAM_UNAVAILABLE = "upstream_unavailable"
+
+
+def resolve_failure(exc: BaseException) -> ResolveFailure | None:
     if isinstance(exc, GraphDeadlineExceededError):
-        # `GraphDeadlineExceededError` subclasses `GraphReadError`. Map it first to 504.
-        return ProblemSpec(
-            status=TIMEOUT_DEFAULT.status,
-            code=TIMEOUT_DEFAULT.code,
-            detail="the request's deadline expired during a graph read; retry",
-            retryable=TIMEOUT_DEFAULT.retryable,
-        )
+        return ResolveFailure.DEADLINE
     if isinstance(exc, GraphReadError):
-        upstream_status = exc.upstream_status
-        client_side = isinstance(upstream_status, int) and 400 <= upstream_status < 500
-        spec = (
-            ProblemSpec(status=502, code="upstream_error", retryable=True)
-            if client_side
-            else ProblemSpec(status=503, code="service_unavailable", retryable=True)
-        )
-        return spec._replace(
-            log=f"Graph resolve door's DCP confirmation read failed: {exc}", log_traceback=True
-        )
+        status = exc.upstream_status
+        if isinstance(status, int) and 400 <= status < 500:
+            return ResolveFailure.UPSTREAM_CLIENT
+        return ResolveFailure.UPSTREAM_UNAVAILABLE
     return None

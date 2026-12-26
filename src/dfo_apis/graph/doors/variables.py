@@ -7,18 +7,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response
 
+from dfo_apis.graph.doors.pagination import limit_openapi, page_limit
 from dfo_apis.graph.operations.members import (
     ListRequestInvalid,
-    limit_openapi,
-    page_limit,
 )
 from dfo_apis.graph.operations.variables import (
-    _EXPOSED,
-    _PAGE_CACHE,
-    _PATH,
-    _TABLE_NOT_MODIFIED_RESPONSE,
-    _TABLE_PATH,
-    _TABLE_RESPONSE,
+    TABLE_MEDIA_TYPE,
     VARIABLES_PAGE_DEFAULT,
     VARIABLES_PAGE_MAX,
     FilterNotHeld,
@@ -29,7 +23,7 @@ from dfo_apis.graph.operations.variables import (
     _page_json,
     _position,
     bind_variables,
-    classify_variables_exception,
+    variables_failure,
     variables_of,
 )
 from dfo_apis.graph.reads.deps import GraphDepsDep
@@ -43,6 +37,58 @@ from dfo_data_tools.indexes.series_coverage.served_variables import (
     ORIGIN_GROUPS,
 )
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
+
+
+def classify_variables_exception(exc: BaseException) -> ProblemSpec | None:
+    failure = variables_failure(exc)
+    if isinstance(failure, ListRequestInvalid):
+        return ProblemSpec(
+            status=400,
+            code="request_invalid",
+            detail=str(failure),
+            pointer=failure.pointer,
+            retryable=False,
+        )
+    if isinstance(failure, FilterNotHeld):
+        return ProblemSpec(
+            status=404,
+            code="node_not_held",
+            detail=str(failure),
+            pointer=failure.pointer,
+            retryable=False,
+        )
+    if isinstance(failure, VariablesNotServed):
+        return ProblemSpec(
+            status=404,
+            code="not_found",
+            detail=str(failure),
+            retryable=False,
+            cause=Cause(code="origin_not_served"),
+        )
+    return None
+
+
+_PATH = "/api/graph/variables"
+_TABLE_PATH = "/api/graph/variables/table"
+_PAGE_CACHE = "public, no-cache"
+_EXPOSED = "ETag"
+
+_TABLE_RESPONSE = {
+    "description": (
+        "the Parquet table of every StatVar Search serves: stat_var, name, origins, datasets "
+        "and sources"
+    ),
+    "content": {TABLE_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}},
+    "headers": {
+        "ETag": {
+            "description": '`W/"{digest}"`, the sha256 hex of the identity Parquet bytes',
+            "schema": {"type": "string"},
+        }
+    },
+}
+
+_TABLE_NOT_MODIFIED_RESPONSE = {"description": "`If-None-Match` names the current digest"}
 
 
 async def list_variables(

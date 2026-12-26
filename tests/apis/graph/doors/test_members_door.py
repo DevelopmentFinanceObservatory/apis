@@ -880,3 +880,13 @@ class TestDeclaredDataset:
         _assert_refused(response, "/relation")
         assert repr(LEDGER) in response.json()["detail"]
         assert whole.status_code == 200, whole.text
+
+
+def test_pagination_contract_remains_on_the_v1_door(client):
+    with client:
+        response = _get(client, "DAC2bAidTypeEnum", relation="codes", limit="2.0")
+        assert response.status_code == 200
+        assert len(response.json()["items"]) == 2
+        invalid = _get(client, "DAC2bAidTypeEnum", relation="codes", limit="0")
+        assert invalid.status_code == 400
+        assert invalid.json()["pointer"] == "/limit"
