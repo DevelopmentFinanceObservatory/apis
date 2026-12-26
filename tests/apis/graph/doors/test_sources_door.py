@@ -14,7 +14,8 @@ import pytest
 from dfo_apis.graph import app as app_module
 from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
 from dfo_apis.graph.config import DCP_QUEUE_WAIT_WARN_SECONDS
-from dfo_apis.graph.operations import sources as sources_door
+from dfo_apis.graph.doors.v1 import sources as sources_door
+from dfo_apis.graph.operations import sources
 from dfo_apis.graph.reads import deps as deps_module
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
@@ -412,29 +413,27 @@ class TestRefusals:
 
     def test_classify_sources_exception_maps_every_reused_code_directly(self):
         assert (
-            sources_door.classify_sources_exception(SourceDocumentNotFound("dcid")).code
+            sources.classify_sources_exception(SourceDocumentNotFound("dcid")).code
             == "node_not_held"
         )
         assert (
-            sources_door.classify_sources_exception(NotASourceNode("dcid", ("Country",))).code
+            sources.classify_sources_exception(NotASourceNode("dcid", ("Country",))).code
             == "request_invalid"
         )
         assert (
-            sources_door.classify_sources_exception(TooManyChildProvenances("dc/d/Dataset1")).code
+            sources.classify_sources_exception(TooManyChildProvenances("dc/d/Dataset1")).code
             == "service_unavailable"
         )
         assert (
-            sources_door.classify_sources_exception(
-                GraphReadError("exemplar", upstream_status=404)
-            ).code
+            sources.classify_sources_exception(GraphReadError("exemplar", upstream_status=404)).code
             == "upstream_error"
         )
-        assert sources_door.classify_sources_exception(ValueError("unrelated")) is None
+        assert sources.classify_sources_exception(ValueError("unrelated")) is None
 
     def test_classify_sources_exception_maps_deadline_exceeded_to_timeout(self):
         # `GraphDeadlineExceededError` subclasses `GraphReadError`. Its 504
         # arm must precede the general read-error arm.
-        problem = sources_door.classify_sources_exception(GraphDeadlineExceededError("exemplar"))
+        problem = sources.classify_sources_exception(GraphDeadlineExceededError("exemplar"))
         assert problem is not None
         assert problem.status == 504
         assert problem.code == "timeout"
@@ -516,6 +515,7 @@ def test_a_read_while_a_timed_out_read_holds_the_worker_is_refused_at_once(monke
     next read runs once that worker returns, and the read that ended past its deadline left
     nothing cached."""
     monkeypatch.setattr(sources_door, "GRAPH_NODE_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(sources, "GRAPH_NODE_TIMEOUT_SECONDS", 0.2)
     graph = _BlockingGraphNodeReader(FakeGraphNodeReader(nodes=_TWO_ORPHANS))
     client = make_client(graph=graph, node_pool_size=1)
 
@@ -1156,17 +1156,17 @@ class TestCurrency:
     def test_unset_coverage_serves_empty_and_logs_nothing_per_request(
         self, caplog: pytest.LogCaptureFixture
     ):
-        with caplog.at_level(logging.DEBUG, logger=sources_door.__name__):
+        with caplog.at_level(logging.DEBUG, logger=sources.__name__):
             body = _currency_response(None)
 
         assert body["scope_and_units"]["currencies"] == []
         assert "scope_and_units.currencies" in body["gaps"]
-        assert not [r for r in caplog.records if r.name == sources_door.__name__]
+        assert not [r for r in caplog.records if r.name == sources.__name__]
 
     def test_a_failing_read_serves_empty_and_warns_with_the_provenances(
         self, caplog: pytest.LogCaptureFixture
     ):
-        with caplog.at_level(logging.INFO, logger=sources_door.__name__):
+        with caplog.at_level(logging.INFO, logger=sources.__name__):
             body = _currency_response(_FakeCoverage(None))
 
         assert body["scope_and_units"]["currencies"] == []
@@ -1175,7 +1175,7 @@ class TestCurrency:
         warnings = [
             record
             for record in caplog.records
-            if record.name == sources_door.__name__ and record.levelno == logging.WARNING
+            if record.name == sources.__name__ and record.levelno == logging.WARNING
         ]
         # One unreadable index empties both facts under one WARNING.
         assert len(warnings) == 1

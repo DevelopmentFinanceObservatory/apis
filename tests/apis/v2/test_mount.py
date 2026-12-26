@@ -17,6 +17,7 @@ import dfo_apis.app as dfo_apis_app
 import dfo_apis.search.runtime.config as search_config
 import dfo_apis.v2.mount as v2_mount
 import search.engine.app as search_app
+from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.limits.prices import PRICES, UnpricedModel
 from dfo_apis.v2.mount import (
@@ -385,7 +386,7 @@ def test_the_operations_are_unreachable_with_their_groups_unmounted() -> None:
         ([RouteGroup.DATASETS], {PRESENTATION_PREFIX, CITATION_PREFIX}),
         ([RouteGroup.COMPONENTS], {PRESENTATION_PREFIX}),
         ([RouteGroup.GRAPH], {GRAPH_PREFIX}),
-        ([RouteGroup.SEARCH, RouteGroup.JOBS], set()),
+        ([RouteGroup.SEARCH, RouteGroup.JOBS], {"/internal/search/"}),
     ],
 )
 def test_each_group_claims_the_prefix_of_its_operations(groups, prefixes) -> None:
@@ -576,6 +577,20 @@ def test_a_group_that_is_off_leaves_its_paths_out(monkeypatch) -> None:
         "/v2/graph/node/members",
         "/internal/graph/nodes",
         "/internal/graph/names",
+        *{
+            f"/internal/graph/schema{suffix}"
+            for suffix in (
+                "",
+                "/terms",
+                "/terms/un_system",
+                "/usage",
+                "/usage/base",
+                "/usage/un_system",
+                "/node",
+                "/check",
+                "/search",
+            )
+        },
     }
     assert graph <= every.keys()
     assert every.keys() - paths.keys() == graph
@@ -634,3 +649,62 @@ def test_a_foreign_origin_is_refused_before_the_content_type(monkeypatch, method
         headers={"Origin": "https://elsewhere.example", "Content-Type": "text/plain"},
     )
     assert (response.status_code, response.json()["code"]) == (403, "forbidden")
+
+
+def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_path):
+    from tests.search_catalogue.support import publish_catalogue
+
+    _checked_by_fake_graph(monkeypatch)
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    monkeypatch.setenv("SEARCH_CATALOGUE_URI", tmp_path.as_uri())
+    publish_catalogue(tmp_path.as_uri())
+    path = "/v2/search/catalogue"
+    with TestClient(composed()) as client:
+        control = client.get("/api/search/catalogue")
+        assert control.status_code == 200
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.content == control.content
+        assert (
+            client.get(path, headers={"If-None-Match": response.headers["etag"]}).status_code == 304
+        )
+        for place in ("country/KEN", "country/TUV"):
+            params = {"place": place}
+            scoped = client.get(path, params=params)
+            assert scoped.status_code == 200
+            assert scoped.content == client.get("/api/search/catalogue", params=params).content
+        invalid = client.get(path, params={"place": "country/ZZZ"})
+        assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
+
+
+def test_search_catalogue_without_a_build_refuses(composed, monkeypatch):
+    _checked_by_fake_graph(monkeypatch)
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    monkeypatch.delenv("SEARCH_CATALOGUE_URI", raising=False)
+    with TestClient(composed()) as client:
+        response = client.get("/v2/search/catalogue")
+        assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "",
+        "/terms",
+        "/terms/un_system",
+        "/usage",
+        "/usage/base",
+        "/usage/un_system",
+        "/node?id=country/KEN",
+        "/check",
+        "/search",
+    ],
+)
+def test_graph_explorer_requires_a_grant_before_validating_requests(monkeypatch, suffix):
+    principals = Principals(header="x-dfo-principal", secrets=(("reader", Grant.refresh),))
+    monkeypatch.setattr(v2_mount.OperationDeps, "principals", lambda self: principals)
+    client = TestClient(_every_group(monkeypatch), raise_server_exceptions=False)
+    response = client.request(
+        "POST" if suffix == "/check" else "GET", "/internal/graph/schema" + suffix
+    )
+    assert (response.status_code, response.json()["code"]) == (401, "unauthenticated")

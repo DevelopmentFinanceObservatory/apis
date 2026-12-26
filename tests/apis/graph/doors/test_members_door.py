@@ -20,8 +20,8 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.graph.capability.codes import GRAPH_CODE_CATALOGUE
 from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
-from dfo_apis.graph.doors.members import build_members_door
-from dfo_apis.graph.doors.node import build_node_door
+from dfo_apis.graph.doors.v1.members import build_members_door
+from dfo_apis.graph.doors.v1.node import build_node_door
 from dfo_apis.graph.operations import members
 from dfo_apis.graph.operations.node import NODE_MEMBERSHIP_SLOT
 from dfo_apis.graph.operations.schema import new_schema_cache

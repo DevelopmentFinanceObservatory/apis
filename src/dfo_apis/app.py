@@ -459,6 +459,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
         v2_reads: tuple[str, ...] = ()
         v2_headers: tuple[str, ...] = ()
         if groups:
+            from dfo_apis.datasets.admission.principals import Principals
             from dfo_apis.v2.limits.ledger import RATE_LIMIT_HEADERS
             from dfo_apis.v2.mount import RouteGroup, build_v2_app, public_read_paths
 
@@ -470,6 +471,9 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
                 datasets_deps=link.cell if link is not None else None,
                 component_writes=component_writes,
                 search_deps=search_deps,
+                search_principals=Principals.resolve(settings=settings)
+                if flags.v2_mount_search and settings is not None
+                else None,
                 graph_deps=graph_deps,
                 allowed_origins=parse_cors_origins(),
                 shared_class_admission=True,

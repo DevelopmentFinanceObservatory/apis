@@ -6,6 +6,7 @@ Generated from `openapi.yaml` by `policy.py`.
 | --- | --- | --- | --- |
 | `GET /v2` | short | — | request_invalid, internal_error, service_unavailable, rate_limited |
 | `GET /v2/openapi.json` | short | — | internal_error, service_unavailable, rate_limited |
+| `GET /v2/search/catalogue` | short | — | request_invalid, internal_error, service_unavailable |
 | `POST /v2/search/resolve` | no-store | answer for a question or parts; read-heavy for a base | request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, dataset_unknown, dataset_not_carried_over, identity_quarantined, rate_limited, allowance_exhausted, capacity_exhausted, model_unavailable, upstream_unavailable, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, facet_not_available, unsupported_media_type |
 | `POST /v2/datasets` | no-store | write | capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, dataset_unknown, version_unknown, dataset_not_carried_over, version_withdrawn, version_replaced, identity_quarantined, no_family, placement_error, merge_unverified, pinned_variable, edit_changes_shape, rollup_not_summable, open_role_unavailable, requested_option_unavailable, conflicting_requested_options, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, derive_step_invalid, unsupported_media_type |
 | `GET /v2/datasets/{id}` | short | — | capacity_exhausted, not_found, dataset_unknown, dataset_not_carried_over, identity_quarantined, internal_error, service_unavailable |
@@ -27,10 +28,20 @@ Generated from `openapi.yaml` by `policy.py`.
 | `POST /v2/mcp` | no-store | — | request_invalid, payload_too_large, forbidden, rate_limited, internal_error, service_unavailable, unsupported_media_type |
 | `GET /v/{cv}` | short | — | not_found, version_unknown, version_withdrawn, version_replaced, internal_error, service_unavailable |
 | `GET /v/{cv}/data` | short | — | request_invalid, not_found, version_unknown, version_withdrawn, version_replaced, internal_error, service_unavailable |
+| `POST /internal/search/stated-scope` | no-store | — | request_invalid, forbidden, internal_error, service_unavailable |
 | `GET /internal/presentation/catalogue` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
 | `GET /internal/presentation/components/{id}/drawing` | no-store | — | request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, version_unknown, component_withdrawn, version_expired, version_replaced, version_withdrawn, binding_invalid, select_limit_exceeded, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable |
 | `GET /internal/presentation/components/{id}/legacy` | no-store | — | request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, version_unknown, component_withdrawn, version_expired, version_replaced, version_withdrawn, select_limit_exceeded, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable |
 | `GET /internal/presentation/datasets/{id}/versions/{cv}/drawing` | no-store | — | capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable |
+| `GET /internal/graph/schema` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
+| `GET /internal/graph/schema/terms` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
+| `GET /internal/graph/schema/terms/un_system` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
+| `GET /internal/graph/schema/usage` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
+| `GET /internal/graph/schema/usage/base` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
+| `GET /internal/graph/schema/usage/un_system` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
+| `GET /internal/graph/schema/node` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
+| `POST /internal/graph/schema/check` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
+| `GET /internal/graph/schema/search` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
 | `GET /internal/graph/nodes` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
 | `GET /internal/graph/names` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
 

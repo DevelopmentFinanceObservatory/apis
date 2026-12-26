@@ -2,8 +2,8 @@
 
 The group's routes read Search's dependencies from the `SearchDepsCell` the Search surface's
 lifespan fills. They bind every request through `bound_search_deps`: the surface's request scope,
-a fresh generation stamp, and the same `SearchDeps` the v1 Search routes read. The group serves
-route 4, `POST /v2/search/resolve`, and route 7, `GET /v2/datasets/{id}/options`, both admitted
+a fresh generation stamp, and the same `SearchDeps` the v1 Search routes read. The published catalogue and the planner's scope reader use no model.
+The group also serves route 4, `POST /v2/search/resolve`, and route 7, `GET /v2/datasets/{id}/options`, both admitted
 by the one `Admission` of route 4's services.
 """
 
@@ -13,11 +13,18 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import JSONResponse
 
+from dfo_apis.datasets.admission.principals import Grant, Principal, Principals, granted_route_class
+from dfo_apis.search.models.stated_scope import StatedScopeRequest
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.problems import ProblemError
+from search.catalogue.response import catalogue_response, place_catalogue_response
 from search.engine.deps import SearchDeps, SearchDepsCell
+from search.engine.stated_scopes import read_scopes
 
 if TYPE_CHECKING:
     # Route 4 imports `bound_search_deps` from this module.
@@ -41,6 +48,31 @@ async def bound_search_deps(cell: SearchDepsCell) -> AsyncGenerator[SearchDeps]:
         yield deps
 
 
+STATED_SCOPE_PATH = "/internal/search/stated-scope"
+
+
+def scope_router(principals: Callable[[], Principals]) -> APIRouter:
+    """Check the planner's publish grant before reading any posted text."""
+
+    def check(request: Request) -> Principal:
+        principal = principals().parse(request)
+        if Grant.publish not in principal.grants:
+            raise ProblemError("forbidden", detail="This caller may not use this operation.")
+        return principal
+
+    router = APIRouter(route_class=granted_route_class(check))
+
+    @router.post(STATED_SCOPE_PATH, include_in_schema=False)
+    def stated_scope(body: StatedScopeRequest) -> Response:
+        try:
+            readings = read_scopes(body)
+        except EngineInputError as exc:
+            raise ProblemError("request_invalid", detail=str(exc), pointer=exc.pointer) from exc
+        return JSONResponse(readings.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+
+    return router
+
+
 def search_router(
     cell: SearchDepsCell,
     *,
@@ -62,6 +94,38 @@ def search_router(
     services = answers or AnswerServices(callers=AnswerCallers.from_env())
     checks = services.checks or checks
     router = APIRouter()
+
+    @router.get("/v2/search/catalogue")
+    async def catalogue(request: Request, place: str | None = None) -> Response:
+        """Counts and examples from one published build, optionally scoped to a country."""
+        for key in request.query_params:
+            if key != "place" or len(request.query_params.getlist(key)) != 1:
+                raise ProblemError(
+                    "request_invalid", parameter=key, detail="Only one place is allowed."
+                )
+        if place is not None and (
+            not place.startswith("country/")
+            or len(place) == len("country/")
+            or any(c.isspace() for c in place)
+        ):
+            raise ProblemError("request_invalid", parameter="place", detail="Use a country id.")
+        service = cell.get().search_catalogue if cell.is_set else None
+        artifact = service.current() if service is not None else None
+        if artifact is None:
+            raise ProblemError("service_unavailable", detail="The search catalogue is unavailable.")
+        catalogue = (
+            catalogue_response(artifact)
+            if place is None
+            else place_catalogue_response(artifact, place)
+        )
+        if catalogue is None:
+            raise ProblemError(
+                "request_invalid",
+                parameter="place",
+                detail="The catalogue holds no data for this country.",
+            )
+        return cached_response(request, catalogue.model_dump_json().encode(), CacheClass.SHORT)
+
     router.include_router(
         answer_router(cell, services, store=store, checks=checks, allowed_origins=allowed_origins)
     )

@@ -348,26 +348,6 @@ def emptied_unit_refusal(
     )
 
 
-def _accounting_slots_with_translated_provenance(
-    slots: list[Slot],
-    facets: dict[str, IdentityFacetBinding] | None,
-) -> list[Slot]:
-    """Add a placeholder source slot for provenance-facet edit accounting.
-
-    The request validator forbids a simultaneous source slot. This synthetic
-    slot is used only to record that the client re-sent provenance.
-    """
-    dcids = _source_dcids_from_facets_provenance(facets)
-    if not dcids:
-        return slots
-    values = [SlotValue(ref=GraphRef(ref=d, label=d), value_kind="source") for d in dcids]
-    binding = BindingValue(value=values[0]) if len(values) == 1 else BindingSet(values=values)
-    return [
-        *slots,
-        Slot(key=SlotKey(axis="source", property=None, label="data source"), binding=binding),
-    ]
-
-
 def _facet_filter_from_bindings(
     graph: EngineGraphClient | None,
     source_dcids: list[str],

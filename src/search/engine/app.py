@@ -48,7 +48,6 @@ from fastapi import APIRouter, Body, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.routing import APIRoute
-from pydantic import ValidationError
 from starlette.types import Receive, Scope, Send
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
@@ -75,17 +74,10 @@ from dfo_apis.search.models.response import (
     Resolution,
     ResolveResponse,
 )
-from dfo_apis.search.models.spec.scope import (
-    TextOrigin,
-)
 from dfo_apis.search.models.stated_scope import (
-    StatedScopeEntry,
-    StatedScopeReading,
     StatedScopeRequest,
     StatedScopeResponse,
 )
-from dfo_apis.search.reading.matches.stated_scope import read_stated_scope
-from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
@@ -239,6 +231,7 @@ from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
 from search.engine.role_options import role_options
 from search.engine.sources.mint import warm_target_rows
+from search.engine.stated_scopes import read_scopes
 from search.engine.withheld_figures import Content, WithdrawnReader, withhold_options, withholding
 
 if TYPE_CHECKING:
@@ -843,7 +836,7 @@ def read_stated_scopes(
     states, as a user message or as a requirement's measure. Each text is read normalised, as
     a part's scope is (`part_scope_intakes`), and origin offsets index the normalised text.
     A plain `def`, so the regex reads run in FastAPI's threadpool, off the event loop."""
-    return _read_stated_scopes(body)
+    return read_scopes(body)
 
 
 def read_stated_scopes_first_party(
@@ -852,46 +845,9 @@ def read_stated_scopes_first_party(
     """`read_stated_scopes` for a first-party caller, with the same readings
     answered `no-store`. The route admits only the callers `search_surface`'s `stated_scope_admits` accepts."""
     return JSONResponse(
-        _read_stated_scopes(body).model_dump(mode="json"),
+        read_scopes(body).model_dump(mode="json"),
         headers={"Cache-Control": "no-store"},
     )
-
-
-def _read_stated_scopes(body: StatedScopeRequest) -> StatedScopeResponse:
-    limit = settings().max_query_chars
-    for i, text in enumerate(body.texts):
-        if len(text) > limit:
-            raise EngineInputError(
-                f"A text exceeds this deployment's {limit}-character limit.",
-                code="request_invalid",
-                pointer=f"/texts/{i}",
-            )
-    readings = []
-    for i, text in enumerate(body.texts):
-        try:
-            stated = read_stated_scope(normalise_query(text))
-        except ValidationError as error:
-            # A scope phrase longer than an origin can quote (one unbroken word beside a cue).
-            raise EngineInputError(
-                "A text names a scope phrase too long to quote.",
-                code="request_invalid",
-                pointer=f"/texts/{i}",
-            ) from error
-        readings.append(
-            StatedScopeReading(
-                entries=[
-                    StatedScopeEntry(axis=e.axis, option_id=e.option_id, origin=e.origin)
-                    for e in stated.entries
-                    if isinstance(e.origin, TextOrigin)
-                ],
-                total=stated.total,
-                mentions=list(stated.mentions),
-                sums_providers=stated.sums_providers,
-                named_years=list(stated.named_years),
-                projection=stated.projection,
-            )
-        )
-    return StatedScopeResponse(readings=readings)
 
 
 async def get_health() -> HealthResponse:

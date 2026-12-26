@@ -2802,6 +2802,34 @@ def first_party(ctx: Ctx, **_: str) -> Response:
 # ------------------------------------------------------------------ service, mcp
 
 
+def get_search_catalogue(ctx: Ctx) -> Response:
+    query = ctx.request.query_params
+    if query and list(query.multi_items()) != [("place", "country/KEN")]:
+        return ctx.problem(
+            "request_invalid", "The sample catalogue holds only Kenya.", parameter=next(iter(query))
+        )
+    empty = {"indicators": 0, "datasets": 0, "publishers": 0}
+    aid = {"donors": 0, "recipients": 0, "years": None}
+    sample = {"indicators": 1, "datasets": 1, "publishers": 1}
+    counts = (
+        {"publishers": 1, "variables": 1, "aid": aid}
+        if query
+        else {
+            **sample,
+            "countries": 1,
+            "aid": aid,
+            "by_origin": {"dfo": sample, "data_commons": empty, "un": empty},
+        }
+    )
+    return ctx.json(
+        {"catalogue_version": "sample", "counts": counts, "examples": []}, cache="short"
+    )
+
+
+def stated_scope(ctx: Ctx) -> Response:
+    return ctx.problem("forbidden", "The sample caller has no publish grant.")
+
+
 def get_service(ctx: Ctx) -> Response:
     """The service document (ServiceDocument), as the service builds it: caps are the
     contract's x-input-bounds and the question length, and limits its x-limits by tier beside
@@ -2840,6 +2868,7 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
     for m, p, h in [
         ("GET", r"", get_service),
         ("GET", r"/openapi\.json", get_openapi),
+        ("GET", r"/search/catalogue", get_search_catalogue),
         ("POST", r"/search/resolve", post_answers),
         ("POST", r"/datasets", post_datasets),
         ("GET", rf"/datasets/{ID}", get_dataset),
@@ -2869,8 +2898,18 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
             rf"internal/presentation/datasets/{ID}/versions/(?P<cv>[^/]+)/drawing",
             first_party,
         ),
+        ("GET", r"internal/graph/schema", first_party),
+        ("GET", r"internal/graph/schema/terms", first_party),
+        ("GET", r"internal/graph/schema/terms/un_system", first_party),
+        ("GET", r"internal/graph/schema/usage", first_party),
+        ("GET", r"internal/graph/schema/usage/base", first_party),
+        ("GET", r"internal/graph/schema/usage/un_system", first_party),
+        ("GET", r"internal/graph/schema/node", first_party),
+        ("POST", r"internal/graph/schema/check", first_party),
+        ("GET", r"internal/graph/schema/search", first_party),
         ("GET", r"internal/graph/nodes", first_party),
         ("GET", r"internal/graph/names", first_party),
+        ("POST", r"internal/search/stated-scope", stated_scope),
     ]
 ]
 

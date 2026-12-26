@@ -1,0 +1,8 @@
+# The release document job and Datasets worker stay in service.
+src/dfo_apis/graph/doors/v1
+src/dfo_apis/presentation/doors
+src/dfo_apis/search/models/doors
+src/dfo_apis/skills/doors
+src/dfo_apis/datasets/doors/stored
+src/dfo_apis/datasets/doors/minting
+src/dfo_apis/datasets/doors/computed

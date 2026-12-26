@@ -9,7 +9,7 @@ The legs run at once, each until `SCHEMA_SEARCH_LEG_SECONDS` from the request's 
   A deployment has the node by the node view's rule: its `name` and `typeOf` read answers,
   or else its `->*` read, capped at `CENTRE_MAX_BYTES`, leaves an arc. A stored node is one hit.
 - `names`: the shared entity resolver as `POST /api/graph/resolve` runs it
-  (`dfo_apis.graph.doors.resolve.run_resolve`), without near matches. A resolved entity, or an
+  (`dfo_apis.graph.operations.resolve.run_resolve`), without near matches. A resolved entity, or an
   ambiguous result's candidates, are hits. A query past `RESOLVE_TEXT_MAX_LENGTH` skips it.
   Its reads run on the shared DCP-read executor and resolvekit's one worker, which the
   resolve and node routes use too, so at most `SCHEMA_SEARCH_NAME_LEGS` names legs run at

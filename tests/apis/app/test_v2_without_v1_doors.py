@@ -67,16 +67,28 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
         assert not surface.public_paths
 
 
-@pytest.mark.parametrize("mount_search", [False, True])
+@pytest.mark.parametrize("path", ["/api/search/stated-scope-read", "/internal/search/stated-scope"])
+@pytest.mark.parametrize(
+    "mount_search",
+    [
+        pytest.param(
+            False,
+            marks=pytest.mark.conformance_exempt(
+                "the unmounted group returns the outer app's 404",
+                paths=("/internal/search/stated-scope",),
+            ),
+        ),
+        True,
+    ],
+)
 def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
-    monkeypatch, mount_search
+    monkeypatch, mount_search, path
 ):
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", str(mount_search).lower())
     monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
     monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "scope-test")
     client = TestClient(entry.create_app(with_doors=False))
-    path = "/api/search/stated-scope-read"
     body = {"texts": ["total US ODA"]}
     accepted = {"x-dfo-principal": "scope-test"}
     control = client.post(path, json=body, headers=accepted)

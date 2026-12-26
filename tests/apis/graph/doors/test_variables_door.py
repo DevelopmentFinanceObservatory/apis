@@ -34,7 +34,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.graph.capability.codes import GRAPH_CODE_CATALOGUE
 from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
-from dfo_apis.graph.doors.variables import build_variables_door
+from dfo_apis.graph.doors.v1.variables import build_variables_door
 from dfo_apis.graph.operations import members, variables
 from dfo_apis.graph.operations.schema import new_schema_cache
 from dfo_apis.graph.operations.sources import new_provenance_doc_cache
@@ -618,7 +618,7 @@ class _Config:
 
 
 session.pytest_configure(_Config())
-from dfo_apis.graph.doors import variables
+from dfo_apis.graph.operations import variables
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import UnTables
 from tests.apis.graph.doors.test_variables_door import _StaticCoverage

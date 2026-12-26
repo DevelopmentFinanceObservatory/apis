@@ -10,13 +10,13 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.graph.app import graph_surface
-from dfo_apis.graph.doors.members import build_members_door
-from dfo_apis.graph.doors.node import build_node_door
-from dfo_apis.graph.doors.resolve import build_resolve_door
-from dfo_apis.graph.doors.schema import build_schema_door
-from dfo_apis.graph.doors.schema_search import build_schema_search_door
-from dfo_apis.graph.doors.sources import build_sources_door
-from dfo_apis.graph.doors.variables import build_variables_door
+from dfo_apis.graph.doors.v1.members import build_members_door
+from dfo_apis.graph.doors.v1.node import build_node_door
+from dfo_apis.graph.doors.v1.resolve import build_resolve_door
+from dfo_apis.graph.doors.v1.schema import build_schema_door
+from dfo_apis.graph.doors.v1.schema_search import build_schema_search_door
+from dfo_apis.graph.doors.v1.sources import build_sources_door
+from dfo_apis.graph.doors.v1.variables import build_variables_door
 from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from tests.apis.graph.conftest import FakeGraphNodeReader

@@ -1452,6 +1452,8 @@ _ROUTES = {
     ("POST", "/v2/datasets"): Site.ROUTE,
     ("GET", "/v2/jobs/{job_id}"): Site.ROUTE,
     ("POST", "/v2/search/resolve"): Site.ROUTE,
+    ("GET", "/v2/search/catalogue"): None,
+    ("POST", "/internal/search/stated-scope"): None,
     ("GET", "/v2/components"): Site.ROUTE,
     ("GET", "/v2/components/{component_id}"): Site.ROUTE,
     ("POST", "/v2/components"): Site.COMPONENT_WRITE,

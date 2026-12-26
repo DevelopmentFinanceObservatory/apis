@@ -11,7 +11,7 @@ HSTS, CORS, compression and the request log) run on `/v2` as they do on v1, and 
 `mount_v2` also sends to the `/v2` app each exact private path it declares
 (`app.state.private_paths`) and every path under a first-party operation prefix it claims
 (`app.state.private_prefixes`): `/internal/presentation/` while the service, datasets or
-components group mounts, and `/internal/graph/` while the graph group mounts. A path under a
+components group mounts, `/internal/graph/` with Graph, and `/internal/search/` with Search. A path under a
 claimed prefix that no route serves answers the `/v2` app's `404 not_found`. The datasets
 group also claims `/v/`, the citation links `GET /v/{cv}` and `GET /v/{cv}/data`, which any
 origin may read (`public_read_paths`). The routers outside `/v2` join by name in
@@ -82,7 +82,7 @@ from dfo_apis.v2.runtime import (
     RuntimeNotStarted,
     open_live_runtime,
 )
-from dfo_apis.v2.search import search_router
+from dfo_apis.v2.search import scope_router, search_router
 from dfo_apis.v2.service import ServedRelease, service_router
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
@@ -98,6 +98,7 @@ if TYPE_CHECKING:
 PREFIX = "/v2"
 PRESENTATION_PREFIX = "/internal/presentation/"
 GRAPH_PREFIX = "/internal/graph/"
+SEARCH_PREFIX = "/internal/search/"
 CITATION_PREFIX = "/v/"
 
 logger = logging.getLogger(__name__)
@@ -119,6 +120,7 @@ _PREFIX_GROUPS: dict[str, frozenset[RouteGroup]] = {
         {RouteGroup.SERVICE, RouteGroup.DATASETS, RouteGroup.COMPONENTS}
     ),
     GRAPH_PREFIX: frozenset({RouteGroup.GRAPH}),
+    SEARCH_PREFIX: frozenset({RouteGroup.SEARCH}),
     CITATION_PREFIX: frozenset({RouteGroup.DATASETS}),
 }
 """The groups whose routes sit under each prefix outside `/v2`: the first-party operations,
@@ -134,6 +136,11 @@ class OperationDeps:
     presentation: Callable[[], DatasetStore]
     legacy_frames: Callable[[], LegacyFrames | None]
     graph_deps: GraphDepsCell | None
+    search_principals: Principals | None = None
+
+    def scope_principals(self) -> Principals:
+        """The planner also runs with the Search surface alone."""
+        return self.search_principals or self.principals()
 
     def principals(self) -> Principals:
         """The Datasets runtime's principals.
@@ -155,6 +162,7 @@ OPERATION_ROUTERS: tuple[str, ...] = (
     "component_legacy",
     "dataset_drawing",
     "internal_graph",
+    "stated_scope",
     "citation",
 )
 """The routers outside `/v2` the app includes, by name, each while its group mounts
@@ -166,6 +174,7 @@ _OPERATION_GROUPS: dict[str, RouteGroup] = {
     "component_legacy": RouteGroup.COMPONENTS,
     "dataset_drawing": RouteGroup.DATASETS,
     "internal_graph": RouteGroup.GRAPH,
+    "stated_scope": RouteGroup.SEARCH,
     "citation": RouteGroup.DATASETS,
 }
 
@@ -200,6 +209,8 @@ def operation_router(name: str, deps: OperationDeps) -> APIRouter:
             from dfo_apis.v2.datasets import drawing_router
 
             return drawing_router(deps.cell, principals=deps.principals)
+        case "stated_scope":
+            return scope_router(deps.scope_principals)
         case "internal_graph":
             from dfo_apis.v2.graph import internal_graph_router
 
@@ -240,6 +251,7 @@ def build_v2_app(
     datasets: DatasetsRuntime | None = None,
     datasets_deps: object | None = None,
     search_deps: SearchDepsCell | None = None,
+    search_principals: Principals | None = None,
     graph_deps: GraphDepsCell | None = None,
     graph_artifacts: Callable[[], ArtifactStore] | None = None,
     search_answers: AnswerServices | None = None,
@@ -451,6 +463,7 @@ def build_v2_app(
             presentation=presentation,
             legacy_frames=saved_frames,
             graph_deps=graph_deps,
+            search_principals=search_principals,
         ),
     )
     app.state.private_prefixes = operation_prefixes(groups)
