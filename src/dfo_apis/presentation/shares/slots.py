@@ -78,8 +78,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 import pyarrow.parquet as pq
 
-from dfo_apis.datasets.doors.computed.export_files import resolve_endpoint
-from dfo_apis.datasets.doors.v1.routes import classify_datasets_exception
+from dfo_apis.datasets.execution.newest import classify_newest_exception, resolve_endpoint
 from dfo_apis.datasets.render.retention import RetentionUnreadable
 from dfo_apis.datasets.serving.builds.frame_record import V2RecordUnreadable
 from dfo_apis.datasets.serving.builds.share_holds import live_slot_pass_enabled, slot_pass_keeps
@@ -128,7 +127,7 @@ from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 if TYPE_CHECKING:
-    from dfo_apis.presentation.shares.door import SharesDeps
+    from dfo_apis.presentation.shares.operations import SharesDeps
 
 __all__ = [
     "HISTORY_PAGE_DEFAULT",
@@ -963,7 +962,7 @@ def _newest_refusal_fields(exc: Exception) -> dict[str, str]:
         if endpoint is None:
             return {}
         with bound_registry_endpoint(endpoint):
-            return refusal_fields(classify_datasets_exception(exc))
+            return refusal_fields(classify_newest_exception(exc))
     except Exception:
         logger.exception("Cannot classify why newer data was not read: %s", type(exc).__name__)
         return {}

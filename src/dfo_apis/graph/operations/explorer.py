@@ -6,9 +6,6 @@ import asyncio
 import time
 from collections.abc import Sequence
 
-from fastapi import Request, Response
-from fastapi.responses import JSONResponse
-
 from dfo_apis.graph.config import (
     GRAPH_SCHEMA_CHECK_TIMEOUT_SECONDS,
 )
@@ -39,6 +36,7 @@ from dfo_apis.graph.schema.schema_models import (
     SchemaCheckRequest,
     SchemaCheckResponse,
     SchemaCheckRow,
+    SchemaSearch,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
@@ -48,21 +46,23 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.platform.web.static_response import FrozenJSON
 
 
-async def get_schema(deps: GraphDeps, request: Request) -> Response:
+async def get_schema(deps: GraphDeps) -> FrozenJSON:
     frozen = await frozen_schema(deps, code_index=get_index(), deadline=_request_deadline())
-    return frozen.document.respond(request)
+    return frozen.document
 
 
-async def get_schema_terms(deps: GraphDeps, request: Request) -> Response:
+async def get_schema_terms(deps: GraphDeps) -> FrozenJSON:
     frozen = await frozen_schema(deps, code_index=get_index(), deadline=_request_deadline())
-    return frozen.terms.respond(request)
+    return frozen.terms
 
 
-async def get_un_schema_terms(deps: GraphDeps, request: Request) -> Response:
-    return (await frozen_un_terms(deps)).respond(request)
+async def get_un_schema_terms(deps: GraphDeps) -> FrozenJSON:
+    return await frozen_un_terms(deps)
 
 
 def _check_body(
@@ -96,7 +96,7 @@ def _check_body(
     return response.model_dump_json().encode()
 
 
-async def post_schema_check(deps: GraphDeps, body: SchemaCheckRequest) -> Response:
+async def post_schema_check(deps: GraphDeps, body: SchemaCheckRequest) -> bytes:
     deadline = _request_deadline(GRAPH_SCHEMA_CHECK_TIMEOUT_SECONDS)
     code_index = get_index()
     frozen = await frozen_schema(deps, code_index=code_index, deadline=deadline)
@@ -125,28 +125,28 @@ async def post_schema_check(deps: GraphDeps, body: SchemaCheckRequest) -> Respon
     except TimeoutError:
         error = GraphDeadlineExceededError("the schema check passed its deadline")
         raise SchemaReadFailed(error) from None
-    return Response(content=encoded, media_type="application/json")
+    return encoded
 
 
-async def get_schema_node(dcid: str, deps: GraphDeps, request: Request) -> Response:
-    return (await frozen_node_view(deps, dcid)).respond(request)
+async def get_schema_node(dcid: str, deps: GraphDeps) -> FrozenJSON:
+    return await frozen_node_view(deps, dcid)
 
 
-async def get_schema_usage(deps: GraphDeps, request: Request) -> Response:
-    return (await _frozen_usage(deps)).respond(request)
+async def get_schema_usage(deps: GraphDeps) -> FrozenJSON:
+    return await _frozen_usage(deps)
 
 
-async def get_schema_usage_base(deps: GraphDeps, request: Request) -> Response:
-    return (await _frozen_origin_usage(deps, "base")).respond(request)
+async def get_schema_usage_base(deps: GraphDeps) -> FrozenJSON:
+    return await _frozen_origin_usage(deps, "base")
 
 
-async def get_schema_usage_un_system(deps: GraphDeps, request: Request) -> Response:
-    return (await _frozen_origin_usage(deps, "un_system")).respond(request)
+async def get_schema_usage_un_system(deps: GraphDeps) -> FrozenJSON:
+    return await _frozen_origin_usage(deps, "un_system")
 
 
 async def get_schema_search(
-    deps: GraphDeps, request: Request, q: SearchQuery, base: bool, un: bool
-) -> JSONResponse:
+    deps: GraphDeps, policy: MembershipPolicy | None, q: SearchQuery, base: bool, un: bool
+) -> SchemaSearch:
     started = time.monotonic()
     search = deps.schema_search
     if search is None:
@@ -166,7 +166,7 @@ async def get_schema_search(
     )
     answer = search.cache.get(key)
     if answer is None:
-        answer = await _search(deps, search, request, q, base=base, un=un, started=started)
+        answer = await _search(deps, search, policy, q, base=base, un=un, started=started)
         if not answer.unavailable:
             search.cache.put(key, answer)
-    return JSONResponse(answer.model_dump(mode="json"))
+    return answer

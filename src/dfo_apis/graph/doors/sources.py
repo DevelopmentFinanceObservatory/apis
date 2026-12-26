@@ -13,11 +13,12 @@ from dfo_apis.graph.nodes.source_models import (
     SourceDocumentation,
 )
 from dfo_apis.graph.operations.node import DcidTooLong
+from dfo_apis.graph.operations.resolve import ResolveFailure, resolve_failure
 from dfo_apis.graph.operations.sources import (
     _packaged_registry,
-    classify_sources_exception,
     frozen_source_catalogue,
     read_source_documentation,
+    sources_failure,
 )
 from dfo_apis.graph.reads.deps import GraphDepsDep
 from dfo_apis.graph.wire import routing
@@ -32,9 +33,52 @@ from dfo_data_tools.materialise.reads.provenance_doc import (
     TooManyChildProvenances,
 )
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
 from dfo_data_tools.platform.web.static_response import (
     gapped_public_json,
 )
+from dfo_data_tools.platform.wire.problem import ProblemSpec
+
+
+def classify_sources_exception(exc: BaseException) -> ProblemSpec | None:
+    failure = sources_failure(exc)
+    if isinstance(failure, SourceDocumentNotFound):
+        return ProblemSpec(
+            status=404, code="node_not_held", detail=str(failure), pointer="/dcid", retryable=False
+        )
+    if isinstance(failure, NotASourceNode):
+        return ProblemSpec(
+            status=400,
+            code="request_invalid",
+            detail=str(failure),
+            pointer="/dcid",
+            retryable=False,
+        )
+    if isinstance(failure, TooManyChildProvenances):
+        return ProblemSpec(
+            status=503,
+            code="service_unavailable",
+            detail=str(failure),
+            retryable=False,
+            log=f"Graph sources door refused a truncated child set: {failure}",
+        )
+    if isinstance(failure, GraphDeadlineExceededError):
+        return ProblemSpec(
+            status=TIMEOUT_DEFAULT.status,
+            code=TIMEOUT_DEFAULT.code,
+            detail="the request's deadline expired during the graph documentation read; retry",
+            retryable=TIMEOUT_DEFAULT.retryable,
+        )
+    if isinstance(failure, GraphReadError):
+        client = resolve_failure(failure) is ResolveFailure.UPSTREAM_CLIENT
+        return ProblemSpec(
+            status=502 if client else 503,
+            code="upstream_error" if client else "service_unavailable",
+            retryable=True,
+            log=f"Graph sources door's DCP read failed: {failure}",
+            log_traceback=True,
+        )
+    return None
 
 
 async def get_documentation(

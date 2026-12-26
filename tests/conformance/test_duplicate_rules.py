@@ -36,7 +36,7 @@ _RULES = (
         "representation validators",
         "dfo_data_tools.platform.web.static_response:strong_etag",
         1,
-        ("dfo_apis.presentation.shares.door:_slot_etag",),
+        ("dfo_apis.presentation.shares.operations:_slot_etag",),
     ),
     Rule(
         "caller class",

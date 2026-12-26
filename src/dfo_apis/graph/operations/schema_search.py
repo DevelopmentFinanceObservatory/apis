@@ -54,7 +54,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import re
 import threading
 import time
@@ -63,13 +62,10 @@ from dataclasses import dataclass, field
 from typing import Annotated, NamedTuple, Protocol
 
 from cachetools import TLRUCache
-from fastapi import Request
 from pydantic import StringConstraints
 
 from dfo_apis.graph.nodes.resolve_models import RESOLVE_TEXT_MAX_LENGTH, GraphResolveRequest
-from dfo_apis.graph.operations.node import published_membership
 from dfo_apis.graph.operations.resolve import run_resolve
-from dfo_apis.graph.operations.schema import GRAPH_RATE_LIMITED_RETRY_AFTER_SECONDS
 from dfo_apis.graph.reads.deps import (
     DcpExecutorSaturated,
     DcpReadExecutor,
@@ -90,6 +86,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
     IndicatorCandidate,
@@ -99,7 +96,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
-from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 
 logger = logging.getLogger(__name__)
 
@@ -476,7 +472,7 @@ def _with_facts(
 async def _search(
     deps: GraphDeps,
     search: SchemaSearchDeps,
-    request: Request,
+    policy: MembershipPolicy | None,
     query: str,
     *,
     base: bool,
@@ -529,7 +525,7 @@ async def _search(
             response = await run_resolve(
                 deps,
                 GraphResolveRequest(texts=[query]),
-                policy=published_membership(request),
+                policy=policy,
                 deadline=leg_deadline,
                 near_matches=False,
             )
@@ -648,31 +644,9 @@ async def _search(
     return SchemaSearch(query=query, hits=list(hits.values()), unavailable=unavailable)
 
 
-def classify_schema_search_exception(exc: BaseException) -> ProblemSpec | None:
-    """Both refusals as retryable 503 `service_unavailable`, a rate-limited one with
-    `cause: {"code": "upstream_rate_limited"}` and `Retry-After`, as the schema routes answer a
-    rate-limited read."""
-    if isinstance(exc, SchemaSearchRateLimited):
-        retry_after = (
-            exc.retry_after
-            if exc.retry_after is not None
-            else GRAPH_RATE_LIMITED_RETRY_AFTER_SECONDS
-        )
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail=str(exc),
-            retryable=True,
-            cause=Cause(code="upstream_rate_limited"),
-            headers={"Retry-After": str(math.ceil(retry_after))},
-            log="Graph schema search's every leg was answered 429",
-        )
-    if isinstance(exc, SchemaSearchUnavailable):
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail=str(exc),
-            retryable=True,
-            log=f"Graph schema search answered with no leg: {exc}",
-        )
+def schema_search_failure(
+    exc: BaseException,
+) -> SchemaSearchRateLimited | SchemaSearchUnavailable | None:
+    if isinstance(exc, SchemaSearchRateLimited | SchemaSearchUnavailable):
+        return exc
     return None

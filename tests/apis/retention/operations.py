@@ -28,7 +28,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames
 from dfo_apis.maintenance.pin_migration import migrate_pins
-from dfo_apis.presentation.shares import door as door_module
+from dfo_apis.presentation.shares import operations as share_operations
 from dfo_apis.presentation.shares.slot_pass import PassDeps, settle_slot, switch_slot
 from dfo_apis.presentation.store.shares import SlotCheck
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
@@ -599,13 +599,13 @@ def _replace(env: SlotEnv, *, new_card: bool) -> object:
         )
 
     try:
-        replaced = door_module._kept_write(
+        replaced = share_operations._kept_write(
             env.share_id, {1: card}, write, current=current, caller=None, deps=deps
         )
     except FrameUnavailable as refused:
-        door_module._settle_slots(env.share_id, 1, deps=deps)
+        share_operations._settle_slots(env.share_id, 1, deps=deps)
         return Refusal(refused)
-    door_module._settle_slots(env.share_id, 1, deps=deps)
+    share_operations._settle_slots(env.share_id, 1, deps=deps)
     return replaced
 
 

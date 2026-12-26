@@ -40,8 +40,12 @@ from dfo_apis.maintenance import references
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_MAX_CONCURRENCY
 from dfo_apis.presentation.reads.live import LiveFrames
-from dfo_apis.presentation.shares import door as shares_door
-from dfo_apis.presentation.shares.door import MAX_SHARE_PAYLOAD_BYTES, build_shares_door
+from dfo_apis.presentation.shares import operations as shares_operations
+from dfo_apis.presentation.shares.door import (
+    MAX_SHARE_PAYLOAD_BYTES,
+    build_shares_door,
+    classify_shares_exception,
+)
 from dfo_apis.presentation.store import shares as shares_store
 from dfo_apis.presentation.store.ids import mint_share_id
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareRecord
@@ -693,8 +697,8 @@ def _checked_by(door: _Door, monkeypatch: pytest.MonkeyPatch, store: str) -> Any
             raise ConnectionError("the datasets database is down")
         return references & {_GONE, ("spec_" + "a" * 32, "ocv_" + "d" * 32)}
 
-    monkeypatch.setattr(shares_door, "withdrawn_among", withdrawn)
-    state, slot = door.client.app.state, shares_door.SHARES_DEPS_SLOT.name
+    monkeypatch.setattr(shares_operations, "withdrawn_among", withdrawn)
+    state, slot = door.client.app.state, shares_operations.SHARES_DEPS_SLOT.name
     dataset_store = None if store == "none" else _CountingDatasetStore()
     setattr(state, slot, replace(getattr(state, slot), dataset_store=dataset_store))
     return dataset_store
@@ -726,7 +730,7 @@ def test_a_read_of_a_payload_naming_a_withdrawn_version_is_served_only_once_chec
     status: int,
 ):
     with pytest.MonkeyPatch.context() as before:
-        before.setattr(shares_door, "_require_unwithdrawn", lambda *_, **__: None)
+        before.setattr(shares_operations, "_require_unwithdrawn", lambda *_, **__: None)
         share_id = _post_payload(door, payload, kind=kind).json()["id"]
     dataset_store = _checked_by(door, monkeypatch, store)
 
@@ -881,7 +885,7 @@ def test_a_replayed_create_answers_its_share_after_its_data_was_withdrawn(
     payload = {"widgets": [_stored_card("w1", _GONE)]}
     dataset_store = _checked_by(door, monkeypatch, "reads")
     with pytest.MonkeyPatch.context() as before:
-        before.setattr(shares_door, "withdrawn_among", lambda tx, references: set())
+        before.setattr(shares_operations, "withdrawn_among", lambda tx, references: set())
         first = _post_payload(door, payload, write_token=token)
     reads = dataset_store.transactions
 
@@ -1624,8 +1628,10 @@ def test_a_frame_store_the_door_builds_pins_through_the_door_s_ledger(
             recipe_reader=None,
         )
 
-    monkeypatch.setattr(shares_door, "build_live_frame_store", built)
-    monkeypatch.setattr(shares_door.PresentationSettings, "from_env", classmethod(lambda cls: None))
+    monkeypatch.setattr(shares_operations, "build_live_frame_store", built)
+    monkeypatch.setattr(
+        shares_operations.PresentationSettings, "from_env", classmethod(lambda cls: None)
+    )
     door = build_shares_door(
         share_store=LiveShareStore(store=FakePresentationStore()),
         check_frame=none_withdrawn,
@@ -1724,7 +1730,7 @@ def test_a_read_past_the_executor_waits_for_a_thread_and_is_served(gated: _Door)
 def test_a_read_that_waits_past_the_admission_wait_refuses_503(
     gated: _Door, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(shares_door, "SHARES_ADMISSION_WAIT_SECONDS", 0.1)
+    monkeypatch.setattr(shares_operations, "SHARES_ADMISSION_WAIT_SECONDS", 0.1)
     share_id = gated.share(["cmp_a"], latest=False).json()["id"]
     held = _hold_every_thread(gated, share_id)
     try:
@@ -1751,7 +1757,7 @@ _DAY = datetime(2026, 6, 1, tzinfo=UTC)
     ids=["held", "budget", "open-budget"],
 )
 def test_a_pin_capacity_refusal_answers_the_pin_doors_detail(refusal: Refusal, detail: str):
-    spec = shares_door.classify_shares_exception(refusal)
+    spec = classify_shares_exception(refusal)
 
     assert (spec.status, spec.code, spec.detail) == (503, "service_unavailable", detail)
 
@@ -1820,7 +1826,7 @@ def _record_releases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
         released.append((version_id, holder.id))
         return True
 
-    monkeypatch.setattr(shares_door.keeping, "release", release)
+    monkeypatch.setattr(shares_operations.keeping, "release", release)
     return released
 
 
@@ -1912,7 +1918,7 @@ def _answer_door(
             dataset_store=dataset_store,
         )
     with TestClient(create_app([surface]), raise_server_exceptions=False) as client:
-        getattr(client.app.state, shares_door.SHARES_DEPS_SLOT.name).slot_pins = pins
+        getattr(client.app.state, shares_operations.SHARES_DEPS_SLOT.name).slot_pins = pins
         door = _Door.__new__(_Door)
         door.client, door.share_store, door.allowances = client, share_store, allowances
         door.frame_store, door.cards = frame_store, {}
@@ -2043,7 +2049,7 @@ def test_a_snapshot_answer_share_keeps_the_versions_drawn_not_a_newer_one(
         share_id = resp.json()["id"]
         shared = door.read(share_id).json()
 
-    holder = shares_door.answer_holder(share_id).id
+    holder = shares_operations.answer_holder(share_id).id
     assert pins.kept == [(d, _DRAWN[d], holder) for d in _ANSWER_DATASETS]
     assert (shared["mode"], shared["title"]) == ("snapshot", "aid to Kenya")
     order = (_ANSWER_DATASETS[0], _ANSWER_DATASETS[1], _ANSWER_DATASETS[0])
@@ -2147,7 +2153,7 @@ def test_a_deleted_snapshot_answer_share_releases_its_keeps(
         )
 
     assert resp.status_code == 204
-    holder = shares_door.answer_holder(created["id"]).id
+    holder = shares_operations.answer_holder(created["id"]).id
     assert released == [(_DRAWN[d], holder) for d in _ANSWER_DATASETS]
 
 

@@ -816,7 +816,7 @@ def legacy_card(monkeypatch):
     """A store whose components each have an exact original drawing, `_LEGACY_DRAWING`, drawn
     once the presentation transaction has closed. `projected` lists the component id and saved
     record of each drawing."""
-    from dfo_apis.v2 import components
+    from dfo_apis.v2 import component_compatibility, components
 
     store = Store()
     active = []
@@ -837,8 +837,10 @@ def legacy_card(monkeypatch):
         return _LEGACY_DRAWING
 
     monkeypatch.setattr(store, "transaction", transaction)
-    monkeypatch.setattr(components, "current_card_projection", lambda *_: True)
-    monkeypatch.setattr(components, "read_legacy_card_record", lambda *_: "saved")
+    for state in store.revisions.values():
+        state.update(legacy_component_id=OLD, legacy_revision=2)
+    monkeypatch.setattr(component_compatibility, "current_card_projection", lambda *_: True)
+    monkeypatch.setattr(component_compatibility, "read_revision_under", lambda *_, **kw: "saved")
     monkeypatch.setattr(components, "legacy_card_projection", project)
     store.deadlines = deadlines
     store.projected = []
@@ -886,9 +888,9 @@ def test_the_legacy_drawing_refuses_a_private_card_even_to_its_owner(
 
 
 def test_the_legacy_drawing_refuses_a_component_with_no_original_drawing(legacy_card, monkeypatch):
-    from dfo_apis.v2 import components
+    from dfo_apis.v2 import component_compatibility
 
-    monkeypatch.setattr(components, "current_card_projection", lambda *_: False)
+    monkeypatch.setattr(component_compatibility, "current_card_projection", lambda *_: False)
     refused = _client(legacy_card).get(LEGACY_PATH.format(component_id=NOTE), headers=_FIRST_PARTY)
     assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
 

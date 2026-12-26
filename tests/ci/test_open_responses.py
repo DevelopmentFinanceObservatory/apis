@@ -174,6 +174,19 @@ def _unknown_members(name: str, instance: dict[str, Any]) -> set[tuple[str, str]
         ("ComponentStored", {"payload": {"rows": []}}, "$", "payload"),
         ("ComponentStored", {"drawn_on": {"stale": True}}, "$.drawn_on", "stale"),
         ("Component", {"withdrawn": True}, "$", "withdrawn"),
+        ("SavedRecipe", {"unexpected": True}, "$", "unexpected"),
+        ("SavedRecipeBody", {"roots": [{"unexpected": True}]}, "$.roots[0]", "unexpected"),
+        ("SavedRecipeBody", {"tree": {"unexpected": True}}, "$.tree", "unexpected"),
+        ("SavedRecipeAnchor", {"unexpected": True}, "$", "unexpected"),
+        ("SavedRecipeOmissions", {"unexpected": True}, "$", "unexpected"),
+        ("StoredShareCard", {"unexpected": True}, "$", "unexpected"),
+        ("StoredShareRows", {"unexpected": True}, "$", "unexpected"),
+        (
+            "ProblemParams",
+            {"share_issues": [{"unexpected": True}]},
+            "$.share_issues[0]",
+            "unexpected",
+        ),
     ],
     ids=[
         "component-cite",
@@ -182,6 +195,14 @@ def _unknown_members(name: str, instance: dict[str, Any]) -> set[tuple[str, str]
         "stored-payload",
         "stored-stale",
         "component-withdrawn",
+        "recipe-top",
+        "recipe-root",
+        "recipe-tree",
+        "recipe-anchor",
+        "recipe-left-out",
+        "share-card",
+        "share-rows",
+        "share-issue",
     ],
 )
 def test_the_strict_document_refuses_a_member_of_another_form_or_of_none(
@@ -189,6 +210,15 @@ def test_the_strict_document_refuses_a_member_of_another_form_or_of_none(
 ) -> None:
     found = _unknown_members(name, instance)
     assert any(at == path and repr(member) in message for at, message in found), found
+
+
+def test_a_share_issue_requires_its_pointer() -> None:
+    registry = Registry().with_resource("urn:contract", Resource.opaque(_STRICT))
+    validator = Draft202012Validator(
+        {"$ref": "urn:contract#/components/schemas/ProblemParams"}, registry=registry
+    )
+    assert validator.is_valid({"share_issues": [{"pointer": "/cards/0"}]})
+    assert not validator.is_valid({"share_issues": [{"member": "card"}]})
 
 
 def test_the_first_party_drawing_keeps_its_chart() -> None:
@@ -205,7 +235,18 @@ _OPEN_BY_DESIGN: dict[str, tuple[str, ...]] = {
         "ComponentExtensible/payload",
         "VersionFactsBaseExtensible/files",
     ),
-    "each further column is one of the dataset's own dimensions": ("FrameRow",),
+    "each further column is one of the dataset's own dimensions": (
+        "FrameRow",
+        "StoredShareRows/rows/items",
+    ),
+    "the stored root's options and scope depend on its versioned mint request": (
+        "SavedRecipeRoot/options",
+        "SavedRecipeRoot/read_options",
+        "SavedRecipeRoot/scope",
+    ),
+    "the stored operation's members and parameters depend on its versioned verb": (
+        "SavedRecipeTree/op_spec",
+    ),
     "the members depend on the warning's code, and Warning requires them by code": (
         "Warning/params",
     ),
@@ -232,6 +273,14 @@ _OPEN_BY_DESIGN: dict[str, tuple[str, ...]] = {
         "ChartDrawing/fact_summary",
         "ChartDrawing/resolved_payload/component",
         "ChartDrawing/resolved_payload/provenance",
+        "StoredShareCard/fact_summary/change",
+        "StoredShareCard/fact_summary/defaults/items",
+        "StoredShareCard/fact_summary/order",
+        "StoredShareCard/fact_summary/series/items",
+        "StoredShareCard/fact_summary/unit",
+        "StoredShareCard/fact_summary/window",
+        "StoredShareCard/resolved_payload",
+        "StoredShareCard/stored_intent",
         "LegacyCardRead/fact_summary/change",
         "LegacyCardRead/fact_summary/defaults/items",
         "LegacyCardRead/fact_summary/order",

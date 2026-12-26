@@ -981,7 +981,8 @@ def test_begin_write_lets_the_callers_own_exception_propagate_through_rollback_u
 def test_only_the_named_callers_load_a_revision_on_a_withdrawn_version():
     """The callers that load a stored revision without the check. Each gives out no value it
     stores: each answers for the version it draws, which can be another one. The mapper copies the
-    card into a component, and every read of that component checks its version."""
+    card into a component, and every read of that component checks its version.
+    The compatibility reader checks both mapped and original drawings before use."""
     src = Path(store_module.__file__).parents[3]
     exempt: dict[str, set[str]] = {}
     for path in src.rglob("*.py"):

@@ -85,11 +85,8 @@ from dfo_apis.datasets.frames.query_options import (
     parse_query_options,
     pointer_for_key,
 )
-from dfo_apis.datasets.models.manifest import CitationModel, Manifest
+from dfo_apis.datasets.models.manifest import Manifest
 from dfo_apis.datasets.models.options import MintOptions
-from dfo_apis.datasets.render.bundle import (
-    stored_artifact_file_name,
-)
 from dfo_apis.datasets.render.recorded_rendering import (
     recorded_minting,
     recorded_party_cut,
@@ -102,18 +99,26 @@ from dfo_apis.datasets.render.renditions import (
     rendition_token,
     stored_frame_location,
 )
-from dfo_apis.datasets.runtime.config import DOWNLOAD_SIGNED_URL_TTL
 from dfo_apis.datasets.runtime.delivery import record_file
-from dfo_apis.datasets.runtime.timings import door_call, phase, run_with_timings
+from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
 from dfo_apis.datasets.serving.builds.stored_v2 import V2FileLocation, v1_or_v2
 from dfo_apis.datasets.serving.operations.renewal import renew_if_expiring
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
     StoredTraceMissingResolvedStatVars,
 )
+from dfo_apis.datasets.serving.reads.file_refusal import (
+    classify_files_exception as classify_files_exception,
+)
 from dfo_apis.datasets.serving.reads.frame_rendering import (
     head_rendering,
     render_frame_read,
+)
+from dfo_apis.datasets.serving.reads.signed_location import (
+    artifact_file_name as artifact_file_name,
+)
+from dfo_apis.datasets.serving.reads.signed_location import (
+    signed_download_url as signed_download_url,
 )
 from dfo_apis.datasets.serving.reads.snapshots import (
     read_under_served_id,
@@ -125,20 +130,18 @@ from dfo_apis.datasets.serving.reads.stored_reads import (
     read_located_frame,
     refuse_located_frame_past_decode_bound,
 )
-from dfo_apis.datasets.versions.manifests.manifest import stored_manifest, stored_manifest_facts
+from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage.version_store import current_rendering_keys, rendering_key
 from dfo_apis.datasets.wire.codes.materialise import (
     CapabilityUnavailable,
-    signing_failure_is_permanent,
 )
 from dfo_apis.datasets.wire.codes.snapshot import (
     ArtifactExpired,
     SnapshotSigningFailed,
     SpecNotFound,
 )
-from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
-from dfo_apis.datasets.wire.refusals.mint import MintBackpressure, classify_mint_exception
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.errors import (
     ArtifactCopyMismatchError,
     ArtifactIntegrityError,
@@ -170,7 +173,6 @@ from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.examples import openapi_example
-from dfo_data_tools.platform.wire.problem import ProblemSpec
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -191,85 +193,6 @@ class DownloadBackpressure(Backpressure):
     code = "service_unavailable"
 
     detail = "the download door is at its concurrent-call capacity right now; retry"
-
-
-def classify_files_exception(exc: BaseException) -> ProblemSpec | None:
-    if isinstance(exc, SnapshotSigningFailed):
-        # Stored bytes are unchanged. Permanent signing failures map to 500.
-        # Transient or unknown causes map to retryable 503.
-        if signing_failure_is_permanent(
-            error_class_name=exc.error_class_name, status_code=exc.status_code
-        ):
-            return ProblemSpec(
-                status=500,
-                code="internal_error",
-                detail=str(exc),
-                retryable=False,
-                log=(
-                    "Datasets download door failed to sign a GET url for a stored artifact "
-                    f"for a permanent, operator-clearable reason: {exc}"
-                ),
-                log_traceback=True,
-            )
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail="signing this snapshot's artifact download url failed; retry",
-            retryable=True,
-            log=f"Datasets download door failed to sign a GET url for a stored artifact: {exc}",
-            log_traceback=True,
-        )
-    # A selector render raises the mint's rendering refusals, which its classifier maps.
-    return classify_mint_exception(exc)
-
-
-def artifact_file_name(location: StoredArtifactLocation, *, stored: ServableVersion) -> str:
-    """The download name of the version's file at `location`, as the mint names it."""
-    facts = stored_manifest_facts(stored.version)
-    return stored_artifact_file_name(
-        location,
-        citation=CitationModel.model_validate(facts.citation),
-        prepared_at=facts.prepared_at,
-        content_version=stored.version.content_version,
-    )
-
-
-def signed_download_url(
-    digest: str,
-    *,
-    tier: Tier,
-    bucket: str,
-    object_name: str,
-    media_type: str,
-    file_name: str,
-    artifact_store: ArtifactStore,
-) -> str:
-    """A URL signed for `DOWNLOAD_SIGNED_URL_TTL` over a location the caller has, naming the
-    download `file_name`. Raises `SnapshotSigningFailed` when signing fails."""
-    try:
-        with phase("sign"):
-            url = artifact_store.signed_location_url(
-                digest,
-                tier=tier,
-                bucket=bucket,
-                object_name=object_name,
-                ttl=DOWNLOAD_SIGNED_URL_TTL,
-                response_type=media_type,
-                response_disposition=artifact_content_disposition(file_name),
-            )
-    except ArtifactSigningError as exc:
-        # Copy safe fields here, then raise outside the handler so Python leaves
-        # `__context__` unset.
-        failure = (exc.error_class_name, exc.status_code)
-    else:
-        return url
-    raise SnapshotSigningFailed(
-        bucket=bucket,
-        object_name=object_name,
-        digest=digest,
-        error_class_name=failure[0],
-        status_code=failure[1],
-    )
 
 
 class ResolvedLink(NamedTuple):

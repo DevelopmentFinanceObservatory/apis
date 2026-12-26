@@ -174,6 +174,9 @@ def test_a_link_to_a_servable_artifact_redirects_to_a_url_signed_for_at_most_fiv
     [(digest, signed_tier, object_name, ttl)] = store.signings
     assert (digest, signed_tier, object_name) == (location.artifact_digest, tier, digest)
     assert ttl <= _FIVE_MINUTES
+    content_type, disposition = store.signed_headers[(tier, digest)]
+    assert content_type == "text/csv"
+    assert disposition.startswith("attachment;")
 
 
 def test_a_digest_linked_working_and_pinned_under_two_rendering_keys_signs_the_pinned_object():

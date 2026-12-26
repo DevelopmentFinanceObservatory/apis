@@ -13,6 +13,10 @@
 #                                      the app reads it); it must answer 200
 #                                      in every environment, and a probe that
 #                                      cannot authenticate is then an error
+#   /readyz/v2/schema                  the Graph schema build, when v2 Search
+#   /readyz/v2/un-terms                and Graph are both mounted with the
+#   /readyz/v2/stated-scope            service; these replace the v1 probes
+#                                      and each must answer 200
 #   /api/skills                        the skills index's first build (up to
 #                                      30 s, then 503), when it does not
 #   /api/graph/schema                  the schema document (up to 10 s, then
@@ -63,6 +67,9 @@
 #                `error` and the deploy stops before traffic moves. Optional,
 #                defaults to `false`, where those outcomes warn and the
 #                deploy goes on.
+#   ROLLBACK     `true` only for an explicit rollback. When the checked-out
+#                target predates src/dfo_apis/readiness.py, retain its earlier
+#                probes even if all v2 mounts are on. Defaults to `false`.
 #   ROUTE_DEADLINE_SECONDS
 #                how long each route may take, retries included. Optional,
 #                defaults to 300.
@@ -177,6 +184,30 @@ probes=(
   "GET /api/graph/schema/terms/un_system"
   "POST /api/search/stated-scope"
 )
+if [ "$mount_service" = true ]; then
+  mount_search=""
+  mount_graph=""
+  mount_search="$(python3 "$(dirname "$0")/revision_flag.py" DFO_V2_MOUNT_SEARCH \
+    <<<"$revision_json" 2>"$work/revision.err")" || mount_search=""
+  if [ -z "$mount_search" ]; then
+    echo "::error::Could not settle DFO_V2_MOUNT_SEARCH on revision $REVISION: $(head -c 500 "$work/revision.err")"
+    finish error
+  fi
+  mount_graph="$(python3 "$(dirname "$0")/revision_flag.py" DFO_V2_MOUNT_GRAPH \
+    <<<"$revision_json" 2>"$work/revision.err")" || mount_graph=""
+  if [ -z "$mount_graph" ]; then
+    echo "::error::Could not settle DFO_V2_MOUNT_GRAPH on revision $REVISION: $(head -c 500 "$work/revision.err")"
+    finish error
+  fi
+  if [ "$mount_search" = true ] && [ "$mount_graph" = true ]; then
+    if [ "${ROLLBACK:-false}" = true ] && [ ! -f src/dfo_apis/readiness.py ]; then
+      echo "Explicit rollback target predates v2 readiness; using its previous probes."
+    else
+      probes=("GET /v2" "GET /readyz/v2/schema" "GET /readyz/v2/un-terms" "GET /readyz/v2/stated-scope")
+      require_probe=true
+    fi
+  fi
+fi
 
 described="$(gcloud run services describe "$SERVICE" \
   --region="$REGION" \

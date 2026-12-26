@@ -384,6 +384,21 @@ def run_probes(base: str, world: str) -> None:
         assert call("POST", "/internal/search/restore", json={}).status_code == 401
         share = "/internal/presentation/shares/Saved001"
         assert call("GET", share).status_code == 401
+        saved = "/internal/presentation/datasets/ops_" + "1" * 32 + "/versions/ocv_" + "2" * 32
+        for method, path in (
+            ("POST", "/internal/presentation/shares"),
+            ("DELETE", share),
+            ("POST", share + "/snapshot"),
+            ("GET", share + "/history"),
+            ("GET", share + "/slots/1"),
+            ("GET", share + "/slots/1/data"),
+            ("GET", "/internal/presentation/components/cmp_1/legacy/data?revision=1"),
+            ("GET", saved + "/recipe"),
+            ("GET", f"/internal/presentation/datasets/{sid}/versions/{cv}/download"),
+            ("GET", f"/internal/presentation/datasets/{sid}/versions/{cv}/files/" + "a" * 64),
+        ):
+            refused = call(method, path)
+            assert refused.status_code == 401 and refused.json()["code"] == "unauthenticated", path
         opened = call("GET", share, headers={"X-DFO-Principal": "trial-refresh"})
         assert opened.status_code == 200 and opened.json()["id"] == "Saved001"
         made = create({"kind": "source", "source": {"dataset": sid, "version": cv}})

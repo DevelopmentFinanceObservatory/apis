@@ -68,22 +68,21 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RecipeNotMigrated,
     RootRenderingUnreadable,
 )
-from dfo_apis.datasets.doors.computed.analysis import (
+from dfo_apis.datasets.analysis.runner.runtime import (
     RunningAnalyses,
     analysis_bounds,
     analysis_permit,
     analysis_stores,
 )
-from dfo_apis.datasets.doors.computed.export_files import resolve_endpoint
-from dfo_apis.datasets.doors.minting.definition import definition_deps, inline_definition_deps
-from dfo_apis.datasets.doors.minting.refresh import (
+from dfo_apis.datasets.execution.definition import definition_deps, inline_definition_deps
+from dfo_apis.datasets.execution.deps import Deps, DepsCell
+from dfo_apis.datasets.execution.newest import classify_newest_exception, resolve_endpoint
+from dfo_apis.datasets.serving.heads.refresh import (
     FramePending,
     RenderingNotRecorded,
     StoredRendering,
     answer_frame_refresh,
 )
-from dfo_apis.datasets.doors.v1.routes import classify_datasets_exception
-from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.serving.operations.renewal import renew_on_hit
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -285,7 +284,7 @@ def resolve_bare_spec(spec_id: str, *, newest: NewestFrames | None) -> FrameRef:
         if endpoint is None:
             raise
         with bound_registry_endpoint(endpoint):
-            problem = classify_datasets_exception(exc)
+            problem = classify_newest_exception(exc)
         if problem is None:
             raise
         detail = (

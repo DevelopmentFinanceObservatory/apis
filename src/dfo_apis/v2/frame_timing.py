@@ -14,7 +14,7 @@ from dfo_apis.v2.problems import ProblemError
 
 
 def _offsets(steps: list[dict[str, Any]]) -> set[int]:
-    """Collect just the relative bounds, ignoring names such as a column called latest."""
+    """Collect the relative bounds, ignoring names such as a column called latest."""
     offsets: set[int] = set()
     for step in steps:
         period = stated_period(step)

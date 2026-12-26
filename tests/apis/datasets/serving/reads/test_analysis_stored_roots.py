@@ -35,6 +35,7 @@ from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.analysis.roots import heads as roots_heads
 from dfo_apis.datasets.analysis.roots import version_facts
 from dfo_apis.datasets.analysis.runner import computing
+from dfo_apis.datasets.analysis.runner import runtime as analysis_runtime
 from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models.manifest import DERIVED_JUDGED, FactsKey, facts_row
@@ -1705,7 +1706,7 @@ def test_two_serving_stamps_each_compute_once_and_then_both_serve_from_storage(
     def alternating(index: Any) -> str:
         return f"{stamp(index)}+{serving[0]}"
 
-    monkeypatch.setattr(analysis_door, "derived_facts_stamp", alternating)
+    monkeypatch.setattr(analysis_runtime, "derived_facts_stamp", alternating)
     monkeypatch.setattr(derived_door, "derived_facts_stamp", alternating)
     evaluations = _evaluations(monkeypatch)
 

@@ -15,9 +15,10 @@ from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.runtime.config import Grant
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE
+from dfo_apis.graph.operations import explorer
 from dfo_apis.graph.operations.schema import SchemaReadFailed, freeze
 from dfo_apis.graph.reads.deps import GraphDepsCell, GraphDepsNotSet
-from dfo_apis.graph.schema.schema_models import SchemaTerm, SchemaTerms
+from dfo_apis.graph.schema.schema_models import SchemaDocument, SchemaTerm, SchemaTerms
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.store import StoredArtifact, Tier
 from dfo_apis.v2 import graph as graph_routes
@@ -635,3 +636,75 @@ def test_graph_reports_the_schema_readers_retry_after(graph_client, monkeypatch)
     assert result.json()["code"] == "service_unavailable"
     assert result.headers["retry-after"] == "17"
     assert result.json()["retry_after"] == 17
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "",
+        "/terms",
+        "/terms/un_system",
+        "/usage",
+        "/usage/base",
+        "/usage/un_system",
+        "/search?q=Kenya",
+    ],
+)
+def test_internal_explorer_matches_the_v1_schema_response(graph_client, suffix, monkeypatch):
+    client, _, _ = graph_client
+    terms = freeze(SchemaTerms(generation=None, terms=[]))
+
+    async def schema(*args, **kwargs):
+        return SimpleNamespace(
+            document=freeze(SchemaDocument(generation=None, nodes=[])), terms=terms
+        )
+
+    async def un_terms(*args, **kwargs):
+        return terms
+
+    monkeypatch.setattr(explorer, "frozen_schema", schema)
+    monkeypatch.setattr(explorer, "frozen_un_terms", un_terms)
+    legacy = client.get("/api/graph/schema" + suffix)
+    internal = client.get("/internal/graph/schema" + suffix, headers=_FIRST_PARTY)
+    assert internal.status_code == 200, internal.text
+    if WITH_V1:
+        assert legacy.status_code == 200
+        assert internal.content == legacy.content
+    else:
+        assert legacy.status_code == 404
+        assert internal.json()
+    assert internal.headers["cache-control"] == "no-store"
+
+
+def test_v2_graph_imports_without_v1_doors():
+    import subprocess
+    import sys
+
+    check = """
+import importlib.abc
+import sys
+
+class NoV1Doors(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "dfo_apis.graph.doors" or fullname.startswith("dfo_apis.graph.doors."):
+            raise ModuleNotFoundError(fullname)
+        return None
+
+sys.meta_path.insert(0, NoV1Doors())
+import dfo_apis.v2.graph
+import dfo_apis.graph.operations.explorer
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", check], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_runtime_failures_have_transport_independent_kinds():
+    from dfo_apis.graph.operations.runtime import RuntimeFailure, runtime_failure
+    from dfo_apis.graph.reads.deps import DcpExecutorSaturated, DcpExecutorShutDown
+
+    assert runtime_failure(GraphDepsNotSet()) is RuntimeFailure.NOT_READY
+    assert runtime_failure(DcpExecutorSaturated()) is RuntimeFailure.BUSY
+    assert runtime_failure(DcpExecutorShutDown()) is RuntimeFailure.SHUTTING_DOWN
+    assert runtime_failure(ValueError("unrelated")) is None

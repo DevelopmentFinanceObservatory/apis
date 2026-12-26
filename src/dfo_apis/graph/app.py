@@ -81,7 +81,7 @@ from dfo_apis.graph.config import (
     GraphSettings,
 )
 from dfo_apis.graph.operations.node import NODE_ADMISSION_STATE, NODE_MEMBERSHIP_SLOT
-from dfo_apis.graph.operations.runtime import classify_runtime_exception
+from dfo_apis.graph.operations.runtime import RuntimeFailure, runtime_failure
 from dfo_apis.graph.operations.schema import (
     NODE_VIEW_FLIGHT_WORKERS,
     UN_NODE_VIEW_MISS_TTL_SECONDS,
@@ -188,6 +188,7 @@ from dfo_data_tools.platform.generation.shared import release_shared as release_
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
+from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
 from dfo_data_tools.release.format import Manifest
 from dfo_data_tools.release.serving.service import Release, ReleaseService, get_release_service
 
@@ -217,6 +218,19 @@ async def _warm(deps: GraphDeps, *, timeout_s: float) -> None:
         warm_schema(deps, timeout_s=timeout_s),
         warm_un_terms(deps, timeout_s=timeout_s),
         warm_variables(deps.coverage),
+    )
+
+
+def _classify_runtime_exception(exc: BaseException) -> ProblemSpec | None:
+    failure = runtime_failure(exc)
+    if failure is None:
+        return None
+    return ProblemSpec(
+        status=503,
+        code="service_unavailable",
+        detail=failure.value,
+        retryable=True,
+        headers=BACKPRESSURE_HEADERS if failure is RuntimeFailure.BUSY else None,
     )
 
 
@@ -812,7 +826,7 @@ def graph_surface(
         router=router,
         capability_version=GRAPH_CAPABILITY_VERSION,
         codes=GRAPH_CODE_CATALOGUE,
-        classify=classify_by_door(doors, classify_runtime_exception),
+        classify=classify_by_door(doors, _classify_runtime_exception),
         exception_types=(
             GraphDepsNotSet,
             DcpExecutorSaturated,

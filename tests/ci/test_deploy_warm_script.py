@@ -181,6 +181,7 @@ def _run_warm(
     tag_revision: str | None = _REVISION,
     extra_env: dict[str, str] | None = None,
     revision: dict | None = _MOUNT_OFF,
+    cwd: Path | None = None,
 ) -> tuple[subprocess.CompletedProcess, str]:
     """Runs the script against `server` as the service and the IAM Credentials API. The
     candidate answers at `tagged_url`, which defaults to `server` too."""
@@ -200,6 +201,7 @@ def _run_warm(
         capture_output=True,
         text=True,
         timeout=60,
+        cwd=cwd,
         env={
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
@@ -615,3 +617,89 @@ def test_the_image_sets_no_mount_flag_the_deploy_could_not_read():
     assert "DFO_BUILD_COMMIT" in names
     assert "DFO_V2_MOUNT_SERVICE" in flags
     assert not {name for name in names if name.startswith("DFO_V2_")} | (names & flags)
+
+
+_FULL_V2 = _revision(
+    [
+        {"name": "DFO_V2_MOUNT_SERVICE", "value": "true"},
+        {"name": "DFO_V2_MOUNT_SEARCH", "value": "true"},
+        {"name": "DFO_V2_MOUNT_GRAPH", "value": "true"},
+    ]
+)
+_V2_READINESS = ("/v2", "/readyz/v2/schema", "/readyz/v2/un-terms", "/readyz/v2/stated-scope")
+
+
+def test_fully_enabled_v2_warms_only_v2_readiness(serve, tmp_path: Path):
+    server = serve({_MINT_PATH: [(200, {})]} | {path: [(200, {})] for path in _V2_READINESS})
+    result, output = _run_warm(server, tmp_path, revision=_FULL_V2)
+    assert output == "status=warm\n", result.stdout
+    assert server.paths() == [_MINT_PATH, *_V2_READINESS]
+    assert all(not body for _, _, body in server.requests[1:])
+
+
+@pytest.mark.parametrize("reply", [(404, {}), (401, {}), _BUILDING])
+def test_fully_enabled_v2_requires_every_readiness_route(serve, tmp_path: Path, reply):
+    server = serve(
+        {_MINT_PATH: [(200, {})]}
+        | {path: [(200, {})] for path in _V2_READINESS}
+        | {"/readyz/v2/schema": [reply]}
+    )
+    result, output = _run_warm(server, tmp_path, revision=_FULL_V2, deadline=1)
+    assert output == "status=error\n", result.stdout
+    assert not any(path in server.paths() for path in _WARM_PATHS)
+
+
+@pytest.mark.parametrize("group", ["SEARCH", "GRAPH"])
+def test_unsettled_v2_group_flag_fails_before_any_probe(serve, tmp_path: Path, group: str):
+    revision = _revision(
+        [
+            {"name": "DFO_V2_MOUNT_SERVICE", "value": "true"},
+            {"name": f"DFO_V2_MOUNT_{group}", "valueFrom": {"secretKeyRef": {"key": "1"}}},
+        ]
+    )
+    server = serve(_ok())
+    result, output = _run_warm(server, tmp_path, revision=revision)
+    assert output == "status=error\n", result.stdout
+    assert server.paths() == []
+
+
+def test_old_explicit_rollback_uses_legacy_probes(serve, tmp_path: Path):
+    server = serve(_ok() | {"/v2": [(200, {})]})
+    result, output = _run_warm(
+        server, tmp_path, revision=_FULL_V2, cwd=tmp_path, extra_env={"ROLLBACK": "true"}
+    )
+    assert output == "status=warm\n", result.stdout
+    assert server.paths() == [_MINT_PATH, "/v2", *_WARM_PATHS[1:]]
+
+
+def test_forward_deploy_without_readiness_module_does_not_fall_back(serve, tmp_path: Path):
+    server = serve({_MINT_PATH: [(200, {})]} | {path: [(200, {})] for path in _V2_READINESS})
+    result, output = _run_warm(server, tmp_path, revision=_FULL_V2, cwd=tmp_path)
+    assert output == "status=warm\n", result.stdout
+    assert server.paths() == [_MINT_PATH, *_V2_READINESS]
+
+
+def test_new_explicit_rollback_uses_v2_readiness(serve, tmp_path: Path):
+    readiness = tmp_path / "src/dfo_apis/readiness.py"
+    readiness.parent.mkdir(parents=True)
+    readiness.touch()
+    server = serve({_MINT_PATH: [(200, {})]} | {path: [(200, {})] for path in _V2_READINESS})
+    result, output = _run_warm(
+        server, tmp_path, revision=_FULL_V2, cwd=tmp_path, extra_env={"ROLLBACK": "true"}
+    )
+    assert output == "status=warm\n", result.stdout
+    assert server.paths() == [_MINT_PATH, *_V2_READINESS]
+
+
+@pytest.mark.parametrize("enabled", ["SEARCH", "GRAPH"])
+def test_a_mixed_v2_revision_keeps_the_legacy_probes(serve, tmp_path: Path, enabled: str):
+    revision = _revision(
+        [
+            {"name": "DFO_V2_MOUNT_SERVICE", "value": "true"},
+            {"name": f"DFO_V2_MOUNT_{enabled}", "value": "true"},
+        ]
+    )
+    server = serve(_ok() | {"/v2": [(200, {})]})
+    result, output = _run_warm(server, tmp_path, revision=revision)
+    assert output == "status=warm\n", result.stdout
+    assert server.paths() == [_MINT_PATH, "/v2", *_WARM_PATHS[1:]]

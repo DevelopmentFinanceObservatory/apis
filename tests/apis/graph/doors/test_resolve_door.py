@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from dfo_apis.graph.doors import resolve as resolve_http
 from dfo_apis.graph.nodes.resolve_models import GraphResolveRequest
 from dfo_apis.graph.operations import resolve as resolve_door
 from dfo_apis.graph.operations.node import NODE_MEMBERSHIP_SLOT
@@ -717,7 +718,7 @@ def test_timed_out_request_returns_the_read_at_its_deadline_and_frees_capacity(
 
 class TestGraphReadErrorClassification:
     def test_upstream_4xx_maps_to_502_upstream_error(self):
-        problem = resolve_door.classify_resolve_exception(
+        problem = resolve_http.classify_resolve_exception(
             GraphReadError("exemplar", upstream_status=404)
         )
         assert problem is not None
@@ -726,14 +727,14 @@ class TestGraphReadErrorClassification:
         assert problem.retryable is True
 
     def test_no_upstream_status_maps_to_503_service_unavailable(self):
-        problem = resolve_door.classify_resolve_exception(GraphReadError("exemplar"))
+        problem = resolve_http.classify_resolve_exception(GraphReadError("exemplar"))
         assert problem is not None
         assert problem.status == 503
         assert problem.code == "service_unavailable"
         assert problem.retryable is True
 
     def test_upstream_5xx_maps_to_503_service_unavailable(self):
-        problem = resolve_door.classify_resolve_exception(
+        problem = resolve_http.classify_resolve_exception(
             GraphReadError("exemplar", upstream_status=502)
         )
         assert problem is not None
@@ -745,7 +746,7 @@ class TestGraphReadErrorClassification:
         # `GraphDeadlineExceededError` subclasses `GraphReadError`, so the
         # deadline arm must precede the general arm. Combined classification
         # also uses it for node and sources door deadlines.
-        problem = resolve_door.classify_resolve_exception(GraphDeadlineExceededError("exemplar"))
+        problem = resolve_http.classify_resolve_exception(GraphDeadlineExceededError("exemplar"))
         assert problem is not None
         assert problem.status == 504
         assert problem.code == "timeout"

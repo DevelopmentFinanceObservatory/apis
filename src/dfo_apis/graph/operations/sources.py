@@ -99,7 +99,7 @@ from dfo_apis.graph.nodes.source_models import (
 )
 from dfo_apis.graph.nodes.usage import usage_document
 from dfo_apis.graph.reads.deps import GraphDeps, log_queue_wait
-from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
 )
@@ -134,12 +134,10 @@ from dfo_data_tools.materialise.reads.provenance_doc import (
 )
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
-from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
 from dfo_data_tools.platform.web.static_response import (
     FrozenJSON,
     freeze_public_json,
 )
-from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -280,43 +278,13 @@ async def read_source_documentation(deps: GraphDeps, dcid: str) -> tuple[SourceD
     return to_wire(with_coverage_facts(doc, facts)), transient_gap
 
 
-def classify_sources_exception(exc: BaseException) -> ProblemSpec | None:
-    """Classify reader errors directly. The shared classifier chain also handles `DcidTooLong`
-    from this route, so this door does not need a duplicate branch.
-    """
-    if isinstance(exc, SourceDocumentNotFound):
-        return ProblemSpec(
-            status=404, code="node_not_held", detail=str(exc), pointer="/dcid", retryable=False
-        )
-    if isinstance(exc, NotASourceNode):
-        return ProblemSpec(
-            status=400, code="request_invalid", detail=str(exc), pointer="/dcid", retryable=False
-        )
-    if isinstance(exc, TooManyChildProvenances):
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail=str(exc),
-            retryable=False,
-            log=f"Graph sources door refused a truncated child set: {exc}",
-        )
-    if isinstance(exc, GraphDeadlineExceededError):
-        # This subclass maps to 504, so it must precede `GraphReadError`.
-        return ProblemSpec(
-            status=TIMEOUT_DEFAULT.status,
-            code=TIMEOUT_DEFAULT.code,
-            detail="the request's deadline expired during the graph documentation read; retry",
-            retryable=TIMEOUT_DEFAULT.retryable,
-        )
-    if isinstance(exc, GraphReadError):
-        upstream_status = exc.upstream_status
-        client_side = isinstance(upstream_status, int) and 400 <= upstream_status < 500
-        spec = (
-            ProblemSpec(status=502, code="upstream_error", retryable=True)
-            if client_side
-            else ProblemSpec(status=503, code="service_unavailable", retryable=True)
-        )
-        return spec._replace(log=f"Graph sources door's DCP read failed: {exc}", log_traceback=True)
+def sources_failure(
+    exc: BaseException,
+) -> SourceDocumentNotFound | NotASourceNode | TooManyChildProvenances | GraphReadError | None:
+    if isinstance(
+        exc, SourceDocumentNotFound | NotASourceNode | TooManyChildProvenances | GraphReadError
+    ):
+        return exc
     return None
 
 

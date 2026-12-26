@@ -2249,9 +2249,11 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
     with monkeypatch.context() as patch:
         patch.setenv("DFO_CALLER_HMAC_KEY", "local-mapping-test")
         patch.setattr(FakeFrameStore, "pin", lambda *args, **kwargs: True)
-        patch.setattr("dfo_apis.presentation.shares.door.renderings", lambda *args, **kwargs: {})
         patch.setattr(
-            "dfo_apis.presentation.shares.door.serving_frame",
+            "dfo_apis.presentation.shares.operations.renderings", lambda *args, **kwargs: {}
+        )
+        patch.setattr(
+            "dfo_apis.presentation.shares.operations.serving_frame",
             lambda **kwargs: FrameRef(_DATASET, _OTHER),
         )
         if missed:

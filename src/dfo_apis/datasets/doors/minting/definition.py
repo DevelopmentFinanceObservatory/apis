@@ -87,6 +87,7 @@ from dfo_apis.datasets.execution.definition import (
     sdmx_deadline,
     unwind_seconds,
 )
+from dfo_apis.datasets.execution.definition import inline_definition_deps as inline_definition_deps
 from dfo_apis.datasets.execution.definition_inventory import (
     ROUTE_EXCEPTION_EXEMPLARS as ROUTE_EXCEPTION_EXEMPLARS,
 )
@@ -349,25 +350,6 @@ def _to_options_envelope(manifest: Manifest) -> OptionsEnvelope:
         output_options=manifest.output_options,
         warnings=manifest.warnings,
         trace=manifest.trace,
-    )
-
-
-def inline_definition_deps(deps: Deps, *, seconds: float) -> DefinitionDeps:
-    """`definition_deps` for a caller that waits `seconds`, less than the
-    `definition_timeout_seconds` the sync budgets are sized for, and retries. The budgets shrink
-    in the same proportion, so a rebuild too large to finish in `seconds` is submitted as an
-    operation a retry finds. Read inline, it would reach the deadline, record nothing, and start
-    again on every retry."""
-    settings = deps.settings
-    share = min(1.0, seconds / settings.definition_timeout_seconds)
-    return dataclasses.replace(
-        definition_deps(deps, deadline=time.monotonic() + seconds),
-        settings=settings.model_copy(
-            update={
-                "sync_budget_rows": max(1, int(settings.sync_budget_rows * share)),
-                "sync_budget_requests": max(1, int(settings.sync_budget_requests * share)),
-            }
-        ),
     )
 
 

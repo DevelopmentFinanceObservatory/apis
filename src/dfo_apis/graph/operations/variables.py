@@ -148,7 +148,6 @@ from dfo_data_tools.indexes.series_coverage.served_variables import (
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, ServedCoverage
 from dfo_data_tools.platform.web.compression import EncodedJSON, encode_json
 from dfo_data_tools.platform.web.static_response import FrozenBody, freeze_public_body
-from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 logger = logging.getLogger(__name__)
@@ -156,13 +155,9 @@ logger = logging.getLogger(__name__)
 VARIABLES_PAGE_MAX = 5000
 VARIABLES_PAGE_DEFAULT = 1000
 
-_PATH = "/api/graph/variables"
-_TABLE_PATH = "/api/graph/variables/table"
 _TABLE_CACHE = "public, max-age=60"
 _ORIGIN_NOT_SERVED = "origin_not_served"
 _LABELS_NOT_HELD = "labels_not_held"
-_PAGE_CACHE = "public, no-cache"
-_EXPOSED = "ETag"
 SELECTIONS_KEPT = 64
 _BUILDS_KEPT = 2
 
@@ -792,46 +787,9 @@ def _page_json(
     return encode_json(payload, accept_encoding=accept_encoding)
 
 
-def classify_variables_exception(exc: BaseException) -> ProblemSpec | None:
-    if isinstance(exc, ListRequestInvalid):
-        return ProblemSpec(
-            status=400,
-            code="request_invalid",
-            detail=str(exc),
-            pointer=exc.pointer,
-            retryable=False,
-        )
-    if isinstance(exc, FilterNotHeld):
-        return ProblemSpec(
-            status=404,
-            code="node_not_held",
-            detail=str(exc),
-            pointer=exc.pointer,
-            retryable=False,
-        )
-    if isinstance(exc, VariablesNotServed):
-        return ProblemSpec(
-            status=404,
-            code="not_found",
-            detail=str(exc),
-            retryable=False,
-            cause=Cause(code=_ORIGIN_NOT_SERVED),
-        )
+def variables_failure(
+    exc: BaseException,
+) -> ListRequestInvalid | FilterNotHeld | VariablesNotServed | None:
+    if isinstance(exc, ListRequestInvalid | FilterNotHeld | VariablesNotServed):
+        return exc
     return None
-
-
-_TABLE_RESPONSE = {
-    "description": (
-        "the Parquet table of every StatVar Search serves: stat_var, name, origins, datasets "
-        "and sources"
-    ),
-    "content": {TABLE_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}},
-    "headers": {
-        "ETag": {
-            "description": '`W/"{digest}"`, the sha256 hex of the identity Parquet bytes',
-            "schema": {"type": "string"},
-        }
-    },
-}
-
-_TABLE_NOT_MODIFIED_RESPONSE = {"description": "`If-None-Match` names the current digest"}

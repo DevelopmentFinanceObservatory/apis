@@ -167,6 +167,7 @@ from dfo_apis.v2.known import (
 from dfo_apis.v2.limits.ledger import BUILD_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
+from dfo_apis.v2.saved_recipe import read_saved_recipe
 from dfo_apis.v2.service import first_party_route_class
 from dfo_apis.v2.versions import (
     available_version,
@@ -655,6 +656,19 @@ def datasets_router(
 
 DRAWING_PATH = "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/drawing"
 REFERENCE_PATH = "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/reference"
+RECIPE_PATH = "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/recipe"
+
+
+def _certified_frame(tx: Transaction, dataset_id: str, version_id: str) -> saved_frames.SavedFrame:
+    found = saved_frames.resolve_saved_frame(tx, dataset_id=dataset_id, version_id=version_id)
+    if found is None:
+        raise ProblemError("version_unknown", detail="No saved frame is available.")
+    if isinstance(found, saved_frames.SavedFrameRefusal):
+        if found.code == "identity_quarantined":
+            raise quarantined(dataset_id)
+        next_requests = None if found.target is None else [rebuild_request(*found.target)]
+        raise ProblemError(found.code, next_requests=next_requests)
+    return found
 
 
 def version_drawing(
@@ -706,19 +720,24 @@ def drawing_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -
         dataset_id: str, version_id: str, request: Request, expand: Literal["timing"] | None = None
     ) -> Response:
         with cell.get().store.transaction(deadline=bounded_deadline(None)) as tx:
-            found = saved_frames.resolve_saved_frame(
-                tx, dataset_id=dataset_id, version_id=version_id
-            )
-            if found is None:
-                raise ProblemError("version_unknown", detail="No saved frame is available.")
-            if isinstance(found, saved_frames.SavedFrameRefusal):
-                if found.code == "identity_quarantined":
-                    raise quarantined(dataset_id)
-                next_requests = None if found.target is None else [rebuild_request(*found.target)]
-                raise ProblemError(found.code, next_requests=next_requests)
+            found = _certified_frame(tx, dataset_id, version_id)
             body: dict[str, object] = {"dataset": found.dataset, "version": found.version}
             if expand == "timing":
                 body["timing"] = frame_timing(tx, found)
+        return cached_response(request, _dumps(body), CacheClass.NO_STORE)
+
+    @router.get(RECIPE_PATH)
+    @page_handler
+    def get_saved_frame_recipe(dataset_id: str, version_id: str, request: Request) -> Response:
+        if not re.fullmatch(_OPS_ID, dataset_id) or not re.fullmatch(
+            _DERIVED_VERSION_ID, version_id
+        ):
+            raise ProblemError("version_unknown", detail="No saved frame is available.")
+        with cell.get().store.transaction(deadline=bounded_deadline(None)) as tx:
+            tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            _certified_frame(tx, dataset_id, version_id)
+            recipe = read_saved_recipe(tx, dataset_id=dataset_id, version_id=version_id)
+        body = {"dataset": dataset_id, "version": version_id, "recipe": recipe}
         return cached_response(request, _dumps(body), CacheClass.NO_STORE)
 
     @router.get(DRAWING_PATH)

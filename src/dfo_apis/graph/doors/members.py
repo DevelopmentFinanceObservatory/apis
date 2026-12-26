@@ -7,6 +7,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, Request, Response
 
+from dfo_apis.graph.doors.context import published_membership, request_runtime
+from dfo_apis.graph.doors.node import classify_node_exception, graph_read_problem
+from dfo_apis.graph.doors.pagination import limit_openapi, page_limit
 from dfo_apis.graph.operations.members import (
     _MEMBERSHIP_KINDS,
     MEMBERS_PAGE_DEFAULT,
@@ -21,19 +24,15 @@ from dfo_apis.graph.operations.members import (
     Roots,
     _facet_filter,
     catalogue_lists,
-    classify_members_exception,
     code_roots,
-    limit_openapi,
+    members_failure,
     membership_policy,
     membership_roots,
-    page_limit,
     read_members_page,
 )
 from dfo_apis.graph.operations.node import (
     DcidTooLong,
     NodeNotHeld,
-    published_membership,
-    request_runtime,
 )
 from dfo_apis.graph.reads.deps import (
     GraphDepsDep,
@@ -54,6 +53,32 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
 )
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.static_response import gapped_public_json
+from dfo_data_tools.platform.wire.problem import ProblemSpec
+
+
+def classify_members_exception(exc: BaseException) -> ProblemSpec | None:
+    failure = members_failure(exc)
+    if failure is None:
+        return None
+    exc = failure
+    if isinstance(exc, ListRequestInvalid):
+        return ProblemSpec(
+            status=400,
+            code="request_invalid",
+            detail=str(exc),
+            pointer=exc.pointer,
+            retryable=False,
+        )
+    if isinstance(exc, MembershipUnavailable | NodeTypesUnread):
+        return ProblemSpec(status=503, code="service_unavailable", detail=str(exc), retryable=True)
+    if isinstance(exc, DcidTooLong | NodeNotHeld | GraphDeadlineExceededError):
+        # The node read that tells a stored node from an unheld one refuses as the node route does.
+        return classify_node_exception(exc)
+    if isinstance(exc, GraphReadError):
+        return graph_read_problem(exc)._replace(
+            log=f"Graph members door's DCP read failed: {exc}", log_traceback=True
+        )
+    return None
 
 
 async def list_members(

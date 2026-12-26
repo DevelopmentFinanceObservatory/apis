@@ -36,7 +36,7 @@ from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots import version_facts
 from dfo_apis.datasets.analysis.runner import answers, computing, recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
-from dfo_apis.datasets.doors.computed import analysis as analysis_door_module
+from dfo_apis.datasets.analysis.runner import runtime as analysis_runtime
 from dfo_apis.datasets.doors.computed import publish as publish_door
 from dfo_apis.datasets.doors.stored import observations as observations_door
 from dfo_apis.datasets.render import renditions
@@ -796,7 +796,7 @@ def _record_asks(monkeypatch: pytest.MonkeyPatch) -> _Asks:
     """Record the asks of the analysis door's permit (`doors.analysis.analysis_permit`) and of
     a root source's own slots (`analysis_roots`)."""
     asks = _Asks()
-    for module in (analysis_door_module, version_facts):
+    for module in (analysis_runtime, version_facts):
         slot = module.bounded_materialise_slot
 
         @contextmanager
@@ -1017,7 +1017,7 @@ def test_an_analysis_run_s_frame_is_freed_when_its_slot_exits(monkeypatch: pytes
     freed: list[bool] = []
     store_frame, slot = (
         answers.store_published_frame,
-        analysis_door_module.bounded_materialise_slot,
+        analysis_runtime.bounded_materialise_slot,
     )
 
     def watched_store(*, frame: Frame, **kwargs):
@@ -1034,7 +1034,7 @@ def test_an_analysis_run_s_frame_is_freed_when_its_slot_exits(monkeypatch: pytes
         freed.append(all(table() is None for table in tables))
 
     monkeypatch.setattr(answers, "store_published_frame", watched_store)
-    monkeypatch.setattr(analysis_door_module, "bounded_materialise_slot", watched_slot)
+    monkeypatch.setattr(analysis_runtime, "bounded_materialise_slot", watched_slot)
     stores = analysis_doubles.Stores()
     with analysis_door_client(stores, analysis_doubles.source(stores), monkeypatch) as client:
         response = client.post(_ANALYSIS_PATH, json={"tree": _ANALYSIS_TREE})

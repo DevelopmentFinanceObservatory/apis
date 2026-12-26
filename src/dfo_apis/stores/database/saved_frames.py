@@ -61,6 +61,86 @@ _WITHDRAWN = SavedFrameRefusal("version_withdrawn")
 _QUARANTINED = SavedFrameRefusal("identity_quarantined")
 
 
+@dataclass(frozen=True)
+class FrameLineage:
+    pairs: frozenset[tuple[str, str]]
+    v2_versions: frozenset[str]
+    unknown: bool
+
+
+def frame_lineage(
+    tx: Transaction, pairs: set[tuple[str, str]], *, unknown: bool = False
+) -> FrameLineage:
+    """Follow aliases, pinned mappings, and exact v2 inputs in one read.
+
+    A legacy frame need not have a v2 mapping. For a v2 version, every record
+    in its input chain must exist before we can serve the data.
+    """
+    datasets, versions = zip(*sorted(pairs), strict=True)
+    rows = tx.fetch_all(
+        """
+        WITH RECURSIVE named(dataset, version) AS (
+            SELECT * FROM unnest(%s::text[], %s::text[])
+        ), bound(dataset, version) AS (
+            SELECT * FROM named
+            UNION
+            SELECT a.served_spec_id, n.version FROM named n
+            JOIN datasets.spec_alias a ON a.posted_spec_id = n.dataset
+            UNION
+            SELECT v.dataset_id, v.id FROM named n
+            JOIN datasets.v2_version v ON n.dataset = '' AND v.id = n.version
+        ), seeds(id) AS (
+            SELECT v.id FROM bound b JOIN datasets.v2_version v
+              ON v.dataset_id = b.dataset AND v.id = b.version
+            UNION
+            SELECT v.id FROM bound b JOIN datasets.pinned_version_map m
+              ON m.old_dataset = b.dataset AND m.old_version = b.version
+            JOIN datasets.v2_version v ON v.dataset_id = m.dataset_id AND v.id = m.new_version
+        ), inputs(id) AS (
+            SELECT id FROM seeds
+            UNION
+            SELECT source.value FROM inputs JOIN datasets.v2_version v ON v.id = inputs.id
+            CROSS JOIN LATERAL jsonb_each_text(v.inputs) AS source(name, value)
+        )
+        SELECT inputs.id, v.dataset_id, true AS canonical
+        FROM inputs LEFT JOIN datasets.v2_version v ON v.id = inputs.id
+        UNION ALL
+        SELECT version, dataset, false FROM bound
+        """,
+        (list(datasets), list(versions)),
+    )
+    versions_found: set[str] = set()
+    related = set(pairs)
+    for row in rows:
+        dataset, version = row["dataset_id"], row["id"]
+        if not isinstance(dataset, str) or not isinstance(version, str):
+            unknown = True
+            continue
+        related.add((dataset, version))
+        if row["canonical"]:
+            versions_found.add(version)
+    return FrameLineage(frozenset(related), frozenset(versions_found), unknown)
+
+
+def drawing_refusal(
+    tx: Transaction, pair: tuple[str, str], *, mapped: str | None = None
+) -> Literal["revoked", "unknown", "quarantined"] | None:
+    """Check the original drawing and all its inputs before trusting a mapped identity."""
+    pairs = {pair}
+    if pair[1].startswith("ocv_"):
+        pairs.update(ops_proofs.recipe_roots_of(tx, {pair}).get(pair, set()))
+    lineage = frame_lineage(tx, pairs)
+    subjects = {dataset for dataset, _ in lineage.pairs}
+    if mapped is not None:
+        subjects.add(mapped)
+    if _quarantined(tx, subjects):
+        return "quarantined"
+    refusal = ops_proofs.refused_inputs(tx, {pair: set(lineage.pairs)})
+    if refusal:
+        return refusal[1]
+    return "unknown" if lineage.unknown else None
+
+
 def resolve_saved_frame(
     tx: Transaction, *, dataset_id: str, version_id: str
 ) -> SavedFrame | SavedFrameRefusal | None:
@@ -76,10 +156,10 @@ def resolve_saved_frame(
         if pinned_map.withdrawn_references(tx, references):
             return _WITHDRAWN
     elif _OPS.fullmatch(dataset_id) and _OCV.fullmatch(version_id):
-        if refusal := ops_proofs.withdrawn_frame(tx, [pair]):
-            if refusal[1] == "revoked":
+        if refusal := drawing_refusal(tx, pair):
+            if refusal == "revoked":
                 return _WITHDRAWN
-            return _QUARANTINED if _quarantined(tx, {dataset_id}) else None
+            return _QUARANTINED if refusal == "quarantined" else None
         target = _ops_target(tx, pair)
     else:
         return None
@@ -92,41 +172,57 @@ def _spec_target(
     tx: Transaction, pair: tuple[str, str]
 ) -> tuple[tuple[str, str] | None, set[tuple[str, str]]]:
     dataset, frame = pair
-    named = tx.fetch_one(
-        "SELECT content_version, rendering FROM datasets.rendering_name "
-        "WHERE spec_id = %s AND frame_version = %s",
-        pair,
+    names = tx.fetch_all(
+        """
+        WITH subjects AS (
+            SELECT %s::text AS id
+            UNION SELECT served_spec_id FROM datasets.spec_alias WHERE posted_spec_id = %s
+        )
+        SELECT subjects.id, named.content_version, named.rendering
+        FROM subjects LEFT JOIN datasets.rendering_name named
+          ON named.spec_id = subjects.id AND named.frame_version = %s
+        """,
+        (dataset, dataset, frame),
     )
+    subjects = {cast(str, row["id"]) for row in names}
     versions = {frame}
-    source = frame
-    if named is not None:
-        value = named["content_version"]
+    sources: set[str] = set()
+    invalid = False
+    for row in names:
+        value = row["content_version"]
+        if value is None:
+            continue
         if not isinstance(value, str) or not _CV.fullmatch(value):
-            return None, {pair}
-        source = value
-        versions.add(source)
-    references = {(dataset, version) for version in versions}
-    if named is not None and not _columns_only(named["rendering"]):
+            invalid = True
+            continue
+        versions.add(value)
+        sources.add(value)
+        if not columns_only(row["rendering"]):
+            invalid = True
+    references = {(subject, version) for subject in subjects for version in versions}
+    if invalid:
         return None, references
-    ordered_versions = sorted(versions)
+    if not sources:
+        sources.add(frame)
     rows = tx.fetch_all(
         """
         SELECT dataset_id, id AS version_id, id AS source
-        FROM datasets.v2_version WHERE dataset_id = %s AND id = ANY(%s)
+        FROM datasets.v2_version WHERE dataset_id = ANY(%s) AND id = ANY(%s)
         UNION ALL
         SELECT dataset_id, new_version, old_version FROM datasets.pinned_version_map
-        WHERE old_dataset = %s AND old_version = ANY(%s)
+        WHERE old_dataset = ANY(%s) AND old_version = ANY(%s)
         """,
-        (dataset, ordered_versions, dataset, ordered_versions),
+        (sorted(subjects), sorted(versions), sorted(subjects), sorted(versions)),
     )
     targets = {(cast(str, row["dataset_id"]), cast(str, row["version_id"])) for row in rows}
-    if len(targets) != 1 or not any(row["source"] == source for row in rows):
+    found_sources = {cast(str, row["source"]) for row in rows}
+    if len(targets) != 1 or not sources <= found_sources:
         return None, references
     return targets.pop(), references
 
 
-def _columns_only(rendering: object) -> bool:
-    """Additional metadata columns leave the underlying figures intact."""
+def columns_only(rendering: object) -> bool:
+    """Additional metadata columns leave the underlying data intact."""
     if not isinstance(rendering, Mapping) or rendering.keys() - {"columns"}:
         return False
     columns = rendering.get("columns", [])

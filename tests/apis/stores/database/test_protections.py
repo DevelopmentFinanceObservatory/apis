@@ -73,6 +73,7 @@ _BY_MIGRATION = {
     "datasets/serving/builds/share_holds.py": {"end_keeps"},
     "datasets/serving/builds/staleness.py": {"get_withdrawal"},
     "datasets/serving/builds/takedown.py": {
+        "api_versions",
         "closed_with",
         "get_withdrawal",
         "insert_purge",
@@ -105,7 +106,8 @@ _BY_MIGRATION = {
         "subject_active",
     },
     "presentation/reads/retention.py": {"get_withdrawal"},
-    "presentation/shares/door.py": {"delete_share", "snapshot_share"},
+    "presentation/shares/door.py": {"delete_share"},
+    "presentation/shares/operations.py": {"delete_share", "snapshot_share"},
     "presentation/shares/search_parts.py": {"get_withdrawal"},
     "presentation/shares/slot_pass.py": {"withdrawals_of"},
     "v2/builds.py": {"get_withdrawal"},
@@ -113,10 +115,13 @@ _BY_MIGRATION = {
     "v2/component_edits.py": {"saved_frames"},
     "v2/component_page.py": {"historical_page_drawings"},
     "v2/component_render.py": {"withdrawals_of"},
-    "v2/components.py": {"withdrawals_of", "withdrawn_among"},
+    "v2/component_compatibility.py": {"saved_frames"},
+    "v2/components.py": {"saved_frames", "withdrawals_of", "withdrawn_among"},
     "v2/datasets.py": {"get_withdrawal", "list_versions", "saved_frames", "resolve_saved_frame"},
     "v2/derive.py": {"get_withdrawal"},
     "v2/mount.py": {"saved_frames"},
+    "v2/stored_shares.py": {"delete_share"},
+    "v2/stored_files.py": {"read_saved_file"},
     "v2/versions.py": {
         "get_withdrawal",
         "readable_replacement",
@@ -165,7 +170,7 @@ _BY_STATEMENT = {
     },
     "withdrawn_components_and_inputs_in_shares": {
         "presentation/reads/withdrawn.py": {"withdrawn_references"},
-        "presentation/shares/door.py": {"removed_components"},
+        "presentation/shares/operations.py": {"removed_components"},
         "presentation/shares/visible.py": {"removed_components", "slot_cards"},
         "presentation/shares/mapped_titles.py": {
             "closed_cards",
@@ -177,7 +182,7 @@ _BY_STATEMENT = {
     },
     "withdrawn_versions_in_shares": {
         "presentation/components/mapping.py": {"withdrawn_references"},
-        "presentation/shares/door.py": {"withdrawn_among"},
+        "presentation/shares/operations.py": {"withdrawn_among"},
         "presentation/shares/slots.py": {"slot_withdrawals"},
     },
 }
@@ -204,7 +209,7 @@ def _used(tree: ast.AST) -> set[str]:
 def _marker_readers(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
     """The modules outside `_WRITERS` that read a marker, each with the names it does so by: a
     public function that names a marker table in a query, a store's public function that uses one
-    of those, and `_QUERY`. Where in the module a name is used plays no part."""
+    of those, a wrapper in the same store module, and `_QUERY`."""
     functions = [
         (path, node)
         for path, tree in trees.items()
@@ -219,7 +224,19 @@ def _marker_readers(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
         for path, node in functions
         if path.startswith((*_STORES, _SHARED)) and _used(node) & (direct - _COMMON)
     }
-    named = {name for name in direct | helpers if not name.startswith("_")} - _COMMON
+    local_helpers = {
+        (path, node.name) for path, node in functions if node.name in helpers - _COMMON
+    }
+    wrappers = {
+        node.name
+        for path, node in functions
+        if path.startswith(_STORES)
+        and isinstance(last := node.body[-1], ast.Return)
+        and isinstance(last.value, ast.Call)
+        and isinstance(last.value.func, ast.Name)
+        and (path, last.value.func.id) in local_helpers
+    }
+    named = {name for name in direct | helpers | wrappers if not name.startswith("_")} - _COMMON
     found = {
         path: (_used(tree) & named)
         | ({_QUERY} if any(_MARKERS.search(text) for text in _strings(tree)) else set())

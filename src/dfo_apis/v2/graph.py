@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import bisect
 import logging
+import math
 import re
 import time
 from collections.abc import Callable, Generator
@@ -35,7 +36,10 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.execution.deps import DepsNotStarted
-from dfo_apis.graph.config import GRAPH_NODE_TIMEOUT_SECONDS, GRAPH_RESOLVE_TIMEOUT_SECONDS
+from dfo_apis.graph.config import (
+    GRAPH_NODE_TIMEOUT_SECONDS,
+    GRAPH_RESOLVE_TIMEOUT_SECONDS,
+)
 from dfo_apis.graph.nodes.node_models import (
     DatasetNode,
     NodeResponse,
@@ -56,42 +60,64 @@ from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE
 from dfo_apis.graph.operations import explorer
 from dfo_apis.graph.operations.members import (
     CodeItem,
+    ListRequestInvalid,
+    MembershipUnavailable,
     MembersRelation,
+    NodeTypesUnread,
     catalogue_lists,
-    classify_members_exception,
     code_roots,
+    members_failure,
     membership_policy,
     membership_roots,
     read_members_page,
 )
 from dfo_apis.graph.operations.node import (
+    NODE_MEMBERSHIP_SLOT,
+    DcidTooLong,
     NodeNotHeld,
     build_node_batch,
     build_node_response,
-    classify_node_exception,
+    node_failure,
 )
-from dfo_apis.graph.operations.resolve import classify_resolve_exception, run_resolve
-from dfo_apis.graph.operations.runtime import classify_runtime_exception
+from dfo_apis.graph.operations.resolve import ResolveFailure, resolve_failure, run_resolve
+from dfo_apis.graph.operations.runtime import RuntimeFailure, runtime_failure
 from dfo_apis.graph.operations.schema import (
+    CHECK_BUSY_RETRY_AFTER_SECONDS,
+    GRAPH_RATE_LIMITED_RETRY_AFTER_SECONDS,
+    SCHEMA_REFUSAL_TTL_SECONDS,
+    SCHEMA_RETRY_AFTER_SECONDS,
+    NodeViewNotAdvancing,
+    NodeViewTimedOut,
+    NodeViewTooLarge,
+    OriginUsageNotServed,
     SchemaBuildExpired,
     SchemaBuildPending,
+    SchemaCheckBusy,
     SchemaReadFailed,
+    SchemaReadKind,
     UnOriginNotServed,
-    classify_schema_exception,
     frozen_node_view,
     frozen_schema,
     frozen_un_terms,
+    schema_failure,
+    schema_read_kind,
 )
-from dfo_apis.graph.operations.schema_search import SearchQuery, classify_schema_search_exception
+from dfo_apis.graph.operations.schema_search import (
+    SchemaSearchRateLimited,
+    SearchQuery,
+    schema_search_failure,
+)
 from dfo_apis.graph.operations.sources import (
-    classify_sources_exception,
     frozen_source_catalogue,
     read_source_documentation,
+    sources_failure,
 )
 from dfo_apis.graph.operations.variables import (
+    FilterNotHeld,
+    VariablesNotServed,
     bind_variables,
-    classify_variables_exception,
     variable_page,
+    variables_failure,
     variables_of,
 )
 from dfo_apis.graph.reads.deps import GraphDepsCell, GraphRuntime, run_dcp_read
@@ -105,11 +131,16 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import SIGNED_URL_TTL
 from dfo_apis.v2.service import first_party_route_class, refuse_view
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.binding.release import served_origin_key
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.kinds import classify
-from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION, Projection
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
+    DEFAULT_PROJECTION,
+    AsOfNotRecorded,
+    Projection,
+)
 from dfo_data_tools.indexes.entity_resolution.types import (
     PLACE_KINDS,
     Kind,
@@ -118,9 +149,13 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dc
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import OriginId
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS
-from dfo_data_tools.materialise.reads.provenance_doc import SourceDocumentNotFound
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    NotASourceNode,
+    SourceDocumentNotFound,
+    TooManyChildProvenances,
+)
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
-from dfo_data_tools.platform.wire.problem import ProblemSpec
+from dfo_data_tools.platform.web.state import StateNotSet
 
 logger = logging.getLogger(__name__)
 
@@ -157,16 +192,16 @@ def _invalid(parameter: str, detail: str) -> ProblemError:
     return ProblemError("request_invalid", parameter=parameter, detail=detail)
 
 
-_V1_PARAMETERS = {"/dcid": "id", "/cursor": "page_token", "/limit": "page_size"}
-"""The `/v2` query parameter of each v1 graph door pointer whose name differs."""
+_GRAPH_PARAMETERS = {"/dcid": "id", "/cursor": "page_token", "/limit": "page_size"}
+"""The `/v2` query parameter for each shared graph input whose name differs."""
 
 
 def _parameter(pointer: str | None) -> str | None:
-    """The `/v2` query parameter a v1 graph door's refusal `pointer` names. Every `/v2` graph
+    """The `/v2` query parameter a shared graph failure `pointer` names. Every `/v2` graph
     operation reads its query alone, so each pointer names a query parameter."""
     if pointer is None:
         return None
-    return _V1_PARAMETERS.get(pointer, pointer.removeprefix("/"))
+    return _GRAPH_PARAMETERS.get(pointer, pointer.removeprefix("/"))
 
 
 def _as_of(value: str | None) -> date | None:
@@ -187,11 +222,52 @@ def _node_id(value: str, parameter: str) -> None:
         )
 
 
+def _classify_node(exc: BaseException) -> ProblemError | None:
+    failure = node_failure(exc)
+    if isinstance(failure, DcidTooLong):
+        return ProblemError(
+            "request_invalid",
+            detail=f"dcid exceeds the {routing.DCID_MAX_LENGTH}-character ceiling (received {failure.length} characters)",
+            parameter=_parameter("/dcid"),
+        )
+    if isinstance(failure, AsOfNotRecorded):
+        return ProblemError("request_invalid", detail=str(failure), parameter="as_of")
+    if isinstance(failure, NodeNotHeld):
+        return ProblemError("not_found", detail=str(failure), parameter=_parameter("/dcid"))
+    if isinstance(failure, GraphDeadlineExceededError):
+        return ProblemError(
+            "deadline_exceeded",
+            detail="the request's deadline expired during the graph node read; retry",
+        )
+    if isinstance(failure, GraphReadError):
+        client = resolve_failure(failure) is ResolveFailure.UPSTREAM_CLIENT
+        logger.warning("Graph node door's DCP read failed: %s", failure, exc_info=True)
+        return ProblemError("upstream_error" if client else "service_unavailable")
+    return None
+
+
+def _classify_members(exc: BaseException) -> ProblemError | None:
+    failure = members_failure(exc)
+    if isinstance(failure, ListRequestInvalid):
+        return ProblemError(
+            "request_invalid", detail=str(failure), parameter=_parameter(failure.pointer)
+        )
+    if isinstance(failure, MembershipUnavailable | NodeTypesUnread):
+        return ProblemError("service_unavailable", detail=str(failure))
+    if isinstance(failure, DcidTooLong | NodeNotHeld | GraphDeadlineExceededError):
+        return _classify_node(failure)
+    if isinstance(failure, GraphReadError):
+        client = resolve_failure(failure) is ResolveFailure.UPSTREAM_CLIENT
+        logger.warning("Graph members door's DCP read failed: %s", failure, exc_info=True)
+        return ProblemError("upstream_error" if client else "service_unavailable")
+    return None
+
+
 @contextmanager
 def _read(
     cell: GraphDepsCell,
     *,
-    classifier: Callable[[BaseException], ProblemSpec | None] = classify_node_exception,
+    classifier: Callable[[BaseException], ProblemError | None] = _classify_node,
 ) -> Generator[GraphRuntime]:
     """Bind the same served catalogue and release as v1 for the entire Graph request."""
     try:
@@ -201,31 +277,18 @@ def _read(
     except TimeoutError:
         raise ProblemError("deadline_exceeded", detail="The graph read timed out.") from None
     except Exception as exc:
-        spec = classifier(exc) or classify_runtime_exception(exc)
+        spec = classifier(exc)
         if spec is None:
-            raise
-        if spec.log is not None:
-            logger.warning("%s", spec.log, exc_info=spec.log_traceback)
-        code = {
-            "node_not_held": "not_found",
-            "timeout": "deadline_exceeded",
-        }.get(spec.code, spec.code)
-        delay = next(
-            (
-                int(value)
-                for name, value in (spec.headers or {}).items()
-                if name.lower() == "retry-after" and value.isascii() and value.isdigit()
-            ),
-            None,
-        )
-        raise ProblemError(
-            code,
-            detail=spec.detail,
-            retry_after=delay,
-            parameter=_parameter(spec.pointer),
-            cause=spec.cause.code if spec.cause else None,
-            headers=spec.headers,
-        ) from exc
+            failure = runtime_failure(exc)
+            if failure is None:
+                raise
+            raise ProblemError(
+                "service_unavailable",
+                detail=failure.value,
+                retry_after=1 if failure is RuntimeFailure.BUSY else None,
+                headers={"Retry-After": "1"} if failure is RuntimeFailure.BUSY else None,
+            ) from exc
+        raise spec from exc
 
 
 def _json(request: Request, body: dict[str, Any], *, no_store: bool = False) -> Response:
@@ -714,21 +777,168 @@ async def _indicator_coverage(
     return {"place": place, "years": years, "complete": complete}, not complete
 
 
-def _classify_detail(exc: BaseException) -> ProblemSpec | None:
-    return (
-        classify_sources_exception(exc)
-        or classify_schema_exception(exc)
-        or classify_node_exception(exc)
+def _classify_schema(exc: BaseException) -> ProblemError | None:
+    failure = schema_failure(exc)
+    if isinstance(failure, SchemaBuildPending | SchemaCheckBusy):
+        busy = isinstance(failure, SchemaCheckBusy)
+        retry = CHECK_BUSY_RETRY_AFTER_SECONDS if busy else SCHEMA_RETRY_AFTER_SECONDS
+        return ProblemError(
+            "service_unavailable",
+            detail=str(failure),
+            cause="check_busy" if busy else "schema_building",
+            retry_after=retry,
+            headers={"Retry-After": str(retry)},
+        )
+    if isinstance(failure, UnOriginNotServed | OriginUsageNotServed | NodeNotHeldError):
+        return ProblemError(
+            "not_found",
+            detail=str(failure),
+            cause="node_not_held" if isinstance(failure, NodeNotHeldError) else "origin_not_served",
+        )
+    if isinstance(failure, NodeViewTooLarge):
+        logger.warning("Graph schema door refused a node view past its byte cap: %s", failure)
+        return ProblemError("internal_error", detail=str(failure), cause="node_view_too_large")
+    if isinstance(failure, NodeViewNotAdvancing):
+        logger.warning(
+            "Graph schema door refused a node view whose paged read did not advance: %s", failure
+        )
+        return ProblemError("internal_error", detail=str(failure), cause="graph_not_advancing")
+    if isinstance(failure, NodeViewTimedOut):
+        return ProblemError("deadline_exceeded", detail=str(failure))
+    if isinstance(failure, SchemaBuildExpired):
+        logger.warning("Graph schema door's build passed its flight deadline")
+        return ProblemError(
+            "deadline_exceeded", detail="the schema build passed its deadline; retry"
+        )
+    if not isinstance(failure, SchemaReadFailed):
+        return None
+    error = failure.error
+    kind = schema_read_kind(error)
+    if kind is SchemaReadKind.RATE_LIMITED:
+        retry = math.ceil(
+            error.retry_after
+            if error.retry_after is not None
+            else GRAPH_RATE_LIMITED_RETRY_AFTER_SECONDS
+        )
+        logger.warning("Graph schema door's graph read still answered 429: %s", error)
+        return ProblemError(
+            "service_unavailable",
+            detail="the graph is limiting the rate of reads; retry",
+            cause="upstream_rate_limited",
+            retry_after=retry,
+            headers={"Retry-After": str(retry)},
+        )
+    if kind is SchemaReadKind.EMPTY_LISTING:
+        retry = math.ceil(
+            error.retry_after if error.retry_after is not None else SCHEMA_REFUSAL_TTL_SECONDS
+        )
+        logger.warning("Graph schema door refused a UN terms build: %s", error)
+        return ProblemError(
+            "service_unavailable",
+            detail=str(error),
+            cause="listing_incomplete",
+            retry_after=retry,
+            headers={"Retry-After": str(retry)},
+        )
+    if kind is SchemaReadKind.TRUNCATED:
+        logger.warning("Graph schema door refused a truncated term listing: %s", error)
+        return ProblemError("internal_error", detail=str(error))
+    if kind is SchemaReadKind.MISSING_DFO:
+        logger.warning("Graph schema door refused a document no DFO provenance declares: %s", error)
+        return ProblemError("internal_error", detail=str(error))
+    if kind is SchemaReadKind.DEADLINE:
+        return ProblemError(
+            "deadline_exceeded",
+            detail="the deadline expired during the schema door's graph reads; retry",
+        )
+    logger.warning("Graph schema door's DCP read failed: %s", error, exc_info=True)
+    return ProblemError(
+        "upstream_error" if kind is SchemaReadKind.UPSTREAM_CLIENT else "service_unavailable"
     )
 
 
-def _classify_browse(exc: BaseException) -> ProblemSpec | None:
+def _classify_sources(exc: BaseException) -> ProblemError | None:
+    failure = sources_failure(exc)
+    if isinstance(failure, SourceDocumentNotFound):
+        return ProblemError("not_found", detail=str(failure), parameter=_parameter("/dcid"))
+    if isinstance(failure, NotASourceNode):
+        return ProblemError("request_invalid", detail=str(failure), parameter=_parameter("/dcid"))
+    if isinstance(failure, TooManyChildProvenances):
+        logger.warning("Graph sources door refused a truncated child set: %s", failure)
+        return ProblemError("service_unavailable", detail=str(failure))
+    if isinstance(failure, GraphDeadlineExceededError):
+        return ProblemError(
+            "deadline_exceeded",
+            detail="the request's deadline expired during the graph documentation read; retry",
+        )
+    if isinstance(failure, GraphReadError):
+        client = resolve_failure(failure) is ResolveFailure.UPSTREAM_CLIENT
+        logger.warning("Graph sources door's DCP read failed: %s", failure, exc_info=True)
+        return ProblemError("upstream_error" if client else "service_unavailable")
+    return None
+
+
+def _classify_detail(exc: BaseException) -> ProblemError | None:
+    return _classify_sources(exc) or _classify_schema(exc) or _classify_node(exc)
+
+
+def _classify_schema_search(exc: BaseException) -> ProblemError | None:
+    failure = schema_search_failure(exc)
+    if failure is None:
+        return None
+    if isinstance(failure, SchemaSearchRateLimited):
+        delay = (
+            failure.retry_after
+            if failure.retry_after is not None
+            else GRAPH_RATE_LIMITED_RETRY_AFTER_SECONDS
+        )
+        retry = math.ceil(delay)
+        logger.warning("Graph schema search's every leg was answered 429")
+        return ProblemError(
+            "service_unavailable",
+            detail=str(failure),
+            cause="upstream_rate_limited",
+            retry_after=retry,
+            headers={"Retry-After": str(retry)},
+        )
+    logger.warning("Graph schema search answered with no leg: %s", failure)
+    return ProblemError("service_unavailable", detail=str(failure))
+
+
+def _classify_resolve(exc: BaseException) -> ProblemError | None:
+    failure = resolve_failure(exc)
+    if failure is None:
+        return None
+    if failure is ResolveFailure.DEADLINE:
+        return ProblemError(
+            "deadline_exceeded", detail="the request's deadline expired during a graph read; retry"
+        )
+    logger.warning("Graph resolve door's DCP confirmation read failed: %s", exc, exc_info=True)
+    return ProblemError(
+        "upstream_error" if failure is ResolveFailure.UPSTREAM_CLIENT else "service_unavailable"
+    )
+
+
+def _classify_variables(exc: BaseException) -> ProblemError | None:
+    failure = variables_failure(exc)
+    if isinstance(failure, ListRequestInvalid):
+        return ProblemError(
+            "request_invalid", detail=str(failure), parameter=_parameter(failure.pointer)
+        )
+    if isinstance(failure, FilterNotHeld):
+        return ProblemError("not_found", detail=str(failure), parameter=_parameter(failure.pointer))
+    if isinstance(failure, VariablesNotServed):
+        return ProblemError("not_found", detail=str(failure), cause="origin_not_served")
+    return None
+
+
+def _classify_browse(exc: BaseException) -> ProblemError | None:
     return (
-        classify_resolve_exception(exc)
-        or classify_members_exception(exc)
-        or classify_schema_exception(exc)
-        or classify_variables_exception(exc)
-        or classify_node_exception(exc)
+        _classify_resolve(exc)
+        or _classify_members(exc)
+        or _classify_schema(exc)
+        or _classify_variables(exc)
+        or _classify_node(exc)
     )
 
 
@@ -976,54 +1186,72 @@ def explorer_router(cell: GraphDepsCell, *, principals: Callable[[], Principals]
 
     @router.get("/internal/graph/schema", include_in_schema=False)
     async def get_schema(request: Request) -> Response:
-        with _read(cell, classifier=classify_schema_exception) as runtime:
-            return _private_response(await explorer.get_schema(runtime.deps, request))
+        with _read(cell, classifier=_classify_schema) as runtime:
+            return _private_response((await explorer.get_schema(runtime.deps)).respond(request))
 
     @router.get("/internal/graph/schema/terms", include_in_schema=False)
     async def get_schema_terms(request: Request) -> Response:
-        with _read(cell, classifier=classify_schema_exception) as runtime:
-            return _private_response(await explorer.get_schema_terms(runtime.deps, request))
+        with _read(cell, classifier=_classify_schema) as runtime:
+            return _private_response(
+                (await explorer.get_schema_terms(runtime.deps)).respond(request)
+            )
 
     @router.get("/internal/graph/schema/terms/un_system", include_in_schema=False)
     async def get_un_schema_terms(request: Request) -> Response:
-        with _read(cell, classifier=classify_schema_exception) as runtime:
-            return _private_response(await explorer.get_un_schema_terms(runtime.deps, request))
+        with _read(cell, classifier=_classify_schema) as runtime:
+            return _private_response(
+                (await explorer.get_un_schema_terms(runtime.deps)).respond(request)
+            )
 
     @router.post("/internal/graph/schema/check", include_in_schema=False)
     async def post_schema_check(body: SchemaCheckRequest) -> Response:
-        with _read(cell, classifier=classify_schema_exception) as runtime:
-            return _private_response(await explorer.post_schema_check(runtime.deps, body))
+        with _read(cell, classifier=_classify_schema) as runtime:
+            return _private_response(
+                Response(
+                    content=await explorer.post_schema_check(runtime.deps, body),
+                    media_type="application/json",
+                )
+            )
 
     @router.get("/internal/graph/schema/node", include_in_schema=False)
     async def get_schema_node(id: str, request: Request) -> Response:
         _node_id(id, "id")
-        with _read(cell, classifier=classify_schema_exception) as runtime:
-            return _private_response(await explorer.get_schema_node(id, runtime.deps, request))
+        with _read(cell, classifier=_classify_schema) as runtime:
+            return _private_response(
+                (await explorer.get_schema_node(id, runtime.deps)).respond(request)
+            )
 
     @router.get("/internal/graph/schema/usage", include_in_schema=False)
     async def get_schema_usage(request: Request) -> Response:
-        with _read(cell, classifier=classify_schema_exception) as runtime:
-            return _private_response(await explorer.get_schema_usage(runtime.deps, request))
+        with _read(cell, classifier=_classify_schema) as runtime:
+            return _private_response(
+                (await explorer.get_schema_usage(runtime.deps)).respond(request)
+            )
 
     @router.get("/internal/graph/schema/usage/base", include_in_schema=False)
     async def get_schema_usage_base(request: Request) -> Response:
-        with _read(cell, classifier=classify_schema_exception) as runtime:
-            return _private_response(await explorer.get_schema_usage_base(runtime.deps, request))
+        with _read(cell, classifier=_classify_schema) as runtime:
+            return _private_response(
+                (await explorer.get_schema_usage_base(runtime.deps)).respond(request)
+            )
 
     @router.get("/internal/graph/schema/usage/un_system", include_in_schema=False)
     async def get_schema_usage_un_system(request: Request) -> Response:
-        with _read(cell, classifier=classify_schema_exception) as runtime:
+        with _read(cell, classifier=_classify_schema) as runtime:
             return _private_response(
-                await explorer.get_schema_usage_un_system(runtime.deps, request)
+                (await explorer.get_schema_usage_un_system(runtime.deps)).respond(request)
             )
 
     @router.get("/internal/graph/schema/search", include_in_schema=False)
     async def get_schema_search(
         request: Request, q: SearchQuery, base: bool = False, un: bool = False
     ) -> Response:
-        with _read(cell, classifier=classify_schema_search_exception) as runtime:
-            return _private_response(
-                await explorer.get_schema_search(runtime.deps, request, q, base, un)
-            )
+        with _read(cell, classifier=_classify_schema_search) as runtime:
+            try:
+                policy = NODE_MEMBERSHIP_SLOT(request)
+            except StateNotSet:
+                policy = None
+            answer = await explorer.get_schema_search(runtime.deps, policy, q, base, un)
+            return _private_response(JSONResponse(answer.model_dump(mode="json")))
 
     return router

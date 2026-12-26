@@ -9,7 +9,7 @@ from collections.abc import Iterator
 import pytest
 
 import dfo_apis.presentation.reads.retention as presentation_retention
-import dfo_apis.presentation.shares.door as shares_door
+import dfo_apis.presentation.shares.operations as shares_operations
 from dfo_apis.presentation.reads.newest_frames import NewestPending
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable, ResolvedFrame
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
@@ -142,7 +142,7 @@ def test_a_slot_card_etag_minted_before_the_period_fields_answers_the_new_body(
     share = door.share(door.card(), latest=False)
     path = f"/api/presentation/shares/{share['id']}/slots/1"
     with monkeypatch.context() as patch:
-        patch.setattr(shares_door, "SLOT_BODY_VERSION", 3)
+        patch.setattr(shares_operations, "SLOT_BODY_VERSION", 3)
         base_era = door.client.get(path).headers["etag"]
 
     fresh = door.client.get(path, headers={"if-none-match": base_era})

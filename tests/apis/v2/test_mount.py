@@ -432,6 +432,7 @@ def test_the_operation_routers_join_by_name_while_their_groups_mount(monkeypatch
     assert {route.path for route in app.state.offered_routes} == {
         "/internal/presentation/catalogue",
         "/internal/presentation/dataset_drawing",
+        "/internal/presentation/stored_files",
         "/internal/presentation/citation",
     }
 

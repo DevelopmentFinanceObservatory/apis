@@ -625,7 +625,7 @@
    "why": "`_SlotPassSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
   },
   {
-   "pointer": "/static/settings/dfo_apis.presentation.shares.door._AnswerShareSettings",
+   "pointer": "/static/settings/dfo_apis.presentation.shares.operations._AnswerShareSettings",
    "base": "<absent>",
    "head": {
     "v2_answer_shares": false

@@ -49,7 +49,7 @@ from dfo_apis.datasets.analysis.builds.frame_facts import holds_positions
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.staleness import StaleReason, dataset_stale_reasons
 from dfo_apis.datasets.shared_amounts import REFUSED_REASONS
-from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
+from dfo_apis.presentation.components.mapping import current_alias
 from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.reads.withdrawn import withdrawn_among
@@ -68,7 +68,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     stored_revisions,
 )
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import saved_frames, v2_versions
 from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
 from dfo_apis.stores.database.pinned_map import VersionReference, pinned_versions_under
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
@@ -86,7 +86,11 @@ from dfo_apis.v2.component_access import (
     withdrawal_validator,
     withdrawn,
 )
-from dfo_apis.v2.component_compatibility import legacy_card_projection, read_legacy_card_record
+from dfo_apis.v2.component_compatibility import (
+    legacy_card_projection,
+    original_card_projection,
+    saved_card_record,
+)
 from dfo_apis.v2.component_export import component_csv, component_png
 from dfo_apis.v2.component_page import (
     draw_component,
@@ -543,9 +547,15 @@ def _withhold_search_parts(
         parts = payload.get(group)
         if not isinstance(parts, list):
             raise missing()
+        seen: set[int] = set()
         for part in parts:
-            if not isinstance(part, Mapping) or type(part.get("part_index")) is not int:
+            if (
+                not isinstance(part, Mapping)
+                or type(part.get("part_index")) is not int
+                or part["part_index"] in seen
+            ):
                 raise missing()
+            seen.add(part["part_index"])
             by_position.setdefault(part["part_index"], set()).update(
                 frame_references(part.get("spec_id"), part.get("content_version"))
             )
@@ -553,18 +563,35 @@ def _withhold_search_parts(
     if not references or not (removed := withdrawn(references)):
         return
     lost = {index for index, refs in by_position.items() if not refs.isdisjoint(removed)}
-    # A live answer can also carry a pinned copy for older readers. Withdrawing
+    # A live answer can also include a pinned copy for older readers. Withdrawing
     # that copy leaves the live reference subject to the current dataset check.
     kept = dict(payload)
-    for group in groups:
-        kept[group] = [part for part in payload[group] if part["part_index"] not in lost]
-    if document["mode"] == "live" and "version_parts" in payload:
+    live = {
+        part["part_index"]: part["spec_id"]
+        for part in payload.get("version_parts", [])
+        if document["mode"] == "live"
+        and isinstance(part.get("spec_id"), str)
+        and all(part.get(key) is None for key in ("content_version", "version", "artifact_digest"))
+    }
+    remaining = []
+    for part in payload["parts"]:
+        index = part["part_index"]
+        if index not in lost:
+            remaining.append(part)
+        elif (
+            index in live
+            and live[index] == part.get("spec_id")
+            and isinstance(part.get("identity"), Mapping)
+        ):
+            fallback = dict(part, content_version=None, artifact_digest=None)
+            fallback.pop("version", None)
+            remaining.append(fallback)
+    kept["parts"] = remaining
+    lost.difference_update(live)
+    if "version_parts" in payload:
         kept["version_parts"] = [
-            part
-            for part in payload["version_parts"]
-            if part["part_index"] not in lost or part.get("content_version") is None
+            part for part in payload["version_parts"] if part["part_index"] not in lost
         ]
-        lost.difference_update(part["part_index"] for part in kept["version_parts"])
     if lost:
         document["withdrawn_parts"] = sorted(lost)
     document["payload"] = kept
@@ -614,28 +641,53 @@ def _legacy(
     window: Window,
     runtime: DatasetsRuntime,
 ) -> Response:
+    projection, tags = saved_drawing(
+        store=store, component_id=component_id, revision=revision, runtime=runtime
+    )
+    raw = encoded(projection)
+    if len(raw) > ROW_ENVELOPE_BYTES:
+        raise limited("The legacy projection must fit in 2 MiB.")
+    result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
+    result.headers.update(window.headers())
+    return result
+
+
+def saved_drawing(
+    *, store: DatasetStore, component_id: str, revision: int | None, runtime: DatasetsRuntime
+) -> tuple[dict[str, object], list[str]]:
+    """Read an original revision by capability ID or verify an exact, public mapping.
+
+    A stale mapping cannot prove that the original card is still public. Only a
+    card that has never been mapped can use its original ID and revision alone.
+    """
+    if not (
+        COMPONENT_ID.fullmatch(component_id)
+        or (component_id.startswith("cmp_") and _OLD_ID.fullmatch(component_id))
+    ):
+        raise missing()
     with store.transaction(deadline=bounded_deadline(None)) as tx:
-        if component_id.startswith("cmp_") and _OLD_ID.fullmatch(component_id):
-            canonical = current_alias(tx, component_id)
-            if canonical is None:
+        selected, record = saved_card_record(tx, component_id, revision)
+    if selected is None:
+        frame = record.stored_intent.get("frame_ref")
+        if frame is not None:
+            if (
+                not isinstance(frame, Mapping)
+                or not isinstance(frame.get("spec_id"), str)
+                or not isinstance(frame.get("content_version"), str)
+            ):
                 raise missing()
-            if revision is not None:
-                revision = mapped_revision(tx, canonical, component_id, revision)
-                if revision is None:
+            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+                refusal = saved_frames.drawing_refusal(
+                    tx, (frame["spec_id"], frame["content_version"])
+                )
+                if refusal == "quarantined":
                     raise missing()
-            component_id = canonical
-        elif not COMPONENT_ID.fullmatch(component_id):
+                if refusal is not None:
+                    raise withdrawn(component_id)
+        projection = original_card_projection(record)
+        if projection is None:
             raise missing()
-        selected = component_revision(tx, component_id, revision=revision)
-        if selected is None or not selected.public or not current_card_projection(tx, selected.id):
-            raise missing()
-        if selected.withdrawn_at is not None:
-            raise withdrawn(selected.id)
-        if closed_with_card(tx, [selected]):
-            raise missing()
-        record = read_legacy_card_record(tx, selected)
-        if record is None:
-            raise missing()
+        return projection, [component_id]
     projection = legacy_card_projection(runtime.store, selected, record)
     if projection is None:
         raise missing()
@@ -643,13 +695,8 @@ def _legacy(
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = v2_versions.get_version(tx, selected.drawn_version)
         projection = stating_ranks(projection, holds_positions(version))
-    raw = encoded(projection)
-    if len(raw) > ROW_ENVELOPE_BYTES:
-        raise limited("The legacy projection must fit in 2 MiB.")
     tags = [selected.id, selected.drawn_version] if selected.drawn_version else [selected.id]
-    result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
-    result.headers.update(window.headers())
-    return result
+    return projection, tags
 
 
 async def run_read(fn: Callable[..., Response], **kwargs: Any) -> Response:
