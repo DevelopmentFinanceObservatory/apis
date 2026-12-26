@@ -1292,7 +1292,7 @@ def test_cancelling_the_composite_task_cancels_every_component_read(monkeypatch)
         )
         for index in range(3)
     ]
-    monkeypatch.setattr(composite_answer, "served_components", lambda *_a, **_k: served)
+    monkeypatch.setattr(composite_answer, "elected_components", lambda *_a, **_k: served)
     started: list[int] = []
     cancelled: list[int] = []
 
