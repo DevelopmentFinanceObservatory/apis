@@ -2,14 +2,14 @@
 and the first-party catalogue operation.
 
 The service document names the graph release the process serves, when its id has the
-contract's release grammar, and the formats, request caps and limits per tier the contract
-publishes. The question cap is Search's `max_query_chars`, the cap v1 enforces. The other
-numbers have no setting yet and are the contract's starting values (`x-input-bounds`,
-`x-limits`). `limits` also carries the response caps a client sizes against: the parts of an
-answer (`answer_parts`), the series of one version facts body (`series_page`) and the scope
-option id grammar (`scope_option_id`). `deprecations` lists each operation under notice of a
-breaking change or sunset, and is empty. Route 1 does not take a query parameter, and a `view=`
-answers `400 request_invalid` naming the parameter.
+contract's release grammar, the formats and request caps the contract publishes, and the limits
+per tier this process applies (`limits.ledger.tier_limits`). The question cap is Search's
+`max_query_chars`, the cap v1 enforces. The other caps have no setting yet and are the contract's
+starting values (`x-input-bounds`). `limits` also carries the response caps a client sizes
+against: the parts of an answer (`answer_parts`), the series of one version facts body
+(`series_page`) and the scope option id grammar (`scope_option_id`). `deprecations` lists each
+operation under notice of a breaking change or sunset, and is empty. Route 1 does not take a
+query parameter, and a `view=` answers `400 request_invalid` naming the parameter.
 
 `GET /internal/presentation/catalogue` (`catalogue_router`) serves the component catalogue the
 process renders with, in the `no-store` class. It and the other first-party operations admit
@@ -42,6 +42,7 @@ from dfo_apis.search.models.request import PARSED_MAX_PARTS
 from dfo_apis.search.models.spec.scope import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import admit_operation
+from dfo_apis.v2.limits.ledger import tier_limits
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.versions import SERIES_PAGE_SIZE
 
@@ -91,15 +92,12 @@ def _data_formats() -> list[str]:
 def service_document(*, release_id: str | None, question_characters: int) -> dict[str, Any]:
     """The body of `GET /v2`. `release` is the served graph release's digest, left out only
     outside the lifespan, when no release is bound."""
-    contract = document()
     body: dict[str, Any] = {"stability": STABILITY}
     if release_id is not None:
         body["release"] = release_id
     body["formats"] = _data_formats()
     body["caps"] = {**input_bounds(), "question_characters": question_characters}
-    body["limits"] = {
-        tier: limits for tier, limits in contract["x-limits"].items() if isinstance(limits, dict)
-    } | {
+    body["limits"] = tier_limits() | {
         "answer_parts": PARSED_MAX_PARTS,
         "series_page": SERIES_PAGE_SIZE,
         "scope_option_id": SCOPE_OPTION_ID_PATTERN,
