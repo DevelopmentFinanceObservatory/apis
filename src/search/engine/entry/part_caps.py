@@ -2,7 +2,7 @@
 
 A reader's reading is clamped to the caps once it maps to the door's request
 (`parser_read.clamped`), and again once its normal form grows a part
-(`normal_form.normalise_read`), so the part and its restatement stay within them. Each cut
+(`corrections.normalise_read`), so the part and its restatement stay within them. Each cut
 warns `query_qualifier_dropped`, naming how many entries of a list were not applied.
 """
 
@@ -17,10 +17,12 @@ from dfo_apis.search.models.doors.request import (
     PARSED_MAX_PART_PURPOSE_CODES,
     PARSED_MAX_PART_QUALIFIERS,
     PARSED_MAX_PART_SOURCES,
+    PARSED_MAX_PARTS,
     ParsedPart,
 )
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.runtime.config import settings
 
 # Each list a part caps, with its cap and the words its warning counts one and several by.
 PART_CAPS: tuple[tuple[str, int, str, str], ...] = (
@@ -31,6 +33,11 @@ PART_CAPS: tuple[tuple[str, int, str, str], ...] = (
     ("sources", PARSED_MAX_PART_SOURCES, "source", "sources"),
     ("operations", PARSED_MAX_PART_OPERATIONS, "operation", "operations"),
 )
+
+
+def most_parts() -> int:
+    """The parts one request may have."""
+    return min(settings().max_variables, PARSED_MAX_PARTS)
 
 
 def dropped_warnings(overflow: Mapping[str, int]) -> list[Warning]:

@@ -16,12 +16,12 @@ from dfo_apis.search.reading.words.word_runs import folded_words
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from search.engine.entry.corrections import normalise_read, read_parser_query
 from search.engine.entry.interpreted import ReaderContext
-from search.engine.entry.normal_form import normalise_read
 from search.engine.entry.parsed_fields import read_qualifiers
-from search.engine.entry.parser_parts import claimed_words, read_parser_query
 from search.engine.entry.parser_read import _request
 from search.engine.entry.part_caps import within_caps
+from search.engine.entry.question_words import question_words
 from search.engine.entry.sector_words import (
     compared_sectors,
     with_compared_apart,
@@ -481,7 +481,7 @@ def test_a_measure_with_its_sector_keeps_its_place_in_the_query() -> None:
 def test_words_a_part_does_not_apply_are_its_warnings() -> None:
     parts = [_part("aid", "998"), _part("total aid")]
     reading = read_parser_query(parts, query="Aid to Kenya for widgets and total aid to Kenya")
-    reader = ReaderContext(query="", reader="parser", unapplied=reading.unapplied)
+    reader = ReaderContext(query="", reader="parser", reading=reading)
     normal, warnings = normalise_read(reading.parts, reader=reader)
     assert [part.qualifiers for part in normal] == [[], []]
     assert [[warning.code for warning in own] for own in warnings] == [
@@ -510,7 +510,7 @@ def test_a_code_the_query_does_not_write_is_shown_by_its_name(query, shown) -> N
 
 def test_an_ampersand_in_a_readers_measure_is_and() -> None:
     parts = [_part("aid for Government & Civil Society"), _part("R&D spending")]
-    reader = ReaderContext(query="", reader="parser", unclaimed=(), every_place=frozenset())
+    reader = ReaderContext(query="", reader="parser")
     normal, _ = normalise_read(parts, reader=reader)
     assert [part.variable_text for part in normal] == [
         "aid for Government and Civil Society",
@@ -558,9 +558,8 @@ _NOT_COMPARED = [
     [*((query, True) for query in _COMPARED), *((query, False) for query in _NOT_COMPARED)],
 )
 def test_only_sectors_a_question_compares_have_an_answer_each(query, compared) -> None:
-    index = get_index()
     both = _part("aid", "120", "110", places=("Kenya", "Uganda"))
-    parts = with_compared_apart([both], query=query, most=5, index=index)
+    parts = with_compared_apart(question_words(query), [both], most=5)
     codes = [["120"], ["110"]] if compared else [["120", "110"]]
     assert [(p.purpose_codes, p.separate) for p in parts] == [(c, compared) for c in codes]
 
@@ -625,7 +624,7 @@ def test_the_word_of_a_comparison_made_is_no_qualifier() -> None:
 def test_a_code_the_question_does_not_write_has_no_part_of_its_own() -> None:
     query = "Compare health and education aid to Kenya"
     part = _part("aid", "120", "12220", "110")
-    parts = with_compared_apart([part], query=query, most=5, index=get_index())
+    parts = with_compared_apart(question_words(query), [part], most=5)
     assert [part.purpose_codes for part in parts] == [["120", "12220"], ["110"]]
     read = read_parser_query(parts, query=query).parts
     assert [(part.variable_text, part.purpose_codes, part.separate) for part in read] == [
@@ -637,20 +636,20 @@ def test_a_code_the_question_does_not_write_has_no_part_of_its_own() -> None:
 def test_codes_of_one_name_stay_together() -> None:
     query = "Compare health and education aid to Kenya"
     part = _part("aid", "120", "110", "130")
-    parts = with_compared_apart([part], query=query, most=5, index=get_index())
+    parts = with_compared_apart(question_words(query), [part], most=5)
     assert [part.purpose_codes for part in parts] == [["120", "130"], ["110"]]
 
 
 def test_one_sector_in_two_places_is_not_compared() -> None:
     query = "Compare health disbursements to Kenya with health disbursements to Uganda"
     part = _part("health disbursements", "120", places=("Kenya", "Uganda"))
-    assert not compared_sectors([part], query=query, index=get_index()).codes
+    assert not compared_sectors(question_words(query), [part]).codes
 
 
 def test_compared_codes_stay_one_part_past_the_cap() -> None:
     part, query = _part("aid", "120", "110"), "Compare aid to Kenya for 120 and 110"
-    assert with_compared_apart([part], query=query, most=1, index=get_index()) == [part]
-    assert compared_sectors([part], query=query, index=get_index()).codes == {"120", "110"}
+    assert with_compared_apart(question_words(query), [part], most=1) == [part]
+    assert compared_sectors(question_words(query), [part]).codes == {"120", "110"}
 
 
 @pytest.mark.parametrize(
@@ -840,8 +839,7 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
     ],
 )
 def test_a_code_the_reader_leaves_out_is_posted_or_said(query, parts, codes, unapplied) -> None:
-    claimed = [claimed_words([part], entities=False) for part in parts]
-    posted = with_written_codes(parts, query=query, claimed=claimed, index=get_index())
+    posted = with_written_codes(question_words(query), parts)
     reading = read_parser_query(posted, query=query)
     assert [part.purpose_codes for part in reading.parts] == codes
     assert list(reading.unapplied) == unapplied
@@ -890,8 +888,7 @@ def test_a_code_the_reader_leaves_out_is_posted_or_said(query, parts, codes, una
 )
 def test_the_code_of_a_party_the_reader_leaves_out_is_a_place(query, parts, entities) -> None:
     parts = [_part(measure, places=places) for measure, places in parts]
-    claimed = [claimed_words([part], entities=False) for part in parts]
-    read = with_written_codes(parts, query=query, claimed=claimed, index=get_index())
+    read = with_written_codes(question_words(query), parts)
     assert [
         [(entity.text, entity.role_text) for entity in part.entities or ()] for part in read
     ] == entities
@@ -971,9 +968,7 @@ def test_the_scan_grows_with_the_query_not_its_square(monkeypatch) -> None:
     counts = []
     for words in (150, 300):
         calls = 0
-        with_sector_words(
-            [_part("aid")], query="aid " + "word " * words, claimed=[["aid"]], index=get_index()
-        )
+        with_sector_words(question_words("aid " + "word " * words), [_part("aid")])
         counts.append(calls)
     assert 0 < counts[1] <= 2.1 * counts[0]
 

@@ -16,7 +16,12 @@ from dfo_apis.search.retrieval.units.departures import (
     warning_key,
 )
 from search.engine.entry.dropped_phrases import binds_value_named, narrowing_words
-from search.engine.entry.interpreted import ReaderContext, _posted_within, finished_region
+from search.engine.entry.interpreted import (
+    ReaderContext,
+    Reading,
+    _posted_within,
+    finished_region,
+)
 from search.engine.entry.parsed import interpret_parts
 from search.engine.region.result import RegionResult
 
@@ -195,7 +200,9 @@ def test_a_dropped_phrase_on_the_parsed_door_departs_for_what_it_asks(phrase, fa
 def test_a_sector_left_unread_warns_on_money_that_has_sectors(population, refs, dropped) -> None:
     spec = _spec("crsPurpose", *refs)
     spec.definition.identity.shape = SimpleNamespace(population_type=population)
-    reader = ReaderContext(query="", reader="parser", unread_sectors=(("health",),))
+    reader = ReaderContext(
+        query="", reader="parser", reading=Reading(unread_sectors=(("health",),))
+    )
     region = _answered("disbursements", [], spec, reader=reader)
     assert _dropped(region) == [
         f'The requested qualifier "{word}" was not applied.' for word in dropped

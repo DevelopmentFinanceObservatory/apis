@@ -124,6 +124,7 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_tex
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.conjoin import assemble_region
 from search.engine.enrichment import _stream_slot_options
+from search.engine.entry.corrections import normalise_read, read_parser_query
 from search.engine.entry.dropped_phrases import (
     narrowing_words,
 )
@@ -133,7 +134,6 @@ from search.engine.entry.interpreted import (
     ReaderContext,
 )
 from search.engine.entry.multi import _stream_combined_regions
-from search.engine.entry.normal_form import normalise_read
 from search.engine.entry.operations import read_operations
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parsed_fields import (
@@ -157,10 +157,10 @@ from search.engine.entry.parser_parts import (
     parser_name_corrections,
     parser_source_requests,
     read_parser_parts,
-    read_parser_query,
     with_sectors_read_as_places,
     with_sources_alone,
 )
+from search.engine.entry.question_words import question_words
 from search.engine.entry.sector_words import compared_sectors
 from search.engine.envelope import _terminal_events, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import (
@@ -190,7 +190,6 @@ from search.engine.region.result import (
 from search.engine.region.sentence_events import answer_events
 from search.engine.region.state import qualifier_dropped_warning
 from search.engine.response_cache_flow import CacheScope
-from search.engine.sector_choices import with_added_codes
 from search.engine.sources.wire import listed_sources
 
 logger = logging.getLogger(__name__)
@@ -402,7 +401,7 @@ def interpret_parts(
     (`parsed_fields.part_words`), so a resubmit leaves out what the part posts.
     `reader` is the reader on the parser contract that read the parts from its query
     (`ReaderContext`), `None` for a client's post, a dataset resubmit or a replay. A
-    reader's parts are read in their normal form (`normal_form.normalise_read`), which is
+    reader's parts are read in their normal form (`corrections.normalise_read`), which is
     each part's restatement, so a client posting the restatements back reads what the
     reader's request read, apart from what only its query states: its parts state a role only
     where the query words one (`_entity_roles_for_part`), its sources are soft, no part
@@ -426,10 +425,7 @@ def interpret_parts(
             message=None, part_texts=[scope_text(part) for part in posted]
         )
     parser_query = reader.query if reader is not None else None
-    normal_warnings: list[list[Warning]] = [[] for _ in posted]
-    if reader is not None:
-        posted, normal_warnings = normalise_read(posted, reader=reader)
-    posted = [with_added_codes(part) for part in posted]
+    posted, normal_warnings = normalise_read(posted, reader=reader)
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
     parts: list[ParsedPart] = []
@@ -456,7 +452,7 @@ def interpret_parts(
             index=index,
             measure_index=measure_index,
             consumed=read.consumed,
-            compared=bool(compared_sectors([p], query=query, index=index).codes),
+            compared=bool(compared_sectors(question_words(query), [p]).codes),
         )
         for p, read in zip(parts, derived, strict=True)
     ]
@@ -568,6 +564,7 @@ def interpret_parts(
         _asks_for_each_giver(p, reading, query=text, alone=one_read)
         for p, reading in zip(parts, qualifier_readings, strict=True)
     ]
+    read_sectors = reader.reading.unread_sectors if reader is not None else ()
     interpreted = tuple(
         InterpretedPart(
             pointer=pointer_prefixes[i],
@@ -590,7 +587,7 @@ def interpret_parts(
             giver_phrases=qualifier_readings[i].givers,
             every_place=reader is not None
             and givers[i] is not None
-            and (places_named or i in reader.every_place),
+            and (places_named or i in reader.reading.every_place),
             each_giver=each[i],
             by_giver=each[i]
             or (
@@ -614,7 +611,7 @@ def interpret_parts(
             source_scope=source_scopes[i],
             coded_qualifiers=qualifier_readings[i].coded,
             bind_phrases=dropped_phrases[i],
-            unread_sectors=reader.unread_sectors[i] if reader and reader.unread_sectors else (),
+            unread_sectors=read_sectors[i] if read_sectors else (),
             measure_qualifiers=measure_qualifiers[i],
             exclusions=exclusions.per_part[i],
             organisation_exclusions=exclusions.organisations[i],
@@ -631,7 +628,7 @@ def interpret_parts(
         parts=interpreted,
         door=door,
         query_text=(exclusions.text or None) if one_read else None,
-        unclaimed=reader.unclaimed if one_read and reader is not None else (),
+        unclaimed=reader.reading.unclaimed if one_read and reader is not None else (),
         members_in_words=reader is not None,
         name_corrections=(),
         timing={},
@@ -794,7 +791,7 @@ def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | N
     since a posted whitespace-only part cannot pass `ParsedPart` validation. A part past
     any other limit of the door also restates as `None`, and logs where it failed, never
     the values, which are the user's words; a reader's normal form keeps its parts within
-    the caps (`normal_form.normalise_read`).
+    the caps (`corrections.normalise_read`).
     """
     if not variable_text:
         return None
@@ -1208,8 +1205,8 @@ async def read_request(
 
     An entity of a reader's that is a sector's name and no place is read as the sector
     (`parser_parts.with_sectors_read_as_places`). A reader's parts are read as the raw-text door's extraction read the query
-    (`parser_parts.read_parser_query`, `read_parser_parts`), which names the stretches no
-    field claims (`ReaderContext.unclaimed`) and corrects a name the query writes
+    (`corrections.read_parser_query`, `parser_parts.read_parser_parts`), which names the stretches no
+    field claims (`Reading.unclaimed`) and corrects a name the query writes
     otherwise (`parser_name_corrections`). `exclusions` and `scope_intakes` are read again
     when that changes the parts (`query_reads`). Then the entity count is checked, pins
     confirmed and every part interpreted (`confirm_and_interpret`)."""
@@ -1222,15 +1219,9 @@ async def read_request(
         parts = await with_sectors_read_as_places(
             parts, query=exclusions.text, resolver=resolver, deadline=deadline
         )
-        query_reading = read_parser_query(parts, query=exclusions.text)
-        parts = query_reading.parts
-        reader = dataclasses.replace(
-            reader,
-            unclaimed=tuple(query_reading.unclaimed),
-            every_place=query_reading.every_place,
-            unapplied=query_reading.unapplied,
-            unread_sectors=query_reading.unread_sectors,
-        )
+        reading = read_parser_query(parts, query=exclusions.text)
+        reader = dataclasses.replace(reader, reading=reading)
+        parts = list(reading.parts)
         # Two independent resolver reads. Gather raises a fault in either as itself. A part
         # whose posted sources leave it none answers before any step (`fanout`
         # `empty_scope_result`), so neither read resolves its places.
@@ -1239,7 +1230,7 @@ async def read_request(
             parser_name_corrections(
                 [parts[i] for i in sourced],
                 query=reader.query,
-                unclaimed=reader.unclaimed,
+                unclaimed=reading.unclaimed,
                 resolver=resolver,
                 deadline=deadline,
             ),
