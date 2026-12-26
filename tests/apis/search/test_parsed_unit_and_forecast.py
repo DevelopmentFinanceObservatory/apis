@@ -150,10 +150,7 @@ def _target_of(body: dict) -> dict:
     (part,) = body["parts"]
     read = {"measure": part["variable_text"]}
     read |= {key: part[key] for key in ("unit", "quantity", "qualifiers") if key in part}
-    entities = [
-        {"text": e["text"], "role": e.get("role_text"), "members": e.get("members", False)}
-        for e in part.get("entities", [])
-    ]
+    entities = [{"text": e["text"], "role": e.get("role_text")} for e in part.get("entities", [])]
     dates = [
         {"kind": "point", "start": str(d["start"]), "end": str(d["start"])}
         for d in part.get("dates", [])
