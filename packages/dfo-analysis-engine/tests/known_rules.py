@@ -10,8 +10,8 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
-from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.refusal import Refusal
+from dfo_analysis_engine.run.missing_years import ZeroYears
 
 
 @dataclass(frozen=True, kw_only=True)

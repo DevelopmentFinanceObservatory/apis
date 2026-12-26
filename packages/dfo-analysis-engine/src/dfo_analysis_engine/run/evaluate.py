@@ -9,7 +9,10 @@ root index its frame (`RootFrame`).
 The tree is computed from its roots up. Each derived node's op-spec is rebuilt
 with its slots naming its inputs' new pairs, and run as the verb's call runs it
 (`calls.call_verb`), so each node's frame, `ops_` id and `ocv_` content version
-are those the verbs give called one at a time on the same frames.
+are those the verbs give called one at a time on the same frames under the same policy. An `ocv_`
+is unique within one policy: it is minted over the op-spec and the versions of the inputs, and the
+policy says which rows a step leaves out and which years without a row it reads as zero
+(`missing_years`).
 
 A tree whose op-specs have a rolling overlay has its latest period found once,
 before any verb runs (`anchor.latest_period`), over the root frames a path
@@ -64,11 +67,7 @@ from dfo_analysis_engine.kernel.common import (
     Units,
     entity_roles,
 )
-from dfo_analysis_engine.kernel.keys import (
-    YearsHeld,
-    keys_without_row,
-    with_members_at_zero,
-)
+from dfo_analysis_engine.kernel.keys import MissingYears, YearsHeld
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     Amounts,
@@ -112,6 +111,11 @@ from dfo_analysis_engine.run.calls import (
 from dfo_analysis_engine.run.checked_calls import ADDING, call_verb
 from dfo_analysis_engine.run.currency_years import EarlyYears, place_years, years_before
 from dfo_analysis_engine.run.engine_refusals import CompositeComponent
+from dfo_analysis_engine.run.missing_years import (
+    at_period,
+    counts_zero_years,
+    keys_without_row,
+)
 from dfo_analysis_engine.run.policy import EXACT, Policy
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.run.step_places import PlaceYear
@@ -1023,6 +1027,23 @@ def _one_period(op_spec: OpSpecVariant) -> str | None:
     return None
 
 
+def _without_period(
+    op_spec: OpSpecVariant, frame: Frame, columns: Sequence[str], *, period: str
+) -> tuple[DroppedKeys, ...]:
+    """The keys of `columns` in `frame` that a filter to `period` alone leaves out, which have no
+    row in it. None for any other `op_spec`."""
+    if not isinstance(op_spec, FilterOpSpec) or len(op_spec.predicates) != 1:
+        return ()
+    lacking = keys_without_row(frame.table, columns, period=period)
+    if not lacking:
+        return ()
+    keys = tuple(tuple(member for _, member in key) for key in lacking)
+    members = tuple(member for (member,) in keys) if len(columns) == 1 else ()
+    return (
+        DroppedKeys(slot="data", keys=keys, without_rows=members, reason="no_figure_in_period"),
+    )
+
+
 @dataclass(kw_only=True)
 class _Walk:
     roots: Mapping[int, _Root]
@@ -1054,38 +1075,18 @@ class _Walk:
         amounts = self.roots[root].input.amounts
         return amounts is not None and (taken or amounts.parts is not None)
 
-    def _named_at_zero(
-        self, op_spec: OpSpecVariant, read: Input, tree: Mapping[str, Any]
-    ) -> tuple[Input, dict[str, tuple[KeyPairs, ...]], tuple[DroppedKeys, ...]]:
-        """`read`, the input `tree` computed, with a row of zero in the latest period for each line
-        of a named place or party that has no row there, where `op_spec` reads that period alone
-        and the period counts as zero for the line (`Rules.zero_years`), and the named by it. Beside them
-        are the named that a filter to that period alone leaves out, which have no row in it."""
-        asked, rules = self.policy.asked, self.policy.rules
-        if asked is None:
-            return read, {}, ()
+    def _named_in_latest(
+        self, op_spec: OpSpecVariant, frame: Frame, tree: Mapping[str, Any]
+    ) -> tuple[str, tuple[str, ...]] | None:
+        """The latest period, where `op_spec` reads it alone, and the columns of `frame`, which
+        `tree` computed, that have the places or parties a reader names, `None` for any other."""
+        if (asked := self.policy.asked) is None:
+            return None
         period = asked.period if self.periods is None else self.periods.period
         if period is None or _one_period(op_spec) != period:
-            return read, {}, ()
-        columns = named_columns_under(tree, read.frame.columns, asked.named)
-        if not columns:
-            return read, {}, ()
-        frame, named = read.frame, ()
-        if rules is not None and (zeros := rules.zero_years(tree)) is not None:
-            frame, named = with_members_at_zero(frame, zeros, members_by=columns, year=period)
-        without: tuple[DroppedKeys, ...] = ()
-        alone = isinstance(op_spec, FilterOpSpec) and len(op_spec.predicates) == 1
-        if alone and (lacking := keys_without_row(frame.table, columns, year=period)):
-            keys = tuple(tuple(member for _, member in key) for key in lacking)
-            members = tuple(member for (member,) in keys) if len(columns) == 1 else ()
-            without = (
-                DroppedKeys(
-                    slot="data", keys=keys, without_rows=members, reason="no_figure_in_period"
-                ),
-            )
-        if named:
-            read = replace(read, frame=frame)
-        return read, {period: named} if named else {}, without
+            return None
+        columns = named_columns_under(tree, frame.columns, asked.named)
+        return (period, columns) if columns else None
 
     def derived(
         self, node: Mapping[str, Any]
@@ -1134,14 +1135,29 @@ class _Walk:
                 _refuse_ratios_added(
                     built, inputs["frame_ref"].frame, is_ratio=self.policy.is_ratio
                 )
-            inputs["frame_ref"], at_zero, without = self._named_at_zero(
-                built, inputs["frame_ref"], trees["frame_ref"]
-            )
+            frame = inputs["frame_ref"].frame
+            named = self._named_in_latest(built, frame, trees["frame_ref"])
+            zeros = None
+            if rules is not None and (named or counts_zero_years(built)):
+                zeros = rules.zero_years(trees["frame_ref"])
+            added = MissingYears()
+            without: tuple[DroppedKeys, ...] = ()
+            if named is not None:
+                period, columns = named
+                if zeros is not None:
+                    added = at_period(frame, zeros, by=columns, period=period)
+                if added.rows is not None:
+                    frame = Frame.from_table(
+                        columns=frame.columns, table=pa.concat_tables([frame.table, added.rows])
+                    )
+                    inputs["frame_ref"] = replace(inputs["frame_ref"], frame=frame)
+                without = _without_period(built, frame, columns, period=period)
             call = call_verb(
                 built,
                 inputs,
                 policy=self.policy,
                 trees=trees,
+                zeros=zeros,
                 # Only the top node's facts reach the caller (`Evaluation.shape`).
                 with_move_facts=index == 0,
                 total_members=None
@@ -1187,7 +1203,7 @@ class _Walk:
                 else None,
                 keys_at_zero=call.result.keys_at_zero
                 if isinstance(call.result, GrowthResult)
-                else at_zero,
+                else added.at_zero,
                 cells_short=call.cells_short,
                 unsure_at=call.unsure_at,
                 early_years=self._years_before(built, inputs, pairs, call.ref.content_version),

@@ -28,7 +28,6 @@ from dfo_analysis_engine.identity.identity import (
 from dfo_analysis_engine.kernel.columnar import distinct, no_sets, with_reporter_cells
 from dfo_analysis_engine.kernel.common import Exclusions, ExclusionSide, FloorGrid, entity_roles
 from dfo_analysis_engine.kernel.compared_units import ReadsUnit, SideUnits
-from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.paired_verbs.paired import (
     DATA_SIDE,
@@ -90,6 +89,7 @@ from dfo_analysis_engine.run.calls import (
     unchecked_move_facts,
 )
 from dfo_analysis_engine.run.engine_refusals import CompositeComponent, places_apart_refusal
+from dfo_analysis_engine.run.missing_years import ZeroYears, lacking_years, reading
 from dfo_analysis_engine.run.move_facts import (
     MoveFacts,
     PeriodFacts,
@@ -105,7 +105,6 @@ from dfo_analysis_engine.run.step_places import (
     places_together,
     shared_places,
 )
-from dfo_analysis_engine.run.step_years import counts_zero_years, lacking_years
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (
     AggregateOpSpec,
@@ -156,12 +155,14 @@ def call_verb(
     *,
     policy: Policy = EXACT,
     trees: Mapping[str, Mapping[str, Any]] | None = None,
+    zeros: ZeroYears | None = None,
     total_members: TotalMembers | None = None,
     with_move_facts: bool = True,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
     `policy` has the limits of the call and what the caller knows of its frames (`Policy`). `trees`
-    are the nodes that computed `inputs`, by slot, which a policy with `rules` needs.
+    are the nodes that computed `inputs`, by slot, which a policy with `rules` needs. `zeros` are
+    the years without a row in the first input that count as zero (`missing_years.reading`).
     `total_members` gives each party total's members, which a rank's step counts where it
     leaves totals out of a role it ranks (`call_steps.call_step`), as `policy.total_members` does
     by root.
@@ -185,12 +186,11 @@ def call_verb(
         require_measured([(f"the {slot}", frame) for slot, frame in inputs.items()])
     # A step that names no second slot reads both sides from the first.
     second = next((slot for slot in inputs if slot != "frame_ref"), "frame_ref")
-    read = lacking = zeros = None
+    read = lacking = None
     if rules is not None:
         assert trees is not None, "a policy with rules reads the nodes that computed the inputs"
         read = _reads_unit(rules, inputs)
         lacking = functools.partial(lacking_years, inputs, trees)
-        zeros = rules.zero_years(trees["frame_ref"]) if counts_zero_years(op_spec) else None
     units = SideUnits(
         read=read,
         second=second,
@@ -678,6 +678,7 @@ def _rank_code(
             states_coverage=False,
             overlapping=frozenset(),
             memberships=None,
+            zeros=None,
         )
     except AnalysisRefused as refused:
         return refused.code
@@ -694,7 +695,7 @@ def _growth_code(
     op_spec = build_op_spec({"verb": "growth", **arguments, "frame_ref": SHAPE_FRAME_REF})
     assert isinstance(op_spec, GrowthOpSpec)
     try:
-        growth(op_spec, frame, overlapping=frozenset())
+        growth(op_spec, frame, overlapping=frozenset(), zeros=None)
     except AnalysisRefused as refused:
         return refused.code
     return None
@@ -969,7 +970,7 @@ def _aggregate(
     states_coverage: bool,
     overlapping: frozenset[str],
     memberships: Memberships | None,
-    zeros: ZeroYears | None = None,
+    zeros: ZeroYears | None,
 ) -> Outcome:
     call = checked_call(
         op_spec,
@@ -986,7 +987,9 @@ def _aggregate(
             group_by=call.group_by,
             aggregation=op_spec.aggregation,
             overlapping_reporters=overlapping,
-            zeros=zeros,
+            missing=reading(
+                op_spec, call.checked.table, zeros, frame=frame.frame, by=call.group_by
+            ),
         ),
         [frame],
     )
@@ -1066,7 +1069,7 @@ def growth(
     frame: Input,
     *,
     overlapping: frozenset[str],
-    zeros: ZeroYears | None = None,
+    zeros: ZeroYears | None,
 ) -> Outcome:
     entity_by = canonical_columns(op_spec.entity_by, description="entity_by")
     if frame.span is not None:
@@ -1083,7 +1086,7 @@ def growth(
             change=op_spec.change,
             pinned_unit=op_spec.unit,
             overlapping_reporters=overlapping,
-            zeros=zeros,
+            missing_in=lambda rows: reading(op_spec, rows, zeros, frame=frame.frame, by=entity_by),
         ),
         [frame],
     )
@@ -1119,7 +1122,7 @@ def _rank(
     states_coverage: bool,
     overlapping: frozenset[str],
     memberships: Memberships | None,
-    zeros: ZeroYears | None = None,
+    zeros: ZeroYears | None,
 ) -> Outcome:
     call = checked_call(
         op_spec,
@@ -1139,7 +1142,13 @@ def _rank(
             limit=op_spec.limit,
             overlapping_reporters=overlapping,
             measure_additive=_reduced_additive(op_spec.aggregation, frame.carried),
-            zeros=zeros,
+            missing=reading(
+                op_spec,
+                call.window.table,
+                zeros,
+                frame=frame.frame,
+                by=call.window.entity_columns,
+            ),
         ),
         [frame],
     )
