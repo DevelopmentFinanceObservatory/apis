@@ -461,6 +461,7 @@ def test_apply_pending_applies_every_real_migration_in_order():
         "1036_v2_dataset_block_content.sql",
         "1037_v2_version_description.sql",
         "1038_v2_takedown_indexes.sql",
+        "1039_v2_version_facts_form.sql",
     ]
     statements = [sql for sql, _params in conn.executed]
     assert any("CREATE TABLE datasets.version_record" in sql for sql in statements)
