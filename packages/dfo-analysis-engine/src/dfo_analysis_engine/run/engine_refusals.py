@@ -385,11 +385,17 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
                 reason=exc.reason, distinct_stat_vars=list(exc.distinct_stat_vars)
             )
         case UnitNotPresentError():
-            return Refusal.unit_not_present(
-                parameter=vocabulary.unit, pinned_unit=exc.pinned_unit, units=list(exc.units)
+            return replace(
+                Refusal.unit_not_present(
+                    parameter=vocabulary.unit, pinned_unit=exc.pinned_unit, units=list(exc.units)
+                ),
+                unit_side=exc.side,
             )
         case UnitHeterogeneousError():
-            return Refusal.unit_heterogeneous(parameter=vocabulary.unit, units=list(exc.units))
+            return replace(
+                Refusal.unit_heterogeneous(parameter=vocabulary.unit, units=list(exc.units)),
+                unit_side=exc.side,
+            )
         case FacetHeterogeneousError():
             return Refusal.facet_heterogeneous(axis=exc.axis, values=list(exc.values))
         case PlaceLevelsMixedError():

@@ -51,8 +51,8 @@ async def bound_search_deps(cell: SearchDepsCell) -> AsyncGenerator[SearchDeps]:
 STATED_SCOPE_PATH = "/internal/search/stated-scope"
 
 
-def scope_router(principals: Callable[[], Principals]) -> APIRouter:
-    """Check the planner's publish grant before reading any posted text."""
+def publish_router(principals: Callable[[], Principals]) -> APIRouter:
+    """Check the publish grant before reading any posted text."""
 
     def check(request: Request) -> Principal:
         principal = principals().parse(request)
@@ -60,7 +60,11 @@ def scope_router(principals: Callable[[], Principals]) -> APIRouter:
             raise ProblemError("forbidden", detail="This caller may not use this operation.")
         return principal
 
-    router = APIRouter(route_class=granted_route_class(check))
+    return APIRouter(route_class=granted_route_class(check))
+
+
+def scope_router(principals: Callable[[], Principals]) -> APIRouter:
+    router = publish_router(principals)
 
     @router.post(STATED_SCOPE_PATH, include_in_schema=False)
     def stated_scope(body: StatedScopeRequest) -> Response:

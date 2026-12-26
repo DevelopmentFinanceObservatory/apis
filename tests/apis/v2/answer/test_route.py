@@ -248,6 +248,7 @@ async def call(
     body: object,
     *,
     sse: bool = False,
+    path: str = route.PATH,
     headers: Mapping[str, str] | None = None,
     leave_after: str | None = None,
     gone: bool = False,
@@ -268,8 +269,8 @@ async def call(
         "http_version": "1.1",
         "method": "POST",
         "scheme": "http",
-        "path": route.PATH,
-        "raw_path": route.PATH.encode(),
+        "path": path,
+        "raw_path": path.encode(),
         "root_path": "",
         "query_string": b"",
         "headers": sent,
@@ -1966,3 +1967,80 @@ def test_a_method_route_4_or_7_does_not_offer_answers_405_with_its_allow(method,
     assert response.status_code == 405
     assert response.json()["code"] == "method_not_allowed"
     assert response.headers["allow"] == allow
+
+
+def test_restore_link_checks_the_edit_before_running_and_keeps_one_budget():
+    from dfo_apis.search.models.request import DatasetResubmitInput
+
+    app = _app(_services(Definitions(), Ledger()))
+    path = "/internal/search/restore"
+    recorded = next(
+        r for r in _PANEL.values() if len(r.parts) == 1 and isinstance(r.parts[0], DefinitePart)
+    )
+    part = recorded.parts[0]
+    edit = {
+        "part": 0,
+        "variableText": part.variable_text,
+        "entry": {"entry_kind": "parsed", "part": {"variable_text": "new phrase"}},
+    }
+    body = {"query": "q", "edits": [edit]}
+    calls = []
+
+    async def engine(request, *, budget, identity_version, **_):
+        calls.append((request.input, budget, identity_version))
+        return recorded
+
+    def restore(post):
+        return asyncio.run(call(app, post, path=path, headers={PRINCIPAL_HEADER: PUBLISH}))
+
+    with patch.object(route, "resolve_async", engine):
+        denied = asyncio.run(call(app, body, path=path))
+        assert (denied.status, denied.json()["code"]) == (403, "forbidden")
+        public = asyncio.run(call(app, body, headers={PRINCIPAL_HEADER: PUBLISH}))
+        assert (public.status, public.json()["code"]) == (400, "request_invalid")
+        for edits in ([edit, edit], [{**edit, "entry": {"entry_kind": "parsed"}}], []):
+            invalid = restore({**body, "edits": edits})
+            assert (invalid.status, invalid.json()["code"]) == (400, "request_invalid")
+        assert not calls
+        stale = restore({**body, "edits": [{**edit, "variableText": "old phrase"}]})
+        assert (stale.status, stale.json()["code"]) == (400, "request_invalid")
+        assert len(calls) == 1
+        calls.clear()
+        opened = restore(body)
+        assert opened.status == 200, opened.body
+        assert opened.json()["parts"]
+        first, second = calls
+        assert first[0].kind == "raw_text" and isinstance(second[0], DatasetResubmitInput)
+        assert second[0].entries[0].part.variable_text == "new phrase"
+        assert first[1] is second[1]
+        assert first[2] == second[2] == 2
+
+
+def test_restore_recorded_question_runs_the_edited_part_on_both_transports():
+    query = RECORDED_QUESTIONS["agricultural-land-kenya"]
+    ledger = Ledger()
+    with _pinned_date():
+        app = _app(_services(Definitions(), ledger), _cell(llm=_SpendingBank()))
+        initial, _ = _both(app, {"question": query})
+        assert initial.status == 200
+        phrase = initial.json()["parts"][0]["question"]
+        source = _PANEL["weo-008"].parts[1]
+        assert isinstance(source, DefinitePart)
+        saved = {
+            "entry_kind": "identity",
+            "identity": source.spec.definition.identity.model_dump(mode="json"),
+            "variable_text": "the saved phrase",
+        }
+        posted = {
+            "query": query,
+            "edits": [{"part": 0, "variableText": phrase, "entry": saved}],
+        }
+        buffered, streamed = _both(
+            app, posted, path="/internal/search/restore", headers={PRINCIPAL_HEADER: PUBLISH}
+        )
+    assert buffered.status == 200, buffered.body
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    assert buffered.json()["parts"][0]["question"] == "the saved phrase"
+    assert dict(streamed.events())["interpretation"]["parts"][0]["question"] == "the saved phrase"
+    assert ledger.reserved_parts == [1, 1, 1, 1]

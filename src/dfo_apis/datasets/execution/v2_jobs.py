@@ -138,6 +138,9 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, BinaryIO, Protocol, cast
 
+from dfo_frame_grammar.grammar import unit_cell_to_json
+from pydantic import TypeAdapter, ValidationError
+
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.refusal import AnalysisRefused, PeriodReversed, RefusalCode
 from dfo_apis.contract import largest_build
@@ -232,6 +235,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat
+from dfo_apis.stores.specs.derived import ExactUnit
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -2004,12 +2008,69 @@ def step_refused_problem(
         ),
         "action": "fix",
         "detail": detail if settled is None else f"{detail} The request in next divides the sums.",
+        **({"params": params} if (params := _unit_candidates(refused, definition)) else {}),
         **(
             {}
             if settled is None
             else {"next": [{"method": "POST", "href": "/v2/datasets", "body": {"derive": settled}}]}
         ),
     }
+
+
+# Do not publish a partial candidate set or an unbounded problem body.
+_UNIT_CANDIDATE_LIMIT = 10
+_UNIT_CANDIDATE_BYTES = 4096
+_UNIT_ADAPTER = TypeAdapter(ExactUnit)
+
+
+def _unit_candidates(
+    refused: AnalysisRefused, definition: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    if refused.code is not RefusalCode.UNIT_HETEROGENEOUS or refused.path is None:
+        return None
+    step = step_at(definition, refused.path)
+    if step is None:
+        return None
+    op, side = step.get("op"), refused.refusal.unit_side
+    if op in ("aggregate", "rank", "growth") and side is None:
+        member = "input"
+    elif op in ("share", "join", "compare"):
+        if op == "share":
+            member = {"numerator": "input", "denominator": "of"}.get(side)
+        elif op == "compare" and step.get("operation") == "difference":
+            member = {"right": "input", "left": "of"}.get(side)
+        else:
+            member = {"left": "input", "right": "of"}.get(side)
+        if member is None:
+            return None
+    else:
+        return None
+    fix = refused.refusal.fix
+    units, disambiguation = fix.get("units"), fix.get("disambiguation")
+    if not isinstance(units, list) or not 1 <= len(units) <= _UNIT_CANDIDATE_LIMIT:
+        return None
+    if fix.get("bounded") is False or not isinstance(disambiguation, Mapping):
+        return None
+    if disambiguation.get("bounded") is False or disambiguation.get("truncated") is True:
+        return None
+    candidates = disambiguation.get("candidates")
+    if not isinstance(candidates, list) or len(candidates) != len(units):
+        return None
+    if any(
+        not isinstance(item, Mapping) or item.get("id") != unit
+        for item, unit in zip(candidates, units, strict=True)
+    ):
+        return None
+    try:
+        checked = [unit_cell_to_json(_UNIT_ADAPTER.validate_python(unit)) for unit in units]
+        if (
+            checked != units
+            or len(json.dumps(checked, ensure_ascii=False).encode()) > _UNIT_CANDIDATE_BYTES
+        ):
+            return None
+    except (ValidationError, TypeError, ValueError, UnicodeError):
+        return None
+    return {"step": str(step["as"]), "side": member, "units": checked}
 
 
 def _period_reversed(refused: PeriodReversed, definition: Mapping[str, Any]) -> dict[str, object]:

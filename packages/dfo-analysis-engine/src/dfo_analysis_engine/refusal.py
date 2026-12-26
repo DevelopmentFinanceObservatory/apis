@@ -230,6 +230,8 @@ class Refusal:
     code: RefusalCode
     message: str
     fix: dict[str, Any]
+    # Private execution context. It is not part of the v1 refusal wire shape.
+    unit_side: Literal["left", "right", "numerator", "denominator"] | None = None
 
     @property
     def retry_mode(self) -> RetryMode:

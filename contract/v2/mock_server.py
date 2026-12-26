@@ -1228,6 +1228,8 @@ def check_derive(ctx: Ctx, derive: dict) -> Response | None:
         if not ctx.world.dataset(sid):
             return dataset_unknown(ctx, sid)
     for i, step in enumerate(derive["steps"]):
+        if any(name in step for name in ("unit", "input_unit", "of_unit")):
+            return ctx.miss("the mock does not model unit selection")
         if step.get("input") not in names:
             return ctx.problem(
                 "request_invalid",
@@ -2871,6 +2873,26 @@ def first_party(ctx: Ctx, **_: str) -> Response:
     return ctx.problem("unauthenticated", "A first-party operation needs a principal proof.")
 
 
+def stored_share(ctx: Ctx, id: str) -> Response:
+    if ctx.request.headers.getlist("x-dfo-principal") != [REFRESH_PRINCIPAL]:
+        return first_party(ctx)
+    if id != "Saved001":
+        return ctx.problem("not_found", "No visible share has that ID.")
+    dataset = next(iter(ctx.world.fixture["datasets"]))
+    return ctx.json(
+        {
+            "id": id,
+            "kind": "search",
+            "mode": "live",
+            "title": None,
+            "revision": 1,
+            "created_at": iso(NOW),
+            "slots": [],
+            "payload": {"query": "Aid", "parts": [{"part_index": 0, "spec_id": dataset}]},
+        }
+    )
+
+
 def saved_frame_reference(ctx: Ctx, id: str, cv: str) -> Response:
     """Resolve only a canonical, available pair that the mock holds."""
     if ctx.request.headers.getlist("x-dfo-principal") != [REFRESH_PRINCIPAL]:
@@ -3001,6 +3023,8 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
         ("GET", r"internal/graph/nodes", first_party),
         ("GET", r"internal/graph/names", first_party),
         ("POST", r"internal/search/stated-scope", stated_scope),
+        ("POST", r"internal/search/restore", stated_scope),
+        ("GET", rf"internal/presentation/shares/{ID}", stored_share),
     ]
 ]
 

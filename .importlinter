@@ -544,6 +544,7 @@ containers = dfo_apis.presentation.shares
 exhaustive = True
 layers =
     search_parts | mapped_titles
+    visible
     models | slot_pass | withdrawn_cards
     drawing_refusal
 
