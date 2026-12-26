@@ -20,7 +20,7 @@ import pytest
 from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.doors.minting import definition as definition_module
+from dfo_apis.datasets.execution import definition as definition_module
 from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished, VersionExpired
 from dfo_apis.datasets.serving.builds.publication import Published
 from dfo_apis.datasets.serving.builds.takedown import take_down
