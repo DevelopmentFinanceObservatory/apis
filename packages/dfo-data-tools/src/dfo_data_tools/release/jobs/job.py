@@ -16,6 +16,9 @@ Each tick:
    holder is retrying them.
 5. Reads every input in one snapshot whose first statements re-read the import key, and
    discards the build when the key moved since step 1.
+   The series rows come from the table a build of the same import stored, when there is one
+   (`dfo_data_tools.release.parts.series_cache`). A build that read them from Spanner stores
+   them once the key is confirmed.
 6. Builds the platform and DFO parts and gates them, then re-reads the serving revision and
    discards the build, recording nothing, when it moved. A dependency unavailable during the
    build re-reads it at once, with the same discard. Otherwise a finding records the inputs as
@@ -156,8 +159,10 @@ from dfo_data_tools.release.parts.reads import (
     Snapshot,
     read_ingested_imports,
     read_inputs,
+    series_sql,
     snapshot_at,
 )
+from dfo_data_tools.release.parts.series_cache import SeriesCache
 
 logger = logging.getLogger(__name__)
 
@@ -198,6 +203,7 @@ BUILDER_MODULES: Final[Mapping[str, tuple[str, ...]]] = {
         "dfo.py",
         "platform.py",
         "reads.py",
+        "series_cache.py",
     ),
     "dfo_data_tools.release.serving": ("origin.py", "views.py", "coverage_loader.py"),
     "dfo_data_tools.release.jobs": ("gate.py", "job.py", "publish.py"),
@@ -749,6 +755,15 @@ def _build_phases(
 ) -> _Exit:
     root = settings.release_uri
     read_at = datetime.fromtimestamp(clock(), UTC)
+    series_cache = SeriesCache(
+        root_uri=root,
+        database=(
+            f"projects/{settings.spanner_project}/instances/{settings.spanner_instance}"
+            f"/databases/{settings.spanner_database}"
+        ),
+        import_execution_id=inputs.import_execution_id,
+        dc_serving_revision=inputs.dc_serving_revision,
+    )
     with (
         phases("reads"),
         _needs(Dependency.SPANNER, *_SPANNER_ERRORS),
@@ -758,11 +773,16 @@ def _build_phases(
             snapshot,
             declared=[dataset.id for dataset in declarations.datasets],
             value_fingerprints=inputs.source_revisions,
+            series_cache=series_cache,
         )
         ingested = read_ingested_imports(snapshot, execution_id=inputs.import_execution_id)
     if raw.import_key != key:
         emit("graph_release_discarded", reason="import_moved", **inputs.to_json())
         return _Exit("import_moved")
+    if not raw.series_reused:
+        series_cache.store(
+            raw.series_summary, sql=series_sql(value_fingerprints=inputs.source_revisions)
+        )
 
     with tempfile.TemporaryDirectory(prefix="graph-release-") as scratch:
         staging = Path(scratch) / "staging"
