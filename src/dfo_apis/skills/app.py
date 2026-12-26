@@ -36,7 +36,7 @@ from dfo_data_tools.platform.web.doors import (
 
 def skills_surface(
     *,
-    with_doors: bool = True,
+    with_doors: bool = False,
     skills_index: SharedSkillsIndex | None = None,
 ) -> Surface:
     """Build the Skills surface, injecting an index when supplied.
@@ -46,18 +46,6 @@ def skills_surface(
     surface acquires the already-bound index with `graph=None`.
     """
     doors: tuple[DoorContribution, ...] = ()
-    if with_doors:
-        from dfo_apis.skills.doors.fetch import build_fetch_door
-        from dfo_apis.skills.doors.health import build_health_door
-        from dfo_apis.skills.doors.list import build_list_door
-        from dfo_apis.skills.doors.resource import build_resource_door
-
-        doors = (
-            build_health_door(),
-            build_list_door(),
-            build_fetch_door(),
-            build_resource_door(),
-        )
 
     router = flatten(doors)
     classify = combine_classifiers(*(door.classify for door in doors))

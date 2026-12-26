@@ -49,7 +49,6 @@ from search.engine.app import search_surface
 from search.engine.deps import SearchDepsCell
 
 if TYPE_CHECKING:
-    from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
     from dfo_apis.datasets.execution.deps import DepsCell
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.datasets.serving.operations.jobs import Job
@@ -115,7 +114,6 @@ class DatasetsLink:
     dependency cell, and the analysis keys the process is computing."""
 
     cell: DepsCell
-    running_analyses: RunningAnalyses | None
 
     def dispatch_pass(self, job: Job) -> object:
         """Create the task of the pass job `job` a share write's settle inserted, on the
@@ -140,16 +138,12 @@ class DatasetsLink:
         )
 
 
-def datasets_link(*, with_doors: bool = True) -> DatasetsLink:
+def datasets_link(*, with_doors: bool = False) -> DatasetsLink:
     """A new `DatasetsLink`, for one app's Datasets surface and the Presentation surface beside
     it."""
     from dfo_apis.datasets.execution.deps import DepsCell
 
-    if not with_doors:
-        return DatasetsLink(cell=DepsCell(), running_analyses=None)
-    from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-
-    return DatasetsLink(cell=DepsCell(), running_analyses=RunningAnalyses())
+    return DatasetsLink(cell=DepsCell())
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,7 +159,7 @@ class _Shared:
     warm_deadline: float | None = None
     warm_before_ready: bool = False
     graph_deps: GraphDepsCell | None = None
-    with_doors: bool = True
+    with_doors: bool = False
 
 
 def _datasets_factory(shared: _Shared) -> Surface:
@@ -178,7 +172,6 @@ def _datasets_factory(shared: _Shared) -> Surface:
         settings=shared.datasets_settings,
         rate_cache=shared.rate_cache,
         deps_cell=link.cell,
-        running_analyses=link.running_analyses,
     )
 
 
@@ -198,7 +191,7 @@ def _graph_factory(shared: _Shared) -> Surface:
 def build_presentation_surface(
     rate_cache: RateTableCache,
     *,
-    with_doors: bool = True,
+    with_doors: bool = False,
     datasets: DatasetsLink | None = None,
     settings: DatasetsBuildSettings | None = None,
 ) -> Surface:
@@ -215,19 +208,6 @@ def build_presentation_surface(
     from dfo_apis.datasets.admission.principals import Principals
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.presentation.app import presentation_surface
-    from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
-
-    newest = None
-    if with_doors and datasets is not None:
-        from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
-
-        assert datasets.running_analyses is not None
-        # Reserve half the share request for drawing the card.
-        newest = DatasetsNewestFrames(
-            datasets.cell,
-            running=datasets.running_analyses,
-            budget_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS / 2,
-        )
 
     # The render routes admit the principal the Datasets frame refresh admits, read from the
     # same settings, whether or not the Datasets surface is mounted.
@@ -236,7 +216,6 @@ def build_presentation_surface(
         with_doors=with_doors,
         live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
         principals=Principals.resolve(settings=settings),
-        newest_frames=newest,
         dispatch_pass=datasets.dispatch_pass if datasets is not None else None,
     )
 
@@ -303,7 +282,7 @@ def all_surfaces() -> list[Surface]:
 
 def deployed_surfaces(
     *,
-    with_doors: bool = True,
+    with_doors: bool = False,
     datasets_settings: DatasetsBuildSettings | None = None,
     datasets: DatasetsLink | None = None,
     search_deps: SearchDepsCell | None = None,
@@ -401,10 +380,10 @@ def _install_readiness(app: FastAPI) -> None:
         return Response(status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
-def create_app(*, with_doors: bool = True) -> FastAPI:
+def create_app(*, with_doors: bool = False) -> FastAPI:
     """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
     `POST /internal/datasets/operations/{operation_id}/run` and its Presentation pass runners
-    for v1 slots and v2 components. Enabled API surfaces
+    for v2 components. Enabled API surfaces
     share the platform's RFC 9457 envelope, code registry, and trace id, and the API app serves
     `GET /internal/refresh` (`install_serving_refresh`). When Datasets mounts,
     the platform names each request's delivery identity under the caller settings the Datasets

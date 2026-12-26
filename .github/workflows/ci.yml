@@ -305,6 +305,9 @@ jobs:
       - name: Install dependencies
         run: uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups --group test
 
+      - name: Exercise v2 with the legacy packages removed
+        run: uv run pytest -q -n auto --dist worksteal tests/apis/v2 tests/apis/app/test_v2_without_v1_doors.py
+
       # The whole bank runs here so the normal CI result covers it.
       # Configure the digest only after clearing the archive for PR authors.
       - name: Verify the approved bank before unpacking

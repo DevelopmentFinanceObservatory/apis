@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.graph.doors import release_documents as documents
+from dfo_apis.graph import release_documents as documents
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.origin_catalogue.build import job
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (

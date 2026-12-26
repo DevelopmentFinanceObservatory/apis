@@ -7,12 +7,14 @@ import copy
 import dataclasses
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, Literal, Self
+from typing import Any, Literal
 
+from dfo_apis.datasets.doors.computed.publish import (
+    held_stored_frame_hash,
+)
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 
-from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis.published import (
@@ -30,15 +32,11 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisStores,
     DatasetRoot,
     Latest,
-    LatestAsked,
     LocatedRoot,
     ResolvedRoot,
     RootNotStored,
     SpecRoot,
     StoredHead,
-)
-from dfo_apis.datasets.doors.computed.publish import (
-    held_stored_frame_hash,
 )
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
@@ -48,6 +46,7 @@ from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapsh
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.frames.frame_build import build_frame
+from tests.apis.datasets._cell_rules import CellRules as CellRules
 from tests.apis.datasets._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
@@ -244,30 +243,6 @@ class FakeRootSource:
         return False
 
     def rules(self) -> None:
-        return None
-
-
-class CellRules:
-    """The rules of a source that knows no more of its frames than their cells state."""
-
-    latest_asked: LatestAsked | None = None
-
-    def rules(self) -> Self:
-        return self
-
-    def input_refused(self, _frame: Frame, _tree: Mapping[str, Any]) -> None:
-        return None
-
-    def of_root(self, _content_version: str) -> None:
-        return None
-
-    def after(self, _op_spec: Any, _known_by_slot: Mapping[str, object], *, name: str) -> None:
-        return None
-
-    def compared_unit(self, unit: UnitCell | None, known: object) -> ComparedUnit:
-        return ComparedUnit(key=unit)
-
-    def zero_years(self, _tree: Mapping[str, Any]) -> None:
         return None
 
 

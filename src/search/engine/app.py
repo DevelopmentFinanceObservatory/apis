@@ -164,7 +164,6 @@ from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
-from dfo_data_tools.platform.web.doors import path_registry_endpoints
 from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
 from dfo_data_tools.platform.wire.caller import USER_KEY_PREFIX, current_delivery_identity
 from dfo_data_tools.platform.wire.health import HealthResponse, health_response
@@ -177,12 +176,11 @@ from dfo_data_tools.release.serving.service import (
     release_release_service,
 )
 from search.catalogue.response import (
-    CatalogueResponse,
     catalogue_response,
     place_catalogue_response,
 )
 from search.catalogue.service import search_catalogue_service
-from search.engine.capabilities import SearchCapabilities, build_capabilities
+from search.engine.capabilities import build_capabilities
 from search.engine.codes import CODE_CATALOG, SEARCH_CODE_CATALOGUE
 from search.engine.core import (
     ResolveRecord,
@@ -547,15 +545,8 @@ _RESOLVE_RESPONSES: dict[int | str, dict[str, object]] = {
 }
 
 
-def _v1_examples():
-    """FastAPI evaluates the public examples when it registers the route."""
-    from dfo_apis.search.models.doors import openapi_examples
-
-    return openapi_examples
-
-
 async def resolve(
-    body: Annotated[ResolveRequest, Body(openapi_examples=_v1_examples().RESOLVE_BODY)],
+    body: Annotated[ResolveRequest, Body()],
     request: Request,
     deps: SearchDepsDep,
 ) -> Response:
@@ -752,7 +743,7 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
 
 
 async def list_options(
-    body: Annotated[OptionsRequest, Body(openapi_examples=_v1_examples().OPTIONS_BODY)],
+    body: Annotated[OptionsRequest, Body()],
     deps: SearchDepsDep,
 ) -> Response:
     """The options door: on-demand candidate enumeration for one resolved
@@ -836,7 +827,7 @@ def _stated_scope_route_class(admits: Callable[[Request], bool]) -> type[APIRout
 
 
 def read_stated_scopes(
-    body: Annotated[StatedScopeRequest, Body(openapi_examples=_v1_examples().STATED_SCOPE_BODY)],
+    body: Annotated[StatedScopeRequest, Body()],
 ) -> StatedScopeResponse:
     """The scope each posted text states, in order: the entries the raw-text door would read
     from it, whether it asks for a total, and every provider option it names
@@ -886,7 +877,6 @@ async def get_catalogue(
         Query(
             pattern=r"^country/\S+$",
             description="a country dcid; scopes the counts and examples to that country",
-            openapi_examples=_v1_examples().CATALOGUE_PLACE,
         ),
     ] = None,
 ) -> Response:
@@ -1640,7 +1630,7 @@ async def _run_first_search(
 
 def search_surface(
     *,
-    with_doors: bool = True,
+    with_doors: bool = False,
     warm_before_ready: bool = False,
     warm_deadline: float | None = None,
     first_search: bool = False,
@@ -1765,27 +1755,6 @@ def search_surface(
                     await drain_resolve_traces()
 
     router = APIRouter()
-    if with_doors:
-        # The handler returns a pre-built Response, so response_model only
-        # documents the body in /openapi.json.
-        router.post(
-            "/api/search/resolve", response_model=ResolveResponse, responses=_RESOLVE_RESPONSES
-        )(resolve)
-        router.post("/api/search/options", response_model=OptionsResponse)(list_options)
-        router.post("/api/search/stated-scope", response_model=StatedScopeResponse)(
-            read_stated_scopes
-        )
-        router.get("/api/search/healthz", response_model=HealthResponse)(get_health)
-        router.get(
-            "/api/search/json-schema",
-            responses={
-                200: {
-                    "content": {"application/json": {"schema": _schema_payload_response_schema()}}
-                }
-            },
-        )(get_json_schema)
-        router.get("/api/search/capabilities", response_model=SearchCapabilities)(get_capabilities)
-        router.get("/api/search/catalogue", response_model=CatalogueResponse)(get_catalogue)
 
     if stated_scope_admits is not None:
         router.add_api_route(
@@ -1839,16 +1808,7 @@ def search_surface(
             FamilyUnplaced("exemplar read of two families"),
         ),
         lifespan=lifespan,
-        registry_endpoints=path_registry_endpoints(
-            router,
-            {
-                "/api/search/resolve": "search.resolve",
-                "/api/search/options": "search.options",
-                "/api/search/catalogue": "search.catalogue",
-            },
-        )
-        if with_doors
-        else {},
+        registry_endpoints={},
         request_scope=api_request_scope,
     )
 

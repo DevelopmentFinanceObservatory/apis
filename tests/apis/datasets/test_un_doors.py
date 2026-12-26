@@ -14,11 +14,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.identities.adapter import build_identity_document
-from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.serving.heads import kinds
-from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -31,6 +27,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
+from tests.apis.datasets._un_sidecar import _sidecar as _sidecar
 from tests.apis.datasets.doors.minting.test_mint_unbound_entities import _coverage
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.doors.worker.test_worker_e2e import api_and_worker
@@ -92,18 +89,6 @@ def _client(graph: OriginGraphClient) -> TestClient:
         reference_writer=FakeArtifactReferenceWriter(),
         coverage=_coverage(),
     )
-
-
-def _sidecar(graph: OriginGraphClient, stat_var: str, places: tuple[str, ...]) -> dict:
-    """The canonical definition of `stat_var` at `places`, or binding no entity without any."""
-    shape = resolve_shape(f"dcid:{stat_var}", graph=graph)
-    scope = Scope(entities={"observationAbout": list(places)}) if places else Scope()
-    document = build_identity_document(shape, scope=scope)
-    return {
-        "schema_version": 1,
-        "spec_id": recompute_identity(document).spec_id,
-        "identity": document,
-    }
 
 
 def _spec_body(graph: OriginGraphClient, places: tuple[str, ...] = ()) -> dict:

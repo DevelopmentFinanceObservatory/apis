@@ -41,17 +41,11 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import asynccontextmanager, contextmanager
-from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
 from dfo_apis.datasets.analysis.recipes.store import RecipeStore
-from dfo_apis.datasets.doors.routing import build_id_grammar_refusal_router
-
-if TYPE_CHECKING:
-    from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-
 from dfo_apis.datasets.execution.deps import DepsCell, DepsOverrides, open_deps
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.move_facts_sweep import follow_stamp_moves
@@ -78,7 +72,6 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.service import (
     CatalogueService,
     get_catalogue_service,
@@ -99,7 +92,7 @@ from dfo_data_tools.release.serving.service import ReleaseService, get_release_s
 
 def datasets_surface(
     *,
-    with_doors: bool = True,
+    with_doors: bool = False,
     settings: DatasetsBuildSettings | None = None,
     registry: SpecRegistry | None = None,
     spec_reader: SpecReader | None = None,
@@ -127,7 +120,6 @@ def datasets_surface(
     catalogue: CatalogueService | None = None,
     release: ReleaseService | None = None,
     deps_cell: DepsCell | None = None,
-    running_analyses: RunningAnalyses | None = None,
 ) -> Surface:
     """Build the Datasets `Surface` from its doors.
 
@@ -180,22 +172,6 @@ def datasets_surface(
     _release = release if release is not None else get_release_service()
     cell = deps_cell if deps_cell is not None else DepsCell()
     doors: tuple[DoorContribution, ...] = ()
-    if with_doors:
-        from dfo_apis.datasets.doors.v1.routes import datasets_doors
-
-        # The doors read the code index as they are built, so they are built under the release a
-        # request would bind, and keep none of what they read.
-        with bound_served_release(_release):
-            if code_index is None:
-                get_index()
-            doors = datasets_doors(
-                deps=cell,
-                settings=_settings,
-                code_index=code_index,
-                running_analyses=running_analyses,
-                pin_allowed_principals=pin_allowed_principals,
-                publish_allowed_principals=publish_allowed_principals,
-            )
     overrides = DepsOverrides(
         coverage=coverage if coverage is not None else get_coverage_service(),
         rate_cache=rate_cache if rate_cache is not None else RateTableCache(),
@@ -231,10 +207,6 @@ def datasets_surface(
     check_endpoint_exemplars(doors, classify)
 
     router = flatten(doors)
-
-    # Append grammar refusals after real routes. The converter excludes valid ids.
-    if with_doors:
-        router.routes.extend(build_id_grammar_refusal_router().routes)
 
     @contextmanager
     def request_scope() -> Generator[None]:

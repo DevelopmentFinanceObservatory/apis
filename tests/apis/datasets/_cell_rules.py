@@ -1,0 +1,34 @@
+"""Cell-only rules for analysis test sources."""
+
+from collections.abc import Mapping
+from typing import Any, Self
+
+from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitCell
+
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit
+from dfo_apis.datasets.analysis.runner.requests import LatestAsked
+
+
+class CellRules:
+    """The rules of a source that knows no more of its frames than their cells state."""
+
+    latest_asked: LatestAsked | None = None
+
+    def rules(self) -> Self:
+        return self
+
+    def input_refused(self, _frame: Frame, _tree: Mapping[str, Any]) -> None:
+        return None
+
+    def of_root(self, _content_version: str) -> None:
+        return None
+
+    def after(self, _op_spec: Any, _known_by_slot: Mapping[str, object], *, name: str) -> None:
+        return None
+
+    def compared_unit(self, unit: UnitCell | None, known: object) -> ComparedUnit:
+        return ComparedUnit(key=unit)
+
+    def zero_years(self, _tree: Mapping[str, Any]) -> None:
+        return None

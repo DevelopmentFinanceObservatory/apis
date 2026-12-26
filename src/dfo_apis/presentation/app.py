@@ -27,20 +27,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Generator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
-from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
-from dfo_apis.datasets.admission.class_executor import build_class_executor
 from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.serving.operations.jobs import Job
-from dfo_apis.presentation.config import PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY
-
-if TYPE_CHECKING:
-    from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.store.revisions import FrameCheck
 from dfo_apis.presentation.store.shares import ShareStore
 from dfo_apis.presentation.version import compute_presentation_capability_version
@@ -78,7 +72,7 @@ logger = logging.getLogger(__name__)
 
 def presentation_surface(
     *,
-    with_doors: bool = True,
+    with_doors: bool = False,
     revision_store: RevisionStore | None = None,
     frame_store: FrameStore | None = None,
     release_registry: ReleaseRegistry | None = None,
@@ -90,7 +84,6 @@ def presentation_surface(
     allowances: SharedAllowanceLedger | None = None,
     caller_settings: CallerSettings | None = None,
     principals: Principals | None = None,
-    newest_frames: NewestFrames | None = None,
     dispatch_pass: Callable[[Job], object] | None = None,
     dataset_store: DatasetStore | None = None,
     check_frame: FrameCheck | None = None,
@@ -144,56 +137,6 @@ def presentation_surface(
     )
 
     doors: tuple[DoorContribution, ...] = ()
-    if with_doors:
-        from dfo_apis.presentation.doors.components import build_components_door
-        from dfo_apis.presentation.doors.frames import build_frames_door
-        from dfo_apis.presentation.doors.meta import build_meta_door
-        from dfo_apis.presentation.doors.release import build_release_door
-        from dfo_apis.presentation.shares.door import build_shares_door
-
-        bare_reads = build_class_executor(
-            PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY, "frames-bare", surface="presentation"
-        )
-        doors = (
-            build_meta_door(
-                capability_version=capability_version, catalog_version=release.catalog_version
-            ),
-            build_components_door(
-                frame_store=frame_store,
-                revision_store=revision_store,
-                release_registry=effective_release_registry,
-                snapshot_reader=snapshot_reader,
-                recipe_reader=recipe_reader,
-                vocabulary_source=vocabulary_source,
-                live_refresh=live_refresh,
-                allowances=allowances,
-                caller=caller_settings,
-                principals=principals,
-                newest=newest_frames,
-                bare_reads=bare_reads,
-            ),
-            build_frames_door(frame_store=frame_store, newest=newest_frames, bare_reads=bare_reads),
-            build_release_door(release_registry=effective_release_registry),
-        )
-        if share_store is not None or revision_store is None:
-            doors = (
-                *doors,
-                build_shares_door(
-                    release_registry=effective_release_registry,
-                    share_store=share_store,
-                    revision_store=revision_store,
-                    frame_store=frame_store,
-                    snapshot_reader=snapshot_reader,
-                    newest=newest_frames,
-                    dispatch_pass=dispatch_pass,
-                    vocabulary_source=vocabulary_source,
-                    allowances=allowances,
-                    caller=caller_settings,
-                    principals=principals,
-                    dataset_store=dataset_store,
-                    check_frame=check_frame,
-                ),
-            )
 
     router = flatten(doors)
     # The door whose route raised classifies first. Request validation runs before route

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.app as api
 from dfo_apis.graph import app as surface
-from dfo_apis.graph.doors import release_documents as documents
+from dfo_apis.graph import release_documents as documents
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import packaged_registry, registry_hash
 from tests.apis.app.test_warm_before_ready import skills as skills

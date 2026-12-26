@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.graph import app as surface
-from dfo_apis.graph.doors import release_documents as documents
+from dfo_apis.graph import release_documents as documents
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.origin_catalogue.build import job

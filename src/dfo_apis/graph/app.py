@@ -70,8 +70,6 @@ from contextlib import asynccontextmanager, contextmanager
 from fastapi import FastAPI
 
 from dfo_apis.graph.capability.codes import GRAPH_CODE_CATALOGUE
-from dfo_apis.graph.capability.health import build_health_door
-from dfo_apis.graph.capability.json_schema import build_json_schema_door
 from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
 from dfo_apis.graph.config import (
     GRAPH_NODE_POOL_SIZE,
@@ -222,7 +220,7 @@ async def _warm(deps: GraphDeps, *, timeout_s: float) -> None:
 
 def graph_surface(
     *,
-    with_doors: bool = True,
+    with_doors: bool = False,
     warm_before_ready: bool = False,
     cold_on_mixer_mismatch: bool = False,
     cold_on_missing: bool = False,
@@ -273,31 +271,6 @@ def graph_surface(
     release = get_release_service()
     resolved_coverage = coverage if coverage is not None else get_coverage_service()
     doors: tuple[DoorContribution, ...] = ()
-    if with_doors:
-        from dfo_apis.graph.doors.members import build_members_door
-        from dfo_apis.graph.doors.node import build_node_door
-        from dfo_apis.graph.doors.resolve import build_resolve_door
-        from dfo_apis.graph.doors.schema import build_schema_door
-        from dfo_apis.graph.doors.schema_search import build_schema_search_door
-        from dfo_apis.graph.doors.sources import build_sources_door
-        from dfo_apis.graph.doors.variables import build_variables_door
-
-        # Distinct literal prefixes keep documentation and node routes disjoint. The members
-        # route goes ahead of the node route, whose dcid convertor accepts slashes and would
-        # take `<dcid>/members` as one dcid. The health and node doors read the code index as
-        # they are built, so the doors are built under the release a request would bind.
-        with bound_served_release(release):
-            doors = (
-                build_health_door(),
-                build_json_schema_door(),
-                build_resolve_door(),
-                build_sources_door(),
-                build_schema_door(),
-                build_schema_search_door(),
-                build_members_door(),
-                build_variables_door(),
-                build_node_door(),
-            )
 
     router = flatten(doors)
 
