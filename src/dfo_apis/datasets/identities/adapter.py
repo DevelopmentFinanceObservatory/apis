@@ -56,12 +56,14 @@ from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.code_index.model.composites import (
+    DECLARED_COMPOSITES,
     ComponentIdentity,
     CompositeNotServable,
     PopulationUnavailable,
     component_identities,
     composite_ref,
     destination_population,
+    reads_one_line,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import ComponentRole, CompositeDeclaration
@@ -668,8 +670,8 @@ def definition_read_scope(
     table publishes the composite, and a mint reads each component under its component
     identity's pins (`serve.build_version`). The one read over every request, the head fingerprint
     (`dfo_data_tools.materialise.run.dependencies.refreshed_dependencies`), consults the scope only to elect a
-    `latest` request's year, and a composite has no `latest` window
-    (`CompositeWindowUnsupported`), so it reads the same unscoped."""
+    `latest` request's year, and its callers read no composite under a `latest` window: version 1
+    definitions have none (`CompositeWindowUnsupported`)."""
     if composite_components(identity, code_index=code_index) is not None:
         return nullcontext()
     return pinned_provenance_scope(identity, code_index=code_index)
@@ -917,6 +919,7 @@ def resolve_definition_members(
     bounds: MemberReadBounds,
     role_keys: Collection[str] | None = None,
     open_role_keys: Collection[str] | None = None,
+    elects_latest: bool = False,
 ) -> ResolvedMembers:
     """Resolve the members denoted by an identity's shape against the graph or code index.
 
@@ -1005,7 +1008,10 @@ def resolve_definition_members(
     (`composite_components`), with `role_keys` and `open_role_keys` applied to each, and
     returns every component's shapes in declaration order, each naming its component
     (`StatVarShape.component`), with the union of their families. It raises
-    `CompositeWindowUnsupported` for a `latest` window, and `CompositeUnservable` where a
+    `CompositeWindowUnsupported` for a `latest` window, unless `elects_latest`, which a version 2
+    definition sets, and the composite reads one line
+    (`dfo_data_tools.indexes.code_index.model.composites.reads_one_line`), and
+    `CompositeUnservable` where a
     component resolves off the code index, from another table than its recipe names, or to a
     member of another component.
     """
@@ -1023,6 +1029,7 @@ def resolve_definition_members(
             bounds=bounds,
             role_keys=role_keys,
             open_role_keys=open_role_keys,
+            elects_latest=elects_latest,
         )
     shape_member = cast("Mapping[str, object]", identity.get("shape", {}))
     if shape_member.get("kind") == "stat_var":
@@ -1165,11 +1172,14 @@ def _resolve_composite_members(
     bounds: MemberReadBounds,
     role_keys: Collection[str] | None,
     open_role_keys: Collection[str] | None,
+    elects_latest: bool,
 ) -> ResolvedMembers:
     """`resolve_definition_members` for a composite `identity` and its `components`."""
     ref = cast(str, composite_ref(identity))
     window = cast("Mapping[str, object]", identity.get("requested_window", {}))
-    if window.get("kind") == "latest":
+    if window.get("kind") == "latest" and not (
+        elects_latest and reads_one_line(DECLARED_COMPOSITES[ref])
+    ):
         raise CompositeWindowUnsupported(composite=ref)
     shapes: list[StatVarShape] = []
     family: set[str] = set()
@@ -1248,7 +1258,8 @@ def rehydrate_definition(
     return one pair per current member. `index_sourced` is shared across the
     requests and lets multi-member facet grouping accept shared provenance
     and unit. Reuse the caller's `dfo_data_tools.indexes.code_index`. `bounds` bounds the member walk as in
-    `resolve_definition_members`.
+    `resolve_definition_members`. A version 2 definition of a composite of one line elects its
+    `latest` year at each build, and a version 1 one refuses.
     """
     shapes = resolve_definition_members(
         stored.identity,
@@ -1257,6 +1268,7 @@ def rehydrate_definition(
         enumerator=enumerator,
         code_index=code_index,
         bounds=bounds,
+        elects_latest=stored.identity_version == "2",
     ).shapes
     check_reproducible(stored.identity, spec_id=stored.spec_id, shape=shapes[0])
     requests = tuple(
