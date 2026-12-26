@@ -11,10 +11,12 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
-from dfo_apis.datasets.analysis.builds.build import InputUnreadable, StoredVersions
+from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _enrichment
 from tests.apis.datasets.analysis.builds.test_tree import _counts, _measures_by_place
@@ -50,7 +52,7 @@ def _name(held: str) -> str:
 
 
 @dataclass(kw_only=True)
-class _Datasets(StoredVersions):
+class _Datasets(OwnInputs, StoredVersions):
     """`StoredVersions` over `bases` and the results `stored` holds of steps over them, by name."""
 
     bases_of: Mapping[str, Frame]
@@ -61,9 +63,9 @@ class _Datasets(StoredVersions):
 
     def version(self, version_id: str) -> Any:
         name = _name(version_id)
-        if version_id not in self.versions:
+        if version_id not in self.stored_inputs.versions:
             base = self.bases_of.get(name)
-            self.versions[version_id] = cast(
+            self.stored_inputs.versions[version_id] = cast(
                 Any,
                 SimpleNamespace(
                     dataset_id=_dataset(name),
@@ -76,7 +78,7 @@ class _Datasets(StoredVersions):
                     facts={},
                 ),
             )
-        return self.versions[version_id]
+        return self.stored_inputs.versions[version_id]
 
     def read_by(self, name: str) -> list[str]:
         return _read(self.stored[name])
@@ -90,7 +92,7 @@ class _Datasets(StoredVersions):
             raise InputUnreadable("gone")
         return self.tree(self.stored[name])[0] if name in self.stored else {}
 
-    def recorded_definition(self, version: Any, versions: Any) -> Any:
+    def calculation(self, version: Any) -> Any:
         self._definition(version.dataset_id)
         return self.tree(self.stored[_name(version.dataset_id)])
 
@@ -112,7 +114,7 @@ class _Datasets(StoredVersions):
         name = _name(version.dataset_id)
         if name in self.bases_of:
             return self.bases_of[name]
-        return replace(self, gone=frozenset(), versions={}).run(self.stored[name])
+        return replace(self, gone=frozenset(), stored_inputs=no_store()).run(self.stored[name])
 
     def run(self, steps: _Steps) -> Frame:
         definition, lines = self.tree(steps)
@@ -149,7 +151,7 @@ _FRAMES = {
 
 def _source(*, gone: str = "", lines: Lines = _BASE, **stored: _Steps) -> _Datasets:
     return _Datasets(
-        store=cast(Any, None),
+        stored_inputs=no_store(),
         reads={},
         enrichment=_enrichment(),
         groupby_index=load_index(INDEX_FIXTURE),

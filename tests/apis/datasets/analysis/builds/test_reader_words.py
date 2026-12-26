@@ -340,8 +340,10 @@ def test_the_measure_of_an_input_is_what_its_base_definition_or_its_one_variable
         dataset_id="spec_t", version_id="cv_t", inputs={"x": "cv_a"}, manifest=None
     )
     source.version = lambda version_id: versions[version_id]  # ty: ignore[invalid-assignment]
-    source.definitions = {f"spec_{at}": stated for at, stated in definitions.items()}
-    source.definitions["spec_t"] = {"steps": [{"as": "s", "input": "x", **(stored or {})}]}
+    source.stored_inputs.definitions = {f"spec_{at}": stated for at, stated in definitions.items()}
+    source.stored_inputs.definitions["spec_t"] = {
+        "steps": [{"as": "s", "input": "x", **(stored or {})}]
+    }
 
     measured = {
         name: source.measured(InputVersion(dataset_id=f"spec_{at}", version_id=at))

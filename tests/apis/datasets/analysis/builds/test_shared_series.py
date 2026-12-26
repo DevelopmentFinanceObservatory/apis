@@ -41,6 +41,7 @@ from dfo_apis.datasets.wire.shared_amounts import (
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets.analysis.builds._inputs import no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
@@ -80,7 +81,7 @@ def _evaluated(
     )
     index = current_release().views.code_index
     source = _Places(
-        store=cast(Any, None),
+        stored_inputs=no_store(),
         reads={},
         enrichment=_enrichment(),
         groupby_index=index,

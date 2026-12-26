@@ -587,7 +587,7 @@ def chart_manifest(
     if datasets is None or not version.inputs:
         return manifest
 
-    from dfo_apis.datasets.analysis.builds.build import input_continuations
+    from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
     from dfo_apis.stores.database.v2_versions import Lineage, get_lineages
 
     citations: dict[str, Mapping[str, object]] = {}

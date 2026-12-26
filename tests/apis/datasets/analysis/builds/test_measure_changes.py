@@ -14,7 +14,7 @@ from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedRows, Divisors
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
 from dfo_apis.datasets.analysis.builds import measure_changes
-from dfo_apis.datasets.analysis.builds.build import InputUnreadable, StoredVersions
+from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
 from dfo_apis.datasets.analysis.builds.measure_changes import (
     MeasuresMixed,
@@ -23,10 +23,12 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
     spliced_read,
 )
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.types import YearPeriod
+from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _dataset, _enrichment
 from tests.apis.datasets.analysis.builds.test_tree import _counts, _uk_headline_aid
@@ -49,7 +51,7 @@ def _two_donors() -> Frame:
 
 
 @dataclass(kw_only=True)
-class _Headline(StoredVersions):
+class _Headline(OwnInputs, StoredVersions):
     """`StoredVersions` over `base`, the rows of the datasets `a` and `b` of `provenance`, each of
     its window in `windows`, those in `gone` with no definition, and `stored`, the steps of a dataset
     computed from others, `None` where its definition is gone. Datasets are named by one letter
@@ -63,7 +65,7 @@ class _Headline(StoredVersions):
     warnings: Mapping[str, list[dict[str, Any]]] = field(default_factory=dict)
 
     def version(self, version_id: str) -> Any:
-        return self.versions.setdefault(version_id, self._row(version_id))
+        return self.stored_inputs.versions.setdefault(version_id, self._row(version_id))
 
     def _row(self, version_id: str) -> Any:
         name = version_id[-1]
@@ -90,7 +92,7 @@ class _Headline(StoredVersions):
     def rows(self, version: Any) -> int:
         return self.base.num_rows
 
-    def recorded_definition(self, version: Any, versions: Any) -> Any:
+    def calculation(self, version: Any) -> Any:
         origin, steps = self.stored[version.dataset_id[-1]]
         if steps is None:
             raise InputUnreadable("gone")
@@ -133,7 +135,7 @@ def _version(name: str) -> InputVersion:
 
 def _source(*, base: Frame | None = None, **stated: Any) -> _Headline:
     return _Headline(
-        store=cast(Any, None),
+        stored_inputs=no_store(),
         reads={},
         enrichment=_enrichment(),
         groupby_index=load_index(INDEX_FIXTURE),
@@ -153,7 +155,11 @@ def _stated(
     evaluation = source.computed(origin, steps, states_result=True)
     sides = Sides(definition["steps"], dict.fromkeys(origin, measure))
     own = measure_warnings(source.measures_mixed(evaluation, versions), sides=sides)
-    passed = source.passed_on(definition, versions=versions, lines=lines, own=own, sides=sides)
+    # The years read of each input matter to a caution of wrong figures alone.
+    years = {version.version_id: frozenset[int]() for version in versions.values()}
+    passed = source.passed_on(
+        definition, versions=versions, lines=lines, own=own, sides=sides, years=years
+    )
     return cast(Any, [each for each in (*own, *passed) if each["code"] == "measures_mixed"])
 
 
