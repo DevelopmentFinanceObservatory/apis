@@ -287,6 +287,10 @@ class RuntimeCell:
     def __init__(self, runtime: DatasetsRuntime | None = None) -> None:
         self._runtime = runtime
 
+    @property
+    def is_set(self) -> bool:
+        return self._runtime is not None
+
     def get(self) -> DatasetsRuntime:
         if self._runtime is None:
             raise RuntimeNotStarted("the /v2 datasets runtime is read before its lifespan")
