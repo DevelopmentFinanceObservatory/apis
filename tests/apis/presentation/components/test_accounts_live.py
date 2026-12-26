@@ -50,6 +50,8 @@ _GUEST = _SOURCE.model_copy(
         "counts": (("visitor", "component", 500), ("address", "component", 500)),
     }
 )
+# An unpublished component of a guest keeps nothing, so its version can expire.
+_UNHELD = _GUEST.model_copy(update={"editing_state": {"kind": "citation", "published": False}})
 
 
 def test_account_deletion_withdraws_all_501_components_and_leaves_the_cite(
@@ -131,11 +133,12 @@ def test_complete_delete_tombstones_a_create_paused_before_reserve(
         assert tx.fetch_all("SELECT id FROM presentation.v2_component") == []
 
 
-def test_a_guest_moves_permanently_and_its_versions_gain_holds_without_a_daily_charge(
+def test_a_guest_moves_permanently_and_its_versions_keep_their_holds_without_a_daily_charge(
     presentation, store, copies
 ):
     component = _write(presentation, store, copies, _GUEST)
-    assert _holders(store, _DERIVED) == set()
+    held = {("component", component.component_id)}
+    assert _holders(store, _DERIVED) == _holders(store, _INPUT) == held
     initial_counts = _counts(store)
     assert accounts.move_guest(
         presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
@@ -144,11 +147,13 @@ def test_a_guest_moves_permanently_and_its_versions_gain_holds_without_a_daily_c
         presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
     ) == accounts.AccountMove(moved=0, cancelled=0)
     assert _counts(store) == initial_counts
-    assert _holders(store, _DERIVED) == {("component", component.component_id)}
+    assert _holders(store, _DERIVED) == _holders(store, _INPUT) == held
     row = writer_fixtures._component(presentation, component.component_id)
     assert (row["owner_kind"], row["owner"], row["current_revision"]) == ("user", "account", 1)
     with pytest.raises(SubjectInactive):
         _write(presentation, store, copies, _GUEST.model_copy(update={"dedup_key": "late-guest"}))
+    accounts.delete_account(presentation=presentation, datasets=store, user="account")
+    assert _holders(store, _DERIVED) == _holders(store, _INPUT) == set()
 
 
 def test_a_guest_move_cannot_commit_after_its_target_account_is_deleted(
@@ -196,7 +201,7 @@ def test_guest_move_preserves_expired_item_and_keeps_later_valid_item(
 ):
     ids = iter([f"comp_{index:026d}" for index in (1, 2)])
     monkeypatch.setattr(write, "mint_v2_component_id", lambda: next(ids))
-    expired = _write(presentation, store, copies, _GUEST)
+    expired = _write(presentation, store, copies, _UNHELD)
     valid = _write(
         presentation,
         store,
@@ -255,7 +260,7 @@ def test_guest_move_after_unused_definition_expiry(presentation, store, copies, 
         presentation,
         store,
         copies,
-        _GUEST.model_copy(update={"source_dataset": dataset_id, "source_version": version_id}),
+        _UNHELD.model_copy(update={"source_dataset": dataset_id, "source_version": version_id}),
     )
     valid = _write(
         presentation,
@@ -271,7 +276,11 @@ def test_guest_move_after_unused_definition_expiry(presentation, store, copies, 
             actor_key=_GUEST.actor_key,
             dedup_key="mixed-snapshot",
             owner=_GUEST.owner,
-            editing_state={"kind": "page", "items": [expired.component_id, valid.component_id]},
+            editing_state={
+                "kind": "page",
+                "items": [expired.component_id, valid.component_id],
+                "published": False,
+            },
             items=(
                 write.PageItem(
                     id=expired.component_id,
@@ -317,7 +326,7 @@ def test_guest_move_after_unused_definition_expiry(presentation, store, copies, 
 
 
 def test_guest_move_retries_a_transient_keep(presentation, store, copies, monkeypatch):
-    item = _write(presentation, store, copies, _GUEST)
+    item = _write(presentation, store, copies, _UNHELD)
     initial_counts = _counts(store)
 
     def interrupted(*args, **kwargs):

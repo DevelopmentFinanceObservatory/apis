@@ -81,14 +81,13 @@ def test_ci_runs_every_group_of_the_matrix_it_declares():
 
 
 def test_each_shard_downloads_the_durations_the_lookup_job_uploaded_and_reads_no_other():
-    """A shard that read the newest cache entry for itself could split by another file
-    than its siblings did, and leave out a file none of them ran. The lookup job uploads
-    one file whether or not its lookup failed, and a shard without it fails."""
+    """A shard that read the newest recorded durations for itself could split by another
+    file than its siblings did, and leave out a file none of them ran. The lookup job uploads
+    the durations whether or not its lookup failed, and a shard without them fails."""
     after_lookup = "${{ !cancelled() && steps.lookup.outputs.passed != 'true' }}"
     lookup = _JOBS["passed-tree"]["steps"]
-    restore = next(step for step in lookup if "cache/restore" in step.get("uses", ""))
+    read = next(step for step in lookup if "passed_tree.py durations" in step.get("run", ""))
     upload = next(step for step in lookup if "upload-artifact" in step.get("uses", ""))
-    between = lookup[lookup.index(restore) + 1 : lookup.index(upload)]
     steps = _JOBS["test-shard"]["steps"]
     download = next(step for step in steps if "download-artifact" in step.get("uses", ""))
     run = next(step for step in steps if step.get("name") == "Run tests")
@@ -96,11 +95,9 @@ def test_each_shard_downloads_the_durations_the_lookup_job_uploaded_and_reads_no
         step for step in _JOBS["test"]["steps"] if "download-artifact" in step.get("uses", "")
     )
 
-    assert restore["with"]["path"] == upload["with"]["path"] == ".test_durations"
-    assert [step["if"] for step in (restore, *between, upload)] == [after_lookup] * 3
-    assert [step["run"] for step in between] == [
-        "test -f .test_durations || echo '{}' > .test_durations"
-    ]
+    assert ".test_durations" in upload["with"]["path"].split()
+    assert lookup.index(read) < lookup.index(upload)
+    assert read["if"] == upload["if"] == after_lookup
     assert upload["with"]["if-no-files-found"] == "error"
     assert "overwrite" not in upload["with"]
     assert "if" not in download

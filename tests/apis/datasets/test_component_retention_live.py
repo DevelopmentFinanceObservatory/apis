@@ -14,6 +14,7 @@ from threading import Event
 
 import pytest
 
+from dfo_apis.datasets.admission.retention_admission import PinBudgetExhausted
 from dfo_apis.datasets.serving.builds import component_retention, keeping, permanent_bytes
 from dfo_apis.datasets.serving.builds.component_retention import Write
 from dfo_apis.stores.database import takedown_causes
@@ -173,6 +174,42 @@ def test_a_saved_source_is_held_without_an_input_that_cannot_be_copied(store, co
             copies,
             write=replace(saved, intent_key="gone", versions=(_OTHER,), saved=(_OTHER,)),
         )
+
+
+@pytest.mark.parametrize(
+    ("paid_before", "budget", "kept", "asked"),
+    [
+        ((), 0, set(), 2),
+        ((), 1, {_DERIVED}, 3),
+        ((), 2, {_DERIVED, _OTHER}, 3),
+        ((), 3, {_DERIVED, _OTHER, _INPUT}, 3),
+        ((_OTHER,), 0, {_OTHER}, 1),
+        ((_DERIVED,), 0, {_DERIVED}, 2),
+    ],
+)
+def test_a_refused_spend_costs_only_the_version_it_was_refused_for(
+    store, copies, paid_before, budget, kept, asked
+):
+    """The page keeps every version already paid for. A refused source is left out with its input,
+    for which nothing is asked, and a refused input is left out alone."""
+    for version in paid_before:
+        keeping.keep(
+            store, copies, version_id=version, holder=keeping.Holder("component", "comp_b")
+        )
+    asks = []
+
+    def spend(tx):
+        asks.append(tx)
+        if len(asks) > budget:
+            raise PinBudgetExhausted(limit=budget, now=v2.database_now(tx))
+
+    sources = (_DERIVED, _OTHER)
+    page = replace(_WRITE, versions=sources, saved=sources)
+    component_retention.reserve(store, copies, write=page, spend=spend)
+    assert _settle(store, page).state == "settled"
+    holder = ("component", page.component_id)
+    assert {v for v in (_INPUT, *sources) if holder in _holders(store, v)} == kept
+    assert len(asks) == asked
 
 
 def test_repair_before_reserve_leaves_a_tombstone(store, copies):

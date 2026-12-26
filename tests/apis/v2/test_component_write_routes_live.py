@@ -9,7 +9,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from types import SimpleNamespace
 
@@ -117,8 +117,10 @@ def saved_card_reader(monkeypatch):
         )
 
 
-def _writer_client(store, presentation, tmp_path, *, writes=True):
+def _writer_client(store, presentation, tmp_path, *, writes=True, open_pins=2_000):
     rig = _rig(store, tmp_path)
+    settings = rig.runtime.settings.model_copy(update={"pin_open_daily_max": open_pins})
+    rig = replace(rig, runtime=replace(rig.runtime, settings=settings))
     app = build_v2_app(
         [RouteGroup.COMPONENTS],
         datasets=rig.runtime,
@@ -176,6 +178,15 @@ def _components(presentation):
     with presentation.transaction() as tx:
         rows = tx.fetch_all("SELECT id FROM presentation.v2_component")
     return {row["id"] for row in rows}
+
+
+def _component_holds(version):
+    rows = _sql(
+        "SELECT holder_id FROM datasets.hold WHERE version_id = %s AND released_at IS NULL "
+        "AND holder_kind = 'component'",
+        version,
+    )
+    return {row[0] for row in rows}
 
 
 def _component_count():
@@ -754,6 +765,7 @@ def test_an_owner_can_withdraw_an_expired_drawing_with_a_fresh_validator(
     )
     assert component.status_code == 201, component.text
     path, old_etag = component.headers["location"], component.headers["etag"]
+    assert _component_holds(version) == {component.json()["id"]}
     with store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
@@ -773,6 +785,52 @@ def test_an_owner_can_withdraw_an_expired_drawing_with_a_fresh_validator(
     )
     assert client.delete(path, headers={**owner, "If-Match": old_etag}).status_code == 200
     assert client.get(path, headers=owner).json()["code"] == "component_withdrawn"
+    assert _component_holds(version) == set()
+
+
+@pytest.mark.parametrize("tier", ["guest", "address"])
+def test_a_published_component_without_an_account_is_read_past_thirty_days(
+    store, presentation, tmp_path, monkeypatch, tier
+):
+    """A live and a fixed one hold their version, whose one pinned copy spends one unit of each
+    pin limit. An unpublish lets the guest's hold go."""
+    caller = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
+    if tier == "guest":
+        mint = install_signer(tmp_path, monkeypatch)
+        caller |= mint(tier="guest", sub=GUEST, scope="components", adr=ADDRESS)
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    live, fixed = (
+        client.post(_PATH, json={"kind": "table", "source": source}, headers=caller)
+        for source in ({"dataset": rig.dataset}, {"dataset": rig.dataset, "version": version})
+    )
+    assert live.status_code == fixed.status_code == 201, (live.text, fixed.text)
+    assert _component_holds(version) == {live.json()["id"], fixed.json()["id"]}
+    spent = _sql("SELECT caller_key, kind, count FROM datasets.caller_allowance ORDER BY kind")
+    assert spent == [("all", "open_pin_budget", 1), (ADDRESS, "pin", 1), ("all", "pin_budget", 1)]
+
+    _sql(
+        "UPDATE datasets.v2_version SET built_at = built_at - interval '31 days', "
+        "kept_at = kept_at - interval '31 days', expires_at = expires_at - interval '31 days' "
+        "WHERE id = %s",
+        version,
+    )
+    assert expiry.mark_expired(store) == 0
+    for made in (live, fixed):
+        read = client.get(made.headers["location"])
+        assert read.status_code == 200, read.text
+        assert read.json()["drawn_on"]["version"] == version
+        assert "not_kept" not in {one["code"] for one in read.json().get("warnings", [])}
+    if tier == "guest":
+        hidden = _patch(
+            client,
+            live.headers["location"],
+            {"published": False},
+            caller,
+            etag=live.headers["etag"],
+        )
+        assert hidden.status_code in (200, 204), hidden.text
+        assert _component_holds(version) == {fixed.json()["id"]}
 
 
 def test_an_owner_revises_an_unavailable_drawing_with_its_withdrawal_validator(
@@ -1874,6 +1932,97 @@ def test_a_repeated_page_create_makes_one_page_with_one_set_of_items(
         seen |= set(other.json()["items"])
 
 
+@pytest.mark.parametrize("open_pins", [2, 1, 0])
+def test_a_guests_page_of_new_cards_keeps_the_versions_the_day_still_pays_for(
+    store, presentation, tmp_path, monkeypatch, open_pins
+):
+    """Each version that the cards draw spends one unit, however many cards draw it. A card on a
+    version that is not paid for says `not_kept`, and the page is made. Neither a repeat of the
+    request nor a fix keeps or spends more."""
+    guest = install_signer(tmp_path, monkeypatch)(
+        tier="guest", sub=GUEST, scope="components", adr=ADDRESS
+    )
+    client, rig = _writer_client(store, presentation, tmp_path, open_pins=open_pins)
+    base = version_fixtures._built(rig)["id"]
+    versions = ["cv_" + "6" * 32, "cv_" + "7" * 32]
+    for version in versions:
+        _publish_countries(store, rig, base, version, ["country/KEN"])
+    older, newer = (
+        {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
+        for version in versions
+    )
+    live = {"kind": "table", "source": {"dataset": rig.dataset}}
+    page = {"kind": "page", "items": [older, {**older, "saved": True}, newer, live]}
+
+    def held():
+        return {version for version in versions if _component_holds(version)}
+
+    def spent():
+        rows = _sql("SELECT count FROM datasets.caller_allowance WHERE kind = 'open_pin_budget'")
+        return sum(count for (count,) in rows)
+
+    key = {"Idempotency-Key": "a-guests-page-of-cards"}
+    made = client.post(_PATH, json=page, headers=guest | key)
+    assert made.status_code == 201, made.text
+    path = made.headers["location"]
+    kept = held()
+    assert (len(kept), spent()) == (open_pins, open_pins)
+
+    def check_cards():
+        items = client.get(path + "?expand=items").json()["items"]
+        assert [item["drawn_on"]["version"] for item in items] == [versions[0]] * 2 + (
+            [versions[1]] * 2
+        )
+        for item in items:
+            codes = {one["code"] for one in item.get("warnings", [])}
+            assert ("not_kept" in codes) == (item["drawn_on"]["version"] not in kept)
+
+    check_cards()
+    again = client.post(_PATH, json=page, headers=guest | key)
+    assert (again.status_code, again.json()) == (200, made.json())
+    fixed = client.post(path + "/fix", json={}, headers=guest | {"If-Match": made.headers["etag"]})
+    assert (fixed.status_code, fixed.json().get("live")) == (200, False), fixed.text
+    assert (held(), spent()) == (kept, open_pins)
+    check_cards()
+
+
+def test_a_guests_page_keeps_its_paid_version_when_the_allowance_is_spent(
+    store, presentation, tmp_path, monkeypatch
+):
+    """The page takes a card on a new version after the day's one unit is spent, and is fixed. It
+    still holds the version it paid for, and the new card says `not_kept`."""
+    guest = install_signer(tmp_path, monkeypatch)(
+        tier="guest", sub=GUEST, scope="components", adr=ADDRESS
+    )
+    client, rig = _writer_client(store, presentation, tmp_path, open_pins=1)
+    base = version_fixtures._built(rig)["id"]
+    paid, unpaid = "cv_" + "6" * 32, "cv_" + "7" * 32
+
+    def card(version):
+        _publish_countries(store, rig, base, version, ["country/KEN"])
+        return {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
+
+    page = {"kind": "page", "items": [{**card(paid), "saved": True}]}
+    made = client.post(_PATH, json=page, headers=guest)
+    assert made.status_code == 201, made.text
+    path, (first,), page_id = made.headers["location"], made.json()["items"], made.json()["id"]
+    assert _component_holds(paid) == {first, page_id}
+
+    second = client.post(_PATH, json=card(unpaid), headers=guest).json()["id"]
+    edited = _patch(client, path, {"items": [first, second]}, guest, etag=made.headers["etag"])
+    assert edited.status_code == 200, edited.text
+    fixed = client.post(
+        path + "/fix", json={}, headers=guest | {"If-Match": edited.headers["etag"]}
+    )
+    assert fixed.status_code == 200, fixed.text
+    assert (_component_holds(paid), _component_holds(unpaid)) == ({first, page_id}, set())
+    codes = [
+        [one["code"] for one in item.get("warnings", [])]
+        for item in client.get(path + "?expand=items").json()["items"]
+    ]
+    assert codes == [[], ["not_kept"]]
+
+
 @pytest.mark.parametrize("fails", ["item", "reserve", "commit"])
 def test_a_page_create_that_fails_leaves_no_item(store, presentation, tmp_path, monkeypatch, fails):
     """A refused item, a refused count and a commit that fails after its first insert each leave
@@ -2052,7 +2201,8 @@ def test_a_title_edit_of_an_intent_chart_stores_with_the_graph_up_or_down(
 def test_an_unpublish_on_an_expired_version_leaves_its_retention_alone(
     store, presentation, tmp_path, monkeypatch
 ):
-    """A guest's unpublish on an expired version, kept once and held by nothing, writes no
+    """A guest's unpublish on an expired version, kept once and held by nothing since the open pin
+    budget was spent, writes no
     `hold` row and leaves the version's row as it was, so the retention sweep marks the
     version as it would without the component."""
     mint = install_signer(tmp_path, monkeypatch)
@@ -2061,11 +2211,11 @@ def test_an_unpublish_on_an_expired_version_leaves_its_retention_alone(
         **mint(tier="guest", sub=GUEST, scope="components", adr=ADDRESS),
         "x-dfo-caller-principal": "caller-secret",
     }
-    client, rig = _writer_client(store, presentation, tmp_path)
+    client, rig = _writer_client(store, presentation, tmp_path, open_pins=0)
     version = rig.post().json()["id"]
     table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
-    keeper = client.post(_PATH, json=table, headers=account)
     guests = client.post(_PATH, json=table, headers=guest)
+    keeper = client.post(_PATH, json=table, headers=account)
     assert keeper.status_code == guests.status_code == 201, guests.text
     released = client.delete(
         keeper.headers["location"], headers={**account, "If-Match": keeper.headers["etag"]}
@@ -3577,12 +3727,14 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     store, presentation, tmp_path, monkeypatch
 ):
     """On both routes, on a live component before and after its version changes, and on an item
-    of a page. A warning about how DFO prepared the version is on the version alone."""
+    of a page. A warning about how DFO prepared the version is on the version alone. With the open
+    pin budget spent a guest's component is made and says `not_kept`, and its live one is kept from
+    the first switch the budget pays for."""
     from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 
     mint = install_signer(tmp_path, monkeypatch)
     guest = mint(tier="guest", sub=GUEST, scope="components", adr=ADDRESS)
-    client, rig = _writer_client(store, presentation, tmp_path)
+    client, rig = _writer_client(store, presentation, tmp_path, open_pins=0)
     website = _drawing_client(presentation, rig)
     base = version_fixtures._built(rig)["id"]
     first, second = "cv_" + "6" * 32, "cv_" + "7" * 32
@@ -3616,7 +3768,12 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     live = client.post(_PATH, json=card, headers=guest).json()["id"]
     *of_version, not_kept = warnings(live)
     assert (of_version, not_kept["code"]) == ([overlap, unlisted, projected], "not_kept")
-    until = datetime.fromisoformat(not_kept["params"]["expires_at"])
+    expires = _sql("SELECT expires_at FROM datasets.v2_version WHERE id = %s", first)[0][0]
+    assert not_kept["params"]["version"] == first
+    assert datetime.fromisoformat(not_kept["params"]["expires_at"]) == expires.replace(
+        microsecond=0
+    )
+    until = expires.astimezone(UTC)
     assert f"until {until.day} {until:%B %Y}." in not_kept["detail"]
     note = client.post(_PATH, json={"kind": "note", "text": "Aid"}, headers=guest).json()["id"]
     notes = client.post(_PATH, json={"kind": "page", "items": [note]}, headers=guest).json()["id"]
@@ -3632,7 +3789,12 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     publish(second, [summed])
     services = rig.runtime.build_services
     deps = component_pass.PassDeps(
-        presentation, store, services.copies, services.reads, definition=PASS_LABELS
+        presentation,
+        store,
+        services.copies,
+        services.reads,
+        definition=PASS_LABELS,
+        allowances=rig.runtime.pin_allowances(),
     )
     switched = component_pass.switch_component(
         deps=deps, component_id=live, dataset_id=rig.dataset, target=second
@@ -3640,6 +3802,27 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     assert switched == "switched"
     assert [one["code"] for one in warnings(live)] == ["reporters_summed", "not_kept"]
     assert warnings(kept) == [overlap, unlisted, projected]
+
+    third = "cv_" + "8" * 32
+    publish(third, [summed])
+    settings = rig.runtime.settings.model_copy(update={"pin_open_daily_max": 1})
+    paid = replace(deps, allowances=replace(rig.runtime, settings=settings).pin_allowances())
+    assert (
+        component_pass.switch_component(
+            deps=paid, component_id=live, dataset_id=rig.dataset, target=third
+        )
+        == "switched"
+    )
+    assert [one["code"] for one in warnings(live)] == ["reporters_summed"]
+    assert _component_holds(third) == {live}
+
+    # The budget of one is spent, and a switch of a drawing that holds its version spends none.
+    fourth = "cv_" + "9" * 32
+    publish(fourth, [summed])
+    component_pass.switch_component(
+        deps=paid, component_id=live, dataset_id=rig.dataset, target=fourth
+    )
+    assert (_component_holds(third), _component_holds(fourth)) == (set(), {live})
 
 
 @pytest.mark.parametrize("gone", ["expired", "withdrawn", "lost"])
@@ -4301,7 +4484,8 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
             "x-dfo-caller-principal": "caller-secret",
         }
     )
-    client, rig = _writer_client(store, presentation, tmp_path)
+    # A held version cannot expire, so the guest's pages are made with the open pin budget spent.
+    client, rig = _writer_client(store, presentation, tmp_path, open_pins=2_000 if withdrawn else 0)
     copies = rig.runtime.build_services.copies
     assert copies is not None
     original, surviving = publications._A, publications._B

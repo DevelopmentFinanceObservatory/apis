@@ -33,6 +33,7 @@ from dfo_apis.presentation.components.write import (
     KeyReused,
     PageItem,
     WriteResult,
+    has_account,
     replay_component_write,
     write_components,
 )
@@ -57,7 +58,6 @@ from dfo_apis.v2.component_access import (
     check_visible,
     component_owner,
     existing_component,
-    keeps_versions,
     matched_state,
     missing,
     owner_model,
@@ -366,7 +366,7 @@ def _create(
 ) -> None:
     if caller.token and not caller.may("components"):
         raise ProblemError("forbidden", detail="The components scope is required.")
-    if payload["kind"] == "citation" and not keeps_versions(owner_model(component_owner(caller))):
+    if payload["kind"] == "citation" and not has_account(owner_model(component_owner(caller))):
         raise ProblemError(
             "unauthenticated",
             detail="A citation needs a signed-in account or the website's first-party token.",
@@ -421,6 +421,7 @@ def _create_or_replay(
             presentation=presentation,
             datasets=runtime.store,
             copies=_copies(runtime),
+            allowances=runtime.pin_allowances(),
             deadline=bounded_deadline(None),
             actor_key=actor_key(caller),
             dedup_key=key,
@@ -448,6 +449,7 @@ def _create_or_replay(
             presentation=presentation,
             datasets=runtime.store,
             copies=_copies(runtime),
+            allowances=runtime.pin_allowances(),
             deadline=bounded_deadline(None),
             # The page's foreign keys refer to the items this batch inserts before it.
             edits=[*creates, root.model_copy(update=update)],
@@ -485,6 +487,7 @@ def _change(
                 presentation=presentation,
                 datasets=runtime.store,
                 copies=_copies(runtime),
+                allowances=runtime.pin_allowances(),
                 deadline=bounded_deadline(None),
                 actor_key=actor_key(caller),
                 dedup_key=key,
@@ -504,6 +507,7 @@ def _change(
                 presentation=presentation,
                 datasets=runtime.store,
                 copies=_copies(runtime),
+                allowances=runtime.pin_allowances(),
                 deadline=bounded_deadline(None),
                 edits=batch,
                 on_commit=committed,
