@@ -13,7 +13,7 @@ from typing import Any, cast
 import pyarrow.compute as pc
 import pytest
 
-from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES, Checked
+from dfo_analysis_engine.kernel.memberships import Checked
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds import build
@@ -32,8 +32,6 @@ from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
-from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
-from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.v2.contract import warning_params
@@ -1821,66 +1819,6 @@ def test_the_warning_of_a_cut_names_its_totals_and_its_lost_years(periods):
         **({"periods_without_rows": list(periods)} if periods else {}),
     }
     assert ("1968 and 1969" in str(warning["detail"])) == bool(periods)
-
-
-def _checked(*, tries: int = 0, codes: tuple[str, ...] = (), **build: object):
-    warnings = {"warnings": [{"code": code} for code in codes]} if codes else {}
-    check = AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=tries).stated
-    return facts_of(build=BuildFacts(check=check, **build), **warnings)
-
-
-@pytest.mark.parametrize(
-    ("stored", "given", "replaced"),
-    [
-        (_checked(), _checked(), False),
-        (_checked(), _checked(codes=("amounts_overlap",)), True),
-        (_checked(codes=("places_or_donors_overlap",)), _checked(), True),
-        (_checked(), _checked(codes=("reporters_summed",)), False),
-        (_checked(), _checked(tries=1, codes=("amounts_overlap",)), False),
-        (_checked(tries=1), _checked(tries=2), True),
-        (_checked(tries=3), _checked(tries=3), False),
-        (facts_of(), _checked(), True),
-        (facts_of(), _checked(tries=1), True),
-        (
-            _checked(sums_cover_years=True),
-            _checked(years_reported={}, sums_cover_years=True),
-            True,
-        ),
-        (*[_checked(years_reported={}, sums_cover_years=True)] * 2, False),
-        (
-            _checked(years_reported={}),
-            _checked(years_reported={}, sums_cover_years=True),
-            True,
-        ),
-    ],
-    ids=[
-        "same",
-        "series",
-        "places",
-        "another-caution",
-        "settled-then-cut",
-        "tried-again",
-        "tried-enough",
-        "no-rules",
-        "no-rules-then-cut",
-        "no-years",
-        "same-years",
-        "no-years-of-sums",
-    ],
-)
-def test_a_version_given_again_is_replaced_where_its_check_says_more(
-    monkeypatch, stored, given, replaced
-):
-    files = {"parquet": object()}
-    row = SimpleNamespace(facts=stored, files=files)
-    monkeypatch.setattr(build.v2_versions, "get_version", lambda _tx, _version_id: row)
-    store = cast(Any, SimpleNamespace(transaction=nullcontext))
-    again = cast(Any, SimpleNamespace(version_id="cv_a", facts=given))
-
-    steps = [{"op": "aggregate", "period": "all", "operation": each} for each in ("mean", "sum")]
-    found = build._recautioned_files(store, again, steps=steps)
-
-    assert found == (files if replaced else None)
 
 
 class _Types:

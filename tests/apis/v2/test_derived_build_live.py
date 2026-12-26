@@ -929,7 +929,8 @@ def test_the_request_that_an_expired_version_answers_with_brings_its_figure_back
 
 
 def test_a_rebuild_gives_a_stored_version_the_caution_it_lacks(rig, monkeypatch):
-    """The version has not expired, and no build stated such cautions when it was stored."""
+    """The version has not expired, and no build stated such cautions when it was stored. Its files
+    stay, a written workbook too, and so do its file jobs."""
     base = _of_series(rig, monkeypatch, _DEBT)
     every_year = {**_SUM, "by": ["recipient"], "period": "all"}
     derived = _stored_before_the_rule(
@@ -937,10 +938,34 @@ def test_a_rebuild_gives_a_stored_version_the_caution_it_lacks(rig, monkeypatch)
     )
     stored = _latest(rig, derived)
     _sql("UPDATE datasets.v2_version SET facts = facts - 'warnings' WHERE id = %s", stored)
+    with rig.store.transaction() as tx:
+        workbook = insert_file_job(tx, dataset=derived, version_id=stored, kind="xlsx")
+    run_file_job(
+        job=rig.runtime.job_store.claim(workbook.id, submission_count=workbook.submission_count),
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+
+    def files_and_jobs() -> tuple[list[tuple], list[tuple]]:
+        files = "SELECT files, facts->'files' FROM datasets.v2_version WHERE id = %s"
+        jobs = (
+            "SELECT id, kind, state, submission_count FROM datasets.operation "
+            "WHERE dataset = %s AND kind IN ('xlsx', 'bundle') ORDER BY id"
+        )
+        return _sql(files, stored), _sql(jobs, derived)
+
+    before = files_and_jobs()
+    assert "xlsx" in before[0][0][0]
+    assert {(kind, state) for _, kind, state, _ in before[1]} == {
+        ("xlsx", "done"),
+        ("bundle", "pending"),
+    }
 
     job = _deliver(rig, _queued(rig, derived, "ops", mode=f"rebuild:{stored}").id)
 
     assert (job.status, job.result_version) == ("succeeded", stored), job.problem
+    assert files_and_jobs() == before
     [(warnings,)] = _sql(
         "SELECT facts->'warnings' FROM datasets.v2_version WHERE dataset_id = %s", derived
     )
@@ -1929,11 +1954,6 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
         earlier.setattr(derived_build, "reported_with", lambda *_: ())
         first = _build(rig, derived).json()["id"]
         assert _values_of(rig, first) == [4.0, 10.0]
-        # A build that gives the same figures records the years, and the dataset is stale no more.
-        _sql(earlier_facts, first)
-        assert _build(rig, derived).json()["id"] == first
-        assert "years_reported" in _facts_of(first)["build"]
-        assert not _stale(rig, derived)
     _sql(earlier_facts, first)
     monkeypatch.setattr(derived_build, "reported_with", lambda *_: (_STAT_VAR,))
 
@@ -2555,11 +2575,10 @@ def test_a_takedown_while_a_check_runs_leaves_the_version_withdrawn(
     def takedown():
         _take_down(rig, stored)
 
-    writes = "replace_build" if failure is None else "state_facts"
     if first == "takedown":
         _in_order(monkeypatch, takedown, check, at=(v2_versions, "drop_figures"))
     else:
-        _in_order(monkeypatch, check, takedown, at=(v2_versions, writes))
+        _in_order(monkeypatch, check, takedown, at=(v2_versions, "restate"))
 
     ended = rig.runtime.job_store.get(job.id)
     given = failure is None and first == "check"
@@ -2683,7 +2702,7 @@ def test_two_workers_that_end_the_check_of_one_version_at_once_leave_one_record(
         monkeypatch,
         lambda: _deliver(rig, jobs[0]),
         lambda: _deliver(rig, jobs[1]),
-        at=(v2_versions, "state_facts"),
+        at=(v2_versions, "restate"),
     )
 
     assert [rig.runtime.job_store.get(each).status for each in jobs] == ["failed", "failed"]

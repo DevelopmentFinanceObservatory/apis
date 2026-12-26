@@ -1,6 +1,5 @@
 """Whether a v2 dataset's head is stale, and why (`dataset_stale_reason`), and whether a build
-of it is due (`dataset_build_reason`). Route 6's `stale` and publication's `Published.stale`
-read the first. Route 8's choice between serving the latest version and building, a derived
+of it is due (`dataset_build_reason`). Route 6's `stale` reads the first. Route 8's choice between serving the latest version and building, a derived
 build's reuse of its inputs and the scheduled refresh read the second. A build is due when the
 head is stale, except for `SCOPE_RETRY` after a build left the head in place or its repair was
 queued.

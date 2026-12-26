@@ -28,7 +28,7 @@
    whatever the release and the version's age. Otherwise the dataset builds. A takedown marks stale every dataset whose latest version it withdraws, and
    blocks it. A request that would build a blocked dataset, one derived from it, or a `rebuild`
    of a version of either answers `410 version_withdrawn`, naming the version taken down
-   (`dataset_ids.build_block`), before any estimate, graph read or job. Where the
+   (`admission.build_refusal`), before any estimate, graph read or job. Where the
    takedown set no block, or it is lifted, a build of the same bytes is refused, observes the
    head, clears the mark and answers that `410` (`builds.publication.publish_version`), so a
    stale mark costs one build, and a withdrawn version one build in 15 minutes at most.
@@ -177,7 +177,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     tree_estimate,
     wait_over,
 )
-from dfo_apis.datasets.identities.dataset_ids import build_block
+from dfo_apis.datasets.serving.builds.admission import build_refusal
 from dfo_apis.datasets.serving.builds.build import build_charge
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
@@ -715,12 +715,9 @@ def _admitted_job(
     earlier try of the request was admitted at, `None` on its first."""
     with runtime.request_scope():
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-            block = build_block(tx, dataset_id)
-        if block is not None:
-            # The problem a build job fails with under the block (`blocked_build_problem`).
-            raise ProblemError(
-                "version_withdrawn", detail=f"Version {block.version_id} was withdrawn."
-            )
+            refusal = build_refusal(tx, dataset_id)
+        if refusal is not None:
+            raise stored_problem(refusal.problem)
         if cost is None:
             try:
                 cost = _estimate(runtime, dataset_id, recorded)
@@ -926,7 +923,7 @@ def _stored_state(
         now = v2_versions.database_now(tx)
         due = dataset_build_reason(tx, head, serving=serving, now=now)
         refusal = Refusal.of(head.dataset) if due is StaleReason.REFUSED else None
-        if refusal is not None and build_block(tx, dataset_id) is not None:
+        if refusal is not None and build_refusal(tx, dataset_id) is not None:
             refusal = None
         if refusal is None and due is not None and due not in ANSWERING_REASONS:
             return None
@@ -940,12 +937,12 @@ def _stored_state(
             if (
                 problem.code == "version_expired"
                 or withdrawn_head_due(head.dataset, now=now)
-                or build_block(tx, dataset_id) is not None
+                or build_refusal(tx, dataset_id) is not None
             ):
                 # `_admitted_job` answers for the block, whatever the withdrawn version's own code.
                 return None
             raise problem
-        if due is not None and build_block(tx, dataset_id) is not None:
+        if due is not None and build_refusal(tx, dataset_id) is not None:
             due = None
     if refusal is not None:
         if unchecked:

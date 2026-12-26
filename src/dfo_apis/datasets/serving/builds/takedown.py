@@ -105,7 +105,7 @@ from typing import Literal
 from google.api_core.exceptions import GoogleAPICallError
 
 from dfo_apis.datasets.identities.dataset_ids import blocked_alike, dataset_ids, linked_ids
-from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
+from dfo_apis.datasets.serving.builds.admission import job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
 from dfo_apis.search.families.dataset_content import (

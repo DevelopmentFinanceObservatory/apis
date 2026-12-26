@@ -8,7 +8,7 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 (`operations.dispatch.claim_and_dispatch_job`) settles it.
 
 `run_build_job` first reads whether the dataset, or one it is derived from, is blocked
-(`publication.blocked_build_problem`). A blocked one fails the job with `410 version_withdrawn`,
+(`admission.build_refusal`). A blocked one fails the job with `410 version_withdrawn`,
 before any graph read, and publication checks it again under the retention lock. It
 then resolves the job's dataset to its definition and requests
 (`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
@@ -67,7 +67,7 @@ on an input's job (`waiting_on`) reads that job first: a failed one fails the jo
 problem, a live one defers the job again, and any other outcome lets the attempt go on. The
 build then takes the version of every input (`input_versions`). A fixed input is its version,
 rebuilt from its recorded window when it has expired; a withdrawn one fails the job with its
-`410` (`publication.job_withdrawal_problem`), and so does one withdrawn while the build reads it
+`410` (`admission.job_withdrawal_problem`), and so does one withdrawn while the build reads it
 (`InputUnreadable`). A rebuild of an expired one that returns another `cv_` fails the job with
 `410 version_expired` for that input, its `next` naming the rebuilt version. An unexpired input whose
 amounts are to be checked again for a double count (`_check_due`) is rebuilt by its id first, from
@@ -122,7 +122,7 @@ charge or the build charge (`pricing.build`) for a bundle, it reads the version'
 bucket `keeping.file_location` names and writes the file, then records it
 (`later_files.record_later_file`). An xlsx the writer refuses fails with its v1 code
 (`later_files.xlsx_refused`), a version whose row is gone with `404 dataset_unknown`, and a
-withdrawn version with the `410` a build of it fails with (`publication.job_withdrawal_problem`),
+withdrawn version with the `410` a build of it fails with (`admission.job_withdrawal_problem`),
 read when the job starts and again before the file is written and when it is recorded. Any
 other failure leaves the lease to lapse, and the recovery runs the file again.
 """
@@ -169,6 +169,7 @@ from dfo_apis.datasets.doors.worker.step_refusals import (
 from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds import later_files
+from dfo_apis.datasets.serving.builds.admission import build_refusal, job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
@@ -199,8 +200,6 @@ from dfo_apis.datasets.serving.builds.publication import (
     Refused,
     Superseded,
     began_reading_at,
-    blocked_build_problem,
-    job_withdrawal_problem,
     keep_after_failure,
 )
 from dfo_apis.datasets.serving.builds.refusals import Refusal
@@ -667,9 +666,9 @@ def _run_build(
         if job.mode == "latest":
             # Waits for a mark that is not committed yet, whose time can be before this claim.
             v2_versions.lock_dataset(tx, job.dataset)
-        blocked = blocked_build_problem(tx, job.dataset, read_at=job.claimed_at)
-    if blocked is not None:
-        job_store.fail(job.id, attempt=job.attempt_count, problem=blocked)
+        refusal = build_refusal(tx, job.dataset, read_at=job.claimed_at)
+    if refusal is not None:
+        job_store.fail(job.id, attempt=job.attempt_count, problem=refusal.problem)
         return
     recorded: v2_versions.Version | None = None
     if job.mode.startswith(REBUILD_MODE_PREFIX):
@@ -773,12 +772,11 @@ def _run_build(
     elif outcome.kept:
         logger.warning(
             "Datasets job %r: attempt %d could not read the full list of places; the head %s, "
-            "which has it, stays (%s old, stale: %s)",
+            "which has it, stays (%s old)",
             job.id,
             job.attempt_count,
             outcome.version_id,
             outcome.head_age,
-            outcome.stale,
         )
     else:
         logger.info(
@@ -807,12 +805,11 @@ def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
     if kept is None:
         return False
     logger.warning(
-        "Datasets job %r: attempt %d failed; the head %s stays (%s old, stale: %s)",
+        "Datasets job %r: attempt %d failed; the head %s, whose places are short too, stays (%s old)",
         job.id,
         job.attempt_count,
         kept.version_id,
         kept.head_age,
-        kept.stale,
         exc_info=exc,
     )
     return True
@@ -1273,16 +1270,23 @@ def _defer_for_swap(job: Job, *, job_store: JobStore, services: BuildServices) -
 def _withdrawn_input(
     versions: Mapping[str, InputVersion], *, job: Job, store: DatasetStore
 ) -> Mapping[str, object] | None:
-    """The `410` of the first input version, by name, that is withdrawn, or `None`. The block
-    its takedown put on the dataset answers in its place (`blocked_build_problem`)."""
+    """The problem of the first input version, by name, that is withdrawn (`_input_refusal`), or
+    `None`."""
     with store.transaction() as tx:
         for _, version in sorted(versions.items()):
-            withdrawal = v2_versions.get_withdrawal(tx, version.version_id)
-            if withdrawal is not None:
-                return blocked_build_problem(
-                    tx, job.dataset, read_at=job.claimed_at
-                ) or job_withdrawal_problem(tx, withdrawal, subject=version.version_id)
+            if (problem := _input_refusal(tx, version.version_id, job=job)) is not None:
+                return problem
     return None
+
+
+def _input_refusal(tx: Transaction, version_id: str, *, job: Job) -> Mapping[str, object] | None:
+    """The `410` that `job` fails with for its input `version_id`, or `None` where that is not
+    withdrawn. The block its takedown put on the dataset of `job` answers in its place
+    (`admission.build_refusal`)."""
+    if v2_versions.get_withdrawal(tx, version_id) is None:
+        return None
+    refusal = build_refusal(tx, job.dataset, version_id=version_id, read_at=job.claimed_at)
+    return None if refusal is None else refusal.problem
 
 
 def _recorded_versions(
@@ -1464,11 +1468,8 @@ def _fixed_version(
 ) -> InputVersion:
     dataset_id, version_id = value["dataset"], value["version"]
     with services.store.transaction() as tx:
-        if (withdrawal := v2_versions.get_withdrawal(tx, version_id)) is not None:
-            raise InputBuildFailed(
-                blocked_build_problem(tx, job.dataset, read_at=job.claimed_at)
-                or job_withdrawal_problem(tx, withdrawal, subject=version_id)
-            )
+        if (problem := _input_refusal(tx, version_id, job=job)) is not None:
+            raise InputBuildFailed(problem)
         row = v2_versions.get_version(tx, version_id)
         if row is None or row.dataset_id != dataset_id:
             raise InputBuildFailed(VERSION_GONE)

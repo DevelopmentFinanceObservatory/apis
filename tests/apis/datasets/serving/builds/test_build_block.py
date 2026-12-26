@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 
 from dfo_apis.datasets.identities import dataset_ids
+from dfo_apis.datasets.serving.builds.admission import build_refusal
 from dfo_apis.datasets.serving.builds.keeping import import_refusal
-from dfo_apis.datasets.serving.builds.publication import blocked_build_problem
 from dfo_apis.search.families.dataset_content import stored_names
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.specs.runtime import import_search_query, registry_bytes
@@ -138,12 +138,12 @@ def test_a_build_is_refused_by_a_block_on_the_same_content_from_the_same_source(
     """`plain` names no source, and its latest version read the World Development Indicators."""
     tx = _Transaction([blocked], {"plain": _WDI})
 
-    problem = blocked_build_problem(tx, dataset, read_at=None, sources=sources)
+    refusal = build_refusal(tx, dataset, sources=sources)
 
-    assert (problem is not None) is refused
-    if problem is not None:
-        assert (problem["status"], problem["code"]) == (410, "version_withdrawn")
-        assert _BLOCKED in str(problem["detail"])
+    assert (refusal is not None) is refused
+    if refusal is not None:
+        assert (refusal.problem["status"], refusal.problem["code"]) == (410, "version_withdrawn")
+        assert _BLOCKED in str(refusal.problem["detail"])
 
 
 @pytest.mark.parametrize(("dataset", "refused"), [("wdi", True), ("census", False)])
@@ -196,11 +196,11 @@ def test_a_definition_that_cannot_be_read_is_logged_once(
 
 def test_a_build_asks_one_question_while_nothing_is_blocked() -> None:
     tx = _Transaction([], {})
-    assert blocked_build_problem(tx, "plain", read_at=None) is None
+    assert build_refusal(tx, "plain") is None
     assert tx.statements == 1
 
 
 @pytest.mark.unbound_release
 def test_a_build_that_cannot_compare_contents_is_no_build_that_nothing_refuses() -> None:
     with pytest.raises(ReleaseNotBound):
-        blocked_build_problem(_Transaction(["wdi"], {}), "plain", read_at=None)
+        build_refusal(_Transaction(["wdi"], {}), "plain")

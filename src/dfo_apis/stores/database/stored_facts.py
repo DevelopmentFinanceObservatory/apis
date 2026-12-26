@@ -17,8 +17,9 @@ from `build_facts`.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -170,6 +171,49 @@ def stored_facts(
     }
 
 
+@dataclass(frozen=True, slots=True)
+class Statement:
+    """What a version states of its figures that another build of the same rows can state
+    otherwise: its `warnings`, the period that its `resolved_periods` show, how the check of its
+    amounts ended, and the places of its caution on base years. Every other member is bound to the
+    rows or to the files, which print it."""
+
+    warnings: Sequence[Mapping[str, object]] = ()
+    resolved_periods: Mapping[str, object] | None = None
+    check: CheckFacts | None = None
+    base_year_unchecked: BaseYearFacts | None = None
+
+    @classmethod
+    def of(cls, facts: Mapping[str, object]) -> Statement:
+        """The statement of the stored `facts`."""
+        build = build_facts(facts)
+        return cls(
+            warnings=cast("Sequence[Mapping[str, object]]", facts.get("warnings") or ()),
+            resolved_periods=cast("Mapping[str, object] | None", facts.get("resolved_periods")),
+            check=build.check,
+            base_year_unchecked=build.base_year_unchecked,
+        )
+
+    def over(self, facts: Mapping[str, object]) -> dict[str, object]:
+        """The stored `facts` with this statement in place of theirs. A member that this instance
+        does not know stays."""
+        of_build = BuildFacts(check=self.check, base_year_unchecked=self.base_year_unchecked)
+        build = cast("Mapping[str, object]", _in_format(facts).get(BUILD, {}))
+        stated = {"warnings": self.warnings or None, "resolved_periods": self.resolved_periods}
+        return {
+            **{name: value for name, value in facts.items() if name not in stated},
+            **{name: value for name, value in stated.items() if value is not None},
+            BUILD: {
+                **{
+                    name: value
+                    for name, value in build.items()
+                    if name not in ("check", "base_year_unchecked")
+                },
+                **of_build.document,
+            },
+        }
+
+
 def _in_format(facts: Mapping[str, object]) -> Mapping[str, object]:
     if (found := facts.get("facts_format")) != FACTS_FORMAT:
         raise StoredFactsError(f"the stored facts have facts_format {found}, not {FACTS_FORMAT}")
@@ -201,6 +245,7 @@ __all__ = [
     "BuildFacts",
     "CheckFacts",
     "ReportedYears",
+    "Statement",
     "StoredFactsError",
     "VariableFacts",
     "build_facts",

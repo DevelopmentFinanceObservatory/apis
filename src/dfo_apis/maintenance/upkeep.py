@@ -30,6 +30,7 @@ from dfo_apis.datasets.runtime.config import (
     DatasetsConfigError,
 )
 from dfo_apis.datasets.serving.builds import component_retention
+from dfo_apis.datasets.serving.builds.admission import build_refusal
 from dfo_apis.datasets.serving.builds.expiry import (
     delete_marked,
     delete_orphaned_registrations,
@@ -795,7 +796,7 @@ def stale_live_datasets(
     store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
 ) -> list[tuple[str, str]]:
     """The live datasets a build is due for (`staleness.dataset_build_reason`), oldest first, each
-    with the mode of that build (`staleness.due_mode`), regardless of holder kind. A dataset a block refuses (`dataset_blocks.refusing_block`) is
+    with the mode of that build (`staleness.due_mode`), regardless of holder kind. A dataset a block refuses (`admission.build_refusal`, by id alone, since this process can have no release) is
     left out, since no build of it publishes, and so is one whose next version would be refused again
     (`staleness.StaleReason.REFUSED`), unless a build has recorded a later release since
     (`v2_versions.newest_activation`). Of that one the check of the version it keeps is due
@@ -810,7 +811,7 @@ def stale_live_datasets(
             if head is None or head.dataset.latest_version is None:
                 continue
             reason = dataset_build_reason(tx, head, serving=None, now=now)
-            if reason is None or dataset_blocks.refusing_block(tx, dataset_id) is not None:
+            if reason is None or build_refusal(tx, dataset_id, by_content=False):
                 continue
             refusal = Refusal.of(head.dataset)
             if (
