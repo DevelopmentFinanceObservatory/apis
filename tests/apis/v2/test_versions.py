@@ -4,6 +4,7 @@ citation links' refusals (`citation_links`)."""
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -11,12 +12,22 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.citations import cite_as
+from dfo_apis.stores.database.stored_facts import (
+    BuildFacts,
+    CheckFacts,
+    StoredFactsError,
+    build_facts,
+    stored_facts,
+    written_variables,
+)
 from dfo_apis.stores.database.v2_versions import RecordedFile, Version, VersionSource
 from dfo_apis.v2.citation_links import citation_router, prefers_html
 from dfo_apis.v2.datasets import version_request
 from dfo_apis.v2.problems import ProblemError, include_routes, install_problem_handlers
 from dfo_apis.v2.runtime import RuntimeCell
-from dfo_apis.v2.versions import StoredFactsError, rebuild_request, version_facts, version_ref
+from dfo_apis.v2.versions import rebuild_request, version_facts, version_ref
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
+from tests.apis.v2.support import facts_of
 
 _DATASET = "spec_" + "d" * 32
 _CV = "cv_" + "c" * 32
@@ -36,7 +47,7 @@ def _version(**changes: object) -> Version:
         "read_at": _AT,
         "release": "rel_1",
         "release_read_at": _AT,
-        "facts": {"facts_format": 1, "rows_sha256": "0" * 64, "series": [], "series_total": 0},
+        "facts": facts_of(rows_sha256="0" * 64, series=[], series_total=0),
         "files": {"csv": RecordedFile(object_name="x/data.csv", bytes=3, sha256="a" * 64)},
         "manifest": {"trace": _MANIFEST_TRACE},
     }
@@ -59,7 +70,7 @@ def test_each_warning_has_the_severity_of_the_contract():
         {"code": "enrichment_unavailable", "severity": "warn", "detail": "Names not read."},
         {"code": "undeclared", "severity": "info", "detail": "A later code."},
     ]
-    version = _version(facts={"facts_format": 1, "warnings": kept})
+    version = _version(facts=facts_of(warnings=kept))
 
     assert _body(version)["warnings"] == [
         kept[0] | {"severity": "warn"},
@@ -72,7 +83,7 @@ def test_each_warning_has_the_severity_of_the_contract():
 def test_the_body_renders_the_trace_from_the_row_with_the_stored_marker():
     body = _body(_version())
 
-    assert body["facts_format"] == 1
+    assert body["facts_format"] == 2
     assert body["trace"] == {
         "release": "rel_1",
         "sources": [{"source": "crs", "revision": "r9", "known_by": "release"}],
@@ -81,6 +92,27 @@ def test_the_body_renders_the_trace_from_the_row_with_the_stored_marker():
     }
     assert body["dataset"] == {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"}
     assert body["cite_as"] == f"{_SITE}/v/{_CV}" == cite_as(_CV, site=_SITE + "/")
+
+
+def test_the_body_has_every_stored_member_but_what_the_build_keeps_for_itself():
+    kept = BuildFacts(
+        check=CheckFacts(rules=1, tries=1, tried_under=2, tried_at=_AT),
+        variables=written_variables(
+            steps={"ops_a": "gap"}, amounts={"ops_b": SeriesAmount("local", "constant")}
+        ),
+        years_reported={},
+        keeps_amounts=True,
+    )
+    document = stored_facts(
+        rows_sha256="0" * 64, coverage={}, series=[], files={}, sentence="Aid", build=kept
+    )
+    stored = json.loads(json.dumps(document))
+
+    body = _body(_version(facts=stored))
+
+    assert body["sentence"] == "Aid"
+    assert stored.keys() - body.keys() == {"build"}
+    assert build_facts(stored) == kept
 
 
 def test_a_derived_version_states_its_inputs_and_no_trace():
@@ -96,15 +128,15 @@ def test_a_derived_version_states_its_inputs_and_no_trace():
     "facts",
     [
         {"series": []},
-        {"facts_format": 2, "series": []},
-        {"facts_format": 1, "trace": {"stale": True}, "series": []},
-        {"facts_format": 1, "inputs": {"old": "x"}, "series": []},
+        {"facts_format": 1, "series": []},
     ],
-    ids=["unmarked", "other-format", "stored-trace", "stored-inputs"],
+    ids=["unmarked", "other-format"],
 )
 def test_stored_facts_in_a_shape_no_writer_stores_fail_the_read(facts):
     with pytest.raises(StoredFactsError):
         _body(_version(facts=facts))
+    with pytest.raises(StoredFactsError):
+        build_facts(facts)
 
 
 @pytest.mark.parametrize(

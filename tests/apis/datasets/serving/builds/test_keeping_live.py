@@ -106,6 +106,7 @@ from tests.apis.stores.database.live_database import (
     database_name,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import facts_of
 from tests.spec_kit_bundle import require_catalogue_dir
 
 pytestmark = [
@@ -162,7 +163,7 @@ def _publish(
         read_at=now,
         release="0" * 64,
         release_read_at=now,
-        facts={},
+        facts=facts_of(),
         files=files,
         expires_at=expires_at if expires_at is not None else now + timedelta(days=30),
     )
@@ -2085,7 +2086,7 @@ def test_a_v1_door_that_missed_finds_a_version_another_store_publishes_next_with
         read_at=datetime.now(UTC),
         release=None,
         release_read_at=datetime.now(UTC),
-        facts={},
+        facts=facts_of(),
         files={"csv": v2.RecordedFile(object_name="x", bytes=1, sha256="0" * 64)},
     )
     missed = _get(clients, door, unknown)

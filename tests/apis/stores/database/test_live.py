@@ -161,6 +161,7 @@ from tests.apis.stores.database.live_database import (  # noqa: F401  (`live_dat
     live_database,
 )
 from tests.apis.stores.specs.conftest import minimal_identity, shape_for
+from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_PROVENANCE,
@@ -3011,8 +3012,8 @@ def test_delete_terminal_keeps_a_failed_file_job_while_its_version_row_exists(li
         tx.execute(
             "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
             "release_read_at, facts, files) "
-            "VALUES (%s, %s, now(), now(), 'rel', now(), '{}', '{}')",
-            (live_cv, dataset),
+            "VALUES (%s, %s, now(), now(), 'rel', now(), %s, '{}')",
+            (live_cv, dataset, facts_of()),
         )
         for id, state, kind, fingerprint in rows:
             tx.execute(
@@ -4131,8 +4132,8 @@ def test_a_unit_an_unfinished_keep_charged_reads_as_held_until_it_is_kept_under_
         tx.execute(
             "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
             "release_read_at, facts, files) "
-            "VALUES (%s, %s, now(), now(), 'rel', now(), '{}', '{}')",
-            (version, dataset),
+            "VALUES (%s, %s, now(), now(), 'rel', now(), %s, '{}')",
+            (version, dataset, facts_of()),
         )
         charged_at = ledger.spend_units_in(tx, [spend], clock=lambda: _CLAIMED_AT)
         tx.execute(

@@ -19,6 +19,7 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _enrichment
 from tests.apis.datasets.analysis.builds.test_tree import _counts, _measures_by_place
 from tests.apis.datasets.frames.test_groupby import _profile
+from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 type _Steps = Sequence[Mapping[str, Any]]
@@ -73,7 +74,7 @@ class _Datasets(StoredVersions):
                     else {each: _version(each).version_id for each in self.read_by(name)},
                     resolved_periods=None,
                     manifest=None if base is None else {"trace": _counts([base])},
-                    facts={},
+                    facts=facts_of(),
                 ),
             )
         return self.versions[version_id]

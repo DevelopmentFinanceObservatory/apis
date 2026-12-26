@@ -31,6 +31,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC2A, DAC2A_BI
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_amount
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import write_canonical_frame
+from tests.apis.v2.support import facts_of
 
 _DATASET = "spec_" + "1" * 32
 _VERSION = "cv_" + "2" * 32
@@ -81,7 +82,7 @@ def _stored(frame: Frame) -> tuple[BytesIO, Version]:
         read_at=_TIME,
         release=None,
         release_read_at=_TIME,
-        facts={},
+        facts=facts_of(),
         files={
             "parquet": RecordedFile("frame.parquet", len(data), hashlib.sha256(data).hexdigest())
         },
@@ -497,7 +498,7 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
     parent = "cv_" + "4" * 32
     root = "cv_" + "5" * 32
     version = replace(
-        version, inputs={"input": parent}, facts={"data_built_at": "2020-01-02T00:00:00+00:00"}
+        version, inputs={"input": parent}, facts=facts_of(data_built_at="2020-01-02T00:00:00+00:00")
     )
 
     borrowed = []

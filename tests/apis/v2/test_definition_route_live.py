@@ -52,7 +52,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import facts_of, schema_errors
 from tests.apis.v2.test_versions_live import (
     _V2_DEFINITION,
     _enable_v2_identity,
@@ -618,7 +618,7 @@ def _version(store: LiveDatasetStore, dataset_id: str, version_id: str) -> None:
                 read_at=now,
                 release="release-1",
                 release_read_at=now,
-                facts={},
+                facts=facts_of(),
                 files={},
                 expires_at=now + timedelta(days=30),
             ),

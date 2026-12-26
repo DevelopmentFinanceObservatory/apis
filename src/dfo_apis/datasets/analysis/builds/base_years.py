@@ -3,13 +3,13 @@
 At some places nothing served tells whether two series in constant local currency are at the prices
 of one year (`series_prices.base_year_not_checked`). A step that combines them there is computed, and
 its version has one caution, which names every such place of its own steps and of the calculations it
-reads (`BASE_YEAR_UNCHECKED`). No route serves that member.
+reads (`stored_facts.BuildFacts.base_year_unchecked`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, cast
+from typing import Any
 
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
@@ -20,11 +20,8 @@ from dfo_apis.datasets.wire.shared_amounts import (
     AMOUNTS_OVERLAP_SEVERITY,
     base_year_unchecked_message,
 )
+from dfo_apis.stores.database.stored_facts import BaseYearFacts, build_facts
 from dfo_apis.stores.database.v2_versions import Version
-
-BASE_YEAR_UNCHECKED = "base_year_unchecked"
-"""The member of a version's facts with the `places` its caution is about, and the caution's
-`detail`."""
 
 
 def places_unchecked(
@@ -35,7 +32,7 @@ def places_unchecked(
     (`each_place_alone`) and names it, those are the places that have rows."""
     found = frozenset[str]().union(
         *(step.unsure_at for step in evaluation.steps),
-        *(_stated(version).get("places", ()) for version in inputs),
+        *(stated.places for version in inputs if (stated := _stated(version))),
     )
     if found and each_place_alone and PLACE_ROLE in evaluation.frame.columns:
         rows = evaluation.frame.table.column(PLACE_ROLE).unique().to_pylist()
@@ -58,15 +55,14 @@ def base_year_caution(
 def is_base_year_caution(warning: Mapping[str, Any], version: Version) -> bool:
     """Whether `warning`, of `version`, is its caution of a base year."""
     stated = _stated(version)
-    return bool(stated) and warning["detail"] == stated["detail"]
+    return stated is not None and warning["detail"] == stated.detail
 
 
-def _stated(version: Version) -> Mapping[str, Any]:
-    return cast("Mapping[str, Any]", version.facts.get(BASE_YEAR_UNCHECKED) or {})
+def _stated(version: Version) -> BaseYearFacts | None:
+    return build_facts(version.facts).base_year_unchecked
 
 
 __all__ = [
-    "BASE_YEAR_UNCHECKED",
     "base_year_caution",
     "is_base_year_caution",
     "places_unchecked",

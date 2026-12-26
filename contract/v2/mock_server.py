@@ -681,7 +681,7 @@ def facts(world: World, vid: str, entry: dict) -> dict:
     out = {
         "id": vid,
         "dataset": dataset_ref(sid),
-        "facts_format": 1,
+        "facts_format": 2,
         "cite_as": cite_as(vid),
         "built_at": entry["built_at"],
         "release": RELEASE,

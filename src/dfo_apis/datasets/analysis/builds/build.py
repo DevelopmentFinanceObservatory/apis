@@ -182,7 +182,6 @@ from dfo_apis.datasets.analysis.builds.absent_years import (
     years_in,
 )
 from dfo_apis.datasets.analysis.builds.base_years import (
-    BASE_YEAR_UNCHECKED,
     base_year_caution,
     is_base_year_caution,
     places_unchecked,
@@ -255,7 +254,7 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
     written_labels,
 )
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads, with_sums
-from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
+from dfo_apis.datasets.analysis.builds.written_by import written_by
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS, years_read
 from dfo_apis.datasets.analysis.counted_twice import (
     BuildReads,
@@ -310,7 +309,6 @@ from dfo_apis.datasets.serving.builds.build import (
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.serving.builds.facts import (
     CODES_WITHOUT_DATA,
-    FACTS_FORMAT,
     files_facts,
     frame_refs,
     preview_facts,
@@ -329,14 +327,10 @@ from dfo_apis.datasets.serving.builds.files import (
 from dfo_apis.datasets.serving.builds.keeping import file_location, lost_files
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.datasets.serving.builds.price_basis import (
-    KEEPS_AMOUNTS,
-    QUOTIENT_PRICES,
-    WRITTEN_AMOUNTS,
     NativePrices,
     prices_of,
     versions_under,
     with_written,
-    written_amounts,
 )
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
@@ -348,15 +342,12 @@ from dfo_apis.datasets.serving.builds.publication import (
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.unstated_parties import (
-    SUMS_COVER_YEARS,
-    TOTALS_LEFT_OUT,
-    YEARS_REPORTED,
     reads_without_totals,
     states_absent_years,
     unstated_parties,
 )
 from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
-from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.other_amounts import stored_amounts_caution
@@ -384,6 +375,14 @@ from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing, ObjectNam
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.stored_facts import (
+    BaseYearFacts,
+    BuildFacts,
+    ReportedYears,
+    build_facts,
+    stored_facts,
+    written_variables,
+)
 from dfo_apis.stores.database.v2_versions import (
     FileFormat,
     Lineage,
@@ -636,9 +635,10 @@ class Recorded:
         if version is None:
             return cls()
         keeps = not reads_without_totals(version.facts)
-        reported = cast("ReportedYears", version.facts.get(YEARS_REPORTED) or {})
-        states = YEARS_REPORTED in version.facts
-        cover = SUMS_COVER_YEARS in version.facts
+        built = build_facts(version.facts)
+        reported = built.years_reported or {}
+        states = built.years_reported is not None
+        cover = built.sums_cover_years
         resolved_periods = cast("Mapping[str, Any] | None", version.resolved_periods)
         if not resolved_periods:
             return cls(
@@ -658,14 +658,6 @@ class Recorded:
             growth_from=dict(resolved_periods.get("from") or {}),
             document=dict(resolved_periods),
         )
-
-
-type ReportedYears = Mapping[str, Mapping[str, Sequence[Sequence[int]]]]
-"""The runs of years in which each donor reported, by base version and the donors of a line, an
-empty name for every donor of the dataset, and those in which any donor has an amount under the
-codes of a line, by the codes (`absent_years.YEARS_REPORTED`). Beside them is the run from the first
-to the last year in which each recipient had aid, by its id after `absent_years.RECEIVED`, empty
-where not known."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -2091,44 +2083,13 @@ class StoredVersions:
                 version = self.version(self.root_versions.get(content, content))
                 if not version.inputs:
                     continue
-                found |= self._amounts_in(version)
+                found |= build_facts(version.facts).written_amounts
                 ref = version.dataset_id
             else:
                 pending.extend(node["inputs"].values())
                 ref = bare_dcid(node["frame"]["spec_id"])
             if (amount := self._prices_under(node).declared) is not None:
                 found[ref] = amount
-        return found
-
-    def _amounts_in(self, version: Version) -> dict[str, SeriesAmount]:
-        """What the variables that calculations wrote in the stored derived `version` are amounts
-        in, by id: as its build recorded them, or, for a version stored without this record, from
-        its definition's steps and the step it records for each id (`written_by`). The id of a
-        version that records neither has none."""
-        if WRITTEN_AMOUNTS in version.facts:
-            return written_amounts(version)
-        steps = {step["as"]: step for step in self._definition(version.dataset_id)["steps"]}
-
-        def prices(name: str) -> NativePrices:
-            if name not in steps:
-                return self._native_prices(version.inputs[name])
-            step = steps[name]
-            under = NativePrices()
-            for side in ("input", "of"):
-                if side in step:
-                    under |= prices(step[side])
-            # The per cent of a share is no native unit.
-            return replace(under, in_percent=False) if verb_of(step) == "share_of" else under
-
-        found: dict[str, SeriesAmount] = {}
-        for version_id in version.inputs.values():
-            read = self.version(version_id)
-            if read.inputs:
-                found |= self._amounts_in(read)
-        stored = cast("Mapping[str, str]", version.facts.get(WRITTEN_BY) or {})
-        for ref, name in stored.items():
-            if (amount := prices(name).declared) is not None:
-                found[bare_dcid(ref)] = amount
         return found
 
     def _prices_under(self, tree: Mapping[str, Any]) -> NativePrices:
@@ -3150,24 +3111,6 @@ def build_derived(
             if fenced_withdrawal(services.store, version_id, inputs=input_ids, build=build) is None:
                 raise
             return _Withdrawn(version_id=version_id, sources=sources)
-        facts = derived_facts(
-            chunks,
-            rows_sha256=rows_sha256,
-            fields=row_fields,
-            files=files,
-            release=release.release_id,
-            resolved=resolved,
-            continuing=continuing,
-            price_basis=price_basis,
-        )
-        if keeps_amounts:
-            facts[KEEPS_AMOUNTS] = True
-        if not recorded.keeps_unstated_totals:
-            facts[TOTALS_LEFT_OUT] = [labelled(party, fields) for party in totals]
-        if recorded.version_id is None or recorded.states_years:
-            facts[YEARS_REPORTED] = source.years_reported
-        if recorded.sums_cover_years:
-            facts[SUMS_COVER_YEARS] = True
         sides = Sides(
             definition["steps"],
             measure_names(measured, fields=fields),
@@ -3190,10 +3133,11 @@ def build_derived(
             if stored_fault is None
             else [stored_fault_caution(STORED_FAULTS[stored_fault.code.value])]
         )
+        base_year = None
         if unchecked_at:
             two_series = len(frozenset().union(*words.held.values())) == 2
             caution = base_year_caution(unchecked_at, fields=fields, two_series=two_series)
-            facts[BASE_YEAR_UNCHECKED] = {"places": unchecked_at, "detail": caution["detail"]}
+            base_year = BaseYearFacts(places=unchecked_at, detail=cast("str", caution["detail"]))
             of_units.append(caution)
         if early:
             of_units.append(currency_caution(early, fields=fields))
@@ -3224,27 +3168,40 @@ def build_derived(
         warnings += source.passed_on(
             definition, versions=versions, lines=lines, own=warnings, sides=sides, years=years
         )
-        if warnings:
-            facts["warnings"] = reader_words.zero_years_said_once(warnings)
         with services.store.transaction() as tx:
             stored = v2_versions.get_version(tx, version_id)
-        if of_steps:
-            facts[WRITTEN_BY] = of_steps
-        if quotient_at is not None:
-            facts[QUOTIENT_PRICES] = quotient_at
-        if written:
-            facts[WRITTEN_AMOUNTS] = {
-                ref: {name: value for name, value in asdict(amount).items() if value is not None}
-                for ref, amount in written.items()
-            }
-        facts[AMOUNTS_CHECK] = AmountsCheck.after(
+        check = AmountsCheck.after(
             stored,
             settled=not open_again(
                 computed.evaluation, asked=asked, all_defined=unlisted is not None
             )
             and not unchecked
             and not source.follows_open(definition, versions),
-        ).document
+        )
+        states_years = recorded.version_id is None or recorded.states_years
+        facts = derived_facts(
+            chunks,
+            rows_sha256=rows_sha256,
+            fields=row_fields,
+            files=files,
+            release=release.release_id,
+            resolved=resolved,
+            continuing=continuing,
+            price_basis=price_basis,
+            warnings=reader_words.zero_years_said_once(warnings),
+            party_totals_left_out=None
+            if recorded.keeps_unstated_totals
+            else [labelled(party, fields) for party in totals],
+            build=BuildFacts(
+                check=check.stated,
+                variables=written_variables(steps=of_steps, amounts=written),
+                years_reported=source.years_reported if states_years else None,
+                sums_cover_years=recorded.sums_cover_years,
+                keeps_amounts=keeps_amounts,
+                quotient_prices=quotient_at,
+                base_year_unchecked=base_year,
+            ),
+        )
         return BuiltVersion(
             dataset_id=job.dataset,
             version_id=version_id,
@@ -4047,13 +4004,17 @@ def derived_facts(
     resolved: Mapping[str, Any] | None,
     continuing: Sequence[ContinuedSeries] = (),
     price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None,
+    warnings: Sequence[Mapping[str, object]] = (),
+    party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
+    build: BuildFacts | None = None,
 ) -> dict[str, object]:
-    """The facts of a derived version, read from its frame. They state the rows, the first,
-    latest, lowest and highest values of every line, and the span of its periods. They state
+    """The facts of a derived version (`stored_facts`), read from its frame. They state the rows,
+    the first, latest, lowest and highest values of every line, and the span of its periods. They state
     the preview, the files and the resolved periods, with every `growth` start the
     build chose. A row `continuing` admits folds into the `series` entry it continues and into
     `series_total` (`facts.folded_series`). `price_basis` gives that of its native units of money
-    by `stat_var` (`StoredVersions.amounts_basis`)."""
+    by `stat_var` (`StoredVersions.amounts_basis`). `party_totals_left_out` are the group totals its
+    inputs were read without, `None` for a version computed over them."""
     statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
     for chunk in chunks():
@@ -4064,26 +4025,27 @@ def derived_facts(
         finished.data, fields=fields, price_basis=price_basis, continuing=continuing
     )
     span = finished.figures.span
-    facts: dict[str, object] = {
-        "facts_format": FACTS_FORMAT,
-        "release": release,
-        "rows_sha256": rows_sha256,
-        "coverage": {
+    return stored_facts(
+        release=release,
+        rows_sha256=rows_sha256,
+        coverage={
             "from": _year(span[0]) if span else None,
             "to": _year(span[1]) if span else None,
             "series": finished.figures.series,
             "rows": rows,
         },
-        "series": series,
-        "series_total": len(series),
-        "preview": preview_facts(*preview_rows(chunks), fields=fields),
-        "files": files_facts(files),
-    }
-    if resolved is not None:
-        facts["resolved_periods"] = {
+        series=series,
+        preview=preview_facts(*preview_rows(chunks), fields=fields),
+        files=files_facts(files),
+        resolved_periods=None
+        if resolved is None
+        else {
             key: resolved[key] for key in ("period", "rule", "left_out", "from") if key in resolved
-        }
-    return facts
+        },
+        warnings=warnings,
+        party_totals_left_out=party_totals_left_out,
+        build=build,
+    )
 
 
 def _year(period: str | None) -> int | None:

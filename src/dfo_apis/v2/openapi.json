@@ -200,8 +200,8 @@
    "x-cause": "The cause that a new build of the same steps is refused with. Present only where the value surely counts amounts twice, in a version stored before such a step was refused, and no new calculation reads such a version.",
    "x-periods": "Of one series added over years, the first two of the years added. Of one amount that two sums added to each other both have, every period of it.",
    "x-inputs": "The names of the inputs whose rows have the series. Absent where the warning comes from an input, whose own definition has other names.",
-   "x-members": "The two series a value adds up, averages or takes away although both include the same amounts, or may. The first includes the other where one of them does. One node where a value adds the years of one series. The part and then the whole where a share may not be of a whole that has its part, which are one node twice where the two sides have the same series. Each is a node of the graph under its own name, which can differ from what detail calls the amount, so a client uses members for ids and shows amounts or detail. A version built before amounts was stated names a share of one series once. Absent, with every other param, where the check could not be made.",
-   "x-amounts": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, and in a version built before amounts was stated.",
+   "x-members": "The two series a value adds up, averages or takes away although both include the same amounts, or may. The first includes the other where one of them does. One node where a value adds the years of one series. The part and then the whole where a share may not be of a whole that has its part, which are one node twice where the two sides have the same series. Each is a node of the graph under its own name, which can differ from what detail calls the amount, so a client uses members for ids and shows amounts or detail. Absent, with every other param, where the check could not be made.",
+   "x-amounts": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount.",
    "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known."
   },
   "currency_not_yet_shared": {
@@ -490,7 +490,7 @@
     "codes",
     "code_count"
    ],
-   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. codes_without_data where a calculation adds up the codes of a definition and the source has no figure of some of them for some parties, and does not say whether that means zero. figures_known_wrong where figures of some places were left out because they are known to differ from their publisher's own. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.",
+   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. codes_without_data where a calculation adds up the codes of a definition and the source has no figure of some of them for some parties, and does not say whether that means zero. figures_known_wrong where figures of some places were left out because they are known to differ from their publisher's own. Absent on an answer, and on a version kept from a saved /api dataset, whose record does not say. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.",
    "x-places": "With places_without_data, the first five of the places the definition names that the source has no data for. With figures_known_wrong, the first five of the places whose figures were left out in one or more years, each with those years in years. A calculation states only the years it reads of an input that is a dataset. With codes_without_data, the first five of the places or parties that lack a code in one or more years.",
    "x-combinations": "With codes_without_data, in place of places where the rows have several members of more than one role, the first five combinations of members that lack a code in one or more years.",
    "x-count": "With places_without_data or figures_known_wrong, how many such places there are. With codes_without_data, how many places or combinations lack a code.",
@@ -503,7 +503,7 @@
     "places",
     "count"
    ],
-   "x-places": "The first 20 places with figures that are served and known to differ from their publisher's own by more than 3%, each with those years in years. A calculation states only the years it reads of an input that is a dataset. A version built before the years were stated names them in detail alone.",
+   "x-places": "The first 20 places with figures that are served and known to differ from their publisher's own by more than 3%, each with those years in years. A calculation states only the years it reads of an input that is a dataset.",
    "x-count": "How many such places there are."
   },
   "empty_result": {
@@ -6202,7 +6202,7 @@
         "type": "array",
         "minItems": 1,
         "maxItems": 2,
-        "description": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, as where it says two series, and in a problem stored before amounts was stated.",
+        "description": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, as where it says two series.",
         "items": {
          "type": "string"
         }
@@ -12241,180 +12241,6 @@
      }
     }
    },
-   "StoredVersionFacts": {
-    "type": "object",
-    "additionalProperties": false,
-    "description": "The facts as the build stores them, which no route serves. Route 8 and route 10 render VersionFacts from them at read, adding id, dataset and built_at, files from the version's recorded files, retention and expires_at, cite_as, and trace and inputs from the version's recorded manifest and inputs. Every stored document carries facts_format 1 and holds none of the members added at read.",
-    "required": [
-     "rows_sha256",
-     "facts_format",
-     "coverage",
-     "series",
-     "series_total",
-     "files"
-    ],
-    "properties": {
-     "facts_format": {
-      "const": 1
-     },
-     "data_built_at": {
-      "$ref": "#/components/schemas/DataBuiltAt"
-     },
-     "release": {
-      "$ref": "#/components/schemas/ReleaseId"
-     },
-     "sentence": {
-      "type": "string"
-     },
-     "rows_sha256": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/rows_sha256"
-     },
-     "coverage": {
-      "$ref": "#/components/schemas/Coverage"
-     },
-     "series": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/series"
-     },
-     "series_total": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/series_total"
-     },
-     "preview": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/preview"
-     },
-     "citation": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/citation"
-     },
-     "files": {
-      "$ref": "#/components/schemas/StoredFiles"
-     },
-     "dimensions": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/dimensions"
-     },
-     "warnings": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/warnings"
-     },
-     "party_totals_left_out": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/party_totals_left_out"
-     },
-     "amounts_check": {
-      "type": "object",
-      "description": "Of a derived version, how the check that no value counts an amount twice ended. rules is the version of the rules it was made under. tries is how many builds left it open for a cause that a later one may not meet, absent where the last one settled it.",
-      "required": [
-       "rules"
-      ],
-      "additionalProperties": false,
-      "properties": {
-       "rules": {
-        "type": "integer",
-        "minimum": 1
-       },
-       "tries": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 3
-       },
-       "tried_under": {
-        "type": "integer",
-        "minimum": 1,
-        "description": "The version of the rules that the tries were made under."
-       },
-       "tried_at": {
-        "type": "string",
-        "format": "date-time",
-        "description": "The time of the last try."
-       }
-      }
-     },
-     "keeps_amounts": {
-      "const": true,
-      "description": "Of a derived version, that every step of it and of the versions under it gives amounts of what its inputs are amounts of, so a value with no unit is one too. Absent where a step can give another value, such as a ratio or a position."
-     },
-     "quotient_prices": {
-      "enum": [
-       "current",
-       "constant"
-      ],
-      "description": "Of a derived version whose rows divide amounts in native units of money, the prices of those units. Absent where they are several or not known."
-     },
-     "written_amounts": {
-      "type": "object",
-      "description": "Of a derived version, the currency and prices of the amounts under each computed variable, by the variable's id. A variable computed from amounts of several kinds, or of a kind not known, has none.",
-      "propertyNames": {
-       "pattern": "^(ops|spec)_[0-9a-f]{32}$"
-      },
-      "additionalProperties": {
-       "type": "object",
-       "required": [
-        "currency",
-        "prices"
-       ],
-       "additionalProperties": false,
-       "properties": {
-        "currency": {
-         "enum": [
-          "USD",
-          "international",
-          "local",
-          "not_known"
-         ]
-        },
-        "prices": {
-         "enum": [
-          "current",
-          "constant",
-          "not_known"
-         ]
-        },
-        "collection": {
-         "type": "string"
-        },
-        "base_year": {
-         "type": "integer"
-        }
-       }
-      }
-     },
-     "sums_cover_years": {
-      "type": "boolean",
-      "const": true,
-      "description": "Of a derived version, that the period of a sum over years reaches over the years without a row that are next to those with one and count as zero for every line it adds, as years_reported states them. A version without this member has the period of the years with a row alone."
-     },
-     "years_reported": {
-      "type": "object",
-      "description": "Of a derived version, the years in which donors reported aid, which a mean, a lowest value, or a total over years of aid, or a growth in its first or last year, counts as zero where a line has no row, as the first and last year of each run. They are by the version that has the amounts, then by the ids of the donors, an empty name for every donor. Where a line has some of the codes of that version, an entry by the ids of those codes has the years in which any donor has an amount under them, and a year counts only where both have it. An entry by \"to \" and the id of a recipient has the first and last year of aid to it in any table of the same publisher, and no year outside them counts. It is empty for a recipient the tables do not list, and absent from a version that did not read it. Empty where no step counts such a year. A version without this member read the years with a row alone.",
-      "propertyNames": {
-       "pattern": "^cv_[0-9a-f]{32}$"
-      },
-      "additionalProperties": {
-       "type": "object",
-       "additionalProperties": {
-        "type": "array",
-        "items": {
-         "type": "array",
-         "minItems": 2,
-         "maxItems": 2,
-         "items": {
-          "type": "integer"
-         }
-        }
-       }
-      }
-     },
-     "written_by": {
-      "type": "object",
-      "description": "Of a derived version, the name of the step that wrote the rows under each computed variable, by the variable's id. A component names its variables by it.",
-      "propertyNames": {
-       "pattern": "^ops_[0-9a-f]{32}$"
-      },
-      "additionalProperties": {
-       "type": "string"
-      }
-     },
-     "resolved_periods": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/resolved_periods"
-     }
-    }
-   },
    "VersionFactsBase": {
     "type": "object",
     "required": [
@@ -12426,7 +12252,7 @@
      "series_total",
      "files"
     ],
-    "description": "Members common to VersionFacts and StoredVersionFacts.",
+    "description": "What a version states of its rows and of how they were made, on route 8, on route 10 and in a tool's answer.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/VersionId"
@@ -12437,7 +12263,7 @@
      "facts_format": {
       "type": "integer",
       "minimum": 1,
-      "description": "The format of the stored facts the body is rendered from."
+      "description": "The format of a version's facts. Every version the service serves has the same one."
      },
      "cite_as": {
       "type": "string",
@@ -12633,7 +12459,7 @@
      },
      "warnings": {
       "type": "array",
-      "description": "The cautions of this version. A calculation states those of its own build first, then each caution of its inputs that holds for the rows it reads, once, with the names of those inputs in the warning's inputs. A version built before cautions were passed on states its own alone, and so does a calculation over one, so read the warnings of each version in inputs for those.",
+      "description": "The cautions of this version. A calculation states those of its own build first, then each caution of its inputs that holds for the rows it reads, once, with the names of those inputs in the warning's inputs.",
       "items": {
        "$ref": "#/components/schemas/Warning"
       }
@@ -12653,7 +12479,7 @@
      },
      "party_totals_left_out": {
       "type": "array",
-      "description": "Of a version of a definition with party_totals left_out, the entries it left out. Of a derived version, the group totals its inputs were read without, empty where there were none. A derived version without this member was computed with every group total of the parties its inputs leave unstated.",
+      "description": "Of a version of a definition with party_totals left_out, the entries it left out. Of a derived version, the group totals its inputs were read without, empty where there were none.",
       "items": {
        "$ref": "#/components/schemas/LabelledNode"
       }
@@ -12856,39 +12682,6 @@
      },
      "bundle": {
       "$ref": "#/components/schemas/FileLink"
-     }
-    }
-   },
-   "StoredFiles": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "csv",
-     "parquet"
-    ],
-    "properties": {
-     "csv": {
-      "$ref": "#/components/schemas/StoredFileDigest"
-     },
-     "parquet": {
-      "$ref": "#/components/schemas/StoredFileDigest"
-     }
-    }
-   },
-   "StoredFileDigest": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "bytes",
-     "sha256"
-    ],
-    "properties": {
-     "bytes": {
-      "type": "integer",
-      "minimum": 0
-     },
-     "sha256": {
-      "type": "string"
      }
     }
    },
@@ -15085,7 +14878,7 @@
      "caveats": {
       "type": "array",
       "maxItems": 50,
-      "description": "What to keep in mind. A caveat that repeats one of the component's warnings has the code of that warning as its kind and its detail as its text, and appears once. A warning that the figures are not in the unit stated for them, unit_not_as_stated or, on an older version, unit_conversion_unavailable, is always among the caveats.",
+      "description": "What to keep in mind. A caveat that repeats one of the component's warnings has the code of that warning as its kind and its detail as its text, and appears once. A warning that the figures are not in the unit stated for them, unit_not_as_stated or unit_conversion_unavailable, is always among the caveats.",
       "items": {
        "type": "object",
        "required": [
@@ -15180,7 +14973,7 @@
       "items": {
        "type": "string"
       },
-      "description": "The members that are unknown, as dotted paths into this description. An item of a list is named by its place from 0, and a step by its id. A version made before its description was stored has steps without counts, and each count it lacks is named here."
+      "description": "The members that are unknown, as dotted paths into this description. An item of a list is named by its place from 0, and a step by its id. A version with no stored description has steps without counts, and each count it lacks is named here."
      },
      "built_from": {
       "type": "object",

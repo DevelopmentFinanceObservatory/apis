@@ -27,10 +27,10 @@ a year. A value that a step chose, divided or compared can be missing for anothe
 amount whose conversion has no deflator or rate.
 
 A version records the years its donors reported and its codes were in use, and the first and last
-year of aid of its recipients (`YEARS_REPORTED`), so a rebuild of it repeats its figures. A version without that member read the years with a row
-alone, and so does its rebuild, while its dataset is built again
-(`staleness.StaleReason.ABSENT_YEARS`). The same holds for the period of its totals and the member
-`SUMS_COVER_YEARS`.
+year of aid of its recipients (`stored_facts.BuildFacts.years_reported`), so a rebuild of it repeats
+its figures. A version without that member read the years with a row alone, and so does its rebuild,
+while its dataset is built again (`staleness.StaleReason.ABSENT_YEARS`). The same holds for the
+period of its totals and `BuildFacts.sums_cover_years`.
 """
 
 from __future__ import annotations
@@ -49,7 +49,6 @@ from dfo_analysis_engine.vocabulary.place_type import party_roles_on
 from dfo_apis.datasets.analysis.builds.absent_codes import ComputedTree
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.datasets.frames.groupby import bare_dcid
-from dfo_apis.datasets.serving.builds.unstated_parties import YEARS_REPORTED
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.code_index.model.declarations import (
     ABSENT_YEARS_READ_ZERO,
@@ -363,7 +362,6 @@ def years_in(found: Sequence[Sequence[int]]) -> frozenset[int]:
 
 
 __all__ = [
-    "YEARS_REPORTED",
     "BaseRead",
     "Codes",
     "base_read",

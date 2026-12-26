@@ -50,6 +50,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import facts_of
 from tests.apis.v2.test_versions_live import _enable_v2_identity
 
 pytestmark = [
@@ -406,7 +407,7 @@ def _define(
                 read_at=built,
                 release="0" * 64,
                 release_read_at=built,
-                facts={},
+                facts=facts_of(),
                 files={},
                 **{"expires_at": now - timedelta(days=370), **(fields if i == 0 else {})},
             )
@@ -577,7 +578,7 @@ def _derive_from(store: LiveDatasetStore, version_id: str, *, of: str) -> str:
                 read_at=now,
                 release="0" * 64,
                 release_read_at=now,
-                facts={},
+                facts=facts_of(),
                 files={},
                 inputs={"a": version_id},
                 expires_at=now - timedelta(days=370),

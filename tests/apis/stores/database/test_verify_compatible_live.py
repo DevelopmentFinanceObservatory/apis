@@ -36,6 +36,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
     live_params,
 )
+from tests.apis.v2.support import facts_of
 
 pytestmark = [
     pytest.mark.live,
@@ -139,7 +140,7 @@ def _v2_version(tx: Transaction) -> None:
             read_at=_T0,
             release="rel-20261201-001",
             release_read_at=_T0,
-            facts={"rows_sha256": "5e0d"},
+            facts=facts_of(rows_sha256="5e0d"),
             files={"csv": v2.RecordedFile(object_name="working/1.csv", bytes=1, sha256="ab")},
             expires_at=_T0 + timedelta(days=30),
         ),

@@ -26,7 +26,7 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
 from tests.apis.search.support._fake_coverage import build_coverage_index
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import facts_of, schema_errors
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 
@@ -73,7 +73,7 @@ class _Aid(StoredVersions):
             dataset_id=_A.dataset_id,
             version_id=version_id,
             inputs={},
-            facts=self.facts or {},
+            facts=facts_of(**(self.facts or {})),
             manifest={"trace": {"resolved_stat_vars": [ref]}},
             release=self.built_under,
         )

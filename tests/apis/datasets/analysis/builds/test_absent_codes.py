@@ -48,7 +48,7 @@ from tests.apis.datasets.render.test_render_groupby_declaration import (
     _SOUTH,
     _ledger_index,
 )
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import facts_of, schema_errors
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _SCHOOLS = replace(_PURPOSE_HEALTH, dcid="dcid:CRSPurposeCode113", code="113", label="Schools")
@@ -192,7 +192,7 @@ def _stored(
             dataset_id=_A.dataset_id,
             version_id=_A.version_id,
             inputs={},
-            facts={"coverage": {"rows": frame.num_rows}},
+            facts=facts_of(coverage={"rows": frame.num_rows}),
             manifest={
                 "trace": {
                     "facets": [{"axis": "provenance", "ref": _LEDGER}],
@@ -499,7 +499,7 @@ def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
             dataset_id=stored.dataset_id,
             version_id=stored.version_id,
             inputs={"a": _A.version_id},
-            facts={"coverage": {"rows": base.rows(base.versions[_A.version_id])}},
+            facts=facts_of(coverage={"rows": base.rows(base.versions[_A.version_id])}),
             manifest=None,
         ),
     )

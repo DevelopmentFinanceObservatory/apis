@@ -34,6 +34,7 @@ from dfo_apis.v2.versions import decode_page_token
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from tests.apis.v2.support import facts_of
 
 
 def _parquet(rows: int, *, group_rows: int) -> io.BytesIO:
@@ -258,7 +259,7 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
     version = SimpleNamespace(
         version_id="cv_example",
         dataset_id="spec_example",
-        facts={},
+        facts=facts_of(),
         inputs={},
         manifest={"definition": {"identity": {"shape": {"measurement_qualifier": "Nominal"}}}},
     )

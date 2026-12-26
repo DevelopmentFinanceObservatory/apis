@@ -2,7 +2,7 @@
 
 A step of two sides writes its rows under an id that rests on the engine's version wherever the step
 reads another, so the definition alone does not give the id. The build has both and records them
-under `WRITTEN_BY` in the version's facts, which no route serves. A reader names the variables of a
+in the version's facts (`stored_facts.VariableFacts.step`). A reader names the variables of a
 `join` of two such steps by it.
 """
 
@@ -13,8 +13,6 @@ from typing import Any
 
 from dfo_apis.datasets.analysis.builds.tree import verb_of
 from dfo_apis.datasets.analysis.runner.requests import SLOTS
-
-WRITTEN_BY = "written_by"
 
 _WRITING = frozenset({"compare", "sum_of", "share_of", "quotient_of"})
 
@@ -40,4 +38,4 @@ def written_by(steps: Sequence[Mapping[str, Any]], tree: Mapping[str, Any]) -> d
     return found if walk(steps[-1]["as"], tree) else {}
 
 
-__all__ = ["WRITTEN_BY", "written_by"]
+__all__ = ["written_by"]

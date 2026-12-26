@@ -12,7 +12,7 @@ dataset has the title its version states (`facts.sentence`), then the label of w
 then the graph's name of its one variable. A calculation it reads is followed to its own steps.
 
 The id of a step is not made again from a definition, so a build records which step wrote each id
-(`written_by.WRITTEN_BY`). Where a `join` keeps the rows of two such steps and the version does not
+(`stored_facts.VariableFacts.step`). Where a `join` keeps the rows of two such steps and the version does not
 record it, each has both names, since either could be the wrong one.
 
 A row can have a code above others in its column, such as education beside primary education, where
@@ -35,7 +35,7 @@ import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
@@ -44,10 +44,10 @@ from pydantic import MISSING
 
 from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, by_items, by_words, is_level
 from dfo_apis.datasets.analysis.builds.reader_words import DATA
-from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.datasets.serving.builds.price_basis import series_prices
 from dfo_apis.datasets.serving.builds.publisher_names import LabelLookup, PublisherNames
+from dfo_apis.stores.database.stored_facts import build_facts
 from dfo_apis.stores.database.v2_versions import Naming, Version, get_namings
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.derived import bound_offset
@@ -795,7 +795,7 @@ def _naming(version: Version) -> Naming:
         dataset_id=version.dataset_id,
         inputs=version.inputs,
         sentence=sentence if isinstance(sentence, str) else None,
-        written_by=cast("Mapping[str, str]", version.facts.get(WRITTEN_BY) or {}),
+        written_by=build_facts(version.facts).written_by,
         resolved=resolved_variables(version),
     )
 

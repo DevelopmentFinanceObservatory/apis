@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 
-from dfo_apis.datasets.serving.builds.price_basis import DERIVE_DEPTH, KEEPS_AMOUNTS
+from dfo_apis.datasets.serving.builds.price_basis import DERIVE_DEPTH
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.stored_facts import build_facts
 from dfo_apis.stores.database.v2_versions import Version, get_namings
 from dfo_apis.stores.specs.reader import read_stored_definitions
 
@@ -24,13 +25,13 @@ def holds_ranks(version: Version, *, datasets: DatasetStore, deadline: float | N
     amounts, are none.
 
     `datasets` is not read for a version that is no calculation, nor for one whose steps all keep
-    amounts (`KEEPS_AMOUNTS`).
+    amounts (`BuildFacts.keeps_amounts`).
 
     Raises:
         DatasetStoreError: the store did not answer.
         SpecRegistryError, IdentityError: a definition cannot be read.
     """
-    if not version.inputs or version.facts.get(KEEPS_AMOUNTS) is True:
+    if not version.inputs or build_facts(version.facts).keeps_amounts:
         return False
     with datasets.transaction(deadline=deadline) as tx:
         return _ranks(tx, version.dataset_id, version.inputs, levels=DERIVE_DEPTH)

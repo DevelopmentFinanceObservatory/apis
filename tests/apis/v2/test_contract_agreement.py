@@ -161,7 +161,7 @@ def test_the_end_of_an_open_window_is_null_when_it_starts_after_the_clock_year(
         "id": f"cv_{'0' * 32}",
         "dataset": {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"},
         "built_at": "2026-12-16T12:00:00Z",
-        "facts_format": 1,
+        "facts_format": 2,
         "cite_as": f"https://developmentfinance.org/v/cv_{'0' * 32}",
         "rows_sha256": "0" * 64,
         "coverage": {"from": 2028, "to": 2030, "series": 1, "rows": 3},

@@ -34,7 +34,7 @@ from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds import publication, publisher_names
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
+from dfo_apis.datasets.serving.builds.facts import trace_facts
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,
     CSV_FILE,
@@ -67,6 +67,7 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.stored_facts import public_facts
 from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -107,7 +108,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.support import contract
+from tests.apis.v2.support import contract, facts_of, stored_facts_errors
 
 pytestmark = [
     pytest.mark.live,
@@ -239,7 +240,8 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
     """The stored facts, with the members the version row and route 8 add, validate against
     the contract's `VersionFacts`, every observed number is a row value, and the CSV has every
     enrichment column."""
-    facts = dict(version.facts)
+    assert not stored_facts_errors(version.facts)
+    facts = public_facts(version.facts)
     files = cast("dict[str, dict[str, object]]", facts["files"])
     assert files == {
         file_format: {
@@ -248,7 +250,7 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
         }
         for file_format in ("csv", "parquet")
     }
-    assert facts["facts_format"] == 1
+    assert facts["facts_format"] == 2
     body = facts | {
         "id": version.version_id,
         "dataset": {"id": version.dataset_id, "href": f"/v2/datasets/{version.dataset_id}"},
@@ -1590,12 +1592,7 @@ def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
         release="e" * 64,
         release_read_at=start - timedelta(hours=1),
         files={"csv": RecordedFile(object_name="cv/job.2/data.csv", bytes=2, sha256="1")},
-        facts={
-            "facts_format": FACTS_FORMAT,
-            "rows": 1,
-            "rows_sha256": "0" * 64,
-            "series": [{"label": "Kenya renamed"}],
-        },
+        facts=facts_of(rows=1, rows_sha256="0" * 64, series=[{"label": "Kenya renamed"}]),
         sources=sources,
         window_end={"window": {"end": "2024"}},
     )

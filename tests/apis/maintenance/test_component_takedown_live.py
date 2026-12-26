@@ -99,7 +99,7 @@ from tests.apis.stores.database.live_database import (
     connect_live,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.support import ComponentClient
+from tests.apis.v2.support import ComponentClient, facts_of
 from tests.apis.v2.test_component_write_routes_live import (
     SavedFrames,
     saved_card_reader,  # noqa: F401 (fixture)
@@ -3658,12 +3658,12 @@ def test_a_takedown_names_the_other_versions_of_its_data_and_what_draws_on_them(
             (unrelated, twin_dataset, "b", {}),
             (gone, _DATASET, "a", {}),
         ):
-            facts = {"rows_sha256": rows * 64}
+            facts = facts_of(rows_sha256=rows * 64)
             copy = replace(seed, version_id=version, dataset_id=dataset, facts=facts, inputs=inputs)
             v2_versions.insert_version(tx, copy)
         tx.execute(
             "UPDATE datasets.v2_version SET facts = %s WHERE id = ANY(%s)",
-            (json.dumps({"rows_sha256": "a" * 64}), [_INPUT, _DERIVED, _OTHER]),
+            (json.dumps(facts_of(rows_sha256="a" * 64)), [_INPUT, _DERIVED, _OTHER]),
         )
         tx.execute(
             "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
@@ -3768,7 +3768,7 @@ def _record_rows(store, rows):
         for version, digit in rows.items():
             tx.execute(
                 "UPDATE datasets.v2_version SET facts = %s WHERE id = %s",
-                (json.dumps({"rows_sha256": digit * 64}), version),
+                (json.dumps(facts_of(rows_sha256=digit * 64)), version),
             )
 
 
@@ -3867,7 +3867,7 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
     from dfo_apis.maintenance import upkeep
 
     with store.transaction() as tx:
-        tx.execute("UPDATE datasets.v2_version SET facts = '{}'")
+        tx.execute("UPDATE datasets.v2_version SET facts = %s", (json.dumps(facts_of()),))
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
 
     def broken(*args, **kwargs):
@@ -3970,7 +3970,7 @@ def _store_v2_frame(store, copies, dataset, version, data, *, variable=_POPULATI
                 dataset_id=dataset,
                 files=files,
                 inputs={},
-                facts={"rows_sha256": hashlib.sha256(version.encode()).hexdigest()},
+                facts=facts_of(rows_sha256=hashlib.sha256(version.encode()).hexdigest()),
                 manifest={"trace": _traced(variable)},
             ),
         )

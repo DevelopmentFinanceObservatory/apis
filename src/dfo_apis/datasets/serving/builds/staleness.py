@@ -106,8 +106,6 @@ from typing import TYPE_CHECKING, Any
 
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.unstated_parties import (
-    SUMS_COVER_YEARS,
-    YEARS_REPORTED,
     reads_without_totals,
     states_absent_years,
     unstated_parties,
@@ -121,6 +119,7 @@ from dfo_apis.datasets.serving.operations.jobs import rebuild_mode
 from dfo_apis.datasets.versions.manifests.excluded_series import serves_excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.stored_facts import build_facts
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
 from dfo_apis.stores.specs.inputs import resolved_datasets
 from dfo_apis.stores.specs.reader import read_stored_definitions
@@ -441,7 +440,8 @@ class _VersionReads:
     def averages_rows_alone(self, version: Version) -> bool:
         """Whether the derived `version` has a step whose figure or period a year without a row can
         change, and its facts do not say how it counts one (`analysis.builds.absent_years`)."""
-        if YEARS_REPORTED in version.facts and SUMS_COVER_YEARS in version.facts:
+        recorded = build_facts(version.facts)
+        if recorded.years_reported is not None and recorded.sums_cover_years:
             return False
         steps = (self._definition(version.dataset_id) or {}).get("steps") or ()
         return not states_absent_years(steps, version.facts)

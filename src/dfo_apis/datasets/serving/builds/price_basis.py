@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Final, cast
+from typing import Final, cast
 
 from dfo_frame_grammar import unit_cell_from_json
 
@@ -21,6 +21,7 @@ from dfo_apis.datasets.serving.reads.other_amounts import (
 )
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.stored_facts import BuildFacts, build_facts
 from dfo_apis.stores.database.v2_versions import Described, Version, described_under
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -39,20 +40,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
 from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, is_unnamed_currency
 from dfo_data_tools.materialise.output.projection import PriceBasis
 
-QUOTIENT_PRICES = "quotient_prices"
-"""The member of a derived version's facts with the prices of the native units its quotients
-divide, which no route serves. Its rows state the two units and not their prices."""
-
-WRITTEN_AMOUNTS = "written_amounts"
-"""The member of a derived version's facts with what each variable that a calculation wrote is an
-amount in, by the id of the variable, which no route serves. The id names no series."""
-
 _DATASET: Final = "spec_"
-
-KEEPS_AMOUNTS = "keeps_amounts"
-"""The member of a derived version's facts that says that every step of it and under it gives
-amounts of what its inputs are amounts of, which no route serves. Without it a value with no unit
-can be a ratio, a count or a position."""
 
 DERIVE_DEPTH: Final = 3
 """The most levels of versions under a derived one, the contract's `derive_depth` bound."""
@@ -298,7 +286,7 @@ def version_prices(
     withdrawn, or is more than `DERIVE_DEPTH` levels down, nor of any over more than
     `MOST_DESCRIBED` versions or with no store to read. An
     expired version keeps the prices it states. A derived version whose steps do not all keep
-    amounts (`KEEPS_AMOUNTS`) has no `unnamed` ones."""
+    amounts (`BuildFacts.keeps_amounts`) has no `unnamed` ones."""
     if not version.inputs:
         return prices_of([version], code_index)
     if datasets is None:
@@ -307,17 +295,9 @@ def version_prices(
     with datasets.transaction(deadline=deadline) as tx:
         rows = described_under(tx, ids, levels=DERIVE_DEPTH, most=MOST_DESCRIBED)
     prices = prices_of(versions_under(ids, read=lambda _level: rows).values(), code_index)
-    if isinstance(version, Version):
-        prices = with_written(prices, written_amounts(version))
-    keeps = isinstance(version, Version) and version.facts.get(KEEPS_AMOUNTS) is True
-    return prices if keeps else replace(prices, unnamed=False)
-
-
-def written_amounts(version: Version) -> dict[str, SeriesAmount]:
-    """What the variables that calculations wrote in `version` are amounts in, by id, as its build
-    recorded them (`WRITTEN_AMOUNTS`)."""
-    found = cast("Mapping[str, Mapping[str, Any]]", version.facts.get(WRITTEN_AMOUNTS) or {})
-    return {ref: SeriesAmount(**amount) for ref, amount in found.items()}
+    recorded = build_facts(version.facts) if isinstance(version, Version) else BuildFacts()
+    prices = with_written(prices, recorded.written_amounts)
+    return prices if recorded.keeps_amounts else replace(prices, unnamed=False)
 
 
 def with_written(prices: NativePrices, written: Mapping[str, SeriesAmount]) -> NativePrices:
@@ -455,17 +435,13 @@ def _one_place(identity: Mapping[str, object]) -> str | None:
 
 def quotient_prices(version: Version | None) -> PriceBasis | None:
     """The prices that the native sides of a quotient in `version` are at, as its build recorded
-    them (`QUOTIENT_PRICES`)."""
-    found = None if version is None else version.facts.get(QUOTIENT_PRICES)
-    return cast("PriceBasis", found) if found in ("current", "constant") else None
+    them."""
+    return None if version is None else build_facts(version.facts).quotient_prices
 
 
 __all__ = [
     "DERIVE_DEPTH",
-    "KEEPS_AMOUNTS",
     "MOST_DESCRIBED",
-    "QUOTIENT_PRICES",
-    "WRITTEN_AMOUNTS",
     "NativePrices",
     "native_prices",
     "priced_unit",
@@ -476,5 +452,4 @@ __all__ = [
     "version_prices",
     "versions_under",
     "with_written",
-    "written_amounts",
 ]

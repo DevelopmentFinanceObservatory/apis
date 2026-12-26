@@ -1,0 +1,210 @@
+"""The stored form of a version's facts: a `datasets.v2_version` row's `facts` column.
+
+`stored_facts` makes the document, and every writer goes through it: the build of a base version
+(`facts.version_facts`), the build of a derived one (`build.derived_facts`) and the import of a v1
+pin (`pin_migration.pinned_facts`). Publication adds the one member that only its transaction
+knows, `data_built_at`.
+
+The document holds `facts_format`, the members that routes 8 and 10 serve, and one member, `build`,
+that no route serves: what a build records for later builds and checks (`BuildFacts`).
+`public_facts` is the document without it, and `build_facts` reads it. Both refuse a document in
+another format.
+
+A new private member is a field of `BuildFacts`. Its writer sets the field and its reader takes it
+from `build_facts`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
+
+FACTS_FORMAT = 2
+"""The `facts_format` of every stored document."""
+
+BUILD = "build"
+"""The member of the document that holds `BuildFacts`."""
+
+type ReportedYears = Mapping[str, Mapping[str, Sequence[Sequence[int]]]]
+"""The years in which donors reported aid, as the first and last year of each run, by the base
+version that has the amounts, then by the ids of the donors, an empty name for every donor. An
+entry by the ids of codes has the years in which any donor has an amount under them. An entry by
+`absent_years.RECEIVED` and the id of a recipient has the first and last year of aid to it, empty
+where the tables do not list it."""
+
+
+class StoredFactsError(ValueError):
+    """Stored facts are not in the form `FACTS_FORMAT`."""
+
+
+class _Member(BaseModel):
+    """A part of `build`. An unknown member is ignored on read, so an instance that predates one
+    reads the rows of an instance that writes it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    @property
+    def document(self) -> dict[str, object]:
+        """The JSON form, without the members that are not stated."""
+        return self.model_dump(mode="json", exclude_defaults=True)
+
+
+class CheckFacts(_Member):
+    """How the check that no value counts an amount twice ended (`amounts_check.AmountsCheck`).
+    `rules` is the version of the rules it was made under. `tries` is how many builds left it open
+    for a cause that a later one may not meet, 0 where the last one settled it. `tried_under` and
+    `tried_at` are the rules and the time of the last try that failed."""
+
+    rules: int
+    tries: int = 0
+    tried_under: int | None = None
+    tried_at: datetime | None = None
+
+
+class VariableFacts(_Member):
+    """A variable of the rows that a calculation wrote: the `step` of this version's definition
+    that wrote it, `None` where a version under it did, and the `amount` its values are, `None`
+    for one computed from amounts of several kinds, or of a kind not known."""
+
+    step: str | None = None
+    amount: SeriesAmount | None = None
+
+
+class BaseYearFacts(_Member):
+    """The `places` at which the base year of the series combined cannot be checked, and the
+    `detail` of the caution that names them."""
+
+    places: Sequence[str]
+    detail: str
+
+
+class BuildFacts(_Member):
+    """What a build records and no route serves. A base version records none of it.
+
+    - `check`: how the check of its amounts ended.
+    - `variables`: the variables that calculations wrote, by id. The id names no series.
+    - `years_reported`: the years that a mean, a lowest value, a total over years or a growth
+      counts as zero where a line has no row, empty where no step counts such a year. `None` where
+      the rows with a value alone were read.
+    - `sums_cover_years`: the period of a sum over years reaches over the years without a row that
+      count as zero.
+    - `keeps_amounts`: every step of the version, and of those under it, gives amounts of what its
+      inputs are amounts of, so a value with no unit is one too. Where it is false, such a value
+      can be a ratio, a count or a position.
+    - `quotient_prices`: the prices of the native units of money that the rows divide, `None` where
+      they are several or not known. The rows state the two units and not their prices.
+    - `base_year_unchecked`: the places of the caution on base years.
+    """
+
+    check: CheckFacts | None = None
+    variables: Mapping[str, VariableFacts] = {}
+    years_reported: ReportedYears | None = None
+    sums_cover_years: bool = False
+    keeps_amounts: bool = False
+    quotient_prices: Literal["current", "constant"] | None = None
+    base_year_unchecked: BaseYearFacts | None = None
+
+    @property
+    def written_by(self) -> dict[str, str]:
+        """The step that wrote each variable, by the variable's id."""
+        return {ref: each.step for ref, each in self.variables.items() if each.step is not None}
+
+    @property
+    def written_amounts(self) -> dict[str, SeriesAmount]:
+        """What the values of each variable are amounts in, by the variable's id."""
+        return {ref: each.amount for ref, each in self.variables.items() if each.amount is not None}
+
+
+def written_variables(
+    *, steps: Mapping[str, str], amounts: Mapping[str, SeriesAmount]
+) -> dict[str, VariableFacts]:
+    """`BuildFacts.variables` from the step that wrote each variable and the amount each one is."""
+    return {
+        ref: VariableFacts(step=steps.get(ref), amount=amounts.get(ref))
+        for ref in sorted(steps.keys() | amounts.keys())
+    }
+
+
+def stored_facts(
+    *,
+    rows_sha256: str,
+    coverage: Mapping[str, object],
+    series: Sequence[Mapping[str, object]],
+    files: Mapping[str, object],
+    release: str | None = None,
+    sentence: str | None = None,
+    preview: Sequence[Mapping[str, object]] | None = None,
+    citation: Sequence[Mapping[str, object]] | None = None,
+    dimensions: Sequence[Mapping[str, object]] | None = None,
+    warnings: Sequence[Mapping[str, object]] = (),
+    resolved_periods: Mapping[str, object] | None = None,
+    party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
+    build: BuildFacts | None = None,
+) -> dict[str, object]:
+    """The document a version stores. A member given as `None`, and `warnings` with none, is left
+    out."""
+    members: dict[str, object] = {
+        "release": release,
+        "sentence": sentence or None,
+        "rows_sha256": rows_sha256,
+        "coverage": coverage,
+        "series": series,
+        "series_total": len(series),
+        "preview": preview,
+        "citation": citation,
+        "files": files,
+        "dimensions": dimensions,
+        "warnings": warnings or None,
+        "resolved_periods": resolved_periods,
+        "party_totals_left_out": party_totals_left_out,
+    }
+    return {
+        "facts_format": FACTS_FORMAT,
+        **{name: value for name, value in members.items() if value is not None},
+        BUILD: (build or BuildFacts()).document,
+    }
+
+
+def _in_format(facts: Mapping[str, object]) -> Mapping[str, object]:
+    if (found := facts.get("facts_format")) != FACTS_FORMAT:
+        raise StoredFactsError(f"the stored facts have facts_format {found}, not {FACTS_FORMAT}")
+    return facts
+
+
+def public_facts(facts: Mapping[str, object]) -> dict[str, object]:
+    """The members of the stored `facts` that a route may serve.
+
+    Raises:
+        StoredFactsError: `facts` are not in the form `FACTS_FORMAT`.
+    """
+    return {name: value for name, value in _in_format(facts).items() if name != BUILD}
+
+
+def build_facts(facts: Mapping[str, object]) -> BuildFacts:
+    """What the build of the version with the stored `facts` recorded for later ones.
+
+    Raises:
+        StoredFactsError: `facts` are not in the form `FACTS_FORMAT`.
+    """
+    return BuildFacts.model_validate(_in_format(facts).get(BUILD, {}))
+
+
+__all__ = [
+    "BUILD",
+    "FACTS_FORMAT",
+    "BaseYearFacts",
+    "BuildFacts",
+    "CheckFacts",
+    "ReportedYears",
+    "StoredFactsError",
+    "VariableFacts",
+    "build_facts",
+    "public_facts",
+    "stored_facts",
+    "written_variables",
+]
