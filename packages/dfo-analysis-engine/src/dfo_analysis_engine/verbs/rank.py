@@ -101,7 +101,6 @@ from dfo_analysis_engine.kernel.common import (
     ResolvedUnitAndFacets,
     available_entity_columns,
     combine_exclusions,
-    entity_roles,
     facet_columns,
     frame_keeping_role_types,
     grid_columns,
@@ -119,22 +118,18 @@ from dfo_analysis_engine.kernel.common import (
     without_party_totals_within,
 )
 from dfo_analysis_engine.kernel.keys import (
+    MissingYears,
     YearsHeld,
-    ZeroYears,
     keys_of,
     years_held,
-    years_summed,
-    zero_years,
 )
 from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
 from dfo_analysis_engine.verbs.aggregate import (
     AGGREGATIONS,
-    ZERO_YEAR_AGGREGATIONS,
     NonFiniteAggregateResultError,
     UnsupportedAggregationError,
     reduce,
     refuse_sum_over_composed_unit,
-    zeros_by_key,
 )
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_KINDS,
@@ -1215,12 +1210,12 @@ def reduce_rank(
     limit: int | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
     measure_additive: bool | None = None,
-    zeros: ZeroYears | None = None,
+    missing: MissingYears | None = None,
 ) -> RankResult:
     """The ranking of `window`, the window `rank_window` read from `checked`: each
     entity's rows reduced with `aggregation`, ranked, and cut to `limit`, counting
-    `overlapping_reporters` as `run_rank` does. A `mean` or `min` over years counts the years of `zeros`
-    that a line of an entity has no row in, and a `sum` covers them (`keys.years_summed`).
+    `overlapping_reporters` as `run_rank` does. A `mean` or `min` over years counts the years of `missing`
+    that a line of an entity has no row in, and a `sum` covers them.
     `measure_additive` is whether the reduced values add across entities, which `RankResult.entities_summable` states
     with the ranked columns (`entities_summable`). Raises
     `RankAmbiguousEntityError` and `NonFiniteAggregateResultError` as `run_rank` documents.
@@ -1238,20 +1233,9 @@ def reduce_rank(
         if window.window_start is None or window.window_end is None
         else (int(window.window_start), int(window.window_end))
     )
-    lines_by = dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *entity_columns))
-    if aggregation == "sum" and not per_period:
-        of_lines, added = years_summed(table, lines_by, zeros, window=asked)
-        periods_in_window = tuple(sorted({*periods_in_window, *added}))
-        if asked is None and added:
-            asked = (int(periods_in_window[0]), int(periods_in_window[-1]))
-    else:
-        of_lines, asked = zero_years(
-            table,
-            lines_by,
-            zeros if aggregation in ZERO_YEAR_AGGREGATIONS and not per_period else None,
-            window=asked,
-        )
-    zeros_of = zeros_by_key(of_lines, key_names)
+    missing = missing or MissingYears(window=asked)
+    periods_in_window = tuple(sorted({*periods_in_window, *missing.added}))
+    zeros_of = missing.by_key(key_names)
 
     ranking: Ranking
     if per_period:
@@ -1411,8 +1395,8 @@ def reduce_rank(
         else years_held(
             table,
             entity_columns,
-            window=asked,
-            zeros=of_lines,
+            window=missing.window,
+            zeros=missing.lines,
         ),
     )
 

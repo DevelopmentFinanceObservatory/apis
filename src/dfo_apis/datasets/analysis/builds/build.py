@@ -128,11 +128,11 @@ from dfo_frame_grammar.grammar import (
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import group_rows
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
-from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
 from dfo_analysis_engine.run.evaluate import Evaluation
+from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,

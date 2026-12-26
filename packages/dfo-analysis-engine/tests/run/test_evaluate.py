@@ -28,10 +28,10 @@ from dfo_analysis_engine.identity.identity import (
 )
 from dfo_analysis_engine.kernel.columnar import reporter_sets
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit, PlaceCurrency
-from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.paired_verbs.paired import run_paired_compare
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run import calls, checked_calls, step_places
+from dfo_analysis_engine.run.anchor import Asked
 from dfo_analysis_engine.run.calls import derive_frame_content_version
 from dfo_analysis_engine.run.evaluate import (
     Policy,
@@ -41,6 +41,7 @@ from dfo_analysis_engine.run.evaluate import (
     latest_period_of,
     op_specs_parse,
 )
+from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import OpSpecAdapter, OpSpecRequestAdapter, ParameterInvalid
 from dfo_analysis_engine.verbs.aggregate import run_aggregate
@@ -1612,6 +1613,48 @@ def test_a_sum_is_over_no_year_a_line_may_have_an_unknown_figure_in(
 
     rows = evaluation.frame.table.to_pylist()
     assert [(row["time_period"], row["value"]) for row in rows] == [(period, 2.0)] * 2
+
+
+@pytest.mark.parametrize(
+    ("verb", "parameters", "times", "figure"),
+    [
+        ("rank", {"aggregation": "mean", "window_start": "2021", "window_end": "2021"}, 1, 0.0),
+        ("rank", {"aggregation": "mean", "per_period": True}, 0, 1.0),
+        ("aggregate", {"aggregation": "mean", "group_by": ["origin", "time_period"]}, 0, 5.0),
+    ],
+    ids=["mean-of-the-latest-year", "rank-by-year", "mean-by-year"],
+)
+def test_a_step_asks_once_for_the_zero_years_it_counts(
+    verb: str, parameters: dict[str, Any], times: int, figure: float
+) -> None:
+    cells = [("dcid:USA", "2021", 3.0), ("dcid:FRA", "2020", 5.0)]
+    frame = Frame.build(
+        role_keys=["origin"],
+        rows=[
+            {"stat_var": "dcid:Oda", "origin": origin, "time_period": year, "value": value}
+            for origin, year, value in cells
+        ],
+    )
+    asked: list[object] = []
+
+    class Counting(KnownRules):
+        def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:
+            asked.append(tree)
+            return ZeroYears(of_line=lambda _: {2021})
+
+    if verb == "rank":
+        parameters = {"rank_by": ["origin"], "ascending": False, **parameters}
+    named = Asked(named={_ROOT.spec_id: frozenset({"origin"})}, period="2021")
+
+    evaluation = evaluate(
+        _node(verb, {"frame_ref": _root(0)}, **parameters),
+        {0: RootFrame(ref=_ROOT, frame=frame)},
+        policy=Policy(rules=Counting(), asked=named),
+    )
+
+    assert len(asked) == times
+    rows = {row["origin"]: row["value"] for row in evaluation.frame.table.to_pylist()}
+    assert rows["dcid:FRA"] == figure
 
 
 def test_two_relative_growths_compare_in_relative_change() -> None:

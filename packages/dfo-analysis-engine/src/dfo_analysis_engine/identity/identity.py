@@ -20,7 +20,9 @@ minted over `{op_spec_hash, input content_versions, execution identity}`.
 Distinct from frame-grammar's `cv2` family (a *frame's* content_version,
 the hash of its canonical bytes alone) -- a toolkit result's content_version
 names a *computation's* lineage back to the op-spec and engine that produced
-it, a different thing that happens to share the "content_version" name.
+it, a different thing that happens to share the "content_version" name. It
+is unique within one policy (`run.policy.Policy`), which is no part of it: the
+same call under another policy can give other rows under the same `ocv_`.
 `ocv_` makes the two families visually distinguishable at a glance, the same
 way `spec_`/`cv_` already are.
 

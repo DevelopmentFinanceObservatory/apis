@@ -87,7 +87,6 @@ from dfo_analysis_engine.kernel.common import (
     Exclusions,
     FacetSelection,
     FloorGrid,
-    KeyPairs,
     PooledParties,
     ResolvedUnitAndFacets,
     combine_exclusions,
@@ -104,12 +103,9 @@ from dfo_analysis_engine.kernel.common import (
     without_party_totals,
 )
 from dfo_analysis_engine.kernel.keys import (
+    MissingYears,
     YearsHeld,
-    YearsOfLines,
-    ZeroYears,
     years_held,
-    years_summed,
-    zero_years,
 )
 from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED
@@ -121,11 +117,6 @@ from dfo_analysis_engine.vocabulary.time_grain import span_label
 # tuple reaches `UnsupportedAggregationError`, the tool's
 # `operation_uncovered` refusal, rather than a generic schema error.
 AGGREGATIONS: tuple[str, ...] = ("sum", "mean", "max", "min")
-
-ZERO_YEAR_AGGREGATIONS = frozenset({"mean", "min"})
-"""The aggregations over years that a year without a row, where it counts as zero, changes. A sum
-is the same with it, over more years (`keys.years_summed`), and so is the highest of several amounts
-given."""
 
 # Never a valid `group_by` dimension. `value` is what's being reduced.
 # `status` is reserved and always `None` at this grammar version (grouping
@@ -445,7 +436,7 @@ class AggregateResult:
 
     `collapsed_periods` is every distinct `time_period` this call's narrowed
     input rows included, across every group, sorted, with the years without a row that a sum
-    covers (`keys.years_summed`). `period_label` is the
+    covers (`keys.MissingYears.added`). `period_label` is the
     one `time_period` every row of `frame` includes under sum or mean with
     `time_period` outside `group_by`, `span_label(collapsed_periods)`, and
     `None` otherwise. `calls.call_verb` passes `collapsed_periods` to
@@ -709,16 +700,6 @@ def _key_order(
     return sorted(range(len(group_keys)), key=group_keys.__getitem__)
 
 
-def zeros_by_key(of_lines: YearsOfLines, columns: Sequence[str]) -> dict[KeyPairs, list[str]]:
-    """The years that count as zero in the lines of each key of `columns`, one for each line."""
-    found: dict[KeyPairs, list[str]] = {}
-    for line, years in of_lines.items():
-        cells = dict(line)
-        key = tuple((column, cells[column]) for column in columns)
-        found.setdefault(key, []).extend(map(str, sorted(years)))
-    return found
-
-
 def reduce_aggregate(
     checked: CheckedAggregateInput,
     grid: AggregateGrid,
@@ -726,12 +707,12 @@ def reduce_aggregate(
     group_by: Sequence[str],
     aggregation: str,
     overlapping_reporters: frozenset[str] = frozenset(),
-    zeros: ZeroYears | None = None,
+    missing: MissingYears | None = None,
 ) -> AggregateResult:
     """Each group of `grid`, the groups `aggregate_grid` found in `checked`, reduced with
     `aggregation`, counting `overlapping_reporters` as `run_aggregate` does. A `mean` or `min` over
-    years counts the years of `zeros` that a line of a group has no row in, and a `sum` covers them
-    (`keys.years_summed`). Raises `NonFiniteAggregateResultError` as `run_aggregate` documents."""
+    years counts the years of `missing` that a line of a group has no row in, and a `sum` covers
+    them. Raises `NonFiniteAggregateResultError` as `run_aggregate` documents."""
     group_by = tuple(group_by)
     frame, pooled, table = checked.frame, checked.pooled, checked.table
     resolved, exclusions = checked.resolved, checked.exclusions
@@ -745,21 +726,9 @@ def reduce_aggregate(
     periods, values, codes = members.periods, members.values, members.period_codes
     group_keys = _group_keys(groups.keys, key_columns, count=groups.count)
 
-    lines_by = dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *key_columns))
-    counted = None if TIME_PERIOD_COLUMN in key_columns else zeros
-    covered = [*periods]
-    if aggregation == "sum":
-        of_lines, added_years = years_summed(table, lines_by, counted, window=None)
-        covered = sorted({*periods, *added_years})
-        window = (int(covered[0]), int(covered[-1])) if added_years else None
-    else:
-        of_lines, window = zero_years(
-            table,
-            lines_by,
-            counted if aggregation in ZERO_YEAR_AGGREGATIONS else None,
-            window=None,
-        )
-    zeros_of = zeros_by_key(of_lines, key_columns)
+    missing = missing or MissingYears()
+    covered = sorted({*periods, *missing.added})
+    zeros_of = missing.by_key(key_columns)
 
     # Under sum or mean with `time_period` outside `group_by`, every output
     # row includes the one label covering every period the call collapsed,
@@ -866,8 +835,8 @@ def reduce_aggregate(
         else years_held(
             table,
             roles if aggregation == "mean" or not grouped else grouped,
-            window=window,
-            zeros=of_lines,
+            window=missing.window,
+            zeros=missing.lines,
         ),
     )
 

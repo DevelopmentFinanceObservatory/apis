@@ -6,7 +6,7 @@ nothing, so an average over the rows alone is one over the years with aid. In a 
 donor reported (`counted_years`), and so does the lowest value. A change from one year to another reads zero in
 either year by the same rule. A total over years is the same with them, and its period reaches over
 those next to the years with a row in which every line it adds counts one
-(`dfo_analysis_engine.kernel.keys.years_summed`). All leave these out:
+(`dfo_analysis_engine.run.missing_years`). All leave these out:
 
 - A year in which the donor reported nothing of the same measure to that dataset, which the
   release's coverage gives: it began later, stopped, or nobody has reported the year yet. A line
@@ -42,7 +42,7 @@ from typing import Any
 
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 
-from dfo_analysis_engine.kernel.keys import ZeroYears
+from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_analysis_engine.vocabulary.place_type import party_roles_on
 from dfo_apis.datasets.analysis.builds.absent_codes import ComputedTree

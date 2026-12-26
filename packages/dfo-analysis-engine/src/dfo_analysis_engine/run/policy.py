@@ -12,11 +12,11 @@ from dfo_frame_grammar.grammar import UnitCell
 
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
-from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.refusal import Refusal
 from dfo_analysis_engine.run.anchor import Asked
 from dfo_analysis_engine.run.calls import DEFAULT_COVERAGE_FLOOR, DEFAULT_MAX_FRAME_ROWS
+from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.steps import TotalMembers
 
 
@@ -51,9 +51,8 @@ class Rules(Protocol):
 
     def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:
         """The years without a row that a mean, lowest value or sum over years of the frame counts as
-        zero, or a change between two (`kernel.keys.ZeroYears`), `None` where its missing rows say
-        nothing. A sum over years covers such years too, and its period says so
-        (`kernel.keys.years_summed`). In the latest period a step that reads it alone has a row of
+        zero, or a change between two (`missing_years.ZeroYears`), `None` where its missing rows say
+        nothing. A sum over years covers such years too, and its period says so. In the latest period a step that reads it alone has a row of
         zero for each named place or party the period counts as zero for."""
         ...
 
