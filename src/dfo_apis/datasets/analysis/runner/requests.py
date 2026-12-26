@@ -39,7 +39,16 @@ none where a rolling overlay states its population, which counts every row. A
 `category_match` value on that column may be a code's dcid, its publisher code or a label naming
 one code of the axis. The planner resolves it before the request is keyed
 (`resolved_breakdown_values`), and a label naming several codes refuses
-`breakdown_label_ambiguous`. A `stat_var_unresolved` names the summed read, or the sum the
+`breakdown_label_ambiguous`. An `aggregate`'s `leave_out`,
+`[{"column": "origin", "values": ["country/GBR"]}]`, sums without the members it names. A column
+is named as in `group_by`, and a code as a filter names it (`resolved_left_out`). A party goes
+with the bodies below it, a code with the codes below it, and a group with its current members
+(`covering.left_out_covers`), and the sum's step counts what went in `kept`. The runner
+fills what each name covers into the op-spec (`covering.with_left_out`), so a request may not
+state it, and a changed membership gives the same request another id. A stored recipe sums the
+rows it first summed while its roots are read at the versions it names, and a root `latest` moves
+has its names covered as they are now, under another id where that differs. A sum that may still include a member refuses, except a stored recipe's
+over the versions it names, which was checked when it was stored. A `stat_var_unresolved` names the summed read, or the sum the
 datasets door refused (`_with_summed_read`).
 
 Arguments are the engine's op-spec parameters (`dfo_analysis_engine.spec.op_spec`) in the caller's

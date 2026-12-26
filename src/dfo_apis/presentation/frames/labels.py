@@ -88,8 +88,13 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
 from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
+from dfo_data_tools.description.records.steps import Step, StepInput
 from dfo_data_tools.description.text.compose import version_title
-from dfo_data_tools.description.text.steps_text import composed_names, step_output_names
+from dfo_data_tools.description.text.steps_text import (
+    composed_names,
+    step_output_names,
+    without_left_out,
+)
 from dfo_data_tools.description.words.vocabulary import Vocabulary, build_vocabulary
 from dfo_data_tools.description.words.world_bank import WORLD_BANK_NAMESPACE
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -271,7 +276,9 @@ def resolve_labels(
     )
     labels = {
         **ref_labels,
-        **computed_labels(deps, record, composed=composed, inputs=inputs, labels=ref_labels),
+        **computed_labels(
+            deps, record, composed=composed, inputs=inputs, labels=ref_labels, doc=doc
+        ),
     }
     descriptions, described = world_bank_descriptions(deps, record, deadline=deadline)
     return _Words(
@@ -378,6 +385,7 @@ def computed_labels(
     composed: Sequence[ComposedVariable],
     inputs: Sequence[DescriptionRecord],
     labels: Mapping[str, str],
+    doc: Mapping[str, object],
 ) -> dict[str, str]:
     """The label of each variable a computed version names, by `dcid:` ref: the name of
     the output of the step of its record whose `stat_var` it is, else the name its
@@ -386,12 +394,14 @@ def computed_labels(
     `inputs` is named by its title (`dfo_data_tools.description.text.compose.version_title`), as a card's
     description names it. A name of two sides fits them within `LABEL_MAX` characters
     (`_joined_within_label_max`), and each name is capitalised and cut to `LABEL_MAX`
-    characters. A dataset version names nothing."""
+    characters. A variable the frame `doc` has from its inputs, whose values a step summed
+    without members it names, says so (`_labels_without`). A dataset version names nothing."""
     steps = record.steps if record is not None and record.computed is not None else None
     if not composed and not steps:
         return {}
     bare_labels = {ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in labels.items()}
     names = composed_names(composed, bare_labels, join=_joined_within_label_max)
+    without: dict[str, str] = {}
     if steps:
         vocabulary = indexed_vocabulary(deps, labels=bare_labels)
         titles = {
@@ -407,10 +417,69 @@ def computed_labels(
             for step in steps
             if step.stat_var is not MISSING and step.id in by_step
         )
-    return {
+        without = _labels_without(
+            steps, inputs=inputs, labels=labels, vocabulary=vocabulary, doc=doc
+        )
+    return without | {
         f"{STAT_VAR_REF_PREFIX}{variable}": (name[:1].upper() + name[1:])[:LABEL_MAX]
         for variable, name in names.items()
     }
+
+
+def _labels_without(
+    steps: Sequence[Step],
+    *,
+    inputs: Sequence[DescriptionRecord],
+    labels: Mapping[str, str],
+    vocabulary: Vocabulary,
+    doc: Mapping[str, object],
+) -> dict[str, str]:
+    """The label of each variable of the frame `doc` whose values `steps` summed without members
+    they name (`without_left_out`), by its ref, and the variable's own label by its bare dcid,
+    which names the inputs those sums read. A `join`'s frame has the variables of both its
+    sides, told apart by the variable each side's input resolved to."""
+    by_id = {step.id: step for step in steps}
+    resolved = {
+        held.id: f"{STAT_VAR_REF_PREFIX}{held.variables.variable}"
+        for held in inputs
+        if held.variables is not None and held.variables.variable is not None
+    }
+
+    def sums(step: Step) -> list[tuple[str | None, list[Step]]]:
+        """Each input variable `step`'s rows keep, None for one unknown, with the steps from it."""
+        if step.stat_var is not MISSING:
+            return []
+        sources = [step.input] if step.input is not MISSING else list(_step_inputs(step).values())
+        found: list[tuple[str | None, list[Step]]] = []
+        for source in sources:
+            if isinstance(source, str):
+                found += [(variable, [*through, step]) for variable, through in sums(by_id[source])]
+            else:
+                found.append((resolved.get(source.id), [step]))
+        return found
+
+    columns = cast("Sequence[str]", doc["columns"])
+    if STAT_VAR_COLUMN not in columns:
+        return {}
+    cell = columns.index(STAT_VAR_COLUMN)
+    present = {row[cell] for row in cast("Sequence[Sequence[object]]", doc["rows"])}
+    kept = sums(steps[-1])
+    without: dict[str, str] = {}
+    for ref, label in labels.items():
+        if ref not in present:
+            continue
+        # A frame of one input's rows has its variables alone, whether or not it resolved to one.
+        through = next((path for variable, path in kept if variable == ref or len(kept) == 1), ())
+        name = label
+        for step in through:
+            name = without_left_out(name, step, vocabulary, join=_joined_within_label_max)
+        if name != label:
+            without |= {ref: name, ref.removeprefix(STAT_VAR_REF_PREFIX): label}
+    return without
+
+
+def _step_inputs(step: Step) -> Mapping[str, StepInput]:
+    return step.inputs if step.inputs is not MISSING else {}
 
 
 def indexed_vocabulary(deps, *, labels: Mapping[str, str]) -> Vocabulary:

@@ -293,6 +293,13 @@ def _card_vocabulary(*, vocabulary: Vocabulary, resolved_frame: ResolvedFrame) -
     labels = {
         ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in resolved_frame.labels.items()
     }
+    # A bare dcid's label is the variable's own, where its `dcid:` ref's says what a sum of it
+    # leaves out (`dfo_apis.presentation.frames.labels`).
+    labels |= {
+        ref: label
+        for ref, label in resolved_frame.labels.items()
+        if not ref.startswith(STAT_VAR_REF_PREFIX)
+    }
     sources: dict[str, SourceDocumentFacts] = {}
     for ref, cited in citation_sources_by_ref(resolved_frame.manifest).items():
         label = cast("str | None", cited.get("label"))

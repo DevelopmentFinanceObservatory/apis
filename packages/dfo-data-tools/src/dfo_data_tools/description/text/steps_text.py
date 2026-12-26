@@ -5,8 +5,8 @@ operation's template and clipped to `LONG_TEXT_MAX_LENGTH`, since a template cop
 strings such as a source step's description. `name_computed` names what a step list computes, such as "gross ODA
 disbursements per gross national income", and `stored_chain` says whether its values are
 stored values of its one input. `left_out_of` words what one step left out, for a
-caveat that points at it. `bound_entities` lists the entities on a step's sides, whose
-labels the vocabulary must contain for a sentence to name them. All are pure and read only the
+caveat that points at it. `bound_entities` lists the entities on a step's sides and those a sum
+leaves out, whose labels the vocabulary must contain for a sentence to name them. All are pure and read only the
 steps, the vocabulary, the stored input ids `stored_chain` is given and, for `describe_steps`,
 the labels the record kept at mint.
 
@@ -52,7 +52,11 @@ from dfo_data_tools.description.records.steps import (
     VariableSide,
     VersionRef,
 )
-from dfo_data_tools.description.records.stored import LONG_TEXT_MAX_LENGTH, clipped
+from dfo_data_tools.description.records.stored import (
+    LONG_TEXT_MAX_LENGTH,
+    TEXT_MAX_LENGTH,
+    clipped,
+)
 from dfo_data_tools.description.words.vocabulary import UNIT_PLURALS, Vocabulary, named_source
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -348,10 +352,25 @@ _PARTY_RESIDUAL: Final = "party_residual"
 
 def bound_entities(step: Step) -> list[str]:
     """The bare dcids of the entities on `step`'s sides, in role order (`_sides`), then of
-    those its `<role>_entity` parameters narrow a side to (`_bindings`)."""
+    those its `<role>_entity` parameters narrow a side to (`_bindings`), then of the members an
+    aggregate leaves out (`_left_out_members`)."""
     return [
         *(dcid for side in _sides(step).values() for dcid in side.values()),
         *(dcid for binding in _bindings(step).values() for dcid in binding.values()),
+        *(member for _, members in _left_out_members(step) for member in members),
+    ]
+
+
+def _left_out_members(step: Step) -> list[tuple[str, list[str]]]:
+    """The members an aggregate leaves out by name (its `leave_out` parameter): each column, with
+    the bare dcids named in it. Empty for a step that leaves none out."""
+    entries = _params(step).get("leave_out") if step.op == "aggregate" else None
+    return [
+        (entry["column"], [str(value).removeprefix(_DCID_PREFIX) for value in entry["values"]])
+        for entry in (entries if isinstance(entries, list) else ())
+        if isinstance(entry, dict)
+        and isinstance(entry.get("column"), str)
+        and isinstance(entry.get("values"), list)
     ]
 
 
@@ -454,12 +473,15 @@ class _Words:
 
     def variable(self, role: str) -> str | None:
         """The variable the step's input in `role` includes: the version it traces back to
-        through the steps that keep a variable, else the step that made it. `None` when the
-        role has no input."""
+        through the steps that keep a variable, else the step that made it. A sum that leaves
+        members out makes another variable than the whole's. `None` when the role has no
+        input."""
         step_input = _inputs(self.step).get(role)
         while isinstance(step_input, str):
             earlier = self.steps.get(step_input)
             if earlier is None or earlier.op not in _KEEPS_VARIABLE:
+                break
+            if _left_out_members(earlier):
                 break
             if earlier.input is MISSING or earlier.input is None:
                 break
@@ -895,8 +917,94 @@ def _rank(words: _Words) -> str:
     return _sentence(head, words)
 
 
+_NAMED_LEFT_OUT: Final = 8
+"""The most members a sentence on what a sum left out names, the others counted."""
+
+_NAMED_IN_A_NAME: Final = 3
+"""The most members of a column the name of a sum that leaves them out states, the others
+counted."""
+
+
 def _aggregate(words: _Words) -> str:
-    return _sentence(f"Aggregated {words.input_words()}, skipping absent values", words)
+    members = [member for _, named in _left_out_members(words.step) for member in named]
+    head = f"Aggregated {words.input_words()}, skipping absent values"
+    if not members:
+        return _sentence(head, words)
+    for member in members:
+        if words.vocabulary.label(member) is None:
+            words.gaps.append(f"steps.{words.step.id}.params.leave_out.{member}.label")
+    names = _capped_labels(members, words.vocabulary, cap=_NAMED_LEFT_OUT)
+    head += f" and leaving out {names}"
+    return " ".join([_sentence(head, words), *_left_out_notes(words, len(members))])
+
+
+def _capped_labels(members: Sequence[str], vocabulary: Vocabulary, *, cap: int) -> str:
+    """The labels of the first `cap` of `members`, each else its dcid, with the others
+    counted."""
+    names = [vocabulary.label(member) or member for member in members[:cap]]
+    if (others := len(members) - cap) > 0:
+        names.append(counted(others, "other", "others"))
+    return series_text(names)
+
+
+def without_left_out(name: str, step: Step, vocabulary: Vocabulary, *, join: Join = _spaced) -> str:
+    """`name`, what `step` reads, followed by the members the step leaves out of its sum: "gross
+    ODA disbursements from providers other than United Kingdom", and "excluding health" on a
+    column no flow axis names. The words hold whatever parties `name` already states. A name
+    over a title's length gives up its own end, so the members left out stay in it."""
+    wording = vocabulary.roles(None)
+    for column, members in _left_out_members(step):
+        axis = role_key_axis(column)
+        noun = wording.noun(axis) if axis is not None else None
+        joiner = f"{noun.preposition} {noun.plural} other than" if noun else "excluding"
+        left_out = _capped_labels(members, vocabulary, cap=_NAMED_IN_A_NAME)
+        room = max(TEXT_MAX_LENGTH - len(joiner) - len(left_out) - 2, 1)
+        name = join(clipped(name, limit=room), joiner, left_out)
+    return name
+
+
+def _left_out_notes(words: _Words, named: int) -> list[str]:
+    """What a reader must know of a sum that leaves `named` members out, from the counts its step
+    keeps (`dfo_analysis_engine.run.call_steps`): the names the data has them under, groups read
+    by their current members, periods one has no figure in, the amounts that may still include a
+    member's, and the groups with no row."""
+    kept = words.step.kept if words.step.kept is not MISSING else {}
+    columns = [column for column, _ in _left_out_members(words.step)]
+    axes = {axis: column for column in columns if (axis := role_key_axis(column)) is not None}
+    notes: list[str] = []
+    if groups := kept.get("left_out_groups"):
+        subject = "The group left out goes" if groups == 1 else "The groups left out go"
+        notes.append(f"{subject} by current members in every {words.period()}.")
+    if (refs := kept.get("left_out_refs")) and (groups or refs != named):
+        notes.append(
+            f"What is left out has figures under {counted(refs, 'name', 'names')} in the data, "
+            "counting the bodies, codes and members below those named."
+        )
+    if short := kept.get("periods_short_of_left_out"):
+        notes.append(
+            f"In {counted(short, words.period(), words.period(2))} the sum covers, a member left "
+            "out has no figures."
+        )
+    if residuals := kept.get("left_out_residuals"):
+        axis = next(iter(axes)) if len(axes) == 1 else None
+        noun = words.role_noun(axes[axis]) if axis is not None else None
+        amounts = (
+            residual_members_text(axis, residuals, noun)
+            if axis is not None and noun is not None
+            else counted(residuals, "unallocated amount", "unallocated amounts")
+        )
+        notes.append(
+            f"The sum still adds {amounts}, which may include figures of what was left out."
+        )
+    if "origin" in axes:
+        notes.append(
+            "Core contributions to multilateral organisations from what was left out stay in "
+            "those organisations' figures."
+        )
+    if emptied := kept.get("groups_left_empty"):
+        has = "group has" if emptied == 1 else "groups have"
+        notes.append(f"{emptied} result {has} no row, since all figures there were left out.")
+    return notes
 
 
 _COMPARISONS: Final[Mapping[str, str]] = {
@@ -1147,7 +1255,10 @@ def _output_name(words: _Words) -> str | None:
     """The name of what a step produces, from its inputs' names and its operation."""
     match words.step.op:
         case op if op in _KEEPS_VARIABLE:
-            return words.input_name()
+            name = words.input_name()
+            if name is None:
+                return None
+            return without_left_out(name, words.step, words.vocabulary, join=words.join)
         case "growth":
             name = words.input_name()
             return f"change in {name}" if name else None

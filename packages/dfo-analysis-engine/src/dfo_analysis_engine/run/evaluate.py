@@ -84,8 +84,11 @@ from dfo_analysis_engine.spec.op_spec import (
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populations
 from dfo_analysis_engine.spec.steps import Step, TotalMembers
+from dfo_analysis_engine.verbs.aggregate import AggregateResult
+from dfo_analysis_engine.verbs.leave_out import NO_HOLDERS, Covers, LeavingOut
 
 __all__ = [
+    "REPLAYED",
     "EvaluatedStep",
     "Evaluation",
     "Policy",
@@ -131,14 +134,23 @@ class Policy:
     whose rows a call reads (`_data_roots`), gives the members of each party total those
     roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
     the totals it leaves out that it does not rank, and the totals with no declared group
-    (`steps.unranked_counts`). `None` counts none."""
+    (`steps.unranked_counts`). `None` counts none. `covers`, given the same indices, states
+    which cells of those roots' data may hold each member an `aggregate` leaves out
+    (`dfo_analysis_engine.verbs.leave_out`). `None` refuses every `leave_out` but one on a node
+    marked `REPLAYED`."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
     overlapping_reporters: frozenset[str] = frozenset()
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
+    covers: Callable[[frozenset[int]], Covers] | None = None
 
+
+REPLAYED = "replayed"
+"""The member of a recipe tree's node, true for a stored op-spec run over the versions it was
+stored for, whose left-out members are not checked for holders again (`NO_HOLDERS`). The
+computed tree states none."""
 
 _EXACT = Policy()
 
@@ -156,7 +168,8 @@ class EvaluatedStep:
     (`calls.VerbCall.summed_reporters`). A value adding two or more rows counts the reporters
     those rows read in every step below it, so a sum over an earlier sum counts the reporters
     both read (`calls.VerbCall.as_input`). `framed_reporters` are the overlapping reporters its
-    result's rows set side by side (`calls.VerbCall.framed_reporters`)."""
+    result's rows set side by side (`calls.VerbCall.framed_reporters`). `leaving_out` is what
+    an `aggregate` left out of its sum (`AggregateResult.leaving_out`), None for any other call."""
 
     node: int
     verb: str
@@ -166,6 +179,7 @@ class EvaluatedStep:
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     framed_reporters: frozenset[str] = frozenset()
+    leaving_out: LeavingOut | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -582,6 +596,11 @@ class _Walk:
                 total_members=None
                 if self.policy.total_members is None
                 else self.policy.total_members(_data_roots(node)),
+                covers=NO_HOLDERS
+                if node.get(REPLAYED) is True
+                else None
+                if self.policy.covers is None
+                else self.policy.covers(_data_roots(node)),
             )
         except AnalysisRefused as refused:
             if refused.roots is None:
@@ -603,6 +622,9 @@ class _Walk:
                 reporters_summed=call.reporters_summed,
                 summed_reporters=call.summed_reporters,
                 framed_reporters=call.framed_reporters,
+                leaving_out=call.result.leaving_out
+                if isinstance(call.result, AggregateResult)
+                else None,
             )
         )
         rule = call.carry_rule

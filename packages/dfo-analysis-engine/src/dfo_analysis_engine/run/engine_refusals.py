@@ -72,6 +72,12 @@ from dfo_analysis_engine.verbs.join import (
     JoinResultTooLargeError,
     JoinUnknownKeyError,
 )
+from dfo_analysis_engine.verbs.leave_out import (
+    LeaveOutRuleError,
+    LeftOutGroupWithoutMembersError,
+    LeftOutMemberAbsentError,
+    LeftOutMemberHeldError,
+)
 from dfo_analysis_engine.verbs.rank import RankAmbiguousEntityError, RankNoRowsInWindowError
 
 __all__ = [
@@ -182,6 +188,10 @@ _VERBS: Mapping[str, _Vocabulary] = {
             FacetHeterogeneousError,
             NonFiniteAggregateResultError,
             PlaceLevelsMixedError,
+            LeaveOutRuleError,
+            LeftOutMemberAbsentError,
+            LeftOutMemberHeldError,
+            LeftOutGroupWithoutMembersError,
         )
     ),
     "growth": _Vocabulary(
@@ -357,6 +367,18 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
                 unit=exc.unit,
                 side=None if vocabulary.composed == "none" else exc.side,
                 sums_a_cell=vocabulary.composed == "cell",
+            )
+        case LeaveOutRuleError():
+            return Refusal.op_spec_invalid(detail=exc.detail)
+        case LeftOutMemberAbsentError():
+            return Refusal.left_out_member_absent(column=exc.column, member=exc.member)
+        case LeftOutGroupWithoutMembersError():
+            return Refusal.left_out_group_without_members(
+                column=exc.column, member=exc.member, group=exc.group
+            )
+        case LeftOutMemberHeldError():
+            return Refusal.left_out_member_held(
+                column=exc.column, member=exc.member, held_by=list(exc.held_by)
             )
         case NonFiniteAggregateResultError():
             return Refusal.non_finite_result(group_key=exc.group_key, aggregation=exc.aggregation)

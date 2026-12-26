@@ -64,6 +64,12 @@ _ENGINE_DEFINITIONS: Mapping[RefusalCode, str] = {
     "the latest period over different populations of series.",
     RefusalCode.BREAKDOWN_LABEL_AMBIGUOUS: "A filter value on a breakdown column is a label "
     "that names several codes of its axis.",
+    RefusalCode.LEFT_OUT_MEMBER_ABSENT: "A sum is asked to leave out a member that has no row "
+    "of its own among those it adds.",
+    RefusalCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS: "A sum is asked to leave out a group whose "
+    "members are not known.",
+    RefusalCode.LEFT_OUT_MEMBER_HELD: "A sum is asked to leave out a member whose amounts "
+    "another row it adds may include.",
 }
 
 

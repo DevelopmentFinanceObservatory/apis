@@ -116,6 +116,16 @@ def _ratio(op: str, inputs: dict[str, Any] | None = None) -> Step:
     )
 
 
+def _sum_without(step_id: str, column: str, *members: str) -> Step:
+    """A sum of `s1` that leaves `members` of `column` out."""
+    return Step(
+        id=step_id,
+        op="aggregate",
+        input="s1",
+        params={"leave_out": [{"column": column, "values": [f"dcid:{one}" for one in members]}]},
+    )
+
+
 def _chain(op: str = "quotient") -> list[Step]:
     return [_retrieve("s1", _ODA), _retrieve("s2", _GNI), _quotient(op)]
 
@@ -801,6 +811,24 @@ def test_no_steps_is_null_with_a_gap() -> None:
             ],
             "gross ODA disbursements as a share of gross national income",
             id="share-of-another-variables-aggregate",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA),
+                _sum_without("s2", "financingProvider", "country/USA"),
+                _ratio("share", {"numerator": "s2", "denominator": "s1"}),
+            ],
+            "gross ODA disbursements from providers other than country/USA as a share of gross "
+            "ODA disbursements",
+            id="share-of-a-sum-without-a-member-in-the-whole",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA.model_copy(update={"label": "x" * 512})),
+                _sum_without("s2", "financingProvider", "A", "B", "C", "D", "E"),
+            ],
+            f"{'x' * 464}… from providers other than A, B, C and 2 others",
+            id="many-left-out-of-a-long-name",
         ),
         pytest.param(
             [_retrieve("s1", _ODA), _retrieve("s2", _GNI), _ratio("share")],

@@ -822,7 +822,12 @@ class LiveFrameStore:
                 labels={
                     **ref_labels,
                     **frame_labels.computed_labels(
-                        self._deps, record, composed=composed, inputs=inputs, labels=ref_labels
+                        self._deps,
+                        record,
+                        composed=composed,
+                        inputs=inputs,
+                        labels=ref_labels,
+                        doc=frame.frame,
                     ),
                 },
             )

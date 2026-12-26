@@ -41,6 +41,7 @@ from dfo_apis.datasets.analysis.recipes.output_digest import (
     output_digest,
     stat_vars,
 )
+from dfo_apis.datasets.analysis.runner.covering import left_out_covers, moved_roots, with_left_out
 from dfo_apis.datasets.analysis.runner.planning import (
     Engine,
     Plan,
@@ -573,6 +574,7 @@ def _evaluated_tree(
                 max_frame_rows=bounds.max_join_rows,
                 overlapping_reporters=overlapping,
                 total_members=party_total_members(codes, ordered),
+                covers=left_out_covers(codes, ordered),
             ),
         )
     except AnalysisRefused as refused:
@@ -797,6 +799,12 @@ def compute_analysis(
     """
     working, roots = plan_roots(request, source=source, bounds=bounds, pinned_records=True)
     resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
+    working = with_left_out(
+        working,
+        resolved,
+        codes=source.code_index,
+        moved=() if request.latest is False else moved_roots(roots, resolved),
+    )
     working, resolved = merged_roots(working, resolved)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
     with permit(run_price(working, located, bounds=bounds, ledger=None)):

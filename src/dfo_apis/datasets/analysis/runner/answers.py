@@ -32,6 +32,7 @@ from dfo_apis.datasets.analysis.runner.computing import (
     resolve_roots,
     run_price,
 )
+from dfo_apis.datasets.analysis.runner.covering import moved_roots, with_left_out
 from dfo_apis.datasets.analysis.runner.planning import (
     compact_bytes,
     described_steps,
@@ -168,7 +169,8 @@ def request_key(
     facts its roots include (`stored_answer`). A release whose code index changes the overlap
     declaration of a dataset the roots read keys the same tree anew, so its request runs again
     and stores the run's warnings under its policy. A change to another dataset's
-    declaration keeps the key.
+    declaration keeps the key. What a `leave_out` covers is in the working tree
+    (`covering.with_left_out`), so a changed membership keys it anew too.
     A `latest: "stored"` request is keyed with `latest` false, over the versions its roots
     resolved to, so it shares its key with a request naming those versions
     (`prepare_analysis`). A request whose roots pin a file (`ResolvedRoot.pinned`) adds each
@@ -222,6 +224,12 @@ def prepare_analysis(
         working, roots = plan_roots(request, source=source, bounds=bounds, stores_answer=True)
         working, roots = read_anchors_only(working, roots)
         resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
+        working = with_left_out(
+            working,
+            resolved,
+            codes=source.code_index,
+            moved=() if request.latest is False else moved_roots(roots, resolved),
+        )
         working, resolved = merged_roots(working, resolved)
     latest = request.latest is True
     with phase("request_key"):

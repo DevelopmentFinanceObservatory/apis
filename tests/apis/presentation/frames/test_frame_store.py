@@ -3207,6 +3207,59 @@ def test_load_names_each_variable_of_a_join_of_two_quotients_from_the_step_that_
     assert graph.node_arcs_many_calls[0] == ("country/ETH",)
 
 
+@pytest.mark.parametrize("joined", [False, True])
+def test_load_says_which_member_a_sum_of_an_inputs_variable_leaves_out(joined: bool):
+    """A sum keeps its input's variable, so the frame's label for it says who is left out, on the
+    side of a join that leaves them out alone. The bare dcid keeps the variable's own label, by
+    which the card names the version the sum read."""
+    version = {"id": _AID_VERSION[0], "content_version": _AID_VERSION[1]}
+    income = {"id": _INCOME_VERSION[0], "content_version": _INCOME_VERSION[1]}
+    steps: list[dict[str, object]] = [
+        {"id": "s1", "op": "retrieve", "input": version},
+        {
+            "id": "s2",
+            "op": "aggregate",
+            "input": "s1",
+            "params": {"leave_out": [{"column": "financingProvider", "values": ["country/GBR"]}]},
+        },
+    ]
+    if joined:
+        steps += [
+            {"id": "s3", "op": "retrieve", "input": income},
+            {"id": "s4", "op": "join", "inputs": {"left": "s2", "right": "s3"}},
+        ]
+    variables = ("Amount_Oda", "GNI") if joined else ("Amount_Oda",)
+    store, frame_ref, _, reader = computed_frame_store(
+        rows=[
+            [f"dcid:{variable}", "country/ETH", "2015", 1.0, None, "src_oecd_dac"]
+            for variable in variables
+        ],
+        steps=steps,
+        graph_labels={
+            "Amount_Oda": "Gross ODA",
+            "GNI": "Gross national income",
+            "country/GBR": "United Kingdom",
+        },
+    )
+    record = reader.record
+    assert record is not None and record.computed is not None
+    held = [
+        _input_record(_AID_VERSION, variable="Amount_Oda", recipient="country/ETH"),
+        _input_record(_INCOME_VERSION, variable="GNI", recipient="country/ETH"),
+    ][: len(variables)]
+    versions = [InputVersion(id=one.id, content_version=one.content_version) for one in held]
+    reader.record = record.model_copy(
+        update={"computed": record.computed.model_copy(update={"inputs": versions})}
+    )
+    reader.inputs = {(one.id, one.content_version): one for one in held}
+
+    labels = store.load(frame_ref=frame_ref).labels
+
+    assert labels["dcid:Amount_Oda"] == "Gross ODA from providers other than United Kingdom"
+    assert labels["Amount_Oda"] == "Gross ODA"
+    assert labels.get("dcid:GNI") == ("Gross national income" if joined else None)
+
+
 def test_load_names_a_comparison_of_one_variable_by_the_entities_its_sides_hold():
     """A compare frame holds no entity column, so the label read takes the entities from the
     step's sides, and the variable reads in the order compare subtracts."""

@@ -117,6 +117,9 @@ class RefusalCode(StrEnum):
     ROLLING_GRAIN_UNSUPPORTED = "rolling_grain_unsupported"
     ROLLING_POPULATIONS_DIFFER = "rolling_populations_differ"
     BREAKDOWN_LABEL_AMBIGUOUS = "breakdown_label_ambiguous"
+    LEFT_OUT_MEMBER_ABSENT = "left_out_member_absent"
+    LEFT_OUT_GROUP_WITHOUT_MEMBERS = "left_out_group_without_members"
+    LEFT_OUT_MEMBER_HELD = "left_out_member_held"
 
 
 _DO_NOT_RETRY = frozenset(
@@ -1338,6 +1341,55 @@ class Refusal:
                 "that carry it alone."
             ),
             fix={"column": column, "types": list(types)},
+        )
+
+    @classmethod
+    def left_out_member_absent(cls, *, column: str, member: str) -> Self:
+        """`leave_out` names `member`, and nothing it covers has a row of `column` in the sum."""
+        return cls(
+            code=RefusalCode.LEFT_OUT_MEMBER_ABSENT,
+            message=(
+                f"leave_out names {member!r}, which has no row of its own in {column!r} among "
+                "those this sum reads. A total there may still include it, so the sum cannot be "
+                "given as one without it. Read the data member by member on that column, or drop "
+                "the name from leave_out, then retry."
+            ),
+            fix={"parameter": "leave_out", "column": column, "member": member},
+        )
+
+    @classmethod
+    def left_out_group_without_members(cls, *, column: str, member: str, group: str) -> Self:
+        """`leave_out` names `member` of `column`, which is or covers `group`, a group whose
+        members are not known."""
+        return cls(
+            code=RefusalCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS,
+            message=(
+                f"leave_out names {member!r}, and the members of the group {group!r} in "
+                f"{column!r} are not known, so their rows would stay in the sum. Name each "
+                "member to leave out and retry."
+            ),
+            fix={"parameter": "leave_out", "column": column, "member": member, "group": group},
+        )
+
+    @classmethod
+    def left_out_member_held(cls, *, column: str, member: str, held_by: list[str]) -> Self:
+        """`leave_out` names `member`, whose amounts the rows of `held_by`, other cells of
+        `column` in the sum, may include."""
+        return cls(
+            code=RefusalCode.LEFT_OUT_MEMBER_HELD,
+            message=(
+                f"leave_out names {member!r}, and the rows of "
+                f"{', '.join(held_by[:_DISAMBIGUATION_CANDIDATE_CAP])} in {column!r} may include "
+                "its amounts and would stay in the sum. Filter the frame to rows that do not "
+                "include one another, then retry with that result's frame_ref."
+            ),
+            fix={
+                "parameter": "leave_out",
+                "column": column,
+                "member": member,
+                "held_by": held_by[:_DISAMBIGUATION_CANDIDATE_CAP],
+                "held_by_count": len(held_by),
+            },
         )
 
     @classmethod
