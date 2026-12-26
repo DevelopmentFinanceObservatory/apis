@@ -37,6 +37,7 @@ _AGENCY = "financingExtender"
 _DONOR = "financingProvider"
 _SECTOR = "stat_var_crsPurpose"
 _IDA = "InternationalDevelopmentAssociation"
+_IBRD = "InternationalBankForReconstructionAndDevelopment"
 _UNICEF = "UnitedNationsChildrensFund"
 _AID_TYPE = "stat_var_dac1AidType"
 _LABELS = {
@@ -444,6 +445,15 @@ _STAY = (
             "for these of the members left out: United States.",
             id="a-country-and-a-multilateral",
         ),
+        pytest.param(
+            [_IDA, "country/USA"],
+            [_IBRD, _IDA],
+            True,
+            "Left out of this sum: International Bank for Reconstruction and Development and "
+            "International Development Association. The data read here has no figures under the "
+            "name International Bank for Reconstruction and Development.",
+            id="a-name-with-no-row",
+        ),
     ],
 )
 def test_core_contributions_are_noted_where_a_countrys_stay_in_a_multilaterals_figures(
@@ -739,6 +749,29 @@ def test_a_code_is_held_by_its_ancestor_at_each_depth_a_side_is_summed_up_to(
 
     codes = {one.dcid for one in _INDEX.codes if one.dcid in held_by}
     assert sorted(codes) == holders
+
+
+@pytest.mark.parametrize(
+    ("column", "name", "unlisted", "held_by"),
+    [
+        (_DONOR, "UKOfficeA", False, {"country/GBR"}),
+        (_DONOR, "SomewhereUnlisted", True, set()),
+        (_SECTOR, "NoSuchCode", True, set()),
+        ("observationAbout", "country/KEN", False, set()),
+        ("observationAbout", "SomewhereUnlisted", True, set()),
+    ],
+)
+def test_a_name_may_be_a_groups_unless_the_index_lists_it_and_a_body_is_in_its_owners_row(
+    column: str, name: str, unlisted: bool, held_by: set[str]
+) -> None:
+    """The CRS, which the root reads, lists no agency, so an agency's money is in its country's
+    row."""
+    for_roots = left_out_covers(_INDEX, [replace(_root(), datasets=(_CRS,))])
+    assert for_roots is not None
+
+    covered = for_roots(frozenset({0}))(column, name)
+
+    assert (covered.unlisted, covered.held_by) == (unlisted, held_by)
 
 
 def test_a_code_covers_no_unstated_code_it_names() -> None:

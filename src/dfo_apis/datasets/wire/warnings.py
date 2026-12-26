@@ -190,8 +190,9 @@ DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
         "Leave Out Notes",
         "A sum leaves out the members the request names, and the message says what that sum "
         "still includes of them and how they were read: amounts recorded under no party or "
-        "code, contributions that stay in another organisation's figures, periods in which a "
-        "member has no figure, and groups read by their current members.",
+        "code, contributions that stay in another organisation's figures, names the data has no "
+        "figures under, periods in which a member has no figure, and groups read by their "
+        "current members.",
         "info",
     ),
     "origin_catalogue_stale": (

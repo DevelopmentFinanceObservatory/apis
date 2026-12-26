@@ -403,6 +403,16 @@ def _core_contributors(step: Step) -> list[str]:
     ]
 
 
+def _without_figures(step: Step) -> list[str]:
+    """The bare dcids of the members an aggregate leaves out that its data has no row for, as the
+    engine states them beside `leave_out`
+    (`dfo_analysis_engine.run.call_steps.WITHOUT_FIGURES_PARAM`)."""
+    stated = _params(step).get("left_out_without_figures") if step.op == "aggregate" else None
+    return [
+        str(one).removeprefix(_DCID_PREFIX) for one in (stated if isinstance(stated, list) else ())
+    ]
+
+
 def _sides(step: Step) -> dict[str, dict[str, str]]:
     """`step`'s `sides` with each entity's bare dcid (`{"left": {"donor": "dcid:FRA"}}` reads
     `{"left": {"donor": "FRA"}}`). A step that records none has none."""
@@ -1036,7 +1046,8 @@ def left_out_texts(
 def _left_out_notes(words: _Words, named: int) -> list[str]:
     """What a reader must know of a sum that leaves `named` members out, from the counts its step
     keeps (`dfo_analysis_engine.run.call_steps`), what changes how the figure reads first: the
-    amounts that still are or may include a member's, the periods one has no figure in, the
+    amounts that still are or may include a member's, the names with no figures in the data read,
+    which is no statement that they gave nothing, the periods another has no figure in, the
     groups with no row, then groups read by their current members and the names the data has the
     members under. A noun or a fact of one flow family is stated only where the summed variable
     belongs to it (`_Words.summed_family`). On a column the sum groups by, each row that stays is
@@ -1082,6 +1093,10 @@ def _left_out_notes(words: _Words, named: int) -> list[str]:
             "The accounts of other reporting organisations may include money that came from what "
             "was left out."
         )
+    if absent := _without_figures(words.step):
+        names = _capped_labels(absent, words.vocabulary, cap=_NAMED_IN_NOTES)
+        under = "name" if len(absent) == 1 else "names"
+        notes.append(f"The data read here has no figures under the {under} {names}.")
     if short := kept.get("periods_short_of_left_out"):
         notes.append(
             f"In {counted(short, words.period(), words.period(2))} the sum covers, a member left "
@@ -1093,7 +1108,7 @@ def _left_out_notes(words: _Words, named: int) -> list[str]:
     if groups := kept.get("left_out_groups"):
         subject = "The group left out goes" if groups == 1 else "The groups left out go"
         notes.append(f"{subject} by current members in every {words.period()}.")
-    if (refs := kept.get("left_out_refs")) and (groups or refs != named):
+    if (refs := kept.get("left_out_refs")) and (groups or refs != named - len(absent)):
         notes.append(
             f"What is left out has figures under {counted(refs, 'name', 'names')} in the data, "
             "counting the bodies, codes and members below those named."

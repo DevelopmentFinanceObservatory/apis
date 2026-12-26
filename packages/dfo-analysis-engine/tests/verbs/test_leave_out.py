@@ -12,7 +12,7 @@ from dfo_frame_grammar import Frame
 from dfo_analysis_engine.identity.identity import canonicalize_op_spec
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.calls import build_op_spec
-from dfo_analysis_engine.run.evaluate import Evaluation, Policy, RootFrame, evaluate
+from dfo_analysis_engine.run.evaluate import REPLAYED, Evaluation, Policy, RootFrame, evaluate
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import AggregateOpSpec
 from dfo_analysis_engine.verbs.aggregate import run_aggregate
@@ -69,7 +69,13 @@ def _covering(covered: Mapping[str, Covered]) -> Covers:
 
 
 def _run(
-    frame: Frame, column: str, values: Sequence[str], covers: Covers | None, **parameters: Any
+    frame: Frame,
+    column: str,
+    values: Sequence[str],
+    covers: Covers | None,
+    *,
+    replayed: bool = False,
+    **parameters: Any,
 ) -> Evaluation:
     arguments = {
         "aggregation": "sum",
@@ -85,6 +91,7 @@ def _run(
     tree = {
         "op_spec": json.loads(canonicalize_op_spec(op_spec)),
         "inputs": {"frame_ref": {"root": 0}},
+        **({REPLAYED: True} if replayed else {}),
     }
     return evaluate(
         tree,
@@ -353,6 +360,42 @@ def test_a_sum_that_lists_a_column_lists_every_member_but_those_named(
         }
 
 
+def test_a_year_only_a_member_not_listed_fills_is_no_gap_of_one_the_sum_adds_up_without() -> None:
+    frame = Frame.build(
+        role_keys=[_PLACE, _SECTOR],
+        rows=[
+            {
+                "stat_var": "dcid:X",
+                _PLACE: place,
+                _SECTOR: sector,
+                "time_period": year,
+                "value": 1,
+            }
+            for place, sector, year in (
+                ("dcid:country/KEN", "B01", "2023"),
+                ("dcid:country/UGA", "A01", "2024"),
+                ("dcid:country/UGA", "B01", "2024"),
+            )
+        ],
+    )
+    named = [
+        {"column": _PLACE, "values": ["dcid:country/KEN"]},
+        {"column": _SECTOR, "values": ["A01"]},
+    ]
+    evaluation = _run(
+        frame,
+        _PLACE,
+        [],
+        _NONE,
+        group_by=[_PLACE, "time_period"],
+        leave_out=with_coverage(named, _NONE, grouped=[_PLACE]),
+    )
+
+    (step,) = evaluation.steps
+    assert step.step is not None
+    assert "periods_short_of_left_out" not in step.step.kept
+
+
 def test_a_year_or_a_gap_of_a_member_not_listed_lowers_no_coverage() -> None:
     """The one figure of the United States is alone in its year, which fills half the grid."""
     frame = _donors(_UK, _FRANCE, _member("dcid:USA", "2023", 100))
@@ -377,6 +420,27 @@ def test_a_year_or_a_gap_of_a_member_not_listed_lowers_no_coverage() -> None:
     )
 
     assert (result.expected_cell_count, result.present_cell_count) == (2, 2)
+
+
+@pytest.mark.parametrize("group_by", [["time_period"], [_DONOR, "time_period"]])
+def test_a_name_with_no_row_takes_nothing_out_and_is_named_once(group_by: list[str]) -> None:
+    """France has no figure in 2025, Japan none at all. The stored sum states the same again."""
+    frame = _donors(_UK, _FRANCE, _member("dcid:GBR", "2025", 20))
+    covers = _covering({one: Covered(classes={one: "official"}) for one in ("dcid:JPN",)})
+    stated = with_coverage([{"column": _DONOR, "values": ["dcid:JPN", "dcid:FRA"]}], covers)
+    first = _run(frame, _DONOR, [], covers, leave_out=stated, group_by=group_by)
+    replayed = _run(frame, _DONOR, [], None, leave_out=stated, group_by=group_by, replayed=True)
+
+    for evaluation in (first, replayed):
+        assert _yearly(evaluation) == {"2024": 10, "2025": 20}
+        (step,) = evaluation.steps
+        assert step.step is not None and isinstance(step.step.params, dict)
+        assert step.step.params["left_out_without_figures"] == ["dcid:JPN"]
+        assert step.step.kept is not None
+        assert step.step.kept.get("periods_short_of_left_out") == (
+            None if _DONOR in group_by else 1
+        )
+        assert step.step.kept["left_out_refs"] == 1
 
 
 def _yearly(evaluation: Evaluation) -> dict[str, float]:
@@ -541,12 +605,59 @@ def test_two_sums_of_one_variable_join_only_where_they_leave_out_the_same_member
                 _total("dcid:Official", "2024", 111, whole="true"),
             ),
             _DONOR,
-            ["dcid:Gates", "dcid:USA"],
+            ["dcid:Gates", "dcid:USA", "dcid:Wellcome"],
+            _NONE,
+            {},
+            "left_out_member_held",
+            {"member": "dcid:USA", "held_by": ["dcid:Official"]},
+            id="a-name-with-no-row-inside-a-total-that-stays",
+        ),
+        pytest.param(
+            _donors(_US, _UK),
+            _DONOR,
+            ["dcid:USA", "dcid:SomeRegion"],
+            _covering({"dcid:SomeRegion": Covered(unlisted=True)}),
+            {},
+            "left_out_group_without_members",
+            {"member": "dcid:SomeRegion"},
+            id="a-name-with-no-row-that-may-be-a-group",
+        ),
+        pytest.param(
+            _donors(_US, _UK),
+            _DONOR,
+            ["dcid:JPN", "dcid:FRA"],
             _NONE,
             {},
             "left_out_member_absent",
-            {"member": "dcid:USA"},
-            id="a-member-inside-a-total-that-stays",
+            {
+                "members": [
+                    {"column": _DONOR, "member": "dcid:FRA"},
+                    {"column": _DONOR, "member": "dcid:JPN"},
+                ]
+            },
+            id="every-name-with-no-row",
+        ),
+        pytest.param(
+            Frame.build(
+                role_keys=[_PLACE, f"{_PLACE}_type"],
+                rows=[
+                    {
+                        "stat_var": "dcid:X",
+                        _PLACE: place,
+                        f"{_PLACE}_type": "Continent",
+                        "time_period": "2024",
+                        "value": 1,
+                    }
+                    for place in ("dcid:africa", "dcid:asia")
+                ],
+            ),
+            _PLACE,
+            ["dcid:asia", "dcid:country/KEN"],
+            _NONE,
+            {},
+            "left_out_member_held",
+            {"member": "dcid:country/KEN", "held_by": ["dcid:africa"]},
+            id="a-country-with-no-row-beside-a-region",
         ),
         pytest.param(
             _donors(_US, _UK, _total("dcid:Official", "2025", 111, whole="true")),

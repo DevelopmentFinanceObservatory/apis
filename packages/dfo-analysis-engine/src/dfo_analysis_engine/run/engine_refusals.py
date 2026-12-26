@@ -371,7 +371,7 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
         case LeaveOutRuleError():
             return Refusal.op_spec_invalid(detail=exc.detail)
         case LeftOutMemberAbsentError():
-            return Refusal.left_out_member_absent(column=exc.column, member=exc.member)
+            return Refusal.left_out_member_absent(exc.members)
         case LeftOutGroupWithoutMembersError():
             return Refusal.left_out_group_without_members(
                 column=exc.column, member=exc.member, group=exc.group

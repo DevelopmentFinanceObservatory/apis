@@ -57,6 +57,11 @@ def left_out_covers(
       current members (`policy_members`), each with its bodies, and the residuals the total
       counts beside them. One with no known members covers nothing, which the engine refuses.
     - Any other place covers itself.
+
+    A code of no axis, a party the index does not list and a place that is no country may be the
+    name of a group, so each is `Covered.unlisted`. A party that the datasets do not publish, nor
+    any body below it, may be inside the row of a party above it, as an agency is inside its
+    country's on the CRS.
     """
     if codes is None:
         return None
@@ -75,7 +80,11 @@ def left_out_covers(
             axis = role_key_axis(column)
             if axis is None:
                 members = policy_members(member)
-                return Covered(refs=members, group=bool(members))
+                return Covered(
+                    refs=members,
+                    group=bool(members),
+                    unlisted=not all(is_country(index, one) for one in members or {member}),
+                )
             return _party_covers(index, member, axis=axis, datasets=datasets)
 
         return covers
@@ -218,8 +227,8 @@ def holders_digest(
     working: Mapping[str, Any], resolved: Sequence[ResolvedRoot], *, codes: CodeIndex | None
 ) -> str | None:
     """The sha256 of what may hold each member the tree `working` leaves out, and of the class
-    of each party it covers, `None` where no node is checked for them. Both decide refusals
-    alone, so the op-spec leaves them out (`Covered`) and the request key has them
+    of each party it covers, and whether the index lists it, `None` where no node is checked for
+    them. All decide refusals alone, so the op-spec leaves them out (`Covered`) and the request key has them
     (`answers.request_key`)."""
     for_roots = left_out_covers(codes, resolved)
     if for_roots is None:
@@ -246,7 +255,8 @@ def holders_digest(
                 if isinstance(value, str):
                     covered = covers(column, value)
                     classes = sorted(covered.classes.items())
-                    held.append([column, value, sorted(covered.held_by), classes])
+                    unlisted = ["unlisted"] if covered.unlisted else []
+                    held.append([column, value, sorted(covered.held_by), classes, *unlisted])
 
     walk(working)
     if not held:
@@ -281,7 +291,7 @@ def _code_covers(index: CodeIndex, code: str, *, system: str, depths: Collection
     (`CodeIndex.ancestor_at_depth`)."""
     row = index.code_by_dcid(code)
     if row is None or row.code_system != system:
-        return Covered()
+        return Covered(unlisted=True)
     declaration = index.declarations[system]
     if declaration.disjoint_from_children:
         below = set(index.expansion(code))
@@ -348,10 +358,13 @@ def _party_covers(
         held_by = frozenset({total.dcid})
         if refs:
             refs.update(total.residuals)
+    elif refs == {party} and row is not None and not row.publishes(axis, datasets):
+        held_by = frozenset(index.party_ancestors(party))
     return Covered(
         refs=frozenset(refs),
         held_by=held_by,
         group=group_held,
+        unlisted=row is None and not group_held,
         classes={ref: _class_of(index, ref, axis=axis, datasets=datasets) for ref in refs},
     )
 
