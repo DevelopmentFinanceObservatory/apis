@@ -9,10 +9,12 @@ dollars are then one unit.
 Where a part is not known, the amount is one unit only with an amount of the same series in the same
 cell, or with one of the same declared collection, whose publisher keeps it at one base year
 (`series_prices.SeriesAmount`). An amount in local currency is also one unit with another only at the
-same place, and one at constant prices only with its own series at a place whose series have no one
+same place, or at places that share a currency (`series_prices.shared_currencies`), and one at constant prices only with its own series at a place whose series have no one
 base year (`series_prices.no_one_base_year`). At a place where that cannot be checked
 (`series_prices.base_year_not_checked`) two series are one unit, and the version says so
-(`base_years`).
+(`base_years`). The International Monetary Fund serves the euro amounts of every year at one rate for
+each place, so those are one unit too, with the first year of the euro at each place, by which the
+version warns (`currency_years`).
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from typing import Final
 
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitCell, UnitPart, UnitRequest
 
-from dfo_analysis_engine.kernel.compared_units import ComparedUnit
+from dfo_analysis_engine.kernel.compared_units import ComparedUnit, PlaceCurrency
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.render.unit_labels import unit_currency
@@ -31,7 +33,9 @@ from dfo_apis.datasets.serving.builds.price_basis import NativePrices
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesAmount,
     declared_amount,
+    euro_since,
     rate_currency,
+    shared_currencies,
     without_constant_dollars,
 )
 from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, unnamed_currency
@@ -39,12 +43,17 @@ from dfo_data_tools.materialise.output.projection import PriceBasis, split_unit
 
 _DOLLARS: Final = "USDollar"
 _INTERNATIONAL: Final = "PPPInternationalDollar"
+_EURO: Final = "CurrencyEUR"
+_OUTLOOK: Final = "provenance/IMFWorldEconomicOutlook"
 
 
 def compared_unit(unit: UnitCell | None, *, native: NativePrices) -> ComparedUnit:
     """`unit` as it is compared (`_compared`), with the places at which it is one unit only with an
     amount of the same series, or may be. A quotient of two amounts of one unit has no base year."""
     compared = _compared(unit, native=native)
+    if _in_euros_of_the_imf(unit, compared, native):
+        currencies = {place: PlaceCurrency(_EURO, since) for place, since in euro_since().items()}
+        compared = replace(compared, currencies=currencies)
     apart_at, unsure_at = native.apart_at, native.unsure_at
     if not (apart_at or unsure_at):
         return compared
@@ -95,7 +104,10 @@ def _compared(unit: UnitCell | None, *, native: NativePrices) -> ComparedUnit:
         unit = _DOLLARS
     elif kind is not None or nameless:
         local = kind == "local"
-        return _of_what_is_shared(unit, native, currency="local" if local else None, by_place=local)
+        shared = _of_what_is_shared(
+            unit, native, currency="local" if local else None, by_place=local
+        )
+        return replace(shared, currencies=_place_currencies(native)) if local else shared
     parts = split_unit(unit, currency_of=unit_currency, native_price_basis=native.one)
     if parts is None or parts.currency is None:
         if not isinstance(unit, UnitRequest) and native.rate_in(unit) is not None:
@@ -122,6 +134,36 @@ def _compared(unit: UnitCell | None, *, native: NativePrices) -> ComparedUnit:
         base_year=year,
         convertible=kind is None and (prices == "current" or not isinstance(unit, str)),
     )
+
+
+def _in_euros_of_the_imf(
+    unit: UnitCell | None, compared: ComparedUnit, native: NativePrices
+) -> bool:
+    """Whether `unit` is current euros as the World Economic Outlook serves them, or a quotient with
+    those on one side alone. A quotient that is `compared` as money is converted into a currency."""
+    if not any(isinstance(each, tuple) and _OUTLOOK in each[1] for each in native.series):
+        return False
+    if isinstance(unit, ComposedUnit):
+        sides = (unit.numerator, unit.denominator)
+        return not compared.money and sum(map(_is_euro, sides)) == 1
+    return _is_euro(unit)
+
+
+def _is_euro(part: object) -> bool:
+    if isinstance(part, UnitRequest):
+        return (part.currency, part.prices) == ("EUR", "current")
+    return isinstance(part, str) and bare_dcid(part) == _EURO
+
+
+def _place_currencies(native: NativePrices) -> dict[str, PlaceCurrency]:
+    """The currency of each place that shares one with another, for amounts in current local
+    currency. Empty for any other: at constant prices each place has a base year of its own."""
+    listed = shared_currencies(native.declared)
+    return {
+        place: PlaceCurrency(unit, since)
+        for unit, places in listed.items()
+        for place, since in places.items()
+    }
 
 
 def _quotient(unit: ComposedUnit, native: NativePrices) -> ComparedUnit:

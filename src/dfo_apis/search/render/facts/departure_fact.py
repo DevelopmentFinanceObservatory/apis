@@ -213,7 +213,9 @@ class DepartureFact:
           apply: on a door that has no words (a resubmit) the names of the posted values, and
           for a dropped value no name exists for its slot's words ("a requested gender
           value"); on an answer from a dataset defaulted to after the default's last year, the
-          measure the default datasets read, with `shown` the measure the answer shows.
+          measure the default datasets read, with `shown` the measure the answer shows. With
+          `left_out`, the organisations the request asked to leave out that the answer counts,
+          or may count unless `counted`, as parties to the money.
         - `left_out` (`measure_not_applied`): `asked` is the request's words for something it
           asked to leave out ("excluding humanitarian aid"), which the answer does not.
         - `summed`, `code_noun` and `absent` (`codes_summed`): the codes of a bound parent whose
@@ -278,6 +280,7 @@ class DepartureFact:
     limits: tuple[str, ...] = ()
     values: tuple[str, ...] = ()
     left_out: bool = False
+    counted: bool = False
     summed: tuple[SummedCode, ...] = ()
     code_noun: str | None = None
     absent: SummedCode | None = None

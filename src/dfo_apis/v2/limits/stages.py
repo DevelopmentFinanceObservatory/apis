@@ -52,7 +52,8 @@ from google.genai.types import GenerateContentConfig
 from dfo_apis.search.runtime.clients.jev_split import JEV_REQUEST_TOKENS
 from dfo_apis.search.runtime.clients.llm import _input_bound
 from dfo_apis.search.runtime.clients.llm_clients import STAGE_OUTPUT_TOKENS
-from dfo_apis.search.runtime.clients.parser_contract import PROMPT, Target, fallback_message
+from dfo_apis.search.runtime.clients.parser_contract import Target, fallback_message
+from dfo_apis.search.runtime.clients.parser_fallback import SYSTEM_PROMPT
 from dfo_apis.search.runtime.config import SearchSettings
 from dfo_apis.v2.limits.prices import cost_micros, price_of
 
@@ -74,7 +75,7 @@ JEV_REQUESTS_PER_PART = 3
 def query_read_input_tokens() -> int:
     """The input the query read reserves: the bound of the fallback's system prompt, schema
     and message around an empty query, plus `QUERY_BYTES`."""
-    config = GenerateContentConfig(system_instruction=PROMPT, response_schema=Target)
+    config = GenerateContentConfig(system_instruction=SYSTEM_PROMPT, response_schema=Target)
     return _input_bound(fallback_message("", year=2026), config) + QUERY_BYTES
 
 

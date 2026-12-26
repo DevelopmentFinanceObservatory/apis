@@ -628,11 +628,22 @@ def without_open_axis_gaps(state: ResolveState, shapes: Sequence[ShapeDraft]) ->
 
     "aid from France to every recipient" leaves a provider-only shape
     for one that lists recipients, and with no such shape the provider-only one stays and
-    answers France's total. A subject-only shape stays, and so does a role-bearing shape
-    the index does not include: its recalled members are a sample of its family, so a debt
-    shape recalled by its totals alone can still have their by-creditor twins."""
+    answers France's total. A role-bearing shape the index does not include stays: its
+    recalled members are a sample of its family, so a debt shape recalled by its totals alone
+    can still have their by-creditor twins.
+
+    A subject-only shape stays too, unless the query names a place at one flow end and asks
+    across the other, as "top 10 debtors of China" does. It has one subject slot, so it leaves
+    for a role-bearing shape that has both ends and outranks it
+    (`ResolveState.role_bearing_outranks`), as it does where places name both
+    (`subject_shapes_refused`)."""
     needed = query_role_axes(state)
     kept = list(shapes)
+    ends = needed | state.open_axes
+    if state.role_bearing_outranks and directed_axes(state) and len(ends) > 1:
+        flows = [s for s in kept if is_role_bearing(s)]
+        if any(_declares_axes(s, ends) for s in flows):
+            kept = flows
     for axis in sorted(state.open_axes - needed):
         axes = needed | {axis}
         declares = {id(s): _declares_axes(s, axes) for s in kept if is_role_bearing(s)}

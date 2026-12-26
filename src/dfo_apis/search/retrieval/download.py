@@ -181,8 +181,9 @@ def pair_extent(
     exact = True
     found: list[int | None] = []
     for s in plan.served:
+        read = plan.years_read(s, years)
         points, points_exact = series_rows(
-            s, years, conversion.kept_years(dict(s.role_tuple)) if conversion else None
+            s, read, conversion.kept_years(dict(s.role_tuple)) if conversion else None
         )
         exact = exact and points_exact
         if not points:
@@ -191,9 +192,9 @@ def pair_extent(
         series += 1
         # Each facet's bounds, since an observation group's hull drops a bound one facet leaves unknown.
         spans = (
-            [series_dates(s, years)]
-            if years == "latest"
-            else [facet_dates(f, years) for f in s.group if f.obs_count > 0]
+            [series_dates(s, read)]
+            if read == "latest"
+            else [facet_dates(f, read) for f in s.group if f.obs_count > 0]
         )
         found.extend(year_of(date) for span in spans if span is not None for date in span)
     known = [year for year in found if year is not None]
@@ -702,7 +703,7 @@ def _served_entity_years(
         for s in plan.served:
             entity = dict(s.role_tuple).get(role)
             if entity is not None:
-                yield entity, series_years(s, years)
+                yield entity, series_years(s, plan.years_read(s, years))
         return
     if plan.roles is None or index is None:
         return

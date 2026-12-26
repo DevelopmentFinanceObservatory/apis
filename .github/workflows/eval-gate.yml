@@ -428,37 +428,6 @@ jobs:
           out="$RUNNER_TEMP/eval-gate"
           mkdir -p "$out" "$HEAD_RESOLVEKIT_DIR" "$BASE_RESOLVEKIT_DIR"
 
-          # The reader bank must hold every reading each app will ask for:
-          # each eligible raw_text query of head's corpus, which the driver
-          # posts to both apps, on each tree's parser model and fallback. A
-          # head gap is the PR's to record; a base gap leaves nothing to
-          # compare with. A base tree without the fallback replay
-          # (reader_bank.replay_app) cannot replay its reads, and one without
-          # reader_bank.py reads raw_text as it always did.
-          store="$PWD/corpus/readers.jsonl"
-          queries="$out/raw-text-queries.jsonl"
-          uv run python -m search.eval.reader_bank queries > "$queries"
-          if ! uv run python -m search.eval.reader_bank --store "$store" coverage --queries "$queries"; then
-            echo "::error::corpus/readers.jsonl lacks readings the head app will ask for. Run python -m search.eval.reader_bank record against a parser service and commit corpus/readers.jsonl."
-            echo head_crash > "$out/reason"
-            exit 1
-          fi
-          base_replay=""
-          if grep -qs "def replay_app" "$BASE_DIR/src/search/eval/reader_bank.py"; then
-            base_replay=1
-            if ! (cd "$BASE_DIR" && uv run python -m search.eval.reader_bank --store "$store" coverage --queries "$queries"); then
-              echo "::error::corpus/readers.jsonl lacks readings the base app will ask for, on the base tree's parser model. Record them with the base tree's configuration and commit corpus/readers.jsonl."
-              echo 3 > "$out/code"
-              echo infra > "$out/reason"
-              exit 0
-            fi
-          elif [ -f "$BASE_DIR/src/search/eval/reader_bank.py" ]; then
-            echo "::error::The base tree's reader_bank.py has no replay_app, so its fallback would read live Gemini."
-            echo 3 > "$out/code"
-            echo infra > "$out/reason"
-            exit 0
-          fi
-
           rc=0
           staged="$(uv run python scripts/stage_eval_data.py \
             --head . --base "$BASE_DIR" --dest "$RUNNER_TEMP/eval-data" \
@@ -480,6 +449,39 @@ jobs:
           # GRAPH_RELEASE_URI (head's rebuilt release, for the head app and the
           # driver), BASE_GRAPH_RELEASE_URI (base's) and ORIGIN_CATALOGUE_URI.
           while IFS="=" read -r name uri; do export "$name=$uri"; done <<< "$staged"
+
+          # The reader bank must hold every reading each app will ask for:
+          # each eligible raw_text query of head's corpus, which the driver
+          # posts to both apps, on each tree's parser model and fallback. A
+          # head gap is the PR's to record; a base gap leaves nothing to
+          # compare with. Each check judges a reading against its own tree's
+          # release, so both follow the staging. A base tree without the
+          # fallback replay (reader_bank.replay_app) cannot replay its reads,
+          # and one without reader_bank.py reads raw_text as it always did.
+          store="$PWD/corpus/readers.jsonl"
+          queries="$out/raw-text-queries.jsonl"
+          uv run python -m search.eval.reader_bank queries > "$queries"
+          if ! uv run python -m search.eval.reader_bank --store "$store" coverage --queries "$queries"; then
+            echo "::error::corpus/readers.jsonl lacks readings the head app will ask for. Run python -m search.eval.reader_bank record against a parser service and commit corpus/readers.jsonl."
+            echo head_crash > "$out/reason"
+            exit 1
+          fi
+          base_replay=""
+          if grep -qs "def replay_app" "$BASE_DIR/src/search/eval/reader_bank.py"; then
+            base_replay=1
+            if ! (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+              uv run python -m search.eval.reader_bank --store "$store" coverage --queries "$queries"); then
+              echo "::error::corpus/readers.jsonl lacks readings the base app will ask for, on the base tree's parser model. Record them with the base tree's configuration and commit corpus/readers.jsonl."
+              echo 3 > "$out/code"
+              echo infra > "$out/reason"
+              exit 0
+            fi
+          elif [ -f "$BASE_DIR/src/search/eval/reader_bank.py" ]; then
+            echo "::error::The base tree's reader_bank.py has no replay_app, so its fallback would read live Gemini."
+            echo 3 > "$out/code"
+            echo infra > "$out/reason"
+            exit 0
+          fi
 
           # One database per tree, migrated by that tree's own migrations. The
           # service container has neither database nor the runtime, worker and
@@ -542,7 +544,8 @@ jobs:
           base_parser_pid=""
           base_parser_url=""
           if [ -n "$base_replay" ]; then
-            (cd "$BASE_DIR" && replay "$BASE_PARSER_PORT" base) > "$out/base-parser.log" 2>&1 &
+            (cd "$BASE_DIR" && export GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" &&
+              replay "$BASE_PARSER_PORT" base) > "$out/base-parser.log" 2>&1 &
             base_parser_pid=$!
             base_parser_url="http://127.0.0.1:$BASE_PARSER_PORT"
           fi

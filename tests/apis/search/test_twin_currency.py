@@ -18,9 +18,11 @@ import pytest
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.reading.words.dates import DateRequest
+from dfo_apis.stores.specs.issued import issuing
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
@@ -285,12 +287,36 @@ _WB_IN_USD = (NOMINAL_GDP_SV, "USDollar", None)
     ],
 )
 def test_the_imf_twin_reads_us_dollars(svs, bindings, places, wb_absent, served, listed, binder):
+    """Each twin serves US dollars. The engine binds the IMF twin's unit, which has other
+    currencies, and only a dump for `/v2` says so."""
     result = _resolve(svs, bindings, places, wb_absent=wb_absent, binder=binder)
 
     assert result.status == "definite", result
     (spec,) = result.specs
     assert _reading(spec) == served
     assert [_reading(twin) for twin in spec.resolved.equivalent_readings] == [listed]
+    for reading in (spec, *spec.resolved.equivalent_readings):
+        unit = reading.resolved.facets["unit"]
+        chosen = _reading(reading) == _IMF_IN_USD
+        assert (unit.basis == "bound", unit.chosen_by_engine) == (chosen, chosen)
+        assert "chosen_by_engine" not in unit.model_dump()
+        assert ("chosen_by_engine" in unit.model_dump(context=ROW_IDENTITY_CONTEXT)) == chosen
+
+
+@pytest.mark.parametrize("version", ["spec1", 2])
+def test_a_latest_answer_elected_among_twins_merges_by_its_plan_on_v2(version):
+    """A same-shape merge rebuilds the plan of a region with a `coverage_form`, and so elects one
+    latest year over the places of its parts. An answer of version 1 keeps its parts' years."""
+    latest = DateRequest(window=None, latest=True)
+    with issuing(version):
+        result = _resolve(
+            {**WB_NOMINAL_GDP_NODES, IMF_GDP_SV: IMF_GDP_NODE},
+            GDP_SOLE_OPTION,
+            KENYA,
+            date_request=latest,
+        )
+    assert result.status == "definite", result
+    assert (result.coverage_form is not None) is (version == 2)
 
 
 @pytest.mark.parametrize(

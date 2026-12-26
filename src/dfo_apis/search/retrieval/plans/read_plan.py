@@ -65,6 +65,7 @@ from dfo_apis.search.retrieval.plans.plan_kinds import (
     Election,
     PairPlan,
     ReadPlan,
+    names_places,
     plan_pairs,
 )
 from dfo_apis.search.retrieval.plans.plan_series import (
@@ -164,11 +165,12 @@ def _range_years(
     return years
 
 
-def reads_dates(date_request: DateRequest | None) -> bool:
+def reads_dates(date_request: DateRequest | None, places: Collection[str] = ()) -> bool:
     """Whether a facet read that elects for `date_request` reads each facet's dates: under a
     range alone, the one window an election judges by dates
-    (`dfo_data_tools.materialise.facets.facets.overlaps_window`), as a mint's probe does."""
-    return date_request is not None and not date_request.latest
+    (`dfo_data_tools.materialise.facets.facets.overlaps_window`), as a mint's probe does, and under
+    `latest` where the answer names `places` (`names_places`)."""
+    return date_request is not None and (not date_request.latest or names_places(places))
 
 
 @dataclass(frozen=True)

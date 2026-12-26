@@ -26,6 +26,7 @@ from dfo_analysis_engine.identity.identity import (
 )
 from dfo_analysis_engine.kernel.columnar import reporter_sets
 from dfo_analysis_engine.kernel.compared_units import ComparedUnit
+from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.paired_verbs.paired import run_paired_compare
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run import calls, checked_calls
@@ -1551,6 +1552,64 @@ def test_a_row_the_unit_pin_leaves_out_does_not_veto_a_share_or_a_quotient(verb:
     evaluation = evaluate(tree, {0: RootFrame(ref=_ROOT, frame=frame)})
 
     assert evaluation.frame.num_rows == 2
+
+
+@pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
+def test_two_sums_over_years_divide_where_the_years_one_lacks_count_as_zero(verb: str) -> None:
+    """Without a rule for absent years, two sums whose rows end in different years share no period."""
+    part = _reporter_years([("dcid:USA", "2020", 10.0), ("dcid:USA", "2021", 20.0)])
+    whole = _reporter_years([("dcid:USA", str(year), 40.0) for year in range(2020, 2023)])
+    added = {"group_by": ["reporter"], "aggregation": "sum"}
+    sides = {
+        slot: _node("aggregate", {"frame_ref": _root(index)}, **added)
+        for index, slot in enumerate(("frame_ref", "denominator_frame_ref"))
+    }
+    tree = _node(verb, sides, numerator_by=["reporter"], denominator_by={"reporter": "reporter"})
+    roots = {0: RootFrame(ref=_ROOT, frame=part), 1: RootFrame(ref=_OTHER_ROOT, frame=whole)}
+    zeros = ZeroYears(of_line=lambda _: {2022}, first=2020, last=2022)
+
+    evaluation = evaluate(tree, roots, policy=Policy(zero_years=lambda _: zeros))
+    with pytest.raises(AnalysisRefused) as refused:
+        evaluate(tree, roots)
+
+    [row] = evaluation.frame.table.to_pylist()
+    assert row["time_period"] == "2020/2022"
+    assert row["value"] == pytest.approx(0.25 * (100 if verb == "share_of" else 1))
+    held = {step.node: step.years_held for step in evaluation.steps if step.verb == "aggregate"}
+    assert [(each.asked, each.present, len(each.zeros)) for each in held.values() if each] == [
+        (3, 3, 1),
+        (3, 3, 0),
+    ]
+    assert "years_missing" not in refused.value.refusal.fix
+
+
+@pytest.mark.parametrize(
+    ("zeros_of", "period"),
+    [
+        ({"dcid:USA": {2019, 2022}, "dcid:FRA": {2019}}, "2019/2021"),
+        ({"dcid:USA": {2018, 2022}, "dcid:FRA": {2018, 2022}}, "2020/2022"),
+        ({"dcid:USA": {2022}}, "2020/2021"),
+    ],
+    ids=["one-year-of-one-line", "a-year-between-is-unknown", "one-line"],
+)
+def test_a_sum_is_over_no_year_a_line_may_have_an_unknown_figure_in(
+    zeros_of: Mapping[str, set[int]], period: str
+) -> None:
+    lines = ("dcid:USA", "dcid:FRA")
+    frame = _reporter_years([(line, year, 1.0) for line in lines for year in ("2020", "2021")])
+    zeros = ZeroYears(
+        of_line=lambda cells: zeros_of.get(cells["reporter"], set()), first=2018, last=2022
+    )
+    tree = _node("aggregate", {"frame_ref": _root(0)}, group_by=["reporter"], aggregation="sum")
+
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=frame)},
+        policy=Policy(zero_years=lambda _: zeros),
+    )
+
+    rows = evaluation.frame.table.to_pylist()
+    assert [(row["time_period"], row["value"]) for row in rows] == [(period, 2.0)] * 2
 
 
 def test_two_relative_growths_compare_in_relative_change() -> None:

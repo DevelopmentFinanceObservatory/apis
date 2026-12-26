@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, final
 
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
+from dfo_analysis_engine.run.anchor import SharedYear, shared_year
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.facets import earliest_date as _earliest
@@ -25,6 +26,7 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import known_wrong
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, FacetCoverage, Role
 from dfo_data_tools.indexes.series_coverage.facets import FacetCandidate as _CoverageFacetCandidate
 from dfo_data_tools.indexes.series_coverage.facets import (
@@ -41,6 +43,7 @@ from dfo_data_tools.indexes.source_facts.member_folds import (
     newest_refresh,
     refresh_nodes,
 )
+from dfo_data_tools.indexes.source_facts.served_periods import facet_cut
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -958,10 +961,50 @@ def admitted_candidates(
 
 def reads_dates(window: RequestedWindow | None) -> bool:
     """Whether a subject-only facet probe under `window` reads each facet's dates: only under
-    a range, the one window `overlaps_window` and `series_breadth` judge by dates. A facet
+    a range, the one window `overlaps_window` and `series_breadth` judge by dates, and under a
+    `latest` window whose places share a year (`RequestedWindow.shared`). A facet
     whose dated read comes back short of its count (`Facet.dates_complete`) is judged by its
     span, as an undated one is."""
-    return window is not None and window.kind == "range"
+    if window is None:
+        return False
+    return window.kind == "range" or (window.shared and window.recorded is None)
+
+
+def shared_latest_year(
+    series: Mapping[tuple[str, str], Iterable[Facet]], *, include: frozenset[str] = frozenset()
+) -> SharedYear | None:
+    """The latest year that the named places of a read share, by the facets it dispatches for each
+    `(variable, place)` (`dfo_analysis_engine.run.anchor.shared_year`). A year whose rows the read
+    cuts counts for no place (`facet_cut`), nor does one whose figure a build refuses
+    (`series_prices.known_wrong`). Where such years leave one place, or places with no year by the
+    rule, it is the newest year left. `None` where a facet's dates are not all read or one is
+    no calendar year, and where no year meets the rule."""
+    lines: dict[tuple[str, str], set[int]] = {}
+    refused = False
+    for key, facets in series.items():
+        years = lines.setdefault(key, set())
+        variable, place = (each.removeprefix(STAT_VAR_REF_PREFIX) for each in key)
+        wrong = known_wrong("refuse").get(variable, {}).get(place, ())
+        for facet in facets:
+            if not facet.obs_count:
+                continue
+            if not facet.dates or not facet.dates_complete:
+                return None
+            cut = facet_cut(
+                source=facet.dataset_id or facet.provenance_id,
+                method=facet.measurement_method,
+                include=include,
+            )
+            for date in facet.dates:
+                if len(date) != 4 or not date.isdigit():
+                    return None
+                if int(date) in wrong:
+                    refused = True
+                elif cut(date) == date:
+                    years.add(int(date))
+    found = shared_year(lines)
+    left = set[int]().union(*lines.values())
+    return SharedYear(max(left)) if found is None and refused and left else found
 
 
 def merge_facets_by_series(

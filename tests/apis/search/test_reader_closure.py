@@ -24,11 +24,11 @@ from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.clients.parser_contract import (
-    PROMPT,
     Target,
     door_request,
     fallback_message,
 )
+from dfo_apis.search.runtime.clients.parser_fallback import SYSTEM_PROMPT
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.state import ScopeIntake
 from search.engine.entry.interpreted import (
@@ -59,24 +59,24 @@ _ROOT = Path(__file__).resolve().parents[3]
 _GAPS = {
     # A reader's role the query does not word is unstated (`DoorRole.stated`); a client's
     # role text states its direction.
-    "stated roles": 355,
+    "stated roles": 350,
     # Scope words the query writes outside every field of the part.
     "scope entries": 26,
     # The words before an entity the query leaves out ("excluding North Africa"); a repost
     # quotes "except North Africa" (`parsed_fields.part_words`). It leaves out the same.
-    "excluded entity wording": 8,
+    "excluded entity wording": 10,
     # The word a query asks for givers by where the part opens no side for it. An answer that
     # notes it restates it (`interpreted._restated_givers`).
     "giving_role": 6,
     # Whether the query asks for each of them, which that answer restates too.
-    "each_giver": 4,
+    "each_giver": 3,
     # Whether it asks for its answer giver by giver, which is noted on one total alone.
-    "by_giver": 4,
+    "by_giver": 3,
 }
 
 # Readings in the banks, and those the parsed door reads as a resolution and answers.
 _READ = 1518
-_COMPARED = 1450
+_COMPARED = 1449
 
 
 def _corpus_queries() -> set[str]:
@@ -94,7 +94,7 @@ def _readings() -> Iterator[tuple[str, str, dict]]:
     reader bank."""
     bank = json.loads((_ROOT / "tests/fixtures/llm_responses.json").read_text())
     for query in sorted(_corpus_queries()):
-        key = fixture_key(Target, PROMPT, fallback_message(query, year=PINNED_DATE.year))
+        key = fixture_key(Target, SYSTEM_PROMPT, fallback_message(query, year=PINNED_DATE.year))
         if key in bank:
             yield "fallback", query, bank[key]
     for line in (_ROOT / "corpus/readers.jsonl").read_text().splitlines():

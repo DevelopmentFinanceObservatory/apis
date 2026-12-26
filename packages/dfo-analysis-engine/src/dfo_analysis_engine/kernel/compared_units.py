@@ -17,6 +17,16 @@ from dfo_frame_grammar.grammar import UnitCell
 
 
 @dataclass(frozen=True, slots=True)
+class PlaceCurrency:
+    """The named `unit` of the amounts of a place that are served in its own currency, and the first
+    year `since` which that has been the currency in use there. The amounts of an earlier year are
+    of an older currency, converted at one fixed rate."""
+
+    unit: str
+    since: int
+
+
+@dataclass(frozen=True, slots=True)
 class ComparedUnit:
     """A `unit` cell as it is compared: two cells are one unit when their `key`s are equal.
     `money` marks an amount of money. `by_place` marks one in the currency of its own place, which
@@ -24,7 +34,10 @@ class ComparedUnit:
     they are of several. `of_place` marks an exchange rate, which converts amounts of its own place
     alone, and `national` an amount in a named currency of the one country `place`. At the places
     `apart_at` it is one unit only with an amount of the same `series`, whatever their `key`s. At the
-    places `unsure_at` it is not known whether it is one with an amount of any other.
+    places `unsure_at` it is not known whether it is one with an amount of any other. `currencies`
+    has the currency of each place that shares one with another, for amounts `by_place` that are one
+    unit wherever that currency is, or of each whose earlier years are in an older one, for amounts
+    in that currency.
     `about` is what a caller tells a reader of the unit, which a refusal states in its `fix` for each
     side."""
 
@@ -37,6 +50,7 @@ class ComparedUnit:
     apart_at: frozenset[str] = frozenset()
     unsure_at: frozenset[str] = frozenset()
     series: Hashable = None
+    currencies: Mapping[str, PlaceCurrency] = field(default_factory=dict, hash=False, compare=False)
     about: Mapping[str, Any] = field(default_factory=dict, hash=False, compare=False)
 
 
@@ -122,6 +136,7 @@ class SideUnits:
 __all__ = [
     "AtOnePlace",
     "ComparedUnit",
+    "PlaceCurrency",
     "ReadsUnit",
     "SharedPlaces",
     "SideUnits",

@@ -45,7 +45,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, 
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.serving.builds import price_basis, takedown
+from dfo_apis.datasets.serving.builds import price_basis, takedown, wrong_figures
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import (
@@ -1663,6 +1663,15 @@ def _values_of(rig, version_id: str) -> list[float]:
     return sorted(frame.table.column("value").to_pylist())
 
 
+def _figures_of(rig, version_id: str) -> list[tuple[str, float]]:
+    """The period and value of each row the version `version_id` stored."""
+    with rig.store.transaction() as tx:
+        record = v2_versions.get_version(tx, version_id)
+    assert record is not None
+    frame = read_version_frame(record, reads=rig.runtime.build_services.reads)
+    return [(row["time_period"], row["value"]) for row in frame.table.to_pylist()]
+
+
 _SUM = {"as": "total", "op": "aggregate", "input": "aid", "by": "period", "operation": "sum"}
 _EACH_SHARE = {"as": "part", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
 
@@ -1958,6 +1967,54 @@ def test_an_average_counts_the_years_its_donor_reported_and_keeps_those_of_its_v
         rebuilt = _build(rig, derived, rebuild=version)
         assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, version), rebuilt.text
         assert _values_of(rig, version) == figures
+
+
+def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig, monkeypatch):
+    """Germany gives Kenya an amount in 2016 and Uganda one in 2017. A total stored by the years
+    with a row alone keeps its period when it is built again by its id, and its dataset gets a next
+    version."""
+    kenya, uganda = "country/KEN", "country/UGA"
+    _, base = _recipients(rig, {kenya: 10.0, uganda: 30.0}, years={uganda: 2017})
+    monkeypatch.setattr(derived_build, "reported_with", lambda *_: (_STAT_VAR,))
+    whole = {**_SUM, "by": [], "period": "all"}
+    years = {"as": "years", "op": "filter", "input": "aid"}
+    years |= {"where": {"column": "period", "in": ["2016", "2017"]}}
+    kept = {"as": "kept", "op": "filter", "input": "years"}
+    kept |= {"where": {"column": "recipient", "in": [kenya]}}
+    steps = [years, kept, {**whole, "input": "kept"}]
+    one = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+    every = _derived(rig, {"inputs": {"aid": base}, "steps": [whole]})
+    with monkeypatch.context() as earlier:
+        earlier.setattr(derived_build, "counted_years", lambda *_, **__: None)
+        first = _build(rig, one).json()["id"]
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'sums_cover_years' WHERE id = %s",
+        first,
+    )
+    share = {"as": "part", "op": "share", "input": "one", "of": "every"}
+    of_all = _derived(rig, {"inputs": {"one": one, "every": every}, "steps": [share]})
+
+    built = _build(rig, of_all)
+
+    assert built.status_code == 201, built.text
+    assert _figures_of(rig, built.json()["id"]) == [("2016/2017", 25.0)]
+    zeros = [w for w in built.json()["warnings"] if w["code"] == "date_coverage_partial"]
+    assert [each["inputs"] for each in zeros] == [["every"], ["one"]]
+    said = " ".join(each["detail"] for each in zeros)
+    assert said.count("counts a year with no recorded aid as zero") == 1
+    second = _latest(rig, one)
+    assert second != first
+    assert _figures_of(rig, second) == [("2016/2017", 10.0)]
+    assert not _stale(rig, one)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        first,
+    )
+    rebuilt = _build(rig, one, rebuild=first)
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, first), rebuilt.text
+    assert _figures_of(rig, first) == [("2016", 10.0)]
+    assert "sums_cover_years" not in _facts_of(first)
 
 
 def test_a_rebuild_keeps_the_member_of_a_version_that_counted_no_year(rig):
@@ -6031,6 +6088,84 @@ def _migrate(name: str) -> None:
         connection.commit()
     finally:
         connection.close()
+
+
+_MANUFACTURING = "worldBank/NV_IND_MANF_KD"
+
+
+def _countries(rig, values: dict[str, float], stat_var: str) -> str:
+    """The figures of `stat_var` in 2016 of the countries of `values`."""
+    country = {"typeOf": ("Country", "Place")}
+    return _population(rig, values, dict.fromkeys(values, country), stat_var=stat_var)
+
+
+def test_a_figure_known_to_be_wrong_is_left_out_of_a_dataset_and_a_ranking_and_named(rig):
+    """Of 2016, Uzbekistan's figure is listed in every year and Vanuatu's in that one."""
+    wrong = {"country/UZB": 30.0, "country/VUT": 20.0}
+    right = {"country/KEN": 9.0, "country/GHA": 5.0}
+    base = _countries(rig, {**wrong, **right}, _MANUFACTURING)
+    first = _build(rig, base)
+    assert first.status_code == 201, first.text
+    derived = _derived(rig, {"inputs": {"made": base}, "steps": [_rank("made")]})
+
+    built = _build(rig, derived)
+
+    assert built.status_code == 201, built.text
+    assert first.json()["coverage"]["rows"] == 2
+    for facts in (first.json(), built.json()):
+        assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+        [caution] = [
+            each
+            for each in facts["warnings"]
+            if each.get("params", {}).get("reasons") == ["figures_known_wrong"]
+        ]
+        assert [place["id"] for place in caution["params"]["places"]] == [*wrong]
+        assert caution["params"]["count"] == 2 and "(2016)" in caution["detail"]
+        rows = _rows_of(rig, facts["id"])
+        assert {row["observationAbout"]: row["value"] for row in rows} == right
+
+
+def test_a_dataset_of_nothing_but_wrong_figures_is_refused(rig):
+    base = _countries(rig, {"country/UZB": 30.0}, _MANUFACTURING)
+
+    refused = _build(rig, base)
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "excluded_by_registry"
+    for named in (_MANUFACTURING, "country/UZB", "2016", "the source's own"):
+        assert named in refused.json()["detail"]
+    assert _sql("SELECT 1 FROM datasets.v2_version") == []
+
+
+def test_a_stored_version_gains_the_caution_of_figures_that_differ_and_keeps_its_rows(
+    rig, monkeypatch
+):
+    """A dataset, and a ranking stored over it."""
+    values = {"country/KEN": 9.0, "country/GHA": 5.0}
+    base = _countries(rig, values, _MANUFACTURING)
+    stored = _build(rig, base).json()
+    derived = _derived(rig, {"inputs": {"made": base}, "steps": [_rank("made")]})
+    ranking = _build(rig, derived).json()
+    for facts in (stored, ranking):
+        assert "figures_differ_from_source" not in str(facts.get("warnings"))
+    listed = {"caution": {_MANUFACTURING: {"country/GHA": frozenset({2015, 2016})}}}
+    monkeypatch.setattr(wrong_figures, "known_wrong", lambda treatment: listed.get(treatment, {}))
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+
+    again = _build(rig, base)
+
+    ranked = _build(rig, derived)
+    for built, before in ((again, stored), (ranked, ranking)):
+        assert built.is_success and built.json()["id"] == before["id"], built.text
+        assert not schema_errors("VersionFacts", built.json())
+        [caution] = [
+            each
+            for each in built.json()["warnings"]
+            if each["code"] == "figures_differ_from_source"
+        ]
+        [place] = caution["params"]["places"]
+        assert (place["id"], place["years"]) == ("country/GHA", [2016])
+        assert "(2016)" in caution["detail"]
 
 
 def _described(rig, version_id: str, *, kind: str = "bar", intent: dict | None = None) -> dict:

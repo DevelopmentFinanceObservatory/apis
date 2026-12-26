@@ -11,6 +11,7 @@ with `exclusion_fact`.
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Sequence
 
 from dfo_apis.search.models.parts.asked import (
@@ -28,8 +29,15 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.units.departures import exclusion_not_applied
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.sources import SourceScope, normalise_source_text
+from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from search.engine.region.result import RegionResult
-from search.engine.region.source_choice import organisation_exclusion_warning
+from search.engine.region.source_choice import (
+    idle_exclusion_words,
+    organisation_exclusion_warning,
+    parties_counted,
+    parties_eligible,
+    with_article,
+)
 from search.engine.region.state import (
     PartExclusions,
     exclusion_requirements,
@@ -54,19 +62,44 @@ class OrganisationExclusion:
     organisations: tuple[ExcludedSource, ...]
     targets: tuple[int, ...]
 
-    def left_out(self, scope: SourceScope | None) -> tuple[ExcludedSource, ...]:
+    def left_out(
+        self, specs: Sequence[Spec], *, scope: SourceScope | None
+    ) -> tuple[ExcludedSource, ...]:
         """Each of `organisations` the part's source scope left out as a source
-        (`left_out_by`). An exclusion that removed nothing already warns that it was not
-        applied (`source_choice.idle_exclusion_warnings`, or the disclosure of a source the
-        part's cap dropped), so it names none here."""
-        return tuple(source for source in self.organisations if left_out_by(scope, source))
+        (`left_out_by`), and each that `specs` count though no data comes from it
+        (`counted_idle`). The exclusion of any other removed nothing, and the part warns so
+        (`source_choice.idle_exclusion_warnings`, or the disclosure of a source the part's cap
+        dropped)."""
+        counted = self.counted_idle(specs, scope=scope)
+        return tuple(s for s in self.organisations if s in counted or left_out_by(scope, s))
+
+    def counted_idle(
+        self, specs: Sequence[Spec], *, scope: SourceScope | None
+    ) -> tuple[ExcludedSource, ...]:
+        """Each of `organisations` whose exclusion removed no data (`SourceScope.idle`) though
+        one of `specs` counts or may count it as a party: the World Bank in the total of the
+        official donors, which the OECD publishes."""
+        idle = set(map(normalise_source_text, idle_exclusion_words(scope)))
+        return tuple(
+            source
+            for source in self.organisations
+            if normalise_source_text(source.text) in idle
+            and any(
+                parties_counted(spec, source.parties) or parties_eligible(spec, source.parties)
+                for spec in specs
+            )
+        )
 
     def warnings(self, specs: Sequence[Spec], *, scope: SourceScope | None) -> list[Warning]:
         """One `query_qualifier_dropped` warning for each of `specs` that counts or may count
         one of the organisations `scope` left out (`left_out`), quoting the stretch up to
         `config.max_dropped_qualifier_length` characters and naming every such organisation,
         built as every door builds it (`source_choice.organisation_exclusion_warning`)."""
-        left_out = [(source.text, source.parties) for source in self.left_out(scope)]
+        left_out = [(source.text, source.parties) for source in self.left_out(specs, scope=scope)]
+        idle = {
+            normalise_source_text(source.text): True
+            for source in self.counted_idle(specs, scope=scope)
+        }
         if not left_out:
             return []
         phrase = self.stretch.phrase[: settings().max_dropped_qualifier_length]
@@ -75,13 +108,13 @@ class OrganisationExclusion:
             for spec in specs
             if (
                 warning := organisation_exclusion_warning(
-                    spec, phrase=phrase, organisations=left_out
+                    spec, phrase=phrase, organisations=left_out, idle=idle
                 )
             )
             is not None
         ]
 
-    def asked(self, scope: SourceScope | None) -> AskedExclusion | None:
+    def asked(self, specs: Sequence[Spec], *, scope: SourceScope | None) -> AskedExclusion | None:
         """This stretch as a part's question records it (`PartAsked.exclusions`): its quoted
         phrase and each organisation `scope` left out (`left_out`), with its parties, each
         cut to the record's bounds (`models.asked`). None where the scope left none out. A
@@ -92,7 +125,7 @@ class OrganisationExclusion:
                 name=source.text[:MAX_EXCLUSION_PHRASE_CHARS],
                 parties=sorted(source.parties)[:MAX_ORGANISATION_PARTIES],
             )
-            for source in self.left_out(scope)[:MAX_EXCLUSION_ORGANISATIONS]
+            for source in self.left_out(specs, scope=scope)[:MAX_EXCLUSION_ORGANISATIONS]
         ]
         if not organisations:
             return None
@@ -199,9 +232,22 @@ def judged_exclusions(
     )
 
 
-def exclusion_fact(stretch: LeftOut) -> DepartureFact:
-    """The `measure_not_applied` departure of a stretch a part's answer does not leave out."""
-    return exclusion_not_applied(asked=stretch.phrase[: settings().max_dropped_qualifier_length])
+def exclusion_fact(stretch: LeftOut, specs: Sequence[Spec] = ()) -> DepartureFact:
+    """The `measure_not_applied` departure of a stretch an answer of `specs` does not leave out,
+    with the organisations it names that they count or may count as parties, whether its reader
+    took them for a place, a source or a qualifier."""
+    kept: list[str] = []
+    counted = True
+    for thing in stretch.things:
+        name = re.sub(r"(?i)^the\s+", "", thing)
+        if not (parties := organisations_named(name)):
+            continue
+        certain = [bool(parties_counted(spec, parties)) for spec in specs]
+        if any(certain) or any(parties_eligible(spec, parties) for spec in specs):
+            kept.append(with_article(name, stretch.phrase))
+            counted &= all(certain)
+    asked = stretch.phrase[: settings().max_dropped_qualifier_length]
+    return exclusion_not_applied(asked=asked, kept=kept, counted=counted and bool(kept))
 
 
 def exclusion_warning(phrase: str) -> Warning:

@@ -19,7 +19,7 @@ every row, and where one of its inputs leaves a party unstated its dataset is bu
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, cast
 
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY, open_party_roles
@@ -35,6 +35,11 @@ YEARS_REPORTED = "years_reported"
 """The member of a derived version's facts that holds the years each donor of an average over years,
 or of a change between two, reported in (`analysis.builds.absent_years`), by base version and donor, empty where none was read.
 A version without it read the years with a row alone."""
+
+SUMS_COVER_YEARS = "sums_cover_years"
+"""The member of a derived version's facts that says its sums over years cover the years without a
+row that count as zero (`analysis.builds.absent_years`). A version without it is labelled by the
+years with a row alone."""
 
 
 def unstated_parties(
@@ -80,6 +85,27 @@ def averages(step: Mapping[str, Any]) -> bool:
     return step.get("op") == "growth" or step.get("operation") in ("mean", "min")
 
 
+def _adds_years(step: Mapping[str, Any]) -> bool:
+    """Whether the canonical `step` may make a sum over years."""
+    if step.get("op") == "aggregate":
+        return step.get("period") == "all" and step.get("operation") == "sum"
+    return (
+        step.get("op") == "rank"
+        and step.get("operation", "sum") == "sum"
+        and not step.get("per_period")
+    )
+
+
+def states_absent_years(steps: Iterable[Mapping[str, Any]], facts: Mapping[str, object]) -> bool:
+    """Whether a derived version of the canonical `steps` with `facts` says how it counts the years
+    without a row, as every build states, where that may change its rows."""
+    return all(
+        (YEARS_REPORTED in facts or not averages(step))
+        and (SUMS_COVER_YEARS in facts or not _adds_years(step))
+        for step in steps
+    )
+
+
 def reads_without_totals(facts: Mapping[str, object]) -> bool:
     """Whether the derived version with `facts` read its inputs without the group totals of the
     parties their definitions leave unstated."""
@@ -87,10 +113,11 @@ def reads_without_totals(facts: Mapping[str, object]) -> bool:
 
 
 __all__ = [
+    "SUMS_COVER_YEARS",
     "TOTALS_LEFT_OUT",
     "YEARS_REPORTED",
-    "averages",
     "parties_read_with_totals",
     "reads_without_totals",
+    "states_absent_years",
     "unstated_parties",
 ]

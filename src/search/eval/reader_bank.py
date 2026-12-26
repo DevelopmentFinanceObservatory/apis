@@ -24,6 +24,9 @@ a fallback sample for each query that needs one. ``queries`` prints the eligible
 queries, one JSON string per line, and ``--queries PATH`` reads that list in place of the
 tree's corpus, so a base tree checks the queries head's driver posts.
 
+``record``, ``coverage`` and ``serve`` judge a parser reply as the app does, against the code
+index of the graph release at ``GRAPH_RELEASE_URI``, and fail when it is unset.
+
 ``python -m search.eval.reader_bank serve --port N --misses PATH`` checks coverage first and
 refuses to start on any gap, unless ``--allow-gaps`` is given. It then answers
 ``POST /parse`` from the bank, with no parser service and no network, for the configured
@@ -51,6 +54,8 @@ from threading import Lock
 from typing import TYPE_CHECKING, Any, Literal, override
 from unittest.mock import patch
 
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.release.serving.service import get_release_service
 from search.eval.bank import Bank, BankError, canonical
 from search.eval.cases import DEFAULT_CORPUS_DIR
 
@@ -441,6 +446,12 @@ def main() -> None:
         for query in raw_text_queries():
             print(json.dumps(query, ensure_ascii=False))
         return
+    with bound_served_release(get_release_service()):
+        _run(args)
+
+
+def _run(args: argparse.Namespace) -> None:
+    """The `record`, `coverage` or `serve` command `args` names, under the bound release."""
     if args.command in {"coverage", "serve"}:
         queries = read_queries(args.queries) if args.queries else raw_text_queries()
         gaps = _check(args.store, queries=queries, year=args.year)

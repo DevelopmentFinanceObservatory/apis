@@ -72,7 +72,7 @@
      "kind": "unit",
      "label": "per 1,000 people",
      "node": "Per1000Persons",
-     "origin": "asked"
+     "origin": "assumed"
     },
     {
      "about": "when:",
@@ -131,7 +131,7 @@
      "about": "unit:",
      "kind": "unit",
      "node": "Per1000Persons",
-     "origin": "asked",
+     "origin": "assumed",
      "segment": "heading",
      "text": "per 1,000 people"
     },
@@ -424,7 +424,7 @@
      "kind": "unit",
      "label": "Current US dollars",
      "node": "CurrencyUSD",
-     "origin": "asked"
+     "origin": "assumed"
     },
     {
      "kind": "source",
@@ -509,7 +509,7 @@
      "about": "unit:",
      "kind": "unit",
      "node": "CurrencyUSD",
-     "origin": "asked",
+     "origin": "assumed",
      "segment": "byline",
      "text": "Current US dollars"
     },

@@ -145,6 +145,7 @@ from search.engine.entry.parsed_fields import (
     qualifier_phrases,
     read_qualifiers,
     scope_text,
+    with_excluded_parties,
     with_excluded_sources,
     without_excluded,
     without_unmatched_sources,
@@ -189,6 +190,7 @@ from search.engine.region.result import (
 from search.engine.region.sentence_events import answer_events
 from search.engine.region.state import qualifier_dropped_warning
 from search.engine.response_cache_flow import CacheScope
+from search.engine.sector_choices import with_added_codes
 from search.engine.sources.wire import listed_sources
 
 logger = logging.getLogger(__name__)
@@ -427,6 +429,7 @@ def interpret_parts(
     normal_warnings: list[list[Warning]] = [[] for _ in posted]
     if reader is not None:
         posted, normal_warnings = normalise_read(posted, reader=reader)
+    posted = [with_added_codes(part) for part in posted]
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
     parts: list[ParsedPart] = []
@@ -549,7 +552,8 @@ def interpret_parts(
         )
     operations = [(*p.operations, *read.operations) for p, read in zip(parts, derived, strict=True)]
     restatements = [
-        _part_restatement(p, variable_text=v) for p, v in zip(posted, variable_texts, strict=True)
+        _part_restatement(with_excluded_parties(p, parties), variable_text=v)
+        for p, v, parties in zip(posted, variable_texts, exclusions.parties, strict=True)
     ]
     part_pins = pins if pins is not None else [{} for _ in parts]
     part_table_words = table_words if table_words is not None else [None] * len(parts)

@@ -24,6 +24,7 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
 )
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.types import YearPeriod
@@ -153,7 +154,10 @@ def _stated(
     evaluation = source.computed(origin, steps, states_result=True)
     sides = Sides(definition["steps"], dict.fromkeys(origin, measure))
     own = measure_warnings(source.measures_mixed(evaluation, versions), sides=sides)
-    passed = source.passed_on(definition, versions=versions, lines=lines, own=own, sides=sides)
+    years = {version.version_id: ALL_YEARS for version in versions.values()}
+    passed = source.passed_on(
+        definition, versions=versions, lines=lines, own=own, sides=sides, years=years
+    )
     return cast(Any, [each for each in (*own, *passed) if each["code"] == "measures_mixed"])
 
 

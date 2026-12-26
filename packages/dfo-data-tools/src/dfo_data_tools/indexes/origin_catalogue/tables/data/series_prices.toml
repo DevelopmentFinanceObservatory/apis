@@ -758,6 +758,216 @@ name_in_graph = "GNI per capita, PPP (constant 2017 international $)"
 name = "GNI per capita, PPP (constant 2021 international $)"
 source = "https://api.worldbank.org/v2/indicator/NY.GNP.PCAP.PP.KD"
 
+# Series with figures in the graph that are not the publisher's. The figures of the years listed for
+# a place are left out of a dataset ("refuse") or served with a caution. Kept by hand: --check
+# compares each with the World Bank's API, and names those that agree, whose entries can go.
+[[known_wrong]]
+series = "worldBank/NV_AGR_TOTL_KN"
+treatment = "refuse"
+source = "https://api.worldbank.org/v2/indicator/NV.AGR.TOTL.KN"
+checked = 2026-12-25
+[known_wrong.years]
+"country/USA" = "every"
+
+[[known_wrong]]
+series = "worldBank/NV_SRV_TOTL_KN"
+treatment = "refuse"
+source = "https://api.worldbank.org/v2/indicator/NV.SRV.TOTL.KN"
+checked = 2026-12-25
+[known_wrong.years]
+"country/USA" = "every"
+
+[[known_wrong]]
+series = "worldBank/NV_IND_MANF_KD"
+treatment = "refuse"
+source = "https://api.worldbank.org/v2/indicator/NV.IND.MANF.KD"
+checked = 2026-12-25
+[known_wrong.years]
+"country/UZB" = "every"
+"country/VUT" = [2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022]
+
+[[known_wrong]]
+series = "worldBank/NV_IND_MANF_CD"
+treatment = "refuse"
+source = "https://api.worldbank.org/v2/indicator/NV.IND.MANF.CD"
+checked = 2026-12-25
+[known_wrong.years]
+"country/UZB" = [2017]
+
+[[known_wrong]]
+series = "worldBank/NV_IND_MANF_CD"
+treatment = "caution"
+source = "https://api.worldbank.org/v2/indicator/NV.IND.MANF.CD"
+checked = 2026-12-25
+[known_wrong.years]
+"country/UZB" = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+
+[[known_wrong]]
+series = "worldBank/NV_AGR_TOTL_CN"
+treatment = "caution"
+source = "https://api.worldbank.org/v2/indicator/NV.AGR.TOTL.CN"
+checked = 2026-12-25
+[known_wrong.years]
+"country/USA" = [2021, 2022, 2024]
+
+[[known_wrong]]
+series = "worldBank/NY_GDP_PCAP_PP_CD"
+treatment = "caution"
+source = "https://api.worldbank.org/v2/indicator/NY.GDP.PCAP.PP.CD"
+checked = 2026-12-25
+[known_wrong.years]
+"country/ALB" = [2008, 2021, 2022]
+"country/BGR" = [2008, 2021, 2022]
+"country/BIH" = [2008, 2021, 2022, 2024]
+"country/CYP" = [2008, 2021, 2022, 2024, 2025]
+"country/HRV" = [2008, 2021, 2022]
+"country/MKD" = [2008, 2020, 2021, 2022, 2023, 2024, 2025]
+"country/MLT" = [2008, 2021, 2022]
+"country/MNE" = [2008, 2021, 2022]
+"country/ROU" = [2008, 2021]
+"country/SRB" = [2008, 2021]
+
+[[known_wrong]]
+series = "worldBank/NY_GDP_PCAP_PP_KD"
+treatment = "caution"
+source = "https://api.worldbank.org/v2/indicator/NY.GDP.PCAP.PP.KD"
+checked = 2026-12-25
+[known_wrong.years]
+"country/CYP" = [2024, 2025]
+"country/MKD" = [2020, 2021, 2022, 2023, 2024, 2025]
+
+[[known_wrong]]
+series = "worldBank/NY_GNP_MKTP_PP_CD"
+treatment = "caution"
+source = "https://api.worldbank.org/v2/indicator/NY.GNP.MKTP.PP.CD"
+checked = 2026-12-25
+[known_wrong.years]
+"country/MKD" = [2020, 2021, 2022, 2023, 2024, 2025]
+"country/MLT" = [2022, 2024]
+
+[[known_wrong]]
+series = "worldBank/NY_GNP_MKTP_PP_KD"
+treatment = "caution"
+source = "https://api.worldbank.org/v2/indicator/NY.GNP.MKTP.PP.KD"
+checked = 2026-12-25
+[known_wrong.years]
+"country/ALB" = [2008, 2021, 2022, 2023]
+"country/BGR" = [1995, 1996, 1997, 1998, 2001, 2003, 2007, 2008, 2009, 2010, 2012, 2014, 2015, 2020, 2021, 2022, 2024]
+"country/BIH" = [2008, 2021, 2022, 2023, 2024]
+"country/CYP" = [1990, 2008, 2021, 2022, 2023, 2024]
+"country/HRV" = [2008, 2021, 2023, 2024]
+"country/MKD" = [1990, 1991, 1992, 1993, 1994, 1995, 1996, 1997, 1998, 1999, 2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014, 2015, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+"country/MLT" = [2008, 2021, 2024]
+"country/MNE" = [2008, 2021, 2022, 2023, 2024]
+"country/ROU" = [1990, 2008, 2021, 2022, 2023, 2024]
+"country/SRB" = [2008, 2021, 2022, 2023, 2024]
+
+# The places whose amounts of a collection in current local currency are in the currency of
+# others too, each with the first year in which it was the one in use there. The amounts of
+# earlier years are of an older currency, converted at one fixed rate.
+[shared_currencies."World Development Indicators"."CurrencyAUD"]
+"country/AUS" = 1960
+"country/KIR" = 1960
+"country/NRU" = 1960
+"country/TUV" = 1960
+
+[shared_currencies."World Development Indicators"."CurrencyCHF"]
+"country/CHE" = 1960
+"country/LIE" = 1960
+
+[shared_currencies."World Development Indicators"."CurrencyDKK"]
+"country/DNK" = 1960
+"country/FRO" = 1960
+"country/GRL" = 1960
+
+[shared_currencies."World Development Indicators"."CurrencyEUR"]
+"country/AND" = 1999
+"country/AUT" = 1999
+"country/BEL" = 1999
+"country/CYP" = 2008
+"country/DEU" = 1999
+"country/ESP" = 1999
+"country/EST" = 2011
+"country/FIN" = 1999
+"country/FRA" = 1999
+"country/GRC" = 2001
+"country/HRV" = 2023
+"country/IRL" = 1999
+"country/ITA" = 1999
+"country/LTU" = 2015
+"country/LUX" = 1999
+"country/LVA" = 2014
+"country/MAF" = 1999
+"country/MCO" = 1999
+"country/MLT" = 2008
+"country/MNE" = 1999
+"country/NLD" = 1999
+"country/PRT" = 1999
+"country/SMR" = 1999
+"country/SVK" = 2009
+"country/SVN" = 2007
+"country/XKS" = 2002
+
+[shared_currencies."World Development Indicators"."CurrencyGBP"]
+"country/GBR" = 1960
+"country/IMN" = 1960
+
+[shared_currencies."World Development Indicators"."CurrencyUSD"]
+"country/ASM" = 1960
+"country/ECU" = 2000
+"country/FSM" = 1960
+"country/GUM" = 1960
+"country/MHL" = 1960
+"country/MNP" = 1960
+"country/PLW" = 1970
+"country/PRI" = 1960
+"country/SLV" = 2001
+"country/TCA" = 1960
+"country/TLS" = 1960
+"country/USA" = 1960
+"country/VIR" = 1960
+
+[shared_currencies."World Development Indicators"."CurrencyXAF"]
+"country/CAF" = 1960
+"country/CMR" = 1960
+"country/COG" = 1960
+"country/GAB" = 1960
+"country/GNQ" = 1985
+"country/TCD" = 1960
+
+[shared_currencies."World Development Indicators"."CurrencyXCD"]
+"country/ATG" = 1960
+"country/DMA" = 1960
+"country/GRD" = 1960
+"country/KNA" = 1960
+"country/LCA" = 1960
+"country/VCT" = 1960
+
+[shared_currencies."World Development Indicators"."CurrencyXCG"]
+"country/CUW" = 2011
+"country/SXM" = 2011
+
+[shared_currencies."World Development Indicators"."CurrencyXOF"]
+"country/BEN" = 1960
+"country/BFA" = 1960
+"country/CIV" = 1960
+"country/GNB" = 1997
+"country/MLI" = 1960
+"country/NER" = 1960
+"country/SEN" = 1960
+"country/TGO" = 1960
+
+[shared_currencies."World Development Indicators"."CurrencyXPF"]
+"country/NCL" = 1960
+"country/PYF" = 1960
+
+# The International Monetary Fund serves the places of the euro above in euros for every year, and
+# Bulgaria too, which the World Bank serves in the lev. Its other currencies need no list: as read
+# on 2026-12-25, its amounts of Guinea-Bissau and Equatorial Guinea before they took the CFA franc
+# are at the rate of each year, so they compare with those of the others.
+[shared_currencies."World Economic Outlook"."CurrencyEUR"]
+"country/BGR" = 2026
+
 # The places whose series of a collection in constant local currency are not shown to have one
 # base year by their served values. Where they differ, a series matches itself alone, and the
 # series in constant US dollars with no values there are listed. Where that is not checked, for

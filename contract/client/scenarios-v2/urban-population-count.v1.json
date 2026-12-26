@@ -151,7 +151,7 @@
      "about": "when:",
      "kind": "period",
      "label": "1960 to 2025",
-     "origin": "asked"
+     "origin": "assumed"
     },
     {
      "kind": "source",
@@ -197,7 +197,7 @@
     {
      "about": "when:",
      "kind": "period",
-     "origin": "asked",
+     "origin": "assumed",
      "segment": "heading",
      "text": "1960 to 2025"
     },

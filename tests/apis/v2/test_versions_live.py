@@ -102,6 +102,7 @@ from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitReque
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run import dependencies
+from dfo_data_tools.materialise.vocabulary.window import LatestYear
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from search.engine.definition_rows import definitions_first
 from search.engine.events import SentenceEvent
@@ -801,6 +802,67 @@ def test_a_dataset_that_has_a_version_keeps_its_figures_and_says_what_unit_they_
     assert "purchasing-power dollars at current prices" in caution["detail"]
     assert "read worldBank/NY_GDP_MKTP_CD" in caution["detail"]
     assert not schema_errors("VersionFacts", again.json())
+
+
+def test_a_dataset_says_which_places_have_no_figure_for_a_newer_year(store, tmp_path, monkeypatch):
+    """What is the latest Gini index of France and of 16 more countries, all but France's being of
+    2022?"""
+    rig = _rig(store, tmp_path)
+    places = tuple(f"country/{number}" for number in range(16))
+    late = LatestYear(elected=2022, served=2022, newer=("2023", places))
+    reads = build.materialise_definition
+
+    def read(**asked):
+        found = reads(**asked)
+        given = replace(found.result.dependencies, latest_years=(("dcid:Gini", late),))
+        return replace(found, result=replace(found.result, dependencies=given))
+
+    monkeypatch.setattr(build, "materialise_definition", read)
+    first = _built(rig)
+    again = rig.post(body=_rebuild(first["id"])).json()
+
+    [caution] = [each for each in first["warnings"] if each["code"] == "date_coverage_partial"]
+    assert "country/4, and 11 more have no figure for 2023" in caution["detail"]
+    assert [each["id"] for each in caution["params"]["members"]] == [*places]
+    assert caution["params"]["count"] == 16
+    assert not schema_errors("VersionFacts", first)
+    assert (again["id"], again["warnings"]) == (first["id"], first["warnings"])
+
+
+def test_a_refresh_with_the_same_rows_names_the_places_that_lack_the_newer_year_today(
+    store, tmp_path, monkeypatch
+):
+    """Two places lack 2023, then one of them reports it, then the other's row has no newer year
+    beside it. The rows of 2022 stay the same."""
+    rig = _rig(store, tmp_path)
+    reads = build.materialise_definition
+    lacking: list[tuple[str, ...]] = []
+
+    def read(**asked):
+        found = reads(**asked)
+        newer = ("2023", lacking[-1]) if lacking[-1] else None
+        late = LatestYear(elected=2022, served=2022, newer=newer)
+        given = replace(found.result.dependencies, latest_years=(("dcid:Gini", late),))
+        return replace(found, result=replace(found.result, dependencies=given))
+
+    monkeypatch.setattr(build, "materialise_definition", read)
+    seen = []
+    for places in (("country/KEN", "country/UGA"), ("country/UGA",), ()):
+        lacking.append(places)
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+        answer = rig.post()
+        assert answer.is_success, answer.text
+        seen.append(answer.json())
+        named = [
+            tuple(member["id"] for member in each["params"]["members"])
+            for each in seen[-1].get("warnings") or []
+            if each["code"] == "date_coverage_partial"
+        ]
+        assert named == ([places] if places else [])
+        # A rebuild reads under these, so it names the same places.
+        [(periods,)] = _sql("SELECT resolved_periods FROM datasets.v2_version")
+        assert tuple((periods["latest_years"][0].get("newer") or {}).get("without", ())) == places
+    assert len({facts["id"] for facts in seen}) == 1
 
 
 def test_each_refresh_leaves_one_warning_of_the_unit_in_todays_words(store, tmp_path, monkeypatch):

@@ -275,14 +275,14 @@
      "about": "when:",
      "kind": "period",
      "label": "2019 to 2021",
-     "origin": "asked"
+     "origin": "assumed"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "Current US dollars",
      "node": "CurrencyUSD",
-     "origin": "asked"
+     "origin": "assumed"
     },
     {
      "kind": "source",
@@ -367,7 +367,7 @@
     {
      "about": "when:",
      "kind": "period",
-     "origin": "asked",
+     "origin": "assumed",
      "segment": "heading",
      "text": "2019 to 2021"
     },
@@ -385,7 +385,7 @@
      "about": "unit:",
      "kind": "unit",
      "node": "CurrencyUSD",
-     "origin": "asked",
+     "origin": "assumed",
      "segment": "byline",
      "text": "Current US dollars"
     },

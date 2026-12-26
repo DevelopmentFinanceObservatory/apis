@@ -139,6 +139,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     release_moved,
     serves_excluded_head,
 )
+from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
@@ -935,7 +936,7 @@ def _write_version(
     if written.files_written:
         fail_live_file_jobs(tx, version_id=built.version_id, problem=FILES_REPLACED)
     if not any(written):
-        _state_unit_caution(tx, row, facts=facts)
+        _state_figure_cautions(tx, row, facts=facts, periods=built.resolved_periods)
         _state_written_amounts(tx, row, facts=facts)
         if description is not None:
             v2_versions.fill_description(tx, built.version_id, description)
@@ -955,19 +956,35 @@ def _state_written_amounts(
         v2_versions.state_facts(tx, row.version_id, {WRITTEN_AMOUNTS: now})
 
 
-def _state_unit_caution(
-    tx: Transaction, row: v2_versions.Version, *, facts: Mapping[str, object]
+def _state_figure_cautions(
+    tx: Transaction,
+    row: v2_versions.Version,
+    *,
+    facts: Mapping[str, object],
+    periods: Mapping[str, object] | None,
 ) -> None:
-    """State on the locked `row`, which keeps its own facts, the warning of a build's `facts` that its
-    figures are not in the unit asked for (`other_amounts.other_amounts_caution`), in place of the one
-    it has, which goes where the build gives none."""
+    """State on the locked `row`, which keeps its own facts, the warnings of a build's `facts` that its
+    figures are not in the unit asked for (`other_amounts.other_amounts_caution`), not their
+    publisher's (`wrong_figures.FIGURES_DIFFER`), or of an older year than some of its places have
+    (`named_members.newer_year_warning`), in place of those it has, which go where the build gives
+    none. The build's resolved `periods`, from which a rebuild states that year again, go with them."""
     stated = cast("list[Mapping[str, object]]", row.facts.get("warnings") or [])
     built = cast("list[Mapping[str, object]]", facts.get("warnings") or [])
-    now = [each for each in built if each["code"] in UNIT_NOT_AS_STATED_CODES]
-    before = [each for each in stated if each["code"] in UNIT_NOT_AS_STATED_CODES]
+    now = list(filter(_of_figures, built))
+    before = list(filter(_of_figures, stated))
     if now != before and not row.inputs:
         others = [each for each in stated if each not in before]
         v2_versions.state_facts(tx, row.version_id, {"warnings": [*others, *now]})
+        if periods is not None:
+            v2_versions.state_periods(tx, row.version_id, periods)
+
+
+def _of_figures(warning: Mapping[str, object]) -> bool:
+    """Whether a build of the same rows can give `warning` anew, in other words or not at all."""
+    params = cast("Mapping[str, object]", warning.get("params") or {})
+    return (
+        warning["code"] in UNIT_NOT_AS_STATED_CODES | {FIGURES_DIFFER} or "newer_period" in params
+    )
 
 
 def _working_expiry(tx: Transaction, *, built: BuiltVersion, now: datetime) -> datetime:

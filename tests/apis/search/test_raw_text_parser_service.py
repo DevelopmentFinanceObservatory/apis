@@ -18,8 +18,14 @@ from dfo_apis.search.models.doors.response import CatalogueAnswer, ResolveRespon
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.llm_clients import parse
-from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target, to_parsed
-from dfo_apis.search.runtime.errors import LLMInfraError, QuestionUnread, classify_refusal
+from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
+from dfo_apis.search.runtime.clients.parser_fallback import FALLBACK_DIGEST
+from dfo_apis.search.runtime.errors import (
+    EngineInputError,
+    LLMInfraError,
+    QuestionUnread,
+    classify_refusal,
+)
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.v2.answer.route import problem_of
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
@@ -47,7 +53,7 @@ _QUERY = "fertility rate in Kenya"
 _MODEL = "exp8-test"
 _FALLBACK_MODEL = "gemini-fallback-test"
 _PARSER_READER = f"parser:{_MODEL}"
-_FALLBACK_READER = f"fallback:{_FALLBACK_MODEL}@{PROMPT_DIGEST}"
+_FALLBACK_READER = f"fallback:{_FALLBACK_MODEL}@{FALLBACK_DIGEST}"
 _LOGGER = "search.engine.entry.parser_read"
 _REPLIES = Path(__file__).parents[2] / "fixtures" / "parser_replies"
 
@@ -396,6 +402,35 @@ def test_an_unread_question_says_so_and_when_to_ask_again() -> None:
     assert spec.headers == {"Retry-After": "1"}
     problem = problem_of(QuestionUnread())
     assert (problem.code, problem.detail) == ("service_unavailable", QuestionUnread.detail)
+
+
+_EXCEPT = "everything but fertility rate in Kenya"
+
+
+@pytest.mark.parametrize("service", [True, False])
+def test_a_reading_of_what_the_question_leaves_out_is_refused(monkeypatch, service) -> None:
+    """The service's reading goes to the fallback, and the fallback's to the asker."""
+    _serve(monkeypatch, *([_ok(_target())] if service else []), url="http://p.test" * service)
+    llm = _ReadingLLM()
+    with pytest.raises(EngineInputError) as caught:
+        asyncio.run(read_query(_EXCEPT, llm=llm, deadline=time.monotonic() + 5, routing=False))
+    assert len(llm.reads) == 1
+    spec, problem = classify_refusal(caught.value), problem_of(caught.value)
+    assert spec is not None
+    assert (spec.status, spec.code) == (400, problem.code) == (400, "request_invalid")
+    assert spec.detail == problem.detail == str(caught.value)
+    # The two doors name the question's field differently.
+    assert spec.pointer is problem.pointer is None
+    assert "leaves out fertility rate" in str(caught.value)
+
+
+def test_the_fallback_mends_a_reading_of_what_the_question_leaves_out(monkeypatch) -> None:
+    _serve(monkeypatch, _ok(_target()))
+    llm = _ReadingLLM(_target(parts=[{"measure": "population"}]))
+    read = asyncio.run(read_query(_EXCEPT, llm=llm, deadline=time.monotonic() + 5, routing=False))
+    assert read.fallback_reason == "refused"
+    assert read.request is not None
+    assert read.request.parts[0].variable_text == "population"
 
 
 _BAD_YEAR = {"kind": "point", "start": "120", "end": "120"}

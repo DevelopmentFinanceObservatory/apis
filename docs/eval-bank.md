@@ -163,6 +163,9 @@ fallbacks, then commit the file:
 SEARCH_PARSER_SERVICE_URL=https://parser.example .venv/bin/python -m search.eval.reader_bank record
 ```
 
+`record`, `coverage` and `serve` judge a parser reply against the graph release at
+`GRAPH_RELEASE_URI`, and fail when it is unset.
+
 `--stage parser` or `--stage fallback` records one stage, `--case-id` one
 case, and `--year` another year. `python -m search.eval.reader_bank coverage`
 exits 1 when the bank lacks a reading the app would ask for. The gate runs it

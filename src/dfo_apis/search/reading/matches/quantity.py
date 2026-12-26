@@ -221,7 +221,9 @@ def read_denominators(
 
 # Measured properties whose plain values are amounts. A shape on one with no denominator
 # arc and a plain stat type is a level.
-_LEVEL_PROPERTIES = frozenset({"count", "amount", "grantEquivalent", "valueAdded"})
+_LEVEL_PROPERTIES = frozenset(
+    {"count", "amount", "amountMobilised", "attributedAmount", "grantEquivalent", "valueAdded"}
+)
 _LEVEL_STAT_TYPES = frozenset({"measuredValue", ""})
 # Add new per-head nouns here. The regex reads this tuple.
 _PER_HEAD_NOUNS = ("capita", "person", "head", "inhabitant", "resident", "citizen")

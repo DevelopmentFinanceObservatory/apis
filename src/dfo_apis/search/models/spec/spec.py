@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from typing import TYPE_CHECKING
 
 from pydantic import (
     Field,
@@ -47,6 +48,9 @@ from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
     Confidence,
 )
+
+if TYPE_CHECKING:
+    from dfo_analysis_engine.run.anchor import SharedYear
 
 
 class ResolvedSpec(StrictModel):
@@ -510,6 +514,9 @@ class ResolvedSpec(StrictModel):
     # (`ResolvedSpec.unserved_members`), which the part states in its departures alike.
     _unserved_members: tuple[GraphRef, ...] = PrivateAttr(default=())
     _data_years: tuple[int, int] | None = PrivateAttr(default=None)
+    # The latest year the named places share and the newer one some lack
+    # (`ResolvedSpec.shared_year`), which the part states in a warning.
+    _shared_year: SharedYear | None = PrivateAttr(default=None)
     # The components a composite answer is minted from, with the years each serves
     # (`ResolvedSpec.components`), which its scope states.
     _components: tuple[Component, ...] = PrivateAttr(default=())
@@ -561,6 +568,12 @@ class ResolvedSpec(StrictModel):
         served on the other. The part names them in an `entity_unavailable` departure
         (`engine.departures.spec_departure_facts`)."""
         return self._unserved_entities
+
+    @property
+    def shared_year(self) -> SharedYear | None:
+        """The latest year the named places of the answer share, with the newer year it gave up and
+        the places without it (`plan_kinds.shared_year`)."""
+        return self._shared_year
 
     @property
     def unserved_members(self) -> tuple[GraphRef, ...]:
@@ -714,6 +727,12 @@ class ResolvedSpec(StrictModel):
         """A copy whose `unserved_entities` are the `(role, dcid)` pairs `entities`."""
         stated = self.model_copy()
         stated._unserved_entities = entities
+        return stated
+
+    def stating_shared_year(self, shared: SharedYear | None) -> ResolvedSpec:
+        """A copy whose `shared_year` is `shared`."""
+        stated = self.model_copy()
+        stated._shared_year = shared
         return stated
 
     def stating_unserved_members(self, members: tuple[GraphRef, ...]) -> ResolvedSpec:

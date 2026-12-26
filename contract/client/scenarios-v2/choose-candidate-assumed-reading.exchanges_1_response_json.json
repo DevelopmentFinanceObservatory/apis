@@ -80,7 +80,7 @@
      "kind": "unit",
      "label": "per 1,000 people",
      "node": "Per1000Persons",
-     "origin": "asked"
+     "origin": "assumed"
     },
     {
      "about": "when:",
@@ -139,7 +139,7 @@
      "about": "unit:",
      "kind": "unit",
      "node": "Per1000Persons",
-     "origin": "asked",
+     "origin": "assumed",
      "segment": "heading",
      "text": "per 1,000 people"
     },

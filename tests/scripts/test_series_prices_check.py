@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import tomllib
 
+import httpx
 import pytest
 
+from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import packaged_series_prices
 from scripts import series_prices
 from scripts.series_prices import (
+    corrected,
     local_base_years,
     misstated,
     places_apart,
     renamed,
+    shared_currencies,
     unproven,
 )
 
@@ -161,9 +165,88 @@ def test_the_file_states_why_a_place_is_listed_and_which_series_it_is_about(valu
 def test_a_graph_that_answers_nothing_fails_the_check(monkeypatch):
     monkeypatch.setattr(series_prices, "_values", lambda _series: {})
     monkeypatch.setattr(series_prices, "_graph_names", lambda _series: {})
+    monkeypatch.setattr(series_prices, "_national_currencies", dict)
+    monkeypatch.setattr(series_prices, "_published", lambda _listed: {})
 
     with pytest.raises(SystemExit, match=r"(?s)NA_COD.*NY_GDP_MKTP_KD: listed as misnamed"):
         series_prices.check()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(503),
+        # The World Bank answers an indicator it does not know with 200 and a message.
+        httpx.Response(200, json=[{"message": [{"id": "120", "value": "Invalid value"}]}]),
+    ],
+    ids=["down", "message"],
+)
+def test_the_check_fails_where_the_world_bank_gives_no_figures(monkeypatch, answer):
+    """Every other part of the check passes."""
+    served = httpx.Client(transport=httpx.MockTransport(lambda _request: answer))
+    monkeypatch.setattr(series_prices.httpx, "Client", lambda **_options: served)
+    monkeypatch.setattr(series_prices, "_values", lambda _series: {})
+    monkeypatch.setattr(series_prices, "_graph_names", lambda _series: {})
+    monkeypatch.setattr(series_prices, "_national_currencies", dict)
+    for name in ("unproven", "misstated", "shared_otherwise", "renamed"):
+        monkeypatch.setattr(series_prices, name, lambda *_each, **_named: [])
+
+    with pytest.raises(SystemExit, match=r"\A[^\n]*not checked[^\n]*\Z"):
+        series_prices.check()
+
+
+@pytest.mark.parametrize(
+    ("years", "published", "named"),
+    [
+        (range(10_000), {"2015": 200.0, "2016": 50.0}, None),
+        (frozenset({2015}), {"2015": 200.0, "2016": 100.0}, None),
+        (range(10_000), {"2015": 200.0, "2016": 101.0}, "2016"),
+        (frozenset({2015}), {"2015": 100.0, "2016": 200.0}, "2015"),
+        (frozenset({2015}), {"2016": 200.0}, "2015"),
+        (frozenset({2014}), {"2014": 200.0}, "2014"),
+    ],
+    ids=["wrong", "wrong-that-year", "one-right", "right", "not-published", "not-served"],
+)
+def test_a_figure_listed_as_wrong_that_agrees_or_cannot_be_compared_is_named(
+    years, published, named
+):
+    one = ("one_KD", _KEN)
+
+    problems = corrected(
+        {one: years}, {one: {"2015": 100.0, "2016": 100.0}}, published={one: published}
+    )
+
+    assert [named in problem for problem in problems] == ([] if named is None else [True])
+
+
+def test_the_check_compares_the_refused_and_the_cautioned_years_of_one_place(monkeypatch):
+    """The refused year agrees with the publisher's figure, and the cautioned year does not."""
+    listed = {"refuse": frozenset({2017}), "caution": frozenset({2018})}
+    values = {("one_CD", _KEN): {"2017": 100.0, "2018": 100.0}}
+    monkeypatch.setattr(series_prices, "known_wrong", lambda each: {"one_CD": {_KEN: listed[each]}})
+    monkeypatch.setattr(series_prices, "_values", lambda _series: values)
+    monkeypatch.setattr(
+        series_prices,
+        "_published",
+        lambda _listed: {("one_CD", _KEN): {"2017": 100.0, "2018": 200.0}},
+    )
+    monkeypatch.setattr(series_prices, "_graph_names", lambda _series: {})
+    monkeypatch.setattr(series_prices, "_national_currencies", dict)
+    for name in ("unproven", "misstated", "shared_otherwise", "renamed"):
+        monkeypatch.setattr(series_prices, name, lambda *_each, **_named: [])
+
+    with pytest.raises(
+        SystemExit, match=rf"\Aone_CD at {_KEN}: listed as wrong and right in 2017\Z"
+    ):
+        series_prices.check()
+
+
+def test_writing_the_file_keeps_every_figure_listed_as_wrong():
+    text = packaged_series_prices().read_text("utf-8")
+    kept = series_prices._KNOWN_WRONG.search(text)
+
+    assert kept
+    assert tomllib.loads(kept[0]) == {"known_wrong": tomllib.loads(text)["known_wrong"]}
 
 
 def test_a_series_that_the_graph_names_anew_is_no_longer_misnamed():
@@ -174,3 +257,42 @@ def test_a_series_that_the_graph_names_anew_is_no_longer_misnamed():
     assert "two_KD" in problem and "2015" in problem
     [problem] = renamed(misnamed, {"one_KD": misnamed["one_KD"]})
     assert "two_KD" in problem
+
+
+def _currency_values(
+    place: str, official: dict[int, float], converted: dict[int, float]
+) -> dict[tuple[str, str], dict[str, float]]:
+    """The served values that give `place` these exchange rates, and its output these ones."""
+    local, dollars = series_prices._OUTPUT
+    return {
+        (series_prices._IN_USE, place): {str(year): rate for year, rate in official.items()},
+        (local, place): {str(year): 10 * rate for year, rate in converted.items()},
+        (dollars, place): {str(year): 10.0 for year in converted},
+    }
+
+
+@pytest.mark.parametrize(
+    ("official", "converted", "since"),
+    [
+        pytest.param({}, {}, 2018, id="as-the-others"),
+        # A currency given up in 2021, whose amounts are served at one fixed rate.
+        pytest.param({2018: 7.0, 2019: 7.0, 2020: 7.0}, {}, 2021, id="joined"),
+        pytest.param({}, {2018: 0.1, 2019: 0.2, 2020: 0.7}, 2021, id="joined-by-output-alone"),
+        pytest.param({}, {2020: 1.3}, 2018, id="one-year-at-another-rate"),
+        pytest.param({2022: 7.0}, {}, None, id="not-yet-joined"),
+        pytest.param({}, dict.fromkeys(range(2018, 2023), 0.3), None, id="served-in-dollars"),
+    ],
+)
+def test_a_place_shares_a_currency_from_the_year_its_rates_are_those_of_the_others(
+    official, converted, since
+):
+    rate = dict.fromkeys(range(2018, 2023), 1.0)
+    values = {}
+    for place in _PLACES[:2]:
+        values |= _currency_values(place, rate, rate)
+    values |= _currency_values(_KEN, rate | official, rate | converted)
+
+    found = shared_currencies(dict.fromkeys(_PLACES, "CurrencyOne"), values)
+
+    others = dict.fromkeys(_PLACES[:2], 2018)
+    assert found == {"CurrencyOne": others | ({_KEN: since} if since else {})}

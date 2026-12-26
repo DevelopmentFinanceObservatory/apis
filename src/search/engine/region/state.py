@@ -170,6 +170,7 @@ from dfo_data_tools.indexes.code_index.model.types import BroadReading, summable
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
@@ -207,7 +208,7 @@ from search.engine.region.result import (
     source_code_refusal_result,
 )
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes, StatusPlan
-from search.engine.region.whole_totals import whole_total_warnings
+from search.engine.region.whole_totals import newer_year_warnings, whole_total_warnings
 
 if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
@@ -281,11 +282,12 @@ def whole_totals_as_read(
     """`whole_total_available` for `spec` (`whole_totals.whole_total_warnings`), read over the
     identity its rows were read for: where `spec` is the Spec minted as `minted`, the
     composite's table identity, read within its populations (`MintedComposite.read`,
-    `MintedComposite.populations`), else the identity in `spec`."""
+    `MintedComposite.populations`), else the identity in `spec`. The warning of a newer year that
+    some of the named places lack (`whole_totals.newer_year_warnings`) comes first."""
     if minted is None:
-        return whole_total_warnings(
-            spec, identity=spec.definition.identity, populations=None, coverage=coverage
-        )
+        identity = spec.definition.identity
+        wholes = whole_total_warnings(spec, identity=identity, populations=None, coverage=coverage)
+        return [*newer_year_warnings(spec), *wholes]
     return whole_total_warnings(
         spec, identity=minted.read, populations=minted.populations, coverage=coverage
     )
@@ -667,7 +669,9 @@ def exclusion_requirements(
     function words) lies in one of its runs that names codes. A word no code names leaves
     the phrase unjudged, and so does a phrase that names no thing: "not net fragile" judges
     no answer, for "fragile" names no code, and "excluding French standard grants" judges
-    none, for leaving out every standard grant leaves out more than the French ones.
+    none, for leaving out every standard grant leaves out more than the French ones. A phrase
+    that names an organisation is unjudged too: "WFP" is also a word for the purpose "general
+    food assistance", and an answer that leaves that purpose out can count WFP's money.
 
     The requirements have no departure. The door that has the phrase discloses it unless
     every answer leaves out every run (`requirements.Judgement.met_exclusions`).
@@ -692,7 +696,11 @@ def exclusion_requirements(
             for tie in ties:
                 runs.setdefault(tie.phrase, []).extend(tie.rows)
             things = words(" ".join(exclusion.things)) - FUNCTION_WORDS
-            judged = bool(things) and things <= set().union(*map(words, runs))
+            judged = (
+                bool(things)
+                and things <= set().union(*map(words, runs))
+                and not any(map(organisations_named, exclusion.things))
+            )
             read[exclusion] = runs if judged else None
         return read[exclusion]
 
@@ -1207,6 +1215,9 @@ class ResolveState:
     cluster_currency: str | None = None
     bound_facet_axes: dict[str, FacetBasis] = field(default_factory=dict)
     unit_request_basis: dict[str, RequestBasis] | None = None
+    # Whether the leg asked for the unit the elected series is declared in, which its request then
+    # leaves out (`phase_shared.asks_for_declared_unit`).
+    unit_as_declared: bool = False
     # Per-`StatVar` unit election from `phase_answer._ground_elected_answer`. Later scope and
     # observation reads reuse it to avoid repeating the graph/SDMX lookup.
     unit_elected_selections: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None = None

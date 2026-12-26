@@ -580,7 +580,7 @@ def _plan_series(
     found: dict[str, dict[ServedSeries, SeriesRows]] = {}
     for s in plan.served:
         kept = counted.kept_years(dict(s.role_tuple)) if counted is not None else None
-        rows, exact = series_rows(s, plan.years, kept)
+        rows, exact = series_rows(s, plan.years_read(s, plan.years), kept)
         if rows:
             found.setdefault(s.stat_var, {})[s.key] = SeriesRows(
                 rows=rows,
@@ -1052,7 +1052,11 @@ def _plan_facts(
             served = _plan_series(pick_plan, facets_pinned=facets_pinned, conversion=conversion)
             pick_plans[read] = PickServed(
                 _pick_series(served, svs),
-                latest_period(s.latest_period for s in pick_plan.served)
+                latest_period(
+                    dates[1]
+                    for s in pick_plan.served
+                    if (dates := pick_plan.series_dates(s)) is not None
+                )
                 if plan.years == "latest"
                 else None,
             )

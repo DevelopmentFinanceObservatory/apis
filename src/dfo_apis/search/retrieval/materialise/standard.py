@@ -956,7 +956,7 @@ def standard_option_coverage(
             stat_vars=sorted(union_svs),
             entities=list(probe_entities),
             materialise_graph=materialise_graph,
-            needs_dates=reads_dates(date_request),
+            needs_dates=reads_dates(date_request, probe_entities),
         )
         # The request deadline bound to the context bounds the read.
         declared = read_declared_policies(graph, sorted(union_svs), deadline=None)

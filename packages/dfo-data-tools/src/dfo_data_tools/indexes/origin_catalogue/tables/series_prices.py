@@ -9,14 +9,16 @@ The prices that the registry declares for a UN series come first.
 The same file lists the series whose name in the graph states another base year than their amounts
 are at, each with its publisher's name (`publisher_name`), and the places whose series in constant
 local currency are not known to have one base year (`local_base_years`), each with the reason: they
-have several (`no_one_base_year`), or it cannot be checked (`base_year_not_checked`).
+have several (`no_one_base_year`), or it cannot be checked (`base_year_not_checked`). It lists the
+places that share a currency too, with the first year of each (`shared_currencies`), and the figures
+that the graph holds and their publisher does not (`known_wrong`), by series, place, and year.
 """
 
 from __future__ import annotations
 
 import importlib.resources
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import cache
 from importlib.resources.abc import Traversable
@@ -31,6 +33,9 @@ type RateCurrency = Literal["USD", "international"]
 type LocalBaseYears = Literal["differ", "not_checked"]
 """Of the series of a place in constant local currency: they have several base years, or it cannot be
 checked whether they have one."""
+
+type WrongTreatment = Literal["refuse", "caution"]
+"""What is done with a figure known to be wrong: it is left out, or served with a caution."""
 
 _FILENAME: Final = "series_prices.toml"
 _BY_QUALIFIER: Final[dict[str, SeriesPrices]] = {"Nominal": "current", "RealValue": "constant"}
@@ -141,6 +146,26 @@ def _places_listed(amount: SeriesAmount) -> Mapping[str, Mapping[str, Any]]:
     return _listed()["local_base_years"].get(amount.collection, {})
 
 
+def shared_currencies(amount: SeriesAmount | None) -> Mapping[str, Mapping[str, int]]:
+    """The places whose amounts in the collection of `amount`, in current local currency, are in the
+    same currency as another place's, by the unit of that currency, each with the first year in
+    which it was the currency in use there. Empty for any other `amount`."""
+    if amount is None or (amount.currency, amount.prices) != ("local", "current"):
+        return {}
+    return _listed()["shared_currencies"].get(amount.collection, {})
+
+
+@cache
+def euro_since() -> Mapping[str, int]:
+    """The places whose amounts the World Economic Outlook has in euros, each with its first year of
+    the euro: those of the World Development Indicators and its own."""
+    listed = _listed()["shared_currencies"]
+    sources = ("World Development Indicators", "World Economic Outlook")
+    return {
+        place: since for each in sources for place, since in listed[each]["CurrencyEUR"].items()
+    }
+
+
 @cache
 def without_constant_dollars(series: str) -> frozenset[str]:
     """The places of `no_one_base_year` at which `series`, in constant US dollars, has no values."""
@@ -169,6 +194,20 @@ def with_publisher_name(text: str, series: str) -> str:
     return text.replace(*names) if names else text
 
 
+@cache
+def known_wrong(treatment: WrongTreatment) -> dict[str, dict[str, Collection[int]]]:
+    """The years whose figures the graph has and their publisher does not, by series and place, of
+    those listed for `treatment`. Every year is a `range`."""
+    return {
+        each["series"]: {
+            place: range(10_000) if years == "every" else frozenset(years)
+            for place, years in each["years"].items()
+        }
+        for each in _listed()["known_wrong"]
+        if each["treatment"] == treatment
+    }
+
+
 def rate_currency(series: str) -> RateCurrency | None:
     """The currency that the exchange rate `series`, of local currency per unit of it, converts
     into. `None` for a series that is no such rate."""
@@ -181,15 +220,19 @@ __all__ = [
     "SeriesAmount",
     "SeriesCurrency",
     "SeriesPrices",
+    "WrongTreatment",
     "base_year_not_checked",
     "declared_amount",
     "declared_unit",
+    "euro_since",
     "in_constant_dollars",
     "in_current_dollars",
+    "known_wrong",
     "no_one_base_year",
     "packaged_series_prices",
     "publisher_name",
     "rate_currency",
+    "shared_currencies",
     "with_publisher_name",
     "without_constant_dollars",
 ]

@@ -54,6 +54,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import UnTables
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnVariable
 from search.engine.conjoin import _build_part
+from search.engine.entry.parsed_fields import purpose_qualifier
 from search.engine.region.phase_answer import _assemble_carve_outs
 from search.engine.region.phase_election import (
     _install,
@@ -1059,6 +1060,21 @@ def test_a_sector_no_code_reads_is_a_record_naming_the_closest(
 
     uncovered = [q for q in _resolve_query_qualifiers(state) if q.evidence == "uncovered"]
     assert [(q.text, [ref.ref for ref in q.named]) for q in uncovered] == records
+
+
+@pytest.mark.parametrize("codes", [(), ("15150",)], ids=["no-code", "posted-code"])
+def test_a_posted_purpose_code_reads_the_names_of_several_sectors(search_settings, codes):
+    """No name of a code has "democracy", which the binder rates as said by no part of all aid."""
+    search_settings(qualifier_coverage="refuse")
+    shape = replace(
+        _shape(*_CRS_SLOTS), sv_arc_facts={"member": {"name": {"nodes": [{"value": "Net aid"}]}}}
+    )
+    state = qualifier_state(variable="democracy aid", shape_draft=shape, bindings=[], unplaced=[])
+    state.stated_word_ratings = {"democracy": 0.1}
+    state.qualifiers = [purpose_qualifier(code, get_index()) for code in codes]
+
+    uncovered = [q.text for q in _resolve_query_qualifiers(state) if q.evidence == "uncovered"]
+    assert uncovered == ([] if codes else ["democracy"])
 
 
 class _FailingRating(RatingBinder):

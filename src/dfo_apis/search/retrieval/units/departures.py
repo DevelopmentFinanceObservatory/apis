@@ -273,10 +273,20 @@ def measure_shown_instead(*, read: str, shown: str) -> DepartureFact:
     return DepartureFact(code="measure_not_applied", binding_ref=None, shown=shown, values=(read,))
 
 
-def exclusion_not_applied(*, asked: str) -> DepartureFact:
+def exclusion_not_applied(
+    *, asked: str, kept: Sequence[str] = (), counted: bool = False
+) -> DepartureFact:
     """An unapplied exclusion in the original words `asked` ("excluding
-    humanitarian aid"). No single slot clears it."""
-    return DepartureFact(code="measure_not_applied", binding_ref=None, asked=asked, left_out=True)
+    humanitarian aid"), with the organisations it names that the answer still counts, or
+    may count unless `counted`, as parties to the money, `kept`. No single slot clears it."""
+    return DepartureFact(
+        code="measure_not_applied",
+        binding_ref=None,
+        asked=asked,
+        values=tuple(kept),
+        left_out=True,
+        counted=counted,
+    )
 
 
 def price_basis_not_applied(*, asked: str, shown: str | None) -> DepartureFact:

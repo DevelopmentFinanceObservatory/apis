@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Mapping
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -14,6 +15,8 @@ from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides, period_word
 from dfo_apis.datasets.analysis.builds.tree import InputVersion
+from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
+from dfo_apis.datasets.serving.builds.wrong_figures import wrong_figures_cautions
 from dfo_apis.stores.specs.definition import public_definition
 from tests.apis.datasets.analysis.builds.test_passed_on import _PLACES
 from tests.apis.datasets.analysis.builds.test_tree import (
@@ -137,6 +140,7 @@ def _passed(sides: Sides, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     sides=Sides([last], sides.measures),
                     several={},
                     at_level=lambda places, _: frozenset(places),
+                    years=dict.fromkeys(_MEASURES, ALL_YEARS),
                 )
             )
             cautions = {"in0": passed, "in1": []}
@@ -243,10 +247,14 @@ def test_two_inputs_of_one_measure_keep_apart_names_in_every_sentence():
 
 
 def _of_inputs(
-    sides: Sides, *, paired: bool = False, **cautions: list[dict[str, Any]]
+    sides: Sides,
+    *,
+    paired: bool = False,
+    years: Mapping[str, Collection[int]] | None = None,
+    **cautions: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """What a calculation passes on of `cautions`, whose inputs are calculations of two sides where
-    `paired`."""
+    `paired`, and are read for all years or for the `years` of each."""
     steps = [{"as": "s", "op": "compare", "input": "x", "of": "y"}] if paired else []
     return passed_on(
         {"inputs": sides.measures, "steps": sides.steps},
@@ -257,7 +265,19 @@ def _of_inputs(
         sides=sides,
         several={},
         at_level=lambda places, _: frozenset(places),
+        years=years or dict.fromkeys(sides.measures, ALL_YEARS),
     )
+
+
+def test_the_wrong_figures_of_each_side_are_those_of_the_years_read_of_it():
+    wrong = {_REFS[0]: frozenset({2015, 2020})}
+    [caution] = wrong_figures_cautions(refused={}, cautioned=wrong, fields=_FIELDS)
+    both = {"in0": [caution], "in1": [caution]}
+
+    passed = _of_inputs(Sides(_STEPS[1:2], _MEASURES), years={"in0": {2015}, "in1": {2020}}, **both)
+
+    named = {tuple(each["inputs"]): each["params"]["places"][0]["years"] for each in passed}
+    assert named == {("in0",): [2015], ("in1",): [2020]}
 
 
 def test_a_calculation_of_two_measures_keeps_the_sentence_it_passed_on():

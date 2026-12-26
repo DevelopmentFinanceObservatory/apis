@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, Literal, Self
 
@@ -242,6 +242,12 @@ class Refusal:
             "message": self.message,
             "fix": self.fix,
         }
+
+    def lacking_years(self, years: Mapping[str, Sequence[int]]) -> Self:
+        """This refusal of two sides that share no period, with the years each side has no row in."""
+        named = " ".join(f"The {side} has no row in {years[side]}." for side in years)
+        fix = {**self.fix, "years_missing": dict(years)}
+        return replace(self, message=f"{self.message} {named}", fix=fix)
 
     @classmethod
     def op_spec_invalid(cls, *, detail: str) -> Self:

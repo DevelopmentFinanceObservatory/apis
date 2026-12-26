@@ -34,15 +34,18 @@ from dataclasses import replace
 
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_analysis_engine.run.anchor import MAX_NAMED
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.materialise.facets.candidates import SUBJECT_ROLE_ONLY
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 __all__ = [
     "DefinitionNotBuildable",
     "legacy_build_definition",
     "scope_to_family",
+    "sharing_years",
 ]
 
 
@@ -129,6 +132,24 @@ def scope_to_family(
         else:
             scoped.append(request)
     return scoped
+
+
+def sharing_years(
+    stored: StoredDefinition, requests: Sequence[MaterialisationRequest]
+) -> Sequence[MaterialisationRequest]:
+    """`requests`, those of a version 2 build of `stored`, each that reads the latest year of a list
+    of 2 to `MAX_NAMED` places reading the one they share (`RequestedWindow.shared`)."""
+    if stored.identity_version != "2":
+        return requests
+    return [
+        replace(request, window=replace(request.window, shared=True))
+        if request.window.kind == "latest"
+        and request.declared_roles == SUBJECT_ROLE_ONLY
+        and isinstance(places := request.role_bindings.get("observationAbout"), list | tuple)
+        and 1 < len(set(places)) <= MAX_NAMED
+        else request
+        for request in requests
+    ]
 
 
 def _within(

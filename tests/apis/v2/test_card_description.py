@@ -362,6 +362,25 @@ def test_a_wrong_unit_is_the_first_caveat_beside_the_unit_the_description_names(
     assert beside_warnings(_described(), [caution], trace={})["caveats"] == [said]
 
 
+@pytest.mark.parametrize("op", ["share", "quotient", "sum"])
+@pytest.mark.parametrize("params", [{}, {"counted_as_zero": True}, {"zero_year": 2015}], ids=str)
+def test_a_share_of_a_total_that_counts_a_year_as_zero_does_not_say_both_sides_report(op, params):
+    text = "Took s1 as a share of s2 for each year both report: 3 recipients kept."
+    params = {"counted_as_zero": True, **params} if "zero_year" in params else params
+    warning = {
+        "code": "date_coverage_partial",
+        "detail": "Zero.",
+        "severity": "warn",
+        "params": params,
+    }
+    described = _described(steps=[{"id": "s3", "op": op, "text": text}])
+
+    [step] = beside_warnings(described, [warning], trace={})["steps"]
+
+    total_at_zero = params == {"counted_as_zero": True} and op != "sum"
+    assert step["text"] == (text.replace(" both report", "") if total_at_zero else text)
+
+
 @pytest.mark.parametrize("as_zero", [True, False])
 def test_an_average_that_counts_a_year_as_zero_does_not_say_it_skips_the_year(as_zero):
     text = "Aggregated s1, skipping absent values: kept 2 values."

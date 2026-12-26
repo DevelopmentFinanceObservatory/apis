@@ -159,6 +159,25 @@ class ResolvedFacet(StrictModel):
             "alongside either ref/label or selection"
         ),
     )
+    chosen_by_engine: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether the engine bound this axis itself: the unit axis of an answer narrowed "
+            "to one currency of the series that share its concept. basis is 'bound' there as "
+            "for a requested unit. Only the engine sets it, and a dump carries it only under "
+            "the `ROW_IDENTITY_CONTEXT` serialisation context"
+        ),
+    )
+    asked_as_declared: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether the request asks for the unit the series is declared in, which binds "
+            "nothing: basis is that of an unasked unit. Only the engine sets it, and a dump "
+            "carries it only under the `ROW_IDENTITY_CONTEXT` serialisation context"
+        ),
+    )
 
     @model_validator(mode="after")
     def _ref_label_selection_shape(self) -> ResolvedFacet:
@@ -184,6 +203,16 @@ class ResolvedFacet(StrictModel):
         ) <= set(self.prices or ()):
             raise ValueError("stated_prices is a subset of prices, present exactly when it is")
         return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Left unannotated for the reason `PartSource._serialize` gives.
+        data = handler(self)
+        if info.context and info.context.get(ROW_IDENTITY):
+            for name in ("chosen_by_engine", "asked_as_declared"):
+                if getattr(self, name):
+                    data[name] = True
+        return data
 
 
 class ResolvedScope(StrictModel):

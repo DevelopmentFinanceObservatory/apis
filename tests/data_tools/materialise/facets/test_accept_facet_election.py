@@ -44,6 +44,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.schema import (
 from dfo_data_tools.materialise.facets import facet_profile
 from dfo_data_tools.materialise.facets.candidates import (
     bound_variable_breadth,
+    shared_latest_year,
 )
 from dfo_data_tools.materialise.facets.facet_profile import (
     FacetProfile,
@@ -774,3 +775,38 @@ def test_a_group_refuses_only_a_cadence_its_unread_breadth_would_decide(
         assert set(refusal.value.candidates) == {"fAnnual", "fMonthly"}
     else:
         assert elect().cadence == Cadence(period="P1Y")
+
+
+@pytest.mark.parametrize(
+    ("years", "shared"),
+    [
+        pytest.param(
+            {"country/VUT": (2013, 2014, 2022), "country/FJI": (2013, 2014, 2023)},
+            (2023, None),
+            id="nothing-right-within-five-years",
+        ),
+        pytest.param(
+            {"country/VUT": (2014, 2022), "country/FJI": (2014, 2018)},
+            (2014, ("2018", ("country/VUT",))),
+            id="the-last-right-year-is-shared",
+        ),
+        pytest.param(
+            {"country/UZB": (2022, 2024), "country/FJI": (2021, 2023)},
+            (2023, None),
+            id="one-place-with-no-right-figure",
+        ),
+        pytest.param({"country/UZB": (2022, 2024)}, None, id="no-right-figure-at-all"),
+    ],
+)
+def test_the_latest_year_of_named_places_is_none_whose_figure_a_build_refuses(years, shared):
+    """Vanuatu's manufacturing figures of 2015 to 2022, and all of Uzbekistan's, are refused."""
+    facets = {
+        ("dcid:worldBank/NV_IND_MANF_KD", place): [
+            replace(
+                _BASE_FACET, obs_count=len(held), dates=tuple(map(str, held)), dates_complete=True
+            )
+        ]
+        for place, held in years.items()
+    }
+
+    assert shared_latest_year(facets) == shared

@@ -91,7 +91,7 @@ from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.envelope import now_ms
 from search.engine.region.facet_probe import FacetProbe, merge_facet_probes
-from search.engine.region.facets import answer_facets, cited_facets
+from search.engine.region.facets import answer_facets, asked_as_declared, cited_facets
 from search.engine.region.observations.dispatch import PreviewRead, _attach_observations
 from search.engine.region.option_coverage import (
     count_slot_options,
@@ -100,7 +100,11 @@ from search.engine.region.option_coverage import (
 )
 from search.engine.region.un_system import member_labels
 from search.engine.region.unshown_reads import shows_preview
-from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
+from search.engine.region.whole_totals import (
+    newer_year_warnings,
+    official_donors_facts,
+    whole_total_unpublished_facts,
+)
 from search.engine.spec_build import (
     AnswerIdentity,
     RoleAxisFactInput,
@@ -1602,6 +1606,7 @@ def _finalize_merged_region(
     served_plans: tuple[ReadPlan, ...],
     composite: CompositeMint | None = None,
     degraded: bool = False,
+    planned: bool = False,
 ) -> RegionResult:
     """Assemble the merged region and preserve group-wide trace data.
 
@@ -1612,6 +1617,9 @@ def _finalize_merged_region(
     A member's `stated_choice_not_applied` warning is dropped. Each part of the group states
     its own from the merged scope (`conjoin._merged_stated_warnings`), so each has its
     `dropped_entries` row there.
+    With `planned`, the merge has a read plan of its own, whose latest year can differ from a
+    member's, so the warning of a newer year some places lack (`newer_year_warnings`) is the
+    merged Spec's alone.
     The merged region is one answer, so a warning several members raise appears once. Its
     preview is a read of the merged identity, of `preview_read` where the merge rebuilt its
     read plan (`_with_merged_preview`). `composite` is the composite `merged_spec` was
@@ -1627,12 +1635,25 @@ def _finalize_merged_region(
         }
     )
 
+    units = [r.spec.resolved.facets.get("unit") for r in group]
+    if all(unit is not None and unit.asked_as_declared for unit in units):
+        merged_spec = merged_spec.model_copy(
+            update={
+                "resolved": merged_spec.resolved.model_copy(
+                    update={"facets": asked_as_declared(merged_spec.resolved.facets)}
+                )
+            }
+        )
+
     group_spec_ids = {r.spec.spec_id for r in group}
+    newer = newer_year_warnings(merged_spec) if planned else []
+    replaced = {w.message for r in group for w in newer_year_warnings(r.spec)} if planned else ()
     remapped = (
         w.model_copy(update={"spec_id": merged_spec.spec_id}) if w.spec_id in group_spec_ids else w
         for r in group
         for w in r.warnings
         if not (w.code == STATED_CHOICE_NOT_APPLIED and w.spec_id in group_spec_ids)
+        and w.message not in replaced
     )
     facet_warnings = (facet_warning,) if facet_warning is not None else ()
     # The merged answer is one part whose `asked` records every member's question, so a
@@ -1655,7 +1676,7 @@ def _finalize_merged_region(
         group[0],
         variable_text=" and ".join(r.variable_text for r in group if r.variable_text),
         specs=(merged_spec,),
-        warnings=_dedupe_merged_warnings((*remapped, *facet_warnings)),
+        warnings=_dedupe_merged_warnings((*newer, *remapped, *facet_warnings)),
         timing_by_step=dict(group[0].timing_by_step),
         earliest_index=min(r.earliest_index for r in group),
         slot_options_task=None,
@@ -2209,4 +2230,5 @@ def _merge_group(
         served_members=served_members,
         served_plans=served_plans,
         degraded=lost.degraded,
+        planned=plan is not None,
     )

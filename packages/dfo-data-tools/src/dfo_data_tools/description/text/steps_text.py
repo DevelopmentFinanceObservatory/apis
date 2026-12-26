@@ -1084,8 +1084,12 @@ def _retrieve(words: _Words) -> str:
     return _sentence(f"Retrieved {words.input_words()}", words)
 
 
+BOTH_REPORT: Final = " both report"
+"""What the text of a step of two sides says of the periods it takes."""
+
+
 def _both_report(words: _Words) -> str:
-    return f"for each {words.period()} both report"
+    return f"for each {words.period()}{BOTH_REPORT}"
 
 
 def _sum(words: _Words) -> str:

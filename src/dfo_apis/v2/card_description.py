@@ -16,7 +16,7 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
 from dfo_apis.datasets.wire.warnings import UNIT_NOT_AS_STATED_CODES
 from dfo_apis.v2.contract import caveat_severity
 from dfo_data_tools.description.text.blocks import CAVEATS_MAX
-from dfo_data_tools.description.text.steps_text import SKIPS_ABSENT, singular_label
+from dfo_data_tools.description.text.steps_text import BOTH_REPORT, SKIPS_ABSENT, singular_label
 
 _UNIT = "about.unit"
 _SIDES = ("numerator", "denominator")
@@ -25,6 +25,7 @@ _JOIN = "join"
 _QUOTIENT = "quotient"
 _RETRIEVE = "retrieve"
 _AGGREGATE = "aggregate"
+_SHARE = "share"
 # The operations whose step states no `kept`, since they count nothing.
 _COUNTS_NOTHING = frozenset({_RETRIEVE, SUM_VARIABLES_OP})
 # What a step made from a definition alone does not know.
@@ -185,7 +186,8 @@ def beside_warnings(
     once. A warning that the figures are not in the unit stated for them (`UNIT_NOT_AS_STATED_CODES`)
     is the first caveat, since the description names that unit and the version's record does not know the
     warning. Where a warning says that a year without a figure counts as zero, no step says that it
-    skips absent values. `trace` is what the version's manifest records of its build."""
+    skips absent values, and where that year counts in an average or a total, no share or quotient
+    says that both of its sides report. `trace` is what the version's manifest records of its build."""
     details = {warning["code"]: warning["detail"] for warning in warnings}
     ops = {step["id"]: step["op"] for step in description["steps"] or ()}
     severities = {warning["code"]: warning["severity"] for warning in warnings}
@@ -216,10 +218,18 @@ def beside_warnings(
         if held is not None or not gap.startswith(_CAVEATS)
     ]
     steps = description["steps"]
-    if steps and any((each.get("params") or {}).get("counted_as_zero") for each in warnings):
+    at_zero = [
+        params
+        for each in warnings
+        if (params := each.get("params") or {}) and params.get("counted_as_zero")
+    ]
+    if steps and at_zero:
+        untrue = {_AGGREGATE: SKIPS_ABSENT}
+        if any("zero_year" not in params for params in at_zero):
+            untrue |= {_SHARE: BOTH_REPORT, _QUOTIENT: BOTH_REPORT}
         steps = [
-            {**step, "text": step["text"].replace(SKIPS_ABSENT, "", 1)}
-            if step["op"] == _AGGREGATE
+            {**step, "text": step["text"].replace(untrue[step["op"]], "", 1)}
+            if step["op"] in untrue
             else step
             for step in steps
         ]

@@ -19,7 +19,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from search.engine.entry.interpreted import InterpretedPart
 from search.engine.entry.parsed import interpret_parts
-from search.engine.entry.parsed_fields import parsed_exclusions
+from search.engine.entry.parsed_fields import measure_left_out, parsed_exclusions
 from search.engine.region.state import CodeRule, PartExclusions
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
@@ -181,6 +181,44 @@ def test_what_the_parse_leaves_out_is_a_stretch_its_part_discloses(
     assert _dropped_warnings(resubmitted) == []
 
 
+@pytest.mark.parametrize(
+    ("query", "measure", "qualifiers", "left_out"),
+    [
+        ("everything but humanitarian aid to Kenya", "humanitarian aid", ["everything but"], True),
+        ("everything but humanitarian aid to Kenya", "aid", ["humanitarian"], True),
+        ("all but humanitarian aid to Kenya", "humanitarian aid", [], True),
+        ("aid to Kenya apart from debt relief", "debt relief", [], True),
+        ("aid to Kenya aside from the loans", "loans", [], True),
+        ("loans rather than grants to Kenya", "grants", [], True),
+        ("loans rather than grants to Kenya", "loans", [], False),
+        (
+            "everything but humanitarian aid to Kenya",
+            "aid",
+            ["everything but humanitarian aid"],
+            False,
+        ),
+        ("what does Kenya owe, excluding debt relief", "debt", ["excluding debt relief"], False),
+        ("excluding China, aid to Africa", "aid", [], False),
+        ("which countries received no aid in 2020", "aid", [], False),
+        ("countries without aid in 2020", "aid", [], False),
+        ("not net ODA to Kenya", "net ODA", ["not net"], False),
+    ],
+)
+def test_a_measure_the_question_leaves_out_is_found(
+    query: str, measure: str, qualifiers: list[str], left_out: bool
+) -> None:
+    assert measure_left_out(measure, qualifiers, query=query) is left_out
+
+
+def test_a_place_left_out_with_no_cue_before_it_is_disclosed() -> None:
+    """The name of a country is a label by itself, and no reason to drop it in silence."""
+    kenya = ParsedEntity(text="Kenya", role_text="destination", excluded=True)
+    part = ParsedPart(variable_text="aid", entities=[kenya])
+    read = parsed_exclusions([part], query="aid to Kenya")
+    assert read.text == "aid to ;"
+    assert [stretch.phrase for stretch in read.per_part[0].stretches] == ["Kenya"]
+
+
 def test_a_negated_qualifier_a_label_holds_with_the_measure_joins_it() -> None:
     """ "official development assistance excluding debt relief" is DAC2a aid type 250's
     label, so the qualifier is the measure's words and leaves nothing out."""
@@ -194,11 +232,33 @@ def test_a_negated_qualifier_a_label_holds_with_the_measure_joins_it() -> None:
     )
 
 
+_WORLD_BANK_LEFT_OUT = {
+    "sources": [{"text": "World Bank", "ref": "dc/s/WorldBank", "polarity": "exclude"}]
+}
+
+
+@pytest.mark.parametrize(
+    ("read", "phrases"),
+    [
+        (_READS["exclusion-oda-nigeria-not-world-bank"], ["excluding the World Bank"]),
+        (
+            _read("ODA to Nigeria excluding the World Bank in 2022", **_WORLD_BANK_LEFT_OUT),
+            ["excluding the World Bank"],
+        ),
+        (
+            _read("ODA to Nigeria excluding data from the World Bank", **_WORLD_BANK_LEFT_OUT),
+            [],
+        ),
+    ],
+    ids=["as-a-place", "as-a-source", "as-a-publisher"],
+)
 def test_an_excluded_organisation_leaves_its_source_out(
-    bind_catalogue: Callable[[Catalogue], None],
+    bind_catalogue: Callable[[Catalogue], None], read: dict, phrases: list[str]
 ) -> None:
     """The World Bank, excluded by its bare name, is a source the part's scope leaves out
-    and an organisation whose parties a reading may still count, as on the raw-text door."""
+    and an organisation whose parties a reading may still count, as on the raw-text door,
+    whether its reader posts it as a place or as a source. Excluded as a publisher of data, it
+    is a source alone. A client that posts the part's restatement with no query reads the same."""
     rows = [
         ProvenanceRow(
             id=f"provenance/{name}",
@@ -210,14 +270,23 @@ def test_an_excluded_organisation_leaves_its_source_out(
         for name, publisher in [("IDS", "World Bank"), ("CRS", "OECD")]
     ]
     bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
-    read = _interpret("exclusion-oda-nigeria-not-world-bank")
-    scope = read.source_scope
+    posted = ParsedInput.model_validate(read)
+    (part,) = interpret_parts(
+        posted.parts, pointer_prefixes=["/input/parts/0"], query=posted.raw_query or ""
+    ).parts
+    scope = part.source_scope
     assert isinstance(scope, SourceScope)
     assert [(m.text, m.polarity) for m in scope.mentions] == [("World Bank", "exclude")]
-    assert read.exclusions.stretches == ()
-    (organisation,) = read.organisation_exclusions
-    assert organisation.stretch.phrase == "excluding the World Bank"
-    assert _dropped_warnings(read) == []
+    assert part.exclusions.stretches == ()
+    assert [o.stretch.phrase for o in part.organisation_exclusions] == phrases
+    assert _dropped_warnings(part) == []
+    assert part.restatement is not None
+    (again,) = interpret_parts([part.restatement], pointer_prefixes=["/input/parts/0"]).parts
+    assert again.source_scope == scope
+    assert again.exclusions == part.exclusions
+    assert [o.organisations for o in again.organisation_exclusions] == [
+        o.organisations for o in part.organisation_exclusions
+    ]
 
 
 def test_with_no_query_a_negated_qualifier_is_read_from_its_part() -> None:

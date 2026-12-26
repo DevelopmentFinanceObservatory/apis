@@ -18,7 +18,7 @@ from dfo_apis.search.retrieval.plans.facet_election import (
     window_of,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from dfo_data_tools.indexes.series_coverage.reads.held_cut import CutBasis, cut_basis, facet_cut
+from dfo_data_tools.indexes.source_facts.served_periods import CutBasis, cut_basis, facet_cut
 from dfo_data_tools.materialise.facets.candidates import (
     FACET_AXES,
     FacetBinding,
@@ -203,7 +203,7 @@ def kept_dates(
     include: frozenset[str] = frozenset(),
 ) -> ServedDates | None:
     """Return the first and last dates from `dates` that remain among `facet`'s points after
-    applying the source's partial mark (`dfo_data_tools.indexes.series_coverage.reads.held_cut.served_until`), as the mint
+    applying the source's partial mark (`dfo_data_tools.indexes.source_facts.served_periods.served_until`), as the mint
     filters rows (`dfo_data_tools.materialise.frames.columnar.held_back_mask`). `include` opts into periods marked as partial or projected. If a partial mark reaches the
     last date and the read has not opted into it, the span ends at the preceding period at
     that date's grain: a `2025-06` mark leaves a monthly span through `2025-05` and an
@@ -234,7 +234,7 @@ def kept_points(
 ) -> list[str]:
     """The dates among `dates` that remain among `facet`'s points after applying the
     source's partial-mark rule (`dfo_data_tools.materialise.frames.columnar.held_back_mask`,
-    `dfo_data_tools.indexes.series_coverage.reads.held_cut.served_until`). `include`
+    `dfo_data_tools.indexes.source_facts.served_periods.served_until`). `include`
     opts into marked periods. The rule checks each date as the mint checks each row. It also
     filters every date of a projection pair. Keep a date the rule cannot read. No dates need no
     catalogue."""

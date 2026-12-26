@@ -118,7 +118,14 @@ from dfo_analysis_engine.kernel.common import (
     validate_entity_columns,
     without_party_totals_within,
 )
-from dfo_analysis_engine.kernel.keys import YearsHeld, ZeroYears, keys_of, years_held, zero_years
+from dfo_analysis_engine.kernel.keys import (
+    YearsHeld,
+    ZeroYears,
+    keys_of,
+    years_held,
+    years_summed,
+    zero_years,
+)
 from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
 from dfo_analysis_engine.verbs.aggregate import (
     AGGREGATIONS,
@@ -1213,8 +1220,8 @@ def reduce_rank(
     """The ranking of `window`, the window `rank_window` read from `checked`: each
     entity's rows reduced with `aggregation`, ranked, and cut to `limit`, counting
     `overlapping_reporters` as `run_rank` does. A `mean` or `min` over years counts the years of `zeros`
-    that a line of an entity has no row in. `measure_additive` is whether the
-    reduced values add across entities, which `RankResult.entities_summable` states
+    that a line of an entity has no row in, and a `sum` covers them (`keys.years_summed`).
+    `measure_additive` is whether the reduced values add across entities, which `RankResult.entities_summable` states
     with the ranked columns (`entities_summable`). Raises
     `RankAmbiguousEntityError` and `NonFiniteAggregateResultError` as `run_rank` documents.
     """
@@ -1231,12 +1238,19 @@ def reduce_rank(
         if window.window_start is None or window.window_end is None
         else (int(window.window_start), int(window.window_end))
     )
-    of_lines, asked = zero_years(
-        table,
-        dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *entity_columns)),
-        zeros if aggregation in ZERO_YEAR_AGGREGATIONS and not per_period else None,
-        window=asked,
-    )
+    lines_by = dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *entity_columns))
+    if aggregation == "sum" and not per_period:
+        of_lines, added = years_summed(table, lines_by, zeros, window=asked)
+        periods_in_window = tuple(sorted({*periods_in_window, *added}))
+        if asked is None and added:
+            asked = (int(periods_in_window[0]), int(periods_in_window[-1]))
+    else:
+        of_lines, asked = zero_years(
+            table,
+            lines_by,
+            zeros if aggregation in ZERO_YEAR_AGGREGATIONS and not per_period else None,
+            window=asked,
+        )
     zeros_of = zeros_by_key(of_lines, key_names)
 
     ranking: Ranking

@@ -210,7 +210,10 @@ def _offline(case_id: str) -> ResolveResponse | None:
     else:
         (case,) = [c for c in load_cases() if c.id == case_id]
         body = build_request(case)
-    request = ResolveRequest.model_validate(body)
+    return _resolved(ResolveRequest.model_validate(body))
+
+
+def _resolved(request: ResolveRequest) -> ResolveResponse | None:
     materialise_graph, materialise_sdmx, _ = build_materialise_double({})
     try:
         with issuing(2):
@@ -804,6 +807,46 @@ def test_a_flagged_no_data_part_marks_what_its_question_did_not_name_as_assumed(
     stated = {"where:": "asked", "origin:": origin, "how:crsPurpose": origin, "when:": origin}
     assert {t["about"]: t["origin"] for t in part["tokens"] if "about" in t} == stated
     assert {n["about"]: n["origin"] for n in part["names"] if "about" in n} == stated
+
+
+@pytest.mark.parametrize(
+    ("case", "period", "unit"),
+    [
+        ("crs-001", "assumed", "assumed"),  # aid from Germany to Kenya
+        ("crs-004", "asked", "assumed"),  # ... was given worldwide in 2022
+        ("crs-038", "assumed", "asked"),  # ... in constant 2022 dollars
+    ],
+)
+def test_a_period_and_a_unit_the_question_leaves_open_are_assumed(
+    case: str, period: str, unit: str
+) -> None:
+    (response,) = [r for name, r in PANEL if name == case]
+    (part,) = project(response, context=CONTEXT)["parts"]
+    stated = {"when:": period, "unit:": unit}
+    for rows in (part["tokens"], part["names"]):
+        origins = {r["about"]: r["origin"] for r in rows if r.get("about") in stated}
+        assert origins == stated
+
+
+@pytest.mark.parametrize(
+    ("facet", "origin"),
+    [
+        ({"chosen_by_engine": True}, "assumed"),
+        ({"chosen_by_engine": False}, "asked"),
+        ({"basis": "fallback"}, "assumed"),
+        ({"basis": "fallback", "asked_as_declared": True}, "asked"),
+    ],
+)
+def test_a_unit_the_question_did_not_ask_for_is_assumed(facet: dict, origin: str) -> None:
+    """ "global GDP" names no unit, and the engine binds the currency its series share. With no
+    sentence to state it, the unit's name alone has the origin. A series read in the unit it is
+    declared in binds none, asked for or not."""
+    (response,) = [r for name, r in PANEL if name == "weo-022"]
+    wire = response.model_dump(mode="json", exclude_none=True)
+    wire["parts"][0]["spec"]["resolved"]["facets"]["unit"] |= facet
+    (stated,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    for rows in (stated["tokens"], stated["names"]):
+        assert {r["origin"] for r in rows if r["kind"] == "unit"} == {origin}
 
 
 def test_a_part_that_elected_nothing_states_its_refusal() -> None:

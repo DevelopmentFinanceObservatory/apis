@@ -50,7 +50,7 @@ from dfo_apis.search.models.parts.departure import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.parts.warning_codes import WHOLE_TOTAL_AVAILABLE
+from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL, WHOLE_TOTAL_AVAILABLE
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
@@ -83,6 +83,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyRow,
 )
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.materialise.vocabulary.named_members import newer_year_warning
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
@@ -588,6 +589,24 @@ def whole_total_warnings(
             },
         )
         for reading in readings
+    ]
+
+
+def newer_year_warnings(spec: Spec) -> list[Warning]:
+    """The `date_coverage_partial` warning of an answer whose latest year is older than one that some
+    of its named places lack (`ResolvedSpec.shared_year`), in the sentence its dataset states."""
+    shared = spec.resolved.shared_year
+    if shared is None or shared.newer is None:
+        return []
+    names = {entity.ref: {"label": entity.label or entity.ref} for entity in spec.resolved.entities}
+    stated = newer_year_warning(str(shared.year), *shared.newer, fields=names)
+    return [
+        Warning(
+            code=DATE_COVERAGE_PARTIAL,
+            severity="warn",
+            message=cast(str, stated["detail"]),
+            spec_id=spec.spec_id,
+        )
     ]
 
 

@@ -120,6 +120,7 @@ from search.engine.region.facets import (
     FacetAdmission,
     FilteredAnswer,
     answer_facets,
+    asked_as_declared,
     cluster_currency_binding,
     filter_answer,
     held_cluster_filter,
@@ -294,6 +295,7 @@ async def _decide_bound_unit_convertibility(
     """
     if asks_for_declared_unit(state, state.shape_draft):
         drop_unit_request(state)
+        state.unit_as_declared = True
     if state.unit_request is None:
         return None
     graph, sdmx = state.materialise_graph, state.materialise_sdmx
@@ -755,6 +757,8 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
         qualifier=state.shape_draft.meas_qual_dcid,
         member_facts=mat_result.member_facts,
     )
+    if state.unit_as_declared:
+        state.answer_facets = asked_as_declared(state.answer_facets)
     state.slot_options = slot_options
     state.warnings.extend(_ground_warnings)
 

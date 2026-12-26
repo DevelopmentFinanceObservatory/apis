@@ -245,8 +245,38 @@ _EDUCATION = "education, level unspecified"
             [],
             ["Trade sector"],
         ),
-        # A part of a sector's name that the reader left out is said.
-        ("Water supply aid to Kenya", _part("aid"), "aid", [], ["Water supply"]),
+        # A part of a sector's name that the reader left out is in the measure, and so is a name
+        # of `SECTOR_CHOICES` with the words beside it, a lost code or none.
+        ("Water supply aid to Kenya", _part("aid"), "aid for Water supply", [], []),
+        (
+            "Vaccination campaign aid to Kenya",
+            _part("aid"),
+            "aid for Vaccination campaign",
+            [],
+            [],
+        ),
+        (
+            "aid for democratic governance in Kenya",
+            _part("aid", "151"),
+            "aid for democratic governance",
+            [],
+            [],
+        ),
+        # A qualifier has them, or a place does.
+        (
+            "democracy promotion aid to Kenya",
+            _part("aid", qualifiers=["democracy promotion"]),
+            "aid",
+            [],
+            ["democracy promotion"],
+        ),
+        (
+            "aid to Kenya from the Vaccination Fund",
+            _part("aid", places=("Kenya", "Vaccination Fund")),
+            "aid",
+            [],
+            [],
+        ),
         ("Foreign aid to Kenya", _part("aid"), "aid", [], []),
         # Not one that other codes' names hold, nor one within a longer name.
         ("Financial aid to Kenya", _part("financial aid"), "financial aid", [], []),

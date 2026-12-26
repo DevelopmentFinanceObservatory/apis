@@ -20,6 +20,7 @@ from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.base_years import BASE_YEAR_UNCHECKED, places_unchecked
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
+from dfo_apis.datasets.analysis.builds.currency_years import currency_caution, last_years_before
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -112,6 +113,7 @@ def _version(
     place: str | tuple[str, ...] = "country/KEN",
     population: str = "",
     inputs: dict[str, str] | None = None,
+    origin: str = "",
 ) -> Any:
     """A stored version of two rows, whose statistical variables have the measurement `qualifier`,
     or one computed from `inputs`. With no `qualifier` at all it has no manifest to state one. Its
@@ -124,7 +126,10 @@ def _version(
     identity = {"shape": shape, "entities": {_PLACE: _held(place)}}
     trace = {
         "resolved_stat_vars": [{"ref": f"dcid:{measure}"}] if measure else [],
-        "facets": [{"axis": "unit", "ref": unit}],
+        "facets": [
+            {"axis": "unit", "ref": unit},
+            *([{"axis": "provenance", "ref": origin}] if origin else []),
+        ],
     }
     return SimpleNamespace(
         dataset_id=dataset_id,
@@ -151,6 +156,8 @@ def _evaluated(
     places: tuple[str | tuple[str, ...], str | tuple[str, ...]] = ("country/KEN", "country/KEN"),
     populations: tuple[str, str] = ("", ""),
     role: str = _PLACE,
+    years: tuple[str, ...] = ("2020", "2021"),
+    origin: str = "",
 ) -> Evaluation:
     """The calculation of `steps` over 10 in the first of `units` and 4 in the second,
     whose statistical variables are `measures` and have the measurement `qualifiers`, each at its one
@@ -166,7 +173,7 @@ def _evaluated(
             [
                 (f"dcid:{measure or name}", each, year, value, unit)
                 for each in _held(place)
-                for year in ("2020", "2021")
+                for year in years
             ],
         )
         for (name, version), value, unit, place, measure in zip(
@@ -197,6 +204,7 @@ def _evaluated(
             place=place,
             population=population,
             unit=unit if unit is None or isinstance(unit, str) else "CurrencyUSD",
+            origin=origin,
         )
     request = derived_request(definition, versions=_AT, lines=_LINES)
     try:
@@ -840,6 +848,89 @@ def test_local_currency_of_several_places_makes_no_one_figure(
     assert len(built(of_itself)) == 4
     kept = {"column": "place", "in": list(_TWO_PLACES)}
     assert len(built({"as": "l", "op": "filter", "input": "a", "where": kept})) == 4
+
+
+_RANK = {"as": "top", "op": "rank", "input": "a", "by": "value", "order": "desc", "limit": 10}
+
+
+def _of_places(monkeypatch, *steps, places, measure=_LOCAL_GDP, unit=None, years=("2020", "2021")):
+    return _built(
+        monkeypatch,
+        (unit, unit),
+        *steps,
+        qualifiers=("", ""),
+        measures=(measure, measure),
+        places=(places, places),
+        years=years,
+    )
+
+
+@pytest.mark.parametrize(
+    ("places", "unit", "label"),
+    [
+        (("country/DEU", "country/FRA"), "CurrencyEUR", "Current euros"),
+        (("country/BEN", "country/SEN"), "CurrencyXOF", "Current West African CFA francs"),
+        (("country/CMR", "country/GAB"), "CurrencyXAF", "Current Central African CFA francs"),
+    ],
+)
+def test_amounts_of_places_with_one_currency_are_added_up_and_ranked_in_it(
+    monkeypatch, places, unit, label
+):
+    basis = NativeBasis("current", currency="local")
+    for operation, value in (("sum", 20.0), ("mean", 10.0)):
+        rows = _of_places(monkeypatch, {**_TOTALS[0], "operation": operation}, places=places)
+        assert [(row["value"], row["unit"]["ref"]) for row in rows] == [(value, unit)] * 2
+    ranked = _of_places(monkeypatch, {**_RANK, "period": 2021}, places=places)
+    assert [row["unit"]["ref"] for row in ranked] == [unit] * 2
+    assert native_label(unit, basis, None) == label
+    # Two totals in one currency divide.
+    ratio = {**_two(_QUOTIENT), "input": "a_total", "of": "b_total"}
+    assert _of_places(monkeypatch, *_TOTALS, ratio, places=places)[0]["value"] == 2.5
+
+
+@pytest.mark.parametrize(
+    ("places", "measure"),
+    [
+        pytest.param(("country/DEU", "country/SEN"), _LOCAL_GDP, id="two-currencies"),
+        pytest.param(("country/SEN", "country/CMR"), _LOCAL_GDP, id="two-cfa-francs"),
+        pytest.param(("country/ISR", "country/PSE"), _LOCAL_GDP, id="served-in-dollars"),
+        pytest.param(("country/DEU", "country/KEN"), _LOCAL_GDP, id="one-not-known"),
+        pytest.param(("country/DEU", "country/FRA"), "worldBank/NY_GDP_MKTP_KN", id="constant"),
+    ],
+)
+@pytest.mark.parametrize("step", [_TOTALS[0], {**_RANK, "period": 2021}], ids=["sum", "rank"])
+def test_amounts_are_not_put_together_where_one_currency_is_not_shown(
+    monkeypatch, step, places, measure
+):
+    with pytest.raises(AnalysisRefused) as refused:
+        _of_places(monkeypatch, step, places=places, measure=measure)
+
+    assert refused.value.code is RefusalCode.UNIT_HETEROGENEOUS
+    assert "local currency of each place" in str(refused.value)
+    in_dollars = _GDP if measure == _LOCAL_GDP else in_current_dollars(measure)
+    assert f"read {in_dollars} for a" in str(refused.value)
+    assert _of_places(monkeypatch, step, places=places, measure=in_dollars, unit="USDollar")
+
+
+def test_years_before_a_place_had_the_currency_are_refused_with_the_first_that_all_have(
+    monkeypatch,
+):
+    at = {"places": ("country/DEU", "country/HRV"), "years": ("2022", "2023", "2024")}
+    with pytest.raises(AnalysisRefused) as refused:
+        _of_places(monkeypatch, _TOTALS[0], **at)
+    assert "country/HRV did not use" in str(refused.value)
+    assert "Keep the periods from 2023 with a filter step before it" in str(refused.value)
+    assert f"read {_GDP} for a" in str(refused.value)
+    where = {"column": "period", "comparison": ">=", "value": 2023}
+    kept = {"as": "kept", "op": "filter", "input": "a", "where": where}
+    assert len(_of_places(monkeypatch, kept, {**_TOTALS[0], "input": "kept"}, **at)) == 2
+
+    # A ranking reads the years of its period alone.
+    over = {**_RANK, "operation": "mean"}
+    with pytest.raises(AnalysisRefused) as refused:
+        _of_places(monkeypatch, {**over, "period": {"from": 2022, "to": 2024}}, **at)
+    assert "Give the step top a period that starts in 2023 or later" in str(refused.value)
+    assert len(_of_places(monkeypatch, {**over, "period": {"from": 2023, "to": 2024}}, **at)) == 2
 
 
 @pytest.mark.parametrize(
@@ -2097,3 +2188,133 @@ _ASKED = UnitRequest(currency="USD", prices="constant", base_year=2021)
 )
 def test_a_basis_names_another_unit_only_where_it_contradicts_the_cell(cell, basis, another):
     assert names_another_unit(cell, basis) is another
+
+
+_GREECE, _GERMANY, _CROATIA = "country/GRC", "country/DEU", "country/HRV"
+_ONLY = {"op": "filter", "input": "a", "where": {"column": "place", "in": [_GREECE]}}
+
+
+def _euros(monkeypatch, *steps, places, years, unit: Any = "CurrencyEUR", **changed) -> Evaluation:
+    """`steps` over the gross domestic product of `places` as the World Economic Outlook has it."""
+    of = {
+        "measures": ("Amount_GDP", "Amount_GDP"),
+        "origin": "provenance/IMFWorldEconomicOutlook",
+        "years": years,
+        **changed,
+    }
+    return _evaluated(monkeypatch, (unit, unit), *steps, places=places, **of)
+
+
+@pytest.mark.parametrize(
+    ("steps", "until"),
+    [
+        pytest.param([_TOTALS[0]], {_GERMANY: 1998, _GREECE: 2000}, id="sum"),
+        pytest.param(
+            [{**_TOTALS[0], "operation": "mean"}], {_GERMANY: 1998, _GREECE: 2000}, id="mean"
+        ),
+        pytest.param([{**_RANK, "period": 1985}], {_GERMANY: 1998, _GREECE: 2000}, id="rank"),
+        pytest.param([{**_RANK, "period": 2000}], {_GREECE: 2000}, id="rank-one-early"),
+        pytest.param([{**_RANK, "period": 2005}], {}, id="rank-all-joined"),
+        pytest.param([_two(_PER_PLACE)], {}, id="ratio-in-each-place"),
+        pytest.param([{**_TOTALS[0], "by": ["place"]}], {}, id="years-of-each-place"),
+        pytest.param([{**_ONLY, "as": "one"}, {**_TOTALS[0], "input": "one"}], {}, id="one-place"),
+        pytest.param(
+            [
+                {**_ONLY, "as": "one"},
+                {**_TOTALS[0], "as": "greek", "input": "one"},
+                {**_two(_QUOTIENT), "input": "greek", "of": "b"},
+            ],
+            {_GERMANY: 1998, _GREECE: 2000},
+            id="one-place-over-both",
+        ),
+    ],
+)
+def test_euro_amounts_from_before_a_place_had_the_euro_are_counted_with_a_caution(
+    monkeypatch, steps, until
+):
+    both = (_GREECE, _GERMANY)
+    found = _euros(monkeypatch, *steps, places=(both, both), years=("1985", "2000", "2005"))
+
+    assert last_years_before(found, inputs=[]) == until
+
+
+_PEAK = {
+    "as": "peak",
+    "op": "aggregate",
+    "input": "a",
+    "by": [],
+    "period": "all",
+    "operation": "max",
+}
+_GROWN = {"as": "grown", "op": "growth", "input": "a", "operation": "difference"}
+
+
+def _since(year: int, *, of: str) -> dict[str, Any]:
+    where = {"column": "period", "comparison": ">=", "value": year}
+    return {"as": "since", "op": "filter", "input": of, "where": where}
+
+
+@pytest.mark.parametrize(
+    ("steps", "stated"),
+    [
+        pytest.param([_since(2005, of="a")], False, id="years-dropped"),
+        pytest.param([_since(2000, of="a")], True, id="one-kept"),
+        pytest.param([_PEAK], True, id="pick"),
+        pytest.param(
+            [_since(2005, of="a"), {**_PEAK, "input": "since"}],
+            False,
+            id="pick-of-later-years",
+        ),
+        pytest.param(
+            [{**_GROWN, "period": {"from": 2000, "to": 2005}}],
+            True,
+            id="growth",
+        ),
+    ],
+)
+def test_the_caution_of_early_euros_stays_where_their_years_reach_the_result(
+    monkeypatch, steps, stated
+):
+    """How large was the output of Greece and Germany together, of some of the years or their peak?"""
+    both = (_GREECE, _GERMANY)
+    years = ("1985", "2000", "2005")
+    summed = {**_TOTALS[0], "as": "by_year", "input": "a", "by": ["period"]}
+    summed.pop("period", None)
+    above = [{**step, "input": "by_year"} if step["input"] == "a" else step for step in steps]
+    found = _euros(monkeypatch, summed, *above, places=(both, both), years=years)
+
+    assert (_GREECE in last_years_before(found, inputs=[])) is stated
+
+
+def test_only_the_euros_of_the_outlook_have_the_caution(monkeypatch):
+    at = {"places": ((_GREECE, _GERMANY),) * 2, "years": ("1985", "2005")}
+    asked = UnitRequest(currency="EUR", prices="current")
+    dollars = {"unit": "CurrencyUSD"}
+    others = {"origin": "dc/base/Other"}
+
+    def until(**changed):
+        return last_years_before(_euros(monkeypatch, _TOTALS[0], **at, **changed), inputs=[])
+
+    assert until(unit=asked) == {_GERMANY: 1998, _GREECE: 2000}
+    assert until(**dollars) == until(**others) == {}
+
+
+def test_a_calculation_has_one_caution_with_the_places_of_its_inputs(monkeypatch):
+    places = (_GERMANY, _CROATIA)
+    found = _euros(monkeypatch, _TOTALS[0], places=(places, places), years=("2000", "2020"))
+    fields = {_GREECE: {"label": "Greece"}, _GERMANY: {"label": "Germany"}}
+
+    def stored(until):
+        return cast(
+            "Version", SimpleNamespace(facts={"warnings": [currency_caution(until, fields=fields)]})
+        )
+
+    # An input states only places with an early year among those read of it.
+    read = frozenset({2000, 2020})
+    inputs = [(stored({_GREECE: 2000}), read), (stored({_GERMANY: 1998}), read)]
+    assert last_years_before(found, inputs=inputs) == {_GREECE: 2000, _CROATIA: 2022}
+    caution = currency_caution({_GERMANY: 1998, _GREECE: 2000}, fields=fields)
+    assert "Germany (until 1998) and Greece (until 2000)" in str(caution["detail"])
+    many = currency_caution({f"country/{each}": 2000 for each in "ABCDEFG"}, fields={})
+    assert "country/E (until 2000), and 2 more" in str(many["detail"])
+    assert len(cast("dict[str, Any]", many["params"])["places"]) == 7

@@ -163,7 +163,7 @@ from search.engine.region.scope import (
     stated_scope_members,
 )
 from search.engine.region.state import _elected_stat_vars
-from search.engine.region.whole_totals import whole_total_warnings
+from search.engine.region.whole_totals import newer_year_warnings, whole_total_warnings
 from search.engine.spec_build import (
     AnswerIdentity,
     answer_identity,
@@ -899,11 +899,13 @@ def read_whole_total_warnings(state: _PromoteState, spec: Spec) -> list[Warning]
     (`state.inp.identity`), whose members `spec` lists and whose places (a population's total
     among them) it binds, as a fresh answer minted as the composite reads
     (`state.whole_totals_as_read`). Any other Spec reads its identity, within the
-    populations a composite's component is posted with."""
+    populations a composite's component is posted with. The warning of a newer year that some of the
+    named places lack comes first (`whole_totals.newer_year_warnings`)."""
     read = spec.definition.identity if state.composite is None else state.inp.identity
-    return whole_total_warnings(
+    wholes = whole_total_warnings(
         spec, identity=read, populations=state.inp.populations, coverage=state.coverage.index
     )
+    return [*newer_year_warnings(spec), *wholes]
 
 
 def _flagged_refusal(

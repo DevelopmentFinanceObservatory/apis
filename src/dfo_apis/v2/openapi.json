@@ -204,6 +204,13 @@
    "x-amounts": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, and in a version built before amounts was stated.",
    "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known."
   },
+  "currency_not_yet_shared": {
+   "severity": "degraded",
+   "params": [
+    "places"
+   ],
+   "x-places": "The figure combines or compares several places in one currency for years before a place used it. The publisher converted those years at one fixed rate, so they do not compare the places correctly. Each of these places has in until its last year before the currency."
+  },
   "measures_mixed": {
    "severity": "warn",
    "params": [
@@ -268,17 +275,21 @@
     "combinations",
     "count",
     "counted_as_zero",
-    "zero_year"
+    "zero_year",
+    "latest_period",
+    "newer_period"
    ],
    "x-step": "On a derived dataset, the as of the step that makes one value of several years and lacks a value in some of them, or of a growth that counts its first or last year as zero. A warning on an answer carries no param.",
    "x-input": "The input or step name the step reads.",
    "x-years": "How many years the step asks for. With period all, every year from the first to the last that any member has a value in. No years are stated for a step over values of several years each, such as a mean of every country's peak.",
-   "x-years_present": "How many of those years any member has a value in. A year counts where any period in it has a value. Where a mean or a lowest value counts a year without one as zero, that year is among them.",
+   "x-years_present": "How many of those years any member has a value in. A year counts where any period in it has a value. Where a mean, a lowest value or a total counts a year without one as zero, that year is among them.",
    "x-members": "The first 20 members with a value in only some of the years_present. A year that no member has a value in counts against none of them. Each is counted over the years it has. Members that a sum, max or min adds together or picks from are not checked one by one, so a provider that stops reporting is not named in a total by recipient. Absent where the step reads several columns, which combinations then names, and where every member has a value in each of the years_present.",
    "x-combinations": "The first 20 combinations of members with a value in only some of the years_present, where the step reads several columns.",
    "x-count": "How many members, or combinations of members, have a value in only some of the years_present.",
-   "x-counted_as_zero": "True on a warning of its own for a mean or a lowest value over years of aid: members, or combinations, are then those with no recorded aid in some of the years asked for, and each of those years counts as zero for them. A year does not count in which the donor reported nothing to the dataset, no donor has an amount under the codes asked for, or the source has only part of its figures, nor one before the first or after the last year in which the tables of the same publisher have aid to the recipient, and neither does a year that the input does not ask for.",
-   "x-zero_year": "On a warning of its own for a growth over aid, the first or the last year it reads, which counts as zero, by the conditions of counted_as_zero, for the members or combinations named, those with a first year of zero that it can state no relative change for among them. years and years_present are then both 2."
+   "x-counted_as_zero": "True on a warning of its own for a mean, a lowest value, or a total over years of aid: members, or combinations, are then those with no recorded aid in some of the years asked for, and each of those years counts as zero for them. A year does not count in which the donor reported nothing to the dataset, no donor has an amount under the codes asked for, or the source has only part of its figures, nor one before the first or after the last year in which the tables of the same publisher have aid to the recipient, and neither does a year that the input does not ask for.",
+   "x-zero_year": "On a warning of its own for a growth over aid, the first or the last year it reads, which counts as zero, by the conditions of counted_as_zero, for the members or combinations named, those with a first year of zero that it can state no relative change for among them. years and years_present are then both 2.",
+   "x-latest_period": "On a dataset or a derived dataset of the latest year, the latest period that the places or parties it names are read at, where some of them have a figure for a newer one, which can be a minority of them. members, or combinations, are then those that lack newer_period, and count is how many they are.",
+   "x-newer_period": "The newer period, which only some of them have a figure for."
   },
   "combinations_missing": {
    "severity": "warn",
@@ -479,12 +490,21 @@
     "codes",
     "code_count"
    ],
-   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. codes_without_data where a calculation adds up the codes of a definition and the source has no figure of some of them for some parties, and does not say whether that means zero. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.",
-   "x-places": "With places_without_data, the first five of the places the definition names that the source has no data for. With codes_without_data, the first five of the places or parties that lack a code in one or more years.",
+   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. codes_without_data where a calculation adds up the codes of a definition and the source has no figure of some of them for some parties, and does not say whether that means zero. figures_known_wrong where figures of some places were left out because they are known to differ from their publisher's own. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.",
+   "x-places": "With places_without_data, the first five of the places the definition names that the source has no data for. With figures_known_wrong, the first five of the places whose figures were left out in one or more years, each with those years in years. A calculation states only the years it reads of an input that is a dataset. With codes_without_data, the first five of the places or parties that lack a code in one or more years.",
    "x-combinations": "With codes_without_data, in place of places where the rows have several members of more than one role, the first five combinations of members that lack a code in one or more years.",
-   "x-count": "With places_without_data, how many such places there are. With codes_without_data, how many places or combinations lack a code.",
+   "x-count": "With places_without_data or figures_known_wrong, how many such places there are. With codes_without_data, how many places or combinations lack a code.",
    "x-codes": "With codes_without_data, the first five of the codes that some parties have no figure of, those that lack the most first.",
    "x-code_count": "With codes_without_data, how many such codes there are."
+  },
+  "figures_differ_from_source": {
+   "severity": "warn",
+   "params": [
+    "places",
+    "count"
+   ],
+   "x-places": "The first 20 places with figures that are served and known to differ from their publisher's own by more than 3%, each with those years in years. A calculation states only the years it reads of an input that is a dataset. A version built before the years were stated names them in detail alone.",
+   "x-count": "How many such places there are."
   },
   "empty_result": {
    "severity": "warn"
@@ -768,7 +788,8 @@
   },
   "excluded_by_registry": {
    "status": 422,
-   "action": "stop"
+   "action": "stop",
+   "description": "The service does not serve the only data there is: the source registry does not admit it, or every figure asked for is known to differ from its publisher's own."
   },
   "recipe_not_declared": {
    "status": 422,
@@ -5573,7 +5594,7 @@
         {
          "kind": "period",
          "text": "1960 to 2024",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "when:",
          "segment": "heading"
         },
@@ -5616,7 +5637,7 @@
         {
          "kind": "period",
          "label": "1960 to 2024",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "when:"
         },
         {
@@ -5788,7 +5809,7 @@
         {
          "kind": "period",
          "text": "1960 to 2024",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "when:",
          "segment": "heading"
         },
@@ -5806,7 +5827,7 @@
          "kind": "unit",
          "text": "Current US dollars",
          "node": "USDollar",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "unit:",
          "segment": "byline"
         },
@@ -5844,14 +5865,14 @@
         {
          "kind": "period",
          "label": "1960 to 2024",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "when:"
         },
         {
          "kind": "unit",
          "node": "USDollar",
          "label": "Current US dollars",
-         "origin": "asked",
+         "origin": "assumed",
          "about": "unit:"
         },
         {
@@ -7420,6 +7441,29 @@
      }
     }
    },
+   "PlaceWithYears": {
+    "type": "object",
+    "description": "A place that a warning names. years are the calendar years of its figures that the warning is about, on a warning of figures known to differ from their publisher's own.",
+    "required": [
+     "id",
+     "label"
+    ],
+    "properties": {
+     "id": {
+      "$ref": "#/components/schemas/NodeId"
+     },
+     "label": {
+      "type": "string"
+     },
+     "years": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "integer"
+      }
+     }
+    }
+   },
    "Coverage": {
     "type": "object",
     "description": "from and to are calendar years. For a series of months or quarters they are the years of its first and last period, and preview.period, on a part that has a preview, states the latest period.",
@@ -7546,7 +7590,8 @@
       "type": "string"
      },
      "reason": {
-      "type": "string"
+      "type": "string",
+      "description": "Why the part offers this reading, as a code. name_ambiguous: a name in the question, of a place or a sector, has several meanings, and this is one of them, so the choice is the user's. structural: it differs from the first reading only in a stat type, price basis or denominator the question leaves open. nominated: another reading of the question's words. twin: an equal series of the first reading, which has no data. direction: the same reading with the place on the other side of the flow, where the question gives no direction. breakdown: the same measure split another way, or an exchange rate into another currency the question names or can mean. Absent on the reading DFO ranks first, except with name_ambiguous, which every candidate of its part has. A client that does not know the code reads the sentence."
      },
      "assumptions": {
       "type": "array",
@@ -7877,7 +7922,8 @@
              "years_without_data",
              "places_without_data",
              "series_without_data",
-             "codes_without_data"
+             "codes_without_data",
+             "figures_known_wrong"
             ]
            }
           },
@@ -7886,7 +7932,7 @@
            "minItems": 1,
            "maxItems": 5,
            "items": {
-            "$ref": "#/components/schemas/LabelledNode"
+            "$ref": "#/components/schemas/PlaceWithYears"
            }
           },
           "combinations": {
@@ -7914,6 +7960,48 @@
            }
           },
           "code_count": {
+           "type": "integer",
+           "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "figures_differ_from_source"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "places",
+          "count"
+         ],
+         "properties": {
+          "places": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 20,
+           "items": {
+            "$ref": "#/components/schemas/PlaceWithYears"
+           }
+          },
+          "count": {
            "type": "integer",
            "minimum": 1
           }
@@ -7983,7 +8071,7 @@
        ]
       },
       "then": {
-       "description": "A derived dataset states how many of the years a step asks for have a value, and which members have a value in only some of those. Where the latest period is older than another that some of the named members lack, it states both periods and those members instead.",
+       "description": "A derived dataset states how many of the years a step asks for have a value, and which members have a value in only some of those. A dataset or a derived dataset whose latest period is older than another that some of the named members lack states both periods and those members instead.",
        "properties": {
         "params": {
          "type": "object",
@@ -8138,6 +8226,59 @@
           "count": {
            "type": "integer",
            "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "currency_not_yet_shared"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset names every place whose amounts are of years before it used their currency.",
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "places"
+         ],
+         "properties": {
+          "places": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "object",
+            "required": [
+             "id",
+             "label",
+             "until"
+            ],
+            "properties": {
+             "id": {
+              "$ref": "#/components/schemas/NodeId"
+             },
+             "label": {
+              "type": "string"
+             },
+             "until": {
+              "type": "integer"
+             }
+            }
+           }
           }
          }
         }
@@ -12233,9 +12374,14 @@
        }
       }
      },
+     "sums_cover_years": {
+      "type": "boolean",
+      "const": true,
+      "description": "Of a derived version, that the period of a sum over years reaches over the years without a row that are next to those with one and count as zero for every line it adds, as years_reported states them. A version without this member has the period of the years with a row alone."
+     },
      "years_reported": {
       "type": "object",
-      "description": "Of a derived version, the years in which donors reported aid, which a mean or a lowest value over years, or a growth in its first or last year, counts as zero where a line has no row, as the first and last year of each run. They are by the version that has the amounts, then by the ids of the donors, an empty name for every donor. Where a line has some of the codes of that version, an entry by the ids of those codes has the years in which any donor has an amount under them, and a year counts only where both have it. An entry by \"to \" and the id of a recipient has the first and last year of aid to it in any table of the same publisher, and no year outside them counts. It is empty for a recipient the tables do not list, and absent from a version that did not read it. Empty where no step counts such a year. A version without this member read the years with a row alone.",
+      "description": "Of a derived version, the years in which donors reported aid, which a mean, a lowest value, or a total over years of aid, or a growth in its first or last year, counts as zero where a line has no row, as the first and last year of each run. They are by the version that has the amounts, then by the ids of the donors, an empty name for every donor. Where a line has some of the codes of that version, an entry by the ids of those codes has the years in which any donor has an amount under them, and a year counts only where both have it. An entry by \"to \" and the id of a recipient has the first and last year of aid to it in any table of the same publisher, and no year outside them counts. It is empty for a recipient the tables do not list, and absent from a version that did not read it. Empty where no step counts such a year. A version without this member read the years with a row alone.",
       "propertyNames": {
        "pattern": "^cv_[0-9a-f]{32}$"
       },

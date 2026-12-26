@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING
 
+from dfo_analysis_engine.run.anchor import MAX_NAMED, SharedYear
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.retrieval.plans.facet_election import RoleBulkCandidate
 from dfo_apis.search.retrieval.plans.plan_series import (
@@ -37,12 +38,14 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     without,
     year_of,
 )
+from dfo_apis.stores.specs.issued import issued_version
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from dfo_data_tools.indexes.series_coverage.reads.held_cut import CutBasis, cut_basis
+from dfo_data_tools.indexes.source_facts.served_periods import CutBasis, cut_basis
 from dfo_data_tools.materialise.facets.candidates import (
     MemberProbe,
     NationalCurrency,
     PendingBreadth,
+    shared_latest_year,
 )
 from dfo_data_tools.materialise.vocabulary.window import latest_period
 
@@ -63,9 +66,32 @@ def _elected_years(plan: ReadPlan) -> Mapping[str, int] | None:
     """The year each member of `plan` elects for a `latest` read (`plan.elect`), or None
     for a plan with no election or reading a range or every date, which no election
     dates."""
-    if plan.elect is None or plan.roles is None or plan.years != "latest":
+    if plan.elect is None or plan.years != "latest":
         return None
     return plan.elect(plan)
+
+
+def names_places(places: Collection[str]) -> bool:
+    """Whether a `/v2` answer names `places`, 2 to `MAX_NAMED` of them, so that its `latest` read
+    serves the year they share, as a build of its dataset does
+    (`datasets.serving.builds.engine_query.sharing_years`)."""
+    return 1 < len(set(places)) <= MAX_NAMED and issued_version() == 2
+
+
+def _shared_years(plan: ReadPlan) -> Mapping[str, int]:
+    """The year the places of a standard `plan` share, keyed by member, empty where they share
+    none."""
+    shared = shared_year(plan)
+    return {} if shared is None else dict.fromkeys(plan.members, shared.year)
+
+
+def shared_year(plan: ReadPlan | None) -> SharedYear | None:
+    """The latest year the places of `plan` share
+    (`dfo_data_tools.materialise.facets.candidates.shared_latest_year`), `None` for a plan that
+    elects its year another way."""
+    if not isinstance(plan, PairPlan) or plan.elect is not _shared_years or plan.years != "latest":
+        return None
+    return shared_latest_year({(s.stat_var, s.key[1]): s.group for s in plan.series})
 
 
 def _election_years(plan: ReadPlan) -> PlanYears:
@@ -112,7 +138,7 @@ class PairPlan:
     (`facets.plan_answer`); a plan whose dispatch changes (`narrowed`, `windowed`,
     `omitting`, `read_in_years`) has none until it is stated again.
     `_held` and `_served` have the groups `held` and `served` found, by the catalogue their
-    points were cut under (`held_cut.cut_basis`). One plan is read under several source
+    points were cut under (`served_periods.cut_basis`). One plan is read under several source
     scopes: a part elects and previews under its own, and a preview launched once the part has
     returned reads the same plan under the request's (`enrichment._launch_trailing_tasks`). A
     plan the part memo stores answers later requests too, all of the catalogue build and code
@@ -219,6 +245,12 @@ class PairPlan:
         if year is not None:
             return str(year), str(year)
         return series_dates(series, self.years)
+
+    def years_read(self, series: PlanSeries, years: PlanYears) -> PlanYears:
+        """The years of a read of `series` under `years`: under `latest` the member's elected year
+        if set (`elected_year`)."""
+        year = self.elected_year(series.stat_var) if years == "latest" else None
+        return years if year is None else TimeWindow(start_year=year, end_year=year)
 
     @property
     def unservable(self) -> tuple[PlanSeries, ...]:
@@ -906,6 +938,10 @@ def plan_pairs(
         places=tuple(places),
         index_sourced=index_sourced,
         declared=declared,
-        elect=elect,
+        elect=(
+            _shared_years
+            if roles is None and not scope and years == "latest" and names_places(places)
+            else elect
+        ),
         national_currency=national_currency,
     )

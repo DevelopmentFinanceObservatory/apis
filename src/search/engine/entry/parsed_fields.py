@@ -17,10 +17,12 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Collection, Iterator, Sequence
+from typing import NamedTuple
 
 from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import (
+    PARSED_MAX_PART_ENTITIES,
     ParsedDate,
     ParsedEntity,
     ParsedPart,
@@ -45,7 +47,12 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
-from dfo_apis.search.reading.words.function_words import NEGATION_CUE
+from dfo_apis.search.reading.words.function_words import (
+    DATA_WORDS,
+    FUNCTION_WORDS,
+    NEGATION_CUE,
+    NEGATORS,
+)
 from dfo_apis.search.reading.words.role_sets import asks_for_givers, giver_word
 from dfo_apis.search.reading.words.role_text import (
     breakdown_axis,
@@ -58,7 +65,11 @@ from dfo_apis.search.reading.words.unit_text import (
     names_unit_request,
     unit_members,
 )
-from dfo_apis.search.reading.words.word_runs import folded_words, holds_run
+from dfo_apis.search.reading.words.word_runs import (
+    folded_words,
+    holds_run,
+    run_starts,
+)
 from dfo_apis.search.scope.sources import (
     match_source_words,
     normalise_source_text,
@@ -68,6 +79,7 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
@@ -173,6 +185,33 @@ def negated_words(phrase: str) -> str | None:
     return None if cue is None else phrase[cue.end() :].strip(" ,;:")
 
 
+_ASKED_ABOUT = (*NEGATORS, "without")
+"""The cues after which a question can be about the thing negated."""
+
+
+def measure_left_out(measure: str, qualifiers: Sequence[str], *, query: str) -> bool:
+    """Whether `query` writes `measure` only straight after a cue that leaves it out
+    (`stated_scope.negation_start`), so a part that measures it asks for what the question does
+    not want: "humanitarian aid" of "everything but humanitarian aid to Kenya". The words of its
+    `qualifiers` may stand between. "No aid", "not net ODA" and "countries without aid" ask
+    about what they negate (`_ASKED_ABOUT`). A reader that posts the exclusion as more words than the measure
+    read the two apart: "debt", "excluding debt relief"."""
+    words = folded_words(measure)
+    negated = [folded_words(negated_words(phrase) or "") for phrase in qualifiers]
+    if any(len(phrase) > len(words) and holds_run(phrase, words) for phrase in negated):
+        return False
+    beside = FUNCTION_WORDS.union(*map(folded_words, qualifiers))
+
+    def led(start: int) -> bool:
+        cue = NEGATION_CUE.match(query, negation_start(query, start), start)
+        if cue is None or cue[0].casefold() in _ASKED_ABOUT:
+            return False
+        return beside.issuperset(folded_words(query[cue.end() : start]))
+
+    starts = run_starts(folded_words(query), words)
+    return bool(starts) and all(led(word_tokens(query)[at].start) for at in starts)
+
+
 # "Provider", the word `/v2` has for every giver but a creditor, names a provider of care in health.
 _PROVIDER_WORDS = "provider or donor"
 
@@ -210,30 +249,47 @@ def _labelled_measure(
     return None
 
 
-def _entity_exclusions(entities: Sequence[ParsedEntity], *, query: str) -> list[Exclusion]:
-    """One exclusion per negation cue before the entities `query` leaves out: its phrase
-    runs from the cue before an entity's first occurrence (`stated_scope.negation_start`)
-    to the end of the last entity it leads, so "except Ghana and Togo" leaves out both. An
-    entity the query writes with no cue before it is a phrase by itself, and one it does not
-    write is a phrase admission keeps unblanked and discloses. Each item is an organisation
+class _WrittenAt(NamedTuple):
+    """Where a query first writes a name, and where the negation cue before it begins, `start`
+    itself where none is in reach (`stated_scope.negation_start`)."""
+
+    cue: int
+    start: int
+    end: int
+
+
+def _written_at(name: str, *, query: str) -> _WrittenAt | None:
+    found = re.search(rf"(?<!\w){re.escape(name)}(?!\w)", query, re.IGNORECASE)
+    if found is None:
+        return None
+    return _WrittenAt(negation_start(query, found.start()), found.start(), found.end())
+
+
+def _entity_exclusions(texts: Sequence[str], *, query: str) -> list[Exclusion]:
+    """One exclusion per negation cue before the entities `query` leaves out, by their
+    `texts`: its phrase runs from the cue before an entity's first occurrence
+    (`stated_scope.negation_start`) to the end of the last entity it leads, so "except Ghana
+    and Togo" leaves out both. An entity the query writes with no cue before it is a phrase by
+    itself, and one it does not write is a phrase admission keeps unblanked and discloses. Each item is an organisation
     where the entity pack stores the entity's name as one (`pack.organisations_named`),
-    which the source scope can leave out, else other."""
+    which the source scope can leave out, else other. It is a publisher alone where the phrase
+    asks for data ("excluding data from the World Bank")."""
     phrases: dict[int, tuple[int, list[ExcludedItem]]] = {}
     unplaced: list[Exclusion] = []
-    for entity in entities:
+    for text in texts:
+        at = _written_at(text, query=query)
+        before = query[at.cue : at.start] if at else ""
         item = ExcludedItem(
-            span=entity.text,
-            text=entity.text,
-            kind="organisation" if organisations_named(entity.text) else "other",
-            publisher=False,
+            span=text,
+            text=text,
+            kind="organisation" if organisations_named(text) else "other",
+            publisher=not DATA_WORDS.isdisjoint(folded_words(before)),
         )
-        found = re.search(rf"(?<!\w){re.escape(entity.text)}(?!\w)", query, re.IGNORECASE)
-        if found is None:
-            unplaced.append(Exclusion(phrase=entity.text, items=[item]))
+        if at is None:
+            unplaced.append(Exclusion(phrase=text, items=[item]))
             continue
-        cue = negation_start(query, found.start())
-        end, items = phrases.get(cue, (found.end(), []))
-        phrases[cue] = (max(end, found.end()), [*items, item])
+        end, items = phrases.get(at.cue, (at.end, []))
+        phrases[at.cue] = (max(end, at.end), [*items, item])
     return [
         *(
             Exclusion(phrase=query[start:end], items=items)
@@ -253,14 +309,17 @@ class ParsedExclusions:
     bare name that qualify it (`exclusions.OrganisationExclusion`), `sources` the
     excluding source mentions the stretches give it (`source_scan.scan_sources`), and
     `measures` its measure's words where a negated qualifier is part of a label the query
-    writes with them (`_labelled_measure`), else None. `negated` are the negated qualifiers
-    the read took, normalised (`qualifier_lookup.normalize`)."""
+    writes with them (`_labelled_measure`), else None. `parties` are the organisations each part
+    posts as an excluded source that the query leaves out by their bare name, which its
+    restatement states as excluded entities (`with_excluded_parties`). `negated` are the negated
+    qualifiers the read took, normalised (`qualifier_lookup.normalize`)."""
 
     text: str
     per_part: list[PartExclusions]
     organisations: list[tuple[OrganisationExclusion, ...]]
     sources: list[tuple[SourceMention, ...]]
     measures: list[str | None]
+    parties: list[tuple[str, ...]]
     negated: frozenset[str] = frozenset()
 
 
@@ -290,6 +349,7 @@ def _own_exclusions(parts: Sequence[ParsedPart]) -> ParsedExclusions:
         organisations=[reading.organisations[0] for reading in readings],
         sources=[reading.sources[0] for reading in readings],
         measures=[reading.measures[0] for reading in readings],
+        parties=[reading.parties[0] for reading in readings],
         negated=frozenset().union(*(reading.negated for reading in readings)),
     )
 
@@ -302,6 +362,7 @@ def _no_exclusions(query: str, count: int) -> ParsedExclusions:
         organisations=[() for _ in range(count)],
         sources=[() for _ in range(count)],
         measures=[None] * count,
+        parties=[()] * count,
     )
 
 
@@ -321,6 +382,7 @@ def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclu
     if not query.strip():
         return _own_exclusions(parts)
     measures: list[str | None] = [None] * count
+    named: list[list[tuple[str, str]]] = [[] for _ in parts]
     runs: Sequence[tuple[int, int]] | None = None
     exclusions: dict[str, Exclusion] = {}
     negated: set[str] = set()
@@ -338,9 +400,25 @@ def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclu
                     normalize(phrase), Exclusion(phrase=phrase.strip(), items=items)
                 )
             negated.add(normalize(phrase))
-        excluded = [entity for entity in part.entities or () if entity.excluded]
-        for exclusion in _entity_exclusions(excluded, query=query):
+        excluded = [entity.text for entity in part.entities or () if entity.excluded]
+        # An organisation read as a source left out is a party too where a cue leads to its name.
+        # With none in reach, as in "excluding data from the World Bank", it is a source alone.
+        posted = dict.fromkeys(m.text for m in part.sources if m.polarity == "exclude" and m.text)
+        sources = [
+            name
+            for name in posted
+            if name not in excluded
+            and organisations_named(name)
+            and (at := _written_at(name, query=query)) is not None
+            and at.cue < at.start
+        ]
+        for exclusion in _entity_exclusions([*excluded, *sources], query=query):
             exclusions.setdefault(normalize(exclusion.phrase), exclusion)
+            named[i] += [
+                (normalize(exclusion.phrase), item.text)
+                for item in exclusion.items
+                if item.text in sources and not item.publisher
+            ]
     if not exclusions:
         return dataclasses.replace(
             _no_exclusions(query, count), measures=measures, negated=frozenset(negated)
@@ -362,6 +440,7 @@ def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclu
         index=get_index(),
         left_out=reading.left_out,
     )
+    admitted = {normalize(stretch.phrase) for stretch in reading.left_out if stretch.at}
     judged = judged_exclusions(reading.left_out, scan, variables=variables)
     organisations = organisation_exclusions(reading.left_out, scan.stretch_targets)
     return ParsedExclusions(
@@ -376,7 +455,22 @@ def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclu
             for mentions in scan.per_measure
         ],
         measures=measures,
+        parties=[tuple(text for phrase, text in names if phrase in admitted) for names in named],
         negated=frozenset(negated),
+    )
+
+
+def with_excluded_parties(part: ParsedPart, names: Sequence[str]) -> ParsedPart:
+    """`part` with each organisation of `names` as an entity it leaves out, up to the door's cap.
+    A post with no query has no words that say an excluded source is a party to the money too, so
+    the restatement states it (`ParsedExclusions.parties`)."""
+    entities = part.entities or []
+    posted = {entity.text for entity in entities}
+    added = [ParsedEntity(text=name, excluded=True) for name in names if name not in posted]
+    if not added:
+        return part
+    return part.model_copy(
+        update={"entities": [*entities, *added][: max(PARSED_MAX_PART_ENTITIES, len(entities))]}
     )
 
 

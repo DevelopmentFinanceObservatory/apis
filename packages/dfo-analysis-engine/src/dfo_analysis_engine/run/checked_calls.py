@@ -6,10 +6,11 @@ import json
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from time import monotonic
-from typing import Any, assert_never, overload
+from typing import Any, assert_never, cast, overload
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel, unit_cells, unit_codes
+from dfo_frame_grammar.frame import unit_cell_array
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -17,6 +18,7 @@ from dfo_frame_grammar.grammar import (
     VALUE_COLUMN,
     StatVarPart,
     UnitCell,
+    parse_time_period,
 )
 
 from dfo_analysis_engine.identity.identity import (
@@ -26,7 +28,7 @@ from dfo_analysis_engine.identity.identity import (
 )
 from dfo_analysis_engine.kernel.columnar import distinct, no_sets, with_reporter_cells
 from dfo_analysis_engine.kernel.common import Exclusions, ExclusionSide, FloorGrid, entity_roles
-from dfo_analysis_engine.kernel.compared_units import ReadsUnit, SideUnits
+from dfo_analysis_engine.kernel.compared_units import PlaceCurrency, ReadsUnit, SideUnits
 from dfo_analysis_engine.kernel.keys import ZeroYears
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.paired_verbs.paired import (
@@ -128,6 +130,7 @@ from dfo_analysis_engine.verbs.rank import (
     checked_rank_input,
     rank_window,
     reduce_rank,
+    year_in_window,
 )
 from dfo_analysis_engine.verbs.sum_of import SumOfResult, run_sum_of
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
@@ -201,7 +204,7 @@ def call_verb(
         shared_places=functools.partial(shared_places, op_spec, first, inputs[second]),
     )
     if compared_unit is not None and isinstance(op_spec, AggregateOpSpec | RankOpSpec):
-        _refuse_unlike_places(op_spec, first, compared_unit)
+        first = _in_one_currency(op_spec, first, compared_unit)
     match op_spec:
         case AggregateOpSpec():
             outcome = _aggregate(
@@ -272,30 +275,73 @@ def call_verb(
     )
 
 
-def _refuse_unlike_places(
+def _in_one_currency(
     op_spec: AggregateOpSpec | RankOpSpec, frame: Input, compared_unit: ReadsUnit
-) -> None:
-    """Refuse a step that puts the rows of several places into one figure, or ranks them against
-    each other, where each is in the currency of its own place."""
+) -> Input:
+    """`frame` for a step that puts the rows of several places into one figure, or ranks them
+    against each other. Where each is in the currency of its own place, and all of those are one
+    (`ComparedUnit.currencies`), its rows state that currency as their unit, so that the figure
+    does. Refused where they are not one, or one is not known, and where a row is of a year before
+    its place had it: the `fix` then has the year `shared_from` which every such place does."""
     grouped = isinstance(op_spec, AggregateOpSpec)
     keys = (op_spec.group_by if grouped else op_spec.partition_by) or ()
     columns = frame.frame.columns
     if PLACE_ROLE in keys or PLACE_ROLE not in columns or UNIT_COLUMN not in columns:
-        return
-    if len(frame.frame.table.column(PLACE_ROLE).unique()) < 2:
-        return
-    column = frame.frame.table.column(UNIT_COLUMN)
-    units = [
-        cell
-        for cell in set(unit_cells(column, unit_codes(column)))
-        if compared_unit(cell, "frame_ref").by_place
-    ]
-    if units:
-        raise AnalysisRefused(
-            Refusal.unit_heterogeneous(
-                parameter="unit", units=[cell for cell in units if cell is not None]
-            )
-        )
+        return frame
+    table = frame.frame.table
+    if len(table.column(PLACE_ROLE).unique()) < 2:
+        return frame
+    column = table.column(UNIT_COLUMN)
+    cells = set(unit_cells(column, unit_codes(column)))
+    read = {cell: compared_unit(cell, "frame_ref") for cell in cells}
+    units = [cell for cell, each in read.items() if each.by_place]
+    if not units:
+        return frame
+    refusal = Refusal.unit_heterogeneous(
+        parameter="unit", units=[cell for cell in units if cell is not None]
+    )
+    first_years = _first_years(op_spec, table)
+    currencies = read[units[0]].currencies if len(cells) == 1 else {}
+    shared = {place: currencies.get(place) for place in first_years}
+    found = {None if each is None else each.unit for each in shared.values()}
+    if len(found) != 1 or None in found:
+        raise AnalysisRefused(refusal)
+    known = cast("dict[str, PlaceCurrency]", shared)
+    if early := {place for place, each in known.items() if first_years[place] < each.since}:
+        fix = {
+            "shared_from": max(known[place].since for place in early),
+            "places_before": sorted(early),
+        }
+        raise AnalysisRefused(replace(refusal, fix={**refusal.fix, **fix}))
+    stated = unit_cell_array(next(iter(known.values())).unit, table.num_rows)
+    stated_table = table.set_column(table.schema.get_field_index(UNIT_COLUMN), UNIT_COLUMN, stated)
+    return replace(frame, frame=replace(frame.frame, table=stated_table))
+
+
+def _first_years(op_spec: AggregateOpSpec | RankOpSpec, table: pa.Table) -> dict[str, int]:
+    """The first year of each place in the rows of `table` that `op_spec` reads. The places outside
+    its window have none, and where it reads no row every place has its own."""
+    lines = table.select([PLACE_ROLE, TIME_PERIOD_COLUMN]).group_by(
+        [PLACE_ROLE, TIME_PERIOD_COLUMN]
+    )
+    rows = cast("list[dict[str, str]]", lines.aggregate([]).to_pylist())
+    if (
+        isinstance(op_spec, RankOpSpec)
+        and op_spec.window_start is not None
+        and op_spec.window_end is not None
+    ):
+        start, end = int(op_spec.window_start), int(op_spec.window_end)
+        rows = [
+            row
+            for row in rows
+            if year_in_window(row[TIME_PERIOD_COLUMN], start_year=start, end_year=end)
+        ] or rows
+    found: dict[str, int] = {}
+    for row in rows:
+        year = int(parse_time_period(row[TIME_PERIOD_COLUMN]).start[: len("YYYY")])
+        place = row[PLACE_ROLE]
+        found[place] = min(year, found.get(place, year))
+    return found
 
 
 def _at_one_place(
@@ -308,7 +354,7 @@ def _at_one_place(
     """Whether `op_spec` takes its two sides together at one place: it pairs them by place, or the
     rows of both are of one and the same. `first_place` and `second_place` are the place of a side
     whose rows no longer name it."""
-    sides = _places_of_sides(op_spec, first, second, first_place, second_place)
+    sides = places_of_sides(op_spec, first, second, first_place, second_place)
     if sides is None:
         return False
     paired, one, other = sides
@@ -324,7 +370,7 @@ def shared_places(
 ) -> frozenset[str]:
     """The places at which `op_spec` takes its two sides together (`_at_one_place`): those that the
     rows of both have where it pairs them by place, else the one place of both."""
-    sides = _places_of_sides(op_spec, first, second, first_place, second_place)
+    sides = places_of_sides(op_spec, first, second, first_place, second_place)
     if sides is None:
         return frozenset()
     paired, one, other = sides
@@ -333,7 +379,7 @@ def shared_places(
     return frozenset(place for place in one & other if place is not None)
 
 
-def _places_of_sides(
+def places_of_sides(
     op_spec: OpSpecVariant,
     first: Input,
     second: Input,

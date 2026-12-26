@@ -181,6 +181,7 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
     legacy_build_definition,
     scope_to_family,
+    sharing_years,
 )
 from dfo_apis.datasets.serving.builds.facts import read_entity_fields
 from dfo_apis.datasets.serving.builds.keeping import file_location
@@ -534,7 +535,7 @@ def resolve_build_requests(
             return served, requests
         requests = rehydrate_stored(legacy_build_definition(stored), deps=deps)
     _refuse_relabelled(stored, requests, store=store)
-    return stored, scope_to_family(stored, requests)
+    return stored, sharing_years(stored, scope_to_family(stored, requests))
 
 
 def _refuse_relabelled(

@@ -188,6 +188,7 @@ from dfo_apis.datasets.analysis.builds.base_years import (
     places_unchecked,
 )
 from dfo_apis.datasets.analysis.builds.compared_units import compared_unit
+from dfo_apis.datasets.analysis.builds.currency_years import currency_caution, last_years_before
 from dfo_apis.datasets.analysis.builds.description import calculation_description
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
 from dfo_apis.datasets.analysis.builds.measure_changes import (
@@ -255,6 +256,7 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
 )
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads, with_sums
 from dfo_apis.datasets.analysis.builds.written_by import WRITTEN_BY, written_by
+from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS, years_read
 from dfo_apis.datasets.analysis.counted_twice import (
     BuildReads,
     counted_twice_message,
@@ -346,12 +348,14 @@ from dfo_apis.datasets.serving.builds.publication import (
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.unstated_parties import (
+    SUMS_COVER_YEARS,
     TOTALS_LEFT_OUT,
     YEARS_REPORTED,
-    averages,
     reads_without_totals,
+    states_absent_years,
     unstated_parties,
 )
+from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.serving.operations.amounts_check import AMOUNTS_CHECK, AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -362,6 +366,7 @@ from dfo_apis.datasets.versions.manifests.stored_description import StoredDescri
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.shared_amounts import AMOUNTS_OVERLAP, STORED_FAULTS
 from dfo_apis.datasets.wire.warnings import (
+    CURRENCY_NOT_YET_SHARED,
     DATASETS_WARNING_CATALOGUE,
     PLACES_OR_DONORS_OVERLAP,
     REPORTERS_SUMMED,
@@ -423,6 +428,12 @@ from dfo_data_tools.materialise.reads.enrichment import (
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continued_series_of_trace,
+)
+from dfo_data_tools.materialise.vocabulary.named_members import (
+    MAX_NAMED_MEMBERS,
+    key_params,
+    labelled,
+    newer_period_warning,
 )
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
@@ -607,7 +618,8 @@ class Recorded:
     `years_reported` are the years its donors reported in, by which it averaged over years
     (`absent_years`), empty for one that averaged the years with a row alone, and `None` for a
     build that is no rebuild. `states_years` says that the version has the member for them, empty or
-    not, which its rebuild then writes too."""
+    not, which its rebuild then writes too. `sums_cover_years` says that its sums over years cover
+    those that count as zero, as those of a build that is no rebuild do."""
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
@@ -616,6 +628,7 @@ class Recorded:
     version_id: str | None = None
     years_reported: ReportedYears | None = None
     states_years: bool = False
+    sums_cover_years: bool = True
 
     @classmethod
     def of(cls, version: Version | None) -> Recorded:
@@ -625,6 +638,7 @@ class Recorded:
         keeps = not reads_without_totals(version.facts)
         reported = cast("ReportedYears", version.facts.get(YEARS_REPORTED) or {})
         states = YEARS_REPORTED in version.facts
+        cover = SUMS_COVER_YEARS in version.facts
         resolved_periods = cast("Mapping[str, Any] | None", version.resolved_periods)
         if not resolved_periods:
             return cls(
@@ -632,11 +646,13 @@ class Recorded:
                 version_id=version.version_id,
                 years_reported=reported,
                 states_years=states,
+                sums_cover_years=cover,
             )
         return cls(
             keeps_unstated_totals=keeps,
             years_reported=reported,
             states_years=states,
+            sums_cover_years=cover,
             version_id=version.version_id,
             period=resolved_periods.get("period"),
             growth_from=dict(resolved_periods.get("from") or {}),
@@ -811,6 +827,8 @@ class StoredVersions:
     latest_asked: LatestAsked | None = None
     # The years donors reported that a rebuild repeats, `None` for a build that reads the coverage.
     recorded_years: ReportedYears | None = None
+    # Whether a sum over years covers those that count as zero (`Recorded.sums_cover_years`).
+    sums_cover_years: bool = True
     # The graph release that `coverage` is of.
     release: str | None = None
     # The years donors reported that the averages of a run read (`zero_years`).
@@ -1178,6 +1196,16 @@ class StoredVersions:
                 return True
         return False
 
+    def mixes_years(self, version_id: str) -> bool:
+        """Whether the version, or a calculation it is made from, takes several years together or
+        chooses between them, so that its rows do not tell every year they come from."""
+        row = self.version(version_id)
+        return bool(row.inputs) and self.has_step(
+            self._definition(row.dataset_id),
+            self._recorded_inputs(row),
+            such=lambda step: step["op"] == "growth" or _adds_years(step),
+        )
+
     def follows_open(
         self, definition: Mapping[str, Any], versions: Mapping[str, InputVersion]
     ) -> bool:
@@ -1226,9 +1254,10 @@ class StoredVersions:
         lines: Mapping[str, Lines],
         own: Sequence[Mapping[str, Any]],
         sides: Sides,
+        years: Mapping[str, frozenset[int]],
     ) -> list[dict[str, object]]:
         """The cautions of `versions`, the inputs of `definition`, that a version of it states
-        beside its `own` (`passed_on.passed_on`)."""
+        beside its `own` (`passed_on.passed_on`). `years` are those it reads of each version."""
         rows = {name: self.version(version.version_id) for name, version in versions.items()}
 
         def steps_of(name: str) -> Sequence[Mapping[str, Any]]:
@@ -1249,6 +1278,7 @@ class StoredVersions:
             steps_of=steps_of,
             sides=sides,
             at_level=self._at_level,
+            years={name: years[row.version_id] for name, row in rows.items()},
             several={
                 name: self.several_parties.get(row.version_id, frozenset())
                 for name, row in rows.items()
@@ -1261,6 +1291,8 @@ class StoredVersions:
         """Whether the check of the calculation itself covered what `warning` of the input
         `version_id` says, so that its `own` cautions alone count."""
         if is_base_year_caution(warning, self.version(version_id)):
+            return True
+        if warning["code"] == CURRENCY_NOT_YET_SHARED:
             return True
         if warning["code"] == MEASURES_MIXED:
             return self._measures_known(version_id, own=own)
@@ -1337,6 +1369,7 @@ class StoredVersions:
             compares=True,
             keeps_unstated_totals=recorded.keeps_unstated_totals,
             recorded_years=recorded.years_reported,
+            sums_cover_years=recorded.sums_cover_years,
         )
         source._read_again(versions, permit=permit, ledger=ledger)
         if (
@@ -1991,7 +2024,7 @@ class StoredVersions:
                 return None
             return min(run[0][0] for run in years), max(run[-1][1] for run in years)
 
-        return counted_years(
+        years = counted_years(
             read,
             self._definition(version.dataset_id),
             reported=functools.cache(reported),
@@ -1999,6 +2032,7 @@ class StoredVersions:
             received=functools.cache(received),
             newest=None if version.release == self.release else int(to or 0),
         )
+        return None if years is None else replace(years, in_sums=self.sums_cover_years)
 
     def is_ratio(self, unit: UnitCell) -> bool:
         """Whether the values in `unit` are ratios (`additivity.is_ratio`), which a step may not add
@@ -2238,15 +2272,20 @@ class StoredVersions:
         return tuple(each for each in variables if each in counted) or variables
 
     @contextmanager
-    def explains(self) -> Generator[None]:
+    def explains(self, measured: Mapping[str, Measured] | None = None) -> Generator[None]:
         """Add to a refusal of rows of several variables why each dataset's do not add up, as
-        `unsummed` of its `fix`, which `step_refusals` words."""
+        `unsummed` of its `fix`, and to one of sides that lack years what each input measures
+        (`measured`), as `measures`. `step_refusals` words both."""
         try:
             yield
         except AnalysisRefused as refused:
             several = {RefusalCode.STAT_VAR_UNRESOLVED, RefusalCode.ROLE_AMBIGUOUS}
             if self.unsummed and refused.code in several:
                 fix = {**refused.refusal.fix, "unsummed": self.unsummed}
+                refused.refusal = replace(refused.refusal, fix=fix)
+            if measured and "years_missing" in refused.refusal.fix:
+                measures = {name: asdict(found) for name, found in measured.items()}
+                fix = {**refused.refusal.fix, "measures": measures}
                 refused.refusal = replace(refused.refusal, fix=fix)
             raise
 
@@ -2838,6 +2877,7 @@ def build_derived(
         deadline=deps.deadline,
         keeps_unstated_totals=recorded.keeps_unstated_totals,
         recorded_years=recorded.years_reported,
+        sums_cover_years=recorded.sums_cover_years,
         release=release.release_id,
         coverage=deps.coverage.current,
         checks_codes=_checks_amounts(definition["steps"]),
@@ -3047,7 +3087,18 @@ def build_derived(
             inputs=[source.version(each) for each in input_ids],
             each_place_alone=not source.has_step(definition, versions, such=reads_others),
         )
-        named += unchecked_at
+        years = dict.fromkeys(input_ids, frozenset[int]())
+        for root, read in years_read(computed.evaluation.tree)[1].items():
+            read_of = computed.roots[root].dataset.content_version
+            years[read_of] |= read
+        early = last_years_before(
+            computed.evaluation,
+            inputs=[
+                (source.version(each), ALL_YEARS if source.mixes_years(each) else years[each])
+                for each in input_ids
+            ],
+        )
+        named += [*unchecked_at, *early]
         newer = cast("Mapping[str, Any]", (resolved or {}).get("newer") or {})
         named += [member for key in newer.get("without", ()) for member in key]
         fields = read_build_fields(
@@ -3112,9 +3163,11 @@ def build_derived(
         if keeps_amounts:
             facts[KEEPS_AMOUNTS] = True
         if not recorded.keeps_unstated_totals:
-            facts[TOTALS_LEFT_OUT] = [_labelled(party, fields) for party in totals]
+            facts[TOTALS_LEFT_OUT] = [labelled(party, fields) for party in totals]
         if recorded.version_id is None or recorded.states_years:
             facts[YEARS_REPORTED] = source.years_reported
+        if recorded.sums_cover_years:
+            facts[SUMS_COVER_YEARS] = True
         sides = Sides(
             definition["steps"],
             measure_names(measured, fields=fields),
@@ -3142,6 +3195,8 @@ def build_derived(
             caution = base_year_caution(unchecked_at, fields=fields, two_series=two_series)
             facts[BASE_YEAR_UNCHECKED] = {"places": unchecked_at, "detail": caution["detail"]}
             of_units.append(caution)
+        if early:
+            of_units.append(currency_caution(early, fields=fields))
         warnings = [*of_units, *of_series, *cut_warnings(cuts, sides=sides, fields=fields)]
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
@@ -3167,10 +3222,10 @@ def build_derived(
         if unchecked := [name for name, version in versions.items() if version.unchecked]:
             warnings.append(not_checked_again(unchecked, sides=sides))
         warnings += source.passed_on(
-            definition, versions=versions, lines=lines, own=warnings, sides=sides
+            definition, versions=versions, lines=lines, own=warnings, sides=sides, years=years
         )
         if warnings:
-            facts["warnings"] = warnings
+            facts["warnings"] = reader_words.zero_years_said_once(warnings)
         with services.store.transaction() as tx:
             stored = v2_versions.get_version(tx, version_id)
         if of_steps:
@@ -3221,7 +3276,7 @@ def build_derived(
         memberships = replace(
             memberships, series=series_facts(deps.code_index, unlisted=unlisted or {})
         )
-    with source.explains():
+    with source.explains(measured):
         built = compute_analysis(
             request,
             source=source,
@@ -3254,25 +3309,24 @@ def build_derived(
         serving=ServingRelease.of(served),
         copies=services.copies,
         lost=lost_files(services.store, services.reads, built.version_id)
-        or _recautioned_files(
-            services.store, built, averages=any(map(averages, definition["steps"]))
-        ),
+        or _recautioned_files(services.store, built, steps=definition["steps"]),
     )
 
 
 def _recautioned_files(
-    store: DatasetStore, built: BuiltVersion, *, averages: bool
+    store: DatasetStore, built: BuiltVersion, *, steps: Sequence[Mapping[str, Any]]
 ) -> Mapping[FileFormat, RecordedFile] | None:
     """The files of the stored version that `built` gives again and says more of, so that publication
     replaces it whole, and `None` for any other. It was checked under earlier rules, or states other
-    cautions of amounts that count twice. A version whose check was settled keeps what it states
-    where a later one could not be made. One that `averages` and does not state the years its
-    donors reported in is replaced where `built` states them."""
+    cautions of amounts that count twice, or of figures that are not their publisher's. A version
+    whose check was settled keeps what it states where a later one could not be made. One that does
+    not say how its `steps` count the years without a row (`states_absent_years`) is replaced where
+    `built` does."""
     with store.transaction() as tx:
         row = v2_versions.get_version(tx, built.version_id)
     if row is None:
         return None
-    if averages and YEARS_REPORTED in built.facts and YEARS_REPORTED not in row.facts:
+    if states_absent_years(steps, built.facts) and not states_absent_years(steps, row.facts):
         return row.files
     before, now = AmountsCheck.of(row.facts), AmountsCheck.of(built.facts)
     if before.rules == now.rules and now.tries and not before.tries:
@@ -3280,7 +3334,13 @@ def _recautioned_files(
 
     def said(facts: Mapping[str, object]) -> list[Mapping[str, object]]:
         warnings = cast("Sequence[Mapping[str, object]]", facts.get("warnings") or ())
-        about = {AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP, *UNIT_NOT_AS_STATED_CODES}
+        about = {
+            AMOUNTS_OVERLAP,
+            CURRENCY_NOT_YET_SHARED,
+            FIGURES_DIFFER,
+            PLACES_OR_DONORS_OVERLAP,
+            *UNIT_NOT_AS_STATED_CODES,
+        }
         return [each for each in warnings if each["code"] in about]
 
     return None if before == now and said(row.facts) == said(built.facts) else row.files
@@ -3519,10 +3579,6 @@ def left_out_totals(steps: Iterable[EvaluatedStep]) -> dict[str, frozenset[str]]
     return found
 
 
-def _labelled(ref: str, fields: Mapping[str, Mapping[str, str]]) -> dict[str, str]:
-    return {"id": ref, "label": fields.get(ref, {}).get("label") or ref}
-
-
 def cut_warnings(
     cuts: Mapping[str, TotalsCut], *, sides: Sides, fields: Mapping[str, Mapping[str, str]]
 ) -> list[dict[str, object]]:
@@ -3532,7 +3588,7 @@ def cut_warnings(
     warnings: list[dict[str, object]] = []
     for name, cut in cuts.items():
         params: dict[str, object] = {
-            "members": [_labelled(party, fields) for party in cut.parties],
+            "members": [labelled(party, fields) for party in cut.parties],
             "kind": "total",
             "rows": cut.rows,
             "input": name,
@@ -3560,7 +3616,7 @@ def left_out_warnings(
     for entry in left_out:
         names = steps_running(definition, entry.verb)
         params: dict[str, object] = {
-            "members": [_labelled(party, fields) for party in entry.parties],
+            "members": [labelled(party, fields) for party in entry.parties],
             "kind": entry.kind,
             "rows": entry.rows,
             **({"step": names[0]} if len(names) == 1 else {}),
@@ -3568,10 +3624,6 @@ def left_out_warnings(
         warnings.append(_left_out_warning(params, reader_words.parties_text(params)))
     return warnings
 
-
-MAX_NAMED_MEMBERS = 20
-"""The most members, and the most combinations of members, a warning of a kind in `_KINDS` or of
-the years a step lacks names. Its `count` counts every one."""
 
 # The `kind` a `members_left_out` warning states for each reason of the engine.
 _KINDS: Mapping[DropReason, str] = {
@@ -3595,7 +3647,7 @@ class KeysLeftOut:
     (`evaluate.DroppedKeys`): how many keys, the first `MAX_NAMED_MEMBERS`, the `members` a warning
     lists, and the `rows` where the step keeps other rows of a key. The members are the keys', or for
     keys of several columns those no row of the step names. `other` is the step's `of`, where it has
-    one."""
+    one. `of_named` counts the keys by the member a reader names (`EvaluatedStep.of_named`)."""
 
     step: str
     input: str
@@ -3605,11 +3657,13 @@ class KeysLeftOut:
     members: tuple[str, ...]
     reason: DropReason
     rows: int | None = None
+    of_named: tuple[tuple[str, int, int], ...] = ()
 
     @property
     def refs(self) -> list[str]:
         """Every member a warning of these keys names."""
-        return [*self.members, *(member for key in self.keys for member in key)]
+        named = (member for member, _, _ in self.of_named)
+        return [*self.members, *named, *(member for key in self.keys for member in key)]
 
 
 @dataclass(frozen=True)
@@ -3685,6 +3739,7 @@ def keys_left_out(
                 else dropped.without_rows[:MAX_NAMED_MEMBERS],
                 reason=dropped.reason,
                 rows=dropped.rows,
+                of_named=evaluated.of_named if dropped.reason == "no_figure_in_period" else (),
             )
     return list(found.values())
 
@@ -3781,24 +3836,6 @@ def cells_short(
     )
 
 
-def _key_params(
-    count: int,
-    keys: Sequence[tuple[str, ...]],
-    members: Sequence[str],
-    fields: Mapping[str, Mapping[str, str]],
-) -> dict[str, object]:
-    """The `members`, `combinations` and `count` of a warning that names `keys`. Keys of several
-    columns are `combinations`."""
-    params: dict[str, object] = {}
-    if members:
-        params["members"] = [_labelled(member, fields) for member in members]
-    if keys and len(keys[0]) > 1:
-        params["combinations"] = [[_labelled(member, fields) for member in key] for key in keys]
-    if keys:
-        params["count"] = count
-    return params
-
-
 def keys_left_out_warnings(
     left_out: Iterable[KeysLeftOut],
     *,
@@ -3811,13 +3848,15 @@ def keys_left_out_warnings(
     warnings: list[dict[str, object]] = []
     for entry in left_out:
         params = {
-            **_key_params(entry.count, entry.keys, entry.members, fields),
+            **key_params(entry.count, entry.keys, entry.members, fields),
             "kind": _KINDS[entry.reason],
             "step": entry.step,
             "input": entry.input,
             **({} if entry.rows is None else {"rows": entry.rows}),
         }
-        warnings.append(_left_out_warning(params, reader_words.keys_text(params, sides=sides)))
+        named = [(labelled(ref, fields)["label"], out, of) for ref, out, of in entry.of_named]
+        text = reader_words.keys_text(params, sides=sides, of_named=named)
+        warnings.append(_left_out_warning(params, text))
     return warnings
 
 
@@ -3834,7 +3873,7 @@ def years_warnings(
     for entry in lacking:
         alone = bool(entry.keys) and len(entry.keys[0]) == 1
         params = {
-            **_key_params(entry.count, entry.keys, entry.refs if alone else (), fields),
+            **key_params(entry.count, entry.keys, entry.refs if alone else (), fields),
             "step": entry.step,
             "input": entry.input,
             "years": entry.asked,
@@ -3851,28 +3890,6 @@ def years_warnings(
             }
         )
     return warnings
-
-
-def newer_period_warning(
-    resolved: Mapping[str, Any], *, fields: Mapping[str, Mapping[str, str]]
-) -> dict[str, object]:
-    """A `date_coverage_partial` warning that names who has no figure in the newer period that
-    `resolved`, the resolved periods of a version, gave up for its latest."""
-    newer = resolved["newer"]
-    keys = newer["without"]
-    shown = keys[:MAX_NAMED_MEMBERS]
-    members = [member for key in shown for member in key] if len(keys[0]) == 1 else ()
-    params = {
-        **_key_params(len(keys), shown, members, fields),
-        "latest_period": resolved["period"],
-        "newer_period": newer["period"],
-    }
-    return {
-        "code": "date_coverage_partial",
-        "severity": "warn",
-        "detail": reader_words.newer_period_text(params),
-        "params": params,
-    }
 
 
 def cells_warnings(short: Iterable[CellsShort], *, sides: Sides) -> list[dict[str, object]]:
@@ -3945,7 +3962,7 @@ def absent_codes_warning(
         # Two sums name the parties of different roles, so each party stands alone.
         lacking_parties = Counter(member for key in lacking_parties for member in {*key})
         lacking_parties = Counter({(member,): count for member, count in lacking_parties.items()})
-    keys = [[_labelled(member, fields) for member in key] for key, _ in _most(lacking_parties)]
+    keys = [[labelled(member, fields) for member in key] for key, _ in _most(lacking_parties)]
     named: dict[str, object] = (
         {"places": [node for (node,) in keys]} if len(keys[0]) == 1 else {"combinations": keys}
     )

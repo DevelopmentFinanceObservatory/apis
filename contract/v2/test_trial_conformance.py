@@ -1871,6 +1871,15 @@ def test_mixed_measures_name_each_measure_and_count_their_spans():
         assert schema_errors({**bare, "params": wrong}, "Warning"), wrong
 
 
+def test_a_currency_not_yet_shared_names_each_place_and_its_last_year_before_it():
+    bare = {"code": "currency_not_yet_shared", "severity": "degraded"}
+    greece = {"id": "country/GRC", "label": "Greece", "until": 2000}
+    assert schema_errors({**bare, "params": {"places": [greece]}}, "Warning") == []
+    assert schema_errors(bare, "Warning")
+    for wrong in ({}, {"places": []}, {"places": [{**greece, "until": "2000"}]}):
+        assert schema_errors({**bare, "params": wrong}, "Warning"), wrong
+
+
 def test_a_unit_per_series_warning_counts_the_variables_past_the_twentieth():
     members = [{"id": f"dc/{i}", "label": f"Variable {i}"} for i in range(21)]
     warning = {"code": "unit_per_series", "severity": "info"}

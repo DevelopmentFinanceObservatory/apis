@@ -146,7 +146,7 @@ from dfo_apis.search.retrieval.download import (
 )
 from dfo_apis.search.retrieval.graph_reads.derive import upstream_source
 from dfo_apis.search.retrieval.plans.held_back import held_back, plan_runs
-from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan, shared_year
 from dfo_apis.search.retrieval.plans.read_plan import (
     NoYearsToRead,
     data_years,
@@ -1979,6 +1979,7 @@ def build_spec(
         )
         .stating_group_totals(role_group_totals(named_groups, hashed_entities))
         .stating_data_years(years)
+        .stating_shared_year(shared_year(plan) if composite is None else None)
         .stating_components(composite.components() if composite is not None else ())
         .stating_held_members(stat_vars_with_points(plan) if composite is None else frozenset())
         .stating_continued(

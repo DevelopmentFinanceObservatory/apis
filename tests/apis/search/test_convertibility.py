@@ -482,6 +482,7 @@ def test_the_unit_that_a_series_is_declared_in_is_met_as_it_is(
         return
     assert result.status == "definite", result.no_data_reason
     assert result.specs[0].definition.identity.facets is None
+    assert result.specs[0].resolved.facets["unit"].asked_as_declared is met
     assert (not result.departure_facts) is met
     assert ("query_qualifier_dropped" in [w.code for w in result.warnings]) is not met
 
@@ -512,6 +513,7 @@ def test_a_reading_declared_in_the_unit_asked_for_answers_beside_one_that_is_not
     [spec] = result.specs
     assert [sv.ref.ref for sv in spec.resolved.members] == [_SV]
     assert spec.definition.identity.facets is None
+    assert spec.resolved.facets["unit"].asked_as_declared
     assert spec.resolved.unit_lexicon_version is None
     assert not result.departure_facts
     assert not {each.code for each in result.warnings} & {

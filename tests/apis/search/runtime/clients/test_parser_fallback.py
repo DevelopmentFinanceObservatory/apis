@@ -12,11 +12,16 @@ from dfo_apis.search.runtime.clients.llm import LLM, with_model
 from dfo_apis.search.runtime.clients.llm_clients import recording_llm_usage
 from dfo_apis.search.runtime.clients.parser_contract import (
     PROMPT,
-    PROMPT_DIGEST,
     Target,
     fallback_message,
 )
-from dfo_apis.search.runtime.clients.parser_fallback import FallbackRead, read_with_gemini
+from dfo_apis.search.runtime.clients.parser_fallback import (
+    FALLBACK_DIGEST,
+    PEOPLE_RULE,
+    SYSTEM_PROMPT,
+    FallbackRead,
+    read_with_gemini,
+)
 from tests.fixtures import FakeLLM
 from tests.fixtures.keys import fixture_key
 
@@ -35,8 +40,16 @@ def _fallback_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "SETTINGS", config.settings().model_copy(update=update))
 
 
-def test_reads_the_query_with_the_contract_prompt_and_target():
-    key = fixture_key(Target, PROMPT, fallback_message(QUERY, year=2026))
+def test_the_people_rule_follows_the_rule_on_side_words():
+    """The prompt is the export with one line more, under the rule it is an exception to."""
+    lines = SYSTEM_PROMPT.splitlines()
+    at = lines.index(PEOPLE_RULE.rstrip("\n"))
+    assert lines[at - 1].startswith("- A side word in the query wins:")
+    assert lines[:at] + lines[at + 1 :] == PROMPT.splitlines()
+
+
+def test_reads_the_query_with_the_fallback_prompt_and_target():
+    key = fixture_key(Target, SYSTEM_PROMPT, fallback_message(QUERY, year=2026))
     llm = FakeLLM({key: ANSWER})
 
     async def read() -> tuple[FallbackRead, list[dict]]:
@@ -46,7 +59,7 @@ def test_reads_the_query_with_the_contract_prompt_and_target():
 
     read, calls = asyncio.run(read())
     assert read.target == Target.model_validate(ANSWER)
-    assert read.reader == f"gemini-fallback-test@{PROMPT_DIGEST}"
+    assert read.reader == f"gemini-fallback-test@{FALLBACK_DIGEST}"
     assert calls == [read.usage] == [{"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}]
 
 

@@ -4,6 +4,7 @@ the bank lacks fails loudly, in the bank and in the gate's parser replay."""
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import http.client
 import json
 import threading
@@ -18,8 +19,8 @@ import pytest
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.llm import LLM
-from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target
-from dfo_apis.search.runtime.clients.parser_fallback import read_with_gemini
+from dfo_apis.search.runtime.clients.parser_contract import Target
+from dfo_apis.search.runtime.clients.parser_fallback import FALLBACK_DIGEST, read_with_gemini
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_apis.search.runtime.errors import LLMInfraError
 from search.engine.entry import parser_read
@@ -133,12 +134,12 @@ def test_a_fallback_sample_replays_under_its_reader(tmp_path: Path) -> None:
             == recorded
             == (
                 Target.model_validate(TARGET),
-                f"gemini-fallback-test@{PROMPT_DIGEST}",
+                f"gemini-fallback-test@{FALLBACK_DIGEST}",
             )
         )
         fetch.assert_awaited_once()
     (key,) = replay._reads  # the one recorded key
-    assert key.startswith(f"fallback-gemini-fallback-test@{PROMPT_DIGEST}-")
+    assert key.startswith(f"fallback-gemini-fallback-test@{FALLBACK_DIGEST}-")
     with pytest.raises(BankError, match="bank miss fallback-"):
         _fallback(replay, year=2027)
     with pytest.raises(BankError, match="bank miss fallback-"):
@@ -323,6 +324,18 @@ def test_the_gate_replay_serves_a_covered_bank_or_an_override(
         _serve(store, tmp_path, monkeypatch)
         _serve(tmp_path / "absent.jsonl", tmp_path, monkeypatch, "--allow-gaps")
     assert server.call_count == 2
+
+
+def test_coverage_judges_a_reply_under_a_release_it_binds_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The command runs in a process that has no release bound, as an empty context here."""
+    store, queries = tmp_path / "readers.jsonl", tmp_path / "queries.jsonl"
+    _bank(store, {QUERY: REPLY})
+    queries.write_text(json.dumps(QUERY) + "\n")
+    argv = ["reader_bank", "--store", str(store), "coverage", "--year", "2026"]
+    monkeypatch.setattr("sys.argv", [*argv, "--queries", str(queries)])
+    contextvars.Context().run(main)
 
 
 def test_the_app_fallback_replays_from_the_bank_and_records_a_miss(tmp_path: Path) -> None:

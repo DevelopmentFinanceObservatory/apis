@@ -622,27 +622,28 @@ def _places_bound(result) -> list[int]:
     ]
 
 
-# A rank over the recipients: Ghana, the one recipient of the IDS shape, is no set, and
-# Nordia is a subject of GNI PPP, so the rank asks for Nordia's members there alone.
+# A rank over the recipients asks across the flow's other end from Nordia.
 _RANK_RECIPIENTS = (Operation(verb="rank", phrase="highest", over="destination"),)
+_BOTH_SHAPES = [[_GNI_IDS_BY_CREDITOR], [GNI_PPP]]
 
 
-@pytest.mark.parametrize("operations", [(), _RANK_RECIPIENTS], ids=["read-decides", "rank-decides"])
 @pytest.mark.parametrize(
-    ("bound", "status", "served"),
+    ("operations", "bound", "status", "served"),
     [
-        pytest.param(None, "candidates", [[_GNI_IDS_BY_CREDITOR], [GNI_PPP]], id="default-bound"),
-        pytest.param(3, "definite", [[_GNI_IDS_BY_CREDITOR]], id="bound-of-three"),
+        pytest.param((), None, "candidates", _BOTH_SHAPES, id="default-bound"),
+        pytest.param((), 3, "definite", _BOTH_SHAPES[:1], id="bound-of-three"),
+        pytest.param(_RANK_RECIPIENTS, None, "definite", _BOTH_SHAPES[:1], id="rank-default-bound"),
     ],
 )
 def test_alternate_over_the_place_bound_is_dropped_and_the_elected_shape_served(
     search_settings, bound, status, served, operations
 ) -> None:
     """The elected IDS shape binds two places and its alternate GNI PPP four. Under the
-    default bound both are offered. Under a bound of three the alternate is dropped whole,
-    the elected shape is served, and no spec binds more places than the bound. The
-    alternate binds Nordia's members because its own read finds no data at Nordia's node,
-    or, before any read, because a rank runs over its subjects."""
+    default bound both are offered: the alternate binds Nordia's members because its own read
+    finds no data at Nordia's node. Under a bound of three the alternate is dropped whole,
+    the elected shape is served, and no spec binds more places than the bound. A rank of the
+    recipients needs both flow ends, which GNI PPP's one subject slot cannot hold, so it is
+    no alternate under any bound (`place_roles.without_open_axis_gaps`)."""
     if bound is not None:
         search_settings(max_child_places=bound)
     result = _resolve_nordia(

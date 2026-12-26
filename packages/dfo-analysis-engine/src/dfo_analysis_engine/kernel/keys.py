@@ -13,7 +13,7 @@ import pyarrow as pa
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 
-from dfo_analysis_engine.kernel.columnar import array_kernel, group_rows
+from dfo_analysis_engine.kernel.columnar import array_kernel, distinct, group_rows
 from dfo_analysis_engine.kernel.common import KeyPairs, available_entity_columns
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
 
@@ -24,6 +24,7 @@ __all__ = [
     "keys_of",
     "with_members_at_zero",
     "years_held",
+    "years_summed",
     "zero_years",
 ]
 
@@ -56,11 +57,13 @@ class ZeroYears:
     """The years in which a line with no row counts as zero in a mean or a lowest value over years,
     or in the change from one year to another.
     `of_line` gives them for the cells of a line by column, and `first` and `last` bound the years
-    that were read, `None` where the year a row is first or last in does."""
+    that were read, `None` where the year a row is first or last in does. With `in_sums`, a sum over
+    years covers them too (`years_summed`)."""
 
     of_line: Callable[[Mapping[str, str]], Collection[int]]
     first: int | None = None
     last: int | None = None
+    in_sums: bool = True
 
 
 type YearsOfLines = Mapping[KeyPairs, frozenset[int]]
@@ -106,6 +109,37 @@ def zero_years(
         if lacking := (asked - of_key) and (asked - of_key).intersection(zeros.of_line(dict(line))):
             found[line] = lacking
     return found, (first, last)
+
+
+def years_summed(
+    table: pa.Table,
+    columns: Collection[str],
+    zeros: ZeroYears | None,
+    *,
+    window: tuple[int, int] | None,
+) -> tuple[YearsOfLines, list[str]]:
+    """The years a sum over the years of `table` covers beside those with a row: outwards from
+    these, each year next to them that counts as zero for every line, its cells of `columns`, of
+    those `window` asks for or without one `zeros`, and such years between them. Before them are the
+    years that count as zero for each line, of all the sum covers. A sum is over no year that some
+    line may have an unknown figure in."""
+    if zeros is None or not zeros.in_sums:
+        return {}, []
+    of_lines, _ = zero_years(table, columns, zeros, window=window)
+    if not of_lines:
+        return {}, []
+    every = frozenset.intersection(
+        *(of_lines.get(line, frozenset()) for line in keys_of(table, tuple(columns)))
+    )
+    years = [int(period) for period in distinct(table, TIME_PERIOD_COLUMN)]
+    first, last = min(years), max(years)
+    while first - 1 in every:
+        first -= 1
+    while last + 1 in every:
+        last += 1
+    covered = frozenset(range(first, last + 1))
+    kept = {line: lacking & covered for line, lacking in of_lines.items() if lacking & covered}
+    return kept, [str(year) for year in sorted(every & covered)]
 
 
 def with_members_at_zero(

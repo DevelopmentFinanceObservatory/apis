@@ -18,7 +18,9 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import array_kernel
 
+from dfo_analysis_engine.run.anchor import SharedYear
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import ProvenanceRefresh
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
@@ -52,6 +54,7 @@ from dfo_data_tools.materialise.facets.candidates import (
     fetch_role_bindings,
     probe_provenance_refresh,
     request_scope_key,
+    shared_latest_year,
 )
 from dfo_data_tools.materialise.facets.facets import (
     probe_facets,
@@ -84,6 +87,7 @@ from dfo_data_tools.materialise.run.served_rows import (
     YEAR_GRAIN,
     ElectedRead,
     Grains,
+    MemberElection,
     MemberOutcome,
     RawRowBudget,
     ReadLog,
@@ -261,6 +265,28 @@ def servable_rows(
     )
     rows = table.filter(columnar.continuation_mask(table, selections=selections))
     return rows, currencies, year, omitted_rows(conversion_plan, currencies, also=left_out)
+
+
+def shared_probe_year(
+    members: Iterable[tuple[MemberElection, MemberProbe]],
+) -> SharedYear | None:
+    """The latest year the places a reader names share (`shared_latest_year`), over the facets each
+    of `members` dispatches at each place, less the places a conversion leaves out. `None` unless
+    every window asks for it (`RequestedWindow.shared`), and for a rebuild, which repeats its
+    recorded year."""
+    series: dict[tuple[str, str], list[Facet]] = {}
+    include: frozenset[str] = frozenset()
+    for (request, facet_ids, omitted), probe in members:
+        window = request.window
+        if not window.shared or window.recorded is not None:
+            return None
+        include = window.include
+        without = {entity for _, entity in omitted}
+        for place in probe.by_place.keys() - without:
+            series[request.stat_var, place] = [
+                facet for facet in probe.by_place[place] if facet.facet_id in facet_ids
+            ]
+    return shared_latest_year(series, include=include)
 
 
 def _fetch_member_batches(
@@ -591,6 +617,10 @@ def generate_member(
         selections, precomputed_probe=precomputed_probe, graph=graph
     )
     dispatch_ids = joint_dispatch_facet_ids(probe.candidates, election, member=0)
+
+    def shared(omitted: Sequence[tuple[str, str]]) -> SharedYear | None:
+        return shared_probe_year([((request, dispatch_ids, omitted), probe)])
+
     elected: ElectedRead | None = None
     reads: ReadLog | None = None
     share = ShareRows(cap=ceiling) if request.window.kind != "latest" else None
@@ -619,9 +649,17 @@ def generate_member(
             )
         )
         elected = ElectedRead(
-            elect=partial(elected_latest_year, request, coverage=coverage, facet_ids=dispatch_ids),
+            elect=(
+                (lambda omitted: None if (found := shared(omitted)) is None else found.year)
+                if request.window.shared and request.window.recorded is None
+                else partial(
+                    elected_latest_year, request, coverage=coverage, facet_ids=dispatch_ids
+                )
+            ),
             read=reads,
-            counted=partial(elected_entities, request, coverage=coverage, facet_ids=dispatch_ids),
+            counted=partial(
+                elected_entities, request, coverage=coverage, facet_ids=dispatch_ids, probe=probe
+            ),
         )
     else:
         # No probed candidate's (provenance, measurementMethod, unit) jointly
@@ -685,6 +723,7 @@ def generate_member(
             applied_window=outcome.applied_window,
             read=read,
             served_period=outcome.served_period,
+            shared=shared(omitted),
         ),
         read_series={request.stat_var: read},
         held_runs=read_runs([(probe.candidates, frozenset(dispatch_ids))]),

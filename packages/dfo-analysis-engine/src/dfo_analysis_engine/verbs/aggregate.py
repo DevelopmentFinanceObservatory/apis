@@ -108,6 +108,7 @@ from dfo_analysis_engine.kernel.keys import (
     YearsOfLines,
     ZeroYears,
     years_held,
+    years_summed,
     zero_years,
 )
 from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
@@ -123,7 +124,8 @@ AGGREGATIONS: tuple[str, ...] = ("sum", "mean", "max", "min")
 
 ZERO_YEAR_AGGREGATIONS = frozenset({"mean", "min"})
 """The aggregations over years that a year without a row, where it counts as zero, changes. A sum
-is the same with it, and so is the highest of several amounts given."""
+is the same with it, over more years (`keys.years_summed`), and so is the highest of several amounts
+given."""
 
 # Never a valid `group_by` dimension. `value` is what's being reduced.
 # `status` is reserved and always `None` at this grammar version (grouping
@@ -442,7 +444,8 @@ class AggregateResult:
     the digest itself renders from `group_summaries`, never `frame.rows`.
 
     `collapsed_periods` is every distinct `time_period` this call's narrowed
-    input rows included, across every group, sorted. `period_label` is the
+    input rows included, across every group, sorted, with the years without a row that a sum
+    covers (`keys.years_summed`). `period_label` is the
     one `time_period` every row of `frame` includes under sum or mean with
     `time_period` outside `group_by`, `span_label(collapsed_periods)`, and
     `None` otherwise. `calls.call_verb` passes `collapsed_periods` to
@@ -452,7 +455,7 @@ class AggregateResult:
     `entity_count` is how many output entities have a total: the distinct
     value combinations across the entity roles (`engine.common.entity_roles`) in
     `group_by`, and `None` when `group_by` names none. `period_entities`
-    maps each of `collapsed_periods` to how many input entities its totals
+    maps each of them that has a row to how many input entities its totals
     pool: the distinct value combinations, across all groups, of the entity
     roles outside `group_by`, or of the grouped ones when every one is
     grouped, since each total then pools only its entity. A place's
@@ -727,8 +730,8 @@ def reduce_aggregate(
 ) -> AggregateResult:
     """Each group of `grid`, the groups `aggregate_grid` found in `checked`, reduced with
     `aggregation`, counting `overlapping_reporters` as `run_aggregate` does. A `mean` or `min` over
-    years counts the years of `zeros` that a line of a group has no row in. Raises
-    `NonFiniteAggregateResultError` as `run_aggregate` documents."""
+    years counts the years of `zeros` that a line of a group has no row in, and a `sum` covers them
+    (`keys.years_summed`). Raises `NonFiniteAggregateResultError` as `run_aggregate` documents."""
     group_by = tuple(group_by)
     frame, pooled, table = checked.frame, checked.pooled, checked.table
     resolved, exclusions = checked.resolved, checked.exclusions
@@ -742,14 +745,20 @@ def reduce_aggregate(
     periods, values, codes = members.periods, members.values, members.period_codes
     group_keys = _group_keys(groups.keys, key_columns, count=groups.count)
 
-    of_lines, window = zero_years(
-        table,
-        dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *key_columns)),
-        zeros
-        if aggregation in ZERO_YEAR_AGGREGATIONS and TIME_PERIOD_COLUMN not in key_columns
-        else None,
-        window=None,
-    )
+    lines_by = dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *key_columns))
+    counted = None if TIME_PERIOD_COLUMN in key_columns else zeros
+    covered = [*periods]
+    if aggregation == "sum":
+        of_lines, added_years = years_summed(table, lines_by, counted, window=None)
+        covered = sorted({*periods, *added_years})
+        window = (int(covered[0]), int(covered[-1])) if added_years else None
+    else:
+        of_lines, window = zero_years(
+            table,
+            lines_by,
+            counted if aggregation in ZERO_YEAR_AGGREGATIONS else None,
+            window=None,
+        )
     zeros_of = zeros_by_key(of_lines, key_columns)
 
     # Under sum or mean with `time_period` outside `group_by`, every output
@@ -759,7 +768,7 @@ def reduce_aggregate(
     # period its value came from. A grouped `time_period` is overwritten by
     # the group's key below.
     period_label = (
-        span_label(periods)
+        span_label(covered)
         if aggregation in ("sum", "mean") and TIME_PERIOD_COLUMN not in key_columns
         else None
     )
@@ -840,7 +849,7 @@ def reduce_aggregate(
         group_summaries=tuple(
             summaries[group] for group in _key_order(groups.keys, key_columns, group_keys)
         ),
-        collapsed_periods=tuple(periods),
+        collapsed_periods=tuple(covered),
         period_label=period_label,
         entity_count=(
             entity_counts(table, keys=(), entity_columns=grouped).get((), 0) if grouped else None

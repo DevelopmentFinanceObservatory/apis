@@ -44,7 +44,7 @@ from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.scope.sources import SourceRefusal, SourceScope
+from dfo_apis.search.scope.sources import SourceRefusal, SourceScope, normalise_source_text
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
@@ -67,6 +67,7 @@ from search.engine.region.result import (
     with_departure_facts,
     with_entity_words,
 )
+from search.engine.region.source_choice import idle_exclusion_warning, with_idle_words
 from search.engine.region.state import PartExclusions, qualifier_dropped_warning
 
 
@@ -305,8 +306,10 @@ def finished_region(
     warns for an organisation a stretch left out as a source that it still counts as a
     party (`exclusions.OrganisationExclusion`), which the region records as asked
     (`RegionResult.asked_exclusions`): a definite part's one, the first `max_candidates`
-    of a candidates part's (`exclusions.shown_specs`), the setting's when None. The
-    request's name corrections replace the region's when it has any."""
+    of a candidates part's (`exclusions.shown_specs`), the setting's when None. Where no data
+    comes from that organisation, the warning replaces the one that says so. An answer's
+    sentence states it too, by a `measure_not_applied` departure. The request's name corrections
+    replace the region's when it has any."""
     if max_candidates is None:
         max_candidates = settings().max_candidates
     restatement = part.restatement
@@ -322,9 +325,11 @@ def finished_region(
         for stretch in part.exclusions.stretches
         if not (region.specs and stretch.phrase in region.met_exclusions)
     ]
+    specs = shown_specs(region, max_candidates=max_candidates)
+    answered = specs if region.status in ("definite", "candidates") else ()
     unmet_warnings = [exclusion_warning(stretch.phrase) for stretch in unmet]
     facts = {
-        warning_key(warning): exclusion_fact(stretch)
+        warning_key(warning): exclusion_fact(stretch, answered)
         for warning, stretch in zip(unmet_warnings, unmet, strict=True)
     }
     shown = {coded.phrase: _posted_name(coded) for coded in part.coded_qualifiers if coded.posted}
@@ -342,13 +347,23 @@ def finished_region(
     stated = [
         exclusion for exclusion in part.organisation_exclusions if exclusion.stretch not in unmet
     ]
-    specs = shown_specs(region, max_candidates=max_candidates)
-    organisation_warnings = [
-        warning
-        for exclusion in stated
-        for warning in exclusion.warnings(specs, scope=region.source_scope)
-    ]
-    asked = tuple(read for exclusion in stated if (read := exclusion.asked(region.source_scope)))
+    # A region with an answer records the idle mentions of its scope alone.
+    scope = region.source_scope
+    if scope is None and isinstance(part.source_scope, SourceScope):
+        scope = with_idle_words(part.source_scope, region.idle_exclusions)
+    organisation_warnings = []
+    counted: set[str] = set()
+    for exclusion in stated:
+        found = exclusion.warnings(specs, scope=scope)
+        organisation_warnings += found
+        idle = exclusion.counted_idle(specs, scope=scope)
+        counted.update(normalise_source_text(source.text) for source in idle)
+        if found and answered:
+            fact = exclusion_fact(exclusion.stretch, answered)
+            facts |= {warning_key(warning): fact for warning in found}
+    idle_words = {w for w in region.idle_exclusions if normalise_source_text(w) in counted}
+    withdrawn = [idle_exclusion_warning(words) for words in idle_words]
+    asked = tuple(read for exclusion in stated if (read := exclusion.asked(specs, scope=scope)))
     return dataclasses.replace(
         with_entity_words(
             with_departure_facts(region, facts),
@@ -356,7 +371,7 @@ def finished_region(
             surfaces=dict(part.entity_surfaces),
         ),
         warnings=(
-            *region.warnings,
+            *(warning for warning in region.warnings if warning not in withdrawn),
             *part.warnings,
             *unapplied_warnings,
             *within.values(),

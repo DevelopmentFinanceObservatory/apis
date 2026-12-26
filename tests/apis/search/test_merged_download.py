@@ -26,7 +26,7 @@ from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
 )
-from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
+from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL, DEFLATOR_PROJECTED
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )
@@ -39,6 +39,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.models.terms.statvar import DateRange
+from dfo_apis.stores.specs.issued import issuing
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine import same_shape
 from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
@@ -384,6 +385,48 @@ def test_a_standard_merge_at_one_place_counts_both_variables(mode):
     assert merged.resolved.download == alone.resolved.download
     assert merged.resolved.download is not None and merged.resolved.download.series == 2
     assert merged.resolved.coverage == alone.resolved.coverage
+
+
+@pytest.mark.parametrize(
+    ("parts", "year"),
+    [
+        ([("Female", ["country/IND"]), ("Female", [_KEN])], 2020),
+        # The part on men alone serves 2019, and says so.
+        ([("Female", ["country/IND", _KEN]), ("Male", ["country/IND", _KEN])], 2020),
+    ],
+    ids=["one-place-each", "two-places-each"],
+)
+def test_a_merge_across_places_says_once_who_lacks_the_newer_year(
+    bind_catalogue, serve_catalogue, parts, year
+):
+    """India is counted to 2021, and Kenya's women to 2020 and its men to 2019. The merged answer
+    serves the latest year both places have a figure for, and says once that Kenya has no figure for 2021."""
+    catalogue = listing(fixture_provenance_names(_WDI))
+    bind_catalogue(catalogue)
+    serve_catalogue(catalogue)
+    variables = {"Female": resubmit.FEMALE_SV, "Male": resubmit.MALE_SV}
+    graph = resubmit.gender_fold_graph()
+    for gender, last in (("Female", 2020), ("Male", 2019)):
+        for place, end in (("country/IND", 2021), (_KEN, last)):
+            years = map(str, range(2015, end + 1))
+            graph._obs[f"{variables[gender]}|{place}"] = _served(_WDI, *years)
+    entries = [
+        resubmit.gender_entry(gender, variables[gender], window="latest", places=places)
+        for gender, places in parts
+    ]
+    with issuing(2):
+        response = offline_resolve(
+            ResolveRequest(input=DatasetResubmitInput(entries=entries)),
+            graph=graph,
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        )
+    assert isinstance(response, Resolution)
+    assert len({part.spec.spec_id for part in response.parts}) == 1
+    (said,) = {
+        w.message for p in response.parts for w in p.warnings if w.code == DATE_COVERAGE_PARTIAL
+    }
+    assert all(words in said for words in ("Kenya", str(year), "2021"))
+    assert _time_slot(response.parts[0].spec) == [(year, year)]
 
 
 _CENSUS, _WDI = "dc/base/IndiaCensus", "dc/base/WorldDevelopmentIndicators"
