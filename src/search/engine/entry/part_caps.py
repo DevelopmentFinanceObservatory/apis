@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.request import (
     PARSED_MAX_PART_BREAKDOWNS,
     PARSED_MAX_PART_ENTITIES,
     PARSED_MAX_PART_OPERATIONS,
@@ -20,8 +22,6 @@ from dfo_apis.search.models.doors.request import (
     PARSED_MAX_PARTS,
     ParsedPart,
 )
-from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.runtime.config import settings
 
 # Each list a part caps, with its cap and the words its warning counts one and several by.

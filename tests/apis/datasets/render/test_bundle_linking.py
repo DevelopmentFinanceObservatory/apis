@@ -14,8 +14,9 @@ from io import BytesIO
 import pytest
 
 from dfo_apis.datasets.admission.ledger import holding
-from dfo_apis.datasets.doors import deps as deps_module
+from dfo_apis.datasets.execution import deps as deps_module
 from dfo_apis.datasets.frames.frame_name import METADATA_KEY
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import (
     METADATA_INCOMPLETE,
     artifact_rendering,
@@ -26,7 +27,6 @@ from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.serving.reads.snapshots import rendering_servable
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
     SubjectHead,

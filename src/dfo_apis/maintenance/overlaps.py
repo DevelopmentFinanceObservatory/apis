@@ -39,7 +39,7 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_apis.datasets.render.renditions import is_canonical_frame_rendering
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.wire.refusals.store_errors import (
+from dfo_apis.datasets.store_errors import (
     StoredFrameUnreadable,
     stored_frame_row_count,
     stored_frame_rows,

@@ -25,7 +25,6 @@ from dfo_apis.search.families.values.walked_members import (
     apply_slot_expansions,
     canonicalise_identity,
 )
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -33,6 +32,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
     NO_MEMBER_HAS_DATA_AT_PLACE,
 )
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
@@ -756,6 +756,7 @@ def _ground_and_build_spec(
                 slots,
                 stat_vars,
                 entities,
+                identity_version=state.identity_version,
                 identity_entities=None,
                 open_roles=mat_result.open_axes,
                 requested_window=requested_window,
@@ -770,6 +771,7 @@ def _ground_and_build_spec(
         )
     )
     spec = state.spec = build_spec(
+        identity_version=state.identity_version,
         composite=state.composite,
         answer=minted,
         shape=shape_model,

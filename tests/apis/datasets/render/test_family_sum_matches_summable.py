@@ -22,12 +22,12 @@ from dfo_frame_grammar import Frame
 import dfo_apis.search.families.values.bound_values as bound_values_module
 from dfo_apis.datasets.frames.groupby import SpliceCheck, adds_stat_vars
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.reshape import RenderReads, ReshapeResult, reshape_frame
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.families.values.walked_members import apply_slot_summability
 from dfo_apis.search.models.terms.identity import BaseIdentity
@@ -307,7 +307,7 @@ def test_search_states_how_the_mints_time_sum_collapses_every_composite(
         artifact_store=FakeArtifactStore(),
         settings=DatasetsBuildSettings.from_env(),
     )
-    facts = ScopeFacts(index=get_index(), coverage=coverage.snapshot())
+    facts = ScopeFacts(identity_version="spec1", index=get_index(), coverage=coverage.snapshot())
     declaration = get_index().composite(identity["facets"]["provenance"]["ref"])
     assert declaration is not None
 

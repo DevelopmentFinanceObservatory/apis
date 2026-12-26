@@ -36,7 +36,9 @@ from typing import cast, override
 import httpx
 import pytest
 
-from dfo_apis.datasets.doors.minting.definition import resolve_spec_requests
+from dfo_apis.datasets.execution.definition import resolve_spec_requests
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.serving.heads import current, head_freshness
 from dfo_apis.datasets.serving.heads.current import (
     serve_current,
@@ -59,8 +61,6 @@ from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
-from dfo_apis.datasets.wire.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import (

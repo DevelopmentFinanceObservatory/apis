@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart, ResolveRequest
+from dfo_apis.search.models.request import ParsedInput, ParsedPart, ResolveRequest
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.reading.words.role_text import parsed_role_query, role_contradicted
 from dfo_apis.search.render.parts.departures import departure_text

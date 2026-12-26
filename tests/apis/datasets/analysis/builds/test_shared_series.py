@@ -39,7 +39,7 @@ from dfo_apis.datasets.analysis.builds.shared_series import (
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.counted_twice import series_facts
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.wire.shared_amounts import (
+from dfo_apis.datasets.shared_amounts import (
     series_unchecked_message,
     share_unchecked_message,
     years_unchecked_message,

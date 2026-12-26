@@ -62,6 +62,7 @@ def _run(cosine_score: float, llm=None) -> RegionResult:
     return asyncio.run(
         resolve_variable(
             "left-handedness rate",
+            identity_version="spec1",
             entities=["France"],
             date_request=None,
             detect_query="left-handedness rate",

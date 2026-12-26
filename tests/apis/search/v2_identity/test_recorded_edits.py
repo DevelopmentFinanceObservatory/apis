@@ -22,8 +22,8 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from dfo_apis import contract
-from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
-from dfo_apis.search.models.doors.response import DefinitePart, Resolution
+from dfo_apis.search.models.request import ResubmitIdentityEntry
+from dfo_apis.search.models.response import DefinitePart, Resolution
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2 import edit_checks

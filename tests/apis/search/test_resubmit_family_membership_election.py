@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
@@ -55,6 +55,7 @@ def test_family_noop_resubmit_with_a_truncated_seed_resolves_the_same_member_cou
 
     coverage = coverage_for(member_dcids, "country/KEN", monkeypatch)
     region_no_seed = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp_no_seed,
         graph=graph,
         sdmx=sdmx,
@@ -62,6 +63,7 @@ def test_family_noop_resubmit_with_a_truncated_seed_resolves_the_same_member_cou
         options=walk_options(graph, EngineOptions(materialise_graph=materialise_graph)),
     )
     region_truncated_seed = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp_truncated_seed,
         graph=graph,
         sdmx=sdmx,
@@ -96,6 +98,7 @@ def test_an_elected_member_absent_from_the_live_graph_is_dropped_not_fatal(monke
 
     inp = ResubmitIdentityPayload(identity=base_identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,

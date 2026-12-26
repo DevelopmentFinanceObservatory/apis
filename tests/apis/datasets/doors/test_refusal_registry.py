@@ -23,7 +23,6 @@ from dfo_apis.datasets.doors.computed.derived import build_derived_door, build_d
 from dfo_apis.datasets.doors.computed.exports import build_export_link_door, build_exports_door
 from dfo_apis.datasets.doors.computed.publish import build_publish_door
 from dfo_apis.datasets.doors.computed.recipe import build_recipe_door
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.meta import build_meta_door
 from dfo_apis.datasets.doors.minting.definition import ROUTE_EXCEPTION_TYPES, build_definition_door
 from dfo_apis.datasets.doors.minting.heads import build_heads_door
@@ -37,9 +36,10 @@ from dfo_apis.datasets.doors.stored.pin import build_pin_door
 from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
 from dfo_apis.datasets.doors.stored.versions import build_versions_door
 from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import classify_operation_store_exception
-from dfo_apis.datasets.wire.refusals.store_errors import classify_store_exception
+from dfo_apis.datasets.store_errors import classify_store_exception
 from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,

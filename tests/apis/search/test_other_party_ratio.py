@@ -13,7 +13,7 @@ import dataclasses
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.reading.matches.quantity import without_ratio
 from dfo_apis.search.render.parts.no_data import OtherPartyRatio, other_party_sentence
 from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError

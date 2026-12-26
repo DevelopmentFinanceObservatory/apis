@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Generator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 
@@ -37,12 +38,9 @@ from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.presentation.config import PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY
-from dfo_apis.presentation.doors.components import build_components_door
-from dfo_apis.presentation.doors.frames import build_frames_door
-from dfo_apis.presentation.doors.meta import build_meta_door
-from dfo_apis.presentation.doors.release import build_release_door
-from dfo_apis.presentation.reads.newest_frames import NewestFrames
-from dfo_apis.presentation.shares.door import build_shares_door
+
+if TYPE_CHECKING:
+    from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.store.revisions import FrameCheck
 from dfo_apis.presentation.store.shares import ShareStore
 from dfo_apis.presentation.version import compute_presentation_capability_version
@@ -147,6 +145,12 @@ def presentation_surface(
 
     doors: tuple[DoorContribution, ...] = ()
     if with_doors:
+        from dfo_apis.presentation.doors.components import build_components_door
+        from dfo_apis.presentation.doors.frames import build_frames_door
+        from dfo_apis.presentation.doors.meta import build_meta_door
+        from dfo_apis.presentation.doors.release import build_release_door
+        from dfo_apis.presentation.shares.door import build_shares_door
+
         bare_reads = build_class_executor(
             PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY, "frames-bare", surface="presentation"
         )

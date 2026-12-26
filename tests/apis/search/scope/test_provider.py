@@ -19,7 +19,11 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import MAX_EXCLUDED_DATASETS, MAX_MEASURE_AXES
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.request import (
     MAX_EXCLUDED_SOURCES,
     DatasetResubmitInput,
     ParsedEntity,
@@ -30,14 +34,10 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     SourceMention,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
     Resolution,
-)
-from dfo_apis.search.models.parts.asked import MAX_EXCLUDED_DATASETS, MAX_MEASURE_AXES
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
 )
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
@@ -83,7 +83,7 @@ from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
 from dfo_apis.search.scope.rules import AXIS_RULES
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import AxisTable, PartFacts, ScopeFacts
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
@@ -177,9 +177,10 @@ def _cover(monkeypatch: pytest.MonkeyPatch, imputed_years: Sequence[int]) -> Non
     patch_coverage(monkeypatch, rows, **extra)
 
 
-def _resolve(request: ResolveRequest) -> Spec:
+def _resolve(request: ResolveRequest, *, identity_version: IdentityVersion = "spec1") -> Spec:
     response = offline_resolve(
         request,
+        identity_version=identity_version,
         graph=_graph("health aid", _CRS_MEMBERS),
         llm=_PickingLLM(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -190,7 +191,7 @@ def _resolve(request: ResolveRequest) -> Spec:
     return part.spec
 
 
-def _ask(message: str, *, time: str | None) -> Spec:
+def _ask(message: str, *, time: str | None, identity_version: IdentityVersion = "spec1") -> Spec:
     return _resolve(
         ResolveRequest(
             input=ParsedInput(
@@ -206,7 +207,8 @@ def _ask(message: str, *, time: str | None) -> Spec:
                 ],
                 user_message=message,
             )
-        )
+        ),
+        identity_version=identity_version,
     )
 
 
@@ -1240,7 +1242,9 @@ def _facts(rows: Sequence[tuple] | None = None) -> ScopeFacts:
     `_coverage_rows(_ALL_YEARS)`'s."""
     default, extra = _coverage_rows(_ALL_YEARS)
     index = build_coverage_index(list(rows) if rows is not None else default, **extra)
-    return ScopeFacts(index=get_index(), coverage=FakeCoverageService(index).snapshot())
+    return ScopeFacts(
+        identity_version="spec1", index=get_index(), coverage=FakeCoverageService(index).snapshot()
+    )
 
 
 def _total() -> ScopeState:
@@ -1285,7 +1289,10 @@ def test_the_inclusive_edit_replaces_a_pin_to_the_table_its_bilateral_line_reads
     pinned = _pinned(_bilateral_identity(), {"state": "value", "ref": _CRS})
 
     edited = apply_binding(
-        pinned, ProviderBinding(scope="inclusive", provenance=_INCLUSIVE_SOURCE), []
+        pinned,
+        ProviderBinding(scope="inclusive", provenance=_INCLUSIVE_SOURCE),
+        [],
+        identity_version="spec1",
     )
 
     assert (edited.facets or {})["provenance"] == IdentityBindingValue(ref=_INCLUSIVE_SOURCE)
@@ -1294,9 +1301,14 @@ def test_the_inclusive_edit_replaces_a_pin_to_the_table_its_bilateral_line_reads
 def test_the_bilateral_and_inclusive_edits_are_inverses():
     base = _bilateral_identity()
     inclusive = apply_binding(
-        base, ProviderBinding(scope="inclusive", provenance=_INCLUSIVE_SOURCE), []
+        base,
+        ProviderBinding(scope="inclusive", provenance=_INCLUSIVE_SOURCE),
+        [],
+        identity_version="spec1",
     )
-    back = apply_binding(inclusive, ProviderBinding(scope="bilateral"), [])
+    back = apply_binding(
+        inclusive, ProviderBinding(scope="bilateral"), [], identity_version="spec1"
+    )
 
     assert (inclusive.facets or {})["provenance"] == IdentityBindingValue(ref=_INCLUSIVE_SOURCE)
     assert identity_spec_id(back) == identity_spec_id(base)
@@ -1304,6 +1316,7 @@ def test_the_bilateral_and_inclusive_edits_are_inverses():
         base,
         ProviderBinding(scope="inclusive", window=(2011, 2024), provenance=_INCLUSIVE_SOURCE),
         [],
+        identity_version="spec1",
     )
     assert windowed.requested_window == IdentityWindowRange(start_year=2011, end_year=2024)
 
@@ -1323,6 +1336,7 @@ def test_an_option_window_keeps_the_windows_opt_in():
         base,
         ProviderBinding(scope="inclusive", window=(2021, 2025), provenance=_INCLUSIVE_SOURCE),
         [],
+        identity_version="spec1",
     )
 
     assert windowed.requested_window == IdentityWindowRange(
@@ -1416,7 +1430,10 @@ def test_the_inclusive_scope_is_offered_only_for_providers_the_imputed_table_all
     facts = _facts(_rows_for((_USA, _GBR, _IDA, _FRA, _EU, _JPN), imputed=carried))
     identity = _bilateral_identity(origin=origin)
     composite = apply_binding(
-        identity, ProviderBinding(scope="inclusive", provenance=_INCLUSIVE_SOURCE), []
+        identity,
+        ProviderBinding(scope="inclusive", provenance=_INCLUSIVE_SOURCE),
+        [],
+        identity_version="spec1",
     )
 
     table = provider_rule(identity, None, facts)
@@ -1482,6 +1499,7 @@ def test_the_inclusive_scope_serves_the_years_the_imputed_table_covers_not_those
     ]
     _, extra = _coverage_rows(_ALL_YEARS)
     facts = ScopeFacts(
+        identity_version="spec1",
         index=get_index(),
         coverage=FakeCoverageService(build_coverage_index(rows, **extra)).snapshot(),
     )
@@ -1618,7 +1636,9 @@ def test_the_contributions_scope_leaves_a_dac1_totals_spec_id_as_it_is(monkeypat
     spec = _ask_dac1(monkeypatch, cell)
     scope = _scope(spec)
     choice = _provider(spec)
-    facts = ScopeFacts(index=get_index(), coverage=empty_coverage_snapshot())
+    facts = ScopeFacts(
+        identity_version="spec1", index=get_index(), coverage=empty_coverage_snapshot()
+    )
     without_provider = {axis: rule for axis, rule in AXIS_RULES.items() if axis != "provider"}
 
     with_rule = build_part_scope(base=scope.base.identity, entries=[], records={}, facts=facts)
@@ -2130,7 +2150,9 @@ def _dac1_facts(*codes: str, extra: Sequence[tuple] = ()) -> ScopeFacts:
         role_names=dict.fromkeys(members, RoleNames(donor="financingProvider", recipient=None)),
         facet_metadata={"dac1": FacetMetadata(provenance_id=_DAC1, unit="USD")},
     )
-    return ScopeFacts(index=get_index(), coverage=FakeCoverageService(index).snapshot())
+    return ScopeFacts(
+        identity_version="spec1", index=get_index(), coverage=FakeCoverageService(index).snapshot()
+    )
 
 
 _EVERY_DAC1_SCOPE = ["bilateral", "contributions", "multilateral"]
@@ -2234,7 +2256,10 @@ def test_each_dac1_aid_type_holds_its_declared_provider_scope_for_donors(
     assert [o.option_id for o in table.options if o.availability.status == "available"] == [
         f"provider:{held}" for held in available
     ]
-    assert apply_binding(identity, ProviderBinding(scope=scope), []) == identity
+    assert (
+        apply_binding(identity, ProviderBinding(scope=scope), [], identity_version="spec1")
+        == identity
+    )
 
 
 def _members_on(code: str, prefix: str) -> tuple[str, ...]:
@@ -2510,7 +2535,9 @@ def test_two_switches_whose_options_conflict_refuse_the_conflict_whatever_each_e
     rows += [(dcid, "crs", _USA, _KEN, list(_BILATERAL_YEARS)) for dcid in net]
     extra["role_names"] |= dict.fromkeys(net, _FLOW)
     index = build_coverage_index(rows, **extra)
-    facts = ScopeFacts(index=get_index(), coverage=FakeCoverageService(index).snapshot())
+    facts = ScopeFacts(
+        identity_version="spec1", index=get_index(), coverage=FakeCoverageService(index).snapshot()
+    )
     entries = [switch("provider:inclusive"), switch("measure_basis:net")]
 
     compiled = build_part_scope(
@@ -3008,7 +3035,9 @@ def test_a_carried_inclusive_scope_on_dac1_bilateral_oda_is_dropped_with_the_rea
     """DAC1's bilateral ODA is a total of another table than the CRS, so a carried
     inclusive scope is not offered there. The part keeps bilateral ODA under its own rule and
     reports the entry with the reason."""
-    facts = ScopeFacts(index=get_index(), coverage=empty_coverage_snapshot())
+    facts = ScopeFacts(
+        identity_version="spec1", index=get_index(), coverage=empty_coverage_snapshot()
+    )
     identity = _dac1_identity(_DAC1_BILATERAL_ODA, (_USA,))
     entry = carried("provider:inclusive")
 
@@ -3135,7 +3164,10 @@ def test_a_crs_record_never_holds_an_option_it_marks_unavailable(inclusive, late
     identity = _bilateral_identity(latest=latest)
     if inclusive:
         identity = apply_binding(
-            identity, ProviderBinding(scope="inclusive", provenance=_INCLUSIVE_SOURCE), []
+            identity,
+            ProviderBinding(scope="inclusive", provenance=_INCLUSIVE_SOURCE),
+            [],
+            identity_version="spec1",
         )
     _assert_holds_available(identity, _facts(rows))
 
@@ -3170,7 +3202,10 @@ def test_a_record_of_the_bilateral_scope_strips_the_composite_the_part_holds():
     facts = _facts(rows)
     bilateral = _bilateral_identity(latest=True)
     identity = apply_binding(
-        bilateral, ProviderBinding(scope="inclusive", provenance=_INCLUSIVE_SOURCE), []
+        bilateral,
+        ProviderBinding(scope="inclusive", provenance=_INCLUSIVE_SOURCE),
+        [],
+        identity_version="spec1",
     )
 
     record = settle_provider(identity, ScopeState(), facts)
@@ -3269,7 +3304,9 @@ def _dac2a_facts(
         role_names=dict.fromkeys(members, _FLOW),
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
-    return ScopeFacts(index=get_index(), coverage=FakeCoverageService(index).snapshot())
+    return ScopeFacts(
+        identity_version="spec1", index=get_index(), coverage=FakeCoverageService(index).snapshot()
+    )
 
 
 @pytest.mark.parametrize(
@@ -4334,7 +4371,9 @@ def test_a_donor_with_no_breakdown_by_recipient_keeps_total_oda(
         role_names=dict.fromkeys(members, _FLOW),
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
-    facts = ScopeFacts(index=get_index(), coverage=FakeCoverageService(index).snapshot())
+    facts = ScopeFacts(
+        identity_version="spec1", index=get_index(), coverage=FakeCoverageService(index).snapshot()
+    )
     identity = _dac2a_identity("Net", donor=_SAU, destination=None)
 
     scope = _fresh_scope(identity, facts)
@@ -4377,7 +4416,9 @@ def test_the_latest_bilateral_reading_elects_the_year_its_composite_reads(
         role_names=dict.fromkeys(members, _FLOW),
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
-    facts = ScopeFacts(index=get_index(), coverage=FakeCoverageService(index).snapshot())
+    facts = ScopeFacts(
+        identity_version="spec1", index=get_index(), coverage=FakeCoverageService(index).snapshot()
+    )
     document = _dac2a_identity("Net", destination=None).model_dump(mode="json", exclude_none=True)
     identity = BaseIdentity.model_validate({**document, "requested_window": {"kind": "latest"}})
     composite = _pinned(identity, {"state": "value", "ref": _DAC2A_BILATERAL})
@@ -4395,8 +4436,11 @@ def test_the_latest_bilateral_reading_elects_the_year_its_composite_reads(
     )
     # On `/v2` the pick keeps the latest year, which each build elects.
     for version, window in (("spec1", elected), (2, IdentityWindowLatest())):
-        with issuing(version):
-            picked = elect_latest_window(apply_binding(identity, option.binding, []), facts)
+        with admitting(version):
+            picked = elect_latest_window(
+                apply_binding(identity, option.binding, [], identity_version=version),
+                dataclasses.replace(facts, identity_version=version),
+            )
         assert picked.requested_window == window
 
 

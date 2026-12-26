@@ -36,14 +36,14 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.models.request import ResolveRequest
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
 
 if TYPE_CHECKING:
-    from dfo_apis.search.models.doors.response import ResolveResponse
+    from dfo_apis.search.models.response import ResolveResponse
     from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 
     ResolveCallable = Callable[[ResolveRequest], Awaitable[ResolveResponse]]
@@ -312,7 +312,9 @@ def main() -> None:
                 measure(
                     selected,
                     runs=args.runs,
-                    resolve=functools.partial(resolve_async, shared_skills_index=skills_index),
+                    resolve=functools.partial(
+                        resolve_async, identity_version="spec1", shared_skills_index=skills_index
+                    ),
                     out_path=args.out,
                     deadline_seconds=deadline_seconds,
                     engine_build=settings().engine_build,

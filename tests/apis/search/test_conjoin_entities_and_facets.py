@@ -103,6 +103,7 @@ def _spec_with_facet(
     """Like _spec, but with a door-posted facet binding (definition.identity.facets) and
     open roles, the concrete cases a same-shape merge must compare and carry forward."""
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=open_roles,
         measure_elected_properties=frozenset(),
@@ -131,6 +132,7 @@ def _spec_with_resolved_facets(
     State `unit_lexicon_version` after `build_spec`.
     """
     spec = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -202,6 +204,7 @@ def _where_bound_spec(shape: Shape, recipient_dcid: str, sv_dcid: str):
         binding=BindingValue(value=SlotValue(ref=_gr(recipient_dcid), value_kind="entity")),
     )
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -230,6 +233,7 @@ def _where_bound_spec_with_provider(
         binding=BindingValue(value=SlotValue(ref=_gr(recipient_dcid), value_kind="entity")),
     )
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -283,7 +287,7 @@ def test_collapse_same_shape_refuses_merge_with_disjoint_resolved_scopes():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert effective == [r_a]
     assert residual == [("var B", 1)]
@@ -297,7 +301,7 @@ def test_collapse_same_shape_merges_with_identical_resolved_scopes():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -315,7 +319,7 @@ def test_collapse_same_shape_where_axis_merge_distinct_from_base():
     r_a = region_result(spec_kenya, "aid to Kenya", earliest_index=0)
     r_b = region_result(spec_ethiopia, "aid to Ethiopia", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -339,7 +343,7 @@ def test_collapse_same_shape_unions_entities():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -392,6 +396,7 @@ def test_a_merged_answer_states_the_places_no_part_serves(
 
     response, _effective = combine_regions(
         regions,
+        identity_version="spec1",
         query="ValA and ValB in Kenya and Ghana",
         extra_warnings=[],
         start_ms=now_ms(),
@@ -430,6 +435,7 @@ def test_a_merged_answer_names_the_members_no_part_serves(sv_b: str, named: list
 
     response, _effective = combine_regions(
         regions,
+        identity_version="spec1",
         query="ValA and ValB in Kenya",
         extra_warnings=[],
         start_ms=now_ms(),
@@ -450,7 +456,7 @@ def test_collapse_same_shape_refuses_merge_when_dcid_flips_role():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert effective[0] is r_a
@@ -464,7 +470,7 @@ def test_collapse_same_shape_refuses_merge_with_different_donors():
     r_us = _directional_member("country/USA", "country/KEN", "sv_us", "var US", 0)
     r_fr = _directional_member("country/FRA", "country/ETH", "sv_fr", "var FR", 1)
 
-    effective, residual = collapse_same_shape([r_us, r_fr])
+    effective, residual = collapse_same_shape([r_us, r_fr], identity_version="spec1")
 
     assert residual == [("var FR", 1)]
     assert len(effective) == 1
@@ -485,8 +491,8 @@ def test_collapse_same_shape_refuses_directional_reversal():
     r_b1 = _directional_member("country/ETH", "country/USA", "sv_b1", "var B1", 0)
     r_b2 = _directional_member("country/KEN", "country/FRA", "sv_b2", "var B2", 1)
 
-    effective_a, residual_a = collapse_same_shape([r_a1, r_a2])
-    effective_b, residual_b = collapse_same_shape([r_b1, r_b2])
+    effective_a, residual_a = collapse_same_shape([r_a1, r_a2], identity_version="spec1")
+    effective_b, residual_b = collapse_same_shape([r_b1, r_b2], identity_version="spec1")
 
     # Refused, not merged: first member kept verbatim, second goes to residual.
     assert residual_a == [("var A2", 1)]
@@ -509,7 +515,7 @@ def test_collapse_same_shape_refuses_merge_when_entity_flips_role():
     # country/BBB flips from recipient (member 1) to provider (member 2).
     r_2 = _directional_member("country/BBB", "country/CCC", "sv_2", "var 2", 1)
 
-    effective, residual = collapse_same_shape([r_1, r_2])
+    effective, residual = collapse_same_shape([r_1, r_2], identity_version="spec1")
 
     assert residual == [("var 2", 1)]
     assert len(effective) == 1
@@ -537,6 +543,7 @@ def test_collapse_same_shape_reversed_provider_recipient_stays_distinct():
 
     def _place_constraint_off_spec(constraint_val, sv_dcid, identity_entities):
         return build_spec(
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),
@@ -581,8 +588,8 @@ def test_collapse_same_shape_reversed_provider_recipient_stays_distinct():
         ),
     ]
 
-    merged1, _ = collapse_same_shape(group1)
-    merged2, _ = collapse_same_shape(group2)
+    merged1, _ = collapse_same_shape(group1, identity_version="spec1")
+    merged2, _ = collapse_same_shape(group2, identity_version="spec1")
 
     assert len(merged1) == 1
     assert len(merged2) == 1
@@ -601,6 +608,7 @@ def test_collapse_same_shape_divergent_entities_on_non_where_axis_stays_residual
 
     def _place_constraint_off_spec(constraint_val, sv_dcid, identity_entities):
         return build_spec(
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),
@@ -624,7 +632,7 @@ def test_collapse_same_shape_divergent_entities_on_non_where_axis_stays_residual
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     # Divergent entities on a non-where axis: residual, NOT a merged BindingSet.
     assert len(effective) == 1
@@ -636,6 +644,7 @@ def test_collapse_same_shape_window_survives_merge():
     """The merged spec keeps the requested window in its identity and trace."""
     window = TimeWindow(start_year=2015, end_year=2020)
     spec_a = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -654,6 +663,7 @@ def test_collapse_same_shape_window_survives_merge():
         requested_window=window,
     )
     spec_b = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -674,7 +684,7 @@ def test_collapse_same_shape_window_survives_merge():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -694,6 +704,7 @@ def test_collapse_same_shape_refuses_merge_on_window_disagreement():
     window_a = TimeWindow(start_year=2015, end_year=2020)
     window_b = TimeWindow(start_year=2018, end_year=2020)
     spec_a = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -712,6 +723,7 @@ def test_collapse_same_shape_refuses_merge_on_window_disagreement():
         requested_window=window_a,
     )
     spec_b = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -732,7 +744,7 @@ def test_collapse_same_shape_refuses_merge_on_window_disagreement():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert effective[0] is r_a
@@ -749,6 +761,7 @@ def test_combine_regions_keeps_window_refusal_parts_and_effective_regions_distin
     window_a = TimeWindow(start_year=2015, end_year=2020)
     window_b = TimeWindow(start_year=2018, end_year=2020)
     spec_a = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -767,6 +780,7 @@ def test_combine_regions_keeps_window_refusal_parts_and_effective_regions_distin
         requested_window=window_a,
     )
     spec_b = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -789,6 +803,7 @@ def test_combine_regions_keeps_window_refusal_parts_and_effective_regions_distin
 
     response, effective = combine_regions(
         [r_a, r_b],
+        identity_version="spec1",
         query="var A and var B",
         extra_warnings=[],
         start_ms=now_ms(),
@@ -821,7 +836,7 @@ def test_collapse_same_shape_same_facets_merge_carries_facets_forward():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -834,7 +849,8 @@ def test_collapse_same_shape_same_facets_merge_carries_facets_forward():
         [
             region_result(unconstrained_a, "var A", earliest_index=0),
             region_result(unconstrained_b, "var B", earliest_index=1),
-        ]
+        ],
+        identity_version="spec1",
     )
     assert merged.spec_id != unconstrained_effective[0].spec.spec_id
 
@@ -851,7 +867,7 @@ def test_collapse_same_shape_refuses_merge_on_differing_facets():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert effective[0] is r_a
@@ -883,7 +899,7 @@ def test_collapse_same_shape_merges_only_members_asking_the_same_open_roles(
         earliest_index=1,
     )
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     if merged_open_roles is None:
         assert effective == [r_a]
@@ -903,7 +919,7 @@ def test_collapse_same_shape_merges_when_neither_member_has_facets():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -928,7 +944,7 @@ def test_collapse_same_shape_same_resolved_facets_merge_carries_state_forward():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -992,6 +1008,7 @@ def test_merged_facet_options_offer_only_what_a_pin_on_the_merged_spec_serves():
 
     (merged,), residual = collapse_same_shape(
         [r_a, r_b],
+        identity_version="spec1",
         facet_options_for=functools.partial(
             _maybe_build_facet_options,
             graph=_MERGE_GRAPH,
@@ -1090,7 +1107,7 @@ def test_a_merge_whose_members_offer_facet_options_needs_a_reader():
     r_b = _member("ValB", "sv_b", ("unit/USDollar",), 1)
 
     with pytest.raises(ValueError, match="facet_options_for"):
-        collapse_same_shape([r_a, r_b])
+        collapse_same_shape([r_a, r_b], identity_version="spec1")
 
 
 class _FacetReadFailingGraph(FakeGraph):
@@ -1105,6 +1122,7 @@ def test_a_failed_merged_facet_read_warns_on_the_merged_spec():
 
     (merged,), _residual = collapse_same_shape(
         [r_a, r_b],
+        identity_version="spec1",
         facet_options_for=functools.partial(
             _maybe_build_facet_options,
             graph=_FacetReadFailingGraph(),
@@ -1136,6 +1154,7 @@ def test_a_multi_variable_answer_offers_the_merged_facet_options(
     r_a = _member("ValA", "sv_a", ("unit/USDollar", "unit/Euro"), 0)
     r_b = _member("ValB", "sv_b", ("unit/USDollar", "unit/Yen"), 1)
     params = EntryParams(
+        identity_version="spec1",
         deadline=time.monotonic() + 30,
         max_candidates=5,
         pac=True,
@@ -1162,6 +1181,7 @@ def test_a_multi_variable_answer_offers_the_merged_facet_options(
             params=params,
             # The members preview nothing, so the merge reads through none of them.
             preview_reads=ComponentReads(
+                identity_version="spec1",
                 graph=_MERGE_GRAPH,
                 sdmx=cast(Any, None),
                 coverage=params.coverage,
@@ -1197,7 +1217,7 @@ def test_collapse_same_shape_refuses_merge_on_differing_resolved_facets():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert effective[0] is r_a
@@ -1216,7 +1236,7 @@ def test_collapse_same_shape_refuses_merge_on_differing_unit_lexicon_version():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert effective[0] is r_a
@@ -1232,7 +1252,7 @@ def test_collapse_same_shape_merges_declaration_version_onto_merged_spec():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -1248,7 +1268,7 @@ def test_collapse_same_shape_refuses_merge_on_differing_declaration_version():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert effective[0] is r_a
@@ -1272,7 +1292,7 @@ def test_collapse_same_shape_merge_preserves_slot_expansion():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -1291,7 +1311,7 @@ def test_collapse_same_shape_no_resolved_facet_state_merge_unchanged():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -1319,7 +1339,7 @@ def test_collapse_same_shape_merges_differing_fallback_resolved_facets():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -1347,7 +1367,7 @@ def test_collapse_same_shape_refuses_merge_on_differing_bound_facets_but_not_fal
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert effective[0] is r_a
@@ -1368,7 +1388,7 @@ def test_collapse_same_shape_merge_outcome_invariant_to_facet_population():
         spec_b = _spec_with_resolved_facets(PERSON_SHAPE, "ValB", "sv_b", facets_b)
         r_a = region_result(spec_a, "var A", earliest_index=0)
         r_b = region_result(spec_b, "var B", earliest_index=1)
-        effective, residual = collapse_same_shape([r_a, r_b])
+        effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
         assert residual == []
         merged_slot = next(s for s in effective[0].spec.resolved.slots if s.key.axis == "what")
         return frozenset(v.ref.ref for v in merged_slot.binding.values if v.ref)
@@ -1390,7 +1410,7 @@ def test_a_merged_relaunch_judges_options_over_the_merged_probe():
 
     r_a = dataclasses.replace(_member("ValA", "sv_a", (), 0), slot_options_relaunch=_relaunch)
     r_b = _member("ValB", "sv_b", (), 1)
-    effective, _residual = collapse_same_shape([r_a, r_b])
+    effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     _reconcile_after_collapse([r_a, r_b], effective)
 
@@ -1411,6 +1431,7 @@ def test_a_merged_relaunch_streams_options_over_every_members_places():
     kenya = facet_probe(["sv_x"], {"observationAbout": [_KEN]}, years=None)
     ethiopia = facet_probe(["sv_x"], {"observationAbout": ["country/ETH"]}, years=None)
     state = SimpleNamespace(
+        identity_version="spec1",
         graph=graph,
         sdmx=None,
         materialise_graph=None,

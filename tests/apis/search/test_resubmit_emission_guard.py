@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
@@ -125,6 +125,7 @@ def test_bound_gender_with_only_bare_aggregate_data_returns_no_data():
     """SV_BARE has data but lacks gender=Female; SV_FEMALE asserts it but has
     none. The resubmit returns no_data instead of serving either member."""
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=_resubmit_input(),
         graph=_guard_graph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -140,6 +141,7 @@ def test_no_data_response_flags_the_explicit_member_as_the_match():
     """The unavailable carrier names SV_FEMALE, the member that asserts the
     bound gender, rather than SV_BARE, which has observations."""
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=_resubmit_input(),
         graph=_guard_graph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -160,6 +162,7 @@ def test_no_data_response_flags_the_explicit_member_as_the_match():
 def test_no_data_anywhere_still_returns_no_data():
     """With no observations for either sibling, the result remains no_data."""
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=_resubmit_input(),
         graph=_guard_graph(with_obs=False),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -296,6 +299,7 @@ def test_mixed_presence_asserting_coanswer_with_data_returns_definite():
         # Unedited echo of the original mint's own confirmed set.
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=_mixed_presence_graph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -418,6 +422,7 @@ def test_no_member_asserting_every_bound_property_answers_no_matching_slice():
     inp = ResubmitIdentityPayload(identity=base_identity)
     graph = FakeGraph(nodes=_PARTIAL_NODES, obs=_PARTIAL_OBS)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(

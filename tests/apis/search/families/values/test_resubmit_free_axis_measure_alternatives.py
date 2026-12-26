@@ -15,7 +15,7 @@ from dfo_apis.search.families.values.measure_families import (
     MeasurePartition,
     measure_family_partitions,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.grammar import (
@@ -197,6 +197,7 @@ def _round_trip(
 
     inp = ResubmitIdentityPayload(identity=identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,

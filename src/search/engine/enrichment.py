@@ -16,18 +16,19 @@ from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from typing import cast
 
-from dfo_apis.search.models.doors.response import DefinitePart, Resolution
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_TIMED_OUT,
     OPTION_COVERAGE_TIMED_OUT,
 )
+from dfo_apis.search.models.response import DefinitePart, Resolution
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.options import FacetOptions
 from dfo_apis.search.models.spec.spec_id import held_offers, note_offers
 from dfo_apis.search.retrieval.units.departures import NO_ENTITY_WORDS, surviving_facts
 from dfo_apis.search.runtime.budgets.deadline import await_read
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.assemble import closest_shown, definite_departures
 from search.engine.conjoin import BINDING_FOLDED
@@ -129,6 +130,7 @@ def _launch_trailing_tasks(
 async def _stream_slot_options(
     regions: list[RegionResult],
     *,
+    identity_version: IdentityVersion,
     deadline: float,
     warnings_out: list[Warning],
     late_departures_out: list[LateDepartures],
@@ -284,6 +286,7 @@ async def _stream_slot_options(
                     if isinstance(ev, FacetOptionsEvent) and ev.axis == "provenance":
                         ev = await _bounded_part_sources(
                             ev,
+                            identity_version=identity_version,
                             response=response,
                             answered=answered,
                             coverage=coverage,
@@ -331,6 +334,7 @@ async def stream_place_options(
 async def _bounded_part_sources(
     event: FacetOptionsEvent,
     *,
+    identity_version: IdentityVersion,
     response: Resolution | None,
     answered: Sequence[RegionResult],
     coverage: CoverageSnapshot | None,
@@ -348,6 +352,7 @@ async def _bounded_part_sources(
             lambda: held_offers(
                 _with_part_sources,
                 event,
+                identity_version=identity_version,
                 response=response,
                 answered=answered,
                 coverage=coverage,
@@ -367,6 +372,7 @@ async def _bounded_part_sources(
 def _with_part_sources(
     event: FacetOptionsEvent,
     *,
+    identity_version: IdentityVersion,
     response: Resolution | None,
     answered: Sequence[RegionResult],
     coverage: CoverageSnapshot | None,
@@ -404,7 +410,14 @@ def _with_part_sources(
     sources = [
         PartSources(
             part_index=index,
-            sources=sources_of(parts, readings, index, echo=response.query_echo, coverage=coverage),
+            sources=sources_of(
+                parts,
+                readings,
+                index,
+                identity_version=identity_version,
+                echo=response.query_echo,
+                coverage=coverage,
+            ),
         )
         for index in indices
     ]

@@ -6,7 +6,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     NoDataDenominator,
 )
 from dfo_apis.search.models.parts.departure import (

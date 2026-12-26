@@ -63,7 +63,7 @@ from dfo_apis.search.families.values.walked_members import (
     canonicalise_identity,
     stated_members,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.grammar import (
@@ -606,6 +606,7 @@ def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
     )
     try:
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=ResubmitIdentityPayload(
                 identity=identity,
             ),

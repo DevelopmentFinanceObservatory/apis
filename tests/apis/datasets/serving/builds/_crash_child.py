@@ -20,7 +20,7 @@ import signal
 import sys
 from pathlib import Path
 
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds import publication as publication_module
 from dfo_apis.datasets.serving.builds.build import BuildServices

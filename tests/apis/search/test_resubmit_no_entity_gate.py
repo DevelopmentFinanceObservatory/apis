@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._builders import value_slot as _value_slot
@@ -97,6 +97,7 @@ def test_no_entity_split_ownership_neither_asserter_answers_no_matching_slice():
     inp = ResubmitIdentityPayload(identity=make_identity(_SHAPE, [gender_slot, residence_slot]))
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

@@ -24,16 +24,13 @@ from dfo_spec_kit.identity import IdentityError
 from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse, Response
 
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.examples import REGISTER_BODY
+from dfo_apis.datasets.execution.deps import DepsCell
+from dfo_apis.datasets.execution.registration import classify_register_exception
+from dfo_apis.datasets.models.definition import CanonicalDefinition
 from dfo_apis.datasets.runtime.timings import door_call, phase, run_with_timings
-from dfo_apis.datasets.wire.models.register import (
-    CanonicalDefinition,
-    DefinitionResponse,
-    RegisterRequest,
-)
+from dfo_apis.datasets.wire.models.register import DefinitionResponse, RegisterRequest
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
-from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
@@ -42,7 +39,6 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
-from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 logger = logging.getLogger(__name__)
 
@@ -63,14 +59,6 @@ def _registry_backpressure() -> RegistryBackpressure:
         "every read executor slot is already occupied"
     )
     return RegistryBackpressure()
-
-
-def classify_register_exception(exc: BaseException) -> ProblemSpec | None:
-    """Map an identity document that fails schema validation, then any refusal."""
-    if isinstance(exc, IdentityError):
-        # This differs from `SpecIdMismatch`, where valid identity data hashes to another id.
-        return ProblemSpec(status=400, code="request_invalid", detail=str(exc), retryable=False)
-    return classify_datasets_refusal(exc)
 
 
 def build_register_door(*, deps: DepsCell) -> DoorContribution:

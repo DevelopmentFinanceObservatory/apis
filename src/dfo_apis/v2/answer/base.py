@@ -26,7 +26,7 @@ from functools import partial
 from typing import Any
 
 from dfo_apis.contract import code_rules, document
-from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime

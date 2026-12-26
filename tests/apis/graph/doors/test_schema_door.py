@@ -12,12 +12,16 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.graph import app as app_module
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.graph.config import GRAPH_SCHEMA_CHECK_CONCURRENCY
-from dfo_apis.graph.doors import schema as schema_door
+from dfo_apis.graph.operations import explorer as schema_door
+from dfo_apis.graph.operations import schema
+from dfo_apis.graph.reads.deps import GraphDepsCell
 from dfo_apis.graph.schema.schema_check import SchemaLookup
 from dfo_apis.graph.schema.schema_document import (
     SchemaListingTruncatedError,
@@ -31,6 +35,8 @@ from dfo_apis.graph.schema.schema_models import (
     CHECK_MAX_ROWS,
 )
 from dfo_apis.graph.wire.routing import DCID_MAX_LENGTH
+from dfo_apis.v2.graph import explorer_router
+from dfo_apis.v2.problems import install_problem_handlers
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import ArcSubject, ArcTarget
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
@@ -231,7 +237,7 @@ class TestCache:
             FakeCatalogue(provenances={_DFO: provenance_row(_DFO, BASE)}),
         ]
         bound = [catalogues[0]]
-        monkeypatch.setattr(schema_door, "current_catalogue", lambda: bound[0])
+        monkeypatch.setattr(schema, "current_catalogue", lambda: bound[0])
 
         with make_client(graph=graph) as client:
             first = client.get(_DOCUMENT)
@@ -249,7 +255,7 @@ class TestWaits:
     def test_a_build_slower_than_the_request_answers_503_and_lands_for_the_next(
         self, generation, monkeypatch: pytest.MonkeyPatch
     ):
-        monkeypatch.setattr(schema_door, "GRAPH_NODE_TIMEOUT_SECONDS", 0.2)
+        monkeypatch.setattr(schema, "GRAPH_NODE_TIMEOUT_SECONDS", 0.2)
         graph = _BlockingReader()
 
         with make_client(graph=graph) as client:
@@ -269,7 +275,7 @@ class TestWaits:
     def test_a_build_that_outlives_its_flight_answers_504_and_stores_nothing(
         self, generation, monkeypatch: pytest.MonkeyPatch
     ):
-        monkeypatch.setattr(schema_door, "SCHEMA_FLIGHT_TIMEOUT_SECONDS", 0.2)
+        monkeypatch.setattr(schema, "SCHEMA_FLIGHT_TIMEOUT_SECONDS", 0.2)
         graph = _BlockingReader()
 
         with make_client(graph=graph) as client:
@@ -379,18 +385,18 @@ def test_a_kept_refusal_expires_and_the_next_request_builds_again(
     monkeypatch.setattr(
         app_module,
         "new_schema_cache",
-        functools.partial(schema_door.new_schema_cache, clock=lambda: clock[0]),
+        functools.partial(schema.new_schema_cache, clock=lambda: clock[0]),
     )
     graph = _RaisingReader(SchemaNoDfoDeclarationError(3))
     builds: list[int] = []
 
     with make_client(graph=graph) as client:
-        for at in (0.0, schema_door.SCHEMA_REFUSAL_TTL_SECONDS - 1, 0.0):
+        for at in (0.0, schema.SCHEMA_REFUSAL_TTL_SECONDS - 1, 0.0):
             clock[0] += at
             response = client.get(_DOCUMENT)
             assert response.status_code == 500, response.text
             builds.append(graph.raised)
-        clock[0] = schema_door.SCHEMA_REFUSAL_TTL_SECONDS + 1
+        clock[0] = schema.SCHEMA_REFUSAL_TTL_SECONDS + 1
         response = client.get(_DOCUMENT)
         builds.append(graph.raised)
 
@@ -405,13 +411,13 @@ def test_a_built_document_outlives_the_refusal_lifetime(
     monkeypatch.setattr(
         app_module,
         "new_schema_cache",
-        functools.partial(schema_door.new_schema_cache, clock=lambda: clock[0]),
+        functools.partial(schema.new_schema_cache, clock=lambda: clock[0]),
     )
     graph = _graph()
 
     with make_client(graph=graph) as client:
         first = client.get(_DOCUMENT)
-        clock[0] = schema_door.SCHEMA_REFUSAL_TTL_SECONDS + 1
+        clock[0] = schema.SCHEMA_REFUSAL_TTL_SECONDS + 1
         later = client.get(_DOCUMENT)
 
     assert [first.status_code, later.status_code] == [200, 200]
@@ -537,7 +543,7 @@ class TestWarmUp:
         graph = _FailingOnceReader()
 
         with (
-            caplog.at_level("WARNING", logger=schema_door.__name__),
+            caplog.at_level("WARNING", logger=schema.__name__),
             _live_client(monkeypatch, graph) as client,
         ):
             wait_until(
@@ -1067,7 +1073,7 @@ class TestCheck:
             built.append(document)
             return build(document, **marks)
 
-        monkeypatch.setattr(schema_door.SchemaLookup, "of", counting)
+        monkeypatch.setattr(schema.SchemaLookup, "of", counting)
 
         with make_client(graph=_graph()) as client:
             for _ in range(2):
@@ -1202,3 +1208,31 @@ class TestCheck:
         assert refused.json()["cause"]["code"] == "check_busy"
         assert refused.headers["Retry-After"] == "1"
         assert admitted.status_code == 200, admitted.text
+
+
+def test_explorer_reads_the_same_bytes_and_validators(generation):
+    cell = GraphDepsCell()
+    public = create_app([graph_surface(graph=_graph(), deps_cell=cell)])
+    private = FastAPI()
+    install_problem_handlers(private)
+    principals = Principals(header="x-dfo-principal", secrets=(("reader", Grant.refresh),))
+    private.include_router(explorer_router(cell, principals=lambda: principals))
+    with (
+        TestClient(public) as old,
+        TestClient(private, headers={"x-dfo-principal": "reader"}) as reader,
+    ):
+        for path in (_DOCUMENT, _TERMS, _CHECK):
+            internal = path.replace("/api/", "/internal/")
+            if path == _CHECK:
+                body = {"rows": [_nine_findings_row()]}
+                baseline = old.post(path, json=body)
+                reply = reader.post(internal, json=body)
+            else:
+                baseline = old.get(path)
+                reply = reader.get(internal)
+                assert reply.headers["etag"] == baseline.headers["etag"]
+                cached = reader.get(internal, headers={"If-None-Match": reply.headers["etag"]})
+                assert cached.status_code == 304 and not cached.content
+            assert baseline.status_code == 200, baseline.text
+            assert reply.status_code == 200 and reply.content == baseline.content
+            assert reply.headers["cache-control"] == "no-store"

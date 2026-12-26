@@ -12,12 +12,12 @@ from dfo_apis.datasets.identities.adapter import (
     rehydrate_definition,
 )
 from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.wire.codes.materialise import (
     DefinitionNotReproducible,
     MemberNotResolvable,
     SpecNotExportable,
 )
-from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_apis.stores.specs.registry import LiveSpecRegistry

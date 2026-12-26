@@ -57,7 +57,7 @@ from dfo_apis.search.families.values.walked_members import (
     ratio_twins_of,
     shape_ratio_twins,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -414,6 +414,7 @@ def _respond(
                 if isinstance(part, RawTextInput | DatasetResubmitInput)
                 else ParsedInput(parts=[part])
             ),
+            identity_version="spec1",
             graph=graph,
             resolver=make_resolver(graph),
             llm=llm or _BindLLM(),
@@ -538,6 +539,7 @@ def test_a_codes_statvars_are_the_recall_and_the_open_role_elects_among_them(ope
     result = asyncio.run(
         resolve_variable(
             "debt service",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="debt service",
@@ -1141,6 +1143,7 @@ def test_a_request_of_more_code_parts_than_concurrent_legs_queues_every_leg(monk
     response = asyncio.run(
         resolve_async(
             ResolveRequest(input=ParsedInput(parts=parts)),
+            identity_version="spec1",
             graph=graph,
             resolver=make_resolver(graph),
             llm=_BindLLM(),
@@ -1160,6 +1163,7 @@ def test_a_code_none_of_whose_statvars_the_graph_confirms_refuses_not_held():
     result = asyncio.run(
         resolve_variable(
             "debt service",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="debt service",
@@ -1238,6 +1242,7 @@ def _resolve_degg(
     return asyncio.run(
         resolve_variable(
             variable,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="debt service",
@@ -2544,6 +2549,7 @@ def _weo_answer(
         response = asyncio.run(
             resolve_async(
                 ResolveRequest(input=ParsedInput(parts=[part])),
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=_BindLLM(),
@@ -2860,6 +2866,7 @@ def test_a_national_currency_refusal_states_only_the_conditions_its_plan_fails(
     from search.engine.region.facets import national_currency_unservable
 
     plan = PairPlan(
+        share_latest_year=False,
         members=members,
         years=None,
         series=tuple(

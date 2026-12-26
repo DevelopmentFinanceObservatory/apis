@@ -63,6 +63,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
     serves_nothing,
     window_gap,
 )
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
@@ -373,6 +374,7 @@ def _no_data_at_place(
 def _standard_plan(
     svs: Sequence[str],
     *,
+    identity_version: IdentityVersion,
     facets_by_sv_batch: Mapping[str, Mapping[str, list[Facet]]],
     places_of: Mapping[str, Sequence[str]],
     member_facts: Mapping[str, MemberFacts],
@@ -393,6 +395,7 @@ def _standard_plan(
             for entity in places_of[sv]
             if (facets := facets_by_sv_batch.get(sv, {}).get(entity, []))
         },
+        share_latest_year=identity_version == 2,
         members=svs,
         years=years,
         scope=scope,
@@ -481,6 +484,7 @@ def newest_year_ahead(
 def _materialise_collected(
     collected: list[ConfirmedMember],
     *,
+    identity_version: IdentityVersion,
     passed_over_newest_year: int | None,
     confirmed_facets: Mapping[str, list[Facet]],
     facets_by_sv_batch: dict[str, dict[str, list[Facet]]],
@@ -511,6 +515,7 @@ def _materialise_collected(
     collected_svs = [sv for sv, _, _ in collected]
     plan = _standard_plan(
         collected_svs,
+        identity_version=identity_version,
         facets_by_sv_batch=facets_by_sv_batch,
         places_of=places_of,
         member_facts=member_facts,
@@ -555,6 +560,7 @@ def _materialise_collected(
 
 def standard_resolve(
     *,
+    identity_version: IdentityVersion,
     shape: ShapeDraft,
     bindings: list[SlotBindingDraft],
     entities: Mapping[str, list[str]],
@@ -780,6 +786,7 @@ def standard_resolve(
                 held[0],
                 dateless_plan=_standard_plan(
                     [sv for sv, _, _ in held],
+                    identity_version=identity_version,
                     facets_by_sv_batch=facets_by_sv_batch,
                     places_of=places_of,
                     member_facts=member_facts,
@@ -811,6 +818,7 @@ def standard_resolve(
     return scoped(
         _materialise_collected(
             collected,
+            identity_version=identity_version,
             passed_over_newest_year=passed_over_newest_year,
             confirmed_facets={sv: facets for sv, facets, _ in confirmed},
             facets_by_sv_batch=facets_by_sv_batch,
@@ -859,6 +867,7 @@ def _option_datasets(
 
 def standard_option_coverage(
     *,
+    identity_version: IdentityVersion,
     shape: ShapeDraft,
     slot_options: list[SlotOptions],
     entities: Mapping[str, list[str]],
@@ -956,7 +965,9 @@ def standard_option_coverage(
             stat_vars=sorted(union_svs),
             entities=list(probe_entities),
             materialise_graph=materialise_graph,
-            needs_dates=reads_dates(date_request, probe_entities),
+            needs_dates=reads_dates(
+                date_request, probe_entities, share_latest_year=identity_version == 2
+            ),
         )
         # The request deadline bound to the context bounds the read.
         declared = read_declared_policies(graph, sorted(union_svs), deadline=None)
@@ -993,6 +1004,7 @@ def standard_option_coverage(
             }
             plan = plan_standard(
                 series,
+                share_latest_year=identity_version == 2,
                 members=svs,
                 years=confirming_years(date_request),
                 places=tuple(probe_entities),

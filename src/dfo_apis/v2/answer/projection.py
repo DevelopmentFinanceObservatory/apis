@@ -29,11 +29,6 @@ from urllib.parse import quote
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis import contract
-from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, SourceMention
-from dfo_apis.search.models.doors.response import (
-    RESOLVE_RESPONSE_ADAPTER,
-    ResolveResponse,
-)
 from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
     EXCHANGE_RATE_DIRECTION,
@@ -41,6 +36,11 @@ from dfo_apis.search.models.parts.warning_codes import (
     ROLE_SCOPE_DEFAULTED,
     UN_SYSTEM_UNAVAILABLE,
     WITHDRAWAL_CHECK_FAILED,
+)
+from dfo_apis.search.models.request import ParsedEntity, ParsedInput, SourceMention
+from dfo_apis.search.models.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    ResolveResponse,
 )
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import SentenceToken

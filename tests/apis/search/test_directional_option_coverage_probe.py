@@ -166,6 +166,7 @@ def test_directional_single_place_gets_no_slot_options_coverage(monkeypatch):
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=role_query,
@@ -244,6 +245,7 @@ def _aid_from_norway_to_kenya(monkeypatch, members, held, *, llm, date_request=N
     return asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=list(names),
             date_request=date_request,
             detect_query=query,

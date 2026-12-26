@@ -11,10 +11,10 @@ import rfc8785
 from dfo_spec_kit import identity
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
@@ -369,6 +369,7 @@ def test_standard_resubmit_definition_hashes_to_spec_id():
         identity=make_identity(_GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities),
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
@@ -400,6 +401,7 @@ def test_reposting_emitted_definition_unchanged_mints_the_same_spec_id():
         identity=identity,
     )
     first = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
@@ -416,6 +418,7 @@ def test_reposting_emitted_definition_unchanged_mints_the_same_spec_id():
         identity=second_base_identity,
     )
     second = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp2,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),

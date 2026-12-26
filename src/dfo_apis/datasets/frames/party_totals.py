@@ -77,7 +77,7 @@ from dfo_frame_grammar import (
 )
 from pydantic import JsonValue
 
-from dfo_apis.datasets.wire.models.manifest import (
+from dfo_apis.datasets.models.manifest import (
     PartyTotalsKeptSeriesModel,
     PartyTotalsLeftOutModel,
 )

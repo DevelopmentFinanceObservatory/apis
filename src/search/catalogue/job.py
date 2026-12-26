@@ -87,10 +87,10 @@ from typing import TYPE_CHECKING, Final, Protocol
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
-from dfo_apis.search.models.doors.request import ResolveRequest
-from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.runtime.clients.spend import unmetered
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import (
@@ -715,9 +715,10 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
 
         async def resolve(request: ResolveRequest) -> ResolveResponse:
             # The examples are offered on `/api`.
-            with issuing("spec1"):
+            with admitting("spec1"):
                 return await resolve_async(
                     request,
+                    identity_version="spec1",
                     graph=graph,
                     resolver=resolver,
                     sdmx=sdmx,

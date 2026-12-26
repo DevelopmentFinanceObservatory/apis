@@ -32,8 +32,8 @@ from dfo_apis.datasets.admission.admission import (
     limiting_materialise_waits,
 )
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, Reservation
-from dfo_apis.datasets.doors import deps as deps_module
 from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.execution import deps as deps_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.datasets.serving.operations.task_client import NullTaskClient

@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBreadth
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.statvar import DateRange
@@ -203,6 +203,7 @@ def run(
     return asyncio.run(
         resolve_variable(
             variable,
+            identity_version="spec1",
             entities=entities,
             date_request=date_request,
             detect_query=role_query,
@@ -258,6 +259,7 @@ def _run_streamed(
         async with scoped_concurrency():
             result = await resolve_variable(
                 "aid",
+                identity_version="spec1",
                 entities=entities,
                 date_request=date_request,
                 detect_query=role_query,
@@ -424,6 +426,7 @@ def test_resubmit_selected_open_destination_uses_destination_identity_role(monke
         role_names={SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=edited_identity,
         ),
@@ -568,6 +571,7 @@ def test_resubmit_names_every_bound_origin_in_the_role_scope_warning(
         patch_coverage(monkeypatch, rows, role_names=role_names)
     ).snapshot()
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=spec.definition.identity,
         ),
@@ -671,6 +675,7 @@ def test_role_scope_footnote_looks_up_labels_only_for_the_named_origins(
         patch_coverage(monkeypatch, rows, role_names=role_names)
     ).snapshot()
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=spec.definition.identity,
         ),
@@ -1383,6 +1388,7 @@ def test_resubmit_of_a_discovered_scope_definite_rediscovers_with_the_same_spec_
         identity=spec.definition.identity,
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=echo,
         graph=graph,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
@@ -1474,6 +1480,7 @@ def test_candidates_path_buffered_discovered_scope_single_survivor_reuses_the_in
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=[],
             date_request=DateRequest(
                 window=TimeWindow(start_year=2018, end_year=2020), latest=False

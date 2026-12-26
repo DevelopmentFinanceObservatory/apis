@@ -21,18 +21,9 @@ from dfo_apis.search.families.values.measure_families import (
     MeasurePartition,
     OpenAxisFact,
 )
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     NoDataDenominator,
     UnitAlternative,
-)
-from dfo_apis.search.models.doors.request import (
-    Operation,
-    ParsedPart,
-    PartOrigin,
-    ResubmitIdentityEntry,
-)
-from dfo_apis.search.models.doors.response import (
-    Unsupported,
 )
 from dfo_apis.search.models.parts.asked import (
     AskedExclusion,
@@ -52,6 +43,15 @@ from dfo_apis.search.models.parts.warning_codes import (
     INCOMPLETE_READ_CODES,
     QUERY_QUALIFIER_DROPPED,
     UN_SYSTEM_UNAVAILABLE,
+)
+from dfo_apis.search.models.request import (
+    Operation,
+    ParsedPart,
+    PartOrigin,
+    ResubmitIdentityEntry,
+)
+from dfo_apis.search.models.response import (
+    Unsupported,
 )
 from dfo_apis.search.models.spec.options import (
     SlotOptions,
@@ -368,7 +368,7 @@ class RegionResult:
     # The readings of a `role_not_resolved` refusal's unstated directions, each mapping
     # every request text of every set whose direction the question leaves untold to one
     # flow axis (`place_roles.direction_readings`). Empty for every other outcome, past
-    # `dfo_apis.search.models.doors.request.MAX_DIRECTION_READINGS` readings, and when no reading contains data.
+    # `dfo_apis.search.models.request.MAX_DIRECTION_READINGS` readings, and when no reading contains data.
     role_assignments: tuple[Mapping[str, RoleAxis], ...] = ()
     # The denominator the question named and the one the flagged match divides by, set on a
     # `denominator_not_available` refusal after election. `None` on every other outcome.

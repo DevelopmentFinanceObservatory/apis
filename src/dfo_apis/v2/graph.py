@@ -34,47 +34,8 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from dfo_apis.datasets.admission.principals import Principals
-from dfo_apis.datasets.doors.deps import DepsNotStarted
-from dfo_apis.graph.app import classify_runtime_exception
+from dfo_apis.datasets.execution.deps import DepsNotStarted
 from dfo_apis.graph.config import GRAPH_NODE_TIMEOUT_SECONDS, GRAPH_RESOLVE_TIMEOUT_SECONDS
-from dfo_apis.graph.doors.members import (
-    CodeItem,
-    MembersRelation,
-    catalogue_lists,
-    classify_members_exception,
-    code_roots,
-    membership_policy,
-    membership_roots,
-    read_members_page,
-)
-from dfo_apis.graph.doors.node import (
-    NodeNotHeld,
-    build_node_batch,
-    build_node_response,
-    classify_node_exception,
-)
-from dfo_apis.graph.doors.resolve import classify_resolve_exception, run_resolve
-from dfo_apis.graph.doors.schema import (
-    SchemaBuildExpired,
-    SchemaBuildPending,
-    SchemaReadFailed,
-    UnOriginNotServed,
-    classify_schema_exception,
-    frozen_node_view,
-    frozen_schema,
-    frozen_un_terms,
-)
-from dfo_apis.graph.doors.sources import (
-    classify_sources_exception,
-    frozen_source_catalogue,
-    read_source_documentation,
-)
-from dfo_apis.graph.doors.variables import (
-    bind_variables,
-    classify_variables_exception,
-    variable_page,
-    variables_of,
-)
 from dfo_apis.graph.nodes.node_models import (
     DatasetNode,
     NodeResponse,
@@ -92,10 +53,51 @@ from dfo_apis.graph.nodes.resolve_models import (
 )
 from dfo_apis.graph.nodes.source_models import SourceCatalogue, SourceCatalogueEntry
 from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE
+from dfo_apis.graph.operations import explorer
+from dfo_apis.graph.operations.members import (
+    CodeItem,
+    MembersRelation,
+    catalogue_lists,
+    classify_members_exception,
+    code_roots,
+    membership_policy,
+    membership_roots,
+    read_members_page,
+)
+from dfo_apis.graph.operations.node import (
+    NodeNotHeld,
+    build_node_batch,
+    build_node_response,
+    classify_node_exception,
+)
+from dfo_apis.graph.operations.resolve import classify_resolve_exception, run_resolve
+from dfo_apis.graph.operations.runtime import classify_runtime_exception
+from dfo_apis.graph.operations.schema import (
+    SchemaBuildExpired,
+    SchemaBuildPending,
+    SchemaReadFailed,
+    UnOriginNotServed,
+    classify_schema_exception,
+    frozen_node_view,
+    frozen_schema,
+    frozen_un_terms,
+)
+from dfo_apis.graph.operations.schema_search import SearchQuery, classify_schema_search_exception
+from dfo_apis.graph.operations.sources import (
+    classify_sources_exception,
+    frozen_source_catalogue,
+    read_source_documentation,
+)
+from dfo_apis.graph.operations.variables import (
+    bind_variables,
+    classify_variables_exception,
+    variable_page,
+    variables_of,
+)
 from dfo_apis.graph.reads.deps import GraphDepsCell, GraphRuntime, run_dcp_read
 from dfo_apis.graph.schema.node_view import NodeNotHeldError
 from dfo_apis.graph.schema.node_view_models import SchemaNodeView
-from dfo_apis.graph.schema.schema_models import SchemaTerm, SchemaTerms
+from dfo_apis.graph.schema.schema_models import SchemaCheckRequest, SchemaTerm, SchemaTerms
 from dfo_apis.graph.wire import cursor, routing
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError, ArtifactStoreError
 from dfo_apis.stores.artifacts.store import ArtifactStore, RenewingArtifactStore, Tier
@@ -940,10 +942,16 @@ def graph_router(
     return router
 
 
+def _private_response(response: Response) -> Response:
+    """Keep the shared body's validator without caching an authenticated response."""
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def internal_graph_router(
     cell: GraphDepsCell, *, principals: Callable[[], Principals]
 ) -> APIRouter:
-    """`GET /internal/graph/nodes` and `GET /internal/graph/names`, admitting a principal of
+    """Typed node lookups, admitting a principal of
     `principals` with the `refresh` grant (`service.first_party_route_class`)."""
     router = APIRouter(route_class=first_party_route_class(principals))
 
@@ -958,5 +966,64 @@ def internal_graph_router(
         return await _lookup_response(
             request, cell, name, typed=True, expand_members=expand_members
         )
+
+    return router
+
+
+def explorer_router(cell: GraphDepsCell, *, principals: Callable[[], Principals]) -> APIRouter:
+    """The website reads the schema even when the Datasets runtime is not mounted."""
+    router = APIRouter(route_class=first_party_route_class(principals))
+
+    @router.get("/internal/graph/schema", include_in_schema=False)
+    async def get_schema(request: Request) -> Response:
+        with _read(cell, classifier=classify_schema_exception) as runtime:
+            return _private_response(await explorer.get_schema(runtime.deps, request))
+
+    @router.get("/internal/graph/schema/terms", include_in_schema=False)
+    async def get_schema_terms(request: Request) -> Response:
+        with _read(cell, classifier=classify_schema_exception) as runtime:
+            return _private_response(await explorer.get_schema_terms(runtime.deps, request))
+
+    @router.get("/internal/graph/schema/terms/un_system", include_in_schema=False)
+    async def get_un_schema_terms(request: Request) -> Response:
+        with _read(cell, classifier=classify_schema_exception) as runtime:
+            return _private_response(await explorer.get_un_schema_terms(runtime.deps, request))
+
+    @router.post("/internal/graph/schema/check", include_in_schema=False)
+    async def post_schema_check(body: SchemaCheckRequest) -> Response:
+        with _read(cell, classifier=classify_schema_exception) as runtime:
+            return _private_response(await explorer.post_schema_check(runtime.deps, body))
+
+    @router.get("/internal/graph/schema/node", include_in_schema=False)
+    async def get_schema_node(id: str, request: Request) -> Response:
+        _node_id(id, "id")
+        with _read(cell, classifier=classify_schema_exception) as runtime:
+            return _private_response(await explorer.get_schema_node(id, runtime.deps, request))
+
+    @router.get("/internal/graph/schema/usage", include_in_schema=False)
+    async def get_schema_usage(request: Request) -> Response:
+        with _read(cell, classifier=classify_schema_exception) as runtime:
+            return _private_response(await explorer.get_schema_usage(runtime.deps, request))
+
+    @router.get("/internal/graph/schema/usage/base", include_in_schema=False)
+    async def get_schema_usage_base(request: Request) -> Response:
+        with _read(cell, classifier=classify_schema_exception) as runtime:
+            return _private_response(await explorer.get_schema_usage_base(runtime.deps, request))
+
+    @router.get("/internal/graph/schema/usage/un_system", include_in_schema=False)
+    async def get_schema_usage_un_system(request: Request) -> Response:
+        with _read(cell, classifier=classify_schema_exception) as runtime:
+            return _private_response(
+                await explorer.get_schema_usage_un_system(runtime.deps, request)
+            )
+
+    @router.get("/internal/graph/schema/search", include_in_schema=False)
+    async def get_schema_search(
+        request: Request, q: SearchQuery, base: bool = False, un: bool = False
+    ) -> Response:
+        with _read(cell, classifier=classify_schema_search_exception) as runtime:
+            return _private_response(
+                await explorer.get_schema_search(runtime.deps, request, q, base, un)
+            )
 
     return router

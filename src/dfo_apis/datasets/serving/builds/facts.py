@@ -52,6 +52,11 @@ from dfo_frame_grammar.columnar import unit_cells, unit_codes
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
+from dfo_apis.datasets.models.manifest import (
+    Manifest,
+    PartyTotalsLeftOutModel,
+    WarningModel,
+)
 from dfo_apis.datasets.serving.builds.native_units import (
     NativeBasis,
     native_label,
@@ -83,11 +88,6 @@ from dfo_apis.datasets.versions.manifests.manifest import (
 from dfo_apis.datasets.versions.manifests.version_descriptions import (
     mint_describers,
     release_vocabulary,
-)
-from dfo_apis.datasets.wire.models.manifest import (
-    Manifest,
-    PartyTotalsLeftOutModel,
-    WarningModel,
 )
 from dfo_apis.datasets.wire.records.versions import log_description_build_failure
 from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, stored_facts

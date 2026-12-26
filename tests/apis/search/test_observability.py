@@ -6,14 +6,14 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
-    RawTextInput,
-    ResolveRequest,
-)
 from dfo_apis.search.models.parts.envelope import (
     Diagnostics,
     QueryEcho,
     Timing,
+)
+from dfo_apis.search.models.request import (
+    RawTextInput,
+    ResolveRequest,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
@@ -104,6 +104,7 @@ def _plan(facets_by_sv: dict[str, list[Facet]]):
     """A dateless plan reading each StatVar's facets at one place."""
     return plan_standard(
         {(sv, "country/KEN"): facets for sv, facets in facets_by_sv.items()},
+        share_latest_year=False,
         members=list(facets_by_sv),
         years=None,
         declared=NO_DECLARED_POLICIES,
@@ -178,6 +179,7 @@ def _minimal_spec():
         role=EntityRoleSubject(),
     )
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -546,6 +548,7 @@ class TestNearestRealProbeFailureIsContained:
         result = asyncio.run(
             resolve_variable(
                 query,
+                identity_version="spec1",
                 entities=["Testland"],
                 date_request=None,
                 detect_query=query,

@@ -42,7 +42,7 @@ from pydantic import (
 )
 from yaml.constructor import ConstructorError
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ParsedPart,
 )
 from dfo_apis.search.models.terms.grammar import (

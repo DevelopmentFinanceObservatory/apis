@@ -83,9 +83,9 @@ from dfo_apis.datasets.analysis.runner.requests import (
     StepNode,
     party_total_members,
 )
+from dfo_apis.datasets.models.manifest import RecordRead
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
 from dfo_apis.datasets.runtime.timings import phase
-from dfo_apis.datasets.wire.models.manifest import RecordRead
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 

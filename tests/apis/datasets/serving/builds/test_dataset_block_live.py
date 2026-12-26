@@ -21,11 +21,11 @@ from dfo_apis.datasets.identities.dataset_ids import dataset_ids
 from dfo_apis.datasets.serving.builds import publication, takedown
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage import version_store
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import cli, upkeep
 from dfo_apis.stores.database import (
     dataset_blocks,

@@ -16,7 +16,7 @@ from typing import cast
 
 from pydantic import ValidationError
 
-from dfo_apis.datasets.wire.models.mint import MAX_GROUPBY_LEVEL_DEPTH, MintOptions
+from dfo_apis.datasets.models.options import MAX_GROUPBY_LEVEL_DEPTH, MintOptions
 from dfo_data_tools.platform.wire.problem import Refusal
 from dfo_data_tools.platform.wire.validation import pointer_segment
 

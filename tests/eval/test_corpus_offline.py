@@ -35,18 +35,18 @@ from collections.abc import Callable, Iterable
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.departure import (
+    Departure,
+)
+from dfo_apis.search.models.request import (
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
     Part,
     Resolution,
-)
-from dfo_apis.search.models.parts.departure import (
-    Departure,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,

@@ -116,15 +116,15 @@ from dfo_apis.search.families.values.walked_members import (
     query_phrases_read,
     shape_constraint_values,
 )
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import (
     AVAILABILITY_PROBE_FAILED,
     DEGENERATE_BINDING_DETECTED,
+)
+from dfo_apis.search.models.request import (
+    Operation,
 )
 from dfo_apis.search.models.spec.scope import (
     Entry,
@@ -1158,6 +1158,7 @@ _UNSET = object()
 _SHARED_FIELDS = frozenset(
     {
         # The part's clients, sinks and request-wide data, which both runs read alike.
+        "identity_version",
         "graph",
         "resolver",
         "admission",

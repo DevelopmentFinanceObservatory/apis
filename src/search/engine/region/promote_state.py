@@ -25,11 +25,11 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.families.values.walked_members import (
     WalkedMembers,
 )
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (
     Coverage,
@@ -72,6 +72,7 @@ from dfo_apis.search.retrieval.materialise.results import (
 )
 from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
 from dfo_apis.search.retrieval.units.departures import WarningKey, warning_key
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -106,6 +107,7 @@ class _PromoteState:
     """Request context is fixed at construction. Later fields store phase outputs."""
 
     # --- (a) request context -------------------------------------------------
+    identity_version: IdentityVersion
     inp: ResubmitIdentityPayload
     graph: EngineGraphClient
     sdmx: EngineSdmxClient

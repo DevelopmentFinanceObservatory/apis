@@ -109,19 +109,6 @@ from dfo_apis.search.families.identity_edit import (
     composite_table_identity,
     validate_edited_identity,
 )
-from dfo_apis.search.models.doors.request import (
-    DatasetResubmitInput,
-    PartOrigin,
-    ResubmitCandidatesEntry,
-    ResubmitEntry,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-    ResubmitParsedEntry,
-    ResubmitPlaceholderEntry,
-)
-from dfo_apis.search.models.doors.response import (
-    Unsupported,
-)
 from dfo_apis.search.models.parts.asked import (
     AskedQuestion,
     AskedSet,
@@ -132,6 +119,19 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import STATED_CHOICE_NOT_APPLIED
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    PartOrigin,
+    ResubmitCandidatesEntry,
+    ResubmitEntry,
+    ResubmitIdentityEntry,
+    ResubmitIdentityPayload,
+    ResubmitParsedEntry,
+    ResubmitPlaceholderEntry,
+)
+from dfo_apis.search.models.response import (
+    Unsupported,
+)
 from dfo_apis.search.models.spec.scope import (
     Entry,
     PartScope,
@@ -163,6 +163,7 @@ from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.stored_scope import part_scope_facts, read_stored_scope
 from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -276,7 +277,11 @@ class _Promoted:
 
 
 def _served_entry(
-    entry: ResubmitIdentityEntry, *, index: int, coverage: CoverageSnapshot
+    entry: ResubmitIdentityEntry,
+    *,
+    identity_version: IdentityVersion,
+    index: int,
+    coverage: CoverageSnapshot,
 ) -> _Served:
     """`entry` with its identity and scope entries as a fresh search of the identity would
     serve them (`resubmit_request.served_posted_identity`), so a no-op resubmit of a fresh
@@ -290,6 +295,7 @@ def _served_entry(
     identity, entries = served_posted_identity(
         entry.identity,
         entry.scope_entries,
+        identity_version=identity_version,
         excluded=frozenset(entry.excluded_sources),
         coverage=coverage,
     )
@@ -297,22 +303,31 @@ def _served_entry(
         entry = entry.model_copy(update={"identity": identity, "scope_entries": entries})
     if entry.scope_entries is None and entry.whole is None:
         answered = elect_latest_window(
-            entry.identity, ScopeFacts(index=get_index(), coverage=coverage)
+            entry.identity,
+            ScopeFacts(identity_version=identity_version, index=get_index(), coverage=coverage),
         )
         origin, carried = _part_origin(posted, answered)
         stated = _stated_entries(origin, carried)
         return _Served(
             entry=entry,
             scope=None,
-            stated=_stated_scope(entry, stated, coverage=coverage) if stated else None,
+            stated=_stated_scope(
+                entry, stated, identity_version=identity_version, coverage=coverage
+            )
+            if stated
+            else None,
             identity=answered,
             origin=origin,
             carried=carried,
         )
-    scope = _compiled_scope(entry, index=index, coverage=coverage)
+    scope = _compiled_scope(
+        entry, identity_version=identity_version, index=index, coverage=coverage
+    )
     origin, carried = _part_origin(posted, scope.compiled.identity)
     if stated := _stated_entries(origin, carried):
-        scope = _compiled_scope(entry, index=index, coverage=coverage, read=stated)
+        scope = _compiled_scope(
+            entry, identity_version=identity_version, index=index, coverage=coverage, read=stated
+        )
     return _Served(
         entry=entry,
         scope=scope,
@@ -323,13 +338,17 @@ def _served_entry(
     )
 
 
-def _described_entry(entry: DescribeEntry, *, coverage: CoverageSnapshot) -> _Served:
+def _described_entry(
+    entry: DescribeEntry, *, identity_version: IdentityVersion, coverage: CoverageSnapshot
+) -> _Served:
     """A described dataset as stored: its definition answered with no fresh search's choice
     of containing total, bilateral line or latest window, with the scope it has
     (`_described_scope`) and no origin."""
     return _Served(
         entry=None,
-        scope=_described_scope(entry.identity, coverage=coverage),
+        scope=_described_scope(
+            entry.identity, identity_version=identity_version, coverage=coverage
+        ),
         stated=None,
         identity=entry.identity,
         origin=None,
@@ -337,20 +356,28 @@ def _described_entry(entry: DescribeEntry, *, coverage: CoverageSnapshot) -> _Se
     )
 
 
-def _described_scope(identity: BaseIdentity, *, coverage: CoverageSnapshot) -> PartScope:
+def _described_scope(
+    identity: BaseIdentity, *, identity_version: IdentityVersion, coverage: CoverageSnapshot
+) -> PartScope:
     """The scope of the stored definition `identity` as stored (`stored_scope` with no
     entry)."""
-    built = stored_scope(identity, coverage=coverage)
+    built = stored_scope(identity, identity_version=identity_version, coverage=coverage)
     assert isinstance(built, PartScope), "a describe posts no entry to refuse"
     return built
 
 
 def stored_scope(
-    identity: BaseIdentity, *, coverage: CoverageSnapshot, entries: Sequence[Entry] = ()
+    identity: BaseIdentity,
+    *,
+    identity_version: IdentityVersion,
+    coverage: CoverageSnapshot,
+    entries: Sequence[Entry] = (),
 ) -> PartScope | Refusal:
     """The scope of the stored definition `identity` under `entries`, or the refusal of an
     entry (`StoredScope.compile`)."""
-    return read_stored_scope(identity, coverage=coverage).compile(entries)
+    return read_stored_scope(
+        identity, identity_version=identity_version, coverage=coverage
+    ).compile(entries)
 
 
 def _excluded_sources(entry: ResubmitIdentityEntry | None) -> frozenset[str]:
@@ -359,7 +386,11 @@ def _excluded_sources(entry: ResubmitIdentityEntry | None) -> frozenset[str]:
 
 
 def _stated_scope(
-    entry: ResubmitIdentityEntry, stated: tuple[Entry, ...], *, coverage: CoverageSnapshot
+    entry: ResubmitIdentityEntry,
+    stated: tuple[Entry, ...],
+    *,
+    identity_version: IdentityVersion,
+    coverage: CoverageSnapshot,
 ) -> PartScope:
     """The scope `entry`'s identity compiles to with no posted entry, with the basis record
     it reads, reporting each of `stated` it leaves out. It refuses nothing, as a fresh
@@ -370,7 +401,7 @@ def _stated_scope(
         base=entry.identity,
         entries=[],
         records={} if basis is None else {"measure_basis": basis},
-        facts=_entry_scope_facts(entry, coverage),
+        facts=_entry_scope_facts(entry, coverage, identity_version=identity_version),
         read=stated,
         refuse=False,
     )
@@ -439,7 +470,9 @@ def _response_warnings(regions: list[RegionResult]) -> list[Warning]:
     return found
 
 
-def _entry_scope_facts(entry: ResubmitIdentityEntry, coverage: CoverageSnapshot) -> ScopeFacts:
+def _entry_scope_facts(
+    entry: ResubmitIdentityEntry, coverage: CoverageSnapshot, *, identity_version: IdentityVersion
+) -> ScopeFacts:
     """The facts `entry`'s scope is built over (`_compiled_scope`): the code index,
     `coverage`, and its operations, groups, dataset and excluded sources."""
     # The comprehension widens the posted role keys to `str`, which `dict()` cannot.
@@ -449,6 +482,7 @@ def _entry_scope_facts(entry: ResubmitIdentityEntry, coverage: CoverageSnapshot)
     return part_scope_facts(
         entry.identity,
         coverage,
+        identity_version=identity_version,
         operations=tuple(entry.operations),
         groups=groups,
         excluded=frozenset(entry.excluded_sources),
@@ -458,6 +492,7 @@ def _entry_scope_facts(entry: ResubmitIdentityEntry, coverage: CoverageSnapshot)
 def _compiled_scope(
     entry: ResubmitIdentityEntry,
     *,
+    identity_version: IdentityVersion,
     index: int,
     coverage: CoverageSnapshot,
     read: tuple[Entry, ...] = (),
@@ -472,7 +507,7 @@ def _compiled_scope(
     posted = entry.scope_entries or []
     basis = identity_basis_record(entry.identity, get_index(), posted)
     records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
-    facts = _entry_scope_facts(entry, coverage)
+    facts = _entry_scope_facts(entry, coverage, identity_version=identity_version)
     built = build_part_scope(
         base=entry.identity, entries=posted, records=records, facts=facts, read=read
     )
@@ -514,6 +549,7 @@ def _with_withheld_reading(
     entry: ResubmitIdentityEntry | None,
     scope: PartScope | None,
     *,
+    identity_version: IdentityVersion,
     coverage: CoverageSnapshot,
 ) -> RegionResult:
     """`region`, a definite answer read as its identity, including the
@@ -530,6 +566,7 @@ def _with_withheld_reading(
         selection=ScopeState(entries=tuple(posted if scope is None else scope.entries)),
         facts=scope_facts(
             spec,
+            identity_version=identity_version,
             operations=() if entry is None else entry.operations,
             excluded=_excluded_sources(entry),
             coverage=coverage,
@@ -566,7 +603,11 @@ def _stated_rows(scope: PartScope) -> bool:
 
 
 def _with_stated_warnings(
-    region: RegionResult, entry: ResubmitIdentityEntry, *, coverage: CoverageSnapshot
+    region: RegionResult,
+    entry: ResubmitIdentityEntry,
+    *,
+    identity_version: IdentityVersion,
+    coverage: CoverageSnapshot,
 ) -> RegionResult:
     """`region`, a definite rebuilt part, stating `stated_choice_not_applied` for each stated
     entry of its question record the scope it attaches still leaves out, built as a fresh
@@ -578,7 +619,7 @@ def _with_stated_warnings(
     warnings = stated_scope_warnings(
         spec_id,
         region.scope_choices,
-        facts=_entry_scope_facts(entry, coverage),
+        facts=_entry_scope_facts(entry, coverage, identity_version=identity_version),
         withheld=carries_withheld(spec_id, region.warnings),
     )
     keys = set(map(warning_key, region.warnings))
@@ -929,6 +970,7 @@ async def handle(
     )
 
     component_reads = ComponentReads(
+        identity_version=params.identity_version,
         graph=graph,
         sdmx=sdmx,
         coverage=params.coverage,
@@ -947,9 +989,16 @@ async def handle(
         memo's region for its payload or runs a fresh `resolve_spec_resubmit`."""
         started = now_ms()
         served = (
-            _described_entry(entry, coverage=params.coverage)
+            _described_entry(
+                entry, identity_version=params.identity_version, coverage=params.coverage
+            )
             if isinstance(entry, DescribeEntry)
-            else _served_entry(entry, index=index, coverage=params.coverage)
+            else _served_entry(
+                entry,
+                identity_version=params.identity_version,
+                index=index,
+                coverage=params.coverage,
+            )
         )
         served_entry_ms = now_ms() - started
         posted, scope, identity = served.entry, served.scope, served.identity
@@ -1000,6 +1049,7 @@ async def handle(
             )
         try:
             region = resolve_spec_resubmit(
+                identity_version=params.identity_version,
                 inp=payload,
                 graph=graph,
                 sdmx=sdmx,
@@ -1043,7 +1093,12 @@ async def handle(
             # It reads coverage and scans families, so it runs off the event loop. The memo
             # stores the region without it, since the posted scope entries decide it.
             region = await asyncio.to_thread(
-                _with_withheld_reading, region, posted, scope, coverage=params.coverage
+                _with_withheld_reading,
+                region,
+                posted,
+                scope,
+                coverage=params.coverage,
+                identity_version=params.identity_version,
             )
         composite = promoted.read is not served.identity and region.status == "definite"
         if composite:
@@ -1080,7 +1135,11 @@ async def handle(
             # entry. It reads coverage, so it runs off the event loop.
             assert posted is not None, "a described dataset states no scope entry"
             answered = await asyncio.to_thread(
-                _with_stated_warnings, answered, posted, coverage=params.coverage
+                _with_stated_warnings,
+                answered,
+                posted,
+                coverage=params.coverage,
+                identity_version=params.identity_version,
             )
         # The official providers its dataset reads, then the question's words for the part's
         # departures, read against the rebuilt answer.
@@ -1119,7 +1178,12 @@ async def handle(
             else options
         )
         region = bind_relaunches(
-            stored, graph=graph, sdmx=sdmx, coverage=params.coverage, options=hit_options
+            stored,
+            identity_version=params.identity_version,
+            graph=graph,
+            sdmx=sdmx,
+            coverage=params.coverage,
+            options=hit_options,
         )
         return dataclasses.replace(
             region,
@@ -1138,6 +1202,7 @@ async def handle(
                 resolve_candidates_entry(
                     i,
                     entry,
+                    identity_version=params.identity_version,
                     graph=graph,
                     sdmx=sdmx,
                     materialise_graph=materialise_graph,
@@ -1174,6 +1239,7 @@ async def handle(
         asyncio.create_task(
             replayed_regions(
                 replays,
+                identity_version=params.identity_version,
                 graph=graph,
                 resolver=resolver,
                 admission=admission,
@@ -1200,6 +1266,7 @@ async def handle(
             if parsed_entries:
                 parsed_regions_by_index = await resolve_parsed_entries(
                     parsed_entries,
+                    identity_version=params.identity_version,
                     graph=graph,
                     resolver=resolver,
                     admission=admission,
@@ -1310,7 +1377,11 @@ async def handle(
             echo=echo,
         )
         response = await listed_sources(
-            response, [region], coverage=params.coverage, deadline=trailing_deadline
+            response,
+            [region],
+            identity_version=params.identity_version,
+            coverage=params.coverage,
+            deadline=trailing_deadline,
         )
         if not params.stream_option_coverage and not params.stream_observations:
             for ev in response_sentence_events(response):
@@ -1327,6 +1398,7 @@ async def handle(
         async with aclosing(
             _stream_slot_options(
                 [region],
+                identity_version=params.identity_version,
                 deadline=trailing_deadline,
                 warnings_out=slot_options_warnings,
                 late_departures_out=late_departures,

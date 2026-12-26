@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,
@@ -280,6 +280,7 @@ class TestStandardOptionCoverage:
         slot_options = [_gender_slot_options("Male", "Female")]
 
         result = standard_option_coverage(
+            identity_version="spec1",
             shape=shape,
             slot_options=slot_options,
             entities={"observationAbout": [_RECIPIENT]},
@@ -330,6 +331,7 @@ class TestStandardOptionCoverage:
             lambda stat_vars, *, deadline: dict.fromkeys(stat_vars, breadth), refuse_unread=False
         ):
             result = standard_option_coverage(
+                identity_version="spec1",
                 shape=_gender_shape(),
                 slot_options=[_gender_slot_options("Male")],
                 entities={"observationAbout": [_RECIPIENT]},
@@ -365,6 +367,7 @@ class TestStandardOptionCoverage:
         materialise_graph = FakeGraphReader(facets={(_MALE_SV, _RECIPIENT): [gap, recent]})
 
         result = standard_option_coverage(
+            identity_version="spec1",
             shape=_gender_shape(),
             slot_options=[_gender_slot_options("Male")],
             entities={"observationAbout": [_RECIPIENT]},
@@ -397,6 +400,7 @@ class TestStandardOptionCoverage:
         )
 
         result = standard_option_coverage(
+            identity_version="spec1",
             shape=_gender_shape(),
             slot_options=[_gender_slot_options("Male", "Female")],
             entities={"observationAbout": [_RECIPIENT]},
@@ -428,6 +432,7 @@ class TestStandardOptionCoverage:
         slot_options = [_gender_slot_options("Male", "Nonbinary")]  # no Nonbinary member
 
         result = standard_option_coverage(
+            identity_version="spec1",
             shape=shape,
             slot_options=slot_options,
             entities={"observationAbout": [_RECIPIENT]},
@@ -450,6 +455,7 @@ class TestStandardOptionCoverage:
         slot_options = [_gender_slot_options("Male", "Female")]
 
         result = standard_option_coverage(
+            identity_version="spec1",
             shape=shape,
             slot_options=slot_options,
             entities={},
@@ -463,6 +469,7 @@ class TestStandardOptionCoverage:
     def test_empty_slot_options_returns_unchanged(self):
         materialise_graph = FakeGraphReader()
         result = standard_option_coverage(
+            identity_version="spec1",
             shape=_gender_shape(),
             slot_options=[],
             entities={"observationAbout": [_RECIPIENT]},
@@ -481,6 +488,7 @@ class TestStandardOptionCoverage:
         slot_options = [_gender_slot_options_with_relation("Male")]
 
         result = standard_option_coverage(
+            identity_version="spec1",
             shape=shape,
             slot_options=slot_options,
             entities={"observationAbout": [_RECIPIENT]},
@@ -501,6 +509,7 @@ class TestStandardOptionCoverage:
         slot_options = [_gender_slot_options_with_relation("Male", "Nonbinary")]
 
         result = standard_option_coverage(
+            identity_version="spec1",
             shape=shape,
             slot_options=slot_options,
             entities={"observationAbout": [_RECIPIENT]},
@@ -529,6 +538,7 @@ class TestStandardOptionCoverage:
         age_slot = _slot_options("ageGroup", "Adult")
 
         result = standard_option_coverage(
+            identity_version="spec1",
             shape=shape,
             slot_options=[gender_slot, age_slot],
             entities={"observationAbout": [_RECIPIENT]},
@@ -763,6 +773,7 @@ def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
                     input=RawTextInput(query="fertility rate in Kenya"),
                     response_options=ResolveOptions(include_option_coverage=True),
                 ),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 stream_slot_options=True,
@@ -807,6 +818,7 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
         async def _run_plain() -> None:
             await resolve_async(
                 ResolveRequest(input=RawTextInput(query="total population India")),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -819,6 +831,7 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
                     input=RawTextInput(query="fertility rate in Kenya"),
                     response_options=ResolveOptions(include_option_coverage=True),
                 ),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=FakeSdmxClient(),
@@ -895,6 +908,7 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
                         input=RawTextInput(query="fertility rate in Kenya"),
                         response_options=ResolveOptions(include_option_coverage=True),
                     ),
+                    identity_version="spec1",
                     graph=FakeGraph(),
                     llm=FakeLLM(),
                     stream_slot_options=True,
@@ -959,6 +973,7 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
                     input=RawTextInput(query="fertility rate in Kenya"),
                     response_options=ResolveOptions(include_option_coverage=True),
                 ),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 stream_slot_options=True,
@@ -1009,6 +1024,7 @@ def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):
                 )
             ],
             [_gender_slot_options("Male", "Female")],
+            identity_version="spec1",
             entities={"observationAbout": [_RECIPIENT]},
             date_request=None,
             materialise_graph=FakeGraphReader(),
@@ -1045,6 +1061,7 @@ def test_a_lost_materialise_read_degrades_through_the_real_translation(error, co
         _gender_shape(),
         [SlotBindingDraft(axis="how", property_dcid="gender", kind="value", value_dcids=["Male"])],
         [_gender_slot_options("Male", "Female")],
+        identity_version="spec1",
         entities={"observationAbout": [_RECIPIENT]},
         date_request=None,
         materialise_graph=_RaisingGraphReader(),
@@ -1068,6 +1085,7 @@ def test_an_option_with_no_point_in_the_window_shows_no_data() -> None:
         }
     )
     result = standard_option_coverage(
+        identity_version="spec1",
         shape=_gender_shape(),
         slot_options=[_gender_slot_options("Male", "Female")],
         entities={"observationAbout": [_RECIPIENT]},
@@ -1109,6 +1127,7 @@ def test_an_options_coverage_counts_the_method_its_member_declares(
         }
     )
     result = standard_option_coverage(
+        identity_version="spec1",
         shape=_gender_shape(),
         slot_options=[_gender_slot_options("Female")],
         entities={"observationAbout": [_RECIPIENT]},
@@ -1197,6 +1216,7 @@ def test_the_probe_counts_the_series_a_pick_serves_and_drops_a_value_no_member_c
             _gdp_options("activitySource", "GDP"),
             _gdp_options("economicSector", "Agriculture", "Mining", "Construction"),
         ],
+        identity_version="spec1",
         entities={"observationAbout": [_RECIPIENT]},
         date_request=None,
         materialise_graph=graph,

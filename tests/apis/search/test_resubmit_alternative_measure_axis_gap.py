@@ -24,7 +24,7 @@ from dfo_apis.search.families.values.measure_families import (
     elect_default_partition,
     measure_family_partitions,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.grammar import (
@@ -218,6 +218,7 @@ def resubmit_over_rows(monkeypatch, identity, rows):
     graph = FakeGraph(nodes=nodes, obs={})
     dcids = [row.dcid for row in rows]
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=_multi_sibling_sdmx(dcids),
@@ -481,6 +482,7 @@ def test_the_net_alternative_round_trips_definite_and_remints_its_own_spec_id(
     inp = ResubmitIdentityPayload(identity=identity)
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,

@@ -7,11 +7,11 @@ from collections.abc import Sequence
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
+)
+from dfo_apis.search.models.request import (
+    Operation,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationSeries,
@@ -182,6 +182,7 @@ def test_year_unavailable_states_where_the_data_starts_unclipped(start, served, 
     years the data holds come from its unclipped span (`read_plan.data_years`)."""
     plan = plan_standard(
         {("Count_Person", "country/ETH"): [_GAPPY]},
+        share_latest_year=False,
         members=["Count_Person"],
         years=TimeWindow(start_year=start, end_year=2015),
         places=["country/ETH"],

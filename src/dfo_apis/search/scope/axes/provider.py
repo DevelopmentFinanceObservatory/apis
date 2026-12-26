@@ -287,7 +287,7 @@ def _published_table(
             )
             continue
         binding = SlotBinding(slot=sibling.code_system, state="value", refs=[sibling.code])
-        switched = apply_binding(bilateral, binding, [])
+        switched = apply_binding(bilateral, binding, [], identity_version=facts.identity_version)
         sibling_years = provider_donor_years(switched, facts)
         options.append(
             sibling_option(scope, binding, own, sibling_years)
@@ -345,7 +345,10 @@ def with_bilateral_default(identity: BaseIdentity, facts: ScopeFacts) -> BaseIde
         return identity
     source, _ = defaulted
     return apply_binding(
-        identity, ProviderBinding(scope="bilateral", provenance=source.composite), []
+        identity,
+        ProviderBinding(scope="bilateral", provenance=source.composite),
+        [],
+        identity_version=facts.identity_version,
     )
 
 
@@ -706,7 +709,9 @@ def elect_latest_window(identity: BaseIdentity, facts: ScopeFacts) -> BaseIdenti
         ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
     except CompositeNotServable:
         return identity
-    if ref not in PROVIDER_COMPOSITES or follows_latest_year(identity):
+    if ref not in PROVIDER_COMPOSITES or follows_latest_year(
+        identity, identity_version=facts.identity_version
+    ):
         return identity
     try:
         year = inclusive_reach(

@@ -5,6 +5,8 @@ import functools
 from collections.abc import Callable, Sequence
 
 from dfo_apis.datasets.identities.adapter import member_read_bounds, rehydrate_definition
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import FRAME_FILE_OPTIONS
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.heads.current import (
@@ -24,8 +26,6 @@ from dfo_apis.datasets.serving.reads.frame_rendering import (
     Trigger,
 )
 from dfo_apis.datasets.wire.codes.materialise import MemberNotResolvable
-from dfo_apis.datasets.wire.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.platform.wire.problem import ProblemIssue, Refusal

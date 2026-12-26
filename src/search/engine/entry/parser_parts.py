@@ -28,7 +28,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from itertools import pairwise
 
-from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart, SourceMention
+from dfo_apis.search.models.request import ParsedEntity, ParsedPart, SourceMention
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS

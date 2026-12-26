@@ -38,7 +38,6 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     without,
     year_of,
 )
-from dfo_apis.stores.specs.issued import issued_version
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.source_facts.served_periods import CutBasis, cut_basis
 from dfo_data_tools.materialise.facets.candidates import (
@@ -71,11 +70,11 @@ def _elected_years(plan: ReadPlan) -> Mapping[str, int] | None:
     return plan.elect(plan)
 
 
-def names_places(places: Collection[str]) -> bool:
+def names_places(places: Collection[str], *, share_latest_year: bool) -> bool:
     """Whether a `/v2` answer names `places`, 2 to `MAX_NAMED` of them, so that its `latest` read
     serves the year they share, as a build of its dataset does
     (`datasets.serving.builds.engine_query.sharing_years`)."""
-    return 1 < len(set(places)) <= MAX_NAMED and issued_version() == 2
+    return 1 < len(set(places)) <= MAX_NAMED and share_latest_year
 
 
 def _shared_years(plan: ReadPlan) -> Mapping[str, int]:
@@ -145,6 +144,7 @@ class PairPlan:
     index its key fixes (`response_cache_keys.part_memo_key`).
     """
 
+    share_latest_year: bool = field(kw_only=True)
     members: tuple[str, ...]
     years: PlanYears
     series: tuple[PlanSeries, ...] = ()
@@ -305,6 +305,7 @@ class PairPlan:
 
         narrowed = plan_pairs(
             [replace(s, candidates=kept(s.stat_var, s.candidates)) for s in self.series],
+            share_latest_year=self.share_latest_year,
             members=self.members,
             years=self.years,
             scope=self.scope,
@@ -342,6 +343,7 @@ class PairPlan:
 
         kept = plan_pairs(
             [s for s in self.series if s.stat_var in members],
+            share_latest_year=self.share_latest_year,
             members=[sv for sv in self.members if sv in members],
             years=self.years,
             scope=self.scope,
@@ -373,6 +375,7 @@ class PairPlan:
         narrower window, this matches what the corresponding answer reads."""
         dated = plan_pairs(
             self.series,
+            share_latest_year=self.share_latest_year,
             members=self.members,
             years=years,
             scope=self.scope,
@@ -879,6 +882,7 @@ def populated_members(plan: ReadPlan) -> frozenset[str]:
 def plan_pairs(
     series: Iterable[PlanSeries],
     *,
+    share_latest_year: bool,
     members: Sequence[str],
     years: PlanYears,
     scope: bool = False,
@@ -926,6 +930,7 @@ def plan_pairs(
         national_currency=national_currency,
     )
     return PairPlan(
+        share_latest_year=share_latest_year,
         members=tuple(members),
         years=years,
         series=elected,
@@ -940,7 +945,10 @@ def plan_pairs(
         declared=declared,
         elect=(
             _shared_years
-            if roles is None and not scope and years == "latest" and names_places(places)
+            if roles is None
+            and not scope
+            and years == "latest"
+            and names_places(places, share_latest_year=share_latest_year)
             else elect
         ),
         national_currency=national_currency,

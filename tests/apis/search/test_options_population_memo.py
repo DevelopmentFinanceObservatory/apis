@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from dfo_apis.search.models.doors.options_door import (
+from dfo_apis.search.models.options import (
     OptionsFor,
     OptionsRequest,
 )

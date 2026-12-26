@@ -215,6 +215,7 @@ class TestDeriveShapesZeroMemberGroupPipelineOutcome:
         result = asyncio.run(
             resolve_variable(
                 "pre-primary enrollment",
+                identity_version="spec1",
                 entities=[],
                 date_request=None,
                 detect_query="pre-primary enrollment",

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     Operation,
     OperationAxis,
     OperationVerb,
@@ -21,7 +21,7 @@ from dfo_apis.search.models.doors.request import (
     ParsedPart,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
+from dfo_apis.search.models.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.search.scope.axes import headline
 from dfo_apis.search.scope.axes.basis import HEADLINE_OPTION, held_option
 from dfo_apis.search.scope.axes.headline import headline_providers, is_headline
@@ -500,7 +500,7 @@ def test_the_latest_headline_is_judged_on_the_year_it_serves(
 def test_an_answer_whose_bases_cannot_be_read_is_no_headline(
     monkeypatch: pytest.MonkeyPatch, origin: tuple[str, ...]
 ) -> None:
-    def unread(*_args: object) -> None:
+    def unread(*_args: object, identity_version: object) -> None:
         raise ScopeTableError("no such series")
 
     monkeypatch.setattr(headline, "apply_binding", unread)

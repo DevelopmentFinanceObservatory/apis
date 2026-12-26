@@ -85,7 +85,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
-from dfo_apis.stores.specs.issued import issued_version
+from dfo_apis.stores.specs.issued import IdentityVersion, validate_identity_version
 from dfo_apis.stores.specs.runtime import (
     engine_bytes,
     import_search_query,
@@ -251,6 +251,7 @@ def build_identity_projection(
     shape: Mapping[str, object],
     slots: list[Slot],
     *,
+    identity_version: IdentityVersion,
     entities: list[Entity] | None = None,
     open_roles: Collection[RoleAxis],
     requested_window: RequestedWindow | None = None,
@@ -270,8 +271,9 @@ def build_identity_projection(
     datasets the engine elected, where the five-tuple has several
     (`dfo_apis.stores.specs.runtime.import_search_query`).
     """
+    validate_identity_version(identity_version)
     projection: dict = {
-        "identity_version": issued_version(),
+        "identity_version": identity_version,
         "shape": dict(shape),
         "slots": _slots_member(slots),
         "entities": _entities_member(entities),
@@ -291,6 +293,7 @@ def compute_spec_id(
     shape: Mapping[str, object],
     slots: list[Slot],
     *,
+    identity_version: IdentityVersion,
     entities: list[Entity] | None = None,
     open_roles: Collection[RoleAxis],
     requested_window: RequestedWindow | None = None,
@@ -307,6 +310,7 @@ def compute_spec_id(
     projection = build_identity_projection(
         shape,
         slots,
+        identity_version=identity_version,
         entities=entities,
         open_roles=open_roles,
         requested_window=requested_window,
@@ -428,6 +432,7 @@ def build_spec_identity(
     shape: Mapping[str, object],
     slots: list[Slot],
     *,
+    identity_version: IdentityVersion,
     entities: list[Entity] | None = None,
     open_roles: Collection[RoleAxis],
     requested_window: RequestedWindow | None = None,
@@ -444,6 +449,7 @@ def build_spec_identity(
     projection = build_identity_projection(
         shape,
         slots,
+        identity_version=identity_version,
         entities=entities,
         open_roles=open_roles,
         requested_window=requested_window,

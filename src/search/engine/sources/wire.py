@@ -21,7 +21,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import (
+    PartAsked,
+)
+from dfo_apis.search.models.parts.envelope import (
+    QueryEcho,
+    Warning,
+)
+from dfo_apis.search.models.request import (
     MAX_PLACEHOLDER_WARNINGS,
     PARSED_MAX_RAW_QUERY_CHARS,
     DatasetResubmitInput,
@@ -34,7 +41,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
@@ -43,13 +50,6 @@ from dfo_apis.search.models.doors.response import (
     PartSourceYears,
     Resolution,
     UnsupportedPart,
-)
-from dfo_apis.search.models.parts.asked import (
-    PartAsked,
-)
-from dfo_apis.search.models.parts.envelope import (
-    QueryEcho,
-    Warning,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,
@@ -68,6 +68,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.runtime.budgets.deadline import await_read
 from dfo_apis.search.scope.composite import composite_exclusions
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -98,7 +99,11 @@ ORIGINAL_SOURCES_LABEL = "Original sources"
 
 
 def response_with_sources(
-    response: Resolution, regions: Sequence[RegionResult], *, coverage: CoverageSnapshot
+    response: Resolution,
+    regions: Sequence[RegionResult],
+    *,
+    identity_version: IdentityVersion,
+    coverage: CoverageSnapshot,
 ) -> Resolution:
     """`response` with each part's `sources` (`with_sources`), read from what its region in
     `regions`, given in part order, gives (`part_reading`), and the time the mint took
@@ -107,7 +112,11 @@ def response_with_sources(
     started = now_ms()
     readings = part_readings(regions, response.parts)
     parts = with_sources(
-        list(response.parts), readings, echo=response.query_echo, coverage=coverage
+        list(response.parts),
+        readings,
+        identity_version=identity_version,
+        echo=response.query_echo,
+        coverage=coverage,
     )
     listed = response.model_copy(update={"parts": parts})
     return with_step_timing(listed, SOURCES_STEP, now_ms() - started)
@@ -137,6 +146,7 @@ async def listed_sources(
     response: Resolution,
     regions: Sequence[RegionResult],
     *,
+    identity_version: IdentityVersion,
     coverage: CoverageSnapshot,
     deadline: float,
     timed_out: bool = False,
@@ -152,7 +162,13 @@ async def listed_sources(
         return response
     try:
         listed, offered = await await_read(
-            lambda: held_offers(response_with_sources, response, regions, coverage=coverage),
+            lambda: held_offers(
+                response_with_sources,
+                response,
+                regions,
+                coverage=coverage,
+                identity_version=identity_version,
+            ),
             deadline=deadline,
         )
     except TimeoutError:
@@ -529,6 +545,7 @@ def with_sources(
     parts: list[Part],
     readings: Sequence[PartReading],
     *,
+    identity_version: IdentityVersion,
     echo: QueryEcho,
     coverage: CoverageSnapshot,
 ) -> list[Part]:
@@ -541,7 +558,9 @@ def with_sources(
         if not isinstance(part, DefinitePart | NoDataPart):
             built.append(part)
             continue
-        rows = sources_of(parts, readings, index, echo=echo, coverage=coverage)
+        rows = sources_of(
+            parts, readings, index, identity_version=identity_version, echo=echo, coverage=coverage
+        )
         built.append(part.model_copy(update={"sources": rows}))
     return built
 
@@ -551,6 +570,7 @@ def sources_of(
     readings: Sequence[PartReading],
     index: int,
     *,
+    identity_version: IdentityVersion,
     echo: QueryEcho,
     coverage: CoverageSnapshot,
 ) -> list[PartSource]:
@@ -571,7 +591,13 @@ def sources_of(
         return []
     try:
         rows, offered = held_offers(
-            _sources, parts, readings, index, raw_query=raw_query, coverage=coverage
+            _sources,
+            parts,
+            readings,
+            index,
+            raw_query=raw_query,
+            coverage=coverage,
+            identity_version=identity_version,
         )
     except Exception:
         logger.exception(
@@ -589,6 +615,7 @@ def _sources(
     readings: Sequence[PartReading],
     index: int,
     *,
+    identity_version: IdentityVersion,
     raw_query: str | None,
     coverage: CoverageSnapshot,
 ) -> list[PartSource]:
@@ -612,7 +639,9 @@ def _sources(
         "excluded": reading.excluded,
     }
     try:
-        minted = mint_sources(origin, **inputs, coverage=coverage)
+        minted = mint_sources(
+            origin, identity_version=identity_version, **inputs, coverage=coverage
+        )
     except Exception:
         logger.exception(
             "the sources of part %d (origin %s) failed to mint",

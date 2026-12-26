@@ -26,7 +26,7 @@ from dfo_apis.datasets.frames.default_enrichment import (
     coverage_roles,
     with_default_enrichment,
 )
-from dfo_apis.datasets.wire.models.manifest import CoverageModel
+from dfo_apis.datasets.models.manifest import CoverageModel
 from dfo_apis.datasets.wire.records.versions import RENDER_FORMAT, SUM_RULE, sums
 
 __all__ = [

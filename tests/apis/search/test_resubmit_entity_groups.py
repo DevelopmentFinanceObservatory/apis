@@ -10,16 +10,16 @@ import logging
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import (
+    AskedSet,
+)
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.parts.asked import (
-    AskedSet,
 )
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import (
@@ -109,6 +109,7 @@ def group_identity(
     return build_spec_identity(
         PERSON_COUNT_SHAPE,
         [],
+        identity_version="spec1",
         entities=[subject_entity(dcid) for dcid in dcids],
         open_roles=(),
         requested_window=requested_window,
@@ -125,6 +126,7 @@ def _resubmit(
     _spec_id, identity = group_identity(posted_dcids)
     graph = FakeGraph(nodes=nodes(contained), obs=OBS)
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity, entity_groups={role: group}),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -265,6 +267,7 @@ def test_a_first_answers_27_member_group_identity_resubmits_with_its_group():
     first = asyncio.run(
         resolve_variable(
             "population",
+            identity_version="spec1",
             entities=["European Union"],
             date_request=None,
             detect_query="population",
@@ -289,6 +292,7 @@ def test_a_first_answers_27_member_group_identity_resubmits_with_its_group():
     }
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=served.definition.identity, entity_groups=served.resolved.entity_groups
         ),
@@ -533,7 +537,11 @@ def test_a_group_on_a_role_bound_to_its_total_is_read_as_that_total(
     declare_regions({"africa": _AFRICA_MEMBERS})
     shape, entity = _ROLE_ENTITIES[role]
     _spec_id, identity = build_spec_identity(
-        shape, [], entities=[entity(dcid) for dcid in role_entities], open_roles=()
+        shape,
+        [],
+        identity_version="spec1",
+        entities=[entity(dcid) for dcid in role_entities],
+        open_roles=(),
     )
     payload = ResubmitIdentityPayload(identity=identity, entity_groups={role: group})
 
@@ -571,7 +579,11 @@ def test_a_lost_label_read_keeps_a_group_read_as_its_total(
     declare_regions({"africa": _AFRICA_MEMBERS})
     shape, entity = _ROLE_ENTITIES["destination"]
     _spec_id, identity = build_spec_identity(
-        shape, [], entities=[entity(dcid) for dcid in role_entities], open_roles=()
+        shape,
+        [],
+        identity_version="spec1",
+        entities=[entity(dcid) for dcid in role_entities],
+        open_roles=(),
     )
     payload = ResubmitIdentityPayload(
         identity=identity,
@@ -595,7 +607,11 @@ def test_a_node_the_graph_gives_no_label_keeps_the_posted_label_on_both_doors(de
     posted = EntityGroup(ref="africa", label="the continent")
     shape, entity = _ROLE_ENTITIES["destination"]
     _spec_id, identity = build_spec_identity(
-        shape, [], entities=[entity(dcid) for dcid in _AFRICA_MEMBERS], open_roles=()
+        shape,
+        [],
+        identity_version="spec1",
+        entities=[entity(dcid) for dcid in _AFRICA_MEMBERS],
+        open_roles=(),
     )
     payload = ResubmitIdentityPayload(identity=identity, entity_groups={"destination": posted})
     recorded = AskedSet(role="destination", group=posted, members=list(_AFRICA_MEMBERS))
@@ -629,7 +645,11 @@ def test_a_dropped_group_logs_its_role_without_the_callers_text(role, group, cap
     caplog.set_level(logging.DEBUG)
     shape, entity = _ROLE_ENTITIES["observationAbout"]
     _spec_id, identity = build_spec_identity(
-        shape, [], entities=[entity(dcid) for dcid in TRIANGLE], open_roles=()
+        shape,
+        [],
+        identity_version="spec1",
+        entities=[entity(dcid) for dcid in TRIANGLE],
+        open_roles=(),
     )
     payload = ResubmitIdentityPayload(identity=identity, entity_groups={role: group})
 
@@ -664,7 +684,7 @@ def test_a_dropped_group_is_named_only_where_the_graph_holds_its_node(ref, caplo
     caplog.set_level(logging.DEBUG)
     shape, entity = _ROLE_ENTITIES["observationAbout"]
     _spec_id, identity = build_spec_identity(
-        shape, [], entities=[entity("country/KEN")], open_roles=()
+        shape, [], identity_version="spec1", entities=[entity("country/KEN")], open_roles=()
     )
     group = EntityGroup(ref=ref, label=_TYPED)
     payload = ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": group})

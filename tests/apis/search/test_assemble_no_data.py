@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     NoData,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     NoDataPart,
 )
 from dfo_apis.search.models.spec.spec import (

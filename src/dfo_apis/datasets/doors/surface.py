@@ -1,7 +1,7 @@
 """Compose the Datasets API doors into one `dfo_data_tools.platform.web.app.Surface`.
 
 `datasets_surface()` combines each door's router, classifier, exception types, and admission
-checks, and owns the one lifespan that builds the doors' shared `Deps` (`dfo_apis.datasets.doors.deps`). The
+checks, and owns the one lifespan that builds the doors' shared `Deps` (`dfo_apis.datasets.execution.deps`). The
 meta door mounts first. Static paths are disjoint from subject-id routes. Those routes accept only
 `spec_` ids, but for the description routes and the derived door's, which take an `ops_` id.
 
@@ -41,48 +41,18 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import asynccontextmanager, contextmanager
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
 from dfo_apis.datasets.analysis.recipes.store import RecipeStore
-from dfo_apis.datasets.doors.computed.analysis import (
-    RunningAnalyses,
-    classify_analysis_exception,
-)
-from dfo_apis.datasets.doors.computed.analysis_routes import (
-    build_analysis_door,
-)
-from dfo_apis.datasets.doors.computed.derived import build_derived_door, build_derived_files_door
-from dfo_apis.datasets.doors.computed.exports import build_export_link_door, build_exports_door
-from dfo_apis.datasets.doors.computed.publish import build_publish_door, classify_publish_exception
-from dfo_apis.datasets.doors.computed.recipe import build_recipe_door, classify_recipe_exception
-from dfo_apis.datasets.doors.deps import DepsCell, DepsOverrides, open_deps
-from dfo_apis.datasets.doors.meta import build_meta_door, classify_meta_exception
-from dfo_apis.datasets.doors.minting.definition import (
-    build_definition_door,
-    classify_definition_exception,
-)
-from dfo_apis.datasets.doors.minting.heads import build_heads_door
-from dfo_apis.datasets.doors.minting.mint import build_mint_door
-from dfo_apis.datasets.doors.minting.refresh import build_refresh_door, classify_refresh_exception
-from dfo_apis.datasets.doors.minting.register import (
-    RegistryBackpressure as RegistryBackpressure,  # Tests import this exception from this module.
-)
-from dfo_apis.datasets.doors.minting.register import (
-    build_register_door,
-    classify_register_exception,
-)
 from dfo_apis.datasets.doors.routing import build_id_grammar_refusal_router
-from dfo_apis.datasets.doors.stored.description import build_description_door
-from dfo_apis.datasets.doors.stored.files import build_files_door, classify_files_exception
-from dfo_apis.datasets.doors.stored.observations import (
-    build_observations_door,
-    classify_observations_exception,
-)
-from dfo_apis.datasets.doors.stored.pin import build_pin_door, classify_pin_exception
-from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
-from dfo_apis.datasets.doors.stored.versions import build_versions_door
+
+if TYPE_CHECKING:
+    from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+
+from dfo_apis.datasets.execution.deps import DepsCell, DepsOverrides, open_deps
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.move_facts_sweep import follow_stamp_moves
 from dfo_apis.datasets.serving.operations.store import (
@@ -92,12 +62,11 @@ from dfo_apis.datasets.serving.operations.store import (
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreates
 from dfo_apis.datasets.serving.reads.move_facts_refill import ServedRefillQueue
+from dfo_apis.datasets.store_errors import classify_store_exception
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.export_store import ExportStore
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.records.versions import HeadStore, VersionLister, VersionRecordWriter
-from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
-from dfo_apis.datasets.wire.refusals.store_errors import classify_store_exception
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock, utc_now
@@ -126,66 +95,6 @@ from dfo_data_tools.platform.web.doors import (
     flatten,
 )
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
-
-# Classifiers depend only on exception types, so the module-level combination does not need any Surface.
-# Store and operation-store exceptions span multiple doors and join the door classifiers here.
-classify_datasets_exception = combine_classifiers(
-    classify_meta_exception,
-    classify_register_exception,
-    classify_mint_exception,
-    classify_definition_exception,
-    classify_files_exception,
-    classify_observations_exception,
-    classify_pin_exception,
-    classify_publish_exception,
-    classify_recipe_exception,
-    classify_refresh_exception,
-    classify_analysis_exception,
-    classify_store_exception,
-    classify_operation_store_exception,
-)
-
-
-def datasets_doors(
-    *,
-    deps: DepsCell,
-    settings: DatasetsBuildSettings,
-    code_index: CodeIndex | None = None,
-    running_analyses: RunningAnalyses | None = None,
-    pin_allowed_principals: frozenset[str] | None = None,
-    publish_allowed_principals: frozenset[str] | None = None,
-) -> tuple[DoorContribution, ...]:
-    """Every Datasets door over `deps`, in route order, as `datasets_surface` composes them.
-    `dfo_data_tools.indexes.code_index` is the index every request reads, `None` for `get_index()` per request. The
-    doors read the code index as they are built, so call this under a bound release."""
-    return (
-        build_meta_door(deps=deps, settings=settings, code_index=code_index),
-        build_register_door(deps=deps),
-        build_mint_door(deps=deps),
-        build_heads_door(deps=deps),
-        build_definition_door(deps=deps),
-        build_refresh_door(deps=deps, settings=settings),
-        build_analysis_door(
-            deps=deps,
-            running=running_analyses if running_analyses is not None else RunningAnalyses(),
-        ),
-        build_derived_door(deps=deps),
-        build_derived_files_door(deps=deps),
-        build_recipe_door(
-            deps=deps, settings=settings, allowed_principals=publish_allowed_principals
-        ),
-        build_versions_door(deps=deps),
-        build_snapshot_door(deps=deps),
-        build_description_door(deps=deps),
-        build_files_door(deps=deps),
-        build_observations_door(deps=deps),
-        build_pin_door(deps=deps, settings=settings, allowed_principals=pin_allowed_principals),
-        build_publish_door(
-            deps=deps, settings=settings, allowed_principals=publish_allowed_principals
-        ),
-        build_exports_door(deps=deps, settings=settings, allowed_principals=pin_allowed_principals),
-        build_export_link_door(deps=deps),
-    )
 
 
 def datasets_surface(
@@ -224,7 +133,7 @@ def datasets_surface(
 
     `settings` defaults to `DatasetsBuildSettings.from_env()` and sizes the read and work
     executors and the byte ledger. Each dependency keyword replaces the live one the
-    lifespan would build (`dfo_apis.datasets.doors.deps.open_deps`). The caller owns what it passes. A
+    lifespan would build (`dfo_apis.datasets.execution.deps.open_deps`). The caller owns what it passes. A
     store left out is built over one `dataset_store` pool borrow shared by every omitted store.
     `head_writer` is the head store. `task_creates` defaults to a `TaskCreatePool` the lifespan
     builds and drains. `now` is the clock every door reads.
@@ -272,6 +181,8 @@ def datasets_surface(
     cell = deps_cell if deps_cell is not None else DepsCell()
     doors: tuple[DoorContribution, ...] = ()
     if with_doors:
+        from dfo_apis.datasets.doors.v1.routes import datasets_doors
+
         # The doors read the code index as they are built, so they are built under the release a
         # request would bind, and keep none of what they read.
         with bound_served_release(_release):

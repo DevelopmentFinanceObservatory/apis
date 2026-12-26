@@ -8,19 +8,19 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator, Mapping
 
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.parts.envelope import (
+    Diagnostics,
+    QueryEcho,
+    Timing,
+    Warning,
+)
+from dfo_apis.search.models.response import (
     CatalogueAnswer,
     DeclinedAnswer,
     Part,
     Resolution,
     ResolveResponse,
     Skill,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Diagnostics,
-    QueryEcho,
-    Timing,
-    Warning,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,

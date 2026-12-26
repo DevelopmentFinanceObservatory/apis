@@ -7,7 +7,7 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.grammar import (
@@ -151,6 +151,7 @@ def fresh_discover(
     return asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=[],
             date_request=date_request,
             detect_query="aid disbursed",
@@ -187,6 +188,7 @@ def _resubmit_with_facets(
         ),
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=echo,
         graph=graph,
         sdmx=sdmx,
@@ -220,6 +222,7 @@ def _resubmit_with_source_slot(
         ),
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=echo,
         graph=graph,
         sdmx=sdmx,

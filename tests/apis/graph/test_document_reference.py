@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.graph.doors import release_documents as documents
+from dfo_apis.graph import release_documents as documents
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from tests.apis.graph.test_release_documents import release as release

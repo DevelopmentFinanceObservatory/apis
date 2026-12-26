@@ -22,6 +22,7 @@ from dfo_apis.datasets.frames.move_facts import RootViewUnread
 from dfo_apis.datasets.frames.reporter_checks import (
     MemberCoverage,
 )
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render.bundle import TotalRows, axis_labels, native_price_basis
 from dfo_apis.datasets.render.collapse import (
     STAT_VAR_COLUMN,
@@ -48,7 +49,6 @@ from dfo_apis.datasets.render.reshape import (
 from dfo_apis.datasets.render.unit_labels import unit_currency, unit_label
 from dfo_apis.datasets.wire.capabilities import ENABLED_ENRICHMENTS
 from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
 from dfo_data_tools.materialise.output.formats import ArrowRows, Table

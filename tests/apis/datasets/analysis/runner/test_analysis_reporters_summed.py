@@ -58,6 +58,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.doors.computed.analysis import AnalysisReady
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.models.manifest import WarningModel
+from dfo_apis.datasets.models.recipe import MAX_RECIPE_BYTES
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.description_record import served_record
 from dfo_apis.datasets.versions.storage.description_store import (
@@ -65,8 +67,6 @@ from dfo_apis.datasets.versions.storage.description_store import (
     read_description,
 )
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
-from dfo_apis.datasets.wire.models.manifest import WarningModel
-from dfo_apis.datasets.wire.models.publish import MAX_RECIPE_BYTES
 from dfo_apis.datasets.wire.warnings import reporters_combined_message, reporters_summed_message
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_data_tools.description.records.facts import CaveatFact

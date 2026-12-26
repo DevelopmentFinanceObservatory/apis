@@ -133,6 +133,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             "indicators in Kenya",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="indicators in Kenya",
@@ -346,6 +347,7 @@ def _run_role_bearing_one_alt_scenario(
     return asyncio.run(
         resolve_variable(
             _ROLE_GUARD_QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_ROLE_GUARD_QUERY,
@@ -453,6 +455,7 @@ def test_a_flow_twin_answers_when_the_bound_member_has_no_data():
     result = asyncio.run(
         resolve_variable(
             _GRANT_QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_GRANT_QUERY,

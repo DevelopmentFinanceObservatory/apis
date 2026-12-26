@@ -447,7 +447,9 @@ def _stored_scope(base_id: str, identity_document: Mapping[str, Any]) -> StoredS
         return stored
     base = BaseIdentity.model_validate(dict(identity_document))
     try:
-        stored = read_stored_scope(base, coverage=get_coverage_service().snapshot())
+        stored = read_stored_scope(
+            base, coverage=get_coverage_service().snapshot(), identity_version=2
+        )
     except ScopeTableError as exc:
         raise not_applicable(base_id, exc) from None
     if scopes is not None:

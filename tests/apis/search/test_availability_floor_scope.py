@@ -161,6 +161,7 @@ def _run(
     asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=date_request,
             detect_query=_QUERY,

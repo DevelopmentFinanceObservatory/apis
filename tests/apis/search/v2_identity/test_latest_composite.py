@@ -39,17 +39,19 @@ def test_a_latest_question_is_stored_as_latest_where_its_composite_reads_one_lin
         fresh = dac2a.definite_part(
             offline_resolve(
                 dac2a.SCENARIOS[scenario](),
+                identity_version=2,
                 graph=dac2a.graph_with_parties(),
                 llm=ScriptedLLM(dac2a.VARIABLE),
                 sdmx=dac2a.fake_sdmx(),
             )
         )
-        again = dac2a.resolve_resubmit(fresh.spec.definition.identity)
+        again = dac2a.resolve_resubmit(fresh.spec.definition.identity, identity_version=2)
     else:
         rated = set(dac2a.YEARS)
         fresh, again = dac2a._converted(
             monkeypatch,
             scenario,
+            identity_version=2,
             unit_text=unit_text,
             rate_years={"USD": rated, "EUR": rated - {2019}},
             deflator_years=rated,

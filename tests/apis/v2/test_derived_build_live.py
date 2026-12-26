@@ -3,6 +3,7 @@ job, the request the steps make, the derived version id and its publication."""
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import contextvars
 import copy
@@ -48,11 +49,12 @@ from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
 from dfo_apis.datasets.analysis.builds.version_frames import read_version_frame
-from dfo_apis.datasets.doors.worker import v2_jobs
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job, tree_estimate
+from dfo_apis.datasets.execution import v2_jobs
+from dfo_apis.datasets.execution.v2_jobs import run_build_job, run_file_job, tree_estimate
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.serving.builds import price_basis, takedown, wrong_figures
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.keeping import file_location
@@ -75,10 +77,10 @@ from dfo_apis.datasets.serving.operations.store import fail_abandoned_operations
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.other_amounts import names_read
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
-from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
+from dfo_apis.search.models.request import RawTextInput, ResolveRequest
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -123,11 +125,11 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.platform.telemetry.job_output import failure_fields
 from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
-from search.engine.deps import SearchDepsCell
-from tests.apis.app.test_identity_version_per_surface import api_client
+from search.engine.core import resolve_async
+from search.engine.deps import SearchDepsCell, pipeline_deps
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
+from tests.apis.datasets._statvar_feed import (
     _CSV_HEADER,
     _FACET,
     _STAT_VAR,
@@ -166,7 +168,7 @@ from tests.apis.v2.test_versions_live import (
     inline_builds_left,
 )
 from tests.data_tools.release.support import release_with
-from tests.version_2 import with_no_version_stated
+from tests.version_2 import with_no_admission_policy
 
 # Route 8's inline start, kept before `_held_inline` replaces it.
 _START_INLINE = builds._start_inline
@@ -1430,7 +1432,7 @@ def _facts_of(version_id: str) -> dict:
     return facts
 
 
-def test_a_stale_version_2_dataset_is_rebuilt_in_the_process_whose_api_issues_version_1(rig):
+def test_a_stale_version_2_dataset_is_rebuilt_after_a_version_1_search(rig):
     """The worker's build runs where no version to issue is stated."""
     base = _base(rig)
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
@@ -1441,14 +1443,19 @@ def test_a_stale_version_2_dataset_is_rebuilt_in_the_process_whose_api_issues_ve
 
     def search_then_rebuild() -> tuple[dict, str]:
         with offline_app(cell=(cell := SearchDepsCell())):
-            answer = api_client(cell).post(
-                "/api/search/resolve",
-                json={"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}},
+            answer = asyncio.run(
+                resolve_async(
+                    ResolveRequest(input=RawTextInput(query="fertility rate in Kenya")),
+                    identity_version="spec1",
+                    **pipeline_deps(cell.get()),
+                )
             )
         rebuilt = _deliver(rig, _queued(rig, derived, "ops").id)
-        return answer.json()["parts"][0]["spec"]["definition"]["identity"], rebuilt.status
+        return answer.model_dump(mode="json")["parts"][0]["spec"]["definition"][
+            "identity"
+        ], rebuilt.status
 
-    identity, rebuilt = with_no_version_stated(search_then_rebuild)
+    identity, rebuilt = with_no_admission_policy(search_then_rebuild)
 
     assert (identity["identity_version"], rebuilt) == ("spec1", "succeeded")
     for dataset in (base, derived):

@@ -217,6 +217,7 @@ def _merged_role_pairs(
         return None
     merged = plan_pairs(
         series,
+        share_latest_year=plans[0].share_latest_year,
         members=members,
         years=plans[0].years,
         roles=PlanRoles(bound=bound, role_names=role_names),
@@ -269,6 +270,7 @@ def _merged_standard(
         ):
             return plan_pairs(
                 list(series.values()),
+                share_latest_year=plans[0].share_latest_year,
                 members=_members(plans),
                 years=first.years,
                 scope=first.scope,

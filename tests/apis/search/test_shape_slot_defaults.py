@@ -157,6 +157,7 @@ def _resolve(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=query,

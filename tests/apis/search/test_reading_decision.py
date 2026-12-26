@@ -23,10 +23,10 @@ import pytest
 from dfo_apis.search.families.identity_edit import TableRead
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
     Resolution,
@@ -138,6 +138,7 @@ def _elect_and_decide(
                 date_request=state.date_request,
                 selection=copy.deepcopy(state.scope_selection),
                 facts=ElectionFacts(
+                    identity_version="spec1",
                     coverage=state.coverage,
                     operations=state.operations,
                     excluded=state.excluded_sources,
@@ -784,6 +785,7 @@ def test_a_place_set_settling_on_its_members_reads_with_their_election(
         slot_keys=(),
     )
     state = SimpleNamespace(
+        identity_version="spec1",
         shape_draft=shape,
         bindings=(),
         default_presence=None,
@@ -893,7 +895,12 @@ def test_a_reversed_window_elects_no_reading(
             empty_place_context(),
             date_request=None,
             selection=ScopeState(),
-            facts=ElectionFacts(coverage=cast(Any, None), operations=(), excluded=frozenset()),
+            facts=ElectionFacts(
+                identity_version="spec1",
+                coverage=cast(Any, None),
+                operations=(),
+                excluded=frozenset(),
+            ),
         )
 
     if raises:
@@ -1004,7 +1011,10 @@ def test_a_part_whose_dataset_fixes_the_aid_type_elects_the_bilateral_composite(
         date_request=state.date_request,
         selection=ScopeState(),
         facts=ElectionFacts(
-            coverage=state.coverage, operations=state.operations, excluded=state.excluded_sources
+            identity_version="spec1",
+            coverage=state.coverage,
+            operations=state.operations,
+            excluded=state.excluded_sources,
         ),
     )
 
@@ -1029,7 +1039,10 @@ def test_the_elections_of_one_part_s_reads_share_one_set_of_scope_facts(
 
     monkeypatch.setattr(reading, "choose_provider", choosing)
     facts = ElectionFacts(
-        coverage=state.coverage, operations=state.operations, excluded=state.excluded_sources
+        identity_version="spec1",
+        coverage=state.coverage,
+        operations=state.operations,
+        excluded=state.excluded_sources,
     )
     node, members = state.place, dataclasses.replace(state.place)
 

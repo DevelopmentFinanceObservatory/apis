@@ -16,17 +16,17 @@ from typing import Literal
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL, DEFLATOR_PROJECTED
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
 )
-from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL, DEFLATOR_PROJECTED
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )
@@ -40,7 +40,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.models.terms.statvar import DateRange
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine import same_shape
 from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
@@ -82,6 +82,7 @@ def _parts(
     *,
     graph: FakeGraph,
     mode: Mode,
+    identity_version: IdentityVersion = "spec1",
     materialise_graph: FakeGraphReader | None = None,
     sdmx: FakeSdmxClient | None = None,
 ) -> list[Spec]:
@@ -94,11 +95,16 @@ def _parts(
     )
     if mode == "buffered":
         response = offline_resolve(
-            request, graph=graph, materialise_graph=materialise_graph, sdmx=sdmx
+            request,
+            identity_version=identity_version,
+            graph=graph,
+            materialise_graph=materialise_graph,
+            sdmx=sdmx,
         )
     else:
         events = offline_events(
             request,
+            identity_version=identity_version,
             graph=graph,
             materialise_graph=materialise_graph,
             sdmx=sdmx,
@@ -118,15 +124,24 @@ def _merged_and_resubmitted(
     *,
     graph: FakeGraph,
     mode: Mode,
+    identity_version: IdentityVersion = "spec1",
     materialise_graph: FakeGraphReader | None = None,
     sdmx: FakeSdmxClient | None = None,
 ) -> tuple[Spec, Spec]:
     """The merged answer of `identities`, and the answer a resubmit of its identity alone
     states."""
     clients = {"materialise_graph": materialise_graph, "sdmx": sdmx}
-    first, *rest = _parts(identities, graph=graph, mode=mode, **clients)
+    first, *rest = _parts(
+        identities, graph=graph, mode=mode, identity_version=identity_version, **clients
+    )
     assert all(spec.spec_id == first.spec_id for spec in rest), "the parts did not merge"
-    (alone,) = _parts([first.definition.identity], graph=graph, mode="buffered", **clients)
+    (alone,) = _parts(
+        [first.definition.identity],
+        graph=graph,
+        mode="buffered",
+        identity_version=identity_version,
+        **clients,
+    )
     assert alone.spec_id == first.spec_id
     return first, alone
 
@@ -414,9 +429,10 @@ def test_a_merge_across_places_says_once_who_lacks_the_newer_year(
         resubmit.gender_entry(gender, variables[gender], window="latest", places=places)
         for gender, places in parts
     ]
-    with issuing(2):
+    with admitting(2):
         response = offline_resolve(
             ResolveRequest(input=DatasetResubmitInput(entries=entries)),
+            identity_version=2,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )

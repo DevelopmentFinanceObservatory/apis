@@ -172,7 +172,13 @@ def _pair_plan(
         )
         for r in recipients
     )
-    return PairPlan(members=(SV,), years=plan_years, series=series, declared=NO_DECLARED_POLICIES)
+    return PairPlan(
+        share_latest_year=False,
+        members=(SV,),
+        years=plan_years,
+        series=series,
+        declared=NO_DECLARED_POLICIES,
+    )
 
 
 def _refusal(plan, *, currency: str, rates) -> RateCoverageGapError | None:
@@ -963,7 +969,13 @@ def _flows_plan(pairs: tuple[tuple[str, str], ...]) -> PairPlan:
         )
         for donor, recipient in pairs
     )
-    return PairPlan(members=(SV,), years=None, series=series, declared=NO_DECLARED_POLICIES)
+    return PairPlan(
+        share_latest_year=False,
+        members=(SV,),
+        years=None,
+        series=series,
+        declared=NO_DECLARED_POLICIES,
+    )
 
 
 def test_a_donor_whose_rows_all_went_to_omitted_recipients_needs_no_deflator():
@@ -1096,7 +1108,13 @@ def _latest_series(*facets: Facet) -> PairPlan:
         candidates=facets,
         group=facets,
     )
-    return PairPlan(members=(SV,), years="latest", series=(series,), declared=NO_DECLARED_POLICIES)
+    return PairPlan(
+        share_latest_year=False,
+        members=(SV,),
+        years="latest",
+        series=(series,),
+        declared=NO_DECLARED_POLICIES,
+    )
 
 
 def test_a_latest_read_checks_only_the_facets_holding_the_groups_latest_year():
@@ -1189,7 +1207,13 @@ def _sparse_plan() -> PairPlan:
         candidates=(summary,),
         group=(summary,),
     )
-    return PairPlan(members=(SV,), years=None, series=(series,), declared=NO_DECLARED_POLICIES)
+    return PairPlan(
+        share_latest_year=False,
+        members=(SV,),
+        years=None,
+        series=(series,),
+        declared=NO_DECLARED_POLICIES,
+    )
 
 
 class _DatedFacets:

@@ -8,12 +8,12 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.response import (
-    CandidatesPart,
-    DefinitePart,
-)
 from dfo_apis.search.models.parts.envelope import (
     QueryEcho,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
@@ -116,6 +116,7 @@ def _spec_with(
     equivalent_readings: list[Spec] | None = None,
 ) -> Spec:
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),

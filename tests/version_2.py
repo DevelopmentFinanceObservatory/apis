@@ -9,12 +9,12 @@ from contextvars import ContextVar
 import pytest
 
 from dfo_apis.stores.specs import issued, runtime
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 
 
 @contextmanager
 def version_2_on() -> Generator[None]:
-    """Turn `DFO_V2_IDENTITY` on in the block, and state no version to issue."""
+    """Turn `DFO_V2_IDENTITY` on in the block."""
     with pytest.MonkeyPatch.context() as patched:
         patched.setenv("DFO_V2_IDENTITY", "true")
         runtime.opens_new_definitions.cache_clear()
@@ -24,23 +24,23 @@ def version_2_on() -> Generator[None]:
 
 @contextmanager
 def version_2() -> Generator[None]:
-    """`version_2_on`, issuing version 2 in the block, as a `/v2` request does. A request the
+    """`version_2_on`, admitting version 2 in the block, as a `/v2` request does. A request the
     block sends to `/api` still issues version 1."""
-    with version_2_on(), issuing(2):
+    with version_2_on(), admitting(2):
         yield
 
 
 @contextmanager
-def no_version_stated() -> Generator[None]:
-    """Nothing states the version to issue in the block, as at the edge of a surface: the
+def no_admission_policy() -> Generator[None]:
+    """Leave wire admission unset, as at the edge of a surface: the
     session states version 1 for every test (`tests/conftest.py`). It holds in every thread
     and task, whichever context they copied."""
     with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(issued, "_ISSUED", ContextVar("issued_identity_version"))
+        patched.setattr(issued, "_ADMISSION", ContextVar("identity_admission_version"))
         yield
 
 
-def with_no_version_stated[T](run: Callable[[], T]) -> T:
-    """`run()` in `no_version_stated`."""
-    with no_version_stated():
+def with_no_admission_policy[T](run: Callable[[], T]) -> T:
+    """`run()` in `no_admission_policy`."""
+    with no_admission_policy():
         return run()

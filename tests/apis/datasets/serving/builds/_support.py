@@ -23,6 +23,7 @@ import httpx
 from dfo_apis.datasets.analysis.builds.derived_version import derived_facts
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.serving.builds.facts import STORED_FILE_FORMATS
 from dfo_apis.datasets.serving.builds.publication import (
     WORKING_OBJECT_LIFETIME,
@@ -32,7 +33,6 @@ from dfo_apis.datasets.serving.builds.publication import (
 )
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
-from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.stores.artifacts.named import (
     CopyDiffers,
     ObjectMissing,
@@ -57,7 +57,7 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
+from tests.apis.datasets._statvar_feed import (
     _CSV_HEADER,
     _FACET,
     _STAT_VAR,

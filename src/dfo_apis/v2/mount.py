@@ -11,7 +11,7 @@ HSTS, CORS, compression and the request log) run on `/v2` as they do on v1, and 
 `mount_v2` also sends to the `/v2` app each exact private path it declares
 (`app.state.private_paths`) and every path under a first-party operation prefix it claims
 (`app.state.private_prefixes`): `/internal/presentation/` while the service, datasets or
-components group mounts, and `/internal/graph/` while the graph group mounts. A path under a
+components group mounts, `/internal/graph/` with Graph, and `/internal/search/` with Search. A path under a
 claimed prefix that no route serves answers the `/v2` app's `404 not_found`. The datasets
 group also claims `/v/`, the citation links `GET /v/{cv}` and `GET /v/{cv}/data`, which any
 origin may read (`public_read_paths`). The routers outside `/v2` join by name in
@@ -56,11 +56,11 @@ import dfo_apis.search.runtime.config as search_config
 from dfo_apis.contract import served_openapi_bytes
 from dfo_apis.datasets.admission.classes import install_class_admission
 from dfo_apis.datasets.admission.principals import Principals
-from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
-from dfo_apis.stores.specs.issued import Issuing
+from dfo_apis.stores.specs.issued import IdentityAdmission
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
 from dfo_apis.v2.callers import resolved_caller
 from dfo_apis.v2.datasets import datasets_router
@@ -82,7 +82,7 @@ from dfo_apis.v2.runtime import (
     RuntimeNotStarted,
     open_live_runtime,
 )
-from dfo_apis.v2.search import search_router
+from dfo_apis.v2.search import scope_router, search_router
 from dfo_apis.v2.service import ServedRelease, service_router
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
@@ -98,6 +98,7 @@ if TYPE_CHECKING:
 PREFIX = "/v2"
 PRESENTATION_PREFIX = "/internal/presentation/"
 GRAPH_PREFIX = "/internal/graph/"
+SEARCH_PREFIX = "/internal/search/"
 CITATION_PREFIX = "/v/"
 
 logger = logging.getLogger(__name__)
@@ -119,6 +120,7 @@ _PREFIX_GROUPS: dict[str, frozenset[RouteGroup]] = {
         {RouteGroup.SERVICE, RouteGroup.DATASETS, RouteGroup.COMPONENTS}
     ),
     GRAPH_PREFIX: frozenset({RouteGroup.GRAPH}),
+    SEARCH_PREFIX: frozenset({RouteGroup.SEARCH}),
     CITATION_PREFIX: frozenset({RouteGroup.DATASETS}),
 }
 """The groups whose routes sit under each prefix outside `/v2`: the first-party operations,
@@ -134,6 +136,13 @@ class OperationDeps:
     presentation: Callable[[], DatasetStore]
     legacy_frames: Callable[[], LegacyFrames | None]
     graph_deps: GraphDepsCell | None
+    read_principals: Principals | None = None
+
+    def first_party_reads(self) -> Principals:
+        """Use the running service's grants, or standalone grants for Search and Graph alone."""
+        if self.read_principals is not None and not self.cell.is_set:
+            return self.read_principals
+        return self.principals()
 
     def principals(self) -> Principals:
         """The Datasets runtime's principals.
@@ -155,6 +164,8 @@ OPERATION_ROUTERS: tuple[str, ...] = (
     "component_legacy",
     "dataset_drawing",
     "internal_graph",
+    "explorer",
+    "stated_scope",
     "citation",
 )
 """The routers outside `/v2` the app includes, by name, each while its group mounts
@@ -166,6 +177,8 @@ _OPERATION_GROUPS: dict[str, RouteGroup] = {
     "component_legacy": RouteGroup.COMPONENTS,
     "dataset_drawing": RouteGroup.DATASETS,
     "internal_graph": RouteGroup.GRAPH,
+    "explorer": RouteGroup.GRAPH,
+    "stated_scope": RouteGroup.SEARCH,
     "citation": RouteGroup.DATASETS,
 }
 
@@ -200,12 +213,20 @@ def operation_router(name: str, deps: OperationDeps) -> APIRouter:
             from dfo_apis.v2.datasets import drawing_router
 
             return drawing_router(deps.cell, principals=deps.principals)
+        case "explorer":
+            from dfo_apis.v2.graph import explorer_router
+
+            if deps.graph_deps is None:
+                raise RuntimeError("Graph Explorer needs the Graph surface")
+            return explorer_router(deps.graph_deps, principals=deps.first_party_reads)
+        case "stated_scope":
+            return scope_router(deps.first_party_reads)
         case "internal_graph":
             from dfo_apis.v2.graph import internal_graph_router
 
             if deps.graph_deps is None:
                 raise RuntimeError("the internal graph operations need the Graph surface")
-            return internal_graph_router(deps.graph_deps, principals=deps.principals)
+            return internal_graph_router(deps.graph_deps, principals=deps.first_party_reads)
         case "citation":
             from dfo_apis.v2.citation_links import citation_router
             from dfo_data_tools.platform.runtime.config import PublicSiteSettings
@@ -240,6 +261,7 @@ def build_v2_app(
     datasets: DatasetsRuntime | None = None,
     datasets_deps: object | None = None,
     search_deps: SearchDepsCell | None = None,
+    read_principals: Principals | None = None,
     graph_deps: GraphDepsCell | None = None,
     graph_artifacts: Callable[[], ArtifactStore] | None = None,
     search_answers: AnswerServices | None = None,
@@ -381,7 +403,7 @@ def build_v2_app(
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.offered_routes = ()
-    app.add_middleware(Issuing, version=2)
+    app.add_middleware(IdentityAdmission, version=2)
     app.add_middleware(RequestLine, runtime=cell, release_id=release_id)
     if not shared_class_admission:
         install_class_admission(app)
@@ -396,6 +418,13 @@ def build_v2_app(
             include_routes(app, definitions_router(cell))
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))
+    operation_deps = OperationDeps(
+        cell=cell,
+        presentation=presentation,
+        legacy_frames=saved_frames,
+        graph_deps=graph_deps,
+        read_principals=read_principals,
+    )
     if search_deps is not None and searches:
 
         def store() -> DatasetStore:
@@ -408,6 +437,7 @@ def build_v2_app(
                 search_deps,
                 store=store,
                 checks=edit_checks,
+                principals=operation_deps.first_party_reads,
                 answers=search_answers,
                 allowed_origins=origins,
             ),
@@ -443,16 +473,7 @@ def build_v2_app(
                     allowed_origins=origins,
                 ),
             )
-    include_operations(
-        app,
-        groups,
-        OperationDeps(
-            cell=cell,
-            presentation=presentation,
-            legacy_frames=saved_frames,
-            graph_deps=graph_deps,
-        ),
-    )
+    include_operations(app, groups, operation_deps)
     app.state.private_prefixes = operation_prefixes(groups)
     app.state.route_groups = frozenset(groups)
     app.state.openapi_bytes = served_openapi_bytes(

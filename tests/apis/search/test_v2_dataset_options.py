@@ -24,8 +24,8 @@ from fastapi.testclient import TestClient
 import dfo_apis.v2.answer.described as described_module
 import dfo_apis.v2.options as options_module
 from dfo_apis import contract
-from dfo_apis.search.models.doors.outcomes import NoData
-from dfo_apis.search.models.doors.response import NoDataPart
+from dfo_apis.search.models.outcomes import NoData
+from dfo_apis.search.models.response import NoDataPart
 from dfo_apis.search.models.spec.resolved_facts import (
     ConversionCurrency,
     PriceBasisRoute,
@@ -40,7 +40,7 @@ from dfo_apis.search.runtime.errors import (
     GraphInfraError,
 )
 from dfo_apis.stores.specs import runtime
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import edit_checks
@@ -1233,7 +1233,7 @@ def test_a_counted_option_keeps_its_edit_where_the_place_check_timed_out(
     """The dataset names no place. A page built while its place check timed out counts the
     countries alone, so it states no count, and each option it counted can still be picked."""
     stat_vars = (_RELAX_SEX, _RELAX_AGE)
-    with issuing("spec1"):
+    with admitting("spec1"):
         answered = run(llm=OpenSlotsBindLLM("gender"), **_open_gender_clients(*stat_vars))
     identity = answered.spec.definition.identity.model_dump(mode="json", exclude_none=True)
     stored = stored_definition(identity)

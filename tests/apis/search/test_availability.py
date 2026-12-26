@@ -16,12 +16,12 @@ import pytest
 from dfo_apis.search.families.series.reading_coverage import observed_years
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveRequest,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -128,6 +128,7 @@ class TestFlaggedUnavailableStandard:
         graph = _obs_graph({("sv_b0", _RECIPIENT): 0, ("sv_b1", _RECIPIENT): 0})
 
         result = standard_resolve(
+            identity_version="spec1",
             shape=shape,
             bindings=[],
             entities={"observationAbout": [_RECIPIENT]},
@@ -168,6 +169,7 @@ class TestMemberProbeSiblingHasData:
         graph = _obs_graph({("sv_c0", _RECIPIENT): 0, ("sv_c1", _RECIPIENT): 3})
 
         result = standard_resolve(
+            identity_version="spec1",
             shape=shape,
             bindings=[],
             entities={"observationAbout": [_RECIPIENT]},
@@ -283,6 +285,7 @@ class TestMemberProbeRunsNearestReal:
         result = asyncio.run(
             resolve_variable(
                 "female population of zeta",
+                identity_version="spec1",
                 entities=["Zeta"],
                 date_request=None,
                 detect_query=self._DETECT_QUERY,
@@ -325,6 +328,7 @@ class TestMemberProbeRunsNearestReal:
         result = asyncio.run(
             resolve_variable(
                 "female population of zeta",
+                identity_version="spec1",
                 entities=["Zeta"],
                 date_request=None,
                 detect_query=self._DETECT_QUERY,
@@ -404,6 +408,7 @@ class TestEntityLessDefiniteConfidenceFreshPath:
         result = asyncio.run(
             resolve_variable(
                 self._QUERY,
+                identity_version="spec1",
                 entities=[],
                 date_request=None,
                 detect_query=self._QUERY,
@@ -434,6 +439,7 @@ class TestEntityLessDefiniteConfidenceFreshPath:
         result = asyncio.run(
             resolve_variable(
                 query,
+                identity_version="spec1",
                 entities=[],
                 date_request=None,
                 detect_query=query,
@@ -484,6 +490,7 @@ class TestEntityLessDefiniteConfidenceResubmitPath:
         )
 
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(

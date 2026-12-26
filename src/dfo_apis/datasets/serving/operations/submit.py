@@ -16,20 +16,18 @@ when they differ from `member_dcids`, so a row never records one member set and 
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import cast
 
 from dfo_apis.datasets.admission.admission import refuse_async_over_ceiling
 from dfo_apis.datasets.admission.background_admission import admission_headroom
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch, dispatch_if_due
 from dfo_apis.datasets.serving.operations.store import Operation, OperationStore
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id
-from dfo_apis.datasets.wire.models.mint import MintOptions
-from dfo_apis.datasets.wire.schema import OperationEnvelope, OperationResource
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 # The shortest poll interval an operation advertises, and the refresh door's fixed retry interval.
@@ -159,40 +157,13 @@ def poll_interval_ms(operation: Operation, *, now: datetime) -> int:
     return min(OPERATION_POLL_MAX_MS, max(OPERATION_SUBMIT_RETRY_AFTER_MS, age_ms // 4))
 
 
-def retry_after_headers(envelope: OperationEnvelope) -> dict[str, str]:
-    """The `Retry-After` header for `envelope`: its `retry_after_ms` in whole seconds, rounded
-    up. A done envelope has no `retry_after_ms` and does not get any header."""
-    if envelope.retry_after_ms is None:
-        return {}
-    return {"Retry-After": str(math.ceil(envelope.retry_after_ms / 1000))}
-
-
-def operation_submitted_resource(submitted: OperationSubmitted) -> OperationResource:
-    """Builds the 202 resource from the operation state the submission recorded, which may be a
-    running or failed row it joined, paced from the row's age on the store's clock when the
-    store read it (`Operation.read_at`). Progress stays unset in the submit response and
-    appears on polls.
-    """
-    operation = submitted.operation
-    return OperationResource(
-        operation=OperationEnvelope(
-            operation_id=operation.id,
-            status=operation.state,
-            poll=f"/api/datasets/operations/{operation.id}",
-            retry_after_ms=poll_interval_ms(operation, now=operation.read_at),
-        )
-    )
-
-
 __all__ = [
     "OPERATION_POLL_MAX_MS",
     "OPERATION_SUBMIT_RETRY_AFTER_MS",
     "OperationSubmitted",
     "member_dcids",
-    "operation_submitted_resource",
     "poll_interval_ms",
     "request_identity_member_dcids",
     "request_identity_subject_id",
-    "retry_after_headers",
     "submit_over_budget",
 ]

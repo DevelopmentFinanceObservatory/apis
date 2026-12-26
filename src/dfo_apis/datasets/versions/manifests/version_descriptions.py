@@ -36,6 +36,7 @@ from typing import Final
 
 from pydantic import MISSING, BaseModel, JsonValue
 
+from dfo_apis.datasets.models.options import GroupbyOptions
 from dfo_apis.datasets.versions.manifests.description_record import (
     PublishedFrameFacts,
     collapsed_record,
@@ -47,7 +48,6 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
     named_refs,
     with_labels,
 )
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions
 from dfo_apis.datasets.wire.records.versions import (
     DescriptionDiverges,
     LateFields,

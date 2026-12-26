@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -79,6 +79,7 @@ class TestUnresolvedDenominatorPromote:
             identity=make_identity(_UNRESOLVED_SHAPE, entities=entities),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_graph_with_unresolved_sv(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -114,6 +115,7 @@ class TestUnresolvedDenominatorShapeDraftFlag:
             identity=make_identity(_UNRESOLVED_SHAPE, entities=entities),
         )
         resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_graph_with_unresolved_sv(),
             sdmx=FakeSdmxClient(observations={}, availability={}),

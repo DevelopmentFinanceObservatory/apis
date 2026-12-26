@@ -4,7 +4,7 @@ The worker admits the operation itself, then calls `current.serve_current` with 
 so the sync budget is not checked again and no `OperationSubmitted` is raised. The head rule is
 the doors': a current head that has the request's rendering answers with no fetch, and a
 rebuild records the version and advances the head, so the next GET of the dataset is a head
-hit. It reuses the request resolver from `dfo_apis.datasets.doors.minting.definition`, which resolves the
+hit. It reuses the request resolver from `dfo_apis.datasets.execution.definition`, which resolves the
 operation's subject to its served definition. A definition resolves its members as the door
 does, from the identity alone. When they differ from the `member_dcids` its
 operation stored, the graph changed after submission: the row fails retryable with
@@ -75,12 +75,14 @@ from dfo_apis.datasets.admission.admission import (
     refuse_async_over_ceiling,
     sync_estimate,
 )
-from dfo_apis.datasets.doors.minting.definition import (
+from dfo_apis.datasets.execution.definition import (
     classify_definition_exception,
     resolve_spec_requests,
 )
 from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
 from dfo_apis.datasets.identities.adapter import family_basis, identity_composite
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import artifact_rendering_keys
 from dfo_apis.datasets.runtime.timings import collecting, door_call
 from dfo_apis.datasets.serving.heads.current import (
@@ -137,11 +139,9 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import (
     refill_target,
 )
 from dfo_apis.datasets.serving.reads.snapshots import rendering_servable
-from dfo_apis.datasets.wire.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.records.versions import HeadFence, HeadFenceLost
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import ArtifactInventoryError, ArtifactWriteError
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot

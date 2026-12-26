@@ -25,10 +25,10 @@ from dataclasses import dataclass
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING, servable_frame_location
 from dfo_apis.datasets.serving.builds import frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
+from dfo_apis.datasets.store_errors import store_answering
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
-from dfo_apis.datasets.wire.refusals.store_errors import store_answering
 from dfo_apis.presentation.frames.admission import io_failure
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.named import ObjectMissing

@@ -14,8 +14,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-import search.engine.app as search_app_module
-from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
+import search.engine.v1.routes as search_app_module
+from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 from dfo_apis.search.models.spec.spec_id import collecting_offers
 from dfo_apis.search.models.terms.dataset_ref import offered_refs
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering

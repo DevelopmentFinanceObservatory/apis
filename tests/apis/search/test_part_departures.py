@@ -11,16 +11,16 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
-from dfo_apis.search.models.doors.response import (
-    Part,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, RETRIEVAL_SCORE_WEAK
+from dfo_apis.search.models.request import (
+    Operation,
+)
+from dfo_apis.search.models.response import (
+    Part,
+)
 from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
 )

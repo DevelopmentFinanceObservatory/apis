@@ -87,6 +87,7 @@ from dfo_apis.search.retrieval.units.conversion import (
 )
 from dfo_apis.search.scope.composite import served_groups, unconverted_components
 from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, MASK_WORD_BITS
 
@@ -599,7 +600,10 @@ def converted_headline(
 
 
 def composite_facts(
-    coverage: CoverageSnapshot, *, catalogue: ConversionCatalogue | None
+    coverage: CoverageSnapshot,
+    *,
+    catalogue: ConversionCatalogue | None,
+    identity_version: IdentityVersion,
 ) -> ScopeFacts:
     """The facts a composite answer's components are read with: the release's code index,
     `coverage`, and the years each component's rows keep under the composite's unit request
@@ -614,7 +618,9 @@ def composite_facts(
             return None  # A missing rate refuses, so this conversion leaves no row out.
         return coverage_kept_years(conversion, names)
 
-    return ScopeFacts(index=get_index(), coverage=coverage, kept_years=kept)
+    return ScopeFacts(
+        identity_version=identity_version, index=get_index(), coverage=coverage, kept_years=kept
+    )
 
 
 def composite_deflator_omissions(

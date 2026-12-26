@@ -17,6 +17,7 @@ import dfo_apis.app as dfo_apis_app
 import dfo_apis.search.runtime.config as search_config
 import dfo_apis.v2.mount as v2_mount
 import search.engine.app as search_app
+from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.limits.prices import PRICES, UnpricedModel
 from dfo_apis.v2.mount import (
@@ -33,7 +34,7 @@ from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, SearchDepsCell
-from tests.apis.v2.support import fake_graph_checks
+from tests.apis.v2.support import WITH_V1, fake_graph_checks
 
 _SETTINGS = (
     "DFO_V2_MOUNT_SERVICE",
@@ -62,6 +63,7 @@ def composed(monkeypatch: pytest.MonkeyPatch):
     def _fake_search_surface(**kwargs: object):
         graph = FakeGraph()
         return search_surface(
+            with_doors=WITH_V1,
             graph=graph,
             resolver=make_resolver(graph),
             llm=FakeLLM(),
@@ -75,7 +77,7 @@ def composed(monkeypatch: pytest.MonkeyPatch):
     for name in (*_SETTINGS, "DFO_WORKER_SURFACE", "DFO_WARM_BEFORE_READY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
-    return dfo_apis_app.create_app
+    return lambda: dfo_apis_app.create_app(with_doors=WITH_V1)
 
 
 def _checked_by_fake_graph(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -187,7 +189,7 @@ def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
         cells.append(kwargs.get("search_deps"))
         return build(*args, **kwargs)
 
-    # The Search surface's request scope, which v1 Search requests bind, records each entry.
+    # The Search surface's request scope records the v2 binding.
     scoped: list[bool] = []
     request_scope = search_app._request_scope
 
@@ -208,7 +210,7 @@ def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
             return deps
 
     with TestClient(app) as client:
-        assert client.get("/api/search/json-schema").status_code == 200
+        assert client.get("/api/search/json-schema").status_code == (200 if WITH_V1 else 404)
         assert scoped == [True]
         published = getattr(app.state, SEARCH_DEPS_SLOT.name)
         assert cell.get() is published
@@ -385,7 +387,7 @@ def test_the_operations_are_unreachable_with_their_groups_unmounted() -> None:
         ([RouteGroup.DATASETS], {PRESENTATION_PREFIX, CITATION_PREFIX}),
         ([RouteGroup.COMPONENTS], {PRESENTATION_PREFIX}),
         ([RouteGroup.GRAPH], {GRAPH_PREFIX}),
-        ([RouteGroup.SEARCH, RouteGroup.JOBS], set()),
+        ([RouteGroup.SEARCH, RouteGroup.JOBS], {"/internal/search/"}),
     ],
 )
 def test_each_group_claims_the_prefix_of_its_operations(groups, prefixes) -> None:
@@ -576,6 +578,20 @@ def test_a_group_that_is_off_leaves_its_paths_out(monkeypatch) -> None:
         "/v2/graph/node/members",
         "/internal/graph/nodes",
         "/internal/graph/names",
+        *{
+            f"/internal/graph/schema{suffix}"
+            for suffix in (
+                "",
+                "/terms",
+                "/terms/un_system",
+                "/usage",
+                "/usage/base",
+                "/usage/un_system",
+                "/node",
+                "/check",
+                "/search",
+            )
+        },
     }
     assert graph <= every.keys()
     assert every.keys() - paths.keys() == graph
@@ -634,3 +650,103 @@ def test_a_foreign_origin_is_refused_before_the_content_type(monkeypatch, method
         headers={"Origin": "https://elsewhere.example", "Content-Type": "text/plain"},
     )
     assert (response.status_code, response.json()["code"]) == (403, "forbidden")
+
+
+def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_path):
+    from tests.search_catalogue.support import publish_catalogue
+
+    _checked_by_fake_graph(monkeypatch)
+    principals = Principals(
+        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("pin", Grant.pin))
+    )
+    monkeypatch.setattr(v2_mount.OperationDeps, "first_party_reads", lambda self: principals)
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    monkeypatch.setenv("SEARCH_CATALOGUE_URI", tmp_path.as_uri())
+    published = publish_catalogue(tmp_path.as_uri())
+    path = "/internal/search/catalogue"
+    with TestClient(composed()) as client:
+        control = client.get("/api/search/catalogue")
+        assert control.status_code == (200 if WITH_V1 else 404)
+        unauthenticated = client.get(path, params={"place": "bad"})
+        assert (unauthenticated.status_code, unauthenticated.json()["code"]) == (
+            401,
+            "unauthenticated",
+        )
+        forbidden = client.get(path, headers={"x-dfo-principal": "pin"}, params={"place": "bad"})
+        assert (forbidden.status_code, forbidden.json()["code"]) == (403, "forbidden")
+        assert client.get("/v2/search/catalogue").status_code == 404
+        response = client.get(path, headers={"x-dfo-principal": "refresh"})
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        if WITH_V1:
+            assert response.content == control.content
+        body = response.json()
+        assert body["catalogue_version"] == published.catalogue_version
+        assert body["counts"] == published.counts.model_dump(mode="json")
+        assert body["examples"] == [
+            example.model_dump(mode="json", exclude={"id"}) for example in published.examples
+        ]
+        for place in ("country/KEN", "country/TUV"):
+            params = {"place": place}
+            scoped = client.get(path, params=params, headers={"x-dfo-principal": "refresh"})
+            assert scoped.status_code == 200
+            if WITH_V1:
+                assert scoped.content == client.get("/api/search/catalogue", params=params).content
+            body = scoped.json()
+            fixture = published.places[place]
+            assert body["catalogue_version"] == published.catalogue_version
+            assert body["counts"] == fixture.counts.model_dump(mode="json")
+            expected = (
+                [
+                    {
+                        "text": "Population of Kenya",
+                        "template": "Population of {place}",
+                        "stat_var": "Count_Person",
+                        "place": "country/KEN",
+                    }
+                ]
+                if place == "country/KEN"
+                else []
+            )
+            assert body["examples"] == expected
+        invalid = client.get(
+            path, params={"place": "country/ZZZ"}, headers={"x-dfo-principal": "refresh"}
+        )
+        assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
+
+
+def test_search_catalogue_without_a_build_refuses(composed, monkeypatch):
+    _checked_by_fake_graph(monkeypatch)
+    principals = Principals(
+        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("pin", Grant.pin))
+    )
+    monkeypatch.setattr(v2_mount.OperationDeps, "first_party_reads", lambda self: principals)
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    monkeypatch.delenv("SEARCH_CATALOGUE_URI", raising=False)
+    with TestClient(composed()) as client:
+        response = client.get("/internal/search/catalogue", headers={"x-dfo-principal": "refresh"})
+        assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "",
+        "/terms",
+        "/terms/un_system",
+        "/usage",
+        "/usage/base",
+        "/usage/un_system",
+        "/node?id=country/KEN",
+        "/check",
+        "/search",
+    ],
+)
+def test_graph_explorer_requires_a_grant_before_validating_requests(monkeypatch, suffix):
+    principals = Principals(header="x-dfo-principal", secrets=(("reader", Grant.refresh),))
+    monkeypatch.setattr(v2_mount.OperationDeps, "principals", lambda self: principals)
+    client = TestClient(_every_group(monkeypatch), raise_server_exceptions=False)
+    response = client.request(
+        "POST" if suffix == "/check" else "GET", "/internal/graph/schema" + suffix
+    )
+    assert (response.status_code, response.json()["code"]) == (401, "unauthenticated")

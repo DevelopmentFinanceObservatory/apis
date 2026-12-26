@@ -175,6 +175,7 @@ async def _un_answer(options: EngineOptions) -> RegionResult:
     graph = _un_answer_graph()
     return await resolve_variable(
         _QUERY,
+        identity_version="spec1",
         entities=["Kenya"],
         date_request=None,
         detect_query=_QUERY,

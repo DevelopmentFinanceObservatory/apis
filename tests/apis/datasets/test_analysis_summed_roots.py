@@ -20,6 +20,7 @@ import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_apis.datasets import store_errors
 from dfo_apis.datasets.admission import (
     ledger,
     pricing,
@@ -59,8 +60,9 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.doors.computed import analysis as analysis_door
 from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.minting import definition
+from dfo_apis.datasets.execution.deps import DepsCell
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render import render_and_store, renditions, streaming
 from dfo_apis.datasets.render import reshape as render_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -77,11 +79,7 @@ from dfo_apis.datasets.serving.reads import stored_reads
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage import version_store as version_store_module
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records import versions as versions_module
-from dfo_apis.datasets.wire.refusals import (
-    store_errors,
-)
 from dfo_apis.maintenance import frame1_backfill
 from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames, NewestPending
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError

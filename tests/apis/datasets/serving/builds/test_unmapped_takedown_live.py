@@ -19,9 +19,9 @@ from dfo_spec_kit import identity
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, V2Ids, import_base, v2_ids
 from dfo_apis.datasets.serving.builds.keeping import import_refusal
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionWrite
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import upkeep
 from dfo_apis.search.families.dataset_content import (
     lookup_names,
@@ -38,7 +38,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     SnapshotRevoked,
 )
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.runtime import (
     import_search_query,
     registry_bytes,
@@ -477,7 +477,7 @@ def _under_every_id(definition: Mapping[str, Any]) -> dict[str, BaseIdentity]:
         "named": {**query, "facets": source},
     }.items():
         document = registry_projection(json.loads(registry_bytes(stated)), "2")
-        with issuing(2):
+        with admitting(2):
             identities[way] = BaseIdentity.model_validate(document)
     return identities
 
@@ -629,7 +629,7 @@ def _on_v2(definition: Mapping[str, Any], source: str | None = None) -> tuple[st
     canonical = registry_bytes(stated)
     dataset = identity.mint_spec_id(canonical)
     _v2_dataset(dataset, canonical)
-    with issuing(2):
+    with admitting(2):
         return dataset, BaseIdentity.model_validate(registry_projection(json.loads(canonical), "2"))
 
 

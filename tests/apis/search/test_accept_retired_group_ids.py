@@ -11,7 +11,7 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityPayload,
@@ -79,6 +79,7 @@ def _identity():
     _spec_id, identity = build_spec_identity(
         PERSON_COUNT_SHAPE,
         [],
+        identity_version="spec1",
         entities=[subject_entity(dcid) for dcid in _G7],
         open_roles=(),
         requested_window=None,
@@ -90,6 +91,7 @@ def _resubmit(group: EntityGroup):
     identity = _identity()
     graph = FakeGraph(nodes=_NODES, obs=_OBS)
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": group}),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -137,6 +139,7 @@ def test_a_retired_group_id_on_a_posted_candidate_is_refused_at_that_candidates_
             resolve_candidates_entry(
                 3,
                 entry,
+                identity_version="spec1",
                 graph=graph,
                 sdmx=FakeSdmxClient(observations={}, availability={}),
                 materialise_graph=walk_options(graph).materialise_graph,

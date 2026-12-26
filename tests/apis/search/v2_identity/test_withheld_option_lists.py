@@ -34,19 +34,23 @@ from tests.apis.search.test_withheld_option_lists import (
     Listed,
     _place,
     converting,
-    doors,
     listed_page,
+    option_doors,
     pytestmark,
 )
 from tests.apis.v2.options_support import edit_of
 
 __all__ = [
     "converting",
-    "doors",
     "no_families",
     "pytestmark",
     "rig",
 ]
+
+
+@pytest.fixture
+def doors(monkeypatch: pytest.MonkeyPatch) -> Doors:
+    return option_doors(monkeypatch, identity_version=2)
 
 
 def _public(spec: Spec) -> dict:

@@ -408,7 +408,7 @@ def elected_components(identity: BaseIdentity, *, facts: ScopeFacts) -> list[Ser
     observation groups of its one component, counted before any conversion, as a build elects
     before it converts."""
     document = identity.model_dump(mode="json", exclude_none=True)
-    if follows_latest_year(identity):
+    if follows_latest_year(identity, identity_version=facts.identity_version):
         (line,) = served_components(document, facts=replace(facts, kept_years=None))
         year = elected_year({year: line.years.counts.get(year, 0) for year in line.served})
         if year is not None:
@@ -1123,7 +1123,9 @@ def composite_download(
     leave that member's rows out. A zero-filling component's members count one row per cell
     whether or not the snapshot contains them. None for a `latest` window no mint of a
     composite serves (`follows_latest_year`)."""
-    if identity.requested_window.kind == "latest" and not follows_latest_year(identity):
+    if identity.requested_window.kind == "latest" and not follows_latest_year(
+        identity, identity_version=facts.identity_version
+    ):
         return None
     licence = _shared_licence(served)
     coverage = facts.coverage.index

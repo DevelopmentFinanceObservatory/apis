@@ -12,9 +12,10 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.spec import Slot
 from dfo_apis.search.runtime.answer_profile import current
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.describe import describe_resolution
@@ -125,7 +126,8 @@ def test_a_v2_describe_counts_the_other_values_of_a_bound_slot(monkeypatch: pyte
     stored, deps, _ = _graph_walked_dataset(monkeypatch)
 
     assert not current().counts_bound_options
-    resolution = asyncio.run(describe_resolution(stored, context=deps, option_coverage=True))
+    with admitting(2):
+        resolution = asyncio.run(describe_resolution(stored, context=deps, option_coverage=True))
 
     (part,) = resolution.parts
     assert isinstance(part, DefinitePart), part
@@ -161,16 +163,17 @@ def test_a_role_asks_the_graph_for_a_slots_other_values_only_where_it_lists_them
         monkeypatch.setattr(module, "_maybe_enrich_slot_options", recorded)
     monkeypatch.setattr(described, "_stored_definition", lambda _store, _id, *, deadline: stored)
 
-    listing = asyncio.run(
-        _role_listing(
-            stored.spec_id,
-            role,
-            currency=None,
-            deps=deps,
-            store=cast(Any, None),
-            parts=described.DescribedParts(),
+    with admitting(2):
+        listing = asyncio.run(
+            _role_listing(
+                stored.spec_id,
+                role,
+                currency=None,
+                deps=deps,
+                store=cast(Any, None),
+                parts=described.DescribedParts(),
+            )
         )
-    )
 
     # The sample of `age`, and the other values of `gender`.
     assert len(reader.samples) == (2 if asked else 0)

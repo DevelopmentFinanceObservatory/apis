@@ -21,8 +21,8 @@ from collections.abc import Collection, Sequence
 
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, type_column
 from dfo_apis.datasets.frames.party_totals import YEARS_DIMENSION
-from dfo_apis.datasets.wire.models.manifest import CoverageModel
-from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.models.manifest import CoverageModel
+from dfo_apis.datasets.models.options import MintOptions
 
 __all__ = [
     "KIND_COLUMNS",

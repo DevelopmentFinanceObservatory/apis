@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
@@ -93,6 +93,7 @@ def _edited_identity(slots: list[Slot]):
     return build_spec_identity(
         PERSON_COUNT_SHAPE,
         slots,
+        identity_version="spec1",
         entities=[subject_entity(_ENTITY_DCID)],
         open_roles=(),
     )[1]
@@ -224,6 +225,7 @@ class TestPureNarrow:
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -244,6 +246,7 @@ class TestPureNarrow:
             identity=_edited_identity([binding_set_slot, *_WHERE_SLOTS]),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -277,6 +280,7 @@ class TestPureNarrow:
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -303,6 +307,7 @@ class TestPureNarrow:
             identity=_edited_identity([gender_slot, place_slot, *_WHERE_SLOTS]),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -329,6 +334,7 @@ class TestPureNarrow:
             identity=_edited_identity([gender_slot, place_slot, *_WHERE_SLOTS]),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -355,6 +361,7 @@ class TestUnchangedSetSurvives:
             identity=_edited_identity([binding_set_slot, *_WHERE_SLOTS]),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -385,6 +392,7 @@ class TestUnchangedSetSurvives:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -408,6 +416,7 @@ class TestUnchangedSetSurvives:
             identity=_edited_identity([_unbound_slot("how", "gender", "gender"), *_WHERE_SLOTS]),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -434,6 +443,7 @@ class TestUnchangedSetSurvives:
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -463,6 +473,7 @@ class TestShapeLabel:
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -499,6 +510,7 @@ class TestShapeLabel:
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -525,6 +537,7 @@ class TestShapeLabel:
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_narrow_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),

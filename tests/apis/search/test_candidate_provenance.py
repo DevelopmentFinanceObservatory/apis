@@ -15,6 +15,7 @@ import pytest
 
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.stores.specs.issued import IdentityVersion
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.binding.test_candidates_member_count_ordering import (
     EXTRA_SV1,
@@ -152,11 +153,14 @@ def _graph(query: str) -> FakeGraph:
     return FakeGraph(nodes=_NODES, detect=detect, resolve={"Kenya": E2E_KEN_DCID}, obs=_OBS)
 
 
-def run(query: str, llm, *, binder: Binder | None = None):
+def run(
+    query: str, llm, *, identity_version: IdentityVersion = "spec1", binder: Binder | None = None
+):
     graph = _graph(query)
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version=identity_version,
             entities=["Kenya"],
             date_request=None,
             detect_query=query,

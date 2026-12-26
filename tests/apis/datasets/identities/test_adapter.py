@@ -20,18 +20,18 @@ from dfo_apis.datasets.identities.adapter import (
 )
 from dfo_apis.datasets.identities.shape import StatVarShape, resolve_shape
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery
-from dfo_apis.datasets.wire.codes.materialise import (
-    CurrencyRoleUndeclared,
-    InvalidRoleRef,
-    RoleIncompatible,
-    SpecNotExportable,
-)
-from dfo_apis.datasets.wire.models.mint import (
+from dfo_apis.datasets.models.options import (
     FacetRefBinding,
     Scope,
     WindowAll,
     WindowLatest,
     WindowRange,
+)
+from dfo_apis.datasets.wire.codes.materialise import (
+    CurrencyRoleUndeclared,
+    InvalidRoleRef,
+    RoleIncompatible,
+    SpecNotExportable,
 )
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.stores.specs.identity import recompute_identity

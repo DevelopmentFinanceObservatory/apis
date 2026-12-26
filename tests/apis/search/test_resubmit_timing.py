@@ -9,7 +9,7 @@ import itertools
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
@@ -135,6 +135,7 @@ def _patch_promote_now_ms(monkeypatch, tick: itertools.count) -> None:
 
 def test_standard_promote_resubmit_with_coverage_populates_materialise_answer_options():
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=_standard_promote_input(),
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
@@ -154,6 +155,7 @@ def test_standard_promote_resubmit_probes_option_coverage_only_when_asked(
 ):
     graph, sdmx = member_walk_reader(), FakeSdmxClient()
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=_uncounted_menu_identity()),
         graph=FakeGraph(),
         sdmx=sdmx,
@@ -174,6 +176,7 @@ def test_standard_promote_resubmit_times_every_phase(monkeypatch):
     _patch_promote_now_ms(monkeypatch, tick)
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=_standard_promote_input(),
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
@@ -224,6 +227,7 @@ def test_standard_promote_resubmit_books_its_whole_wall_time(monkeypatch):
     monkeypatch.setattr(resubmit_promote, "now_ms", lambda: clock[0])
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=_standard_promote_input(),
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
@@ -253,6 +257,7 @@ def test_standard_promote_early_no_data_exit_times_ran_phases(monkeypatch):
     )
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
@@ -278,6 +283,7 @@ def test_window_no_observations_answer_times_every_ran_phase(monkeypatch):
 
     inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
         sdmx=FakeSdmxClient(observations={}, availability={}),

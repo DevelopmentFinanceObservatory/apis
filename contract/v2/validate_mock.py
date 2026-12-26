@@ -332,6 +332,24 @@ def run_probes(base: str, world: str) -> None:
         job = call("POST", f"/v2/datasets/{ids['job202']}/versions", json={}, headers=TOKEN)
         call("GET", f"/v2/jobs/{job.json()['id']}")
         call("GET", "/v2/graph/node", params={"id": ["country/KEN", "country/NOWHERE"]})
+        call("GET", "/internal/graph/schema")
+        call("GET", "/internal/graph/schema/terms")
+        call("GET", "/internal/graph/schema/terms/un_system")
+        call("GET", "/internal/graph/schema/usage")
+        call("GET", "/internal/graph/schema/usage/base")
+        call("GET", "/internal/graph/schema/usage/un_system")
+        call("GET", "/internal/graph/schema/node?id=country/KEN")
+        call("POST", "/internal/graph/schema/check", json={"rows": []})
+        call("GET", "/internal/graph/schema/search?q=Kenya")
+        catalogue = "/internal/search/catalogue"
+        proof = {"X-DFO-Principal": "trial-refresh"}
+        assert call("GET", catalogue).status_code == 401
+        assert call("GET", catalogue, headers=proof).status_code == 200
+        place = call("GET", catalogue, headers=proof, params={"place": "country/KEN"})
+        assert place.status_code == 200 and place.json()["counts"]["variables"] == 1
+        scope = "/internal/search/stated-scope"
+        assert call("POST", scope, json={"texts": []}).status_code == 401
+        assert call("POST", scope, headers=proof, json={"texts": []}).status_code == 403
         call("GET", "/v2/graph/node", params={"name": "Kenya"})
         call("GET", "/v2/graph/node", params={"kind": "place"})
         call("GET", "/v2/graph/node/detail", params={"id": "country/KEN"})

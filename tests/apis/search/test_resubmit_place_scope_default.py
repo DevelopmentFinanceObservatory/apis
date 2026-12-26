@@ -11,12 +11,12 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.families.values.measure_families import synthetic_shape_for_identity
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
 )
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
 from dfo_apis.search.render.parts.assumptions import assumptions_for
@@ -127,6 +127,7 @@ def test_no_where_slot_resubmit_is_definite_with_bulk_series():
         scope_availability=graph.scope_availability,
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=entity_less_input(),
         graph=graph,
         sdmx=sdmx,
@@ -181,6 +182,7 @@ def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
     monkeypatch.setattr(default_presence, "read_default_presence", _unsettled_read)
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=entity_less_input(),
         graph=graph,
         sdmx=sdmx,
@@ -203,6 +205,7 @@ def test_no_where_slot_resubmit_no_country_has_data_reports_no_observations():
     a fabricated definite from StatVar existence alone."""
     graph = FakeGraph(nodes=NODES, obs={}, children=EARTH_CHILDREN)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=entity_less_input(),
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -246,6 +249,7 @@ def test_no_where_slot_resubmit_earth_only_data_resolves_worldwide():
         observations={}, availability={}, scope_availability=graph.scope_availability
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=entity_less_input(),
         graph=graph,
         sdmx=sdmx,
@@ -320,6 +324,7 @@ def test_a_resubmitted_total_and_its_part_are_scoped_over_the_total_their_mint_s
     base_identity = make_identity(_SHAPE, [unbound_slot("how", "gender", "gender")], entities=[])
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=base_identity,
         ),
@@ -351,6 +356,7 @@ def test_a_resubmit_leaving_the_part_open_answers_the_total_its_mint_serves():
     )
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=base_identity,
         ),
@@ -474,6 +480,7 @@ def test_a_resubmitted_member_is_counted_and_grounded_at_its_own_scope():
     )
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=base_identity,
         ),

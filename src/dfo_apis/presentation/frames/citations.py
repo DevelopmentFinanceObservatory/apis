@@ -25,12 +25,12 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from dfo_apis.datasets.analysis.derived import recipe_citation
+from dfo_apis.datasets.models.manifest import CitationModel
 from dfo_apis.datasets.versions.manifests.manifest import (
     HEALED_FIELDS,
     build_citation,
     citation_healed_from,
 )
-from dfo_apis.datasets.wire.models.manifest import CitationModel
 from dfo_apis.presentation.frames.refs import DERIVED_SPEC_PREFIX
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
 from dfo_data_tools.datacommons.graph.errors import GraphReadError

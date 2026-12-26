@@ -24,7 +24,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import WholeRequest
+from dfo_apis.search.models.request import WholeRequest
 from dfo_apis.search.models.spec.scope import DerivedWhole, PartScope
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import ScopeAxis
@@ -156,7 +156,7 @@ def stored_whole(
     is `base` described as stored (`stored_scope.StoredScope.compile`), and the whole
     derives over the records, facts and stored options that scope is built over. Call it with
     the release bound."""
-    stored = read_stored_scope(base, coverage=coverage)
+    stored = read_stored_scope(base, coverage=coverage, identity_version=2)
     part = stored.compile()
     assert isinstance(part, PartScope), "a stored scope posts no entry to refuse"
     records, facts = stored.records, stored.facts

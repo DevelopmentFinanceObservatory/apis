@@ -122,6 +122,7 @@ from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     GraphInfraError,
 )
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places, unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -1341,6 +1342,7 @@ def _maybe_enrich_slot_options(
     bindings: list[SlotBindingDraft],
     slot_options: list[SlotOptions],
     *,
+    identity_version: IdentityVersion,
     entities: Mapping[str, list[str]],
     open_axes: frozenset[RoleAxis],
     date_request: DateRequest | None,
@@ -1376,6 +1378,7 @@ def _maybe_enrich_slot_options(
         member_facts, _index_sourced = shape_member_facts(shape_draft, query)
         menus = [slot_options[i] for i in pending]
         probed = standard_option_coverage(
+            identity_version=identity_version,
             shape=shape_draft,
             slot_options=menus,
             entities=entities,
@@ -1464,6 +1467,7 @@ def _stream_slot_options_events(
     bindings: list[SlotBindingDraft],
     slot_options: list[SlotOptions],
     *,
+    identity_version: IdentityVersion,
     entities: Mapping[str, list[str]],
     open_axes: frozenset[RoleAxis],
     date_request: DateRequest | None,
@@ -1494,6 +1498,7 @@ def _stream_slot_options_events(
             shape_draft,
             bindings,
             slot_options,
+            identity_version=identity_version,
             entities=entities,
             open_axes=open_axes,
             date_request=date_request,
@@ -1575,6 +1580,7 @@ def _launch_slot_options_task(
     bindings: list[SlotBindingDraft],
     slot_options: list[SlotOptions],
     *,
+    identity_version: IdentityVersion,
     entities: Mapping[str, list[str]],
     open_axes: frozenset[RoleAxis],
     date_request: DateRequest | None,
@@ -1601,6 +1607,7 @@ def _launch_slot_options_task(
             shape_draft,
             bindings,
             slot_options,
+            identity_version=identity_version,
             entities=entities,
             open_axes=open_axes,
             date_request=date_request,
@@ -1909,6 +1916,7 @@ _SlotOptionsProbe = tuple[
 async def _gather_slot_options_events(
     probes: list[_SlotOptionsProbe],
     *,
+    identity_version: IdentityVersion,
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     materialise_graph: GraphReader | None,
@@ -1927,6 +1935,7 @@ async def _gather_slot_options_events(
                 shape,
                 bindings,
                 raw_options,
+                identity_version=identity_version,
                 entities=entities,
                 open_axes=open_axes,
                 date_request=date_request,

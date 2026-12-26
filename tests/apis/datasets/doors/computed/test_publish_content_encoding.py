@@ -56,7 +56,7 @@ from dfo_apis.datasets.doors.computed.publish import (
     publish_charge,
     publish_decoded_cap,
 )
-from dfo_apis.datasets.doors.deps import Deps, build_ledger
+from dfo_apis.datasets.execution.deps import Deps, build_ledger
 from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings

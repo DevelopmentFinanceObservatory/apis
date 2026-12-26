@@ -67,6 +67,7 @@ def test_same_shape_multislot_residual_warns():
 
     def _two_slot_spec(val_a: str, val_b: str):
         return build_spec(
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),
@@ -91,7 +92,7 @@ def test_same_shape_multislot_residual_warns():
     r1 = region_result(spec_1, "var 1", earliest_index=0)
     r2 = region_result(spec_2, "var 2", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r1, r2])
+    effective, residual = collapse_same_shape([r1, r2], identity_version="spec1")
 
     # SAME_SHAPE_MULTISLOT: first stays effective, second is residual
     assert len(effective) == 1
@@ -118,6 +119,7 @@ def test_combine_regions_keeps_multislot_refusal_parts_distinct():
 
     def _two_slot_spec(val_a: str, val_b: str):
         return build_spec(
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),
@@ -151,6 +153,7 @@ def test_combine_regions_keeps_multislot_refusal_parts_distinct():
 
     response, effective = combine_regions(
         [r_a, r_b],
+        identity_version="spec1",
         query="var A and var B",
         extra_warnings=[],
         start_ms=now_ms(),
@@ -178,6 +181,7 @@ def test_collapse_same_shape_exact_coverage_downgrade_unions_has_data():
     """
     window = TimeWindow(start_year=2020, end_year=2020)
     spec_a = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -195,6 +199,7 @@ def test_collapse_same_shape_exact_coverage_downgrade_unions_has_data():
         coverage=CoverageExact(has_data=False, observation_count=0, dimensions=None, window=window),
     )
     spec_b = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -214,7 +219,7 @@ def test_collapse_same_shape_exact_coverage_downgrade_unions_has_data():
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -248,7 +253,7 @@ def test_a_merge_folds_each_parts_elected_shape_no_data_into_one_union():
         ),
     )
 
-    effective, _residual = collapse_same_shape([r_a, r_b])
+    effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     (warning,) = effective[0].warnings
     assert warning.code == ELECTED_SHAPE_NO_DATA

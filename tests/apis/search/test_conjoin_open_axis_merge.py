@@ -43,7 +43,7 @@ def test_a_merged_answer_derives_facts_from_the_merged_member_set_not_the_base()
         ),
     )
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -90,7 +90,7 @@ def test_every_member_declaring_nothing_agrees_and_counts_every_undeclared_membe
         ),
     )
 
-    effective, _residual = collapse_same_shape([r_a, r_b])
+    effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged = effective[0]
     assert merged.open_axis_facts == (
@@ -128,7 +128,7 @@ def test_regions_sharing_a_statvar_count_it_once():
         )
     ]
 
-    effective, _residual = collapse_same_shape(regions)
+    effective, _residual = collapse_same_shape(regions, identity_version="spec1")
 
     (merged,) = effective
     published = merged.spec.resolved.open_axis_facts
@@ -157,7 +157,7 @@ def test_one_member_declaring_and_another_silent_still_varies():
         open_axis_facts=(OpenAxisFact(property="crsPurpose", member_values={"sv_ethiopia": None}),),
     )
 
-    effective, _residual = collapse_same_shape([r_a, r_b])
+    effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged = effective[0]
     assert merged.open_axis_facts == (
@@ -197,7 +197,7 @@ def test_both_members_agreeing_on_one_real_value_publishes_it():
         ),
     )
 
-    effective, _residual = collapse_same_shape([r_a, r_b])
+    effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged = effective[0]
     published = merged.spec.resolved.open_axis_facts
@@ -232,7 +232,7 @@ def test_a_merged_agreed_value_keeps_the_graph_name_either_region_carried():
         ),
     )
 
-    effective, _residual = collapse_same_shape([r_a, r_b])
+    effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     published = effective[0].spec.resolved.open_axis_facts
     assert published is not None
@@ -287,7 +287,7 @@ def test_merged_value_counts_and_undeclared_count_sum_to_the_served_statvars(
         spec_ethiopia, "aid to Ethiopia", earliest_index=1, open_axis_facts=ethiopia_facts
     )
 
-    effective, _residual = collapse_same_shape([r_a, r_b])
+    effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged = effective[0].spec.resolved
     (published,) = merged.open_axis_facts or []
@@ -317,7 +317,7 @@ def test_a_merge_unions_a_bound_axis_apart_from_the_open_ones():
         )
     ]
 
-    ((merged,), _residual) = collapse_same_shape(regions)
+    ((merged,), _residual) = collapse_same_shape(regions, identity_version="spec1")
 
     resolved = merged.spec.resolved
     assert resolved.open_axis_facts is None
@@ -334,7 +334,7 @@ def test_a_group_with_no_open_axis_facts_at_all_publishes_none():
     r_a = region_result(spec_kenya, "aid to Kenya", earliest_index=0)
     r_b = region_result(spec_ethiopia, "aid to Ethiopia", earliest_index=1)
 
-    effective, _residual = collapse_same_shape([r_a, r_b])
+    effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged = effective[0]
     assert merged.open_axis_facts == ()

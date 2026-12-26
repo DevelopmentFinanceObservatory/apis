@@ -255,6 +255,7 @@ def test_a_question_naming_no_place_answers_a_held_member_at_its_default_scope(
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query=query,
@@ -360,6 +361,7 @@ def resolve_two_breakdowns(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=date_request,
             detect_query=query,
@@ -872,6 +874,7 @@ def _read_two_ways(bind_catalogue, *, recalled: Sequence[str] = tuple(_READ_TWO_
         return asyncio.run(
             resolve_variable(
                 query,
+                identity_version="spec1",
                 entities=["Kenya"],
                 date_request=None,
                 detect_query=query,
@@ -987,6 +990,7 @@ def _resolve_one_breakdown(bind_catalogue):
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,
@@ -1193,6 +1197,7 @@ def resolve_by_wealth_quintile(graph: FakeGraph, query: str = _WEALTH_QUERY):
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,
@@ -1246,7 +1251,7 @@ def test_a_resubmit_of_a_breakdown_identity_keeps_its_spec_id(
     it reads its slots as posted, so it serves the same five quintiles under the same
     spec_id. The slot it leaves open counts as named, as the first answer's phrase named
     it, so neither states that the family has no total."""
-    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from search.engine.region.resubmit import resolve_spec_resubmit
 
     graph = hold_wealth_series(bind_catalogue, un_pass=un_pass)
@@ -1254,6 +1259,7 @@ def test_a_resubmit_of_a_breakdown_identity_keeps_its_spec_id(
     (answer,) = result.specs
 
     resubmitted = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=answer.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -1311,7 +1317,7 @@ def test_a_resubmit_of_a_breakdown_answer_keeps_its_spec_id_and_names_its_breakd
     mortality by sex" states over the same series: no `family_total_absent` warning and no
     `closest_match` departure, though the lone-breakdown first answer, which named none,
     states both."""
-    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from search.engine.region.resubmit import resolve_spec_resubmit
 
     if answer == "lone_breakdown":
@@ -1328,6 +1334,7 @@ def test_a_resubmit_of_a_breakdown_answer_keeps_its_spec_id_and_names_its_breakd
         first = result.specs[0]
 
     resubmitted = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=first.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -1474,6 +1481,7 @@ def resolve_teachers_in_nauru(bind_catalogue):
     return asyncio.run(
         resolve_variable(
             _EMP_QUERY,
+            identity_version="spec1",
             entities=["Nauru"],
             date_request=None,
             detect_query=_EMP_QUERY,
@@ -1549,6 +1557,7 @@ def test_a_held_family_s_served_members_settle_on_a_cold_request_past_the_cold_r
         return asyncio.run(
             resolve_variable(
                 query,
+                identity_version="spec1",
                 entities=[],
                 date_request=None,
                 detect_query=query,

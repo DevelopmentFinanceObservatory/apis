@@ -142,6 +142,7 @@ def _vet_state(
     variable_matched_qualifier_phrases: frozenset[str],
 ) -> ResolveState:
     return ResolveState(
+        identity_version="spec1",
         variable="ODA to Kenya",
         entities=[],
         date_request=None,
@@ -286,6 +287,7 @@ def _guard_state(
     *, variable: str, shape_draft: ShapeDraft, unplaced: list[str], qualifiers
 ) -> ResolveState:
     return ResolveState(
+        identity_version="spec1",
         variable=variable,
         entities=[],
         date_request=None,
@@ -420,6 +422,7 @@ def _run_qualifier_pipeline(
     matches, variable_matched_phrases = read.matches, read.phrases
     pre_bind_admitted = _admit_qualifier_matches([_EQUIVALENCE_SHAPE], matches)
     state = ResolveState(
+        identity_version="spec1",
         variable=variable,
         entities=[],
         date_request=None,

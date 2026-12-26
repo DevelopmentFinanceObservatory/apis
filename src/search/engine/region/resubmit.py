@@ -16,7 +16,7 @@ from dfo_apis.search.families.identity_edit import (
     open_within,
     validate_edited_identity,
 )
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -27,6 +27,7 @@ from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.composite import CompositeMint, elected_components
 from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.stores.specs.issued import IdentityVersion, validate_identity_version
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -74,6 +75,7 @@ def _with_nested_identity_pointer(exc: EngineInputError) -> EngineInputError:
 def composite_mint(
     identity: BaseIdentity,
     *,
+    identity_version: IdentityVersion,
     coverage: CoverageSnapshot,
     read: BaseIdentity | None = None,
     read_populations: Mapping[str, RolePopulation] | None = None,
@@ -89,7 +91,9 @@ def composite_mint(
     same coverage and tables, and are built here without them. A caller builds it before any read narrows the catalogue to a
     source scope (`resubmit_request.pinned_provenance_scope`)."""
     if facts is None:
-        facts = composite_facts(coverage, catalogue=current_conversion_catalogue())
+        facts = composite_facts(
+            coverage, identity_version=identity_version, catalogue=current_conversion_catalogue()
+        )
     return CompositeMint(
         identity=identity,
         spec_id=identity_spec_id(identity),
@@ -120,6 +124,7 @@ def _member_query_payload(inp: ResubmitIdentityPayload) -> ResubmitIdentityPaylo
 
 def resolve_spec_resubmit(
     *,
+    identity_version: IdentityVersion,
     inp: ResubmitIdentityPayload,
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
@@ -167,6 +172,7 @@ def resolve_spec_resubmit(
     keyed to it and its defaulted scope counted over its components
     (`CompositeMint.role_scope_warnings`).
     """
+    validate_identity_version(identity_version)
     posted = inp.composite if inp.composite is not None else inp.identity
     # The identity is validated before its plan is read (`_member_query_payload`).
     inp = _member_query_payload(inp)
@@ -180,6 +186,7 @@ def resolve_spec_resubmit(
         if inp.composite is None
         else composite_mint(
             inp.composite,
+            identity_version=identity_version,
             coverage=coverage,
             read=inp.identity,
             read_populations=inp.populations,
@@ -203,6 +210,7 @@ def resolve_spec_resubmit(
             result = _resolve_standard_promote(
                 inp,
                 graph,
+                identity_version=identity_version,
                 sdmx=sdmx,
                 deadline=_options.deadline,
                 full_read_deadline=full_read_deadline,

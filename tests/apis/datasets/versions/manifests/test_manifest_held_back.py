@@ -14,7 +14,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.datasets.wire.models.manifest import Manifest
+from dfo_apis.datasets.models.manifest import Manifest
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore

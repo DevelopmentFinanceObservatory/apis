@@ -35,7 +35,7 @@ from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.measure_election import identity_dataset, identity_query
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     Operation,
     ParsedInput,
     ParsedPart,
@@ -44,7 +44,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,

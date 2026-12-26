@@ -10,8 +10,8 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedPart
-from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.models.request import ParsedPart
+from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
@@ -137,6 +137,7 @@ def test_a_per_series_answer_names_the_variables_its_plans_serve() -> None:
             )
 
         return PairPlan(
+            share_latest_year=False,
             members=tuple(ends),
             years="latest",
             series=tuple(series(dcid, end) for dcid, end in ends.items()),

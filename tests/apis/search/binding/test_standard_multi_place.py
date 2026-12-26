@@ -121,6 +121,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             _DETECT_QUERY,
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=_DETECT_QUERY,
@@ -454,6 +455,7 @@ class TestCandidatesEveryShapeCarriesFullPlaceSet:
         result = asyncio.run(
             resolve_variable(
                 self._DETECT_QUERY,
+                identity_version="spec1",
                 entities=["Guatemala", "El Salvador"],
                 date_request=None,
                 detect_query=self._DETECT_QUERY,

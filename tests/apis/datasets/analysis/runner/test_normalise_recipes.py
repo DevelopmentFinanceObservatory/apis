@@ -46,9 +46,9 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RecipeNotMigrated,
 )
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery
+from dfo_apis.datasets.models.options import Scope
+from dfo_apis.datasets.models.recipe import recipe_body_bytes
 from dfo_apis.datasets.serving.heads.kinds.spec_id import served_identity
-from dfo_apis.datasets.wire.models.mint import Scope
-from dfo_apis.datasets.wire.models.publish import recipe_body_bytes
 from dfo_apis.maintenance.cli import main
 from dfo_apis.maintenance.recipes import restore, upgrades
 from dfo_apis.maintenance.recipes.restore import run_normalise_recipes

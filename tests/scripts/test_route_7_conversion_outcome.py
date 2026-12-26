@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.options import SlotOptions
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.terms.grammar import TimeWindow

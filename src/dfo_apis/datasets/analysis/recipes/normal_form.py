@@ -55,12 +55,12 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
 from dfo_apis.datasets.frames.default_enrichment import KIND_COLUMNS, coverage_roles
 from dfo_apis.datasets.frames.frame_name import frame_version_for
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery
+from dfo_apis.datasets.models.manifest import CoverageModel
+from dfo_apis.datasets.models.options import Scope
+from dfo_apis.datasets.models.recipe import MAX_RECIPE_BYTES, recipe_body_bytes
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.versions.manifests.description_steps import stored_unit_request
 from dfo_apis.datasets.versions.manifests.manifest import stored_series_conversions
-from dfo_apis.datasets.wire.models.manifest import CoverageModel
-from dfo_apis.datasets.wire.models.mint import Scope
-from dfo_apis.datasets.wire.models.publish import MAX_RECIPE_BYTES, recipe_body_bytes
 from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     ManifestFacts,

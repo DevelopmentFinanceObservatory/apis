@@ -57,6 +57,7 @@ def test_twin_stays_nested_under_its_part_in_a_two_variable_combine():
 
     response, _effective = combine_regions(
         regions,
+        identity_version="spec1",
         query="access to electricity and population in Kenya",
         extra_warnings=[],
         start_ms=now_ms(),

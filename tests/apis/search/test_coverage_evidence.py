@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
+from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
@@ -45,6 +45,7 @@ def _one_series(facets: list[Facet]) -> dict[tuple[str, str], list[Facet]]:
 def _coverage(facets: list[Facet], date_request: DateRequest | None = None):
     plan = plan_standard(
         _one_series(facets),
+        share_latest_year=False,
         members=["Count_Person"],
         years=plan_years(date_request),
         declared=NO_DECLARED_POLICIES,
@@ -97,6 +98,7 @@ def test_a_narrowed_plans_coverage_keeps_the_evidence() -> None:
     same facet index, so the provenance does not change."""
     plan = plan_standard(
         _one_series([_facet(obs_count=402), _facet(obs_count=18, provenance_id="dc/base/Other")]),
+        share_latest_year=False,
         members=["Count_Person"],
         years=None,
         declared=NO_DECLARED_POLICIES,
@@ -156,6 +158,7 @@ def _buffered_resolve(options: ResolveOptions | None):
         run_pinned(
             resolve_async(
                 _india_request(options),
+                identity_version="spec1",
                 graph=graph,
                 llm=FakeLLM(),
                 sdmx=sdmx_double(),
@@ -216,6 +219,7 @@ def test_buffered_all_pairs_failure_stamps_facet_metadata_and_omits():
         result = run_pinned(
             resolve_async(
                 _india_request(ResolveOptions(include_observations=True)),
+                identity_version="spec1",
                 graph=graph,
                 llm=FakeLLM(),
                 sdmx=sdmx_double(),

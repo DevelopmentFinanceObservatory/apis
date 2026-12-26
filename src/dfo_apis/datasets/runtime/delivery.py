@@ -53,7 +53,7 @@ from dfo_data_tools.platform.wire.caller import current_delivery_identity
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.analysis.derived import DerivedFile
-    from dfo_apis.datasets.wire.models.manifest import Manifest
+    from dfo_apis.datasets.models.manifest import Manifest
     from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation, StoredVersion
 
 logger = logging.getLogger("dfo_apis.datasets.runtime.delivery")

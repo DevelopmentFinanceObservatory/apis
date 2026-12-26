@@ -8,8 +8,8 @@ import jsonschema
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.outcomes import NoData
-from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.outcomes import NoData
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.models.terms.grammar import Slot
 from dfo_apis.search.models.terms.vocab import NoDataReason
 from search.engine.assemble import build_unsupported_part
@@ -137,6 +137,7 @@ def test_unsupported_response_validates_against_schema(response_schema, monkeypa
     async def _fake_resolve_async(
         request,
         *,
+        identity_version,
         graph=None,
         resolver=None,
         admission=None,
@@ -159,7 +160,9 @@ def test_unsupported_response_validates_against_schema(response_schema, monkeypa
         echo = make_query_echo("price of X in PPP terms", extract_skipped=True)
         diag = make_diagnostics("test-build", [], {}, 0)
         shape = {"kind": "statvar_schema", "population_type": "sh1"}
-        definition = build_unsupported_definition(shape, [], entities=None, requested_window=None)
+        definition = build_unsupported_definition(
+            shape, [], identity_version=identity_version, entities=None, requested_window=None
+        )
         part = build_unsupported_part(
             "unit_request_unsupported",
             "/identity/facets/unit",
@@ -170,7 +173,7 @@ def test_unsupported_response_validates_against_schema(response_schema, monkeypa
         )
         return Resolution(query_echo=echo, diagnostics=diag, parts=[part])
 
-    monkeypatch.setattr("search.engine.app.resolve_async", _fake_resolve_async)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_async", _fake_resolve_async)
     client = _client()
     resp = client.post(
         "/api/search/resolve",

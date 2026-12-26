@@ -87,7 +87,7 @@ def test_a_parts_whole_mints_on_route_5_and_describes_as_its_own_dataset(
 ):
     provider._cover(monkeypatch, provider._ALL_YEARS)
     monkeypatch.setattr(whole_edit_module, "get_coverage_service", search_core.get_coverage_service)
-    first = provider._ask(_MESSAGE, time="2015-2020")
+    first = provider._ask(_MESSAGE, identity_version=2, time="2015-2020")
     stored = _stored(first)
     store = StoredDatasets({stored.spec_id: stored})
     llm = FailingLLM()

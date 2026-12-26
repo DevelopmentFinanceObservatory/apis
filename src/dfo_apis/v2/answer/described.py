@@ -44,8 +44,8 @@ from cachetools import TLRUCache
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.families.values.measure_election import index_decides_membership
-from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Part, Resolution
 from dfo_apis.search.models.parts.envelope import Menu
+from dfo_apis.search.models.response import DefinitePart, NoDataPart, Part, Resolution
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore

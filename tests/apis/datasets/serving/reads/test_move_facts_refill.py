@@ -37,6 +37,8 @@ from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.doors.worker.runner import OperationTransientFailure, run_operation
 from dfo_apis.datasets.frames import move_facts
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.models.manifest import ArtifactEntryModel, FactsKey, Manifest, facts_row
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render import render_and_store as render_render_and_store
 from dfo_apis.datasets.render import renditions, streaming
 from dfo_apis.datasets.render import reshape as render
@@ -77,8 +79,6 @@ from dfo_apis.datasets.versions.storage.version_lister import (
 from dfo_apis.datasets.versions.storage.version_store import (
     enriched_rendering_key,
 )
-from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel, FactsKey, Manifest, facts_row
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import NO_PARTY_ROLE, ArtifactRecord
 from dfo_apis.datasets.wire.schema import OperationResource
 from dfo_apis.maintenance.recipes import replay as recipe_replay

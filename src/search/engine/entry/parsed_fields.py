@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.request import (
     PARSED_MAX_PART_ENTITIES,
     ParsedDate,
     ParsedEntity,
@@ -29,7 +30,6 @@ from dfo_apis.search.models.doors.request import (
     ParsedUnit,
     SourceMention,
 )
-from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.reading.matches.exclusion_admission import (
     ExcludedItem,
     Exclusion,

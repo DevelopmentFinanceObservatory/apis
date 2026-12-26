@@ -15,16 +15,16 @@ import frictionless
 import pytest
 
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
-from dfo_apis.datasets.render.render_and_store import (
-    render_and_store,
-)
-from dfo_apis.datasets.wire.models.manifest import (
+from dfo_apis.datasets.models.manifest import (
     CitationSource,
     CitedDocumentation,
     CitedSourceNode,
     TransformationStepModel,
 )
-from dfo_apis.datasets.wire.models.mint import MintOptions, PivotOptions
+from dfo_apis.datasets.models.options import MintOptions, PivotOptions
+from dfo_apis.datasets.render.render_and_store import (
+    render_and_store,
+)
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

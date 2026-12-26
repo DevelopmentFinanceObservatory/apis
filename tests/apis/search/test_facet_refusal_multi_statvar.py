@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -127,6 +127,7 @@ def _resubmit(obs: dict, facets: dict):
         identity=base_identity.model_copy(update={"facets": facets}),
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -218,6 +219,7 @@ def test_single_stat_var_behavior_unaffected_by_the_per_sv_check():
         ),
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

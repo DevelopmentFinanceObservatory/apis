@@ -50,7 +50,7 @@ from dfo_apis.search.families.shape import (
 )
 from dfo_apis.search.families.values.measure_families import shape_five_tuple
 from dfo_apis.search.families.values.walked_members import ratio_twins_of
-from dfo_apis.search.models.doors.request import Operation, ParsedQuantity
+from dfo_apis.search.models.request import Operation, ParsedQuantity
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
 from dfo_apis.search.reading.matches.measure_verdict import shape_pairs

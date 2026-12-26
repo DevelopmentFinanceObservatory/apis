@@ -12,7 +12,7 @@ def test_repeated_edits_start_from_the_stored_identity(monkeypatch: pytest.Monke
     total, _ = fixture._total_base(monkeypatch)
     coverage = fixture._facts().coverage
     bilateral = fixture._switched(total, "provider:bilateral").compiled.identity
-    stored = read_stored_scope(bilateral, coverage=coverage)
+    stored = read_stored_scope(bilateral, identity_version="spec1", coverage=coverage)
 
     changed = stored.compile([switch("provider:multilateral")])
     assert isinstance(changed, PartScope)

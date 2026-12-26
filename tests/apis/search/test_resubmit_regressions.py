@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
@@ -114,6 +114,7 @@ class TestResubmitResolvedSources:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(),
@@ -188,6 +189,7 @@ def _resolve_standard_with_window(
 ):
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_WINDOW_GDP_OBS)
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(obs=_WINDOW_GDP_OBS),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -243,6 +245,7 @@ def test_resubmit_property_label_miss_is_humanized_in_slots() -> None:
         identity=make_identity(PERSON_COUNT_SHAPE, [residence_slot], entities=entities),
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=MissingResidenceLabelGraph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -350,6 +353,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
                 SOURCE_BOUND_OUT_OF_WINDOW_OBS
             )
             region = resolve_spec_resubmit(
+                identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -367,6 +371,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
             )
         else:
             region = resolve_spec_resubmit(
+                identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -383,6 +388,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         """The series holds 2005 and 2010 and the resubmit asks for 2015 to 2018: the
         sentence names the years read and the span, as the first resolve's does."""
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=standard_window_inp(requested_window=WINDOW_REQUESTED),
             graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -430,6 +436,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         """The flagged unavailable carrier retains the requested window."""
         inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(obs={}),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -462,6 +469,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
 
         inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(obs={}),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -504,6 +512,7 @@ class TestResubmitBoundToLiteralEarth:
             identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(obs=_EARTH_BOUND_GDP_OBS),
             sdmx=FakeSdmxClient(observations={}, availability={}),

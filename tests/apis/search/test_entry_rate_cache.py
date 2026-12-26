@@ -13,7 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
@@ -63,6 +63,7 @@ def stub_region(variable_text: str | None) -> RegionResult:
 
 def _params() -> EntryParams:
     return EntryParams(
+        identity_version="spec1",
         deadline=time.monotonic() + 30,
         max_candidates=5,
         pac=True,
@@ -225,6 +226,7 @@ def test_identity_entry_forwards_rate_cache_and_full_read_deadline_to_resolve_sp
                 materialise_sdmx=None,
                 start_ms=0,
                 params=EntryParams(
+                    identity_version="spec1",
                     deadline=deadline,
                     max_candidates=5,
                     pac=False,

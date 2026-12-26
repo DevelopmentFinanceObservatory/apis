@@ -23,8 +23,8 @@ from dfo_spec_kit import identity
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
 from dfo_apis.datasets.serving.builds.engine_query import scope_to_family
-from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
-from dfo_apis.search.models.doors.response import Part
+from dfo_apis.search.models.request import DatasetResubmitInput, ResolveRequest
+from dfo_apis.search.models.response import Part
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs import runtime
@@ -103,7 +103,8 @@ def _resubmitted(document: dict[str, Any]) -> Part:
     """The part a spec1 identity entry answers for `document`."""
     entry = {"entry_kind": "identity", "variable_text": "gdp", "identity": document}
     (part,) = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput.model_validate({"entries": [entry]}))
+        ResolveRequest(input=DatasetResubmitInput.model_validate({"entries": [entry]})),
+        identity_version=2,
     ).parts
     return part
 
@@ -113,7 +114,9 @@ def _described(document: dict[str, Any], *, graph: FakeGraph | None = None) -> P
     or the fixture graph."""
     stored = BaseIdentity.model_validate(document)
     entry = DescribeEntry(dataset_id=identity_spec_id(stored), identity=stored)
-    (part,) = offline_resolve(DescribeRequest(input=DescribeInput(entry=entry)), graph=graph).parts
+    (part,) = offline_resolve(
+        DescribeRequest(input=DescribeInput(entry=entry)), identity_version=2, graph=graph
+    ).parts
     return part
 
 

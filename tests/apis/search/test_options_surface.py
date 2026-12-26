@@ -11,7 +11,7 @@ import pydantic
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.options_door import (
+from dfo_apis.search.models.options import (
     OptionsFor,
     OptionsRequest,
 )
@@ -1590,7 +1590,7 @@ class TestDiagnosticsReflectTheWholeRequest:
         req = _place_request(entities={"observationAbout": ["country/GTM"]})
         graph = _place_graph()
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("search.engine.app.resolve_options_target", _slow_resolve)
+            mp.setattr("search.engine.role_options.resolve_options_target", _slow_resolve)
             client = TestClient(
                 search_app(
                     graph=graph,

@@ -42,7 +42,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from referencing import Registry, Resource
 
-from dfo_apis.search.models.doors.request import PARSED_MAX_PARTS
+from dfo_apis.search.models.request import PARSED_MAX_PARTS
 from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
@@ -151,6 +151,7 @@ def digest_tag(content: bytes) -> str:
 
 STATE_HEX = 16
 CURATOR_TOKEN = "trial-curator"
+REFRESH_PRINCIPAL = "trial-refresh"
 ENVELOPE_BYTES = 2 * 1024 * 1024
 PAGE_BYTES = 8 * 1024 * 1024
 OWNER_TAG = re.compile(rf'"([0-9a-f]{{{STATE_HEX}}})(?:[0-9a-f]{{64}})?"')
@@ -2793,14 +2794,43 @@ def get_citation_data(ctx: Ctx, cv: str) -> Response:
 
 
 def first_party(ctx: Ctx, **_: str) -> Response:
-    """The /internal operations take a first-party principal proof with the refresh grant. The
-    mock holds no grant: a request with no proof answers 401, and one with a proof 403."""
+    """A missing proof answers 401 and an insufficient proof answers 403."""
     if "x-dfo-principal" in ctx.request.headers or "x-dfo-service-token" in ctx.request.headers:
         return ctx.problem("forbidden", "The proof holds no refresh grant.")
     return ctx.problem("unauthenticated", "A first-party operation needs a principal proof.")
 
 
 # ------------------------------------------------------------------ service, mcp
+
+
+def get_search_catalogue(ctx: Ctx) -> Response:
+    if ctx.request.headers.getlist("x-dfo-principal") != [REFRESH_PRINCIPAL]:
+        return first_party(ctx)
+    query = ctx.request.query_params
+    if query and list(query.multi_items()) != [("place", "country/KEN")]:
+        return ctx.problem(
+            "request_invalid", "The sample catalogue holds only Kenya.", parameter=next(iter(query))
+        )
+    empty = {"indicators": 0, "datasets": 0, "publishers": 0}
+    aid = {"donors": 0, "recipients": 0, "years": None}
+    sample = {"indicators": 1, "datasets": 1, "publishers": 1}
+    counts = (
+        {"publishers": 1, "variables": 1, "aid": aid}
+        if query
+        else {
+            **sample,
+            "countries": 1,
+            "aid": aid,
+            "by_origin": {"dfo": sample, "data_commons": empty, "un": empty},
+        }
+    )
+    return ctx.json({"catalogue_version": "sample", "counts": counts, "examples": []})
+
+
+def stated_scope(ctx: Ctx) -> Response:
+    if ctx.request.headers.getlist("x-dfo-principal") != [REFRESH_PRINCIPAL]:
+        return ctx.problem("unauthenticated", "This operation needs a first-party principal proof.")
+    return ctx.problem("forbidden", "The sample caller has no publish grant.")
 
 
 def get_service(ctx: Ctx) -> Response:
@@ -2841,6 +2871,7 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
     for m, p, h in [
         ("GET", r"", get_service),
         ("GET", r"/openapi\.json", get_openapi),
+        ("GET", r"internal/search/catalogue", get_search_catalogue),
         ("POST", r"/search/resolve", post_answers),
         ("POST", r"/datasets", post_datasets),
         ("GET", rf"/datasets/{ID}", get_dataset),
@@ -2870,8 +2901,18 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
             rf"internal/presentation/datasets/{ID}/versions/(?P<cv>[^/]+)/drawing",
             first_party,
         ),
+        ("GET", r"internal/graph/schema", first_party),
+        ("GET", r"internal/graph/schema/terms", first_party),
+        ("GET", r"internal/graph/schema/terms/un_system", first_party),
+        ("GET", r"internal/graph/schema/usage", first_party),
+        ("GET", r"internal/graph/schema/usage/base", first_party),
+        ("GET", r"internal/graph/schema/usage/un_system", first_party),
+        ("GET", r"internal/graph/schema/node", first_party),
+        ("POST", r"internal/graph/schema/check", first_party),
+        ("GET", r"internal/graph/schema/search", first_party),
         ("GET", r"internal/graph/nodes", first_party),
         ("GET", r"internal/graph/names", first_party),
+        ("POST", r"internal/search/stated-scope", stated_scope),
     ]
 ]
 

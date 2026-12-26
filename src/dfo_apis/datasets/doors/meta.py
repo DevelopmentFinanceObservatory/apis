@@ -82,12 +82,15 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 
-from dfo_apis.datasets.doors.deps import DepsCell, index_source
 from dfo_apis.datasets.doors.examples import OPERATION_ID
 from dfo_apis.datasets.doors.headers import no_store_headers
+from dfo_apis.datasets.doors.minting.operation_response import retry_after_headers
+from dfo_apis.datasets.execution.deps import DepsCell, index_source
 from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.identities.adapter import family_basis
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import (
     rendition_token,
     resolved_rendering_keys,
@@ -104,7 +107,7 @@ from dfo_apis.datasets.serving.operations.store import (
     OperationBacklogFull,
     OperationStore,
 )
-from dfo_apis.datasets.serving.operations.submit import poll_interval_ms, retry_after_headers
+from dfo_apis.datasets.serving.operations.submit import poll_interval_ms
 from dfo_apis.datasets.serving.operations.task_client import (
     TaskClient,
 )
@@ -117,8 +120,6 @@ from dfo_apis.datasets.wire.capabilities import DatasetsCapabilities, build_capa
 from dfo_apis.datasets.wire.codes.snapshot import (
     SpecNotFound,
 )
-from dfo_apis.datasets.wire.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import VersionRecordWriter
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
@@ -459,7 +460,7 @@ def build_meta_door(
 ) -> DoorContribution:
     """Build the meta door over the surface's dependency cell. `settings` sets the published
     capability limits. The capabilities document reads the serving code index as a request
-    does (`dfo_apis.datasets.doors.deps.index_source`): `dfo_data_tools.indexes.code_index` when given, else `get_index()`. It
+    does (`dfo_apis.datasets.execution.deps.index_source`): `dfo_data_tools.indexes.code_index` when given, else `get_index()`. It
     reads no lifespan dependency, so it answers before the lifespan opens them. Operation
     polls run on the read executor.
     """

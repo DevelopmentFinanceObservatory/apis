@@ -14,10 +14,10 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.datasets.doors import deps as deps_module
-from dfo_apis.datasets.doors.deps import DepsOverrides, open_deps
 from dfo_apis.datasets.doors.worker import app as worker_module
 from dfo_apis.datasets.doors.worker.app import WORKER_PLACE_SCOPE_MEMO_NAME, build_worker_app
+from dfo_apis.datasets.execution import deps as deps_module
+from dfo_apis.datasets.execution.deps import DepsOverrides, open_deps
 from dfo_apis.datasets.runtime import generation as generation_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import OperationStore

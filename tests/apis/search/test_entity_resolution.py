@@ -10,12 +10,12 @@ import pytest
 
 from dfo_apis.search.families.places.place import PlaceExpansion, expand_places
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     ResolveResponse,
 )
 from dfo_apis.search.models.spec.coverage import (
@@ -92,7 +92,9 @@ def _resolve(query: str, graph: FakeGraph | None = None) -> ResolveResponse:
     """Runs ``resolve_async`` offline with a fixed reading date."""
     req = ResolveRequest(input=RawTextInput(query=query))
     g = graph if graph is not None else FakeGraph()
-    return asyncio.run(resolve_async(req, graph=g, llm=_FAKE_LLM, sdmx=FakeSdmxClient()))
+    return asyncio.run(
+        resolve_async(req, identity_version="spec1", graph=g, llm=_FAKE_LLM, sdmx=FakeSdmxClient())
+    )
 
 
 def _set_binding_dcids(binding: BindingSet) -> list[str]:
@@ -203,6 +205,7 @@ class TestPreResolvedDedup:
             asyncio.run(
                 resolve_async(
                     req,
+                    identity_version="spec1",
                     graph=fake_graph,
                     resolver=resolver,
                     llm=FakeLLM(),
@@ -247,6 +250,7 @@ class TestPreResolvedDedup:
             asyncio.run(
                 resolve_async(
                     req,
+                    identity_version="spec1",
                     graph=fake_graph,
                     resolver=resolver,
                     llm=FakeLLM(),
@@ -372,6 +376,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Testonia"],
                 date_request=None,
                 detect_query="gdp",
@@ -426,6 +431,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Testonia"],
                 date_request=None,
                 detect_query="gdp",
@@ -451,6 +457,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Testonia"],
                 date_request=None,
                 detect_query="gdp",
@@ -471,6 +478,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Republic of Atlantis"],
                 date_request=None,
                 detect_query="gdp",
@@ -530,6 +538,7 @@ class TestPlaceExpansionEndToEnd:
             result: RegionResult = asyncio.run(
                 resolve_variable(
                     "gdp",
+                    identity_version="spec1",
                     entities=["Republic of Zedonia"],
                     date_request=None,
                     detect_query="gdp",
@@ -613,6 +622,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Georgia"],
                 date_request=None,
                 detect_query="gdp",
@@ -667,6 +677,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=[],
                 date_request=None,
                 detect_query="gdp",
@@ -690,6 +701,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "left-handedness rate",
+                identity_version="spec1",
                 entities=["Republic of Atlantis"],
                 date_request=None,
                 detect_query="left-handedness rate",
@@ -733,6 +745,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Southern Africa"],
                 date_request=None,
                 detect_query="gdp",
@@ -782,6 +795,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=[
                     "Republic of Zedonia",
                     "Southern Africa",
@@ -816,6 +830,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["European Union"],
                 date_request=None,
                 detect_query="gdp",
@@ -849,6 +864,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Some Indicator Name"],
                 date_request=None,
                 detect_query="gdp",
@@ -871,6 +887,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["European Union", "Republic of Atlantis"],
                 date_request=None,
                 detect_query="gdp",
@@ -903,6 +920,7 @@ class TestPlaceExpansionEndToEnd:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Empty Region"],
                 date_request=None,
                 detect_query="gdp",
@@ -986,6 +1004,7 @@ class TestMultiPlaceSetExpansion:
         asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Testonia", "Testlandia"],
                 date_request=None,
                 detect_query="gdp",
@@ -1007,6 +1026,7 @@ class TestMultiPlaceSetExpansion:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Kenya", "Testlandia"],
                 date_request=None,
                 detect_query="gdp",
@@ -1048,6 +1068,7 @@ class TestMultiPlaceSetExpansion:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Kenya", "Testlandia"],
                 date_request=None,
                 detect_query="gdp",
@@ -1095,6 +1116,7 @@ class TestMultiPlaceSetExpansion:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Testlandia", "Kenya"],
                 date_request=None,
                 detect_query="gdp",
@@ -1122,6 +1144,7 @@ class TestMultiPlaceSetExpansion:
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
+                identity_version="spec1",
                 entities=["Testonia", "Testlandia"],
                 date_request=None,
                 detect_query="gdp",
@@ -1210,6 +1233,7 @@ class TestPlaceExpansionBatchingGuard:
             self._shape(),
             [],
             {},
+            identity_version="spec1",
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             date_request=None,

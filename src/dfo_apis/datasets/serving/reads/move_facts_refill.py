@@ -100,6 +100,13 @@ from dfo_apis.datasets.frames.move_facts import (
     served_partial_years,
     serving_facts_stamp,
 )
+from dfo_apis.datasets.models.manifest import (
+    ArtifactEntryModel,
+    CoverageModel,
+    FactsKey,
+    facts_row,
+    facts_row_under,
+)
 from dfo_apis.datasets.render.bundle import (
     states_rendered_move_facts,
 )
@@ -152,13 +159,6 @@ from dfo_apis.datasets.versions.storage.version_store import (
     current_rendering_keys,
     enriched_rendering_key,
 )
-from dfo_apis.datasets.wire.models.manifest import (
-    ArtifactEntryModel,
-    CoverageModel,
-    FactsKey,
-    facts_row,
-    facts_row_under,
-)
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionLister
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
@@ -177,9 +177,9 @@ from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 
 if TYPE_CHECKING:
-    from dfo_apis.datasets.doors.deps import Deps
+    from dfo_apis.datasets.execution.deps import Deps
+    from dfo_apis.datasets.models.manifest import Manifest
     from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
-    from dfo_apis.datasets.wire.models.manifest import Manifest
     from dfo_apis.stores.dataset_records.snapshot import (
         SnapshotReader,
         StoredArtifactLocation,

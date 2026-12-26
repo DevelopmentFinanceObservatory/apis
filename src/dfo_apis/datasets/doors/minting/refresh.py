@@ -111,7 +111,6 @@ from dfo_apis.datasets.admission.principals import (
     RefreshNotPermitted,
     granted_route_class,
 )
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.examples import REFRESH_BODY
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.doors.minting.definition import (
@@ -120,6 +119,8 @@ from dfo_apis.datasets.doors.minting.definition import (
     request_definition_deps,
     run_retrieval,
 )
+from dfo_apis.datasets.execution.deps import DepsCell
+from dfo_apis.datasets.models.manifest import Manifest
 from dfo_apis.datasets.render.recorded_rendering import (
     MintingOptions,
     RenderingNotRecorded,
@@ -151,7 +152,6 @@ from dfo_apis.datasets.serving.reads.frame_rendering import (
 from dfo_apis.datasets.serving.reads.stored_reads import (
     load_stored,
 )
-from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.refresh import RefreshRebuildFailed

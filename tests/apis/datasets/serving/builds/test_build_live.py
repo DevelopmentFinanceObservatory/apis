@@ -30,7 +30,7 @@ from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.doors.worker import app as worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds import publication, publisher_names
@@ -1238,6 +1238,7 @@ def test_a_composite_whose_dropped_year_has_no_rate_is_built_and_described(
         part = answered(
             monkeypatch,
             BaseIdentity.model_validate(identity),
+            identity_version="spec1",
             service=coverage,
             rated={"USD": frozenset({2019, 2020, 2021}), "SAR": frozenset(rate_years)},
             described=True,

@@ -11,10 +11,9 @@ import httpx
 import pydantic
 import pytest
 
-from dfo_apis.datasets.wire.models.mint import Scope
+from dfo_apis.datasets.models.options import Scope
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
-from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -22,42 +21,33 @@ from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
+from tests.apis.datasets._statvar_feed import (
+    _CSV_HEADER as _CSV_HEADER,
+)
+from tests.apis.datasets._statvar_feed import (
+    _FACET as _FACET,
+)
+from tests.apis.datasets._statvar_feed import (
+    _STAT_VAR as _STAT_VAR,
+)
+from tests.apis.datasets._statvar_feed import (
+    _STAT_VAR_REF as _STAT_VAR_REF,
+)
+from tests.apis.datasets._statvar_feed import (
+    _csv_row as _csv_row,
+)
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.materialise._scope_availability import ScopeAvailability, ScopeTransport
 
-_STAT_VAR = "MalariaGrantDisbursements"
-_STAT_VAR_REF = f"dcid:{_STAT_VAR}"
 _BASE_URL = "https://datacommons.one.org/core/api"
-
-_CSV_HEADER = (
-    "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,recipient,unit,measurementMethod,"
-    "observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
-)
-
-
-def _csv_row(*, recipient: str, year: str, value: str) -> str:
-    return (
-        f"dataflow,DC:DF_OBS(1.0.0),I,{_STAT_VAR},{recipient},USD,GrantEquivalent,"
-        f"NotApplicable,OECD_DAC2A,{year},{value},,facet1\r\n"
-    )
 
 
 _CSV_BODY = (
     _CSV_HEADER
     + _csv_row(recipient="country/KEN", year="2015", value="1000")
     + _csv_row(recipient="country/KEN", year="2016", value="2000")
-)
-
-_FACET = Facet(
-    facet_id="facet1",
-    provenance_id="OECD_DAC2A",
-    measurement_method="GrantEquivalent",
-    unit="USD",
-    obs_count=2,
-    earliest_date="2015",
-    latest_date="2016",
 )
 
 

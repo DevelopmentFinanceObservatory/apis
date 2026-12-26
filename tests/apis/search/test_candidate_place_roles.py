@@ -32,17 +32,17 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.options_door import (
+from dfo_apis.search.models.options import (
     OptionsFor,
     OptionsRequest,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     Operation,
     RawTextInput,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     ResolveResponse,
 )
 from dfo_apis.search.reading.words.role_text import DoorRole
@@ -211,6 +211,7 @@ def _resolve(query: str, order: list[str], scores: list[float], entities: list[s
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=query,
@@ -457,6 +458,7 @@ def _resolve_mixed():
     return asyncio.run(
         resolve_variable(
             _MIXED_QUERY,
+            identity_version="spec1",
             entities=_MIXED_ENTITIES,
             date_request=None,
             detect_query=_MIXED_QUERY,
@@ -482,6 +484,7 @@ def _resolve_electing_first(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=query,
@@ -593,6 +596,7 @@ def _resolve_nordia(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=list(entities),
             date_request=None,
             detect_query=query,
@@ -829,6 +833,7 @@ def test_alternate_whose_role_cannot_take_the_place_is_dropped() -> None:
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Norway"],
             date_request=None,
             detect_query=query,
@@ -864,6 +869,7 @@ def _state(*, names_and_roles: dict[str, list[DoorRole]], places: dict[str, str]
         return None
 
     return ResolveState(
+        identity_version="spec1",
         variable="flow",
         entities=list(places),
         entity_roles=names_and_roles,
@@ -1779,6 +1785,7 @@ def _resolve_directed(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=[place],
             date_request=None,
             detect_query=query,
@@ -3371,6 +3378,7 @@ def _resolve_gni_request(
         try:
             return await resolve_async(
                 ResolveRequest(input=RawTextInput(query=scenario.query)),
+                identity_version="spec1",
                 graph=graph,
                 llm=_GniRequestLLM(),
                 sdmx=FakeSdmxClient(
@@ -3563,6 +3571,7 @@ def test_each_option_probe_of_a_lone_candidate_binds_its_own_entities(monkeypatc
         )
     }
     state = SimpleNamespace(
+        identity_version="spec1",
         place=SimpleNamespace(
             roles=SimpleNamespace(resolved_entities={"financingRecipient": [_GHA]})
         ),

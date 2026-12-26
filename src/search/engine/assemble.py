@@ -7,7 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
 
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     AmbiguousEntityGroup,
     AmbiguousSourceGroup,
     CandidateSet,
@@ -15,19 +15,6 @@ from dfo_apis.search.models.doors.outcomes import (
     NoDataDenominator,
     NoDataOption,
     UnitAlternative,
-)
-from dfo_apis.search.models.doors.request import (
-    Operation,
-    ParsedPart,
-    PartOrigin,
-)
-from dfo_apis.search.models.doors.response import (
-    CandidatesPart,
-    DefinitePart,
-    EntityRefs,
-    NoDataPart,
-    Unsupported,
-    UnsupportedPart,
 )
 from dfo_apis.search.models.parts.asked import (
     AskedExclusion,
@@ -45,6 +32,19 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED, ELECTED_SHAPE_NO_DATA
+from dfo_apis.search.models.request import (
+    Operation,
+    ParsedPart,
+    PartOrigin,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    EntityRefs,
+    NoDataPart,
+    Unsupported,
+    UnsupportedPart,
+)
 from dfo_apis.search.models.spec.scope import (
     PartScope,
 )

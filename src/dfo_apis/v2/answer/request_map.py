@@ -26,7 +26,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     PARSED_MAX_PARTS,
     PARSED_MAX_RAW_QUERY_CHARS,
     Operation,

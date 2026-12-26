@@ -6,7 +6,7 @@ from types import MappingProxyType
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedPart, ParsedUnit
+from dfo_apis.search.models.request import ParsedPart, ParsedUnit
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_CURRENCY_NAMES, CURRENCY_ALIASES
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,

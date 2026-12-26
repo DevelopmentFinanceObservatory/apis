@@ -36,8 +36,8 @@ from dfo_apis.search.families.values.walked_members import (
     MembershipAuthority,
     ResubmitWalk,
 )
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.words.role_text import DoorRole
@@ -195,6 +195,7 @@ def run(recalled: list[str], *, member_graph: FakeMintGraphReader | None):
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             entity_roles=_KENYA,
             date_request=None,
@@ -222,6 +223,7 @@ def _resubmit(identity: BaseIdentity, *, member_graph: FakeMintGraphReader):
         obs={f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES},
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -734,6 +736,7 @@ def test_a_resubmits_region_reads_to_the_bound_its_walk_ran_to(
     deadline = time.monotonic() + 30
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(
@@ -782,6 +785,7 @@ def test_a_resubmit_dropping_a_group_for_a_failed_read_is_degraded():
         obs={f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES},
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity, entity_groups=groups),
         graph=graph,
         sdmx=FakeSdmxClient(

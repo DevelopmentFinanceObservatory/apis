@@ -98,6 +98,13 @@ from dfo_apis.datasets.frames.groupby import (
 )
 from dfo_apis.datasets.frames.party_totals import PartyTotalsCut
 from dfo_apis.datasets.frames.query_options import encode_query_options
+from dfo_apis.datasets.models.manifest import (
+    ArtifactEntryModel,
+    CitationSource,
+    Manifest,
+    WarningModel,
+)
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.collapse import (
     member_coverage,
 )
@@ -139,13 +146,6 @@ from dfo_apis.datasets.versions.manifests.coverage import (
     merged_warnings,
     reshape_warning_models,
 )
-from dfo_apis.datasets.wire.models.manifest import (
-    ArtifactEntryModel,
-    CitationSource,
-    Manifest,
-    WarningModel,
-)
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
     Trigger,

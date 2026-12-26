@@ -17,10 +17,10 @@ from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
 from dfo_apis.search.families.values.bound_values import shape_for_part
 from dfo_apis.search.families.values.measure_election import identity_query, shape_query
-from dfo_apis.search.models.doors.options_door import (
+from dfo_apis.search.models.options import (
     OptionsRequest,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ParsedInput,
     ParsedPart,
     ResolveRequest,
@@ -179,7 +179,13 @@ class _FirstShapeLLM:
 def _resolve(parts: list[ParsedPart], graph: FakeGraph):
     request = ResolveRequest(input=ParsedInput(parts=parts))
     return asyncio.run(
-        resolve_async(request, graph=graph, llm=_FirstShapeLLM(), sdmx=FakeSdmxClient())
+        resolve_async(
+            request,
+            identity_version="spec1",
+            graph=graph,
+            llm=_FirstShapeLLM(),
+            sdmx=FakeSdmxClient(),
+        )
     )
 
 
@@ -318,7 +324,7 @@ def test_the_pin_binds_a_value_for_one_served_provenance_and_a_set_for_several(
     }
 
     pinned = with_served_provenance(slots, provenances)
-    projection = build_identity_projection(shape, pinned, open_roles=())
+    projection = build_identity_projection(shape, pinned, identity_version="spec1", open_roles=())
 
     assert bound_facet_axes(pinned) == {"provenance"}
     assert projection["facets"]["provenance"] == facet
@@ -386,6 +392,7 @@ def test_a_part_scoped_to_a_source_the_index_holds_no_rows_of_elects_its_pin_s_q
             meas_denom_dcid=None,
         ),
         with_served_provenance(slots, [provenance]),
+        identity_version="spec1",
         open_roles=(),
     )
 
@@ -1424,6 +1431,7 @@ def _resolve_flow(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,
@@ -1590,6 +1598,7 @@ def _resolve_gdp(graph: _ScopedFakeGraph, scope: SourceScope | None) -> RegionRe
     return asyncio.run(
         resolve_variable(
             "GDP of Kenya",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="GDP of Kenya",

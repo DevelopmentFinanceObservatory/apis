@@ -81,11 +81,9 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import AfterValidator, BeforeValidator, TypeAdapter, ValidationError
 from pydantic_core import InitErrorDetails
 
+from dfo_apis.datasets.models.recipe import MAX_CELL_CHARS, MAX_RECIPE_BYTES, MAX_ROWS
 from dfo_apis.datasets.wire.models.publish import (
-    MAX_CELL_CHARS,
-    MAX_RECIPE_BYTES,
     MAX_ROW_WIDTH,
-    MAX_ROWS,
     MAX_UNIT_ENTRIES,
     PublishFrameRequest,
     PublishRow,

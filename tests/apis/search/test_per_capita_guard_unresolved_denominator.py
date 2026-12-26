@@ -27,8 +27,8 @@ from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-from dfo_apis.search.models.doors.request import ParsedQuantity, ResubmitIdentityPayload
-from dfo_apis.search.models.doors.response import NoDataPart, Resolution
+from dfo_apis.search.models.request import ParsedQuantity, ResubmitIdentityPayload
+from dfo_apis.search.models.response import NoDataPart, Resolution
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import QuantityOutput, posted_quantity_answer
@@ -134,6 +134,7 @@ def _run(*, denominator: dict | None, monkeypatch):
     return asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Vietnam"],
             date_request=None,
             detect_query=_QUERY,
@@ -302,6 +303,7 @@ def _resolve(
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             posted_quantity=llm.posted,
             entities=[name],
             date_request=None,
@@ -1056,6 +1058,7 @@ def test_an_offered_level_answers_when_a_client_posts_it_back(words, side, monke
     )
 
     back = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=level.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

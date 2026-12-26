@@ -33,8 +33,8 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from dfo_apis.datasets.frames.frame_name import link_name
+from dfo_apis.datasets.models.manifest import ArtifactEntryModel, Manifest
 from dfo_apis.datasets.runtime.timings import phase
-from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel, Manifest
 from dfo_apis.datasets.wire.records.versions import RenderingName, VersionRecordWriter
 
 

@@ -98,6 +98,7 @@ def _resolve(members: dict[str, dict], bindings: list[SlotBindingDraft]):
         _shape(members),
         bindings,
         {"financingRecipient": [_KEN]},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
         coverage=_coverage(list(members)).snapshot(),

@@ -12,14 +12,14 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedPart,
     ResolveRequest,
     ResubmitParsedEntry,
 )
-from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -111,6 +111,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=role_query,
@@ -315,6 +316,7 @@ def test_directional_binding_replays_to_the_same_status(monkeypatch):
     fresh = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=role_query,

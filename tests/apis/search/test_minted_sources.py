@@ -19,22 +19,22 @@ from collections.abc import Iterable, Mapping, Sequence
 import pytest
 
 from dfo_apis.search.families.values import measure_election, measure_families
-from dfo_apis.search.models.doors.request import (
-    DatasetResubmitInput,
-    PartOrigin,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-)
-from dfo_apis.search.models.doors.response import (
-    DefinitePart,
-)
 from dfo_apis.search.models.parts.asked import (
     AskedMeasure,
     PartAsked,
 )
 from dfo_apis.search.models.parts.assumption import (
     Assumption,
+)
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    PartOrigin,
+    ResolveOptions,
+    ResolveRequest,
+    ResubmitIdentityEntry,
+)
+from dfo_apis.search.models.response import (
+    DefinitePart,
 )
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import (
@@ -265,7 +265,7 @@ def dac2a(code: str, *, finance: bool = False) -> dict:
 
 
 def _menu(origin: PartOrigin) -> tuple[MintedSource, ...]:
-    return mint_sources(origin, variable_text="aid", coverage=_snapshot())
+    return mint_sources(origin, identity_version="spec1", variable_text="aid", coverage=_snapshot())
 
 
 def _offers(menu: Sequence[MintedSource]) -> dict[str, SourceOffer]:

@@ -97,7 +97,13 @@ def _plan(
         candidates=(facet,),
         group=(facet,),
     )
-    return PairPlan(members=(_SV,), years=None, series=(series,), declared=NO_DECLARED_POLICIES)
+    return PairPlan(
+        share_latest_year=False,
+        members=(_SV,),
+        years=None,
+        series=(series,),
+        declared=NO_DECLARED_POLICIES,
+    )
 
 
 def _elected(

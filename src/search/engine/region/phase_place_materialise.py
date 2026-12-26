@@ -61,7 +61,7 @@ from dfo_apis.search.families.values.walked_members import (
     sole_shared_value,
     spans_ratio_twins,
 )
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     NoDataDenominator,
     UnitAlternative,
 )
@@ -2457,6 +2457,7 @@ def _elected_read(
             shape,
             with_where(bindings, read_at),
             read_binding.entities(shape, read_at),
+            identity_version=state.identity_version,
             graph=state.graph,
             sdmx=state.sdmx,
             date_request=state.date_request,
@@ -2475,6 +2476,7 @@ def _elected_read(
         date_request=state.date_request,
         selection=state.scope_selection,
         facts=ElectionFacts(
+            identity_version=state.identity_version,
             coverage=state.coverage,
             operations=state.operations,
             excluded=state.excluded_sources,
@@ -2900,6 +2902,7 @@ async def _reelect_zero_observation_sibling(
                 asyncio.to_thread(
                     _materialise_alt_shapes,
                     [alternate for _, alternate, _ in members],
+                    identity_version=state.identity_version,
                     places=[place for _, _, place in members],
                     presence=state.default_presence,
                     named_place_dcids=state.standard_place_dcids,
@@ -3672,6 +3675,7 @@ async def _probe_nearest_real(
     against the graph, with their warnings and the reads that found them."""
     near_specs, near_warnings, near_reads, near_presence = await asyncio.to_thread(
         _suggest_nearest_real,
+        identity_version=state.identity_version,
         graph=state.graph,
         sdmx=state.sdmx,
         shape_draft=source.shape,

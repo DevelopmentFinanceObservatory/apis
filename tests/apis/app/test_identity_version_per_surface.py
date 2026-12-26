@@ -4,6 +4,7 @@ own (`dfo_apis.stores.specs.issued`)."""
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
@@ -12,19 +13,22 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.stores.specs.issued import IssuedVersionUnstated, issued_version, issuing
+from dfo_apis.stores.specs.issued import (
+    IdentityVersion,
+    admitting,
+)
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.app import create_app
-from search.engine.core import ResolveRecord
+from search.engine.core import ResolveRecord, resolve_events
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDepsCell
 from search.engine.response_cache_memo import PartMemo
 from tests.apis.datasets._app_factories import make_client
@@ -46,7 +50,7 @@ from tests.apis.search.test_response_cache_flow import _new_cache
 from tests.apis.v2.answer.offline import offline_app
 from tests.apis.v2.answer.recorded_questions import QuestionLLM
 from tests.fixtures import FakeGraph
-from tests.version_2 import version_2, with_no_version_stated
+from tests.version_2 import version_2, with_no_admission_policy
 
 _QUESTION = "fertility rate in Kenya"
 _FERTILITY = "FertilityRate_Person_Female"
@@ -115,8 +119,8 @@ def test_each_surface_issues_its_own_version_from_warm_caches(first: str, stream
             assert cache is not None
             return found, cache.stats().hits
 
-    ids = [with_no_version_stated(lambda n=n: alone(n)) for n in (0, 1)]
-    found, hits = with_no_version_stated(both)
+    ids = [with_no_admission_policy(lambda n=n: alone(n)) for n in (0, 1)]
+    found, hits = with_no_admission_policy(both)
 
     assert ids[0] and ids[1]
     assert ids[0].isdisjoint(ids[1])
@@ -129,7 +133,7 @@ def test_a_cached_answer_and_a_kept_part_serve_the_version_they_were_issued_at_a
     too. Here the version is the one thing that differs."""
     cache, memo, graph = _new_cache(), PartMemo(), FakeGraph()
     walk = member_walk_reader(graph)
-    with issuing("spec1"):
+    with admitting("spec1"):
         given = offline_resolve(make_request(_QUESTION)).parts[0].spec.definition.identity
     again = ResolveRequest(
         input=DatasetResubmitInput(
@@ -138,9 +142,10 @@ def test_a_cached_answer_and_a_kept_part_serve_the_version_they_were_issued_at_a
     )
     records: list[ResolveRecord] = []
 
-    def versions() -> list[object]:
+    def versions(version: IdentityVersion) -> list[object]:
         asked = offline_events(
             make_request(_QUESTION),
+            identity_version=version,
             graph=graph,
             llm=QuestionLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -149,24 +154,31 @@ def test_a_cached_answer_and_a_kept_part_serve_the_version_they_were_issued_at_a
         )
         (answer,) = [event.response for event in asked if hasattr(event, "response")]
         records.append(ResolveRecord())
-        kept = offline_resolve(again, part_memo=memo, record=records[-1])
+        kept = offline_resolve(again, identity_version=version, part_memo=memo, record=records[-1])
         return [
             response.parts[0].spec.definition.identity.identity_version
             for response in (answer, kept)
         ]
 
     for version in ("spec1", 2, "spec1", 2):
-        with issuing(version):
-            assert versions() == [version, version]
+        with admitting(version):
+            assert versions(version) == [version, version]
     assert cache.stats().hits == 2
     assert [record.memo_hits for record in records] == [0, 0, 1, 1]
 
 
 def test_work_that_states_no_version_fails() -> None:
-    with pytest.raises(IssuedVersionUnstated):
-        with_no_version_stated(issued_version)
-    with pytest.raises(IssuedVersionUnstated):
-        with_no_version_stated(lambda: offline_events(make_request(_QUESTION)))
+    with pytest.raises(TypeError, match="identity_version"):
+        resolve_events(make_request(_QUESTION))  # type: ignore[call-arg]
+
+
+def test_an_unknown_version_fails_before_the_search_starts() -> None:
+    async def run() -> None:
+        events = resolve_events(make_request(_QUESTION), identity_version=3)  # type: ignore[arg-type]
+        await anext(events)
+
+    with pytest.raises(ValueError, match="unsupported identity version"):
+        asyncio.run(run())
 
 
 def test_a_definition_api_search_gives_out_builds_on_api_datasets() -> None:
@@ -242,7 +254,7 @@ def test_a_definition_api_search_gives_out_builds_on_api_datasets() -> None:
             json={"schema_version": 1, "input": source, "options": {"bundle": False}},
         )
 
-    definition, built = with_no_version_stated(journey)
+    definition, built = with_no_admission_policy(journey)
 
     assert definition["identity"]["identity_version"] == "spec1"
     assert built.status_code == 200, built.text
@@ -290,7 +302,7 @@ def test_the_api_document_names_nothing_of_version_2() -> None:
 def test_api_refuses_what_only_version_2_holds(
     change: dict, status: int, code: str, pointer: str
 ) -> None:
-    with issuing("spec1"):
+    with admitting("spec1"):
         identity = gender_entry("Female", "Count_Person_Female", window=None).identity
     posted = identity.model_dump(mode="json", exclude_none=True) | change
 
@@ -308,7 +320,7 @@ def test_api_refuses_what_only_version_2_holds(
                 },
             )
 
-    answer = with_no_version_stated(post)
+    answer = with_no_admission_policy(post)
 
     assert answer.status_code == status, answer.text
     problem = answer.json()

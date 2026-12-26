@@ -42,7 +42,7 @@ from tests.apis.search.scope._axes import (
 )
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 
-_FACTS = ScopeFacts(index=get_index(), coverage=empty_coverage_snapshot())
+_FACTS = ScopeFacts(identity_version="spec1", index=get_index(), coverage=empty_coverage_snapshot())
 
 
 def _rules(seen: list):
@@ -294,7 +294,9 @@ def test_an_entry_refuses_an_option_of_another_axis():
 def test_facts_remember_a_read_once_per_source_scope():
     """A read under a part's source scope and one under none admit different coverage rows,
     so `ScopeFacts.remembered` keeps them apart, and repeats each from its own memo."""
-    facts = ScopeFacts(index=get_index(), coverage=empty_coverage_snapshot())
+    facts = ScopeFacts(
+        identity_version="spec1", index=get_index(), coverage=empty_coverage_snapshot()
+    )
     reads: list[frozenset[str] | None] = []
 
     def read() -> frozenset[str] | None:

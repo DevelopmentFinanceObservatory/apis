@@ -45,6 +45,7 @@ def _plan(*, scope: bool = False) -> PairPlan:
     """A and B each serve a series at Kenya; C's series holds no facet of its group."""
     series = (_series("A", served=True), _series("B", served=True), _series("C", served=False))
     return PairPlan(
+        share_latest_year=False,
         members=("A", "B", "C"),
         years=None,
         series=series,
@@ -82,6 +83,7 @@ def test_an_answer_without_a_plan_confirms_nothing():
         # A plan the elected units narrowed to nothing holds no series in the requested unit.
         pytest.param(
             PairPlan(
+                share_latest_year=False,
                 members=("C",),
                 years=None,
                 series=(_series("C", served=False),),

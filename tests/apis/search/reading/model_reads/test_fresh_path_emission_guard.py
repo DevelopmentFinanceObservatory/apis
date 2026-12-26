@@ -104,6 +104,7 @@ def _run(*, obs: dict) -> object:
     return asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,
@@ -276,6 +277,7 @@ def test_split_ownership_neither_partial_asserter_wins():
     result = asyncio.run(
         resolve_variable(
             _SPLIT_QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_SPLIT_QUERY,
@@ -320,6 +322,7 @@ def test_split_ownership_no_entity_neither_partial_asserter_wins():
     result = asyncio.run(
         resolve_variable(
             _SPLIT_NO_ENTITY_QUERY,
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query=_SPLIT_NO_ENTITY_QUERY,

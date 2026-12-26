@@ -56,14 +56,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from dfo_apis.datasets.frames.frame_name import complete_rendering, is_statistics_rendering
+from dfo_apis.datasets.models.manifest import Manifest
 from dfo_apis.datasets.render.renditions import (
     is_incomplete_rendering,
     rendering_options,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.frame_rendering import head_rendering
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import current_rendering_keys
-from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.records.versions import (
     HeadVersion,
     ReadRendering,
@@ -71,7 +72,6 @@ from dfo_apis.datasets.wire.records.versions import (
     link_stamp,
     rendering_stamp,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics

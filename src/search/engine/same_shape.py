@@ -82,6 +82,7 @@ from dfo_apis.search.retrieval.units.unit_refs import (
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -866,6 +867,7 @@ def _union_identity_entities(group: list[RegionResult]) -> list[Entity]:
 def collapse_same_shape(
     definite: list[RegionResult],
     *,
+    identity_version: IdentityVersion,
     set_ref_for: Callable[[list[str]], GraphRef | None] | None = None,
     facet_options_for: FacetOptionsReader | None = None,
     scope_for: ScopeReader | None = None,
@@ -922,7 +924,7 @@ def collapse_same_shape(
     buffered: list[RegionResult] = []
     for group in groups.values():
         group_effective, group_residual = _collapse_group(
-            group, set_ref_for, facet_options_for, scope_for, preview_reads
+            group, identity_version, set_ref_for, facet_options_for, scope_for, preview_reads
         )
         merged = group_effective[0]
         if merged.observations_relaunch is not None and any(
@@ -943,6 +945,7 @@ class _RefuseMerge(Exception):
 
 def _collapse_group(
     group: list[RegionResult],
+    identity_version: IdentityVersion,
     set_ref_for: Callable[[list[str]], GraphRef | None] | None,
     facet_options_for: FacetOptionsReader | None,
     scope_for: ScopeReader | None,
@@ -967,7 +970,9 @@ def _collapse_group(
     try:
         if preview_reads is None and _binds_composite(group[0].spec):
             raise _RefuseMerge
-        merged_region = _merge_group(group, set_ref_for, facet_options_for, preview_reads)
+        merged_region = _merge_group(
+            group, identity_version, set_ref_for, facet_options_for, preview_reads
+        )
         decision = scope_for(merged_region, group) if scope_for is not None else None
         scope = None if decision is None else decision.scope
         if scope is not None and scope.compiled.spec_id != merged_region.spec.spec_id:
@@ -2038,13 +2043,18 @@ def _merged_composite(
         identity=composite,
         spec_id=identity_spec_id(composite),
         served=tuple(composite_served(composite, reads=reads)),
-        facts=composite_facts(reads.coverage, catalogue=current_conversion_catalogue()),
+        facts=composite_facts(
+            reads.coverage,
+            identity_version=reads.identity_version,
+            catalogue=current_conversion_catalogue(),
+        ),
         catalogue=reads.catalogue,
     )
 
 
 def _merge_group(
     group: list[RegionResult],
+    identity_version: IdentityVersion,
     set_ref_for: Callable[[list[str]], GraphRef | None] | None,
     facet_options_for: FacetOptionsReader | None,
     preview_reads: ComponentReads | None,
@@ -2099,6 +2109,7 @@ def _merge_group(
         merged_slots,
         all_stat_vars,
         entities,
+        identity_version=identity_version,
         identity_entities=identity_entities,
         open_roles=open_roles,
         requested_window=requested_window,
@@ -2150,6 +2161,7 @@ def _merge_group(
         headline = base_spec.resolved.headline
 
     merged_spec = build_spec(
+        identity_version=identity_version,
         composite=composite,
         answer=answer,
         shape=merged_shape,

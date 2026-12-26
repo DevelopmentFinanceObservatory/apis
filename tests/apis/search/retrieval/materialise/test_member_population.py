@@ -76,6 +76,7 @@ def test_standard_resolve_confirmed_population_exceeds_the_elected_winner():
         shape,
         [],
         {"observationAbout": [RECIPIENT]},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -107,6 +108,7 @@ def test_set_binding_collected_count_matches_population_confirmed():
         shape,
         bindings,
         {"observationAbout": [RECIPIENT]},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -218,6 +220,7 @@ def test_recall_pool_population_is_inexact():
         shape,
         [],
         {"observationAbout": [RECIPIENT]},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -299,6 +302,7 @@ def _run_population_query():
     return asyncio.run(
         resolve_variable(
             _QUERY_POP,
+            identity_version="spec1",
             entities=[_PLACE_TEXT],
             date_request=None,
             detect_query=_QUERY_POP,

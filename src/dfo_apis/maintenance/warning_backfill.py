@@ -115,10 +115,10 @@ from dfo_apis.datasets.identities.adapter import (
     to_materialisation_request,
 )
 from dfo_apis.datasets.identities.shape import StatVarShape
+from dfo_apis.datasets.models.manifest import WarningModel
 from dfo_apis.datasets.serving.operations.store import Clock
 from dfo_apis.datasets.versions.manifests.coverage import warning_model
 from dfo_apis.datasets.wire.codes.materialise import CompositeUnservable, CurrencyRoleUndeclared
-from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.warning_formats import (
     MEMBER_SENTENCE,

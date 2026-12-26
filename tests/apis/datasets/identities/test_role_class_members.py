@@ -18,12 +18,12 @@ from dfo_apis.datasets.identities.adapter import (
     resolve_definition_members,
 )
 from dfo_apis.datasets.identities.surgery import open_roles_left_open
+from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.serving.heads.kinds.spec_id import check_own_roles, resolve_members
 from dfo_apis.datasets.wire.codes.materialise import (
     DefinitionNotReproducible,
     RoleSignatureIncompatible,
 )
-from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow

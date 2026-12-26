@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
 )
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
@@ -128,6 +128,7 @@ class TestFixDoesNotPerturbSpecIdentity:
             pre_fix_id = compute_spec_id(
                 spec.definition.identity.shape.model_dump(exclude_none=True),
                 pre_fix_slots,
+                identity_version="spec1",
                 entities=[entity_from_resolved(e) for e in spec.resolved.entities],
                 requested_window=spec.resolved.trace.requested_window,
                 open_roles=(),

@@ -21,11 +21,11 @@ from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     CandidateSet,
     NoData,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -33,7 +33,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     CandidatesPart,
     NoDataPart,
@@ -47,10 +47,10 @@ from dfo_data_tools.platform.wire.caller import (
     set_delivery_identity,
 )
 from search.engine import resolve_trace
-from search.engine.app import _event_source, _served_code
 from search.engine.core import ResolveRecord, resolve_line
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.events import ResponseEvent
+from search.engine.v1.routes import _event_source, _served_code
 from tests.apis.search.support._harness import EMPTY_SDMX, make_request, resolve_log_lines
 from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

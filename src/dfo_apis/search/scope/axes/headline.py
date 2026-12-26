@@ -154,7 +154,12 @@ def _years_on(
         bound for row, bound in zip(BASIS_MEASURES, bindings, strict=True) if row.basis == basis
     )
     try:
-        switched = apply_binding(legacy_read_identity(identity), binding, bindings)
+        switched = apply_binding(
+            legacy_read_identity(identity),
+            binding,
+            bindings,
+            identity_version=facts.identity_version,
+        )
     except ScopeTableError:
         return None
     document = table_document(switched, facts.index)

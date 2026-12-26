@@ -14,7 +14,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 
-from dfo_apis.presentation.doors.release import release_document
+from dfo_apis.presentation.reads.release import release_document
 from dfo_apis.presentation.wire.codes import (
     CODE_RETRY_MODE,
     PRESENTATION_CODE_CATALOGUE,

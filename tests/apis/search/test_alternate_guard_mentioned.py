@@ -579,6 +579,7 @@ def _resolve_gdp_per_capita(evidence: DraftBindingEvidence):
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Vietnam"],
             date_request=None,
             detect_query=query,

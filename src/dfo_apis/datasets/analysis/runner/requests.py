@@ -254,12 +254,11 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
 from dfo_apis.datasets.analysis.recipes.store import (
     RecipeStore,
 )
-from dfo_apis.datasets.render.reporter_counts import overlap_policy_key, overlapping_reporters
-from dfo_apis.datasets.wire.models.manifest import (
+from dfo_apis.datasets.models.manifest import (
     RecordRead,
     WarningModel,
 )
-from dfo_apis.datasets.wire.models.mint import (
+from dfo_apis.datasets.models.options import (
     PARTY_TOTALS,
     GroupbyOptions,
     fold_party_totals,
@@ -267,6 +266,7 @@ from dfo_apis.datasets.wire.models.mint import (
     refuse_unfolded_party_totals,
     without_party_totals_field,
 )
+from dfo_apis.datasets.render.reporter_counts import overlap_policy_key, overlapping_reporters
 from dfo_apis.datasets.wire.records.versions import VersionRecordWriter
 from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,

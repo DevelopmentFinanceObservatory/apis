@@ -49,6 +49,7 @@ def _role_bearing_shape() -> ShapeDraft:
 def _state(*, mat_result: Materialised | NoDataDraft) -> ResolveState:
     """Build the fields that `no_data` reads; other state fields are placeholders."""
     return ResolveState(
+        identity_version="spec1",
         variable="aid",
         entities=[],
         date_request=None,

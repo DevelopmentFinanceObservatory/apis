@@ -131,7 +131,7 @@ def first(monkeypatch: pytest.MonkeyPatch) -> Spec:
         monkeypatch.setattr(
             module, "get_coverage_service", lambda: search_core.get_coverage_service()
         )
-    spec = provider._ask(_MESSAGE, time="2015-2020")
+    spec = provider._ask(_MESSAGE, identity_version=2, time="2015-2020")
     assert provider._provider(spec).active == "provider:bilateral"
     return spec
 
@@ -183,7 +183,7 @@ def headline(monkeypatch: pytest.MonkeyPatch) -> Spec:
         monkeypatch.setattr(
             module, "get_coverage_service", lambda: search_core.get_coverage_service()
         )
-    spec = basis._ask("aid", time="2000-2025", recipient=False)
+    spec = basis._ask("aid", time="2000-2025", recipient=False, identity_version=2)
     assert basis._basis_choice(spec)[0] == "measure_basis:oecd_headline"
     return spec
 

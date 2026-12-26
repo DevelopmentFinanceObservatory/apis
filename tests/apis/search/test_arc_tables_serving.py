@@ -760,6 +760,7 @@ def _flagged_member_constraint_properties(shape: ShapeDraft) -> list[list[str] |
         resolve={},
     )
     state = ResolveState(
+        identity_version="spec1",
         variable="external debt",
         entities=[],
         date_request=None,
@@ -1297,6 +1298,7 @@ def test_a_binding_a_held_member_realises_is_kept(bind_catalogue) -> None:
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,
@@ -1543,6 +1545,7 @@ def test_an_alternate_whose_bindings_no_member_holds_together_is_dropped_unread(
 
     read = _materialise_alt_shapes(
         [alternate],
+        identity_version="spec1",
         places=[place_context(shape, subject_place_roles(), stat_vars=[_BONDS], presence=known)],
         presence=known,
         named_place_dcids=[],

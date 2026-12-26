@@ -29,9 +29,6 @@ from typing import TYPE_CHECKING, cast, get_args
 
 from dfo_apis.search.families.values.measure_election import identity_dataset
 from dfo_apis.search.families.values.measure_families import MEASURE_AXIS_SHAPE_FIELDS
-from dfo_apis.search.models.doors.request import (
-    PartOrigin,
-)
 from dfo_apis.search.models.parts.asked import (
     MAX_ASKED_EXCLUSIONS,
     MAX_ASKED_NAME_CHARS,
@@ -64,6 +61,9 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED, STATED_CHOICE_NOT_APPLIED
+from dfo_apis.search.models.request import (
+    PartOrigin,
+)
 from dfo_apis.search.models.spec.scope import (
     Entry,
     PartScope,

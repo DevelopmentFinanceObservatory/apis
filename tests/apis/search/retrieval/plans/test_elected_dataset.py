@@ -158,6 +158,7 @@ def _resolve_population(monkeypatch, members: dict[str, tuple[dict[str, str], st
         ]
 
     return standard_resolve(
+        identity_version="spec1",
         shape=shape,
         bindings=[
             SlotBindingDraft(axis="how", property_dcid="gender", kind="unbound", value_dcids=[])

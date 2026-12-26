@@ -21,11 +21,11 @@ from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.places.place import expand_places
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.measure_election import identity_dataset
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.asked import (
     AskedSet,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.scope import (
     Entry,
@@ -86,6 +86,7 @@ from dfo_apis.search.scope.axes.region import without_residuals
 from dfo_apis.search.scope.sources import read_provenances
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
     UnitEmptied,
@@ -255,7 +256,7 @@ def posted_definition_plan(
     Raises:
         EngineInputError: `requested_option_unavailable` (422) at `{pointer}/family` for a
             definition whose family the working taxonomy does not state, the refusal a build
-            of it gives (`dfo_apis.datasets.doors.worker.v2_jobs.not_buildable_problem`).
+            of it gives (`dfo_apis.datasets.execution.v2_jobs.not_buildable_problem`).
     """
     try:
         return definition_plan(identity.model_dump(mode="json", exclude_none=True))
@@ -346,26 +347,6 @@ def emptied_unit_refusal(
         status=422,
         pointer="/input/facets/unit",
     )
-
-
-def _accounting_slots_with_translated_provenance(
-    slots: list[Slot],
-    facets: dict[str, IdentityFacetBinding] | None,
-) -> list[Slot]:
-    """Add a placeholder source slot for provenance-facet edit accounting.
-
-    The request validator forbids a simultaneous source slot. This synthetic
-    slot is used only to record that the client re-sent provenance.
-    """
-    dcids = _source_dcids_from_facets_provenance(facets)
-    if not dcids:
-        return slots
-    values = [SlotValue(ref=GraphRef(ref=d, label=d), value_kind="source") for d in dcids]
-    binding = BindingValue(value=values[0]) if len(values) == 1 else BindingSet(values=values)
-    return [
-        *slots,
-        Slot(key=SlotKey(axis="source", property=None, label="data source"), binding=binding),
-    ]
 
 
 def _facet_filter_from_bindings(
@@ -545,6 +526,7 @@ def served_posted_identity(
     identity: BaseIdentity,
     entries: Sequence[Entry] | None,
     *,
+    identity_version: IdentityVersion,
     excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> tuple[BaseIdentity, Sequence[Entry] | None]:
@@ -557,7 +539,12 @@ def served_posted_identity(
     that scope a included entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
     and scans families, so callers run it off the event loop."""
     bound = with_containing_total(identity, coverage=coverage.index)
-    facts = ScopeFacts(index=get_index(), coverage=coverage, part=PartFacts(excluded=excluded))
+    facts = ScopeFacts(
+        identity_version=identity_version,
+        index=get_index(),
+        coverage=coverage,
+        part=PartFacts(excluded=excluded),
+    )
     return without_uncounted_inclusive(bound, entries, facts=facts)
 
 

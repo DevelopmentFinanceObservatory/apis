@@ -28,7 +28,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
 )
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.minting import definition as definition_door
 from dfo_apis.datasets.doors.minting.refresh import (
     FrameMoved,
@@ -37,6 +36,7 @@ from dfo_apis.datasets.doors.minting.refresh import (
     RenderingNotRecorded,
     StoredRendering,
 )
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.render.recorded_rendering import MintingOptions
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations import renewal

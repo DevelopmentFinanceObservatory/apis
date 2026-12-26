@@ -202,6 +202,7 @@ def _enrich_finalize_options(
             state.shape_draft,
             state.bindings,
             state.slot_options,
+            identity_version=state.identity_version,
             entities=state.place.roles.resolved_entities,
             open_axes=state.place.roles.open_axes,
             date_request=state.date_request,
@@ -393,6 +394,7 @@ def _phase_finalize(state: _PromoteState) -> RegionResult:
     )
     bound = bind_relaunches(
         region,
+        identity_version=state.identity_version,
         graph=state.graph,
         sdmx=state.sdmx,
         coverage=state.coverage,

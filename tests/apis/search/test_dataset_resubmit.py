@@ -15,7 +15,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     Operation,
     ParsedEntity,
@@ -31,11 +34,8 @@ from dfo_apis.search.models.doors.request import (
     ResubmitPlaceholderEntry,
     WholeRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     Unsupported,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
 )
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
@@ -64,7 +64,6 @@ from dfo_apis.search.scope.tables import AxisTable
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-from search.engine.app import DEGRADED_LEG_HEADER
 from search.engine.core import resolve_events
 from search.engine.enrichment import _launch_trailing_tasks
 from search.engine.entry import dataset_resubmit as _dataset_resubmit_mod
@@ -289,6 +288,7 @@ def test_a_resubmit_drops_a_label_only_group_and_states_a_spec_sentence_without_
     _spec_id, identity = build_spec_identity(
         GDP_SHAPE,
         [_ACTIVITY_SOURCE_SLOT],
+        identity_version="spec1",
         entities=entities,
         open_roles=(),
     )
@@ -480,6 +480,7 @@ def gender_entry(
     _, identity = build_spec_identity(
         PERSON_COUNT_SHAPE,
         [gender_slot, *where_slots_for(entities)],
+        identity_version="spec1",
         entities=entities,
         requested_window=window,
         open_roles=(),
@@ -1046,6 +1047,7 @@ def test_n_equals_1_resolves_like_a_single_resubmit():
         identity=entry.identity,
     )
     plain_region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=plain_input,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
@@ -1143,7 +1145,7 @@ def test_a_parsed_entry_whose_error_was_swallowed_marks_the_answer_degraded(monk
         resp = _client().post("/api/search/resolve", json=_wire_request([entry]))
 
     assert resp.status_code == 200, resp.text
-    assert resp.headers[DEGRADED_LEG_HEADER] == "1"
+    assert resp.headers["X-Search-Degraded-Leg"] == "1"
     [logged] = lines
     assert logged["no_data_reasons"] == ["variable_not_resolved"]
     assert logged["degraded_leg"] is True
@@ -1358,6 +1360,7 @@ def test_failing_request_cancels_and_awaits_live_parsed_trailing_tasks(
         try:
             async for _ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -1437,6 +1440,7 @@ def test_successful_streaming_request_keeps_parsed_trailing_tasks_alive_after_re
             ev.kind
             async for ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -1506,6 +1510,7 @@ def test_parsed_entry_streaming_launches_exactly_one_slot_options_and_observatio
             ev.kind
             async for ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -1745,6 +1750,7 @@ def test_region_assembly_failure_still_cancels_live_parsed_trailing_tasks(monkey
         try:
             async for _ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -1847,6 +1853,7 @@ def test_parsed_fanout_timeout_cancels_a_completed_sibling_parsed_trailing_tasks
         try:
             async for _ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -1933,6 +1940,7 @@ def test_parsed_fanout_infra_error_cancels_a_completed_sibling_parsed_trailing_t
         try:
             async for _ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
@@ -2041,6 +2049,7 @@ def test_request_scope_cleanup_survives_a_self_cancellation_landing_on_the_first
         try:
             async for _ev in resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),

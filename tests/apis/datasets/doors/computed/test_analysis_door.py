@@ -59,7 +59,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.computed.analysis import AnalysisBackpressure, RunningAnalyses
-from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.render.renditions import Frame1PastDecodeBound
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Frame1DecodeSettings

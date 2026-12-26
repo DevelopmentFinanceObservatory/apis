@@ -9,7 +9,7 @@ import types
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedPart,
@@ -86,6 +86,7 @@ def test_request_deadline_is_start_plus_the_configured_timeout(monkeypatch, sear
         with pytest.raises(_ReachedTheDoor):
             async for _ev in core_mod.resolve_events(
                 request,
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),

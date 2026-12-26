@@ -143,6 +143,7 @@ class TestGraphConfirmResolveDeclarationPerturbation:
             shape,
             [],
             {"observationAbout": ["country/ETH"]},
+            identity_version="spec1",
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),

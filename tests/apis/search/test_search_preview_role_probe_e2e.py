@@ -159,6 +159,7 @@ def test_single_named_recipient_role_bearing_shape_gets_its_series(monkeypatch):
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="aid to Kenya",

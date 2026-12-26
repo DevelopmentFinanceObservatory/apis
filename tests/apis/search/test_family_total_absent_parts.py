@@ -84,6 +84,7 @@ def _resolve(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,
@@ -188,6 +189,7 @@ def _resolve_rate_in(
     return asyncio.run(
         resolve_variable(
             "deaths",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=date_request,
             detect_query="deaths",

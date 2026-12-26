@@ -14,13 +14,13 @@ import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal, NamedTuple
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.request import (
     PARSED_MAX_VARIABLE_TEXT_CHARS,
     Operation,
     ParsedDate,
     ParsedPart,
 )
-from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.reading.matches.qualifier_lookup import COMPARISON_CONNECTIVES
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.dates import is_forecast_target

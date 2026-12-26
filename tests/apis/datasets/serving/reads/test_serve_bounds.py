@@ -12,8 +12,8 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-import dfo_apis.datasets.doors.minting.definition as definition_module
 import dfo_apis.datasets.doors.minting.mint as mint_module
+import dfo_apis.datasets.execution.definition as definition_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry

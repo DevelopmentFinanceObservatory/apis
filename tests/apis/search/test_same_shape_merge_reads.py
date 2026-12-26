@@ -17,7 +17,7 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -72,6 +72,7 @@ def test_the_merge_reads_facet_options_only_for_a_non_streaming_response(
             event
             async for event in resolve_events(
                 _request(),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=FakeLLM(),
                 sdmx=FakeSdmxClient(),

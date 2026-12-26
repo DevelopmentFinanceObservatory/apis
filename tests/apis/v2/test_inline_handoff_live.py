@@ -19,7 +19,7 @@ import pytest
 
 from dfo_apis.datasets.admission.classes import ClassAdmission
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
-from dfo_apis.datasets.doors.worker import v2_jobs
+from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUED_MAX, LiveJobStore
 from dfo_apis.search.runtime.errors import EngineInfraError

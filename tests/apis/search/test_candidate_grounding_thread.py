@@ -35,6 +35,7 @@ class _GroundingStopped(Exception):
 def no_elected_state() -> ResolveState:
     """A state with no elected result, so `assemble_candidates` grounds an empty list."""
     return ResolveState(
+        identity_version="spec1",
         variable="aid",
         entities=[],
         date_request=None,

@@ -26,7 +26,7 @@ from dfo_apis.search.families.values.measure_election import (
 from dfo_apis.search.families.values.walked_members import (
     canonicalise_identity,
 )
-from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
+from dfo_apis.search.models.options import OptionsFor, OptionsRequest
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import IdentityBindingUnbound
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient

@@ -118,6 +118,7 @@ def _state(
     clears it, unapplied (`ResolveState.require_unapplied`), and `departed` were raised on
     it."""
     state = ResolveState(
+        identity_version="spec1",
         variable="Current health expenditure as share of GDP",
         entities=[],
         date_request=None,

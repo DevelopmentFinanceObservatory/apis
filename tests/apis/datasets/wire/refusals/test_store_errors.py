@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets.wire.refusals.store_errors import (
+from dfo_apis.datasets.store_errors import (
     DatasetsStoreUnavailable,
     classify_store_exception,
 )

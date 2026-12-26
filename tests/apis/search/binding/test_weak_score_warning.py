@@ -80,6 +80,7 @@ def _run(cosine_score: float | None) -> RegionResult:
     return asyncio.run(
         resolve_variable(
             "exports",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="exports",
@@ -149,6 +150,7 @@ def _run_expansion(topic_score: float, *, weak_recall_score: float | None = None
     return asyncio.run(
         resolve_variable(
             "exports",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="exports",

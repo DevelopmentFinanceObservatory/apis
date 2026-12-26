@@ -13,7 +13,7 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.identity import (
@@ -130,6 +130,7 @@ def _fresh():
     result = asyncio.run(
         resolve_variable(
             "debt",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,
@@ -158,6 +159,7 @@ def _resubmit(facets: dict, *, include_option_coverage: bool = False, window: di
         ),
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=echo,
         graph=_graph(),
         sdmx=_sdmx(),

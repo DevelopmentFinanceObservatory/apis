@@ -12,7 +12,7 @@ import dataclasses
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
-from dfo_apis.search.models.doors.request import ParsedInput, RawTextInput
+from dfo_apis.search.models.request import ParsedInput, RawTextInput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime import durable_memo

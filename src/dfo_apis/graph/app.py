@@ -80,28 +80,25 @@ from dfo_apis.graph.config import (
     SCHEMA_FLIGHT_TIMEOUT_SECONDS,
     GraphSettings,
 )
-from dfo_apis.graph.doors.members import build_members_door
-from dfo_apis.graph.doors.node import NODE_ADMISSION_STATE, NODE_MEMBERSHIP_SLOT, build_node_door
-from dfo_apis.graph.doors.resolve import build_resolve_door
-from dfo_apis.graph.doors.schema import (
+from dfo_apis.graph.operations.node import NODE_ADMISSION_STATE, NODE_MEMBERSHIP_SLOT
+from dfo_apis.graph.operations.runtime import classify_runtime_exception
+from dfo_apis.graph.operations.schema import (
     NODE_VIEW_FLIGHT_WORKERS,
     UN_NODE_VIEW_MISS_TTL_SECONDS,
-    build_schema_door,
     new_node_view_cache,
     new_node_view_miss_cache,
     new_schema_cache,
     warm_schema,
     warm_un_terms,
 )
-from dfo_apis.graph.doors.schema_search import (
+from dfo_apis.graph.operations.schema_search import (
     IndicatorResolver,
     SchemaSearchCache,
     SchemaSearchDeps,
-    build_schema_search_door,
     new_search_executor,
 )
-from dfo_apis.graph.doors.sources import build_sources_door, new_provenance_doc_cache
-from dfo_apis.graph.doors.variables import build_variables_door, warm_variables
+from dfo_apis.graph.operations.sources import new_provenance_doc_cache
+from dfo_apis.graph.operations.variables import warm_variables
 from dfo_apis.graph.reader import GraphNodeReader
 from dfo_apis.graph.reads.card_reads import CardReadCaches
 from dfo_apis.graph.reads.code_lookup import CodeIndexCodes
@@ -191,7 +188,6 @@ from dfo_data_tools.platform.generation.shared import release_shared as release_
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
-from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
 from dfo_data_tools.release.format import Manifest
 from dfo_data_tools.release.serving.service import Release, ReleaseService, get_release_service
 
@@ -222,35 +218,6 @@ async def _warm(deps: GraphDeps, *, timeout_s: float) -> None:
         warm_un_terms(deps, timeout_s=timeout_s),
         warm_variables(deps.coverage),
     )
-
-
-def classify_runtime_exception(exc: BaseException) -> ProblemSpec | None:
-    """Classify requests that arrive before the lifespan publishes `GRAPH_DEPS_SLOT`, reads
-    refused because every DCP-read worker is busy, and reads submitted after teardown shut
-    the DCP-read executor down."""
-    if isinstance(exc, GraphDepsNotSet):
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail="the Graph surface has not finished starting; retry",
-            retryable=True,
-        )
-    if isinstance(exc, DcpExecutorSaturated):
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail="the Graph surface is busy; retry",
-            retryable=True,
-            headers=BACKPRESSURE_HEADERS,
-        )
-    if isinstance(exc, DcpExecutorShutDown):
-        return ProblemSpec(
-            status=503,
-            code="service_unavailable",
-            detail="the Graph surface is shutting down; retry",
-            retryable=True,
-        )
-    return None
 
 
 def graph_surface(
@@ -307,6 +274,14 @@ def graph_surface(
     resolved_coverage = coverage if coverage is not None else get_coverage_service()
     doors: tuple[DoorContribution, ...] = ()
     if with_doors:
+        from dfo_apis.graph.doors.members import build_members_door
+        from dfo_apis.graph.doors.node import build_node_door
+        from dfo_apis.graph.doors.resolve import build_resolve_door
+        from dfo_apis.graph.doors.schema import build_schema_door
+        from dfo_apis.graph.doors.schema_search import build_schema_search_door
+        from dfo_apis.graph.doors.sources import build_sources_door
+        from dfo_apis.graph.doors.variables import build_variables_door
+
         # Distinct literal prefixes keep documentation and node routes disjoint. The members
         # route goes ahead of the node route, whose dcid convertor accepts slashes and would
         # take `<dcid>/members` as one dcid. The health and node doors read the code index as
@@ -700,7 +675,7 @@ def graph_surface(
         try:
             warm_in_background = not warm_before_ready
             if live_reader is not None and warm_before_ready:
-                from dfo_apis.graph.doors.release_documents import (
+                from dfo_apis.graph.release_documents import (
                     MissingPair,
                     MixerMismatch,
                     PairMismatch,

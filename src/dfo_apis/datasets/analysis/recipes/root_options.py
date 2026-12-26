@@ -25,7 +25,7 @@ from typing import Annotated, Any, cast
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.wire.models.mint import (
+from dfo_apis.datasets.models.options import (
     PARTY_TOTALS,
     GroupbyOptions,
     fold_party_totals,

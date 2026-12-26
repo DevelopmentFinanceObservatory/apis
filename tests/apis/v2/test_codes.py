@@ -8,12 +8,10 @@ import logging
 import pytest
 
 from dfo_apis.contract import code_rules, document
-from dfo_apis.datasets.doors.minting.definition import (
-    ROUTE_EXCEPTION_EXEMPLARS,
-    classify_definition_exception,
-)
-from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
-from dfo_apis.datasets.doors.worker.v2_jobs import VERSION_GONE, job_problem
+from dfo_apis.datasets.execution.definition import classify_definition_exception
+from dfo_apis.datasets.execution.definition_inventory import ROUTE_EXCEPTION_EXEMPLARS
+from dfo_apis.datasets.execution.mint_inventory import MINT_EXCEPTION_EXEMPLARS
+from dfo_apis.datasets.execution.v2_jobs import VERSION_GONE, job_problem
 from dfo_apis.datasets.serving.operations.jobs import (
     BUILD_INTERRUPTED,
     INTERNAL_ERROR,

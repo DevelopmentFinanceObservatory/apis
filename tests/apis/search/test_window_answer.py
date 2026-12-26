@@ -17,7 +17,7 @@ import dfo_apis.search.models.terms.scope_window
 import search.engine.region.related_read as related_read_module
 import search.engine.region.trailing as trailing_module
 from dfo_apis.search.binding.binders.base import Binder
-from dfo_apis.search.models.doors.response import Part
+from dfo_apis.search.models.response import Part
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
@@ -183,6 +183,7 @@ def _standard_answer(
     return asyncio.run(
         resolve_variable(
             "population of zeta",
+            identity_version="spec1",
             entities=["Zeta"],
             date_request=date_request,
             detect_query="population",
@@ -370,6 +371,7 @@ def _two_place_answer(
         return asyncio.run(
             resolve_variable(
                 "population of Aland and Bland",
+                identity_version="spec1",
                 entities=["Aland", "Bland"],
                 date_request=date_request,
                 detect_query="population",
@@ -489,7 +491,11 @@ def test_held_data_under_a_latest_or_dateless_read_makes_no_window_answer(
     standard_carrier = no_data_in_years(
         (_PERSON, held, None),
         dateless_plan=plan_standard(
-            {}, members=[_PERSON], years=None, declared=NO_DECLARED_POLICIES
+            {},
+            share_latest_year=False,
+            members=[_PERSON],
+            years=None,
+            declared=NO_DECLARED_POLICIES,
         ),
         date_request=date_request,
         default_scope_probe=False,
@@ -747,6 +753,7 @@ def test_a_trailing_role_answer_keeps_a_member_its_unit_admission_empties():
     admission and lists them."""
     roles = (("creditor", _CREDITOR), ("debtor", _ALAND))
     plan = PairPlan(
+        share_latest_year=False,
         members=(_FLOW, _FLOW_B),
         years=TimeWindow(start_year=2000, end_year=2026),
         declared=NO_DECLARED_POLICIES,
@@ -790,6 +797,7 @@ def test_a_trailing_span_settles_on_the_newest_year_before_a_partial_period():
     crs = "provenance/OECDCreditorReportingSystem"
     facet = dataclasses.replace(_yearly(range(2000, 2026)), provenance_id=crs)
     plan = PairPlan(
+        share_latest_year=False,
         members=(_FLOW,),
         years=TimeWindow(start_year=2000, end_year=2026),
         declared=NO_DECLARED_POLICIES,
@@ -854,6 +862,7 @@ def test_a_conversion_narrowing_a_named_window_settles_its_opt_in_again(
     )
     assert request.read is not None
     plan = PairPlan(
+        share_latest_year=False,
         members=(_FLOW,),
         years=request.read,
         declared=NO_DECLARED_POLICIES,
@@ -875,6 +884,7 @@ def test_a_conversion_narrowing_a_named_window_settles_its_opt_in_again(
     )
     period = ConversionPeriod(served=(2010, 2025), years=deflators, limited_by="deflators")
     state = SimpleNamespace(
+        identity_version="spec1",
         unit_request=object(),
         reading=None,
         unit_elected_selections={},
@@ -1016,6 +1026,7 @@ def _two_flows(years: range) -> Materialised:
     """Two flows from a creditor to Aland, each held in `years`, read over 2000 to 2026."""
     roles = (("creditor", _CREDITOR), ("debtor", _ALAND))
     plan = PairPlan(
+        share_latest_year=False,
         members=(_FLOW, _FLOW_B),
         years=TimeWindow(start_year=2000, end_year=2026),
         declared=NO_DECLARED_POLICIES,
@@ -1099,6 +1110,7 @@ def test_a_trailing_answer_states_the_years_its_words_cover_once(
     monkeypatch.setattr(phase_answer, "deflator_omission_departure", lambda *_a, **_k: None)
     departed: list[DepartureFact] = []
     state = SimpleNamespace(
+        identity_version="spec1",
         unit_request=object(),
         reading=None,
         unit_elected_selections={},
@@ -1137,6 +1149,7 @@ def test_a_narrowed_answer_starts_one_related_read_over_its_final_years(monkeypa
     monkeypatch.setattr(related_read_module, "_elected_measure_family", lambda *_a: (None, ()))
     monkeypatch.setattr(related_read_module, "start_related_read", start)
     state = SimpleNamespace(
+        identity_version="spec1",
         unit_request=object(),
         reading=None,
         unit_elected_selections={},
@@ -1188,6 +1201,7 @@ def test_an_answer_with_fixed_years_starts_its_related_read_before_the_unit_deci
         else DateRequest(window=TimeWindow(start_year=2015, end_year=2020), latest=False)
     )
     state = SimpleNamespace(
+        identity_version="spec1",
         mat_result=_two_flows(range(2000, 2025)),
         date_request=request,
         related_read=None,
@@ -1229,6 +1243,7 @@ def test_a_refused_unit_decision_stops_the_related_read_the_pass_already_started
         related_read_module, "start_related_read", lambda *_a, **_k: started.append(_k)
     )
     state = SimpleNamespace(
+        identity_version="spec1",
         mat_result=dataclasses.replace(_two_flows(range(2000, 2025)), sv_dcids=[_FLOW]),
         date_request=request,
         related_read=held,

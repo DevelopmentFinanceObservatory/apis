@@ -118,6 +118,7 @@ def where_bound_spec(
         role=EntityRoleDirectional(role=gr(RECIPIENT_PROP), axis="destination"),
     )
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -159,7 +160,7 @@ def test_a_group_that_agrees_on_the_observed_partition_re_mints_its_siblings(mon
         measure_siblings=(_NET,),
     )
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -200,7 +201,7 @@ def test_a_group_that_disagrees_on_the_observed_partition_publishes_null(monkeyp
     r_a = region_result(spec_kenya, "aid to Kenya", earliest_index=0, measure_partition=_GROSS)
     r_b = region_result(spec_ethiopia, "aid to Ethiopia", earliest_index=1, measure_partition=_NET)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -219,7 +220,7 @@ def test_a_member_with_no_observed_partition_at_all_also_publishes_null(monkeypa
     r_a = region_result(spec_kenya, "aid to Kenya", earliest_index=0, measure_partition=_GROSS)
     r_b = region_result(spec_ethiopia, "aid to Ethiopia", earliest_index=1, measure_partition=None)
 
-    effective, _ = collapse_same_shape([r_a, r_b])
+    effective, _ = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged = effective[0]
     assert merged.measure_partition is None

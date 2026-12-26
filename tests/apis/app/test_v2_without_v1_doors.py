@@ -67,16 +67,28 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
         assert not surface.public_paths
 
 
-@pytest.mark.parametrize("mount_search", [False, True])
+@pytest.mark.parametrize("path", ["/api/search/stated-scope-read", "/internal/search/stated-scope"])
+@pytest.mark.parametrize(
+    "mount_search",
+    [
+        pytest.param(
+            False,
+            marks=pytest.mark.conformance_exempt(
+                "the unmounted group returns the outer app's 404",
+                paths=("/internal/search/stated-scope",),
+            ),
+        ),
+        True,
+    ],
+)
 def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
-    monkeypatch, mount_search
+    monkeypatch, mount_search, path
 ):
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", str(mount_search).lower())
     monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
     monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "scope-test")
     client = TestClient(entry.create_app(with_doors=False))
-    path = "/api/search/stated-scope-read"
     body = {"texts": ["total US ODA"]}
     accepted = {"x-dfo-principal": "scope-test"}
     control = client.post(path, json=body, headers=accepted)
@@ -89,7 +101,8 @@ def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
     assert reading["total"] is True
     assert control.headers["cache-control"] == "no-store"
     denied = client.post(path, content=b"invalid JSON")
-    assert (denied.status_code, denied.json()["code"]) == (403, "forbidden")
+    expected = (401, "unauthenticated") if path.startswith("/internal/") else (403, "forbidden")
+    assert (denied.status_code, denied.json()["code"]) == expected
     assert path not in client.get("/openapi.json").json()["paths"]
     assert client.post("/api/search/stated-scope", json=body, headers=accepted).status_code == 404
 
@@ -240,3 +253,84 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             assert (forbidden.status_code, forbidden.json()["code"]) == (403, "forbidden"), path
         cited = client.get(f"{CITE_PREFIX}/{cv}")
         assert cited.status_code != 404, cited.text
+
+
+def test_graph_explorer_can_authenticate_without_a_dataset_runtime(monkeypatch):
+    monkeypatch.delenv("DFO_PUBLIC_SITE_URL", raising=False)
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "false")
+    monkeypatch.setenv("DFO_PRESENTATION_SURFACE", "false")
+    monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
+    monkeypatch.setenv("DFO_V2_MOUNT_GRAPH", "true")
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", "false")
+    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "reader")
+    client = TestClient(entry.create_app(with_doors=False))
+    for route in ("/internal/graph/nodes", "/internal/graph/names"):
+        absent = client.get(route)
+        assert (absent.status_code, absent.json()["code"]) == (401, "unauthenticated")
+        malformed = client.get(route, headers={"x-dfo-principal": "reader"})
+        assert (malformed.status_code, malformed.json()["code"]) == (400, "request_invalid")
+    path = "/internal/graph/schema/check"
+    refused = client.post(path, content=b"invalid")
+    assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
+    accepted = client.post(path, json={"rows": []}, headers={"x-dfo-principal": "reader"})
+    assert (accepted.status_code, accepted.json()["code"]) == (400, "request_invalid")
+
+
+def test_v2_composition_with_the_listed_packages_unavailable(tmp_path, monkeypatch):
+    """Build the real app in a fresh interpreter so earlier imports cannot hide a dependency."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from tests.data_tools.indexes.origin_catalogue.support import publish_sample
+    from tests.data_tools.release.support import build_session_release
+
+    root = Path(__file__).resolve().parents[3]
+    folders = [
+        line
+        for line in (root / "v1-folders.txt").read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
+    assert folders and all(folder.startswith("src/") for folder in folders)
+    catalogue = (tmp_path / "origin-catalogue").as_uri()
+    release = (tmp_path / "release").as_uri()
+    publish_sample(catalogue)
+    build_session_release(release)
+    monkeypatch.setenv("ORIGIN_CATALOGUE_URI", catalogue)
+    monkeypatch.setenv("GRAPH_RELEASE_URI", release)
+    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
+        monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
+    for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
+        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
+    code = """
+import os
+import sys
+from pathlib import Path
+import dfo_apis
+import search
+if os.getenv("DFO_TEST_WITHOUT_V1") == "1":
+    source = Path(os.environ["PYTHONPATH"]).resolve()
+    for package in (dfo_apis, search):
+        assert Path(package.__file__).resolve().is_relative_to(source)
+    for folder in sys.argv[1:]:
+        assert not (source / Path(folder).relative_to('src')).exists(), folder
+else:
+    for folder in sys.argv[1:]:
+        sys.modules[folder.removeprefix('src/').removesuffix('.py').replace('/', '.')] = None
+from dfo_apis.app import create_v2_app
+from fastapi.testclient import TestClient
+client = TestClient(create_v2_app())
+paths = client.get('/v2/openapi.json').json()['paths']
+for route in ('/v2/graph/node', '/v2/search/resolve', '/v2/components', '/internal/graph/schema'):
+    assert route in paths, route
+os.environ["DFO_WORKER_SURFACE"] = "true"
+worker = create_v2_app()
+assert "/internal/datasets/operations/{operation_id}/run" in worker.openapi()["paths"]
+from dfo_apis.maintenance.cli import build_parser
+assert build_parser().format_help()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, *folders], cwd=root, capture_output=True, text=True, timeout=90
+    )
+    assert result.returncode == 0, result.stderr

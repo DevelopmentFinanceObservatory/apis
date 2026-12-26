@@ -5,14 +5,15 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.presentation.components.accounts import AccountMove, move_guest
+from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.test_component_retention_live import _DATASET, _counts, _holders
-from tests.apis.presentation.components import test_component_pass_live as pass_fixtures
+from tests.apis.presentation.components import _pass_support as pass_fixtures
 from tests.apis.stores.database.live_database import live_database  # noqa: F401 (fixture)
 from tests.apis.v2 import test_component_write_routes_live as write_fixtures
 from tests.apis.v2.test_component_write_routes_live import _PATH, _fix, _patch, _writer_client
 from tests.apis.v2.token_support import ADDRESS, GUEST, install_signer
 
-copies = pass_fixtures.copies
+copies = dataset_fixtures.copies
 presentation = write_fixtures.presentation
 store = write_fixtures.store
 pytestmark = write_fixtures.pytestmark
@@ -32,7 +33,7 @@ def test_guest_snapshot_keeps_its_own_saved_frame_on_account_move(
     artifacts = rig.runtime.build_services.copies
     assert artifacts is not None
     jobs = rig.runtime.job_store
-    original, next_version = pass_fixtures._A, pass_fixtures._B
+    original, next_version = ("cv_" + letter * 32 for letter in "ab")
     pass_fixtures._publish(store, artifacts, jobs, original)
     card = client.post(
         _PATH,

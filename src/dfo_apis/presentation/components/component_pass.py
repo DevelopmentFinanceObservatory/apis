@@ -19,7 +19,7 @@ from dfo_apis.datasets.admission.allowance import (
     SharedAllowanceLedger,
     allowance_limits,
 )
-from dfo_apis.datasets.doors.minting.definition import sdmx_deadline
+from dfo_apis.datasets.execution.definition import sdmx_deadline
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.datasets.serving.builds.build import BuildServices

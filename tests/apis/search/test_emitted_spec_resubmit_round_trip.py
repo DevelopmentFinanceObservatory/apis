@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import (
@@ -40,6 +40,7 @@ def test_fresh_definite_posted_back_unedited_stays_definite():
     )
     assert echo.identity.model_dump(mode="json") == spec.definition.identity.model_dump(mode="json")
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=echo,
         graph=FAKE_GRAPH,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -66,6 +67,7 @@ def test_resubmitted_definite_keeps_the_fresh_ones_confidence():
         identity=spec.definition.identity,
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=echo,
         graph=FAKE_GRAPH,
         sdmx=FakeSdmxClient(observations={}, availability={}),

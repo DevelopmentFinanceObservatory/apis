@@ -96,7 +96,7 @@ in this order:
    only where that column holds two members in one period, is the build's. So is a sum, a share
    or a rank across parties one of which may include another, since a party's kind is read by
    dataset and year. The build fails with that refusal
-   (`datasets.doors.worker.v2_jobs.step_refused_problem`).
+   (`datasets.execution.v2_jobs.step_refused_problem`).
 
 Each input's lines name a base's columns through the node alias table
 (`derived.column_name`), the table the canonicaliser reads a posted step's words through. A
@@ -133,7 +133,7 @@ from dfo_apis.contract import input_bounds
 from dfo_apis.datasets.analysis.builds import base_definitions
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, StepRefused, check_steps
-from dfo_apis.datasets.doors.worker.step_refusals import ratio_detail, ratio_years_detail
+from dfo_apis.datasets.execution.step_refusals import ratio_detail, ratio_years_detail
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import (

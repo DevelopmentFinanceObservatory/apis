@@ -7,8 +7,8 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
-from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.request import ParsedEntity, ParsedPart
+from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, contradicts
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
@@ -175,6 +175,7 @@ def _run_self_flow_occurrences(
     return asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=role_query,
@@ -342,6 +343,7 @@ def _assert_binds_china_as_creditor(
     result = asyncio.run(
         resolve_variable(
             "debt",
+            identity_version="spec1",
             entities=["Kenya", "China"],
             date_request=None,
             detect_query="debt",

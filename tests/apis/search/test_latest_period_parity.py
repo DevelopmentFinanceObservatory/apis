@@ -24,10 +24,10 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.datasets.models.manifest import MissingYearCoverage
 from dfo_apis.datasets.serving.builds.build import under_recorded_periods
 from dfo_apis.datasets.serving.builds.engine_query import sharing_years
 from dfo_apis.datasets.versions.manifests.coverage import year_members
-from dfo_apis.datasets.wire.models.manifest import MissingYearCoverage
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import (
     DATE_COVERAGE_PARTIAL,
@@ -35,7 +35,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
-from dfo_apis.stores.specs.issued import IdentityVersion, issuing
+from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -122,10 +122,16 @@ def _world(route: str, holdings: tuple[tuple[str, tuple[int, ...], tuple[int, ..
     )
 
 
-def _latest_answer(world: World) -> Answer:
+def _latest_answer(world: World, *, identity_version: IdentityVersion = "spec1") -> Answer:
     """The first answer to a `latest` question about Aland and Bland, with its preview."""
     with world_module.door_loop():
-        return world.first([ALAND, BLAND], DATES["latest"], preview=True, unit_text=None)
+        return world.first(
+            [ALAND, BLAND],
+            DATES["latest"],
+            preview=True,
+            unit_text=None,
+            identity_version=identity_version,
+        )
 
 
 def _search_served(
@@ -348,8 +354,8 @@ def test_the_latest_year_of_two_named_places_is_one_that_both_have(
     rebuild says it again. A version 1 read serves the newest."""
     search_settings(obs_preview_max_pairs=120)
     world = _world("standard", ((ALAND, aland, aland), (BLAND, _TO_2023, _TO_2023)))
-    with issuing(version):
-        answer = _latest_answer(world)
+    with admitting(version):
+        answer = _latest_answer(world, identity_version=version)
     found, window, warnings = _search_served(world, answer)
     (spec,) = answer.specs
     (year,) = {int(period) for _, period in served}

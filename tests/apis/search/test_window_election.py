@@ -111,6 +111,7 @@ def _search_answer() -> Spec:
     result = asyncio.run(
         resolve_variable(
             "population of Zeta",
+            identity_version="spec1",
             entities=["Zeta"],
             date_request=DateRequest(window=_WINDOW, latest=False),
             detect_query="population",
@@ -242,7 +243,11 @@ def test_a_converting_unit_decision_dispatches_the_facet_the_plan_cites(from_ans
         _dollar_facet("f-short", _SHORT, _SHORT_YEARS, dated=True),
     ]
     plan = plan_standard(
-        {(_AMOUNT, _KEN): dated}, members=[_AMOUNT], years=_WINDOW, declared=NO_DECLARED_POLICIES
+        {(_AMOUNT, _KEN): dated},
+        share_latest_year=False,
+        members=[_AMOUNT],
+        years=_WINDOW,
+        declared=NO_DECLARED_POLICIES,
     )
     assert [f.provenance_id for f in facets_served(plan)] == [_SHORT]
 
@@ -328,6 +333,7 @@ def test_at_two_places_every_election_names_the_answers_one_group(
 
     plan = plan_standard(
         {(_AMOUNT, place): facets(place) for place in held if held[place]},
+        share_latest_year=False,
         members=[_AMOUNT],
         years=years,
         declared=NO_DECLARED_POLICIES,
@@ -415,7 +421,11 @@ def test_a_mint_passes_over_a_facet_with_a_gap_across_the_window_as_the_answer_d
         for f in _GAP_OBS[f"{_PERSON}|{_ZETA}"]
     ]
     plan = plan_standard(
-        {(_PERSON, _ZETA): dated}, members=[_PERSON], years=window, declared=NO_DECLARED_POLICIES
+        {(_PERSON, _ZETA): dated},
+        share_latest_year=False,
+        members=[_PERSON],
+        years=window,
+        declared=NO_DECLARED_POLICIES,
     )
     assert [f.provenance_id for f in facets_served(plan)] == [_RECENT]
 

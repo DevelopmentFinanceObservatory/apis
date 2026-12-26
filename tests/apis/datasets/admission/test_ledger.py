@@ -40,7 +40,7 @@ from dfo_apis.datasets.admission.ledger import (
 )
 from dfo_apis.datasets.admission.pricing import Price, PriceKind
 from dfo_apis.datasets.doors.computed.publish import publish_charge, publish_decoded_cap
-from dfo_apis.datasets.doors.deps import DepsCell, build_ledger
+from dfo_apis.datasets.execution.deps import DepsCell, build_ledger
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore

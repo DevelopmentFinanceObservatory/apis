@@ -296,6 +296,7 @@ def _resolve_mortality(
     return asyncio.run(
         resolve_variable(
             variable,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=variable,

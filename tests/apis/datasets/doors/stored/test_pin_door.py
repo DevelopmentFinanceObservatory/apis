@@ -28,6 +28,7 @@ from dfo_apis.datasets.doors.stored.pin import (
 )
 from dfo_apis.datasets.render.renditions import servable_frame_location
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.reference_store import (
     ARTIFACT_REFERENCE_WRITE_FAILED_MARKER,
     PIN_REFERENCE_KIND,
@@ -36,7 +37,6 @@ from dfo_apis.datasets.wire.codes.snapshot import (
     ArtifactExpired,
     SpecNotFound,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -884,7 +884,7 @@ def test_reference_write_failure_after_the_copy_logs_the_marker_and_an_identical
     """A reference-write failure leaves the pinned copy in place. An identical retry skips it
     and records the reference.
     """
-    from dfo_apis.datasets.doors.surface import classify_datasets_exception
+    from dfo_apis.datasets.doors.v1.routes import classify_datasets_exception
     from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 
     store = FakeArtifactStore()

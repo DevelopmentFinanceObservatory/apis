@@ -20,8 +20,8 @@ from typing import Any, cast
 import pytest
 
 import dfo_apis.datasets.doors.minting.heads as heads_door
-from dfo_apis.datasets.doors.minting.definition import definition_deps
 from dfo_apis.datasets.doors.minting.heads import HEADS_MAX, head_content_version
+from dfo_apis.datasets.execution.definition import definition_deps
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads.head_freshness import (
     stored_head_servable,

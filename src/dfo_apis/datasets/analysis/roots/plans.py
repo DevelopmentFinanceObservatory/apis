@@ -18,11 +18,11 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootPin,
     StoredHead,
 )
-from dfo_apis.datasets.serving.reads.frame_rendering import UnstoredFile
-from dfo_apis.datasets.wire.models.manifest import (
+from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
     Manifest,
 )
+from dfo_apis.datasets.serving.reads.frame_rendering import UnstoredFile
 from dfo_apis.datasets.wire.records.versions import (
     HeadVersion,
 )

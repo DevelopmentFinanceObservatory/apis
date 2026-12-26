@@ -29,7 +29,12 @@ from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.binding.stated_words_read import WORDS_HEADER, StatedWord, StatedWordsOutput
 from dfo_apis.search.families.series.facts import FiveTuple
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.warning_codes import (
+    MEMBERSHIP_UNVERIFIED,
+    ROLE_DECLARATION_UNVERIFIED,
+    ROLE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     Operation,
     ParsedEntity,
@@ -40,15 +45,10 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     SourceMention,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     Resolution,
-)
-from dfo_apis.search.models.parts.warning_codes import (
-    MEMBERSHIP_UNVERIFIED,
-    ROLE_DECLARATION_UNVERIFIED,
-    ROLE_SCOPE_DEFAULTED,
 )
 from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
@@ -97,6 +97,7 @@ from dfo_apis.search.scope.axes.basis import (
 )
 from dfo_apis.search.scope.edits import apply_binding
 from dfo_apis.search.scope.stored_scope import part_scope_facts, read_stored_scope
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
@@ -333,12 +334,14 @@ def _resolve_part(
     request: ResolveRequest,
     variable: str,
     *,
+    identity_version: IdentityVersion = "spec1",
     pick: int = 0,
     members: tuple[str, ...] = _ALL_MEMBERS,
     llm: _PickingLLM | None = None,
 ) -> DefinitePart:
     response = offline_resolve(
         request,
+        identity_version=identity_version,
         graph=_graph(variable, members),
         llm=_PickingLLM(pick) if llm is None else llm,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -353,10 +356,13 @@ def _resolve(
     request: ResolveRequest,
     variable: str,
     *,
+    identity_version: IdentityVersion = "spec1",
     pick: int = 0,
     members: tuple[str, ...] = _ALL_MEMBERS,
 ) -> Spec:
-    return _resolve_part(request, variable, pick=pick, members=members).spec
+    return _resolve_part(
+        request, variable, identity_version=identity_version, pick=pick, members=members
+    ).spec
 
 
 def _ask(
@@ -364,6 +370,7 @@ def _ask(
     *,
     time: str,
     recipient: bool,
+    identity_version: IdentityVersion = "spec1",
     pick: int = 0,
     message: str | None = None,
     carried: list[Entry] | None = None,
@@ -381,6 +388,7 @@ def _ask(
             )
         ),
         variable,
+        identity_version=identity_version,
         pick=pick,
         members=members,
     )
@@ -1973,8 +1981,8 @@ def test_a_commitments_edit_moves_the_population_and_flow_type_and_back():
         for basis in ("commitments", "gross")
     )
 
-    committed = apply_binding(base, commitments, bindings)
-    restored = apply_binding(committed, gross, bindings)
+    committed = apply_binding(base, commitments, bindings, identity_version="spec1")
+    restored = apply_binding(committed, gross, bindings, identity_version="spec1")
 
     assert isinstance(committed.shape, IdentityShapeSchema)
     assert committed.shape.population_type == "FinancialObligation"
@@ -2158,7 +2166,7 @@ _HEADLINE_HELD_AS = {
 
 def _stored(identity: BaseIdentity) -> PartScope:
     coverage = search_core.get_coverage_service().snapshot()
-    scope = read_stored_scope(identity, coverage=coverage).compile()
+    scope = read_stored_scope(identity, identity_version="spec1", coverage=coverage).compile()
     assert isinstance(scope, PartScope), scope
     return scope
 
@@ -2182,7 +2190,9 @@ def test_a_part_lists_the_basis_it_holds_over_every_window(cell: str, headline: 
     for option in offered.options:
         if option.availability.status != "available":
             continue
-        held = apply_binding(asked.base.identity, option.binding, bindings)
+        held = apply_binding(
+            asked.base.identity, option.binding, bindings, identity_version="spec1"
+        )
         held = held.model_copy(update={"requested_window": _WINDOWS[window]})
 
         scope = _stored(held)
@@ -2233,7 +2243,9 @@ def test_an_excluded_source_withholds_the_headline_of_recent_years():
     coverage = search_core.get_coverage_service().snapshot()
     for name, window in _WINDOWS.items():
         cut = base.base.identity.model_copy(update={"requested_window": window})
-        facts = part_scope_facts(cut, coverage, excluded=frozenset({_DAC1}))
+        facts = part_scope_facts(
+            cut, coverage, identity_version="spec1", excluded=frozenset({_DAC1})
+        )
         table = basis_rule(cut, None, facts)
         assert table is not None
         held = table.option(table.held)

@@ -16,7 +16,7 @@ from collections.abc import Coroutine
 import pytest
 from pydantic import TypeAdapter
 
-from dfo_apis.search.models.doors.options_door import (
+from dfo_apis.search.models.options import (
     OptionsRequest,
 )
 from dfo_apis.search.models.spec.options import (

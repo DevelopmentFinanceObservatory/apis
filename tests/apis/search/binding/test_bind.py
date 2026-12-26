@@ -619,6 +619,7 @@ def test_bind_ask_triggers_no_data_in_resolve_variable():
     result = asyncio.run(
         resolve_variable(
             "population",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="population",
@@ -683,6 +684,7 @@ def _resolve_population(llm, *, query_text=None, dropped_qualifier_phrases=()):
     return asyncio.run(
         resolve_variable(
             "population",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="population",

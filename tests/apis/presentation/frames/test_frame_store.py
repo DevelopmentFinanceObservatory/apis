@@ -41,10 +41,10 @@ from dfo_apis.datasets.analysis.recipes.store import RunWarnings
 from dfo_apis.datasets.analysis.runner.requests import overlap_policy_key
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests.description_record import collapse_steps, served_record
 from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.frames import cache as frames_cache
 from dfo_apis.presentation.frames import citations as frames_citations
 from dfo_apis.presentation.frames import decode, frame_store, refs

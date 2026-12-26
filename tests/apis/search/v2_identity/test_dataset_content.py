@@ -16,14 +16,14 @@ from dfo_apis.search.families.dataset_content import (
     stored_names,
     withdrawn_names,
 )
-from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.scope import SlotBinding
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.database.v2_versions import KnownDataset
 from dfo_apis.stores.specs import runtime
-from dfo_apis.stores.specs.issued import IdentityVersion, issuing
+from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import Family
 from dfo_apis.v2.edits import public_base
@@ -71,7 +71,7 @@ def _naming_its_source(identity: BaseIdentity, source: str) -> BaseIdentity:
     document = {**document, "facets": {**document.get("facets", {}), **named}}
     if document["identity_version"] == 2:
         document = runtime.registry_projection(json.loads(runtime.registry_bytes(document)), "2")
-    with issuing(2):
+    with admitting(2):
         return BaseIdentity.model_validate(document)
 
 
@@ -90,7 +90,7 @@ def _ids_of(spec: Spec) -> dict[str, BaseIdentity]:
             for each in identities
             if "provenance" not in _document(each).get("facets", {})
         ]
-    with issuing(2):
+    with admitting(2):
         return {unrecorded_spec_id(each): each for each in identities}
 
 
@@ -150,7 +150,7 @@ def test_an_answer_shows_no_figure_while_it_is_withdrawn_under_any_id_it_has(
     ids = _ids_of(spec)
     if issued == 2:
         identity = _issued_on_v2(spec)[way]
-        with issuing(2):
+        with admitting(2):
             own = unrecorded_spec_id(identity)
         definition = spec.definition.model_copy(update={"spec_id": own, "identity": identity})
         spec = spec.model_copy(update={"spec_id": own, "definition": definition})
@@ -159,7 +159,7 @@ def test_an_answer_shows_no_figure_while_it_is_withdrawn_under_any_id_it_has(
 
     def omitted(withdrawn: str, identity: BaseIdentity | None = None) -> str | None:
         names = frozenset() if identity is None else _stored(identity)
-        with issuing(issued):
+        with admitting(issued):
             (shown,) = withhold(response, frozenset({withdrawn, *names})).shown.parts
         assert isinstance(shown, DefinitePart)
         observations = shown.spec.resolved.observations
@@ -286,7 +286,7 @@ def test_a_definition_of_a_measure_with_several_sources_meets_those_of_its_famil
             if len(refs) > 1:
                 named = {"state": "set", "refs": refs}
             document = {**document, "facets": {"provenance": named}}
-        with issuing(2):
+        with admitting(2):
             behind_api = BaseIdentity.model_validate(document)
         second[family.id], first[family.id] = _stored(identity), content_names(behind_api)
         assert content_names(identity) == second[family.id]

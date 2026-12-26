@@ -157,6 +157,7 @@ def _relaxation_ctx(**changes: object) -> SimpleNamespace:
     roles = SimpleNamespace(resolved_entities={}, origin_dcids=[], roles=[], open_axes=frozenset())
     return SimpleNamespace(
         **{
+            "identity_version": "spec1",
             "graph": None,
             "sdmx": None,
             "shape_draft": SimpleNamespace(sv_arc_facts={"Count_Person": {}}, slot_keys=[]),
@@ -175,7 +176,10 @@ def _relaxation_ctx(**changes: object) -> SimpleNamespace:
             "scope_selection": ScopeState(),
             "operations": (),
             "election_facts": ElectionFacts(
-                coverage=cast(Any, None), operations=(), excluded=frozenset()
+                identity_version="spec1",
+                coverage=cast(Any, None),
+                operations=(),
+                excluded=frozenset(),
             ),
             **changes,
         }
@@ -790,6 +794,7 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch, recorder: _NearestRealRecorde
     )
     monkeypatch.setattr(materialise, "_attach_observations", recorder.attach)
     state = SimpleNamespace(
+        identity_version="spec1",
         graph=None,
         sdmx=None,
         shape_draft=None,

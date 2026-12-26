@@ -11,8 +11,8 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
 from dfo_apis.search.models.parts.envelope import QueryEcho
+from dfo_apis.search.models.request import ResubmitIdentityEntry
 from dfo_apis.search.models.terms.grammar import Slot
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from search.engine.assemble import build_no_data_part

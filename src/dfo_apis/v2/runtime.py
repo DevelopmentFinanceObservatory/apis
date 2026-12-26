@@ -36,13 +36,13 @@ from dfo_apis.datasets.admission.classes import (
     instance_vcpus,
 )
 from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.execution.build_rule import V2_BUILD_RULE
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
-from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.held_digests import report_stale_holds
@@ -205,7 +205,7 @@ class DatasetsRuntime:
     settings: DatasetsBuildSettings
     principals: Principals
     enrichment: EnrichmentLookup | None = None
-    build_rule: str = DATASETS_CAPABILITY_VERSION
+    build_rule: str = V2_BUILD_RULE
     slots: InlineSlots = field(default_factory=InlineSlots)
     waits: OpenWaits = field(default_factory=OpenWaits)
     seat_waits: OpenWaits = field(
@@ -287,6 +287,10 @@ class RuntimeCell:
     def __init__(self, runtime: DatasetsRuntime | None = None) -> None:
         self._runtime = runtime
 
+    @property
+    def is_set(self) -> bool:
+        return self._runtime is not None
+
     def get(self) -> DatasetsRuntime:
         if self._runtime is None:
             raise RuntimeNotStarted("the /v2 datasets runtime is read before its lifespan")
@@ -326,14 +330,14 @@ class _GcsVersionFiles:
 @asynccontextmanager
 async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGenerator[None]:
     """Set `cell` to the runtime built from the Datasets surface's dependency cell `datasets`
-    (`dfo_apis.datasets.doors.deps.DepsCell`) for the block, over a borrow of the shared
+    (`dfo_apis.datasets.execution.deps.DepsCell`) for the block, over a borrow of the shared
     dataset-store pool. Call it inside the composed app's lifespan, after the Datasets
     surface's has set its `Deps`. It keeps the process's catalogue and graph release services
     for the block, taken in a worker thread since a first take loads them, and gives both back
     on exit. It logs every `datasets.held_id` digest other than the
     packaged rules' (`held_digests.report_stale_holds`) before serving."""
-    from dfo_apis.datasets.doors.deps import DepsCell
-    from dfo_apis.datasets.doors.minting.definition import definition_deps
+    from dfo_apis.datasets.execution.definition import definition_deps
+    from dfo_apis.datasets.execution.deps import DepsCell
     from dfo_apis.stores.artifacts.store import LiveArtifactStore
     from dfo_apis.stores.artifacts.store import Tier as StorageTier
     from dfo_apis.stores.database.provider import close_shared_pool, shared_pool

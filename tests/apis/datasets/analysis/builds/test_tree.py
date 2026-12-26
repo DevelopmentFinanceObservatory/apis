@@ -52,8 +52,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     SpecRoot,
 )
-from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
-from dfo_apis.datasets.doors.worker.v2_jobs import not_buildable_problem, step_refused_problem
+from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
+from dfo_apis.datasets.execution.v2_jobs import not_buildable_problem, step_refused_problem
 from dfo_apis.datasets.frames.groupby import contributing_dcids
 from dfo_apis.datasets.render.reshape import frame_rows
 from dfo_apis.datasets.runtime.config import (

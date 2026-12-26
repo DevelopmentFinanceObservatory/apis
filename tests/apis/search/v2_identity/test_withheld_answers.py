@@ -5,7 +5,7 @@ and those of the datasets only this version stores."""
 import pytest
 
 from dfo_apis.search.families.dataset_content import stored_names
-from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.scope import SlotBinding
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.scope.edits import apply_binding
@@ -87,7 +87,10 @@ def test_a_pick_the_importer_refuses_is_known_by_the_edit_of_the_import() -> Non
     document = spec.definition.identity.model_dump(mode="json", exclude_none=True)
     prop, code = "guaranteeStatus", "PublicOrPubliclyGuaranteed"
     picked = apply_binding(
-        spec.definition.identity, SlotBinding(slot=prop, state="value", refs=[code]), ()
+        spec.definition.identity,
+        SlotBinding(slot=prop, state="value", refs=[code]),
+        (),
+        identity_version=2,
     )
     assert edits.public_of(picked.model_dump(mode="json", exclude_none=True)) is None
     base = edits.public_of(document)

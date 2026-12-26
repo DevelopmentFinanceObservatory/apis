@@ -222,8 +222,8 @@ def test_losing_attempt_stops_on_next_chunk(monkeypatch, capped) -> None:
 
 @pytest.mark.parametrize("parts", [1, 2])
 def test_posted_set_cut_marks_resubmit_done(monkeypatch, parts) -> None:
-    from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
     from dfo_apis.search.models.parts.asked import AskedQuestion, PartAsked
+    from dfo_apis.search.models.request import ResubmitIdentityEntry
     from search.engine.region import resubmit_request
     from tests.apis.search import test_dataset_resubmit_trailing as trailing
 

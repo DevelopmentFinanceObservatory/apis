@@ -15,16 +15,6 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
-    DatasetResubmitInput,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.doors.response import (
-    DefinitePart,
-    Resolution,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -35,6 +25,16 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_SCOPE_PARTIAL,
     OBSERVATIONS_TIMED_OUT,
     UN_SYSTEM_UNAVAILABLE,
+)
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    ResolveOptions,
+    ResolveRequest,
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.response import (
+    DefinitePart,
+    Resolution,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
@@ -170,6 +170,7 @@ def resubmits(monkeypatch: pytest.MonkeyPatch) -> _Resubmits:
 
 def _reads() -> ComponentReads:
     return ComponentReads(
+        identity_version="spec1",
         graph=cast(Any, None),
         sdmx=cast(Any, None),
         coverage=cast(Any, None),
@@ -514,6 +515,7 @@ def test_a_streamed_merged_read_that_swallowed_a_read_leaves_the_stream_incomple
             )
             async for _event in _stream_slot_options(
                 [streaming],
+                identity_version="spec1",
                 deadline=time.monotonic() + 5,
                 warnings_out=[],
                 late_departures_out=[],

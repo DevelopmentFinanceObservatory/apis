@@ -320,7 +320,67 @@ class PrincipalSource(StrEnum):
     ACCOUNT = "account"
 
 
-class DatasetsBuildSettings(Frame1DecodeSettings):
+class PrincipalSettings(BaseSettings):
+    """First-party grants shared by Graph, Search, Presentation, and Datasets."""
+
+    model_config = SettingsConfigDict(env_prefix="DATASETS_")
+
+    # Proxy header naming the authenticated caller. This API enforces pin permission.
+    principal_header: str = Field(default="x-dfo-principal")
+
+    # Roll out an audience in secret mode first to compare authenticated service accounts
+    # with existing grants before switching the decision to account mode.
+    principal_source: PrincipalSource = PrincipalSource.SECRET
+    principal_accounts: Annotated[dict[Grant, frozenset[str]], NoDecode] = Field(
+        default_factory=dict
+    )
+    service_token_audience: str = ""
+
+    # Sole publish principal. Empty denies all. Pin uses a separate principal because pinning is
+    # irreversible on this surface.
+    first_party_principal: str = Field(default="")
+
+    # Sole pin principal, independent of publish. Empty denies all.
+    pin_first_party_principal: str = Field(default="")
+
+    # Sole principal of the live-refresh routes: the frame refresh here and the Presentation
+    # render routes. Read from `LIVE_REFRESH_PRINCIPAL`, the name the website and `ai` mount
+    # the same secret under. Empty denies all. It opens no publish, recipe, or pin route.
+    live_refresh_principal: str = Field(default="", validation_alias="live_refresh_principal")
+
+    # Sole principal of the Presentation share import route, the website's share migration
+    # job. Read from `PRESENTATION_SHARE_IMPORT_PRINCIPAL`. Empty denies all. It opens no other
+    # route.
+    presentation_share_import_principal: str = Field(
+        default="", validation_alias="presentation_share_import_principal"
+    )
+
+    # Sole principal of verification: an analysis request with `verify` set and the
+    # Presentation share sample. Read from `VERIFY_PRINCIPAL`. Empty denies all. It opens no
+    # other route.
+    verify_principal: str = Field(default="", validation_alias="verify_principal")
+
+    @field_validator("principal_accounts", mode="before")
+    @classmethod
+    def _parse_principal_accounts(cls, value: object) -> object:
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except (ValueError, RecursionError):
+                raise ValueError("expected a JSON object mapping grants to accounts") from None
+        return value
+
+    @model_validator(mode="after")
+    def _check_account_audience(self) -> Self:
+        if (
+            self.principal_source is PrincipalSource.ACCOUNT
+            and not self.service_token_audience.strip()
+        ):
+            raise ValueError("DATASETS_SERVICE_TOKEN_AUDIENCE is required in account mode")
+        return self
+
+
+class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     """Settings with a safe default, resolved once at door-build time.
     See the module docstring for the two-tier split this is one half of.
     """
@@ -609,41 +669,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # header.
     graph_token: str = Field(default="")
 
-    # Proxy header naming the authenticated caller. This API enforces pin permission.
-    principal_header: str = Field(default="x-dfo-principal")
-
-    # Roll out an audience in secret mode first to compare authenticated service accounts
-    # with existing grants before switching the decision to account mode.
-    principal_source: PrincipalSource = PrincipalSource.SECRET
-    principal_accounts: Annotated[dict[Grant, frozenset[str]], NoDecode] = Field(
-        default_factory=dict
-    )
-    service_token_audience: str = ""
-
-    # Sole publish principal. Empty denies all. Pin uses a separate principal because pinning is
-    # irreversible on this surface.
-    first_party_principal: str = Field(default="")
-
-    # Sole pin principal, independent of publish. Empty denies all.
-    pin_first_party_principal: str = Field(default="")
-
-    # Sole principal of the live-refresh routes: the frame refresh here and the Presentation
-    # render routes. Read from `LIVE_REFRESH_PRINCIPAL`, the name the website and `ai` mount
-    # the same secret under. Empty denies all. It opens no publish, recipe, or pin route.
-    live_refresh_principal: str = Field(default="", validation_alias="live_refresh_principal")
-
-    # Sole principal of the Presentation share import route, the website's share migration
-    # job. Read from `PRESENTATION_SHARE_IMPORT_PRINCIPAL`. Empty denies all. It opens no other
-    # route.
-    presentation_share_import_principal: str = Field(
-        default="", validation_alias="presentation_share_import_principal"
-    )
-
-    # Sole principal of verification: an analysis request with `verify` set and the
-    # Presentation share sample. Read from `VERIFY_PRINCIPAL`. Empty denies all. It opens no
-    # other route.
-    verify_principal: str = Field(default="", validation_alias="verify_principal")
-
     # The queue's `max_attempts`, which `infra` sets from the queue's `max_attempts` local
     # (3). The worker marks the operation failed on its final transient attempt. It caps the
     # runs of one submission across the queue's retries and the worker's retry tasks.
@@ -698,25 +723,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
                 "DATASETS_HEAD_RECHECK_SECONDS must be < DATASETS_HEAD_MAX_AGE_SECONDS "
                 f"({self.head_max_age_seconds}), got {self.head_recheck_seconds}"
             )
-        return self
-
-    @field_validator("principal_accounts", mode="before")
-    @classmethod
-    def _parse_principal_accounts(cls, value: object) -> object:
-        if isinstance(value, str):
-            try:
-                return json.loads(value)
-            except (ValueError, RecursionError):
-                raise ValueError("expected a JSON object mapping grants to accounts") from None
-        return value
-
-    @model_validator(mode="after")
-    def _check_account_audience(self) -> Self:
-        if (
-            self.principal_source is PrincipalSource.ACCOUNT
-            and not self.service_token_audience.strip()
-        ):
-            raise ValueError("DATASETS_SERVICE_TOKEN_AUDIENCE is required in account mode")
         return self
 
     @model_validator(mode="after")

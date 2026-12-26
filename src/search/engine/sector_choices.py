@@ -13,7 +13,7 @@ import itertools
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.doors.request import ParsedPart
+from dfo_apis.search.models.request import ParsedPart
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.qualifier_lookup import UNION_CONNECTIVES

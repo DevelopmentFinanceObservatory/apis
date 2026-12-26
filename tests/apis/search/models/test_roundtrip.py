@@ -3,14 +3,14 @@
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     RawTextInput,
     ResolveRequest,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     CandidatesPart,
     DefinitePart,
@@ -363,6 +363,7 @@ def _part_scope() -> dict:
         _axes.BASE,
         (_axes.explicit(_axes.GRANT_EQUIVALENT), _axes.carried(_axes.REGION_ALL)),
         _axes.facts(),
+        identity_version="spec1",
     )
     assert isinstance(compiled, Compiled)
     return {

@@ -60,7 +60,6 @@ from dfo_apis.datasets.analysis.recipes.store import (
     ReplayKeyHeld,
 )
 from dfo_apis.datasets.doors.computed.publish import classify_publish_exception
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.examples import (
     DERIVED_CONTENT_VERSION,
     DERIVED_SPEC_ID,
@@ -70,15 +69,11 @@ from dfo_apis.datasets.doors.examples import (
     REPLAY_KEY,
 )
 from dfo_apis.datasets.doors.headers import no_store_headers
+from dfo_apis.datasets.execution.deps import DepsCell
+from dfo_apis.datasets.models.recipe import Recipe, ReplayKey
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
-from dfo_apis.datasets.wire.models.publish import (
-    OcvContentVersion,
-    OpsSpecId,
-    PostedRecipe,
-    Recipe,
-    ReplayKey,
-)
+from dfo_apis.datasets.wire.models.publish import OcvContentVersion, OpsSpecId, PostedRecipe
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal

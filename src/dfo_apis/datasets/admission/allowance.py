@@ -85,7 +85,7 @@ from uuid import uuid4
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.v2_serving import v2_serving_enabled
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.allowance_units import LOCK_ORDER, refund_units
 from dfo_apis.stores.database.bounds import (
     TransactionBounds,

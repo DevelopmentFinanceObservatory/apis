@@ -11,8 +11,8 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.graph.doors import node as node_door
-from dfo_apis.graph.doors.node import NODE_MEMBERSHIP_SLOT
+from dfo_apis.graph.operations import node as node_door
+from dfo_apis.graph.operations.node import NODE_MEMBERSHIP_SLOT
 from dfo_apis.graph.reads.deps import DcpReadExecutor
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index

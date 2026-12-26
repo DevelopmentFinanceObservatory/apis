@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
+from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
 from search.engine.core import resolve_events
 from search.engine.events import (
     ResponseEvent,
@@ -60,6 +60,7 @@ def test_sse_variable_index_joins_step_shape_sentence_onto_response_parts():
         events = await _collect(
             resolve_events(
                 make_request(_THREE_VAR_QUERY),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=_fake_llm_for_three_var_query(),
                 sdmx=EMPTY_SDMX,
@@ -111,6 +112,7 @@ def test_sse_trailing_per_spec_events_join_on_spec_id():
                     input=RawTextInput(query=query),
                     response_options=ResolveOptions(include_option_coverage=True),
                 ),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=fake_llm,
                 sdmx=EMPTY_SDMX,
@@ -186,6 +188,7 @@ def test_sse_response_event_carries_no_removed_fields():
         events = await _collect(
             resolve_events(
                 make_request(_THREE_VAR_QUERY),
+                identity_version="spec1",
                 graph=FakeGraph(),
                 llm=_fake_llm_for_three_var_query(),
                 sdmx=EMPTY_SDMX,

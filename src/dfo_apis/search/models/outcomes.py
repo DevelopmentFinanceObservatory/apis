@@ -11,7 +11,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from dfo_apis.search.models.doors.request import ParsedInput
+from dfo_apis.search.models.request import ParsedInput
 from dfo_apis.search.models.spec.spec import NearestRealSpec, Spec
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.base import ROW_IDENTITY, StrictModel

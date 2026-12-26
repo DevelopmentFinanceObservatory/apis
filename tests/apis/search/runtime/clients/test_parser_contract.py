@@ -7,7 +7,7 @@ import json
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from dfo_apis.search.models.doors.request import PARSED_MAX_PART_DATES, ParsedDate, ParsedPart
+from dfo_apis.search.models.request import PARSED_MAX_PART_DATES, ParsedDate, ParsedPart
 from dfo_apis.search.reading.words.dates import dates_to_request
 from dfo_apis.search.runtime.clients.parser_contract import (
     PROMPT,

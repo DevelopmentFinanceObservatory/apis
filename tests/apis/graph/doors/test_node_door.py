@@ -14,6 +14,7 @@ from dfo_apis.graph import app as graph_app
 from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
 from dfo_apis.graph.doors import node as node_door
 from dfo_apis.graph.nodes.node_models import NODES_MAX_DCIDS
+from dfo_apis.graph.operations import node
 from dfo_apis.graph.wire import routing
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
@@ -39,7 +40,7 @@ def _wire_arcs(fixture_name: str, dcid: str) -> dict[str, tuple[str, ...]]:
     """Parse a recorded `/v2/node` response with the node door's allowlist."""
     body = json.loads((_FIXTURES_DIR / fixture_name).read_text())
     arcs = body["data"][dcid]["arcs"]
-    return parse_arcs(arcs, node_door.ALLOWLIST, mark_unresolved=True)
+    return parse_arcs(arcs, node.ALLOWLIST, mark_unresolved=True)
 
 
 class TestStatVarShape:
@@ -700,7 +701,7 @@ class TestDcidLengthCeiling:
         assert graph.calls["node_arcs_many"] == 0
 
     def test_classify_node_exception_maps_dcid_too_long_directly(self):
-        problem = node_door.classify_node_exception(node_door.DcidTooLong(600))
+        problem = node.classify_node_exception(node.DcidTooLong(600))
         assert problem is not None
         assert problem.status == 400
         assert problem.code == "request_invalid"
@@ -1011,9 +1012,9 @@ class TestNodesBatchCache:
         the next batch reads the variable again and serves the other node from the cache."""
 
         async def unread(*_args, **_kwargs):
-            return node_door.Availability()
+            return node.Availability()
 
-        monkeypatch.setattr(node_door, "availability", unread)
+        monkeypatch.setattr(node, "availability", unread)
         graph = _RecordingGraphNodeReader(nodes=_BATCH_NODES)
         client = make_client(graph=graph)
         dcids = ["dc/base/BilateralFlow_Grants", "dc/base/Foo"]
@@ -1113,14 +1114,14 @@ def test_a_read_while_a_timed_out_read_holds_the_worker_is_refused_at_once(monke
 
 class TestGraphReadErrorClassification:
     def test_upstream_4xx_maps_to_502_upstream_error(self):
-        problem = node_door.classify_node_exception(GraphReadError("exemplar", upstream_status=404))
+        problem = node.classify_node_exception(GraphReadError("exemplar", upstream_status=404))
         assert problem is not None
         assert problem.status == 502
         assert problem.code == "upstream_error"
         assert problem.retryable is True
 
     def test_no_upstream_status_maps_to_503_service_unavailable(self):
-        problem = node_door.classify_node_exception(GraphReadError("exemplar"))
+        problem = node.classify_node_exception(GraphReadError("exemplar"))
         assert problem is not None
         assert problem.status == 503
         assert problem.code == "service_unavailable"
@@ -1131,7 +1132,7 @@ class TestGraphDeadlineExceededClassification:
     def test_maps_to_504_timeout_before_the_general_graph_read_error_arm(self):
         # `GraphDeadlineExceededError` subclasses `GraphReadError`. Its 504
         # arm must precede the general read-error arm.
-        problem = node_door.classify_node_exception(GraphDeadlineExceededError("exemplar"))
+        problem = node.classify_node_exception(GraphDeadlineExceededError("exemplar"))
         assert problem is not None
         assert problem.status == 504
         assert problem.code == "timeout"

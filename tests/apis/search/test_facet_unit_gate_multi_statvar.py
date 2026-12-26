@@ -280,6 +280,7 @@ def resolution(
     }
     return resolve_variable(
         _QUERY,
+        identity_version="spec1",
         entities=["Kenya"],
         date_request=None,
         detect_query=_QUERY,
@@ -659,6 +660,7 @@ def _run_role_bulk(
     return asyncio.run(
         resolve_variable(
             "unit gate role aid",
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query=_ROLE_QUERY,

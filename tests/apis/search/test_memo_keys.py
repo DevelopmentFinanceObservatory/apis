@@ -7,7 +7,7 @@ from dataclasses import replace
 import pytest
 
 from dfo_apis.search.runtime import config
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from search.engine import memo_keys
@@ -22,8 +22,9 @@ def _key(
     query: str = "GDP in Kenya",
     day: str | None = None,
     route: bool = False,
+    identity_version: IdentityVersion = "spec1",
 ) -> str:
-    material = memo_scope(scope, route=route)
+    material = memo_scope(scope, route=route, identity_version=identity_version)
     assert material is not None
     return memo_key(scope=material, query=query, as_of=day)
 
@@ -31,10 +32,10 @@ def _key(
 def test_memo_separates_identity_versions_and_rule_changes(monkeypatch) -> None:
     legacy = _key(_scope())
     monkeypatch.setattr(memo_keys, "rules_digest", lambda: "first")
-    with issuing(2):
-        first = _key(_scope())
+    with admitting(2):
+        first = _key(_scope(), identity_version=2)
         monkeypatch.setattr(memo_keys, "rules_digest", lambda: "extended")
-        assert len({legacy, first, _key(_scope())}) == 3
+        assert len({legacy, first, _key(_scope(), identity_version=2)}) == 3
 
 
 def test_memo_separates_answers_stored_with_and_without_definition_rows() -> None:
@@ -67,7 +68,7 @@ def test_changed_view_invalidates_an_answer(view: str) -> None:
     with bound_release(replace(release, inputs={**release.inputs, view: "new"})):
         assert first != _key(_scope())
     with bound_release(replace(release, unkeyed=(view,))):
-        assert memo_scope(_scope(), route=False) is None
+        assert memo_scope(_scope(), route=False, identity_version="spec1") is None
 
 
 def test_catalogue_content_survives_republication() -> None:
@@ -144,10 +145,26 @@ def test_registry_only_change_invalidates_answer(tmp_path):
 @pytest.mark.parametrize("field", ["model", "engine_model", "move_decision_model"])
 def test_answer_follows_model_pins(field):
     assert _key(_scope()) != _key(_scope(**{field: "different-pin"}))
-    assert memo_scope(_scope(**{field: "gemini-flash-latest"}), route=False) is None
+    assert (
+        memo_scope(_scope(**{field: "gemini-flash-latest"}), route=False, identity_version="spec1")
+        is None
+    )
 
 
 @pytest.mark.parametrize("field", ["parser_service_model", "parser_fallback_model"])
 def test_a_floating_reader_alias_is_never_shared(monkeypatch, field):
     monkeypatch.setattr(config.settings(), field, "reader-latest")
-    assert memo_scope(_scope(), route=False) is None
+    assert memo_scope(_scope(), route=False, identity_version="spec1") is None
+
+
+def test_memo_scope_uses_explicit_version_independent_of_ambient_context() -> None:
+    scope = _scope()
+    with admitting("spec1"):
+        v1 = memo_scope(scope, route=False, identity_version="spec1")
+        v2 = memo_scope(scope, route=False, identity_version=2)
+    with admitting(2):
+        assert memo_scope(scope, route=False, identity_version="spec1") == v1
+        assert memo_scope(scope, route=False, identity_version=2) == v2
+    assert v1 is not None and v2 is not None
+    assert "identity" not in v1
+    assert v2["identity"]["version"] == 2

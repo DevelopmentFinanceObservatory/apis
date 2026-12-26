@@ -3,13 +3,13 @@
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     CandidateSet,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
     CoverageBare,
@@ -262,7 +262,7 @@ class TestInapplicableSlotsIdentity:
     def test_not_a_member_of_identity_projection_or_base_identity(self):
         shape = {"kind": "statvar_schema", "population_type": "sh1"}
         projection = build_identity_projection(
-            shape, [], entities=None, requested_window=None, open_roles=()
+            shape, [], identity_version="spec1", entities=None, requested_window=None, open_roles=()
         )
         assert "inapplicable_slots" not in projection
         assert "inapplicable_slots" not in BaseIdentity.model_fields
@@ -293,6 +293,7 @@ class TestInapplicableSlotsIdentity:
             stat_vars,
             [],
             coverage,
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             inapplicable_slots=[],
@@ -304,6 +305,7 @@ class TestInapplicableSlotsIdentity:
             stat_vars,
             [],
             coverage,
+            identity_version="spec1",
             composite=None,
             open_roles=(),
             inapplicable_slots=["SomeProperty"],

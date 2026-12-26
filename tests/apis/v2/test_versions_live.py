@@ -28,13 +28,11 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.datasets.doors.minting.definition import (
-    ROUTE_EXCEPTION_EXEMPLARS,
-    resolve_spec_requests,
-)
-from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
-from dfo_apis.datasets.doors.worker import v2_jobs
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.execution import v2_jobs
+from dfo_apis.datasets.execution.definition import resolve_spec_requests
+from dfo_apis.datasets.execution.definition_inventory import ROUTE_EXCEPTION_EXEMPLARS
+from dfo_apis.datasets.execution.mint_inventory import MINT_EXCEPTION_EXEMPLARS
+from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -61,9 +59,9 @@ from dfo_apis.datasets.serving.operations.task_client import (
 )
 from dfo_apis.datasets.serving.reads import other_amounts
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
@@ -107,13 +105,13 @@ from dfo_data_tools.materialise.vocabulary.window import LatestYear
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from search.engine.definition_rows import definitions_first
 from search.engine.events import SentenceEvent
+from tests.apis.datasets._un_sidecar import _sidecar
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
     build_deps,
     register_definition,
 )
-from tests.apis.datasets.test_un_doors import _sidecar
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,

@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
-from dfo_apis.search.models.doors.request import RawTextInput
+from dfo_apis.search.models.request import RawTextInput
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.entry import raw_text
@@ -34,6 +34,7 @@ _MARKER = object()
 
 def params() -> EntryParams:
     return EntryParams(
+        identity_version="spec1",
         deadline=time.monotonic() + 30,
         max_candidates=5,
         pac=True,

@@ -36,7 +36,7 @@ from dfo_apis.search.families.values.walked_members import (
     ResubmitWalk,
     query_phrases_read,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.grammar import (
@@ -501,6 +501,7 @@ def _promote_state(graph: FakeGraph, slots: list[Slot]) -> _PromoteState:
     """A resubmit's state over `graph`, whose StatVars the member walk reads."""
     _spec_id, identity = _flow_identity(slots)
     return _PromoteState(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=cast(Any, graph),
         sdmx=cast(Any, None),
@@ -601,6 +602,7 @@ def _resubmit_electing(monkeypatch, members: list[str]) -> RegionResult:
         [_slot("financialFlowType", None), _slot("guaranteeStatus", None)]
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(),

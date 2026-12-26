@@ -10,7 +10,7 @@ from dataclasses import replace
 import httpx
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec_id import mint_identity
@@ -259,6 +259,7 @@ def run(*, materialise_graph: FakeGraphReader | None = None, unit_text: str | No
     return asyncio.run(
         resolve_variable(
             "amount",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,
@@ -657,6 +658,7 @@ def test_conversion_refusal_outranks_a_missing_facet(monkeypatch, refusal, statu
     _spec_id, minted = mint_identity(identity)
     with pytest.raises(EngineInputError) as exc_info:
         resolve_spec_resubmit(
+            identity_version="spec1",
             inp=ResubmitIdentityPayload(identity=minted),
             graph=_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -738,6 +740,7 @@ def _sparse_resolve(*, svs: tuple[str, ...], include_observations: bool):
     return asyncio.run(
         resolve_variable(
             "amount",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,
@@ -775,6 +778,7 @@ def test_a_sparse_series_answers_definite_on_the_fresh_and_resubmit_doors(includ
     graph = _graph(b=_SPARSE_GBP_B, svs=(_SV_B,), summary_reads=True)
     options = _sparse_options(include_observations=include_observations)
     resubmit = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

@@ -237,6 +237,7 @@ def _run(monkeypatch):
     return asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query=_QUERY,

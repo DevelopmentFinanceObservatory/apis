@@ -403,6 +403,7 @@ def test_a_plan_read_in_years_states_a_continuation_only_in_a_served_year(years,
                 candidates=tuple(candidates),
             )
         ],
+        share_latest_year=False,
         members=["Count_Person"],
         years=TimeWindow(start_year=2010, end_year=2027),
         declared=NO_DECLARED_POLICIES,
@@ -410,6 +411,7 @@ def test_a_plan_read_in_years_states_a_continuation_only_in_a_served_year(years,
     narrowed = read_in_years(plan, years)
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/KEN")
     previewed = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -529,6 +531,7 @@ def test_a_spliced_composite_states_no_continuation_from_its_table_plan(
                 candidates=tuple(candidates),
             )
         ],
+        share_latest_year=False,
         members=["Count_Person"],
         years=TimeWindow(start_year=window["start_year"], end_year=window["end_year"]),
         declared=NO_DECLARED_POLICIES,
@@ -542,6 +545,7 @@ def test_a_spliced_composite_states_no_continuation_from_its_table_plan(
     )
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/KEN")
     minted = build_spec(
+        identity_version="spec1",
         composite=mint,
         open_roles=(),
         measure_elected_properties=frozenset(),

@@ -47,9 +47,6 @@ from dfo_apis.search.families.values.walked_members import (
     apply_declaration_version,
     apply_slot_expansions,
 )
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -58,6 +55,9 @@ from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     ROLE_DECLARATION_UNVERIFIED,
     ROLE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.request import (
+    Operation,
 )
 from dfo_apis.search.models.spec.options import (
     SlotOption,
@@ -113,6 +113,7 @@ from dfo_apis.search.runtime.errors import (
     RoleEntityUnplaced,
 )
 from dfo_apis.search.scope.state import ScopeState
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import ANY_AXIS, LevelOption
 from dfo_data_tools.indexes.code_index.views.members import offers_slot
@@ -1094,6 +1095,7 @@ class _RelaxationProbeContext:
     which the loop passes alongside this context.
     """
 
+    identity_version: IdentityVersion
     graph: EngineGraphClient
     sdmx: EngineSdmxClient
     shape_draft: ShapeDraft
@@ -1351,6 +1353,7 @@ def _relaxed_binding_suggestion(
                 within=read_binding.within,
             )
         return standard_resolve(
+            identity_version=ctx.identity_version,
             shape=shape,
             bindings=relaxed,
             entities=read_binding.entities(shape, read_at),
@@ -1490,6 +1493,7 @@ def _relaxed_binding_suggestion(
                             _probe_entities, open_axes=place.roles.open_axes
                         )
                         slot_opts = standard_option_coverage(
+                            identity_version=ctx.identity_version,
                             shape=shape,
                             slot_options=slot_opts,
                             entities=_probe_entities,
@@ -1542,6 +1546,7 @@ def _relaxed_binding_suggestion(
                 slots,
                 stat_vars_list,
                 entities_list,
+                identity_version=ctx.identity_version,
                 identity_entities=identity_entities,
                 open_roles=mat.open_axes,
                 requested_window=requested_window,
@@ -1555,6 +1560,7 @@ def _relaxed_binding_suggestion(
             scoped = decide_read_scope(
                 answer,
                 reading,
+                identity_version=ctx.identity_version,
                 selection=ctx.scope_selection,
                 operations=ctx.operations,
                 excluded=ctx.excluded,
@@ -1567,6 +1573,7 @@ def _relaxed_binding_suggestion(
                 return None, None, ground_warnings, None
             mint = None if scoped.minted is None else scoped.minted.mint
             spec = build_spec(
+                identity_version=ctx.identity_version,
                 composite=mint,
                 answer=answer,
                 shape=shape_model,
@@ -1646,6 +1653,7 @@ def _relaxed_binding_suggestion(
 
 def _suggest_nearest_real(
     *,
+    identity_version: IdentityVersion,
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     shape_draft: ShapeDraft,
@@ -1735,6 +1743,7 @@ def _suggest_nearest_real(
     from search.engine.region.reading import ElectionFacts
 
     ctx = _RelaxationProbeContext(
+        identity_version=identity_version,
         graph=graph,
         sdmx=sdmx,
         shape_draft=shape_draft if level is None else level[0],
@@ -1753,7 +1762,12 @@ def _suggest_nearest_real(
         measure_elected_properties=measure_elected_properties,
         defaulted_properties=defaulted_properties,
         named_groups=named_groups,
-        election_facts=ElectionFacts(coverage=coverage, operations=operations, excluded=excluded),
+        election_facts=ElectionFacts(
+            identity_version=identity_version,
+            coverage=coverage,
+            operations=operations,
+            excluded=excluded,
+        ),
         pin_scope=pin_scope,
         scope_selection=scope_selection,
         operations=operations,

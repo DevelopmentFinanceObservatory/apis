@@ -80,8 +80,8 @@ from dfo_apis.datasets.admission.ledger import (
 )
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.frames.output_options import movable_totals_roles
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.runtime.timings import count, label, phase
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined, MintBackpressure
 from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn
 from dfo_data_tools.indexes.binding.release import current_release

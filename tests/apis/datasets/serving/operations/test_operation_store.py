@@ -30,7 +30,7 @@ from dfo_apis.datasets.serving.operations.task_client import (
     DISPATCH_DEADLINE_SECONDS,
     FakeTaskClient,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily

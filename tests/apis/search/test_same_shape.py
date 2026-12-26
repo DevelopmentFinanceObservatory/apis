@@ -110,6 +110,7 @@ def role_bound_region(
     )
     facts = (RoleAxisFactInput(role="origin", member_dcids=origin_dcids),)
     spec = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -150,7 +151,7 @@ def test_a_merged_answer_unions_each_members_own_known_origin_population(options
         options_listed=options_listed,
     )
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -188,7 +189,7 @@ def test_a_merged_answer_refuses_to_claim_a_population_when_a_member_is_unknown(
     )
     r_b = role_bound_region("country/UGA", origin_dcids=None, earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -255,7 +256,7 @@ def test_a_merged_answer_keeps_every_members_departure_facts():
         second, departure_facts={("direction_discarded", "b"): second_fact}
     )
 
-    (merged,), _ = collapse_same_shape([first, second])
+    (merged,), _ = collapse_same_shape([first, second], identity_version="spec1")
 
     assert merged.departure_facts == {
         ("direction_discarded", "a"): first_fact,
@@ -294,7 +295,7 @@ def test_a_merged_answer_records_every_members_question():
         noted_warnings=(note,),
     )
 
-    (merged,), _ = collapse_same_shape([first, second])
+    (merged,), _ = collapse_same_shape([first, second], identity_version="spec1")
 
     assert merged.entity_refs == {"Kenya": ("country/KEN",), "Uganda": ("country/UGA",)}
     assert merged.whole_named == {"all donors": ("DACOfficialDonors", "DACPrivateDonors")}
@@ -315,6 +316,7 @@ def where_bound_spec_with_member_count(
         role=EntityRoleDirectional(role=gr(RECIPIENT_PROP), axis="destination"),
     )
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -339,7 +341,7 @@ def test_where_axis_merge_publishes_max_of_member_counts_marked_inexact():
     r_a = region_result(spec_kenya, "population of Kenya", earliest_index=0)
     r_b = region_result(spec_uganda, "population of Uganda", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -401,6 +403,7 @@ def roster_variant_spec(
         role=EntityRoleDirectional(role=gr(RECIPIENT_PROP), axis="destination"),
     )
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -429,7 +432,7 @@ def test_zero_diff_roster_merge_reports_the_shared_population_not_its_double():
     r_a = region_result(spec_a, "population of Kenya", earliest_index=0)
     r_b = region_result(spec_b, "population of Kenya", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -458,7 +461,7 @@ def test_zero_diff_roster_merge_takes_the_max_and_is_exact_if_any_member_is():
     r_a = region_result(spec_a, "population of Kenya", earliest_index=0)
     r_b = region_result(spec_b, "population of Kenya", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -491,6 +494,7 @@ def _what_bound_spec_with_member_count(
         binding=BindingValue(value=SlotValue(ref=gr(value_dcid), value_kind="enum_value")),
     )
     return build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -515,7 +519,7 @@ def test_what_axis_merge_does_not_double_count_a_shared_stat_var():
     r_a = region_result(spec_a, "test a", earliest_index=0)
     r_b = region_result(spec_b, "test b", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -535,7 +539,7 @@ def test_what_axis_merge_publishes_the_floor_when_both_members_are_exact_but_tru
     r_a = region_result(spec_a, "test a", earliest_index=0)
     r_b = region_result(spec_b, "test b", earliest_index=1)
 
-    effective, residual = collapse_same_shape([r_a, r_b])
+    effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
     assert residual == []
@@ -553,7 +557,7 @@ def test_what_axis_merge_publishes_the_floor_when_a_member_is_truncated_or_inexa
     r_a = region_result(spec_a, "test a", earliest_index=0)
     r_b = region_result(spec_b, "test b", earliest_index=1)
 
-    effective, _residual = collapse_same_shape([r_a, r_b])
+    effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     merged = effective[0].spec.resolved.stat_vars
     assert merged.member_count == 6
@@ -584,6 +588,7 @@ def _g7_region(recipient_dcid: str, *, earliest_index: int) -> RegionResult:
         *(Entity(ref=gr(dcid), role=donor) for dcid in sorted(_G7.member_dcids)),
     ]
     spec = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -614,7 +619,7 @@ def test_a_merged_answer_keeps_the_total_its_members_reading_leaves_aside():
     second = _g7_region("country/UGA", earliest_index=1)
     assert first.spec.resolved.group_totals == {"origin": "GroupOfSeven"}
 
-    (merged,), _ = collapse_same_shape([first, second])
+    (merged,), _ = collapse_same_shape([first, second], identity_version="spec1")
 
     assert (merged.spec.resolved.entity_groups or {}).get("origin") == EntityGroup(label="G7")
     assert merged.spec.resolved.group_totals == {"origin": "GroupOfSeven"}
@@ -649,6 +654,7 @@ def _windowed_region(
     stating the runs `held`."""
     shape = recipient_only_shape()
     spec = build_spec(
+        identity_version="spec1",
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
@@ -725,7 +731,8 @@ def test_a_merged_answer_states_the_union_of_its_members_runs_under_their_opt_in
         [
             _windowed_region("country/KEN", include=first[0], held=first[1], earliest_index=0),
             _windowed_region("country/UGA", include=second[0], held=second[1], earliest_index=1),
-        ]
+        ],
+        identity_version="spec1",
     )
 
     assert residual == []
@@ -755,7 +762,7 @@ def test_a_merged_answer_is_unsettled_when_a_members_place_check_is(
         )
     ]
 
-    (merged,), residual = collapse_same_shape(regions)
+    (merged,), residual = collapse_same_shape(regions, identity_version="spec1")
 
     assert residual == []
     scope = merged.spec.resolved.scope
@@ -785,7 +792,11 @@ def test_a_merged_answer_with_no_merged_plan_names_the_variables_its_members_ser
             group=(facet,),
         )
         plan = PairPlan(
-            members=(stat_var,), years=None, series=(series,), declared=NO_DECLARED_POLICIES
+            share_latest_year=False,
+            members=(stat_var,),
+            years=None,
+            series=(series,),
+            declared=NO_DECLARED_POLICIES,
         )
         return dataclasses.replace(
             region,
@@ -794,7 +805,9 @@ def test_a_merged_answer_with_no_merged_plan_names_the_variables_its_members_ser
         )
 
     with answering(AnswerProfile(unshown_left_out=True)):
-        (merged,), _ = collapse_same_shape([member("country/KEN", 0), member("country/UGA", 1)])
+        (merged,), _ = collapse_same_shape(
+            [member("country/KEN", 0), member("country/UGA", 1)], identity_version="spec1"
+        )
 
     named = merged.spec.resolved.stat_vars.per_series_members
     assert named is not None
@@ -849,7 +862,8 @@ def test_a_merged_answer_with_no_merged_plan_states_the_union_of_its_members_yea
             _with_years(
                 _windowed_region("country/UGA", include=None, held=[], earliest_index=1), second
             ),
-        ]
+        ],
+        identity_version="spec1",
     )
 
     assert residual == []
@@ -876,7 +890,8 @@ def test_parts_excluding_different_sources_keep_their_own_answers(
         [
             dataclasses.replace(r_a, excluded_sources=first),
             dataclasses.replace(r_b, excluded_sources=second),
-        ]
+        ],
+        identity_version="spec1",
     )
 
     assert len(effective) == (1 if merged else 2)

@@ -90,6 +90,7 @@ def _make_slot_options_task(
     return create_owned_task(
         _gather_slot_options_events(
             probes,
+            identity_version=state.identity_version,
             graph=state.graph,
             sdmx=state.sdmx,
             materialise_graph=state.materialise_graph,
@@ -232,6 +233,7 @@ async def _attach_candidate_slot_options(
         _shape,
         _bindings,
         _raw_options,
+        identity_version=state.identity_version,
         entities=entry.candidate.place.roles.resolved_entities,
         open_axes=entry.candidate.place.roles.open_axes,
         date_request=entry.candidate.date_request,

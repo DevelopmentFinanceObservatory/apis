@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from itertools import groupby, pairwise
 from typing import NamedTuple
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     PARSED_MAX_OPERATION_PHRASE_CHARS,
     PARSED_MAX_PART_PURPOSE_CODES,
     PARSED_MAX_VARIABLE_TEXT_CHARS,

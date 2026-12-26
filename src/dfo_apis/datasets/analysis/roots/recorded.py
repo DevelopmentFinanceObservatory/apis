@@ -16,6 +16,15 @@ from dfo_apis.datasets.analysis.roots.read_effects import ReadEffects
 from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.groupby import refuse_stored_mixed_latest_sum
 from dfo_apis.datasets.frames.move_facts import stored_judged
+from dfo_apis.datasets.models.manifest import (
+    ArtifactEntryModel,
+    FactsKey,
+    Manifest,
+    MoveFactsModel,
+    facts_row_under,
+    linked_move_facts,
+)
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.recorded_rendering import MintingOptions, mintings_rendered_under
 from dfo_apis.datasets.render.render_and_store import states_move_facts
 from dfo_apis.datasets.render.renditions import resolved_rendering_keys, servable_frame_location
@@ -24,15 +33,6 @@ from dfo_apis.datasets.serving.heads.render_ahead import read_recently
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.snapshots import servable_snapshot_manifest
 from dfo_apis.datasets.versions.storage.version_store import rendering_key_under
-from dfo_apis.datasets.wire.models.manifest import (
-    ArtifactEntryModel,
-    FactsKey,
-    Manifest,
-    MoveFactsModel,
-    facts_row_under,
-    linked_move_facts,
-)
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import (
     EARLIER_RENDER_FORMATS,
     NO_PARTY_ROLE,

@@ -16,13 +16,13 @@ from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for, requests_
 from dfo_apis.datasets.analysis.roots.plans import FrameLayoutFile, logger
 from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot, RootPin, role_scope_of
 from dfo_apis.datasets.frames.groupby import recorded_stat_var_bound
-from dfo_apis.datasets.serving.reads.move_facts_refill import refill_due
-from dfo_apis.datasets.wire.models.manifest import (
+from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
     Manifest,
     MoveFactsModel,
     WarningModel,
 )
+from dfo_apis.datasets.serving.reads.move_facts_refill import refill_due
 from dfo_apis.datasets.wire.warnings import REPORTERS_SUMMED
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion
 from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of, source_refs_of

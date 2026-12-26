@@ -12,7 +12,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.graph.doors import schema as schema_door
+from dfo_apis.graph.operations import schema as schema_door
 from dfo_apis.graph.reads import deps as deps_module
 from dfo_apis.graph.schema.dataset_usage import build_usage
 from dfo_apis.graph.schema.origin_usage import build_origin_usage

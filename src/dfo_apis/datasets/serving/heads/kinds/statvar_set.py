@@ -13,6 +13,8 @@ from dfo_apis.datasets.identities.adapter import (
     to_materialisation_request,
 )
 from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import MintOptions, Scope
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.heads.kinds.spec_id import (
     check_entity_kinds,
@@ -21,8 +23,6 @@ from dfo_apis.datasets.serving.heads.kinds.spec_id import (
     serve_mint,
 )
 from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
-from dfo_apis.datasets.wire.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.mint import MintOptions, Scope
 from dfo_apis.stores.specs.identity import recompute_identity
 
 

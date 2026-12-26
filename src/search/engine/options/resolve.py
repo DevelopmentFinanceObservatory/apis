@@ -109,7 +109,7 @@ from dfo_apis.search.families.values.measure_election import (
 from dfo_apis.search.families.values.walked_members import (
     canonicalise_identity,
 )
-from dfo_apis.search.models.doors.options_door import (
+from dfo_apis.search.models.options import (
     OptionsRequest,
 )
 from dfo_apis.search.models.terms.entity import (

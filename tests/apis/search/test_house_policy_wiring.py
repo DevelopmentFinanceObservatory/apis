@@ -54,7 +54,7 @@ from dfo_apis.search.families.values.measure_election import shape_vocabulary
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
-from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.reading.frame import Frame, door_frame
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
@@ -514,6 +514,7 @@ def _state(
 ) -> ResolveState:
     """A part whose seated menu is `shapes`; the services bind never reads are unset."""
     state = ResolveState(
+        identity_version="spec1",
         variable="aid",
         entities=[],
         date_request=None,

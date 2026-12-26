@@ -579,6 +579,7 @@ def _candidate_conversions(
             coverage_index=state.coverage.index,
             composite=composite_as_read(
                 cand.reading,
+                identity_version=state.identity_version,
                 unit_request=state.unit_request,
                 date_request=cand.date_request,
                 coverage=state.coverage,
@@ -1015,6 +1016,7 @@ def _candidate_identity(
         groundwork.slots,
         groundwork.stat_vars,
         groundwork.entities,
+        identity_version=state.identity_version,
         identity_entities=groundwork.identity_entities,
         open_roles=cand.mat.open_axes,
         requested_window=requested_window_from_date_request(cand.date_request),
@@ -1044,6 +1046,7 @@ def _candidate_answer(
     scoped = decide_read_scope(
         identity,
         cand.reading,
+        identity_version=state.identity_version,
         selection=state.scope_selection,
         operations=state.operations,
         excluded=state.excluded_sources,
@@ -1180,6 +1183,7 @@ def _finish_candidate(
         facets_pinned=groundwork.facets_pinned,
     ).options
     cand_spec = build_spec(
+        identity_version=state.identity_version,
         composite=None if minted is None else minted.mint,
         shape=groundwork.shape_model,
         slots=groundwork.slots,

@@ -11,7 +11,8 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
-from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
+from dfo_apis.datasets.execution.definition import classify_definition_exception
+from dfo_apis.datasets.models.manifest import WarningModel
 from dfo_apis.datasets.versions.manifests.origin import (
     WITHHELD_READ_MAX_BYTES,
     WithheldReader,
@@ -25,7 +26,6 @@ from dfo_apis.datasets.versions.manifests.origin import (
     withheld_warnings,
 )
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry, UnSystemUnavailable
-from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.datacommons.graph.errors import (

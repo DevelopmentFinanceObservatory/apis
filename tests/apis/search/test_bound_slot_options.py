@@ -19,7 +19,7 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft, identity_shape_for
 from dfo_apis.search.families.values.measure_election import OptionServedFact, SeriesRows
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.config import settings
@@ -235,6 +235,7 @@ def _describe(
         entities=[destination_entity(_KEN) if role_bearing else subject_entity(_KEN)],
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

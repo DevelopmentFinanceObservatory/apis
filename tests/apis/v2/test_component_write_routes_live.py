@@ -19,11 +19,11 @@ from fastapi import FastAPI
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.serving.builds import build as base_build
 from dfo_apis.datasets.serving.builds import expiry
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
-from dfo_apis.datasets.wire.shared_amounts import STORED_FAULTS
+from dfo_apis.datasets.shared_amounts import STORED_FAULTS
 from dfo_apis.datasets.wire.warnings import stored_fault_caution
 from dfo_apis.presentation.components import chart, component_pass, row_projection
 from dfo_apis.presentation.components import selection as selection_bounds

@@ -50,7 +50,7 @@ from search.engine.deps import SearchDepsCell
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-    from dfo_apis.datasets.doors.deps import DepsCell
+    from dfo_apis.datasets.execution.deps import DepsCell
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.datasets.serving.operations.jobs import Job
     from dfo_apis.graph.reads.deps import GraphDepsCell
@@ -115,7 +115,7 @@ class DatasetsLink:
     dependency cell, and the analysis keys the process is computing."""
 
     cell: DepsCell
-    running_analyses: RunningAnalyses
+    running_analyses: RunningAnalyses | None
 
     def dispatch_pass(self, job: Job) -> object:
         """Create the task of the pass job `job` a share write's settle inserted, on the
@@ -140,11 +140,14 @@ class DatasetsLink:
         )
 
 
-def datasets_link() -> DatasetsLink:
+def datasets_link(*, with_doors: bool = True) -> DatasetsLink:
     """A new `DatasetsLink`, for one app's Datasets surface and the Presentation surface beside
     it."""
+    from dfo_apis.datasets.execution.deps import DepsCell
+
+    if not with_doors:
+        return DatasetsLink(cell=DepsCell(), running_analyses=None)
     from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
-    from dfo_apis.datasets.doors.deps import DepsCell
 
     return DatasetsLink(cell=DepsCell(), running_analyses=RunningAnalyses())
 
@@ -213,7 +216,18 @@ def build_presentation_surface(
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.presentation.app import presentation_surface
     from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
-    from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
+
+    newest = None
+    if with_doors and datasets is not None:
+        from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
+
+        assert datasets.running_analyses is not None
+        # Reserve half the share request for drawing the card.
+        newest = DatasetsNewestFrames(
+            datasets.cell,
+            running=datasets.running_analyses,
+            budget_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS / 2,
+        )
 
     # The render routes admit the principal the Datasets frame refresh admits, read from the
     # same settings, whether or not the Datasets surface is mounted.
@@ -222,16 +236,7 @@ def build_presentation_surface(
         with_doors=with_doors,
         live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
         principals=Principals.resolve(settings=settings),
-        newest_frames=(
-            # Half the share route's wait goes to the check, leaving the rest to draw the card.
-            DatasetsNewestFrames(
-                datasets.cell,
-                running=datasets.running_analyses,
-                budget_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS / 2,
-            )
-            if datasets is not None
-            else None
-        ),
+        newest_frames=newest,
         dispatch_pass=datasets.dispatch_pass if datasets is not None else None,
     )
 
@@ -313,7 +318,9 @@ def deployed_surfaces(
     deadline = time.monotonic() + 180.0 if flags.warm_cold_fallback else None
     shared = _Shared(
         rate_cache=rate_cache,
-        datasets=(datasets or datasets_link()) if flags.datasets_surface else None,
+        datasets=(datasets or datasets_link(with_doors=with_doors))
+        if flags.datasets_surface
+        else None,
         datasets_settings=datasets_settings,
         warm_before_ready=flags.warm_before_ready,
         graph_cold_on_missing=flags.graph_cold_on_missing,
@@ -394,6 +401,11 @@ def _install_readiness(app: FastAPI) -> None:
         return Response(status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
+def create_v2_app() -> FastAPI:
+    """Zero-argument server factory for an image built without the public v1 packages."""
+    return create_app(with_doors=False)
+
+
 def create_app(*, with_doors: bool = True) -> FastAPI:
     """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
     `POST /internal/datasets/operations/{operation_id}/run` and its Presentation pass runners
@@ -412,7 +424,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
     flags = _SurfaceFlags()
     if flags.worker_surface:
         from dfo_apis.datasets.doors.worker.app import build_worker_app
-        from dfo_apis.datasets.doors.worker.v2_jobs import JOB_RUNNERS
+        from dfo_apis.datasets.execution.v2_jobs import JOB_RUNNERS
         from dfo_apis.presentation.components.component_pass import LiveComponentPass
         from dfo_apis.presentation.shares.slot_pass import LiveSlotPass
 
@@ -453,12 +465,18 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
             settings = DatasetsBuildSettings.from_env()
+        grant_settings = settings
+        if grant_settings is None and flags.v2_mount_graph:
+            from dfo_apis.datasets.runtime.config import PrincipalSettings
+
+            grant_settings = PrincipalSettings()
         if flags.datasets_surface:
-            link = datasets_link()
+            link = datasets_link(with_doors=with_doors)
         v2: FastAPI | None = None
         v2_reads: tuple[str, ...] = ()
         v2_headers: tuple[str, ...] = ()
         if groups:
+            from dfo_apis.datasets.admission.principals import Principals
             from dfo_apis.v2.limits.ledger import RATE_LIMIT_HEADERS
             from dfo_apis.v2.mount import RouteGroup, build_v2_app, public_read_paths
 
@@ -470,6 +488,9 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
                 datasets_deps=link.cell if link is not None else None,
                 component_writes=component_writes,
                 search_deps=search_deps,
+                read_principals=Principals.resolve(settings=grant_settings)
+                if (flags.v2_mount_search or flags.v2_mount_graph) and grant_settings is not None
+                else None,
                 graph_deps=graph_deps,
                 allowed_origins=parse_cors_origins(),
                 shared_class_admission=True,
@@ -504,7 +525,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             title="DFO APIs",
             version="1.0",
         )
-        if settings is not None and settings.service_token_audience:
+        if grant_settings is not None and grant_settings.service_token_audience:
             from dfo_apis.datasets.admission.principals import (
                 ObserveServiceAccount,
                 Principals,
@@ -520,7 +541,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
 
             app.add_middleware(
                 ObserveServiceAccount,
-                principals=Principals.resolve(settings=settings),
+                principals=Principals.resolve(settings=grant_settings),
                 unavailable=service_account_unavailable,
             )
         if v2 is not None:

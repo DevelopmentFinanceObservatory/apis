@@ -9,11 +9,11 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
     ResolveResponse,
@@ -218,7 +218,9 @@ def _partial_tuple_graph(*, with_obs: bool, with_competitor: bool = False) -> Fa
 def _resolve_oop(graph: FakeGraph) -> ResolveResponse:
     req = ResolveRequest(input=RawTextInput(query=_OOP_QUERY))
     llm = _ExtractOnlyLLM(variable=_OOP_VARIABLE, entities=["Kenya"])
-    return asyncio.run(resolve_async(req, graph=graph, llm=llm, sdmx=EMPTY_SDMX))
+    return asyncio.run(
+        resolve_async(req, identity_version="spec1", graph=graph, llm=llm, sdmx=EMPTY_SDMX)
+    )
 
 
 class TestPartialFiveTupleResolves:

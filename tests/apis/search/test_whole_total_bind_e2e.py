@@ -33,7 +33,10 @@ from dfo_apis.search.binding.whole_reading import YearsAsked, whole_reading
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.measure_election import declared_datasets
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.departure import (
+    role_ref,
+)
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
@@ -44,16 +47,13 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
     Part,
     Resolution,
     ResolveResponse,
-)
-from dfo_apis.search.models.parts.departure import (
-    role_ref,
 )
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,

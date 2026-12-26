@@ -98,7 +98,7 @@ from dfo_analysis_engine.run import calls, checked_calls
 from dfo_analysis_engine.run.move_facts import MoveFacts, SummedRead
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
 from dfo_apis.datasets.frames.frame_layout import frame_from_frame_layout_table, frame_layout_units
-from dfo_apis.datasets.wire.models.manifest import CoverageModel, FactsKey, MoveFactsModel
+from dfo_apis.datasets.models.manifest import CoverageModel, FactsKey, MoveFactsModel
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

@@ -52,7 +52,7 @@ from dfo_apis.search.binding.binders.part_log import DirectBinder
 from dfo_apis.search.binding.binders.shadow import ShadowBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResubmitPlaceholderEntry,
 )

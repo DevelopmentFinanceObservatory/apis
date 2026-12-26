@@ -31,9 +31,9 @@ from dfo_analysis_engine.paired_verbs.two_sided import sum_side
 from dfo_analysis_engine.verbs import aggregate
 from dfo_analysis_engine.verbs.aggregate import run_aggregate
 from dfo_analysis_engine.vocabulary import sums
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.reshape import RenderReads, ReshapeResult, reshape_frame
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, DATASETS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (

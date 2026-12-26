@@ -22,7 +22,7 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.renewal import RENEW_MARKER, renew_if_expiring
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION, StoredArtifactLocation
 from tests.apis.datasets._deps_doubles import settings_with

@@ -7,6 +7,7 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.render_and_store import (
     RenderedDefinition,
@@ -18,7 +19,6 @@ from dfo_apis.datasets.render.renditions import (
 )
 from dfo_apis.datasets.serving.operations.store import compute_operation_id
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,

@@ -47,6 +47,7 @@ from dfo_apis.datasets.admission.classes import WorkClass, current_classes
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, RecipeStore
 from dfo_apis.datasets.frames.move_facts import coverage_key, facts_stamp
+from dfo_apis.datasets.models.recipe import MAX_ROWS
 from dfo_apis.datasets.runtime.config import (
     DatasetsBuildSettings,
     DatasetsSettings,
@@ -81,7 +82,6 @@ from dfo_apis.datasets.versions.storage.version_lister import (
 from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
 )
-from dfo_apis.datasets.wire.models.publish import MAX_ROWS
 from dfo_apis.datasets.wire.records.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier

@@ -12,13 +12,13 @@ import json
 import pytest
 from dfo_spec_kit.identity import spec_id_from_value
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import (
+    AskedReading,
+)
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveRequest,
     ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.parts.asked import (
-    AskedReading,
 )
 from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
@@ -115,6 +115,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             "gdp",
+            identity_version="spec1",
             entities=entities,
             date_request=None,
             detect_query="gdp",
@@ -626,6 +627,7 @@ class TestGroupRoleBearingExpansion:
 
         wire = json.loads(served.model_dump_json(exclude_none=True))
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=ResubmitIdentityPayload.model_validate(
                 {
                     "identity": wire["definition"]["identity"],
@@ -977,7 +979,13 @@ class TestG7AidQueryEndToEnd:
             input=RawTextInput(query="How much do G7 countries contribute to international aid?")
         )
         result = asyncio.run(
-            resolve_async(req, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient())
+            resolve_async(
+                req,
+                identity_version="spec1",
+                graph=FakeGraph(),
+                llm=FakeLLM(),
+                sdmx=FakeSdmxClient(),
+            )
         )
         # See the class docstring for what this assertion does and does not
         # prove.

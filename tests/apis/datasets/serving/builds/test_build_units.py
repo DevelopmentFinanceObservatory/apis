@@ -17,7 +17,7 @@ import pytest
 from dfo_frame_grammar import mint_content_version, stream_frame_sha256
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 
-from dfo_apis.datasets.doors.worker.v2_jobs import (
+from dfo_apis.datasets.execution.v2_jobs import (
     _fail,
     is_period_gone,
     job_problem,
@@ -399,7 +399,7 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
     problems."""
     from contextlib import nullcontext
 
-    from dfo_apis.datasets.doors.worker import v2_jobs
+    from dfo_apis.datasets.execution import v2_jobs
 
     def input_gone(*_args, **_kwargs):
         raise v2_jobs.InputBuildFailed(_gone_problem("ds_input"))
@@ -499,7 +499,7 @@ def test_a_deferred_failure_names_the_alias_of_the_failed_version(
     nothing: the job goes on with that version."""
     from contextlib import nullcontext
 
-    from dfo_apis.datasets.doors.worker import v2_jobs
+    from dfo_apis.datasets.execution import v2_jobs
 
     now = datetime(2026, 12, 1, tzinfo=UTC)
     expires_at = now + timedelta(days=1 if stored == "unexpired" else -1)
@@ -544,7 +544,7 @@ def test_a_deferred_failure_names_the_alias_of_the_failed_version(
 
 @pytest.mark.parametrize("named", [True, False], ids=["one-name", "no-one-name"])
 def test_every_fault_of_an_input_points_at_that_input_or_nowhere(named) -> None:
-    from dfo_apis.datasets.doors.worker import v2_jobs
+    from dfo_apis.datasets.execution import v2_jobs
 
     other = {"cause": "b", "detail": "B.", "pointer": "/derive/steps/1", "params": {"step": "t"}}
     waited = SimpleNamespace(
@@ -600,7 +600,7 @@ def test_a_waited_input_failed_at_its_callers_queue_cap_fails_the_derived_job_as
     """The input's job failed at its own caller's queue cap. A derived job of that caller
     stores the cap's `429`; a derived job of another caller stores the retryable `503`
     (`jobs.problem_for`)."""
-    from dfo_apis.datasets.doors.worker import v2_jobs
+    from dfo_apis.datasets.execution import v2_jobs
     from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUE_FULL
 
     waited = SimpleNamespace(
@@ -645,7 +645,7 @@ def test_a_joined_input_failed_at_its_callers_queue_cap_raises_the_problem_its_c
     """The derived build joins its input's job, which failed at its own caller's queue cap:
     the build raises the cap's `429` for that caller and the retryable `503` for any other
     (`jobs.problem_for`)."""
-    from dfo_apis.datasets.doors.worker import v2_jobs
+    from dfo_apis.datasets.execution import v2_jobs
     from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUE_FULL
 
     joined = SimpleNamespace(

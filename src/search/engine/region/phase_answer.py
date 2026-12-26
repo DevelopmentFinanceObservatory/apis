@@ -431,6 +431,7 @@ def _composite_as_read(state: ResolveState) -> CompositeMint | None:
     (`reading.composite_as_read`)."""
     return composite_as_read(
         state.reading,
+        identity_version=state.identity_version,
         unit_request=state.unit_request,
         date_request=state.date_request,
         coverage=state.coverage,
@@ -987,6 +988,7 @@ def component_reads(state: ResolveState) -> ComponentReads:
     """The request clients a composite answer's component reads run on, with the request's
     catalogue as the part found it, before its source scope narrowed it."""
     return ComponentReads(
+        identity_version=state.identity_version,
         graph=state.graph,
         sdmx=state.sdmx,
         coverage=state.coverage,
@@ -1026,6 +1028,7 @@ def _decide_answer_scope(
         slots,
         state.stat_vars,
         state.entity_objects,
+        identity_version=state.identity_version,
         identity_entities=state.identity_entities,
         open_roles=mat_result.open_axes,
         requested_window=requested_window_from_date_request(state.date_request),
@@ -1039,6 +1042,7 @@ def _decide_answer_scope(
     return decide_read_scope(
         answer,
         state.reading,
+        identity_version=state.identity_version,
         selection=state.scope_selection,
         operations=state.operations,
         excluded=state.excluded_sources,
@@ -1312,6 +1316,7 @@ async def _probe_counted_slot_options(
         state.shape_draft,
         state.bindings,
         counted.options,
+        identity_version=state.identity_version,
         entities=state.place.roles.resolved_entities,
         open_axes=state.place.roles.open_axes,
         date_request=state.date_request,
@@ -1403,6 +1408,7 @@ def _build_definite_spec(
     )
     minted = coverage.minted
     spec = build_spec(
+        identity_version=state.identity_version,
         composite=None if minted is None else minted.mint,
         shape=state.shape_model,
         slots=slots,
@@ -1638,6 +1644,7 @@ async def finished_scope(
         decision = await asyncio.to_thread(
             decide_after_read,
             spec,
+            identity_version=state.identity_version,
             minted=minted_as_spec,
             read_within=read_within,
             selection=state.scope_selection,

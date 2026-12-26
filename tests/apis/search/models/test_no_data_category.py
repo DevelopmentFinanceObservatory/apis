@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.doors.outcomes import NoData
+from dfo_apis.search.models.outcomes import NoData
 from dfo_apis.search.models.terms.vocab import (
     NO_DATA_RESOLUTION_ORDER,
     NoDataReason,

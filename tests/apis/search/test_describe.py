@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
@@ -18,6 +18,7 @@ from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLa
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.errors import MintedQueryMismatch
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe
 from search.engine.app import search_documents
@@ -92,11 +93,14 @@ def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
         materialise_graph=member_walk_reader(graph),
     )
 
-    part = asyncio.run(describe(stored, context=context))
+    with admitting(2):
+        part = asyncio.run(describe(stored, context=context))
 
     # A describe without option coverage lists no slot menu.
-    with answering(AnswerProfile(slot_menus_left_out=True)):
-        (described,) = offline_resolve(_described(stored), llm=_NoModelLLM()).parts
+    with admitting(2), answering(AnswerProfile(slot_menus_left_out=True)):
+        (described,) = offline_resolve(
+            _described(stored), llm=_NoModelLLM(), identity_version=2
+        ).parts
     assert part.status == "definite"
     assert part.spec.spec_id == stored.spec_id
     assert part.variable_text is None
@@ -110,13 +114,14 @@ def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
 
 
 def _described(stored: StoredDefinition) -> DescribeRequest:
-    return DescribeRequest(
-        input=DescribeInput(
-            entry=DescribeEntry(
-                dataset_id=stored.spec_id, identity=BaseIdentity.model_validate(stored.identity)
+    with admitting(2):
+        return DescribeRequest(
+            input=DescribeInput(
+                entry=DescribeEntry(
+                    dataset_id=stored.spec_id, identity=BaseIdentity.model_validate(stored.identity)
+                )
             )
         )
-    )
 
 
 def test_describe_entry_answers_the_stored_definition_with_no_words():

@@ -41,7 +41,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     StepNode,
 )
-from dfo_apis.datasets.wire.models.manifest import WarningModel
+from dfo_apis.datasets.models.manifest import WarningModel
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

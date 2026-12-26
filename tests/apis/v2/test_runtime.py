@@ -9,7 +9,7 @@ from typing import cast
 import pytest
 from google.cloud import storage
 
-from dfo_apis.datasets.doors.deps import Deps, DepsCell
+from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import LiveArtifactStore

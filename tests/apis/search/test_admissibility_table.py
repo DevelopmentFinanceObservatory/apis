@@ -40,9 +40,9 @@ from dfo_apis.search.families.values.walked_members import (
     HeldMembers,
     index_member_rows,
 )
-from dfo_apis.search.models.doors.request import Operation
-from dfo_apis.search.models.doors.response import DefinitePart, Resolution
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.request import Operation
+from dfo_apis.search.models.response import DefinitePart, Resolution
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.interpretation import Interpretation, InterpretationSet
 from dfo_apis.search.reading.matches.qualifier_match import (
@@ -1759,6 +1759,7 @@ def resolve_gdp_of_kenya(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=list(places),
             date_request=None,
             detect_query=query,
@@ -2526,6 +2527,7 @@ def test_a_nominal_span_around_the_year_keeps_the_only_reading_holding_it():
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=DateRequest(
                 window=TimeWindow(start_year=2015, end_year=2015), latest=False
@@ -2649,6 +2651,7 @@ def _part(
 
     places = places or {}
     state = ResolveState(
+        identity_version="spec1",
         variable=variable,
         entities=list(places),
         date_request=None,

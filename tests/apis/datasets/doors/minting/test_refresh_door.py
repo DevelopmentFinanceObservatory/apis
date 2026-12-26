@@ -24,6 +24,7 @@ import dfo_apis.datasets.serving.reads.serve as serve_module
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.doors.minting.definition import DefinitionDeps
 from dfo_apis.datasets.doors.worker.runner import run_operation
+from dfo_apis.datasets.models.options import GroupbyOptions
 from dfo_apis.datasets.render.recorded_rendering import (
     MintingOptions,
     RenderingNotRecorded,
@@ -43,7 +44,6 @@ from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
     rendering_key,
 )
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (

@@ -23,10 +23,18 @@ import pytest
 from pydantic import BaseModel
 
 from dfo_apis.search.families.dataset_content import content_names
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     NoData,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import (
+    AskedExclusion,
+    AskedOrganisation,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.request import (
     MAX_PLACEHOLDER_WARNINGS,
     DatasetResubmitInput,
     OriginPublisher,
@@ -45,7 +53,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitPlaceholderEntry,
     SourceMention,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
@@ -53,14 +61,6 @@ from dfo_apis.search.models.doors.response import (
     PartSource,
     Resolution,
     ResolveResponse,
-)
-from dfo_apis.search.models.parts.asked import (
-    AskedExclusion,
-    AskedOrganisation,
-    PartAsked,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
 )
 from dfo_apis.search.models.spec.options import (
     FacetOptions,
@@ -90,7 +90,7 @@ from dfo_apis.search.reading.matches.exclusion_admission import (
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.v2.answer.projection import project, projection_context
 from dfo_apis.v2.edits import public_base
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -258,6 +258,7 @@ def _minted(part: DefinitePart) -> dict[str, SourceOffer]:
     )
     menu = mint_module.mint_sources(
         origin,
+        identity_version="spec1",
         variable_text=part.variable_text or "",
         coverage=search_core.get_coverage_service().snapshot(),
     )
@@ -708,6 +709,7 @@ def _with_sources(parts: list[Part], own: Sequence[dict | None]) -> list[Part]:
     return with_sources(
         parts,
         readings,
+        identity_version="spec1",
         echo=make_query_echo(_QUERY, extract_skipped=False),
         coverage=search_core.get_coverage_service().snapshot(),
     )
@@ -1024,6 +1026,7 @@ def test_a_streamed_provenance_event_carries_each_answering_parts_complete_sourc
 
     carried = enrichment._with_part_sources(
         event,
+        identity_version="spec1",
         response=response,
         answered=answered,
         coverage=search_core.get_coverage_service().snapshot(),
@@ -1256,6 +1259,7 @@ def _listed(part: Part) -> list[Part]:
     return with_sources(
         [part],
         [wire_module.part_reading(region, part)],
+        identity_version="spec1",
         echo=make_query_echo("population of Ethiopia", extract_skipped=False),
         coverage=search_core.get_coverage_service().snapshot(),
     )
@@ -1489,7 +1493,12 @@ def test_a_streamed_rebuild_that_raises_or_runs_past_the_deadline_leaves_the_eve
     def rebuilt(deadline: float) -> FacetOptionsEvent:
         return asyncio.run(
             enrichment._bounded_part_sources(
-                event, response=None, answered=[], coverage=None, deadline=deadline
+                event,
+                identity_version="spec1",
+                response=None,
+                answered=[],
+                coverage=None,
+                deadline=deadline,
             )
         )
 
@@ -1523,7 +1532,12 @@ def test_a_streamed_rebuild_notes_its_offers_only_when_its_event_is_sent(
 
     async def rebuilt() -> FacetOptionsEvent:
         return await enrichment._bounded_part_sources(
-            event, response=None, answered=[], coverage=None, deadline=time.monotonic() + 5
+            event,
+            identity_version="spec1",
+            response=None,
+            answered=[],
+            coverage=None,
+            deadline=time.monotonic() + 5,
         )
 
     with collecting_offers() as listed:
@@ -1554,10 +1568,15 @@ def test_sources_finished_while_the_loop_was_held_are_kept(
         deadline = time.monotonic() + 600.0
         if door == "listing":
             return await wire_module.listed_sources(
-                response, [], coverage=cast(Any, None), deadline=deadline
+                response, [], identity_version="spec1", coverage=cast(Any, None), deadline=deadline
             )
         return await enrichment._bounded_part_sources(
-            event, response=None, answered=[], coverage=None, deadline=deadline
+            event,
+            identity_version="spec1",
+            response=None,
+            answered=[],
+            coverage=None,
+            deadline=deadline,
         )
 
     built = asyncio.run(build())
@@ -1592,6 +1611,7 @@ def test_sources_list_only_within_the_requests_deadline(case: str, monkeypatch: 
         wire_module.listed_sources(
             response,
             [],
+            identity_version="spec1",
             coverage=search_core.get_coverage_service().snapshot(),
             deadline=deadline,
             timed_out=case == "timed-out",
@@ -1983,7 +2003,7 @@ def test_a_composite_row_for_the_latest_year_is_withheld_under_every_id_it_has()
     imported = public_base(
         identity.model_dump(mode="json", exclude_none=True), rules=runtime.enabled_rules()
     )
-    with issuing(2):
+    with admitting(2):
         version_2 = BaseIdentity.model_validate(runtime.registry_projection(imported, "2"))
         ids = {unrecorded_spec_id(version_2), *content_names(version_2)}
 
@@ -2495,6 +2515,7 @@ def test_a_no_data_part_carrying_an_origin_lists_the_way_back(
     (listed,) = with_sources(
         [part],
         [wire_module.part_reading(region, part)],
+        identity_version="spec1",
         echo=make_query_echo("population", extract_skipped=False),
         coverage=search_core.get_coverage_service().snapshot(),
     )

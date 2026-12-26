@@ -34,11 +34,11 @@ from fastapi.testclient import TestClient
 
 import dfo_data_tools.release.serving.service as service_module
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
-from dfo_apis.datasets.doors.deps import DepsOverrides, open_deps
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.doors.worker import app as worker_app
 from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH, build_worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
+from dfo_apis.datasets.execution.deps import DepsOverrides, open_deps
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.versions.manifests.manifest import code_index_stamp_entry

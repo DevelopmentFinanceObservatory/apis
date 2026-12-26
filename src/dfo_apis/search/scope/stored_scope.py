@@ -6,7 +6,7 @@ import dataclasses
 from collections.abc import Sequence
 
 from dfo_apis.search.families.values.measure_election import identity_dataset
-from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.models.spec.scope import Entry, PartScope
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
@@ -16,6 +16,7 @@ from dfo_apis.search.scope.build import PartTables, build_part_scope, part_table
 from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.state import AxisRecord
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 
@@ -54,11 +55,13 @@ class StoredScope:
         )
 
 
-def read_stored_scope(identity: BaseIdentity, *, coverage: CoverageSnapshot) -> StoredScope:
+def read_stored_scope(
+    identity: BaseIdentity, *, coverage: CoverageSnapshot, identity_version: IdentityVersion
+) -> StoredScope:
     """What the scope of the stored definition `identity` is built over, under `coverage`."""
     basis = identity_basis_record(identity, get_index(), ())
     records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
-    facts = part_scope_facts(identity, coverage)
+    facts = part_scope_facts(identity, coverage, identity_version=identity_version)
     facts = dataclasses.replace(
         facts, part=dataclasses.replace(facts.part, regions_by_members=True)
     )
@@ -70,6 +73,7 @@ def part_scope_facts(
     identity: BaseIdentity,
     coverage: CoverageSnapshot,
     *,
+    identity_version: IdentityVersion,
     operations: tuple[Operation, ...] = (),
     groups: dict[str, EntityGroup] | None = None,
     excluded: frozenset[str] = frozenset(),
@@ -78,6 +82,7 @@ def part_scope_facts(
     dataset `identity` reads, and the part's `operations`, `groups` and `excluded` sources."""
     dataset = identity_dataset(identity)
     return ScopeFacts(
+        identity_version=identity_version,
         index=get_index(),
         coverage=coverage,
         part=PartFacts(

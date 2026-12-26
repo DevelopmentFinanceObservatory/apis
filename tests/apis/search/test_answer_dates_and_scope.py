@@ -29,7 +29,7 @@ import search.engine.region.related_read as related_read
 import tests.apis.search.test_cited_sources as cited_sources
 import tests.apis.search.test_parsed_pipeline as parsed
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec import (
@@ -1470,6 +1470,7 @@ def _resubmit_window(spec: Spec, index, window: TimeWindow):
         }
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=edited.definition.identity,
         ),
@@ -1539,6 +1540,7 @@ def test_a_standard_window_without_points_names_the_span_a_dateless_answer_serve
         update={"requested_window": IdentityWindowRange(start_year=2023, end_year=2025)}
     )
     edited = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=identity,
         ),

@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.runtime.durable_memo import Memo, MemoRequest, active_request
 from dfo_apis.search.runtime.response_cache import ResponseCache

@@ -11,12 +11,12 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from dfo_apis.datasets.wire.models.manifest import MoveFactsModel
+from dfo_apis.datasets.models.manifest import MoveFactsModel
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.wire.models.mint import (
     DefinitionMembersRequest,
     DefinitionOptionsRequest,
     MintInput,
-    MintOptions,
 )
 from dfo_apis.datasets.wire.models.register import DefinitionResponse, RegisterRequest
 from dfo_data_tools.platform.wire.problem import ProblemDetails

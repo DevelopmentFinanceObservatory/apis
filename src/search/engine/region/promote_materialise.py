@@ -10,7 +10,7 @@ from dfo_apis.search.families.shape import identity_shape_for, is_role_bearing
 from dfo_apis.search.families.values.bound_values import shape_member_facts
 from dfo_apis.search.families.values.measure_election import identity_query
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.response import Unsupported
+from dfo_apis.search.models.response import Unsupported
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityFacetBinding
 from dfo_apis.search.retrieval.materialise.results import (
@@ -175,6 +175,7 @@ def _resubmit_unsupported_definition(
             meas_denom_unresolved=state.shape_draft.meas_denom_unresolved,
         ),
         id_slots,
+        identity_version=state.identity_version,
         entities=id_entities,
         open_roles=state.inp.identity.open_roles or (),
         requested_window=_requested_window_for_id(state.date_request),
@@ -245,6 +246,7 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
             state.shape_draft,
             state.bindings,
             resolved_entities,
+            identity_version=state.identity_version,
             graph=state.graph,
             sdmx=state.sdmx,
             date_request=state.date_request,

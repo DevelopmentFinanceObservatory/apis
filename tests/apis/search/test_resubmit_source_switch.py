@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (
@@ -163,6 +163,7 @@ def _resolve_standard(source_slot: Slot | None, graph: FakeGraph, *, stream: boo
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_GDP_TWO_SOURCE_OBS)
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -305,6 +306,7 @@ def _resolve_standard_with_method(source_slot: Slot | None, method: IdentityFace
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_GDP_METHOD_OBS)
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(obs=_GDP_METHOD_OBS),
         sdmx=FakeSdmxClient(observations={}, availability={}),

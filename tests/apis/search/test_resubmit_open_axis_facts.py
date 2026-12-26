@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.grammar import GraphRef
 from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
@@ -37,6 +37,7 @@ def test_a_widened_axis_the_served_member_still_declares_is_reported_open():
         identity=make_identity(GDP_SHAPE, [ACTIVITY_SOURCE_UNBOUND], entities=entities),
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -77,6 +78,7 @@ def test_a_request_with_no_open_axis_still_publishes_none():
         identity=make_identity(GDP_SHAPE, [ACTIVITY_SOURCE_BOUND], entities=entities),
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),

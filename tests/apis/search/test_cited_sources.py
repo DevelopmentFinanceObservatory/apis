@@ -18,7 +18,7 @@ import pytest
 import search.engine.region.candidate_grounding as candidate_grounding
 import search.engine.region.phase_answer as phase_answer
 import search.engine.region.promote_ground as promote_ground
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec import (
@@ -192,6 +192,7 @@ def role_answer(
     result = asyncio.run(
         resolve_variable(
             "aid",
+            identity_version="spec1",
             entities=entities,
             date_request=date_request,
             detect_query=query,
@@ -228,6 +229,7 @@ def resubmit(
     graph = FakeGraph(nodes=nodes(), detect={}, resolve={}, obs={})
     options = options or EngineOptions()
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=sdmx or FakeSdmxClient(observations={}, availability={}),
@@ -602,6 +604,7 @@ def resubmit_fertility(monkeypatch, spec: Spec, *, facets: dict | None = None):
         )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(parsed.two_unit_facets_obs())
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=identity,
         ),
@@ -697,6 +700,7 @@ def _two_place_answer(obs: dict, places: tuple[str, ...], date_request: DateRequ
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=list(places),
             date_request=date_request,
             detect_query="population",
@@ -718,6 +722,7 @@ def _two_place_resubmit(spec: Spec, obs: dict, *, facets: dict | None = None):
     if facets is not None:
         payload["facets"] = facets
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=BaseIdentity.model_validate(payload),
         ),

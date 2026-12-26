@@ -17,7 +17,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.datasets.doors.worker import v2_jobs
+from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_amounts

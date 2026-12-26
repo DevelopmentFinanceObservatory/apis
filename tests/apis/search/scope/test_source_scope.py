@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedPart, SourceMention
+from dfo_apis.search.models.request import ParsedPart, SourceMention
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import sources as source_scope
 from dfo_apis.search.scope.sources import (

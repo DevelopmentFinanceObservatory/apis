@@ -68,7 +68,7 @@ Observation reads through `materialise_preview` use a second client, `clients/ma
 
 Every DCP client in this service is synchronous httpx, one `httpx.Client` per instance, HTTP/1.1, run on a thread pool behind an async door handler. Nothing in the repository issues an async HTTP call to the platform.
 
-Each pool's width is its setting. The Datasets doors submit to a read executor and a work executor that `dfo_apis.datasets.doors.deps` builds once per process, so a queue of materialisations cannot delay a poll or a download:
+Each pool's width is its setting. The Datasets doors submit to a read executor and a work executor that `dfo_apis.datasets.execution.deps` builds once per process, so a queue of materialisations cannot delay a poll or a download:
 
 - `DATASETS_READ_MAX_CONCURRENCY` (8): the read executor's threads and its same-sized admission semaphore, for snapshot, observations, operations polls, members, pin, register, recipe and head-hit reads. A call without a free permit receives a retryable `service_unavailable` (503) immediately.
 - `DATASETS_WORK_MAX_CONCURRENCY` (6): the work executor's threads and its same-sized admission semaphore, seated by caller class (`dfo_apis.datasets.admission.class_executor.ClassSeats`: Studio may take any thread, other callers at most `DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY`, 4 by default), for mints, definition and options rebuilds, frame refreshes and publishes, with the same refusal. A publish takes its seat without waiting before its body is read, gives its body 30 seconds to arrive, and retains the seat until the build ends.

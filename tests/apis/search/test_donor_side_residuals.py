@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import EntityGroup, ResolvedEntity
 from dfo_apis.search.retrieval.units import departures
@@ -88,6 +88,7 @@ def test_a_resubmit_keeps_a_donor_group_whose_role_binds_a_residual_beside_its_m
     _spec_id, identity = build_spec_identity(
         DECLARING_SHAPE,
         [],
+        identity_version="spec1",
         entities=[origin_entity(dcid) for dcid in sorted(_BOUND)],
         open_roles=(),
     )

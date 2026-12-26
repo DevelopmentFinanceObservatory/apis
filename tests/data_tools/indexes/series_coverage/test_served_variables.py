@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.graph.doors import members
+from dfo_apis.graph.operations import members
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

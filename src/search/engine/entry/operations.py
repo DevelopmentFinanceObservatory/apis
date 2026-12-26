@@ -17,7 +17,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Collection, Sequence
 
-from dfo_apis.search.models.doors.request import Operation, ParsedPart
+from dfo_apis.search.models.request import Operation, ParsedPart
 from dfo_apis.search.models.terms.vocab import OperationAxis
 from dfo_apis.search.reading.matches.qualifier_lookup import slot_noun_named
 from dfo_apis.search.reading.matches.qualifier_match import declared_measures_named

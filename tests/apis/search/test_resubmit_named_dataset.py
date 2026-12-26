@@ -13,7 +13,7 @@ import pytest
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.families.values.measure_election import identity_query
 from dfo_apis.search.families.values.measure_families import observed_measure_family
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec import (
@@ -135,6 +135,7 @@ def _resubmit_education(
         },
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=identity,
         ),
@@ -320,6 +321,7 @@ def _resubmit_gdp_of_india(facets: dict[str, IdentityBindingValue]) -> Spec:
         }
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=edited_identity(
                 GDP_SHAPE,

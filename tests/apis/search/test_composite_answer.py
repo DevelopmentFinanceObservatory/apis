@@ -16,7 +16,13 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.identities.adapter import composite_components
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    MEMBERS_ABSENT_FROM_GRAPH,
+)
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
@@ -26,15 +32,9 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.parts.warning_codes import (
-    MEMBERS_ABSENT_FROM_GRAPH,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
@@ -169,6 +169,7 @@ class _Components:
     def __call__(
         self,
         *,
+        identity_version: object,
         inp: ResubmitIdentityPayload,
         graph: object,
         sdmx: object,
@@ -773,6 +774,7 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> CoverageSnapshot:
 
 def _reads(coverage: Any = None) -> ComponentReads:
     return ComponentReads(
+        identity_version="spec1",
         graph=cast(Any, None),
         sdmx=cast(Any, None),
         coverage=coverage,
@@ -1711,6 +1713,8 @@ def test_a_merge_of_composite_parts_with_no_axis_states_the_composite_scope(
     )
     group = [cast(RegionResult, SimpleNamespace(scope_choices=single))] * 2
 
-    decision = pipeline.merged_scope_choices(merged, group, coverage=facts.coverage)
+    decision = pipeline.merged_scope_choices(
+        merged, group, identity_version="spec1", coverage=facts.coverage
+    )
     assert decision is not None
     assert (decision.scope, decision.warnings) == (single, ())

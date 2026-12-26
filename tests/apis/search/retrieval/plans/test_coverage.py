@@ -101,6 +101,7 @@ def _served_each(facets: list[Facet], **form) -> object:
         for i, facet in enumerate(facets)
     )
     plan = PairPlan(
+        share_latest_year=False,
         members=tuple(s.stat_var for s in series),
         years=None,
         series=series,
@@ -120,6 +121,7 @@ def _coverage(
     stat_vars = list(dict.fromkeys(sv for sv, _entity in series))
     plan = plan_standard(
         series,
+        share_latest_year=False,
         members=stat_vars,
         years=plan_years(date_request),
         scope=scope,
@@ -561,7 +563,11 @@ def test_a_filter_that_removes_nothing_leaves_the_count_unchanged(
     fb = _usd_facet("fB", "prov/B", range(2012, 2020))
     series = {("sv", "country/KEN"): [fa, fb]}
     plan = plan_standard(
-        series, members=["sv"], years=plan_years(date_request), declared=NO_DECLARED_POLICIES
+        series,
+        share_latest_year=False,
+        members=["sv"],
+        years=plan_years(date_request),
+        declared=NO_DECLARED_POLICIES,
     )
     unfiltered = answer_coverage(plan, CoverageForm())
 

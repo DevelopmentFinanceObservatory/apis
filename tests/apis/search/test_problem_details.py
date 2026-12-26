@@ -311,7 +311,7 @@ class TestUnsupportedSchemaVersion:
 class TestDoorNotImplemented:
     def test_a_door_named_in_the_unimplemented_set_is_door_not_implemented_501(self):
         # Patch the empty set to exercise the generic refusal for an unimplemented door.
-        with patch("search.engine.app.SEARCH_UNIMPLEMENTED_DOORS", frozenset({"raw_text"})):
+        with patch("search.engine.v1.routes.SEARCH_UNIMPLEMENTED_DOORS", frozenset({"raw_text"})):
             resp = make_client().post(
                 "/api/search/resolve",
                 json={"input": {"kind": "raw_text", "query": "x"}},
@@ -1038,7 +1038,7 @@ class TestInfraRefusals:
         async def _raise_timeout(*args, **kwargs):
             raise TimeoutError()
 
-        monkeypatch.setattr("search.engine.app.resolve_async", _raise_timeout)
+        monkeypatch.setattr("search.engine.v1.routes.resolve_async", _raise_timeout)
         resp = make_client().post(
             "/api/search/resolve",
             json={"input": {"kind": "raw_text", "query": "health ODA"}},
@@ -1098,7 +1098,7 @@ class TestUnhandledException:
         async def _raise_generic(*args, **kwargs):
             raise RuntimeError("boom")
 
-        monkeypatch.setattr("search.engine.app.resolve_async", _raise_generic)
+        monkeypatch.setattr("search.engine.v1.routes.resolve_async", _raise_generic)
         resp = make_client().post(
             "/api/search/resolve",
             json={"input": {"kind": "raw_text", "query": "health ODA"}},
@@ -1110,7 +1110,7 @@ class TestUnhandledException:
             raise RuntimeError("boom")
             yield  # pragma: no cover — makes this a generator function
 
-        monkeypatch.setattr("search.engine.app.resolve_events", _raising_stream)
+        monkeypatch.setattr("search.engine.v1.routes.resolve_events", _raising_stream)
         resp = make_client().post(
             "/api/search/resolve",
             json={"input": {"kind": "raw_text", "query": "test"}},
@@ -1260,7 +1260,7 @@ class TestSSEErrorEvent:
             raise GraphInfraError("not found", upstream_status=404)
             yield  # pragma: no cover — makes this a generator function
 
-        monkeypatch.setattr("search.engine.app.resolve_events", _raising_stream)
+        monkeypatch.setattr("search.engine.v1.routes.resolve_events", _raising_stream)
         client = make_client()
         resp = client.post(
             "/api/search/resolve",

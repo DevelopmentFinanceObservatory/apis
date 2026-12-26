@@ -35,19 +35,19 @@ import pytest
 from dfo_apis.search.binding.bind import ShapeRating
 from dfo_apis.search.families.values.measure_election import expand_values
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import AskedSet
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_POINTS
+from dfo_apis.search.models.request import (
     ParsedInput,
     ParsedPart,
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
     ResolveResponse,
 )
-from dfo_apis.search.models.parts.asked import AskedSet
-from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_POINTS
 from dfo_apis.search.models.spec.observations import (
     omitted_observations,
 )

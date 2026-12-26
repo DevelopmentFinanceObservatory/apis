@@ -954,11 +954,6 @@ def facet_election(
     )
 
 
-def _matches_refs(candidate: Facet, refs: Mapping[str, str | None]) -> bool:
-    """Whether `candidate` includes every axis value in `refs`."""
-    return all(facet_axis_value(candidate, axis) == ref for axis, ref in refs.items())
-
-
 def match_policy(
     policy: FacetDefaultPolicy, candidates: Sequence[Facet], axis: str
 ) -> Facet | None:

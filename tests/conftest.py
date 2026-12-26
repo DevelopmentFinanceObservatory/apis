@@ -25,7 +25,7 @@ import uvloop
 import dfo_data_tools.indexes.binding.release as release_context_module
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 import dfo_data_tools.platform.runtime.heap as heap_module
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_data_tools.indexes.binding.catalogue import bind_catalogue as _bind
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unbind_catalogue
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_release, bound_served_release
@@ -97,8 +97,7 @@ def pytest_configure(config: pytest.Config) -> None:
     """Publishes the session release (`build_session_release`), opens it through
     `get_release_service()` as a surface does, and binds the release that service serves: the
     fixture code index, the recorded coverage slice and the recorded DFO variables. The session
-    issues identity version 1, as `/api` does, so a test may mint an id outside a request. A
-    test of what a surface states runs in an empty context."""
+    admits version 1 wire identities, as `/api` does. A test of a surface can clear that policy."""
     _use_the_chosen_event_loop()
     config.addinivalue_line(
         "markers",
@@ -109,7 +108,7 @@ def pytest_configure(config: pytest.Config) -> None:
         catalogue_service_module.singleton.poisoned_for_test(fake_catalogue_service())
     )
     build_session_release(os.environ[URI_ENV_VAR])
-    _session_services.enter_context(issuing("spec1"))
+    _session_services.enter_context(admitting("spec1"))
     global _session_release
     _session_release = _session_services.enter_context(bound_served_release(get_release_service()))
 

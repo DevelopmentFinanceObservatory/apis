@@ -8,6 +8,7 @@ from dfo_frame_grammar import UNIT_COLUMN, Frame, unit_cell_to_json, unit_cells,
 
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.recipes.store import RecipeStore, RecipeWritten, RunWarnings
+from dfo_apis.datasets.models.recipe import MAX_ECHO_CHARS, Recipe
 from dfo_apis.datasets.render.render_and_store import (
     render_and_store_canonical_frame,
     render_and_store_frame_file,
@@ -25,7 +26,6 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
 )
 from dfo_apis.datasets.versions.manifests.lineage_incomplete import derived_incomplete_after
 from dfo_apis.datasets.versions.manifests.version_descriptions import publish_describer
-from dfo_apis.datasets.wire.models.publish import MAX_ECHO_CHARS, Recipe
 from dfo_apis.datasets.wire.records.lineage_continuations import (
     derived_continuations,
     lineage_inputs,

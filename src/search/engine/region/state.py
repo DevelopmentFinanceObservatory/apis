@@ -48,18 +48,18 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.families.values.walked_members import (
     WalkedMembers,
 )
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     NoDataDenominator,
     UnitAlternative,
-)
-from dfo_apis.search.models.doors.request import (
-    Operation,
-    ParsedQuantity,
 )
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.request import (
+    Operation,
+    ParsedQuantity,
+)
 from dfo_apis.search.models.spec.coverage import (
     Coverage,
     Headline,
@@ -162,6 +162,7 @@ from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.search.scope.state import ScopeState
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import UnUnserved, unit_emptied_record
 from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
@@ -1042,6 +1043,7 @@ class ResolveState:
     """
 
     # --- (a) request context -------------------------------------------------
+    identity_version: IdentityVersion
     variable: str
     entities: list[str]
     date_request: DateRequest | None

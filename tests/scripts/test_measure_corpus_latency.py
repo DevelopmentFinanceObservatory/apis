@@ -9,8 +9,8 @@ import sys
 import pytest
 
 import scripts.measure_corpus_latency as m
-from dfo_apis.search.models.doors.request import ResolveRequest
-from dfo_apis.search.models.doors.response import Resolution, ResolveResponse
+from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.models.response import Resolution, ResolveResponse
 from search.eval.cases import Case, validate_case
 from tests.conftest import base_response, minimal_spec
 from tests.scripts.conftest import SKILLS_INDEX_SENTINEL
@@ -471,10 +471,20 @@ def test_main_resolves_with_the_shared_skills_index(tmp_path, monkeypatch, fake_
     monkeypatch.setattr(m, "load_cases", lambda: [_case("deferred-claim", why="Takes 67 seconds.")])
     monkeypatch.setattr(m, "_acquire_latency_resolvekit", lambda: object())
     monkeypatch.setattr(m, "release_shared", lambda shared: None)
+    from search.engine import core
+
     captured: dict = {}
+
+    async def fake_resolve(request, *, identity_version, shared_skills_index):
+        captured["request"] = request
+        captured["identity_version"] = identity_version
+        captured["skills"] = shared_skills_index
+
+    monkeypatch.setattr(core, "resolve_async", fake_resolve)
 
     async def fake_measure(cases, *, runs, resolve, out_path, deadline_seconds, engine_build):
         captured["resolve"] = resolve
+        await resolve("request-sentinel")
         return {"cases": {}}
 
     monkeypatch.setattr(m, "measure", fake_measure)
@@ -485,5 +495,9 @@ def test_main_resolves_with_the_shared_skills_index(tmp_path, monkeypatch, fake_
 
     m.main()
 
+    assert captured["request"] == "request-sentinel"
+    assert captured["identity_version"] == "spec1"
+    assert captured["skills"] is SKILLS_INDEX_SENTINEL
+    assert captured["resolve"].keywords["identity_version"] == "spec1"
     assert captured["resolve"].keywords["shared_skills_index"] is SKILLS_INDEX_SENTINEL
     assert fake_live_clients == ["graph-stub"]

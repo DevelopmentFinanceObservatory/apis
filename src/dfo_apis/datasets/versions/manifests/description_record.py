@@ -47,6 +47,7 @@ from dfo_frame_grammar import (
 from pydantic import MISSING
 
 from dfo_apis.datasets.frames.groupby import selected_contributors
+from dfo_apis.datasets.models.options import GroupbyOptions
 from dfo_apis.datasets.versions.manifests.description_facts import (
     AXIS_COLUMN_PREFIX,
     CHOOSE_SOURCE_OP,
@@ -87,7 +88,6 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
     trace_index_stamp,
     with_labels,
 )
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions
 from dfo_apis.datasets.wire.records.versions import VersionRecord
 from dfo_apis.datasets.wire.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts, StoredVersion

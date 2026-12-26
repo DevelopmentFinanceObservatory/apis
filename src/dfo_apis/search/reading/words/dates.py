@@ -12,7 +12,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.doors.request import MAX_FORECAST_TARGET_YEAR
+from dfo_apis.search.models.request import MAX_FORECAST_TARGET_YEAR
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate

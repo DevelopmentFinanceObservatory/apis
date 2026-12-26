@@ -17,13 +17,13 @@ from dfo_spec_kit import identity as identity_kit
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
     WholeRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     DeclinedAnswer,
     Resolution,
@@ -464,6 +464,7 @@ def test_every_row_an_identity_version_2_answer_writes_defines_its_dataset(monke
     with version_2():
         offline_resolve(
             SCENARIOS["H1"](),
+            identity_version=2,
             graph=dac2a.graph_with_parties(),
             llm=dac2a.ScriptedLLM(dac2a.VARIABLE),
             sdmx=dac2a.fake_sdmx(),

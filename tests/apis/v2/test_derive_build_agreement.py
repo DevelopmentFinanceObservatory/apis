@@ -25,13 +25,13 @@ from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.doors.worker import step_refusals
-from dfo_apis.datasets.doors.worker.v2_jobs import step_refused_problem
+from dfo_apis.datasets.execution import step_refusals
+from dfo_apis.datasets.execution.v2_jobs import step_refused_problem
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
 from dfo_apis.v2.edit_checks import check_buildable
 from dfo_apis.v2.problems import ProblemError
-from tests.apis.datasets._analysis_doubles import CellRules
+from tests.apis.datasets._cell_rules import CellRules
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_tree import (
     _built,

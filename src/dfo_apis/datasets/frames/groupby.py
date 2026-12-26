@@ -46,7 +46,7 @@ from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
 
 if TYPE_CHECKING:
-    from dfo_apis.datasets.wire.models.mint import GroupbyOptions
+    from dfo_apis.datasets.models.options import GroupbyOptions
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role
     from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 

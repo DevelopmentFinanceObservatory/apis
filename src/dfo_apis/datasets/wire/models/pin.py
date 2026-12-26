@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from dfo_apis.datasets.wire.models.register import require_schema_version_int
+from dfo_apis.datasets.models.definition import require_schema_version_int
 
 
 class PinRequest(BaseModel):

@@ -156,7 +156,11 @@ def _download(
     return composite_download(
         components,
         BaseIdentity.model_validate(education_aid_identity(source=_CRS_INCLUSIVE.provenance)),
-        facts=ScopeFacts(index=get_index(), coverage=FakeCoverageService(coverage).snapshot()),
+        facts=ScopeFacts(
+            identity_version="spec1",
+            index=get_index(),
+            coverage=FakeCoverageService(coverage).snapshot(),
+        ),
     )
 
 

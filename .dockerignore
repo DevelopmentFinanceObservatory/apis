@@ -32,7 +32,7 @@
 !src/**/*.py
 !src/**/*.sql
 !src/**/*.md
-!src/dfo_apis/datasets/doors/computed/licence_restrictions.json
+!src/dfo_apis/datasets/execution/licence_restrictions.json
 !src/dfo_apis/v2/fonts/DejaVuSans.ttf
 !src/dfo_apis/v2/openapi.json
 !src/dfo_apis/search/families/series/equivalent_series.json

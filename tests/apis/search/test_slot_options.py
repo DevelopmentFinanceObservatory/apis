@@ -9,8 +9,8 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values import measure_election
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
-from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.request import RawTextInput, ResolveRequest
+from dfo_apis.search.models.response import DefinitePart
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow

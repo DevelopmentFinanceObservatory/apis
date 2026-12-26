@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dfo_apis.search.models.doors.response import (
-    Unsupported,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
+)
+from dfo_apis.search.models.response import (
+    Unsupported,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,

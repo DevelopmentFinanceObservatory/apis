@@ -14,9 +14,9 @@ import pytest
 from httpx import Response
 
 from dfo_apis.datasets.admission.class_executor import ClassExecutor
-from dfo_apis.datasets.doors import deps as deps_module
-from dfo_apis.datasets.doors.deps import Deps, DepsCell, DepsOverrides, open_deps
 from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
+from dfo_apis.datasets.execution import deps as deps_module
+from dfo_apis.datasets.execution.deps import Deps, DepsCell, DepsOverrides, open_deps
 from dfo_apis.datasets.runtime import generation as generation_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget

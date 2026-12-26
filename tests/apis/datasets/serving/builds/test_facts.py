@@ -17,6 +17,13 @@ from dfo_frame_grammar import derive_columns, stream_frame_sha256, unit_cell_fro
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
+from dfo_apis.datasets.models.manifest import (
+    CoverageDimension,
+    CoverageModel,
+    Manifest,
+    WarningModel,
+)
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
 from dfo_apis.datasets.render.reshape import RenderReads, reshape_select_pivot_enrich
 from dfo_apis.datasets.serving.builds import files as files_module
@@ -40,13 +47,6 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
-from dfo_apis.datasets.wire.models.manifest import (
-    CoverageDimension,
-    CoverageModel,
-    Manifest,
-    WarningModel,
-)
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_data_tools.datacommons.graph.errors import GraphReadError

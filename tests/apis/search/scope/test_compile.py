@@ -70,7 +70,9 @@ _SELECTIONS = list(_selections())
 
 
 def _compiled(published: bool, entries: tuple[Entry, ...]) -> Compiled | Refusal:
-    return compile(BASE, entries, facts(grant_equivalent_published=published))
+    return compile(
+        BASE, entries, facts(grant_equivalent_published=published), identity_version="spec1"
+    )
 
 
 def _active(result: Compiled) -> dict[str, tuple[str, str]]:
@@ -209,7 +211,9 @@ def test_the_identity_is_a_function_of_the_selection():
 
 
 def test_a_selection_the_base_holds_compiles_to_the_base_itself():
-    result = compile(BASE, (explicit(SECTOR_SET), carried(GROSS)), facts())
+    result = compile(
+        BASE, (explicit(SECTOR_SET), carried(GROSS)), facts(), identity_version="spec1"
+    )
 
     assert isinstance(result, Compiled)
     assert result.identity is BASE
@@ -238,8 +242,8 @@ def test_a_base_kept_as_held_compiles_to_itself_where_its_defaults_would_move_it
     option."""
     held_last = _held_last()
 
-    defaulted = compile(BASE, (), held_last)
-    kept = compile(BASE, (), held_last, held=_held(held_last))
+    defaulted = compile(BASE, (), held_last, identity_version="spec1")
+    kept = compile(BASE, (), held_last, identity_version="spec1", held=_held(held_last))
 
     assert isinstance(defaulted, Compiled)
     assert defaulted.spec_id != defaulted.base_spec_id
@@ -253,7 +257,13 @@ def test_a_held_option_that_conflicts_with_a_switch_is_re_elected(compile_facts)
     """The base holds the residual region, which grant equivalents exclude. A switch to grant
     equivalents over the held entries moves the region as a default would move, to members
     only, and keeps the held sector."""
-    result = compile(BASE, (switch(GRANT_EQUIVALENT),), compile_facts, held=_held(compile_facts))
+    result = compile(
+        BASE,
+        (switch(GRANT_EQUIVALENT),),
+        compile_facts,
+        identity_version="spec1",
+        held=_held(compile_facts),
+    )
 
     assert isinstance(result, Compiled)
     assert _active(result) == {
@@ -274,7 +284,13 @@ def test_every_switch_over_held_options_keeps_each_one_it_does_not_conflict_with
         for option in table.options:
             if option.availability.status != "available":
                 continue
-            result = compile(BASE, (switch(option.option_id),), compile_facts, held=held)
+            result = compile(
+                BASE,
+                (switch(option.option_id),),
+                compile_facts,
+                identity_version="spec1",
+                held=held,
+            )
             assert isinstance(result, Compiled), option.option_id
             active = {axis: opt for axis, (opt, _) in _active(result).items()}
             assert active[table.axis] == option.option_id
@@ -291,7 +307,7 @@ def test_every_switch_over_held_options_keeps_each_one_it_does_not_conflict_with
 def test_a_default_moves_when_an_explicit_entry_blocks_it():
     """Grant equivalents exclude the residual bucket, so the region default yields to
     members only, keeps its default provenance, and the residual leaves the identity."""
-    result = compile(BASE, (explicit(GRANT_EQUIVALENT),), facts())
+    result = compile(BASE, (explicit(GRANT_EQUIVALENT),), facts(), identity_version="spec1")
 
     assert isinstance(result, Compiled)
     assert _active(result)["region"] == (REGION_MEMBERS, "default")
@@ -358,13 +374,18 @@ def test_a_default_moves_when_an_explicit_entry_blocks_it():
     ],
 )
 def test_refusals_name_the_entry_its_blocker_and_cause(entries, code, entry, blocker, cause):
-    assert compile(BASE, entries, facts()) == Refusal(
+    assert compile(BASE, entries, facts(), identity_version="spec1") == Refusal(
         code=code, entry=entry, blocker=blocker, cause=cause
     )
 
 
 def test_an_explicit_entry_on_an_unpublished_basis_refuses_with_its_reason():
-    refusal = compile(BASE, (explicit(GRANT_EQUIVALENT),), facts(grant_equivalent_published=False))
+    refusal = compile(
+        BASE,
+        (explicit(GRANT_EQUIVALENT),),
+        facts(grant_equivalent_published=False),
+        identity_version="spec1",
+    )
 
     assert refusal == Refusal(
         code="requested_option_unavailable", entry=0, cause="basis_not_published"
@@ -385,7 +406,7 @@ def test_an_explicit_entry_on_an_unpublished_basis_refuses_with_its_reason():
     ],
 )
 def test_a_carried_entry_the_part_cannot_take_is_dropped_with_its_cause(entries, cause):
-    result = compile(BASE, entries, facts())
+    result = compile(BASE, entries, facts(), identity_version="spec1")
 
     assert isinstance(result, Compiled)
     assert [(d.entry, d.code, d.cause) for d in result.dropped] == [
@@ -394,7 +415,12 @@ def test_a_carried_entry_the_part_cannot_take_is_dropped_with_its_cause(entries,
 
 
 def test_a_carried_entry_on_an_unpublished_basis_is_dropped_as_unavailable():
-    result = compile(BASE, (carried(GRANT_EQUIVALENT),), facts(grant_equivalent_published=False))
+    result = compile(
+        BASE,
+        (carried(GRANT_EQUIVALENT),),
+        facts(grant_equivalent_published=False),
+        identity_version="spec1",
+    )
 
     assert isinstance(result, Compiled)
     assert [d.cause for d in result.dropped] == ["option_unavailable"]
@@ -402,7 +428,7 @@ def test_a_carried_entry_on_an_unpublished_basis_is_dropped_as_unavailable():
 
 
 def test_entries_over_no_axis_tables_compile_to_the_base_with_no_choices():
-    result = compile(BASE, (), CompileFacts(axes=()))
+    result = compile(BASE, (), CompileFacts(axes=()), identity_version="spec1")
 
     assert isinstance(result, Compiled)
     assert (result.choices, result.identity, result.entries) == ((), BASE, ())
@@ -423,7 +449,7 @@ def test_a_base_without_its_tables_invariant_is_canonical_when_posted_and_itself
     canonical = canonicalise_identity(base)
     assert canonical is not base
 
-    result = compile(base, (), CompileFacts(axes=()), stored=stored)
+    result = compile(base, (), CompileFacts(axes=()), identity_version="spec1", stored=stored)
 
     assert isinstance(result, Compiled)
     assert result.identity == (base if stored else canonical)
@@ -432,7 +458,9 @@ def test_a_base_without_its_tables_invariant_is_canonical_when_posted_and_itself
 
 
 def test_a_switch_edits_only_the_members_its_axis_binds():
-    result = compile(BASE, (switch(SECTOR_ONE), switch(REGION_MEMBERS)), facts())
+    result = compile(
+        BASE, (switch(SECTOR_ONE), switch(REGION_MEMBERS)), facts(), identity_version="spec1"
+    )
 
     assert isinstance(result, Compiled)
     slots = {slot.property: slot.binding for slot in result.identity.slots}
@@ -476,4 +504,5 @@ def test_an_entities_edit_refuses_to_empty_a_role():
             only_residual,
             EntitiesBinding(role="destination", add=[]),
             [EntitiesBinding(role="destination", add=[RESIDUAL])],
+            identity_version="spec1",
         )

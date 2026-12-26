@@ -27,7 +27,7 @@ import pytest
 
 import search.engine.region.observations.fetch as region_fetch
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (
@@ -602,6 +602,7 @@ def test_a_pinned_resubmit_counts_the_points_its_preview_serves(
     monkeypatch.setattr(preview_dispatch, "_build_observations", _build)
     try:
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=echo,
             graph=graph,
             sdmx=fixture.sdmx,
@@ -709,6 +710,7 @@ def test_a_standard_answer_counts_the_points_its_preview_serves(
         shape,
         [],
         {} if scope else {"observationAbout": places},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         date_request=date_request,
@@ -798,6 +800,7 @@ def test_a_standard_window_between_recorded_and_projected_years_reads_nothing(
         shape,
         [],
         {} if scope else {"observationAbout": [_KEN]},
+        identity_version="spec1",
         graph=FakeGraph(obs=_graph_obs(holdings, _SV)),
         sdmx=FakeSdmxClient(observations={}, availability={}),
         date_request=DateRequest(window=TimeWindow(start_year=2020), latest=False),
@@ -834,6 +837,7 @@ def test_a_scope_read_elects_the_facet_with_points_in_its_years(monkeypatch) -> 
         shape,
         [],
         {},
+        identity_version="spec1",
         graph=FakeGraph(obs=_graph_obs(holdings, _SV)),
         sdmx=FakeSdmxClient(observations={}, availability={}),
         date_request=DateRequest(window=TimeWindow(start_year=2021), latest=False),
@@ -885,6 +889,7 @@ def test_a_series_missing_an_id_or_a_provenance_answers_only_inside_its_years(
         shape,
         [],
         {"observationAbout": [_KEN]},
+        identity_version="spec1",
         graph=FakeGraph(obs=graph_obs),
         sdmx=FakeSdmxClient(observations={}, availability={}),
         date_request=DateRequest(window=window, latest=False),

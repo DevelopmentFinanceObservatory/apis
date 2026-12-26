@@ -12,8 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.graph.doors.schema import new_schema_cache
-from dfo_apis.graph.doors.sources import new_provenance_doc_cache
+from dfo_apis.graph.operations.schema import new_schema_cache
+from dfo_apis.graph.operations.sources import new_provenance_doc_cache
 from dfo_apis.graph.reads.deps import GRAPH_DEPS_SLOT, GraphDeps, new_check_executor
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service

@@ -11,7 +11,7 @@ import asyncio
 import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
@@ -425,6 +425,7 @@ def test_a_resubmit_labels_a_held_family_as_its_first_answer_does(
     first = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,
@@ -441,6 +442,7 @@ def test_a_resubmit_labels_a_held_family_as_its_first_answer_does(
     )
     (answer,) = first.specs
     resubmit = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=answer.definition.identity),
         graph=graph,
         sdmx=sdmx,

@@ -20,8 +20,8 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.request import ParsedInput, ParsedPart
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.clients.parser_contract import (
     Target,

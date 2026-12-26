@@ -57,7 +57,7 @@ _CASES = {
     ),
     "dac1-total": (
         _DAC1_TOTAL,
-        ScopeFacts(index=get_index(), coverage=empty_coverage_snapshot()),
+        ScopeFacts(identity_version="spec1", index=get_index(), coverage=empty_coverage_snapshot()),
     ),
 }
 

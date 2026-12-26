@@ -7,8 +7,8 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest, IdentityUnitRequest
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -144,6 +144,7 @@ def _run(*, eur_projected: bool):
         ),
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

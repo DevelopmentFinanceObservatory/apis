@@ -161,6 +161,9 @@ def test_enabled_service_round_trip():
         "stat_type": "measuredValue",
         "population_type": "FinancialFlow",
     }
+    from dfo_apis.search.models.spec.spec_id import get_index
+
+    legacy_index = get_index()
     with (
         patch.object(runtime, "runtime_rules", return_value=rules),
         patch(
@@ -201,12 +204,22 @@ def test_enabled_service_round_trip():
             validate_edited_identity(model)
             assert identity_spec_id(model) == vector["id"]
             assert recompute_identity(projection).identity_bytes == vector["canonical"].encode()
-        spec_id, document = build_spec_identity(shape, [], open_roles=["origin"])
-        assert spec_id == compute_spec_id(shape, [], open_roles=["origin"])
+        with patch("dfo_apis.search.models.spec.spec_id.get_index", return_value=legacy_index):
+            legacy_id, legacy_document = build_spec_identity(
+                shape, [], identity_version="spec1", open_roles=["origin"]
+            )
+            assert legacy_document.identity_version == "spec1"
+            assert legacy_id == compute_spec_id(
+                shape, [], identity_version="spec1", open_roles=["origin"]
+            )
+        spec_id, document = build_spec_identity(
+            shape, [], identity_version=2, open_roles=["origin"]
+        )
+        assert spec_id == compute_spec_id(shape, [], identity_version=2, open_roles=["origin"])
         assert spec_id == identity_spec_id(document)
         stored = recompute_identity(document.model_dump(exclude_none=True))
         assert stored.spec_id == spec_id
-        from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+        from dfo_apis.search.models.request import ResubmitIdentityPayload
         from dfo_apis.search.models.terms.identity import legacy_read_identity
         from search.engine.region.resubmit import _member_query_payload
 
@@ -390,7 +403,11 @@ def _check_measure_reads(query, rules):
 
     with patch.object(basis, "table_document", return_value=None) as preview:
         option = basis._availability(
-            fixed, binding, [binding], dataset="testFlow", facts=SimpleNamespace(index=None)
+            fixed,
+            binding,
+            [binding],
+            dataset="testFlow",
+            facts=SimpleNamespace(index=None, identity_version=2),
         )
         assert option.status == "unavailable"
         assert preview.call_args.args[0].identity_version == "spec1"
@@ -592,7 +609,7 @@ def test_a_fresh_mint_keeps_open_slots_of_the_elected_family():
     )
     with patch.object(runtime, "runtime_rules", return_value=rules):
         with pytest.raises(IdentityError, match="Ambiguous family"):
-            build_spec_identity(commitments, commitment_slots, open_roles=())
+            build_spec_identity(commitments, commitment_slots, identity_version=2, open_roles=())
         for shape, slots, sources, family, read_back in (
             (
                 commitments,
@@ -614,7 +631,9 @@ def test_a_fresh_mint_keeps_open_slots_of_the_elected_family():
                 },
             ),
         ):
-            _, minted = build_spec_identity(shape, slots, open_roles=(), sources=sources)
+            _, minted = build_spec_identity(
+                shape, slots, identity_version=2, open_roles=(), sources=sources
+            )
             document = minted.model_dump(exclude_none=True)
             assert document["family"] == family
             assert [slot["property"] for slot in document["slots"]] == [slots[0].key.property.ref]
@@ -644,7 +663,7 @@ def _check_derived_mints_read_the_base_family(shape, slots, sources, family):
     from dfo_apis.search.scope.edits import _edit_shape
     from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
 
-    _, base = build_spec_identity(shape, slots, open_roles=(), sources=sources)
+    _, base = build_spec_identity(shape, slots, identity_version=2, open_roles=(), sources=sources)
     assert base.family == family
     binding = ShapeBinding(measured_property="amount", netting_basis=None, provenance=None)
     assert _edit_shape(base, binding, []).family == family

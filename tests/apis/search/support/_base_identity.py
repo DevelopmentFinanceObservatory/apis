@@ -78,6 +78,7 @@ def make_base(
     return build_spec_identity(
         shape,
         slots,
+        identity_version="spec1",
         entities=entities,
         requested_window=requested_window,
         explicit_facets=explicit_facets,

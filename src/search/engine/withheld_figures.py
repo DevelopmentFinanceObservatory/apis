@@ -39,8 +39,14 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Final, Protocol
 
-from dfo_apis.search.models.doors.outcomes import CandidateSet, NoData
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.outcomes import CandidateSet, NoData
+from dfo_apis.search.models.parts.departure import Departure
+from dfo_apis.search.models.parts.envelope import Diagnostics, Warning
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_WITHDRAWN,
+    WITHDRAWAL_CHECK_FAILED,
+)
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
@@ -48,12 +54,6 @@ from dfo_apis.search.models.doors.response import (
     Resolution,
     ResolveResponse,
     UnsupportedPart,
-)
-from dfo_apis.search.models.parts.departure import Departure
-from dfo_apis.search.models.parts.envelope import Diagnostics, Warning
-from dfo_apis.search.models.parts.warning_codes import (
-    OBSERVATIONS_WITHDRAWN,
-    WITHDRAWAL_CHECK_FAILED,
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.observations import SpecObservations, omitted_observations

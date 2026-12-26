@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     Operation,
     ParsedEntity,
     ParsedPart,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     Resolution,
     ResolveResponse,
 )

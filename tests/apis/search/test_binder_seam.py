@@ -30,7 +30,7 @@ from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
-from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.interpretation import Interpretation
@@ -134,6 +134,7 @@ def _state(
     """A part whose seated menu is `_MENU`, asking for `variable` under `operations`. The
     services bind does not read are unset."""
     state = ResolveState(
+        identity_version="spec1",
         variable=variable,
         entities=[],
         date_request=None,

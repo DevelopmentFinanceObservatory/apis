@@ -90,6 +90,7 @@ def _run(unplaced: list[str]):
     return asyncio.run(
         resolve_variable(
             _DETECT_QUERY,
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query=_DETECT_QUERY,

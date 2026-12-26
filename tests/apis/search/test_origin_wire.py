@@ -15,9 +15,6 @@ import httpx
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
     NO_MEMBER_HAS_DATA_AT_PLACE,
@@ -25,6 +22,9 @@ from dfo_apis.search.models.parts.warning_codes import (
     ORIGIN_CATALOGUE_STALE,
     UN_SYSTEM_UNAVAILABLE,
     WITHHELD_BY_REGISTRY,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.observations import (
     SeriesFacetRef,
@@ -864,6 +864,7 @@ def _slot_options_events(*, graph: FakeGraph, variable_labels):
         ),
         [],
         [],
+        identity_version="spec1",
         entities={},
         date_request=None,
         graph=graph,
@@ -996,6 +997,7 @@ def test_a_resubmit_promote_reports_places_the_un_refused(monkeypatch):
     )
 
     region = resubmit.resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
@@ -1025,6 +1027,7 @@ def test_a_resubmit_names_a_failed_un_part_from_its_members_with_the_un_down(mon
     )
 
     region = resubmit.resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=_UnDown(),
         sdmx=FakeSdmxClient(),
@@ -1063,6 +1066,7 @@ def test_a_resubmit_states_the_refused_places_it_names_as_unavailable(
     )
 
     region = resubmit.resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),

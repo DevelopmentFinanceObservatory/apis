@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.app as api
 from dfo_apis.graph import app as surface
-from dfo_apis.graph.doors import release_documents as documents
+from dfo_apis.graph import release_documents as documents
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import CataloguePublishDeferred
 from dfo_data_tools.platform.generation.provider import GraphGeneration

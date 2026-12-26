@@ -11,7 +11,7 @@ from datetime import date
 
 import pytest
 
-from dfo_apis.graph.doors.schema import UN_TERMS_KEY, RefusedSchema
+from dfo_apis.graph.operations.schema import UN_TERMS_KEY, RefusedSchema
 from dfo_apis.graph.schema import un_terms as un_terms_module
 from dfo_apis.graph.schema.un_terms import UnTermsRateLimitedError, build_un_terms
 from dfo_data_tools.datacommons.graph.errors import GraphReadError

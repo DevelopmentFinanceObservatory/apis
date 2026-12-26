@@ -158,6 +158,7 @@ class TestGenderedQueryWhereOnlyTheAggregateHasData:
         result = asyncio.run(
             resolve_variable(
                 "female population of togo",
+                identity_version="spec1",
                 entities=["Togo"],
                 date_request=None,
                 detect_query=self._DETECT_QUERY,

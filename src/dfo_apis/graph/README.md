@@ -24,7 +24,7 @@ UN terms, and variables before serving and before release or catalogue swaps.
    on the release job with publishing enabled to check the reader versions
    against Terraform before preparing the pair. Both producers and the
    catalogue candidate also check the pins before building.
-2. Run `python -m dfo_apis.graph.doors.release_documents --current` with the
+2. Run `python -m dfo_apis.graph.release_documents --current` with the
    release job's environment to prepare the existing pair. Subsequent
    catalogue publications stage immutable uploads and build the bundle
    before taking the release lease. Under the lease, the job rechecks the
@@ -511,7 +511,7 @@ The response comes from the app built with the variable-card fixtures of `tests/
 
 #### Property allowlist
 
-Reads retrieve a fixed property allowlist to avoid oversized properties such as polygon geometries (`dfo_apis.graph.doors.node.ALLOWLIST`):
+Reads retrieve a fixed property allowlist to avoid oversized properties such as polygon geometries (`dfo_apis.graph.operations.node.ALLOWLIST`):
 
 ```python
 (

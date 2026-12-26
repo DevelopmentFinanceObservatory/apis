@@ -9,7 +9,7 @@ from collections.abc import Callable
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, ParsedPart
+from dfo_apis.search.models.request import ParsedEntity, ParsedInput, ParsedPart
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     Catalogue,

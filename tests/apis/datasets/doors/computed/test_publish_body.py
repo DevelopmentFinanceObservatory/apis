@@ -20,7 +20,8 @@ from fastapi.routing import APIRoute
 
 from dfo_apis.datasets.doors.computed import publish_body
 from dfo_apis.datasets.doors.computed.publish import BodyReader, publish_charge
-from dfo_apis.datasets.wire.models.publish import MAX_ROWS, PublishFrameRequest
+from dfo_apis.datasets.models.recipe import MAX_ROWS
+from dfo_apis.datasets.wire.models.publish import PublishFrameRequest
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.wire.validation import validation_problem
 

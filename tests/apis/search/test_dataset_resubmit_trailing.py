@@ -17,7 +17,7 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
@@ -79,6 +79,7 @@ def _run(
             )
         ]
     params = EntryParams(
+        identity_version="spec1",
         deadline=deadline,
         max_candidates=5,
         pac=False,

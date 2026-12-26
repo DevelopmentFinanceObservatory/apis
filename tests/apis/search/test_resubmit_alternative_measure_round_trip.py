@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import IdentityBindingUnbound, IdentitySlot
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -128,6 +128,7 @@ def test_an_identity_padded_with_never_asserted_measure_axes_resolves_with_inapp
 
     inp = ResubmitIdentityPayload(identity=padded_identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

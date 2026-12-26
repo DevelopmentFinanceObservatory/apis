@@ -121,6 +121,7 @@ def total_result(twin_shape: ShapeDraft) -> Materialised:
         twin_shape,
         [],
         {"financingRecipient": [_DESTINATION]},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
         coverage=twin_coverage().snapshot(),
@@ -138,6 +139,7 @@ def _resolve_state(shape: ShapeDraft, unit_request: IdentityUnitRequest) -> Reso
         return None
 
     return ResolveState(
+        identity_version="spec1",
         variable="debt",
         # One undirected place, which binds to the twin shape's one required role.
         entities=["Kenya"],
@@ -217,6 +219,7 @@ def test_promote_path_unit_decision_hands_sdmx_the_survivors_roles(
         identity=SimpleNamespace(facets={"unit": IdentityFacetValueRequest(request=unit_request)})
     )
     state = _PromoteState(
+        identity_version="spec1",
         inp=cast(Any, inp),
         graph=cast(Any, None),
         sdmx=cast(Any, None),
@@ -359,6 +362,7 @@ def _role_currency_decision(
         twin_shape,
         [],
         {"financingRecipient": [_DESTINATION]},
+        identity_version="spec1",
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
         coverage=twin_coverage().snapshot(),

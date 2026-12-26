@@ -14,12 +14,12 @@ import httpx
 import pytest
 
 from dfo_apis.search.families.values.bound_values import served_members
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart
+from dfo_apis.search.models.response import DefinitePart, NoDataPart
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
@@ -136,13 +136,16 @@ def _resolved(
     identity = BaseIdentity.model_validate(document)
     service = _coverage(spec1) if headline else _crs_coverage(spec1)
     rated = {"USD": frozenset(years), currency: frozenset(years) - set(unrated)}
-    return answered(monkeypatch, identity, service=service, rated=rated, described=described)
+    return answered(
+        monkeypatch, identity, identity_version=2, service=service, rated=rated, described=described
+    )
 
 
 def answered(
     monkeypatch: pytest.MonkeyPatch,
     identity: BaseIdentity,
     *,
+    identity_version: Literal["spec1", 2],
     service: FakeCoverageService,
     rated: dict[str, frozenset[int]],
     described: bool,
@@ -196,6 +199,7 @@ def answered(
     with bound_conversion_catalogue(catalogue):
         response = offline_resolve(
             request,
+            identity_version=identity_version,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             materialise_graph=SampleReader(serve=False, arcs=walk_arcs(graph) | arcs),

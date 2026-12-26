@@ -19,7 +19,13 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import (
+    MAX_ASKED_NAMES,
+    AskedReading,
+    AskedSet,
+)
+from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     ResolveOptions,
@@ -28,17 +34,11 @@ from dfo_apis.search.models.doors.request import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     DefinitePart,
     Part,
     Resolution,
 )
-from dfo_apis.search.models.parts.asked import (
-    MAX_ASKED_NAMES,
-    AskedReading,
-    AskedSet,
-)
-from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )

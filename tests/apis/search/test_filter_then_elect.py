@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (
@@ -122,6 +122,7 @@ def _discover_and_resubmit(
         nodes=nodes(resolve=_RESOLVE, label_dcids=_SOURCES), detect={}, resolve={}, obs={}
     )
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=BaseIdentity.model_validate(
                 {**spec.definition.identity.model_dump(mode="python"), "facets": facets}
@@ -314,6 +315,7 @@ def test_a_set_filter_serves_the_best_admitted_facet_as_coverage_dates_it() -> N
     )
     plan = plan_standard(
         {("Count_Person", "country/KEN"): facets},
+        share_latest_year=False,
         members=["Count_Person"],
         years=None,
         declared=NO_DECLARED_POLICIES,
@@ -366,6 +368,7 @@ def test_a_plan_is_request_filtered_only_where_the_axes_leave_a_facet_out(
     assert [facet.unit for facet in facets] == ["U1", "U2"]
     plan = plan_standard(
         {("Count_Person", "country/KEN"): facets},
+        share_latest_year=False,
         members=["Count_Person"],
         years=None,
         declared=NO_DECLARED_POLICIES,

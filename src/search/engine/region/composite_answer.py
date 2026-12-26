@@ -45,9 +45,6 @@ from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, cast
 
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -63,6 +60,9 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_SERIES_TRUNCATED,
     OBSERVATIONS_TIMED_OUT,
     UN_SYSTEM_UNAVAILABLE,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (
     HeldBack,
@@ -117,6 +117,7 @@ from dfo_apis.search.scope.composite import (
     compose_observations,
     elected_components,
 )
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -190,6 +191,7 @@ class ComponentReads:
     its component reads read through it, so a component's pin
     (`resubmit_request.pinned_provenance_scope`) is the only scope its reads take."""
 
+    identity_version: IdentityVersion
     graph: EngineGraphClient
     sdmx: EngineSdmxClient
     coverage: CoverageSnapshot
@@ -218,7 +220,11 @@ def composite_served(identity: BaseIdentity, *, reads: ComponentReads) -> list[S
     (`scope.composite.elected_components`), read through `reads.catalogue` and the component's facts, outside any source scope on the part. The answer the
     composite is minted as (`scope.composite.CompositeMint`) and its preview read these same
     components."""
-    facts = composite_facts(reads.coverage, catalogue=current_conversion_catalogue())
+    facts = composite_facts(
+        reads.coverage,
+        identity_version=reads.identity_version,
+        catalogue=current_conversion_catalogue(),
+    )
     with bound_catalogue(reads.catalogue):
         return elected_components(identity, facts=facts)
 
@@ -624,6 +630,7 @@ def _resolve_component(
     if stored is not None:
         return stored, True, key
     region = resolve_spec_resubmit(
+        identity_version=reads.identity_version,
         inp=payload,
         graph=reads.graph,
         sdmx=reads.sdmx,

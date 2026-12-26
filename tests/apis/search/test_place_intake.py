@@ -44,6 +44,7 @@ _NODES = {
 
 def _state(graph: FakeGraph, names: list[str]) -> ResolveState:
     return ResolveState(
+        identity_version="spec1",
         variable="population",
         entities=names,
         date_request=None,

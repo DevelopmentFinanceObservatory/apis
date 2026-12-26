@@ -28,11 +28,11 @@ import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
+from dfo_apis.datasets.models.manifest import RetentionModel
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING, FRAME_LAYOUT, LAYOUT_KEY
 from dfo_apis.datasets.serving.builds import frame_record, keeping
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
-from dfo_apis.datasets.wire.models.manifest import RetentionModel
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier

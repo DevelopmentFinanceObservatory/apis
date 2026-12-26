@@ -148,6 +148,7 @@ def _run_standard(*, unit_text: str, sdmx: EngineSdmxClient | None = None):
     return asyncio.run(
         resolve_variable(
             "unit bind role pipeline query",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="unit bind role pipeline query",
@@ -181,6 +182,7 @@ def _run_role_bearing(*, unit_text: str, llm=None, variable: str = "aid"):
     return asyncio.run(
         resolve_variable(
             variable,
+            identity_version="spec1",
             entities=["Norway", "Kenya"],
             date_request=None,
             detect_query=role_query,

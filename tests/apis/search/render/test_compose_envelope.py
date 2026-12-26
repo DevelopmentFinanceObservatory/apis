@@ -7,16 +7,9 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     CandidateSet,
     NoData,
-)
-from dfo_apis.search.models.doors.response import (
-    CandidatesPart,
-    DefinitePart,
-    NoDataPart,
-    Unsupported,
-    UnsupportedPart,
 )
 from dfo_apis.search.models.parts.assumption import (
     Assumption,
@@ -28,6 +21,13 @@ from dfo_apis.search.models.parts.departure import (
 )
 from dfo_apis.search.models.parts.envelope import (
     Warning,
+)
+from dfo_apis.search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Unsupported,
+    UnsupportedPart,
 )
 from dfo_apis.search.models.spec.coverage import (
     BreadthDim,

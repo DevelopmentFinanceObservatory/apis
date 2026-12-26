@@ -44,7 +44,7 @@ from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.builds.version_frames import without_columns
 from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
+from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
 from dfo_apis.datasets.serving.builds.files import NO_ENRICHMENT, encode_version_files
 from dfo_apis.datasets.serving.builds.later_files import csv_table_schema
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis

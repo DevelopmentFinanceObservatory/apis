@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from functools import partial
 
 from dfo_apis.datasets.analysis.roots.plans import Effect
+from dfo_apis.datasets.models.manifest import ArtifactEntryModel, Manifest
 from dfo_apis.datasets.render.bundle import states_rendered_move_facts
 from dfo_apis.datasets.serving.heads.render_ahead import mark_recorded_read, mark_root_read
 from dfo_apis.datasets.serving.operations.renewal import renew_if_expiring
@@ -22,7 +23,6 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import (
     offer_served_refills,
     refill_due,
 )
-from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel, Manifest
 from dfo_apis.datasets.wire.records.versions import HeadVersion
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 

@@ -236,7 +236,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from dfo_apis.search.models.doors.response import ResolveResponse
+    from dfo_apis.search.models.response import ResolveResponse
     from dfo_apis.v2.answer.candidates import Expanded
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -549,7 +549,7 @@ def _engine() -> tuple[Any, ...]:
     import jsonschema
 
     from dfo_apis import contract
-    from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
+    from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
     from dfo_apis.v2.answer.projection import ProjectionContext, project
     from dfo_apis.v2.answer.request_map import NotAskable
 
@@ -593,8 +593,8 @@ def _first_line(text: str, limit: int = 300) -> str:
 
 def _restore_source_identities(response: ResolveResponse) -> None:
     """Restore the engine's source identities from the rows' recorded v1 requests."""
-    from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
-    from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
+    from dfo_apis.search.models.request import ResubmitIdentityEntry
+    from dfo_apis.search.models.response import DefinitePart, NoDataPart, Resolution
 
     if not isinstance(response, Resolution):
         return
@@ -613,7 +613,7 @@ def restore_base_years(response: ResolveResponse) -> None:
     """Restore the engine's list of base years in each currency of a recorded answer: every
     year from `base_year_min` to `base_year_max`, a run without gaps
     (`ConversionCurrency.base_years`)."""
-    from dfo_apis.search.models.doors.response import DefinitePart, Resolution
+    from dfo_apis.search.models.response import DefinitePart, Resolution
 
     if not isinstance(response, Resolution):
         return
@@ -627,8 +627,8 @@ def restore_base_years(response: ResolveResponse) -> None:
 
 def _expand_recorded(response: ResolveResponse, reasks: Sequence[Mapping[str, Any]]) -> Expanded:
     """Run the production expansion against the recorded replies to its parsed requests."""
-    from dfo_apis.search.models.doors.request import ParsedInput
-    from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
+    from dfo_apis.search.models.request import ParsedInput
+    from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
     from dfo_apis.v2.answer.expand import expand_candidates
 
     replies: dict[str, ResolveResponse] = {}
@@ -679,13 +679,13 @@ def project_envelope(
         return Projected(
             {"status": "not_projected", "reason": "v1_invalid", "detail": detail}, None
         )
-    from dfo_apis.stores.specs.issued import issuing
+    from dfo_apis.stores.specs.issued import admitting
     from dfo_apis.v2 import edit_checks
 
     try:
         # The fixtures carry each edit as the projection builds it, unchecked by route 5, with
         # the identities `/v2` issues.
-        with issuing(2), edit_checks.unchecked():
+        with admitting(2), edit_checks.unchecked():
             _restore_source_identities(response)
             restore_base_years(response)
             expanded = _expand_recorded(response, reasks) if reasks is not None else response

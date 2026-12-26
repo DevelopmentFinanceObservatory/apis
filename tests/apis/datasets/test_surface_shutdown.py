@@ -11,8 +11,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.doors import deps as deps_module
 from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.execution import deps as deps_module
 from dfo_apis.datasets.runtime import generation as generation_module
 from dfo_apis.datasets.runtime.shutdown import SHUTDOWN_BUDGET_SECONDS
 from dfo_apis.datasets.serving.operations.store import NullOperationStore

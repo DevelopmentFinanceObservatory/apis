@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedPart,
     ResubmitPlaceholderEntry,
@@ -1407,7 +1407,9 @@ def test_a_replay_that_called_the_model_or_read_degraded_restates_the_stub(
         )
     )
     rebuilt = asyncio.run(
-        placeholder_replay.replayed_regions([(0, entry)], pac=False, deadline=0.0, **clients)
+        placeholder_replay.replayed_regions(
+            [(0, entry)], identity_version="spec1", pac=False, deadline=0.0, **clients
+        )
     )
     assert rebuilt.regions == {}
     # A stub that stands on a degraded read is lost; one whose leg reached the model is not.
@@ -1435,6 +1437,7 @@ def _done_after_replay(outcome, monkeypatch: pytest.MonkeyPatch) -> DoneEvent:
     )
     graph = FakeGraph()
     params = EntryParams(
+        identity_version="spec1",
         deadline=time.monotonic() + 30,
         max_candidates=5,
         pac=False,

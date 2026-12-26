@@ -10,7 +10,7 @@ from typing import Literal
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     Operation,
     ParsedInput,
     ParsedPart,
@@ -189,7 +189,11 @@ def _fan_out_inputs(
     else:
         request = ResolveRequest(input=RawTextInput(query=body["raw_query"]))
     with contextlib.suppress(_Captured):
-        asyncio.run(resolve_async(request, graph=FakeGraph(), llm=llm, sdmx=FakeSdmxClient()))
+        asyncio.run(
+            resolve_async(
+                request, identity_version="spec1", graph=FakeGraph(), llm=llm, sdmx=FakeSdmxClient()
+            )
+        )
     (inputs,) = seen
     return inputs
 

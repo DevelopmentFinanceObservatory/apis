@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dfo_apis.search.models.doors.request import ResolveRequest
-from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
+from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 

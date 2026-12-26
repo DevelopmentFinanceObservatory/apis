@@ -43,7 +43,7 @@ from fastapi.routing import APIRoute
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected, OidcUnavailable
-from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Grant, PrincipalSource
+from dfo_apis.datasets.runtime.config import Grant, PrincipalSettings, PrincipalSource
 from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
 from dfo_data_tools.platform.wire.caller import SERVICE_ACCOUNT_LOG_FIELDS
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE
@@ -157,7 +157,7 @@ class Principals:
     def resolve(
         cls,
         *,
-        settings: DatasetsBuildSettings,
+        settings: PrincipalSettings,
         principal_header: str | None = None,
         publish: frozenset[str] | None = None,
         pin: frozenset[str] | None = None,

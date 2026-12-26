@@ -59,7 +59,7 @@ from dfo_apis.search.families.values.walked_members import (
     bind_shared_values,
     query_phrases_read,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     Operation,
     ParsedEntity,
@@ -328,6 +328,7 @@ def test_a_question_naming_no_place_offers_a_one_role_shape_to_the_election():
     asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query=query,
@@ -831,6 +832,7 @@ def _resubmit(
         obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -868,6 +870,7 @@ def _guaranteed_debt_of_kenya(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             entity_roles={"Kenya": [DoorRole(axis="destination", span="Kenya")]},
             date_request=None,
@@ -1022,6 +1025,7 @@ def test_a_recalled_index_row_does_not_take_the_debt_shapes_family():
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,
@@ -1213,6 +1217,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=entities,
             entity_roles=entity_roles,
             open_axes=open_axes,
@@ -1302,6 +1307,7 @@ def _run_leg(
         async for _event in run_parts(
             request or interpreted_request(part),
             deps=FanOutDeps(
+                identity_version="spec1",
                 graph=graph,
                 resolver=make_resolver(graph),
                 admission=Admission(graph=graph),
@@ -1683,7 +1689,11 @@ def test_a_parsed_unsupported_definition_keeps_the_open_axes_the_part_asks_for(
         flow_place_roles(shape, destination=["country/KEN"]), open_axes=open_axes
     )
     state = SimpleNamespace(
-        shape_draft=shape, bindings=[], place=bound_place_context(roles), date_request=None
+        identity_version="spec1",
+        shape_draft=shape,
+        bindings=[],
+        place=bound_place_context(roles),
+        date_request=None,
     )
 
     definition = _unsupported_definition(cast(Any, state))
@@ -1702,6 +1712,7 @@ def _open_creditor_promote_state(
         flow_place_roles(shape, destination=["country/KEN"]), open_axes=frozenset(posted_open)
     )
     state = _PromoteState(
+        identity_version="spec1",
         inp=cast(
             Any,
             SimpleNamespace(
@@ -1887,6 +1898,7 @@ def _run_one_role(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=[place],
             entity_roles=entity_roles,
             date_request=None,
@@ -2043,6 +2055,7 @@ def test_a_candidate_of_another_role_class_binds_its_place_in_its_own_role():
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,
@@ -2088,6 +2101,7 @@ def _run_with_operations(*, obs: dict, operations: tuple[Operation, ...]):
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             operations=operations,
             date_request=None,
@@ -2228,6 +2242,7 @@ def test_a_role_bearing_candidate_beside_a_subject_only_election_answers_its_own
     result = asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=query,
@@ -2753,6 +2768,7 @@ def _run_beside_by_creditor(*, obs: dict, also_plausible: list[int]):
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["Kenya"],
             operations=(_RANK_CREDITORS,),
             date_request=None,
@@ -3144,6 +3160,7 @@ def test_an_alternate_whose_values_no_member_holds_together_is_dropped():
 
     read = _materialise_alt_shapes(
         [_Alternate(shape, bindings, text_recognized=frozenset({"guarantee", "instrument"}))],
+        identity_version="spec1",
         places=[
             bound_place_context(flow_place_roles(shape, destination=["country/KEN"]), "country/KEN")
         ],

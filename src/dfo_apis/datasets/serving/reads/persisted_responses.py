@@ -9,6 +9,15 @@ from typing import TYPE_CHECKING, cast
 
 from dfo_apis.datasets.frames.frame_name import complete_rendering
 from dfo_apis.datasets.frames.move_facts import stored_judged
+from dfo_apis.datasets.models.manifest import (
+    ArtifactEntryModel,
+    CitationModel,
+    CitationSource,
+    FactsKey,
+    Manifest,
+    WarningModel,
+)
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.bundle import stored_artifact_entry
 from dfo_apis.datasets.render.renditions import incomplete_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -17,15 +26,6 @@ from dfo_apis.datasets.serving.operations.store import NullOperationStore, Opera
 from dfo_apis.datasets.serving.operations.task_client import NullTaskClient, TaskClient
 from dfo_apis.datasets.versions.manifests.manifest import healed_citation, persisted_manifest
 from dfo_apis.datasets.versions.storage.version_store import current_rendering_keys
-from dfo_apis.datasets.wire.models.manifest import (
-    ArtifactEntryModel,
-    CitationModel,
-    CitationSource,
-    FactsKey,
-    Manifest,
-    WarningModel,
-)
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import (
     HeadFence,
     HeadStore,

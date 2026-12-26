@@ -117,7 +117,7 @@ from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.analysis.builds.base_definitions import variables_between_parties
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, dataset_lines
 from dfo_apis.datasets.analysis.builds.variable_names import variable_count
-from dfo_apis.datasets.doors.computed.export_files import restricted_sources
+from dfo_apis.datasets.execution.licences import restricted_sources
 from dfo_apis.datasets.serving.builds.files import NAMED_MEDIA_TYPE
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
@@ -835,7 +835,7 @@ def dataset_body(
 
 def _check_licences(tx: Transaction, version: Version) -> None:
     """Refuse the bundle of a version one of whose sources is on the licence deny-list
-    (`export_files.restricted_sources`), read on every request, so a source added to the list
+    (`licences.restricted_sources`), read on every request, so a source added to the list
     withdraws its bundles' links.
 
     Raises:

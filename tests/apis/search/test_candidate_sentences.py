@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
-from dfo_apis.search.models.doors.response import CandidatesPart
+from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
+from dfo_apis.search.models.response import CandidatesPart
 from tests.apis.search.render._helpers import assert_round_trip
 from tests.apis.search.support._binders import REMITTANCES_CANDIDATES, KeyedBindReplyLLM
 from tests.apis.search.support._harness import offline_resolve

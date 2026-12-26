@@ -15,7 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
+from dfo_apis.search.models.request import ResubmitIdentityEntry
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine import enrichment
 from search.engine.app import create_app, search_surface
@@ -334,6 +334,7 @@ class TestPlaceOptionsBudget:
                 ev
                 async for ev in _stream_slot_options(
                     [region],
+                    identity_version="spec1",
                     deadline=time.monotonic() + 30.0,  # generous shared deadline
                     warnings_out=warnings_out,
                     late_departures_out=[],
@@ -397,6 +398,7 @@ class TestPlaceOptionsBudget:
                 ev
                 async for ev in _stream_slot_options(
                     [region],
+                    identity_version="spec1",
                     deadline=time.monotonic() + 0.05,  # near shared deadline
                     warnings_out=warnings_out,
                     late_departures_out=[],
@@ -469,6 +471,7 @@ class TestPlaceOptionsBudget:
                 ]
                 events = _stream_slot_options(
                     regions,
+                    identity_version="spec1",
                     deadline=30.0,
                     warnings_out=[],
                     late_departures_out=[],

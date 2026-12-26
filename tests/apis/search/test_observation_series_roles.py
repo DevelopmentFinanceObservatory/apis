@@ -13,12 +13,12 @@ import pytest
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.doors.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NO_POINTS,
     OBSERVATIONS_PROBE_FAILED,
+)
+from dfo_apis.search.models.request import (
+    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
@@ -480,6 +480,7 @@ def test_resolve_spec_resubmit_standard_without_origins_is_unaffected():
     )
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=_empty_fake_graph(),
         sdmx=FakeSdmxClient(),
@@ -530,6 +531,7 @@ def test_directional_wording_with_no_declaring_shape_in_the_recall_does_not_refu
     result = asyncio.run(
         resolve_variable(
             _TEXT_DOOR_QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_TEXT_DOOR_QUERY,
@@ -560,6 +562,7 @@ def test_standard_shape_without_directional_wording_is_unaffected():
     result = asyncio.run(
         resolve_variable(
             _TEXT_DOOR_QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_TEXT_DOOR_QUERY,

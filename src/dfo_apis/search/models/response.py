@@ -15,8 +15,12 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from dfo_apis.search.models.doors.outcomes import CandidateSet, NoData
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.outcomes import CandidateSet, NoData
+from dfo_apis.search.models.parts.asked import PartAsked
+from dfo_apis.search.models.parts.assumption import Assumption
+from dfo_apis.search.models.parts.departure import Departure, departures_in_precedence_order
+from dfo_apis.search.models.parts.envelope import Diagnostics, QueryEcho, Timing, Warning
+from dfo_apis.search.models.request import (
     MAX_EXCLUDED_SOURCES,
     OPERATIONS_DESCRIPTION,
     DatasetResubmitInput,
@@ -28,10 +32,6 @@ from dfo_apis.search.models.doors.request import (
     is_false,
     is_none,
 )
-from dfo_apis.search.models.parts.asked import PartAsked
-from dfo_apis.search.models.parts.assumption import Assumption
-from dfo_apis.search.models.parts.departure import Departure, departures_in_precedence_order
-from dfo_apis.search.models.parts.envelope import Diagnostics, QueryEcho, Timing, Warning
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.base import ROW_IDENTITY, StrictModel
 from dfo_apis.search.models.terms.grammar import GraphRef, SentenceToken

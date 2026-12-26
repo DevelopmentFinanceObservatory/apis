@@ -13,17 +13,17 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 
-from dfo_apis.search.models.doors.response import (
-    PartSource,
-    ResolveResponse,
-    StudioRoute,
-)
 from dfo_apis.search.models.parts.departure import (
     Departure,
     departures_in_precedence_order,
 )
 from dfo_apis.search.models.parts.envelope import (
     Warning,
+)
+from dfo_apis.search.models.response import (
+    PartSource,
+    ResolveResponse,
+    StudioRoute,
 )
 from dfo_apis.search.models.spec.coverage import (
     Headline,

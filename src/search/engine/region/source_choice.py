@@ -22,9 +22,6 @@ from typing import TYPE_CHECKING, Literal
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.measure_election import shape_listed_rows
 from dfo_apis.search.families.values.measure_families import shape_datasets
-from dfo_apis.search.models.doors.request import (
-    SourceMention,
-)
 from dfo_apis.search.models.parts.asked import (
     AskedExclusion,
 )
@@ -33,6 +30,9 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.models.parts.warning_codes import (
     QUERY_QUALIFIER_DROPPED,
+)
+from dfo_apis.search.models.request import (
+    SourceMention,
 )
 from dfo_apis.search.models.spec.scope import (
     PartScope,

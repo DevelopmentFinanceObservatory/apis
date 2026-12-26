@@ -18,12 +18,12 @@ import pytest
 
 from dfo_apis.search.binding.whole_reading import total_label
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
 from dfo_apis.search.models.parts.asked import (
     MAX_ASKED_NAMES,
     AskedReading,
+)
+from dfo_apis.search.models.request import (
+    Operation,
 )
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
@@ -1204,6 +1204,7 @@ def _settled_read(
 
     def read(place: PlaceContext, facet_batch: FacetBatch | None) -> object:
         return standard_resolve(
+            identity_version="spec1",
             shape=shape,
             bindings=[],
             entities=place.roles.resolved_entities,

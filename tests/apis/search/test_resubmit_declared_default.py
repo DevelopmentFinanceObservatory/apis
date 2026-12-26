@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.grammar import (
@@ -171,6 +171,7 @@ def _resolve(slots: list[Slot], *, monkeypatch):
         identity=identity,
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,

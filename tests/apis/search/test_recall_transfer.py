@@ -195,6 +195,7 @@ class ElectFirstLLM:
 async def _resolving(graph: FakeGraph, *, llm: ElectFirstLLM | None = None) -> RegionResult:
     return await resolve_variable(
         QUERY,
+        identity_version="spec1",
         entities=["Kenya"],
         date_request=None,
         detect_query=QUERY,

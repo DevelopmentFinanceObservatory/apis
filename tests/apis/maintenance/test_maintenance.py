@@ -48,9 +48,9 @@ from dfo_apis.datasets.runtime.config import (
 )
 from dfo_apis.datasets.serving.builds.expiry import PinnedDeletes
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import (
     capped_place_lists,
     descriptions,

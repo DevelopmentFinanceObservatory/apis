@@ -25,24 +25,24 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 import rfc8785
 from pydantic import BaseModel, TypeAdapter
 
-from dfo_apis.search.models.doors.request import (
-    ParsedInput,
-    ResolveOptions,
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.doors.response import (
-    RESOLVE_RESPONSE_ADAPTER,
-    NoDataPart,
-    Part,
-    Resolution,
-    ResolveResponse,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import (
     INCOMPLETE_READ_CODES,
     UN_SYSTEM_UNAVAILABLE,
+)
+from dfo_apis.search.models.request import (
+    ParsedInput,
+    ResolveOptions,
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    NoDataPart,
+    Part,
+    Resolution,
+    ResolveResponse,
 )
 from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
 from dfo_apis.search.models.spec.spec import Spec

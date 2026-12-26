@@ -3,7 +3,7 @@
 The engine finds three faults (`Evaluation.counted_twice`, `added_over_years` and
 `part_of_no_whole`): two series that share amounts, the years of an amount at one date added up, and
 a share of a total that has nothing of its part. A certain one is refused before a file is written
-(`refused`), with the words of `dfo_apis.datasets.wire.shared_amounts` and the step to change. One
+(`refused`), with the words of `dfo_apis.datasets.shared_amounts` and the step to change. One
 that is not certain is a caution of the version (`fault_stated`), and so is a certain one where a rebuild
 gives a version that is stored already.
 
@@ -36,7 +36,7 @@ from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds.reader_words import Sides, listed
 from dfo_apis.datasets.analysis.builds.tree import step_names
 from dfo_apis.datasets.frames.groupby import bare_dcid
-from dfo_apis.datasets.wire.shared_amounts import (
+from dfo_apis.datasets.shared_amounts import (
     Labels,
     SharedAmountsCause,
     SharedAmountsRefusal,

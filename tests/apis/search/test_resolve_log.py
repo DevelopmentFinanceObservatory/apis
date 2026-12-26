@@ -17,18 +17,18 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from dfo_apis.search.models.doors.outcomes import (
+from dfo_apis.search.models.outcomes import (
     CandidateSet,
     NoData,
 )
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     CandidatesPart,
     CatalogueAnswer,
@@ -56,7 +56,6 @@ from dfo_data_tools.platform.wire.caller import (
     reset_delivery_identity,
     set_delivery_identity,
 )
-from search.engine.app import _event_source, _served_code
 from search.engine.core import ResolveRecord, _log_resolve, resolve_events, resolve_line
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.events import (
@@ -69,6 +68,7 @@ from search.engine.events import (
 )
 from search.engine.resolve_trace import TraceOutcome
 from search.engine.response_cache_flow import CacheScope
+from search.engine.v1.routes import _event_source, _served_code
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     EMPTY_SDMX,
@@ -460,7 +460,7 @@ def test_a_failure_in_the_route_s_own_work_after_the_pipeline_reads_on_the_line(
     def _failing_response(*_args, **_kwargs):
         raise _BOOM
 
-    monkeypatch.setattr("search.engine.app.JSONResponse", _failing_response)
+    monkeypatch.setattr("search.engine.v1.routes.JSONResponse", _failing_response)
 
     with resolve_log_lines() as lines:
         resp = _client().post("/api/search/resolve", json=_RAW_BODY)
@@ -479,7 +479,7 @@ def test_a_failure_classification_cannot_finish_still_reads_as_a_failure(monkeyp
         raise _BOOM
         yield  # pragma: no cover - makes this an async generator
 
-    monkeypatch.setattr("search.engine.app.served_problem", _broken)
+    monkeypatch.setattr("search.engine.v1.routes.served_problem", _broken)
     monkeypatch.setattr("search.engine.core._resolve_pipeline_events", _pipeline)
 
     with resolve_log_lines() as lines:
@@ -511,7 +511,7 @@ def test_a_frame_that_cannot_serialise_ends_the_stream_with_the_error_it_logs(mo
             raise ValueError("no frame")
         return serialize_sse(event)
 
-    monkeypatch.setattr("search.engine.app.serialize_sse", _failing_serialize)
+    monkeypatch.setattr("search.engine.v1.routes.serialize_sse", _failing_serialize)
 
     with resolve_log_lines() as lines:
         resp = _client().post(
@@ -566,7 +566,7 @@ def test_a_stream_with_no_terminal_event_ends_on_the_catch_all(
         raise ValueError("no frame")
 
     if unserialisable:
-        monkeypatch.setattr("search.engine.app.serialize_sse", _failing_serialize)
+        monkeypatch.setattr("search.engine.v1.routes.serialize_sse", _failing_serialize)
     record = ResolveRecord()
 
     async def _run() -> list[str]:
@@ -734,6 +734,7 @@ def test_a_stream_closed_at_a_yield_closes_the_pipeline_first(monkeypatch):
     async def _run() -> None:
         stream = resolve_events(
             make_request("q"),
+            identity_version="spec1",
             resolver=make_resolver(FakeGraph()),
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(),
@@ -778,6 +779,7 @@ def test_each_request_keeps_its_own_facets_until_it_ends(monkeypatch, ending):
     async def _request() -> None:
         stream = resolve_events(
             make_request("q"),
+            identity_version="spec1",
             graph=graph,
             resolver=make_resolver(graph),
             llm=FakeLLM(),
@@ -826,6 +828,7 @@ def test_a_request_cancelled_in_the_cache_lookup_reports_its_cache(monkeypatch, 
     async def _drain() -> None:
         async for _event in resolve_events(
             make_request("q"),
+            identity_version="spec1",
             graph=graph,
             resolver=make_resolver(graph),
             llm=FakeLLM(),

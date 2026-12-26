@@ -13,8 +13,8 @@ import json
 import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import ParsedQuantity
 from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_ASSERTS_BOUND_PROPERTIES
+from dfo_apis.search.models.request import ParsedQuantity
 from dfo_apis.search.retrieval.materialise.dispatch import materialise as _real_materialise
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft, UnsupportedDraft
 from dfo_apis.search.runtime.clients.llm_clients import parse
@@ -121,6 +121,7 @@ def _run(
     return asyncio.run(
         resolve_variable(
             "indicators in Kenya",
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query="indicators in Kenya",
@@ -405,6 +406,7 @@ def test_place_less_split_ownership_no_matching_slice_defers_to_mint_with_flagge
     result = asyncio.run(
         resolve_variable(
             _PC_NO_ENTITY_QUERY,
+            identity_version="spec1",
             entities=[],
             date_request=None,
             detect_query=_PC_NO_ENTITY_QUERY,
@@ -461,6 +463,7 @@ def test_place_less_per_capita_fully_asserted_member_reports_denominator_not_ava
     result = asyncio.run(
         resolve_variable(
             _PC_FULLY_ASSERTED_QUERY,
+            identity_version="spec1",
             posted_quantity=ParsedQuantity(form="per_person"),
             entities=[],
             date_request=None,

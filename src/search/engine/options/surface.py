@@ -19,7 +19,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from dfo_apis.search.families.places.place import REGION_MEMBER_TYPE, expand_places
-from dfo_apis.search.models.doors.options_door import (
+from dfo_apis.search.models.options import (
     OptionsRequest,
     OptionsResponse,
     OptionsSet,
@@ -619,6 +619,7 @@ def _build_observation_about_options(
             coverage = answer_coverage(
                 plan_standard(
                     series,
+                    share_latest_year=False,
                     members=sv_dcids,
                     years=confirming_years(date_request),
                     places=(dcid,),
@@ -710,7 +711,7 @@ def _observation_about_options_set(
             sv_dcids=sv_dcids,
             present=present,
             materialise_graph=materialise_graph,
-            needs_dates=include_coverage and reads_dates(date_request),
+            needs_dates=include_coverage and reads_dates(date_request, share_latest_year=False),
             deadline=deadline,
         )
     if facets_batch is not None:

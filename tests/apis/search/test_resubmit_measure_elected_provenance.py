@@ -9,7 +9,7 @@ import pytest
 
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values.measure_election import expand_values
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.grammar import (
@@ -142,6 +142,7 @@ def test_named_family_election_reads_measure_elected_on_resubmit(monkeypatch):
 
     inp = ResubmitIdentityPayload(identity=identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,
@@ -208,6 +209,7 @@ def test_edited_slot_reads_binder_even_on_the_forceable_family(monkeypatch):
 
     inp = ResubmitIdentityPayload(identity=narrowed_identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,
@@ -261,6 +263,7 @@ def test_widening_a_base_bound_axis_still_reads_unbound_on_the_no_seed_path(monk
 
     inp = ResubmitIdentityPayload(identity=posted_identity)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=sdmx,
@@ -327,6 +330,7 @@ def _resubmit_with_a01_drifted(monkeypatch, modality: Slot):
         for sv in seed_dcids
     }
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=posted_identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
@@ -452,6 +456,7 @@ def test_a_posted_set_of_parent_codes_is_carried_by_members_holding_their_childr
         for sv in seed_dcids
     }
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=posted_identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations=observations, availability={}),

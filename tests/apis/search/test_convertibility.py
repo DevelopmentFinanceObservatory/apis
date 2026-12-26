@@ -14,7 +14,7 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.identity import (
@@ -259,6 +259,7 @@ def _run_text(
     return asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,
@@ -622,6 +623,7 @@ def test_missing_materialise_graph_raises_infra_error():
         asyncio.run(
             resolve_variable(
                 _QUERY,
+                identity_version="spec1",
                 entities=["Kenya"],
                 date_request=None,
                 detect_query=_QUERY,
@@ -659,6 +661,7 @@ def test_ref_form_unit_is_unaffected():
         result = asyncio.run(
             resolve_variable(
                 _QUERY,
+                identity_version="spec1",
                 entities=["Kenya"],
                 date_request=None,
                 detect_query=_QUERY,
@@ -768,6 +771,7 @@ def test_discovered_scope_role_bearing_resolve_runs_the_decision(monkeypatch):
         result = asyncio.run(
             resolve_variable(
                 "aid",
+                identity_version="spec1",
                 entities=["France"],
                 date_request=None,
                 detect_query="aid from France",
@@ -850,6 +854,7 @@ def resubmit(
         identity=base_identity.model_copy(update={"facets": facets}) if facets else base_identity,
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -1545,6 +1550,7 @@ def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
         declared_roles=("observationAbout",),
     )
     state = _PromoteState(
+        identity_version="spec1",
         inp=inp,
         graph=None,
         sdmx=None,

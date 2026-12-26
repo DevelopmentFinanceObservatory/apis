@@ -17,8 +17,8 @@ import dfo_apis.search.retrieval.clients.graph_client as graph_module
 import dfo_apis.search.runtime.clients.llm as llm_module
 import dfo_data_tools.indexes.skills_index.shared as skills_shared_module
 import search as search_package
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
-from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.models.request import RawTextInput, ResolveRequest
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 from dfo_apis.search.runtime.config import settings
@@ -102,7 +102,9 @@ class _TrackingGraph(FakeGraph):
 def _run(query: str, graph=None, sdmx=_DEFAULT_SDMX):
     req = ResolveRequest(input=RawTextInput(query=query))
     with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
-        return asyncio.run(resolve_async(req, graph=graph, llm=_FAKE_LLM, sdmx=sdmx))
+        return asyncio.run(
+            resolve_async(req, identity_version="spec1", graph=graph, llm=_FAKE_LLM, sdmx=sdmx)
+        )
 
 
 class _TrackingSdmx(FakeSdmxClient):
@@ -287,7 +289,9 @@ def _stand_in_resolution() -> Resolution:
     echo = make_query_echo("x", extract_skipped=True)
     diag = make_diagnostics("test-build", [], {}, 0)
     shape = {"kind": "statvar_schema", "population_type": "sh1"}
-    definition = build_unsupported_definition(shape, [], entities=None, requested_window=None)
+    definition = build_unsupported_definition(
+        shape, [], identity_version="spec1", entities=None, requested_window=None
+    )
     part = build_unsupported_part(
         "unit_request_unsupported",
         "/identity/facets/unit",
@@ -613,7 +617,8 @@ class TestResolveLoopSafe:
     """Pins sync `resolve()` both outside and inside an event loop."""
 
     def _patch_async(self, monkeypatch, sentinel):
-        async def fake_resolve_async(request):
+        async def fake_resolve_async(request, *, identity_version):
+            assert identity_version == "spec1"
             return sentinel
 
         monkeypatch.setattr("search.engine.core.resolve_async", fake_resolve_async)
@@ -642,7 +647,9 @@ class TestOfflineContractGuardFires:
     def test_missing_sdmx_injection_raises_offline_contract_violation(self):
         req = ResolveRequest(input=RawTextInput(query="health ODA grants from USA to Ethiopia"))
         with pytest.raises(OfflineContractViolation, match="LiveSdmxClient"):
-            asyncio.run(resolve_async(req, graph=FakeGraph(), llm=_FAKE_LLM))
+            asyncio.run(
+                resolve_async(req, identity_version="spec1", graph=FakeGraph(), llm=_FAKE_LLM)
+            )
 
     def test_transport_guard_blocks_outbound_http(self):
         transport = httpx.HTTPTransport()
@@ -844,7 +851,7 @@ class TestGenerationRefreshBeforeCacheLookup:
             graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX, generation=_SpyGeneration()
         )
         with TestClient(app, raise_server_exceptions=True) as client:
-            monkeypatch.setattr("search.engine.app.resolve_async", _fake_resolve_async)
+            monkeypatch.setattr("search.engine.v1.routes.resolve_async", _fake_resolve_async)
             resp = client.post(
                 "/api/search/resolve", json={"input": {"kind": "raw_text", "query": "x"}}
             )
@@ -884,7 +891,7 @@ class TestGenerationRefreshBeforeCacheLookup:
             skills_index=_PendingIndex(),  # ty: ignore[invalid-argument-type]
         )
         with TestClient(app, raise_server_exceptions=True) as client:
-            monkeypatch.setattr("search.engine.app.resolve_async", _fake_resolve_async)
+            monkeypatch.setattr("search.engine.v1.routes.resolve_async", _fake_resolve_async)
             resp = client.post(
                 "/api/search/resolve",
                 json={
@@ -913,7 +920,7 @@ class TestGenerationRefreshBeforeCacheLookup:
             raise RuntimeError("stand-in: this test asserts call order, never a real response")
 
         monkeypatch.setattr(
-            "search.engine.app.resolve_options_target", _fake_resolve_options_target
+            "search.engine.role_options.resolve_options_target", _fake_resolve_options_target
         )
         app = create_app(
             graph=FakeGraph(),

@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from dfo_apis.datasets.models.options import MintOptions, PivotOptions
 from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
 from dfo_apis.datasets.render.streaming import stream_bare_pivot
-from dfo_apis.datasets.wire.models.mint import MintOptions, PivotOptions
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.materialise.output.reshape import Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup

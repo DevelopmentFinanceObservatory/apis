@@ -65,8 +65,8 @@ from unittest import mock
 import pytest
 
 from dfo_apis.search.families.values import bound_values
-from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.models.parts.assumption import Assumption
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.render.parts.assumptions import assumptions_for
@@ -1003,6 +1003,7 @@ def _resolve_scenario(
     entities = list(scenario.entities)
     resolved = resolve_variable(
         scenario.query,
+        identity_version="spec1",
         entities=entities,
         date_request=scenario.date_request,
         detect_query=scenario.query,

@@ -22,7 +22,7 @@ from typing import BinaryIO
 
 import pytest
 
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,

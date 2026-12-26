@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -64,6 +64,7 @@ def _mat_result() -> Materialised:
 
 def fresh_state(*, materialise_graph: GraphReader = _MATERIALISE_GRAPH) -> ResolveState:
     return ResolveState(
+        identity_version="spec1",
         variable="aid",
         entities=[],
         date_request=None,
@@ -116,6 +117,7 @@ def _fresh() -> tuple[object, list]:
 
 def _resubmit() -> tuple[object, list]:
     state = _PromoteState(
+        identity_version="spec1",
         inp=cast(ResubmitIdentityPayload, None),
         graph=_GRAPH,
         sdmx=cast(EngineSdmxClient, None),

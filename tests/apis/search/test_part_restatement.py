@@ -11,14 +11,14 @@ import json
 import httpx
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     EntityRefs,
     Unsupported,
 )
@@ -315,6 +315,7 @@ class TestFoldedPartKeepsItsOwnRestatement:
                     entity_refs={"Angola": ("country/AGO",)},
                 ),
             ],
+            identity_version="spec1",
             query="test",
             extra_warnings=[],
             start_ms=now_ms(),

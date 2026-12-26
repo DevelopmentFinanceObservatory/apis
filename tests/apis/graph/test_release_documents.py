@@ -10,8 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.graph import app as surface
-from dfo_apis.graph.doors import release_documents as documents
-from dfo_apis.graph.doors import variables
+from dfo_apis.graph import release_documents as documents
+from dfo_apis.graph.operations import variables
 from dfo_data_tools.datacommons.graph.wire.records import ArcSubject
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import current_release

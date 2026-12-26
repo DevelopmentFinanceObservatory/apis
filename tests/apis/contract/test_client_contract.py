@@ -46,7 +46,7 @@ from starlette.routing import Match
 import dfo_apis.app as dfo_apis_app
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering
 from dfo_apis.datasets.analysis.runner.requests import _RefRendering
-from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from dfo_data_tools.platform.web.app import Surface
 

@@ -14,7 +14,7 @@ import pytest
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.base import Binder
-from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
+from dfo_apis.search.models.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.events import Event, FrameEvent, ResponseEvent

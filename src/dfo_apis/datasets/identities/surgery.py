@@ -14,7 +14,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import cast
 
 from dfo_apis.datasets.identities.adapter import facets_to_identity, window_to_identity
-from dfo_apis.datasets.wire.models.mint import Scope
+from dfo_apis.datasets.models.options import Scope
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 

@@ -15,6 +15,18 @@ import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
+from dfo_apis.datasets.models.manifest import (
+    ArtifactEntryModel,
+    CitationModel,
+    CitationSource,
+    CitedDataCommons,
+    CitedDocumentation,
+    CitedSourceNode,
+    CoverageModel,
+    DefinitionModel,
+    Manifest,
+    TransformationStepModel,
+)
 from dfo_apis.datasets.render.reshape import DerivedVersion
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.coverage import (
@@ -31,18 +43,6 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     record_collapsed_head_version,
     stored_output_profile,
     stored_series_conversions,
-)
-from dfo_apis.datasets.wire.models.manifest import (
-    ArtifactEntryModel,
-    CitationModel,
-    CitationSource,
-    CitedDataCommons,
-    CitedDocumentation,
-    CitedSourceNode,
-    CoverageModel,
-    DefinitionModel,
-    Manifest,
-    TransformationStepModel,
 )
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,

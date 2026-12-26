@@ -73,11 +73,11 @@ from fastapi.responses import RedirectResponse
 
 # Register the route converter before building routes.
 from dfo_apis.datasets.doors import routing  # noqa: F401
-from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.doors.examples import ContentVersionPath, DigestPath, SpecIdPath
 from dfo_apis.datasets.doors.headers import ARTIFACT_TIER_HEADER, no_store_headers
 from dfo_apis.datasets.doors.minting.definition import request_definition_deps, run_retrieval
-from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
+from dfo_apis.datasets.execution.deps import Deps, DepsCell
+from dfo_apis.datasets.execution.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.frames.frame_name import complete_rendering
 from dfo_apis.datasets.frames.party_totals import PartyTotalsCut
 from dfo_apis.datasets.frames.query_options import (
@@ -85,6 +85,8 @@ from dfo_apis.datasets.frames.query_options import (
     parse_query_options,
     pointer_for_key,
 )
+from dfo_apis.datasets.models.manifest import CitationModel, Manifest
+from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.bundle import (
     stored_artifact_file_name,
 )
@@ -134,8 +136,6 @@ from dfo_apis.datasets.wire.codes.snapshot import (
     SnapshotSigningFailed,
     SpecNotFound,
 )
-from dfo_apis.datasets.wire.models.manifest import CitationModel, Manifest
-from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure, classify_mint_exception

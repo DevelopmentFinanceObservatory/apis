@@ -29,7 +29,7 @@ from fastapi.responses import JSONResponse
 from dfo_apis.datasets.admission.class_executor import ClassExecutor, build_class_executor
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.config import (
     PRESENTATION_FRAMES_MAX_CONCURRENCY,
     PRESENTATION_FRAMES_TIMEOUT_SECONDS,

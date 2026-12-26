@@ -13,7 +13,7 @@ import pytest
 
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
@@ -67,7 +67,9 @@ _ENTITY_DCID = "country/IND"
 
 
 def _edited_identity(shape, slots, entities):
-    return build_spec_identity(shape, slots, entities=entities, open_roles=())[1]
+    return build_spec_identity(
+        shape, slots, identity_version="spec1", entities=entities, open_roles=()
+    )[1]
 
 
 def _differing_siblings_graph() -> FakeGraph:
@@ -101,6 +103,7 @@ class TestReducedRepresentativeShapeReconstruction:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -152,6 +155,7 @@ class TestReducedRepresentativeShapeReconstruction:
             ),
         )
         region_honest = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp_honest,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -164,12 +168,13 @@ class TestReducedRepresentativeShapeReconstruction:
         irrelevant_axis = _unbound_slot("how", axis_property, axis_label)
         posted_slots = [activity_bound, irrelevant_axis, *where_slots_for(entities)]
         expected_spec_id, _ = build_spec_identity(
-            shape, posted_slots, entities=entities, open_roles=()
+            shape, posted_slots, identity_version="spec1", entities=entities, open_roles=()
         )
         inp_tampered = ResubmitIdentityPayload(
             identity=_edited_identity(shape, posted_slots, entities),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp_tampered,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -211,6 +216,7 @@ class TestReducedRepresentativeShapeReconstruction:
             # Female is representative and lacks age. The second member asserts it.
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_differing_siblings_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -238,6 +244,7 @@ class TestReducedRepresentativeShapeReconstruction:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -375,6 +382,7 @@ class TestNarrowLeavesUntouchedAxisIntact:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_narrow_bug_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -435,6 +443,7 @@ class TestMixedPresenceSurvivorProbeCannotServeANonAsserter:
         # The sole age-asserting sibling lacks data. Age-silent Rural_Female has data.
         graph = _narrow_bug_graph(rural_adult_has_obs=False)
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -543,6 +552,7 @@ def _elect(inp: ResubmitIdentityPayload, graph: FakeGraph):
     )
     members = [dcid for dcid in candidates if graph.node_arcs(dcid) is not None]
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -785,6 +795,7 @@ class TestASetAxisTheFamilyAssertsInFullStands:
             ),
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=_sparse_cross_axis_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -926,6 +937,7 @@ class TestFreshVsResubmitRoundTrip:
         fresh_result = asyncio.run(
             resolve_variable(
                 _QUERY,
+                identity_version="spec1",
                 entities=["Kenya"],
                 date_request=None,  # undated query
                 detect_query=_QUERY,
@@ -948,6 +960,7 @@ class TestFreshVsResubmitRoundTrip:
             identity=base_identity,
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),

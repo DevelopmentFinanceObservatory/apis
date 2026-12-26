@@ -100,6 +100,11 @@ from dfo_apis.datasets.frames.reporter_checks import (
     MemberCoverage,
     ReporterCheck,
 )
+from dfo_apis.datasets.models.manifest import (
+    CitationSource,
+    PartyTotalsLeftOutModel,
+)
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render.collapse import (
     KEPT_AXIS_PREFIX,
     STAT_VAR_COLUMN,
@@ -120,11 +125,6 @@ from dfo_apis.datasets.render.collapse import (
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT, logger
 from dfo_apis.datasets.wire.capabilities import ENABLED_ENRICHMENTS
 from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
-from dfo_apis.datasets.wire.models.manifest import (
-    CitationSource,
-    PartyTotalsLeftOutModel,
-)
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.composites import (
     components_splice,

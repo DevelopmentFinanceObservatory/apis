@@ -57,6 +57,9 @@ from dfo_apis.datasets.identities.adapter import (
 )
 from dfo_apis.datasets.identities.shape import StatVarShape
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery, open_roles_left_open
+from dfo_apis.datasets.models.definition import CanonicalDefinition
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import MintOptions, Scope
 from dfo_apis.datasets.render.bundle import linked_under
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import phase
@@ -75,9 +78,6 @@ from dfo_apis.datasets.wire.codes.materialise import (
     MemberNotResolvable,
     SpecNotFound,
 )
-from dfo_apis.datasets.wire.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.mint import MintOptions, Scope
-from dfo_apis.datasets.wire.models.register import CanonicalDefinition
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.role_kinds import RoleKindRefused, check_role_kinds, graph_types
 from dfo_apis.search.models.terms.scope_window import WindowTooLong, role_read_years

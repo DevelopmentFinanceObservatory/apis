@@ -100,6 +100,7 @@ def _resolve(recalled: list[str], *, bind_guarantee: bool):
     return asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,
@@ -190,6 +191,7 @@ def test_a_two_role_alternate_binds_the_place_where_the_elected_shape_bound_it()
     result = asyncio.run(
         resolve_variable(
             _QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=_QUERY,

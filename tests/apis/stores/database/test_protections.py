@@ -43,7 +43,7 @@ _BY_MIGRATION = {
     "datasets/doors/minting/heads.py": {"read_stored_heads"},
     "datasets/doors/stored/description.py": {"get_withdrawal"},
     "datasets/doors/stored/versions.py": {"read_version_state"},
-    "datasets/doors/worker/v2_jobs.py": {"get_withdrawal", "has_version"},
+    "datasets/execution/v2_jobs.py": {"get_withdrawal", "has_version"},
     "datasets/render/retention.py": {"read_version_state"},
     "datasets/serving/builds/admission.py": {
         "get_withdrawal",
@@ -165,7 +165,8 @@ _BY_STATEMENT = {
     },
     "withdrawn_components_and_inputs_in_shares": {
         "presentation/reads/withdrawn.py": {"withdrawn_references"},
-        "presentation/shares/door.py": {"removed_components", "slot_cards"},
+        "presentation/shares/door.py": {"removed_components"},
+        "presentation/shares/visible.py": {"removed_components", "slot_cards"},
         "presentation/shares/mapped_titles.py": {
             "closed_cards",
             "removed_by_operator",
@@ -243,6 +244,8 @@ def test_every_read_of_a_marker_is_known_to_the_rollback_check():
         for path in _SRC.rglob("*.py")
     }
     stating = {path: names for path, tree in trees.items() if (names := _stated(tree))}
+
+    assert "withdrawn_versions_in_shares" in stating["presentation/shares/visible.py"]
 
     # The check's own queries name every table, so they prove no reader of one.
     del trees["stores/database/migrate.py"]

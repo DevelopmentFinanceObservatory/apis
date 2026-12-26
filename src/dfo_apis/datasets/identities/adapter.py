@@ -25,6 +25,18 @@ from typing import Literal, Protocol, cast
 from dfo_spec_kit.identity import IDENTITY_VERSION, IdentityError, validate_identity_core
 
 from dfo_apis.datasets.identities.shape import StatVarShape, resolve_shape
+from dfo_apis.datasets.models.definition import CanonicalDefinition
+from dfo_apis.datasets.models.options import (
+    FacetNationalCurrencyBinding,
+    FacetRefBinding,
+    FacetUnitRequestBinding,
+    Scope,
+    UnitConstantPricesRequestBinding,
+    UnitCurrentPricesRequestBinding,
+    WindowAll,
+    WindowLatest,
+    WindowRange,
+)
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.codes.materialise import (
     CompositeUnservable,
@@ -37,18 +49,6 @@ from dfo_apis.datasets.wire.codes.materialise import (
     RoleSignatureIncompatible,
     SpecNotExportable,
 )
-from dfo_apis.datasets.wire.models.mint import (
-    FacetNationalCurrencyBinding,
-    FacetRefBinding,
-    FacetUnitRequestBinding,
-    Scope,
-    UnitConstantPricesRequestBinding,
-    UnitCurrentPricesRequestBinding,
-    WindowAll,
-    WindowLatest,
-    WindowRange,
-)
-from dfo_apis.datasets.wire.models.register import CanonicalDefinition
 from dfo_apis.stores.specs.errors import SpecIdMismatch
 from dfo_apis.stores.specs.identity import posted_identity
 from dfo_apis.stores.specs.reader import StoredDefinition

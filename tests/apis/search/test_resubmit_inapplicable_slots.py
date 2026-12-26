@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
@@ -169,6 +169,7 @@ class TestEndToEndResubmit:
             identity=base_identity,
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -188,6 +189,7 @@ class TestEndToEndResubmit:
             identity=make_base(GDP_SHAPE, slots=[ACTIVITY_SOURCE_UNBOUND], entities=entities)[1],
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -220,6 +222,7 @@ class TestHashNeutrality:
             identity=base_identity,
         )
         region_a = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -227,6 +230,7 @@ class TestHashNeutrality:
             options=walk_options(FakeGraph()),
         )
         region_b = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -250,6 +254,7 @@ class TestHashNeutrality:
             identity=make_base(GDP_SHAPE, slots=[ACTIVITY_SOURCE_UNBOUND], entities=entities)[1],
         )
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -279,6 +284,10 @@ class TestHashNeutrality:
             )
         ]
         reference_id = compute_spec_id(
-            GDP_SHAPE, reference_slots, entities=reference_entities, open_roles=()
+            GDP_SHAPE,
+            reference_slots,
+            identity_version="spec1",
+            entities=reference_entities,
+            open_roles=(),
         )
         assert spec.spec_id == reference_id

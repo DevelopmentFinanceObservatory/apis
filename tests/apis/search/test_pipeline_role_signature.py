@@ -9,7 +9,7 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart, ResolveRequest
+from dfo_apis.search.models.request import ParsedInput, ParsedPart, ResolveRequest
 from search.engine.core import resolve_async
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
@@ -60,7 +60,11 @@ def _run():
     part = ParsedPart(variable_text="population count")
     request = ResolveRequest(input=ParsedInput(parts=[part]))
     sdmx = FakeSdmxClient(observations={}, availability={})
-    return asyncio.run(resolve_async(request, graph=graph, llm=_UnreachableLLM(), sdmx=sdmx))
+    return asyncio.run(
+        resolve_async(
+            request, identity_version="spec1", graph=graph, llm=_UnreachableLLM(), sdmx=sdmx
+        )
+    )
 
 
 def test_roles_sharing_a_flow_axis_yield_no_data_role_signature_incompatible():

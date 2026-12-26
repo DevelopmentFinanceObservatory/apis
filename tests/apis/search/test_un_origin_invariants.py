@@ -21,7 +21,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
@@ -255,6 +255,7 @@ def _search(graph: LiveGraphClient) -> Spec:
     result = asyncio.run(
         resolve_variable(
             QUERY,
+            identity_version="spec1",
             entities=["Kenya"],
             date_request=None,
             detect_query=QUERY,
@@ -281,6 +282,7 @@ def _served(spec: Spec) -> list[str]:
 
 def _resubmit(graph: LiveGraphClient, spec: Spec) -> RegionResult:
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=spec.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),

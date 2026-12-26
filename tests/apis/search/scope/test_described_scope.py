@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.doors.response import DefinitePart, Resolution
+from dfo_apis.search.models.response import DefinitePart, Resolution
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
@@ -87,6 +87,7 @@ def _described(stored: StoredDefinition, graph: FakeGraph) -> DefinitePart:
     )
     response = offline_resolve(
         request,
+        identity_version=2,
         graph=graph,
         llm=FailingLLM(),
         sdmx=FakeSdmxClient(observations={}, availability={}),

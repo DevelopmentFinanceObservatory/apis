@@ -88,7 +88,11 @@ def _run(request, graph, llm, sdmx=EMPTY_SDMX, resolver=None):
 
     Untyped parameters avoid ty errors on the fakes.
     """
-    return asyncio.run(resolve_async(request, graph=graph, llm=llm, sdmx=sdmx, resolver=resolver))
+    return asyncio.run(
+        resolve_async(
+            request, identity_version="spec1", graph=graph, llm=llm, sdmx=sdmx, resolver=resolver
+        )
+    )
 
 
 def test_fan_out_runs_concurrently():

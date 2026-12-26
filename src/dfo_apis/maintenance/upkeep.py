@@ -23,6 +23,7 @@ from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.principals import ACCOUNT_LABEL_PATTERN
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
+from dfo_apis.datasets.execution.build_rule import V2_BUILD_RULE
 from dfo_apis.datasets.identities.dataset_ids import dataset_ids
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
@@ -100,7 +101,6 @@ from dfo_apis.datasets.versions.storage.head_store import (
     delete_aged_file_reads,
     delete_aged_sum_refusals,
 )
-from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.maintenance import conversation_export, overlaps
 from dfo_apis.maintenance.capped_place_lists import run_recheck_place_lists
 from dfo_apis.maintenance.edge import (
@@ -899,7 +899,7 @@ def enqueue_live_refresh(
                 kind="build",
                 dataset=dataset_id,
                 mode=mode,
-                build_rule=DATASETS_CAPABILITY_VERSION,
+                build_rule=V2_BUILD_RULE,
                 estimate=Estimate(rows=0, requests=0),
                 inline=False,
                 priority="background",

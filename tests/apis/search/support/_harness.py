@@ -22,15 +22,15 @@ from dfo_frame_grammar import Frame
 
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.series.member_facts import MemberFacts
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     ResolveResponse,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
 )
 from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
@@ -78,6 +78,7 @@ from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -253,7 +254,13 @@ def pair_plan(
                 series.append(
                     PlanSeries(stat_var=sv, role_tuple=role_tuple, candidates=tuple(candidates))
                 )
-    return plan_pairs(series, members=sv_dcids, years=years, declared=NO_DECLARED_POLICIES)
+    return plan_pairs(
+        series,
+        share_latest_year=False,
+        members=sv_dcids,
+        years=years,
+        declared=NO_DECLARED_POLICIES,
+    )
 
 
 @dataclass
@@ -294,6 +301,7 @@ def harness_plan(
                 for entity, facets in scope.facets_by_sv_entity.get(sv, {}).items()
                 if entity in places and facets
             },
+            share_latest_year=False,
             members=members,
             years=window,
             scope=True,
@@ -1107,6 +1115,7 @@ def make_request(query: str) -> ResolveRequest:
 def offline_resolve(
     request: ResolveRequest,
     *,
+    identity_version: IdentityVersion = "spec1",
     graph: EngineGraphClient | None = None,
     llm: SupportsLLM | None = None,
     sdmx: EngineSdmxClient | None = None,
@@ -1148,6 +1157,7 @@ def offline_resolve(
         return asyncio.run(
             resolve_async(
                 request,
+                identity_version=identity_version,
                 graph=graph,
                 llm=_FAKE_LLM if llm is None else llm,
                 sdmx=_FAKE_SDMX if sdmx is None else sdmx,
@@ -1165,6 +1175,7 @@ def offline_resolve(
 def offline_events(
     request: ResolveRequest,
     *,
+    identity_version: IdentityVersion = "spec1",
     graph: EngineGraphClient | None = None,
     llm: SupportsLLM | None = None,
     sdmx: EngineSdmxClient | None = None,
@@ -1193,6 +1204,7 @@ def offline_events(
         events: list[Event] = []
         stream = resolve_events(
             request,
+            identity_version=identity_version,
             graph=graph,
             llm=_FAKE_LLM if llm is None else llm,
             sdmx=_FAKE_SDMX if sdmx is None else sdmx,

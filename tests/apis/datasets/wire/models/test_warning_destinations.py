@@ -39,7 +39,7 @@ REROUTED = (
 
 
 def _require_diagnostics() -> None:
-    from dfo_apis.datasets.wire.models.manifest import DiagnosticModel  # noqa: F401
+    from dfo_apis.datasets.models.manifest import DiagnosticModel  # noqa: F401
 
 
 def _codes(manifest: dict, member: str) -> set[str]:
@@ -109,7 +109,7 @@ def test_a_new_mint_reports_its_choice_of_source_as_a_step_and_not_a_warning() -
 
 def test_the_manifest_schema_declares_a_diagnostics_member() -> None:
     _require_diagnostics()
-    from dfo_apis.datasets.wire.models.manifest import Manifest
+    from dfo_apis.datasets.models.manifest import Manifest
 
     assert "diagnostics" in Manifest.model_json_schema()["properties"]
 

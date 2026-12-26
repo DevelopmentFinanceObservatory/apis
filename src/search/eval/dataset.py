@@ -31,7 +31,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityFacetBinding,
 )
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from search.eval.cases import Case, Resubmit
 
 
@@ -77,10 +77,11 @@ def resubmit_identity(resubmit: Resubmit) -> BaseIdentity:
         )
     try:
         # Cases post to `/api`.
-        with issuing("spec1"):
+        with admitting("spec1"):
             _spec_id, identity = build_spec_identity(
                 resubmit.shape.model_dump(mode="json", exclude_unset=True),
                 slots,
+                identity_version="spec1",
                 entities=entities,
                 open_roles=(),
                 requested_window=_requested_window(resubmit.slots),

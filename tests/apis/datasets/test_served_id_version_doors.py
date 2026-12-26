@@ -18,7 +18,6 @@ from typing import cast
 import pytest
 from httpx import Response
 
-from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.minting.refresh import build_refresh_door
 from dfo_apis.datasets.doors.stored.files import build_files_door
 from dfo_apis.datasets.doors.stored.observations import (
@@ -27,6 +26,7 @@ from dfo_apis.datasets.doors.stored.observations import (
 )
 from dfo_apis.datasets.doors.stored.pin import build_pin_door, pin_artifact
 from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
+from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
 from dfo_apis.datasets.wire.codes.snapshot import ObservationsUnavailable

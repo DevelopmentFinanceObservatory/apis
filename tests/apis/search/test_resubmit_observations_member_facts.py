@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
@@ -92,6 +92,7 @@ def test_resubmit_promote_threads_member_facts_into_build_observations(monkeypat
 
     with patch.object(preview_dispatch, "_build_observations", _spy):
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=inp,
             graph=graph,
             sdmx=resubmit_sdmx,

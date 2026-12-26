@@ -7,7 +7,7 @@ from typing import get_args
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     PARSED_MAX_CODE_PARTS,
     PARSED_MAX_PARTS,
     RESUBMIT_MAX_CANDIDATES,

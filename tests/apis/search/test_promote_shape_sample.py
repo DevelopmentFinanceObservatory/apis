@@ -25,7 +25,7 @@ import pytest
 from dfo_apis.search.families.values import measure_election
 from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.families.values.measure_families import log_refused_election
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
@@ -242,6 +242,7 @@ def _promote(
 ):
     identity = BaseIdentity.model_validate(identity_document)
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -353,6 +354,7 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
     deadline = time.monotonic() + 60
 
     region = resolve_spec_resubmit(
+        identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),

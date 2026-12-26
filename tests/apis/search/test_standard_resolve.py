@@ -79,6 +79,7 @@ def test_a_shape_with_no_declarations_resolves_by_subject_probe():
             shape,
             [],
             {"observationAbout": ["country/KEN"]},
+            identity_version="spec1",
             graph=FakeGraph(raise_on_call=True),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -217,6 +218,7 @@ class TestBoundValuesUnrealisable:
             shape,
             bindings,
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=graph_with_data_for(*shape.sv_arc_facts),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -235,6 +237,7 @@ class TestBoundValuesUnrealisable:
             _male_only_shape(),
             [binding],
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=_graph_with_male_data(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -391,6 +394,7 @@ class TestFullyBoundMembersExcludesUnresolved:
             shape,
             bindings,
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=_graph_with_unresolved_gender_data(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -418,6 +422,7 @@ class TestDegenerateBindingFailsClosed:
             shape,
             bindings,
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=_graph_with_male_data(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -438,6 +443,7 @@ class TestDegenerateBindingFailsClosed:
             shape,
             bindings,
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=_graph_with_male_data(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -509,6 +515,7 @@ def _resolve_unemployment(
     return asyncio.run(
         resolve_variable(
             query,
+            identity_version="spec1",
             entities=["USA"],
             date_request=None,
             detect_query=detect_query,
@@ -611,6 +618,7 @@ class TestUnrealisableValuesUnbound:
 
         results, unsupported, _consulted = _materialise_alt_shapes(
             [_Alternate(_male_only_shape(), [_gender_binding("value", "Female")])],
+            identity_version="spec1",
             places=[bound_place_context(subject_place_roles(RECIPIENT))],
             named_place_dcids=[RECIPIENT],
             graph=_graph_with_male_data(),
@@ -655,6 +663,7 @@ class TestUnrealisableValuesUnbound:
             replace(_two_axis_shape(), sv_arc_facts=members),
             bindings,
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -854,7 +863,7 @@ def _two_axis_graph(members: dict[str, dict]) -> FakeGraph:
 def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str, dict]):
     """Resubmit an unemployment identity posting `posted` values on their properties, a
     list as a set binding, over `members`."""
-    from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from search.engine.region.resubmit import resolve_spec_resubmit
     from tests.apis.search.support._base_identity import make_identity, subject_entity
     from tests.apis.search.support._builders import binding_set_slot, value_slot
@@ -875,6 +884,7 @@ def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str
         entities=[subject_entity(RECIPIENT)],
     )
     return resolve_spec_resubmit(
+        identity_version="spec1",
         inp=ResubmitIdentityPayload(
             identity=identity,
         ),
@@ -984,6 +994,7 @@ class TestSetBindingMultiMemberCollection:
             shape,
             bindings,
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1013,6 +1024,7 @@ class TestSetBindingMultiMemberCollection:
             shape,
             bindings,
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1104,6 +1116,7 @@ def test_unbound_entity_probe_preserves_insertion_order_and_single_match(
         shape,
         bindings,
         {"observationAbout": [RECIPIENT]},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -1152,6 +1165,7 @@ def test_no_entity_bound_member_is_representative(shape, bindings, graph, expect
         shape,
         bindings,
         {},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -1180,6 +1194,7 @@ class TestBindAwareSpecificityTieBreak:
             shape,
             bindings,
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1206,6 +1221,7 @@ class TestBindAwareSpecificityTieBreak:
             shape,
             bindings,
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1254,6 +1270,7 @@ class TestNoEntitySpecificityTieBreak:
             shape,
             bindings,
             {},
+            identity_version="spec1",
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             place_dcids=place_dcids,
@@ -1280,6 +1297,7 @@ class TestNoEntitySpecificityTieBreak:
             shape,
             bindings,
             {},
+            identity_version="spec1",
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1346,6 +1364,7 @@ class TestNoEntityEligibilityRestriction:
             shape,
             bindings,
             {},
+            identity_version="spec1",
             graph=graph_with_data_for(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1391,6 +1410,7 @@ class TestNoEntityEligibilityRestriction:
             shape,
             bindings,
             {},
+            identity_version="spec1",
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             place_dcids=["country/A1"],
@@ -1422,6 +1442,7 @@ class TestVariablesCoverageDimension:
             shape,
             bindings,
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=_graph_with_male_data(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1447,6 +1468,7 @@ class TestVariablesCoverageDimension:
             shape,
             bindings,
             {"observationAbout": [RECIPIENT]},
+            identity_version="spec1",
             graph=graph_with_data_for(SET_SV_A, SET_SV_B),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1512,6 +1534,7 @@ def _resolve_at_recipient(shape: ShapeDraft, bindings: list[SlotBindingDraft], g
         shape,
         bindings,
         {"observationAbout": [RECIPIENT]},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -1628,6 +1651,7 @@ def test_un_family_without_a_place_names_every_kept_member_without_a_notice():
         _child_mortality_shape(_un_family_with_total()),
         [_unbound("undataSex")],
         {},
+        identity_version="spec1",
         graph=graph_with_data_for(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -1716,6 +1740,7 @@ def _resolve_in_years(graph: FakeGraph):
         _person_shape(),
         [_gender("value", "Female")],
         {"observationAbout": [RECIPIENT]},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         date_request=DateRequest(window=TimeWindow(start_year=2022, end_year=2024), latest=False),
@@ -1858,6 +1883,7 @@ class TestRootElection:
             _person_shape(),
             [_gender("value", "Female")],
             {},
+            identity_version="spec1",
             graph=graph_with_data_for(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1929,11 +1955,11 @@ class TestFamilyTotalAbsentWarning:
     def test_a_resubmit_warns_exactly_when_it_runs_the_election(self):
         """The warning belongs to the door that elects. The resubmit's walk settles the
         family, so the resubmit elects again among it and warns as the first answer does."""
-        from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
         from dfo_apis.search.models.parts.warning_codes import (
             FAMILY_TOTAL_ABSENT,
             MEMBERSHIP_UNVERIFIED,
         )
+        from dfo_apis.search.models.request import ResubmitIdentityPayload
         from search.engine.region.resubmit import resolve_spec_resubmit
         from search.engine.region.state import EngineOptions
         from tests.apis.search.support._harness import member_walk_reader
@@ -1944,6 +1970,7 @@ class TestFamilyTotalAbsentWarning:
         first = resolve_child_mortality_in_chad(members, with_data=with_data)
         identity = first.spec.definition.identity
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=ResubmitIdentityPayload(identity=identity),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -1984,8 +2011,8 @@ class TestFamilyTotalAbsentWarning:
         names no sex value."""
         import asyncio
 
-        from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
         from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT
+        from dfo_apis.search.models.request import ResubmitIdentityPayload
         from search.engine.region.pipeline import resolve_variable
         from search.engine.region.resubmit import resolve_spec_resubmit
         from search.engine.region.state import EngineOptions
@@ -2032,6 +2059,7 @@ class TestFamilyTotalAbsentWarning:
         first = asyncio.run(
             resolve_variable(
                 "child mortality rate",
+                identity_version="spec1",
                 entities=["Chad"],
                 date_request=None,
                 detect_query="child mortality rate",
@@ -2051,6 +2079,7 @@ class TestFamilyTotalAbsentWarning:
         ]
         identity = first.spec.definition.identity
         region = resolve_spec_resubmit(
+            identity_version="spec1",
             inp=ResubmitIdentityPayload(identity=identity),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -2167,6 +2196,7 @@ def resolve_child_mortality_in_chad(members: dict[str, dict], *, with_data: tupl
     return asyncio.run(
         resolve_variable(
             "child mortality rate",
+            identity_version="spec1",
             entities=["Chad"],
             date_request=None,
             detect_query=detect_query,
@@ -2334,6 +2364,7 @@ class TestFamilyTotalRule:
             _child_mortality_shape(members),
             [_unbound("undataSex")],
             {},
+            identity_version="spec1",
             graph=graph_with_data_for(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -2545,6 +2576,7 @@ def _old_and_new_members(date_request):
         shape,
         [],
         {"observationAbout": ["country/KEN"]},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         date_request=date_request,
@@ -3215,7 +3247,7 @@ class TestNamedMemberBinding:
         """ "top 5 flow types" asks for every flow type, so the slot stays open under a
         phrase that names one member."""
         from dfo_apis.search.families.values.measure_election import RoleKeys
-        from dfo_apis.search.models.doors.request import Operation
+        from dfo_apis.search.models.request import Operation
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
         from search.engine.region.phase_rank_bind import _open_operation_slots
 
@@ -3259,7 +3291,7 @@ class TestNamedMemberBinding:
         slot leaves the flow type to the name."""
         from dfo_apis.search.families.shape import SlotKeyDraft
         from dfo_apis.search.families.values.measure_election import RoleKeys
-        from dfo_apis.search.models.doors.request import Operation
+        from dfo_apis.search.models.request import Operation
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
         from search.engine.region.phase_rank_bind import operation_slot_phrases
 
@@ -3369,6 +3401,7 @@ def _resolve_gdp(
     return asyncio.run(
         resolve_variable(
             variable,
+            identity_version="spec1",
             entities=[place],
             date_request=None,
             detect_query=variable,
@@ -3414,6 +3447,7 @@ def _sources_in(
         two_member_set_shape(),
         bindings,
         {"observationAbout": [RECIPIENT]},
+        identity_version="spec1",
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),

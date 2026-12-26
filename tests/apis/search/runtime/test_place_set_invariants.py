@@ -31,21 +31,21 @@ from collections.abc import Callable, Mapping, Sequence
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.asked import (
+    AskedQuestion,
+)
+from dfo_apis.search.models.request import (
     Operation,
     ParsedEntity,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
     Part,
     Resolution,
     ResolveResponse,
-)
-from dfo_apis.search.models.parts.asked import (
-    AskedQuestion,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,

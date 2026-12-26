@@ -75,7 +75,6 @@ from dfo_apis.datasets.doors.computed.analysis import (
     analysis_stores,
 )
 from dfo_apis.datasets.doors.computed.export_files import resolve_endpoint
-from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.doors.minting.definition import definition_deps, inline_definition_deps
 from dfo_apis.datasets.doors.minting.refresh import (
     FramePending,
@@ -83,16 +82,17 @@ from dfo_apis.datasets.doors.minting.refresh import (
     StoredRendering,
     answer_frame_refresh,
 )
-from dfo_apis.datasets.doors.surface import classify_datasets_exception
+from dfo_apis.datasets.doors.v1.routes import classify_datasets_exception
+from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.serving.operations.renewal import renew_on_hit
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
-from dfo_apis.presentation.wire.refusals import NEWEST_NOT_READY_OUTCOME, retry_after_headers
+from dfo_apis.presentation.wire.refusals import NewestNotReady, newest_not_ready_spec
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
-from dfo_data_tools.platform.wire.problem import ProblemSpec, log_problem, refused
+from dfo_data_tools.platform.wire.problem import log_problem
 
 __all__ = [
     "FRESHNESS_WINDOW",
@@ -253,26 +253,6 @@ class DatasetsNewestFrames:
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
             )
-
-
-class NewestNotReady(Exception):
-    """A bare `spec_id`'s newest version is not ready to serve, and a retry after
-    `retry_after_s` seconds may find it. Maps to retryable `service_unavailable` with
-    `Retry-After` (`newest_not_ready_spec`)."""
-
-    def __init__(self, detail: str, *, retry_after_s: float) -> None:
-        self.retry_after_s = retry_after_s
-        super().__init__(detail)
-
-
-def newest_not_ready_spec(exc: NewestNotReady) -> ProblemSpec:
-    code, retryable = NEWEST_NOT_READY_OUTCOME
-    return refused(
-        code,
-        detail=str(exc),
-        retryable=retryable,
-        headers=retry_after_headers(exc.retry_after_s),
-    )
 
 
 # The Datasets refusals that say the surface is at capacity, which no stored state explains.

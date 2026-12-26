@@ -24,7 +24,7 @@ from dfo_apis import contract
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.described import PARTS
@@ -86,7 +86,7 @@ def _place(ref: str) -> tuple[str, BaseIdentity]:
         meas_qual_dcid=None,
         meas_denom_dcid=None,
     )
-    with issuing("spec1"):
+    with admitting("spec1"):
         return make_base(shape, [], entities=[subject_entity(ref)])
 
 
@@ -239,6 +239,10 @@ class Doors:
 
 @pytest.fixture
 def doors(monkeypatch: pytest.MonkeyPatch) -> Doors:
+    return option_doors(monkeypatch, identity_version="spec1")
+
+
+def option_doors(monkeypatch: pytest.MonkeyPatch, *, identity_version: IdentityVersion) -> Doors:
     rows, extra = provider._coverage_rows(provider._ALL_YEARS)
     patch_coverage(monkeypatch, [*rows, *provider._rows_for((provider._GBR,), imputed=())], **extra)
     monkeypatch.setattr(provider, "_graph", lambda *_: graph_of_two_donors())
@@ -246,7 +250,13 @@ def doors(monkeypatch: pytest.MonkeyPatch) -> Doors:
     # partial for that alone.
     monkeypatch.setattr(described, "_cut", lambda _resolution: False)
     PARTS.clear()
-    return Doors(provider._ask("health aid from the United States to Kenya", time="2015-2020"))
+    return Doors(
+        provider._ask(
+            "health aid from the United States to Kenya",
+            time="2015-2020",
+            identity_version=identity_version,
+        )
+    )
 
 
 def _from_the_uk(spec: Spec) -> str:

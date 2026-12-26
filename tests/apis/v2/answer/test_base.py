@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from dfo_apis.contract import document
 from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.specs import runtime
-from dfo_apis.stores.specs.issued import issuing
+from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_apis.v2.answer import base as base_module
 from dfo_apis.v2.answer.identity_entry import base_definition
@@ -109,7 +109,7 @@ def test_a_total_of_every_donor_says_how_the_answers_own_edit_lists_each(
 ):
     whole_totals.coverage(monkeypatch)
     asked = {"entities": [whole_totals.TO_ETHIOPIA], "variable": whole_totals.VARIABLE}
-    with issuing("spec1"):
+    with admitting("spec1"):
         identity = whole_totals._part(whole_totals._resolve(asked)).spec.definition.identity
     total = stored_definition(identity.model_dump(mode="json", exclude_none=True))
     rig.datasets.stored[total.spec_id] = total

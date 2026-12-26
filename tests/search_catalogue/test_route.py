@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import ResolveRequest
-from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.models.response import ResolveResponse
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from search.engine.app import create_app
 from tests.apis.search.support._harness import EMPTY_SDMX
@@ -161,7 +161,7 @@ def test_unset_variable_serves_resolve_and_refuses_the_catalogue(
     async def resolve_async(request: ResolveRequest, **_deps: object) -> ResolveResponse:
         return definite("Count_Person")
 
-    monkeypatch.setattr("search.engine.app.resolve_async", resolve_async)
+    monkeypatch.setattr("search.engine.v1.routes.resolve_async", resolve_async)
     resp = unset_client.post(
         "/api/search/resolve", json={"input": {"kind": "raw_text", "query": "population"}}
     )

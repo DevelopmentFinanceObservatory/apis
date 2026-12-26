@@ -14,11 +14,11 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from dfo_apis.graph.doors.members import MembersPage, Roots
-from dfo_apis.graph.doors.variables import VariablesPage
 from dfo_apis.graph.nodes.node_models import NodeResponse, NodesRequest, NodesResponse
 from dfo_apis.graph.nodes.resolve_models import GraphResolveRequest, ResolveResponse
 from dfo_apis.graph.nodes.source_models import SourceCatalogue, SourceDocumentation
+from dfo_apis.graph.operations.members import MembersPage, Roots
+from dfo_apis.graph.operations.variables import VariablesPage
 from dfo_apis.graph.schema.node_view_models import SchemaNodeView
 from dfo_apis.graph.schema.schema_models import (
     DatasetUsage,

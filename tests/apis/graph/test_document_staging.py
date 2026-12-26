@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.app as api
 from dfo_apis.graph import app as surface
-from dfo_apis.graph.doors import release_documents as documents
+from dfo_apis.graph import release_documents as documents
 from dfo_data_tools.indexes.binding.release import (
     ServedRevisions,
     bound_release,

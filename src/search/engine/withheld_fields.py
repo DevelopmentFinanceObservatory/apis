@@ -26,7 +26,7 @@ from typing import Any, Final, Protocol, TypeAliasType, cast, get_args
 from pydantic import BaseModel
 
 from dfo_apis.search.families.dataset_content import lookup_names
-from dfo_apis.search.models.doors import outcomes, request, response
+from dfo_apis.search.models import outcomes, request, response
 from dfo_apis.search.models.parts import asked, assumption, departure, envelope
 from dfo_apis.search.models.spec import (
     coverage,

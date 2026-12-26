@@ -111,7 +111,7 @@ def test_the_first_party_catalogue_serves_the_renderers_catalogue_to_the_refresh
         ROW_ENVELOPE_BYTES,
         ROW_LIMIT,
     )
-    from dfo_apis.presentation.doors.release import release_document
+    from dfo_apis.presentation.reads.release import release_document
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 
     principals = Principals(

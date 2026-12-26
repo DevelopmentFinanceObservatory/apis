@@ -21,7 +21,7 @@ returns `artifact_expired`. Revocation returns `snapshot_revoked` before expiry 
 A version the v1 records do not have answers from its `datasets.v2_version` row, its canonical
 Parquet and CSV listed as its files (`serving.builds.stored_v2`).
 
-Reads run on the surface's read executor (`dfo_apis.datasets.doors.deps`). Full capacity or
+Reads run on the surface's read executor (`dfo_apis.datasets.execution.deps`). Full capacity or
 shutdown returns retryable 503 `SnapshotBackpressure`. A broken executor logs and
 raises an error mapped to 500.
 
@@ -48,6 +48,10 @@ from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 # Register the route converter before building routes.
 from dfo_apis.datasets.frames.move_facts import stored_judged
 from dfo_apis.datasets.frames.output_options import derive_output_options
+from dfo_apis.datasets.models.manifest import (
+    FactsKey,
+    Manifest,
+)
 from dfo_apis.datasets.render.bundle import (
     stored_artifact_entry,
 )
@@ -70,10 +74,6 @@ from dfo_apis.datasets.versions.manifests.manifest import (
 )
 from dfo_apis.datasets.wire.capabilities import build_capabilities
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
-from dfo_apis.datasets.wire.models.manifest import (
-    FactsKey,
-    Manifest,
-)
 from dfo_apis.datasets.wire.records.artifact_delivery import LISTABLE_MEDIA_TYPES
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION

@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,
@@ -91,6 +91,7 @@ def test_buffered_definite_spec_gets_inline_observations_matching_coverage():
     result = run_pinned(
         resolve_async(
             _india_request(ResolveOptions(include_observations=True)),
+            identity_version="spec1",
             graph=graph,
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -138,6 +139,7 @@ def test_include_observations_defaults_off_without_extra_fetches(monkeypatch):
     result = run_pinned(
         resolve_async(
             _india_request(),
+            identity_version="spec1",
             graph=graph,
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -192,6 +194,7 @@ def test_include_observations_true_coverage_probe_also_uses_needs_dates_true(mon
     result = run_pinned(
         resolve_async(
             _india_request(ResolveOptions(include_observations=True)),
+            identity_version="spec1",
             graph=graph,
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -240,6 +243,7 @@ def test_buffered_observations_fetch_overlaps_slot_options_coverage_probe(monkey
                     include_observations=True, include_option_coverage=True
                 ),
             ),
+            identity_version="spec1",
             graph=FakeGraph(),
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(),
@@ -357,6 +361,7 @@ def test_sse_response_waits_on_the_eager_facet_fetch_not_on_the_trailing_one(mon
         obs_at: float | None = None
         async for ev in resolve_events(
             _india_request(ResolveOptions(include_observations=True)),
+            identity_version="spec1",
             graph=graph,
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -388,6 +393,7 @@ def test_resubmit_buffered_gets_inline_observations():
     base = run_pinned(
         resolve_async(
             _india_request(),
+            identity_version="spec1",
             graph=graph,
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -412,6 +418,7 @@ def test_resubmit_buffered_gets_inline_observations():
     r = run_pinned(
         resolve_async(
             resubmit_req,
+            identity_version="spec1",
             graph=graph,
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -431,6 +438,7 @@ def test_resubmit_sse_streams_trailing_observations_event():
     base = run_pinned(
         resolve_async(
             _india_request(),
+            identity_version="spec1",
             graph=graph,
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),

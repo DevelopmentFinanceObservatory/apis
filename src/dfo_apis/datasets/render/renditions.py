@@ -17,14 +17,14 @@ from dfo_apis.datasets.frames.frame_name import (
     STATISTICS_RENDERING_VALUE,
 )
 from dfo_apis.datasets.frames.groupby import SUMMED_READ_BY
+from dfo_apis.datasets.models.manifest import Manifest
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.runtime.config import Frame1DecodeSettings
+from dfo_apis.datasets.store_errors import StoredFrameUnreadable, read_stored_frame
 from dfo_apis.datasets.versions.storage.version_store import (
     current_rendering_keys,
     enriched_rendering_key,
 )
-from dfo_apis.datasets.wire.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
-from dfo_apis.datasets.wire.refusals.store_errors import StoredFrameUnreadable, read_stored_frame
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -296,7 +296,7 @@ def stored_frame_location(
     locations: Sequence[StoredArtifactLocation],
 ) -> StoredArtifactLocation | None:
     """The version's stored frame among `locations`: its canonical frame, else its frame1
-    document, else `None`. Read the bytes with `dfo_apis.datasets.wire.refusals.store_errors.read_stored_frame`
+    document, else `None`. Read the bytes with `dfo_apis.datasets.store_errors.read_stored_frame`
     and the location's media type."""
     canonical = next(
         (location for location in locations if is_canonical_frame_rendering(location.rendering)),
@@ -317,7 +317,7 @@ def stored_frame_sha256(
 ) -> str | None:
     """The frame hash (`dfo_frame_grammar.frame_sha256`) of a stored version, in this order:
     `recorded`, the hash on its record (`StoredVersion.frame_sha256`); else the hash of the
-    stored frame `read` returns, as `dfo_apis.datasets.wire.refusals.store_errors.read_stored_frame` reads it;
+    stored frame `read` returns, as `dfo_apis.datasets.store_errors.read_stored_frame` reads it;
     else, when `read` returns none, the digest of a frame1 document among `locations`, its
     links. Else `None`. `read` is called only when the record has no hash.
 

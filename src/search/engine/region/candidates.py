@@ -40,13 +40,13 @@ from dfo_apis.search.families.values.walked_members import (
     canonical_pin_bindings,
     sole_shared_value,
 )
-from dfo_apis.search.models.doors.request import (
-    Operation,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
+from dfo_apis.search.models.request import (
+    Operation,
+)
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
     omitted_observations,
@@ -78,6 +78,7 @@ from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degr
 from dfo_apis.search.runtime.errors import FamilyNotResolvableError, RoleSignatureError
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.search.scope.state import ScopeState
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
@@ -400,6 +401,7 @@ class _AlternatesRead(NamedTuple):
 def _materialise_alt_shapes(
     alternates: Sequence[_Alternate],
     *,
+    identity_version: IdentityVersion,
     places: Sequence[PlaceContext | UnsettledPlace],
     presence: ConsultedPresence | None = None,
     named_place_dcids: Sequence[str],
@@ -506,7 +508,12 @@ def _materialise_alt_shapes(
         )
 
     results: list[_Candidate] = []
-    facts = ElectionFacts(coverage=coverage, operations=operations, excluded=excluded)
+    facts = ElectionFacts(
+        identity_version=identity_version,
+        coverage=coverage,
+        operations=operations,
+        excluded=excluded,
+    )
     for alternate, unsettled, record in readable:
         with recording_degraded_reads(into=record):
             bindings = list(alternate.bindings)
@@ -522,6 +529,7 @@ def _materialise_alt_shapes(
                     alternate.shape,
                     with_where(bindings, read_at),
                     read_binding.entities(alternate.shape, read_at),
+                    identity_version=identity_version,
                     graph=graph,
                     sdmx=sdmx,
                     date_request=date_request,

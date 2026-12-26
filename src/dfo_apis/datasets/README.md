@@ -166,7 +166,7 @@ A `frame` of a dataset id alone, `{"spec_id": "spec_..."}` with 32 lowercase hex
 
 `GET /exports/{export_id}` admits every caller, reads the row, and answers 302 to a URL to the pinned copy signed for five minutes, named by the file name, with `Cache-Control: no-store`. It never renders. An unknown id refuses `not_found` (404). The first prepare, a repeat prepare and the link read one guard, so they cannot disagree: a version revoked since the export was prepared, or whose base version was, under the id it is recorded under, the id the request named or any served id bound to that id, refuses `snapshot_revoked` (410), and a quarantine of the named id or a served id bound to it refuses `identity_quarantined`, as every other file link does. A derived frame has its roots' data, so the guard covers each root of its recipe too.
 
-`licence_restrictions.json` beside the module is the licence deny-list, keyed by source ref, each value the reason its licence forbids redistribution. A source it names refuses `licence_not_redistributable` (403) at prepare, a repeat prepare included, and at the link, so listing a source withdraws its exports' links once the service is deployed with the list. The committed list is empty.
+`execution/licence_restrictions.json` is the licence deny-list, keyed by source ref, each value the reason its licence forbids redistribution. A source it names refuses `licence_not_redistributable` (403) at prepare, a repeat prepare included, and at the link, so listing a source withdraws its exports' links once the service is deployed with the list. The committed list is empty.
 
 ---
 

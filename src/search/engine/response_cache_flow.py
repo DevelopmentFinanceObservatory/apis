@@ -20,15 +20,15 @@ from typing import TYPE_CHECKING, Literal
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.fallback import Fallbacks
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.request import (
     ParsedInput,
     ResolveRequest,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.models.doors.response import (
+from dfo_apis.search.models.response import (
     ResolveResponse,
 )
-from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec_id import collects_offers, note_offers
 from dfo_apis.search.models.terms.dataset_ref import offered_refs
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document, without_scope_phrases
@@ -44,7 +44,7 @@ from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.durable_memo import MemoRequest
 from dfo_apis.search.runtime.response_cache import Lease, ResponseCache
 from dfo_apis.search.scope.state import ScopeIntake
-from dfo_apis.stores.specs.issued import issued_version
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
@@ -245,6 +245,7 @@ class CacheScope:
         cache: ResponseCache | None,
         *,
         request: ResolveRequest,
+        identity_version: IdentityVersion,
         start_ms: int,
         deadline: float,
         build_commit: str,
@@ -329,7 +330,7 @@ class CacheScope:
                 studio_routing=studio_routing,
                 row_identities=self._row_identities,
                 profile=answer_profile.current(),
-                identity_version=issued_version(),
+                identity_version=identity_version,
             )
             if self.active or durable is not None
             else None
@@ -341,7 +342,11 @@ class CacheScope:
             if isinstance(llm, LLM):
                 self._scope["thinking_level"] = llm.sampling_identity()["thinking_level"]
             self.durable = durable.start(
-                memo_scope(self._scope, route=request.input.studio_routing),
+                memo_scope(
+                    self._scope,
+                    route=request.input.studio_routing,
+                    identity_version=identity_version,
+                ),
                 query=request.input.query,
                 today=today,
                 mixer_verified=mixer_verified,
@@ -976,6 +981,7 @@ class PartMemoScope:
         build_commit: str,
         today: str,
         coverage: CoverageSnapshot,
+        identity_version: IdentityVersion,
         generation: GenerationProvider = UNKNOWN_GENERATION,
     ) -> None:
         self._memo = (
@@ -984,6 +990,7 @@ class PartMemoScope:
             else None
         )
         self._stamp = generation.stamp()
+        self._identity_version = identity_version
         conversion = current_conversion_catalogue()
         self._build_commit = build_commit
         self._today = today
@@ -1021,7 +1028,7 @@ class PartMemoScope:
             un_system_enabled=self._un_system_enabled,
             today=self._today,
             profile=answer_profile.current(),
-            identity_version=issued_version(),
+            identity_version=self._identity_version,
         )
 
     def lookup(self, key: str) -> RegionResult | None:

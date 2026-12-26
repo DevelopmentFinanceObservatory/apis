@@ -85,6 +85,7 @@ from dfo_apis.datasets.frames.party_totals import (
     open_party_roles,
 )
 from dfo_apis.datasets.identities.adapter import identity_composite
+from dfo_apis.datasets.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.datasets.runtime.config import container_memory_limit
 from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
 from dfo_apis.datasets.serving.builds.facts import (
@@ -130,7 +131,6 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
-from dfo_apis.datasets.wire.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants

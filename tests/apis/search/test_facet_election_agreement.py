@@ -288,6 +288,7 @@ def test_scope_bulk_path_names_the_served_facets_latest_period(
         result = asyncio.run(
             resolve_variable(
                 place_scope.DETECT_QUERY,
+                identity_version="spec1",
                 entities=[],
                 date_request=DateRequest(window=None, latest=True),
                 detect_query=place_scope.DETECT_QUERY,
@@ -717,13 +718,18 @@ def test_a_plan_and_a_mint_keep_a_member_by_one_dataset_test_before_they_rank():
     ]
     members = {sv: _dataset_member(_ELECTED)}
     pairs = in_elected_datasets(
-        plan_pairs(series, members=[sv], years=None, declared=NO_DECLARED_POLICIES), members
+        plan_pairs(
+            series, share_latest_year=False, members=[sv], years=None, declared=NO_DECLARED_POLICIES
+        ),
+        members,
     )
     assert isinstance(pairs, PairPlan)
     assert {f.provenance_id for s in pairs.served for f in s.group} == {_ELECTED}
     assert {f.provenance_id for f in pairs.probes[sv].candidates} == {_ELECTED}
 
-    unelected = plan_pairs(series, members=[sv], years=None, declared=NO_DECLARED_POLICIES)
+    unelected = plan_pairs(
+        series, share_latest_year=False, members=[sv], years=None, declared=NO_DECLARED_POLICIES
+    )
     assert in_elected_datasets(unelected, {sv: _dataset_member(None)}) is unelected
     assert {f.provenance_id for s in unelected.served for f in s.group} == {_OTHER}
 
@@ -1127,6 +1133,7 @@ def test_a_plan_and_a_mint_continue_a_series_with_its_estimates_alike(
             )
             for place in weo.PLACES
         ],
+        share_latest_year=False,
         members=[weo.GDP],
         years=TimeWindow(start_year=2016, end_year=end_year, include=list(include) or None),
         scope=scope,
@@ -1272,6 +1279,7 @@ def test_a_plan_continues_the_whole_selection_a_mint_serves(
             )
             for place in weo.PLACES
         ],
+        share_latest_year=False,
         members=[weo.GDP],
         years=TimeWindow(start_year=2016, end_year=end_year),
         scope=scope,

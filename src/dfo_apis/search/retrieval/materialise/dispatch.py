@@ -17,6 +17,7 @@ from dfo_apis.search.retrieval.materialise.results import (
 from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
 from dfo_apis.search.retrieval.materialise.standard import FacetBatch, standard_resolve
 from dfo_apis.search.runtime.errors import RoleEntityUnplaced
+from dfo_apis.stores.specs.issued import IdentityVersion
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.places.place import ConsultedPresence
@@ -30,6 +31,7 @@ def materialise(
     bindings: list[SlotBindingDraft],
     entities: Mapping[str, list[str]],
     *,
+    identity_version: IdentityVersion,
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     date_request: DateRequest | None = None,
@@ -94,6 +96,7 @@ def materialise(
         except RoleEntityUnplaced:
             return NoDataDraft(reason="role_incompatible")
     return standard_resolve(
+        identity_version=identity_version,
         shape=shape,
         bindings=bindings,
         entities=entities,

@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.doors.request import (
+from dfo_apis.search.models.request import (
     ParsedEntity,
     RawTextInput,
     ResolveOptions,
@@ -67,7 +67,11 @@ def _events(request: ResolveRequest) -> list[Any]:
         return [
             event
             async for event in resolve_events(
-                request, graph=e2e_graph_for(_VARIABLE), llm=_llm(), sdmx=_EMPTY_SDMX
+                request,
+                identity_version="spec1",
+                graph=e2e_graph_for(_VARIABLE),
+                llm=_llm(),
+                sdmx=_EMPTY_SDMX,
             )
         ]
 

@@ -40,6 +40,7 @@ from dfo_apis.datasets.frames.groupby import (
     roll_up_levels,
 )
 from dfo_apis.datasets.frames.reporter_checks import MemberCoverage
+from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render.collapse import (
     KEPT_AXIS_PREFIX,
     GroupbyCollapseRendering,
@@ -52,7 +53,6 @@ from dfo_apis.datasets.render.reshape import (
     reslice_chunks,
 )
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
-from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.output.formats import (
     frame_entity_columns,

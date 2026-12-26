@@ -9,6 +9,7 @@ from typing import cast
 from dfo_apis.datasets.admission.admission import RebuildFlights
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.frames.move_facts import coverage_key, facts_stamp
+from dfo_apis.datasets.models.manifest import Manifest
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.move_facts_sweep import SweptFiles
 from dfo_apis.datasets.serving.operations.store import NullOperationStore, OperationStore
@@ -16,7 +17,6 @@ from dfo_apis.datasets.serving.operations.task_client import NullTaskClient, Tas
 from dfo_apis.datasets.serving.operations.task_create_pool import InlineTaskCreates, TaskCreates
 from dfo_apis.datasets.serving.reads.persisted_responses import ServeDeps
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
-from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.records.versions import (
     HeadFence,
     HeadStore,

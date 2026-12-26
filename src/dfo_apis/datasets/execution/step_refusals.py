@@ -27,7 +27,7 @@ from dfo_apis.datasets.analysis.builds.divided_totals import (
 )
 from dfo_apis.datasets.analysis.builds.reader_words import period_word
 from dfo_apis.datasets.analysis.builds.tree import side_of, step_at, steps_running
-from dfo_apis.datasets.wire.shared_amounts import GROUP_TOTAL_REASON
+from dfo_apis.datasets.shared_amounts import GROUP_TOTAL_REASON
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
 
 # The verbs that name the column they group by in `by`.
