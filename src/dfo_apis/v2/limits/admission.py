@@ -5,11 +5,11 @@
 count of it (`SpendLedger.count`). Route 4 admits a question or parts as `answer`, whose daily
 count adds the answer's parts with its first reservation (`spend.RequestSpend`), and a `base`
 as `read-heavy`. Route 7 admits every options read as `read-heavy`, route 5 every definition
-post as `write`, and route 8 every version request as `build`
-(`runtime.DatasetsRuntime.admission`). The daily count of `build` adds one for each build a
-request starts, taken just before its job is written (`take_build`) and given back when the
-request writes none (`give_back_build`), so a stored version, a joined job and a refusal add
-nothing. Route 11 has no per-minute rate: `count_file` adds each
+post as `write`, and route 8 every version request by the minute alone as `read-heavy`
+(`runtime.DatasetsRuntime.admission`). The `build` class counts the builds a request starts, by
+the minute and by the day: `take_build` takes both just before the request writes its job, and
+`give_back_build` returns both when it writes none, so a stored version, a joined job and a
+refusal use neither. Route 11 has no per-minute rate: `count_file` adds each
 file redirect of an anonymous caller to its daily count, once the file's URL is signed.
 
 A daily count the store cannot write is skipped and the request is served, since a read is
@@ -17,7 +17,9 @@ answered without a row. Over a limit the request is refused: `429 rate_limited` 
 minute, `429 allowance_exhausted` for the day, with the `X-RateLimit-*` headers of the
 window that refused it. An admitted request's per-minute window is recorded on the request
 (`problems.record_rate_headers`), so every response from there on, a problem included, has
-its headers.
+its headers, except a `429` of a limit met later, which has the headers of that limit. A version
+request that starts a build so reports its `read-heavy` window, as one served a stored version
+does.
 
 `Admission.screen` refuses a caller before a route takes anything for it: `401
 unauthenticated` for a principal that fails its check, and `429 rate_limited` for an empty
@@ -134,17 +136,26 @@ class Admission:
             await asyncio.to_thread(self.ledger().count, caller, 1, metered_class=metered_class)
 
     def take_build(self, caller: V2Caller) -> date | None:
-        """Add the build a request is about to start to `caller`'s daily count, and return the
-        day that counted it, or `None` when the count was skipped. Blocks on the store.
+        """Take a per-minute `build` token for the build a request is about to start and add it
+        to `caller`'s daily count. Returns the day that counted it, or `None` when the daily
+        count was skipped. A refusal takes neither. Blocks on the store.
 
         Raises:
+            RateLimited: the caller's `build` bucket is empty.
             CountExhausted: the daily count is at its limit.
         """
-        return self.ledger().take(caller, 1, metered_class=BUILD_CLASS)
+        self.buckets.take(caller, BUILD_CLASS)
+        try:
+            return self.ledger().take(caller, 1, metered_class=BUILD_CLASS)
+        except BaseException:
+            self.buckets.give_back(caller, BUILD_CLASS)
+            raise
 
     def give_back_build(self, caller: V2Caller, day: date | None) -> None:
-        """Take off a build that `take_build` counted on `day` and the request did not start.
-        Blocks on the store."""
+        """Return the token of a build that `take_build` took and the request did not start, and
+        take the build off the daily count of `day`, the day `take_build` returned. Called once
+        for each `take_build` that returned. Blocks on the store."""
+        self.buckets.give_back(caller, BUILD_CLASS)
         if day is not None:
             self.ledger().give_back(caller, 1, day=day, metered_class=BUILD_CLASS)
 

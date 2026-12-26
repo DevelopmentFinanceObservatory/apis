@@ -1,9 +1,11 @@
 """The per-minute rate of a metered class, a token bucket kept in every instance.
 
 A caller's bucket for a class starts with the tier's per-minute limit in tokens (`x-limits` in
-the contract) and refills at that many tokens a minute. A request takes one token. With none
-left it answers `429 rate_limited`, with `Retry-After` until a token is back. Every answer
-reports the bucket in the `X-RateLimit-*` headers: the limit, the whole tokens left, and the
+the contract) and refills at that many tokens a minute. A request takes one token of its class,
+and a version request that starts a build one of `build` too, given back when it writes no job
+(`admission.Admission.take_build`). With none
+left it answers `429 rate_limited`, with `Retry-After` until a token is back. The
+`X-RateLimit-*` headers report a bucket: the limit, the whole tokens left, and the
 whole seconds until the bucket is full again. During a scale-out a caller can briefly pass the
 limit, since every instance keeps separate buckets.
 
@@ -87,6 +89,17 @@ class MinuteBuckets:
             RateLimited: the bucket is empty.
         """
         return self._window(caller, metered_class, take=False)
+
+    def give_back(self, caller: V2Caller, metered_class: str) -> None:
+        """Return a token `take` took to each of the caller's buckets of `metered_class`. A
+        bucket that has refilled meanwhile stays full, and an evicted one is full already."""
+        with self._lock:
+            for key in caller.count_keys:
+                bucket = (key, metered_class, caller.tier)
+                # A time already past reads as a full bucket (`_window`), so no token is added
+                # above the limit.
+                if (full_at := self._buckets.get(bucket)) is not None:
+                    self._buckets[bucket] = full_at - _MINUTE_NS
 
     def _window(self, caller: V2Caller, metered_class: str, *, take: bool) -> Window:
         limit = minute_limit(caller, metered_class)
