@@ -11,7 +11,8 @@ of periods, a list past `MAX_STEPS` entries or `MAX_STEPS_BYTES` bytes of canoni
 a value JSON cannot carry, each as `request_invalid` (400) with a pointer into `steps`, and
 writes nothing. A republish of identical frame bytes whose steps differ in a fact (inputs,
 operations, policies, parameters, units or counts) is refused as `publish_conflict` (409),
-even when the record's builder fails. A republish that differs only in labels is accepted.
+even when the record's builder fails. A republish that differs only in labels, or in the notes a
+run adds to explain itself, is accepted.
 """
 
 from __future__ import annotations
@@ -475,6 +476,67 @@ def test_a_republish_of_identical_bytes_with_other_step_facts_is_refused(
     record = read_record(store, subject_id=OPS_ID, content_version=OCV)
     assert record is not None
     assert served_steps(record) == steps
+
+
+def _sum(**params: object) -> dict[str, object]:
+    asked = {"group_by": ["time_period"], "leave_out": [{"column": "donor", "values": ["A", "B"]}]}
+    return {"id": "a3", "op": "aggregate", "input": "r1", "params": {**asked, **params}}
+
+
+def _counted(unranked: int, undeclared: int) -> dict[str, object]:
+    step = _rank("donor", counted="donor")
+    (gap,) = step["left_out"]  # ty: ignore[not-iterable]
+    counts = {"unranked_members": unranked, "undeclared_totals": undeclared}
+    return {**step, "left_out": [{**gap, **counts}]}
+
+
+@pytest.mark.parametrize(
+    ("stored", "repeated", "status"),
+    [
+        pytest.param(
+            _sum(left_out_without_figures=["B"]),
+            _sum(left_out_without_figures=[{"column": "donor", "values": ["B"]}]),
+            200,
+            id="absent-names-in-another-shape",
+        ),
+        pytest.param(
+            _sum(core_contributors=["A"]),
+            _sum(core_contributors=["A", "B"]),
+            200,
+            id="other-core-contributors",
+        ),
+        pytest.param(_sum(core_contributors=["A"]), _sum(), 200, id="no-core-contributors"),
+        pytest.param(_counted(3, 0), _counted(4, 1), 200, id="other-members-of-a-total"),
+        pytest.param(
+            _sum(core_contributors=["A"]),
+            _sum(core_contributors=["A"], group_by=["recipient"]),
+            409,
+            id="another-group-by",
+        ),
+        pytest.param(
+            _sum(),
+            _sum(leave_out=[{"column": "donor", "values": ["A"]}]),
+            409,
+            id="another-member-left-out",
+        ),
+    ],
+)
+def test_a_republish_may_state_other_notes_and_the_stored_ones_stand(
+    stored: dict[str, object], repeated: dict[str, object], status: int
+) -> None:
+    """A run's notes come from the wording and the code index of its day. A frame published again
+    under others is the same computation. What the caller asked is compared."""
+    store = FakeVersionRecordDatasetStore()
+    client = datasets_client(store)
+    first = publish(client, publish_body(steps=[*_RETRIEVED, stored]))
+    assert first.status_code == 200, first.text
+
+    response = publish(client, publish_body(steps=[*_RETRIEVED, repeated]))
+
+    assert response.status_code == status, response.text
+    record = read_record(store, subject_id=OPS_ID, content_version=OCV)
+    assert record is not None
+    assert served_steps(record) == [*_RETRIEVED, stored]
 
 
 @pytest.mark.parametrize(

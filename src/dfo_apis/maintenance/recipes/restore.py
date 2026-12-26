@@ -518,7 +518,8 @@ class RestoreRefusal(StrEnum):
 
 
 _RECIPE_COLUMNS = ("recipe", "normal_form_hash", "replay_key", "superseded_at")
-"""The `datasets.frame_recipe` columns `normalise-recipes` rewrites and a restore puts back."""
+"""The `datasets.frame_recipe` columns `normalise-recipes` and `rekey-left-out-recipes` rewrite
+and a restore puts back."""
 
 
 def run_restore_recipes(

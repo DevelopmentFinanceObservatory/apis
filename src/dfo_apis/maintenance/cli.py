@@ -597,8 +597,8 @@ computed from, and reports it as `roots_unreadable` once its version does not ha
 Once a pin includes `deflation_basis`, an image from before the basis refuses the recipe, since
 its frame grammar knows no such member. It reads the runtime database settings of both stores.
 
-`rekey-left-out-recipes [--dry-run]` runs by hand once per environment after the services move to
-an image whose replay keys hash what each `leave_out` name covered
+`rekey-left-out-recipes [--dry-run]` runs by hand in each environment once every apis and worker
+instance is on an image whose replay keys hash what each `leave_out` name covered
 (`dfo_analysis_engine.spec.recipe.left_out_coverage`), with `--dry-run` first. A row stored under
 the key without that coverage refuses a repeat write of its pair (`RecipeDiverges`). The task
 reads every `datasets.frame_recipe` row at `schema_version` 2 and, for each whose tree leaves
@@ -613,7 +613,9 @@ that leave members out, the count of each outcome, and `run_id`, null on a dry r
 when it leaves any row. A version 2 row it cannot read, or one that changes under the run, stops
 it with one `datasets_recipes_rekey_refused` line, nothing written and exit 1. `--dry-run` runs
 the same statements over a temporary copy, as `normalise-recipes --dry-run` does. A second run
-changes nothing. It reads the runtime database settings.
+rewrites only rows an older image stored since. A rollback to such an image needs each run
+restored first, and the next roll forward needs the task again (`deploy/README.md`). It reads the
+runtime database settings.
 
 `restore-recipes --run RUN_ID [--pair SPEC_ID@CONTENT_VERSION] [--force]` runs by hand to undo
 a `normalise-recipes` or `rekey-left-out-recipes` run, every row it rewrote or marked for an `--accept`, or the one row

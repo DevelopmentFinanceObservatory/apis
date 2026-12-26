@@ -175,6 +175,25 @@ StepUnit = SimpleUnit | ComposedStepUnit | None
 """The unit a step produces; `None` when the data declares none."""
 
 
+WITHOUT_FIGURES_PARAM = "left_out_without_figures"
+"""The parameter of an `aggregate` step that names those of its `leave_out` with no row among the
+rows it reads, in the form of `leave_out`: one name may have a row in one column and none in
+another. A sum with none has no such parameter."""
+
+CORE_CONTRIBUTORS_PARAM = "core_contributors"
+"""The parameter of an `aggregate` step that names, of its `leave_out`, those whose core
+contributions stay in the sum (`run.evaluate.CoreContributors`). A step's `kept` holds counts
+alone, and a reader needs to know whose money stays."""
+
+NOTE_PARAMS = frozenset({WITHOUT_FIGURES_PARAM, CORE_CONTRIBUTORS_PARAM})
+"""The parameters a run adds to its step to explain itself, which no caller asks for."""
+
+NOTE_COUNTS = frozenset({"unranked_members", "undeclared_totals"})
+"""The members of `LeftOut` a run counts by the declared members of party totals, which come
+from the code index of its day. Neither these nor `NOTE_PARAMS` tell one computation from
+another, so two runs of one frame may state other ones."""
+
+
 class LeftOut(_Step):
     """One data gap: why some data was left out, how many, and of what. A
     count of `pooled_entities` names the `role` whose parties it counts, and

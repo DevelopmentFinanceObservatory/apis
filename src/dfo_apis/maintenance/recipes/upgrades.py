@@ -558,16 +558,17 @@ class RolledBack(Exception):
 
 @dataclass(frozen=True)
 class Run:
-    """The id and start of one run of `normalise-recipes`, which each pre-image it writes
-    includes."""
+    """The id and start of one run of `normalise-recipes` or `rekey-left-out-recipes`, which
+    each pre-image it writes includes."""
 
     run_id: str
     run_at: datetime
 
 
 class SweptElsewhere(Exception):
-    """A row the run planned has schema version 2, or is missing, when the run locks
-    it: another run wrote it."""
+    """A row the run planned is not the one it read when the run locks it: it is missing,
+    `normalise-recipes` finds it at schema version 2, or `rekey-left-out-recipes` finds another
+    body. Another run or a request wrote it."""
 
     def __init__(self, pair: str) -> None:
         super().__init__(pair)

@@ -54,8 +54,8 @@ needs a migration of this table's rows, as `dfo_apis.maintenance.warning_backfil
 warnings of version rows. `read_recipe_with_warnings` reads a pair's recipe and every warning
 row of it in one transaction.
 
-`replay_key` hashes the recipe's normal form, its root dataset versions, and the execution
-identity. Two instances replaying one card mint the same frame pair, so one key identifies one
+`replay_key` hashes the recipe's normal form, what each member its sums leave out covered, its
+root dataset versions, and the execution identity. Two instances replaying one card mint the same frame pair, so one key identifies one
 frame. A write naming a key another pair uses raises `ReplayKeyHeld`. `supersede_replay`
 releases a pair's key, so a frame of the same computation stored under another pair can take
 it. The released recipe is still read by its pair.
@@ -588,7 +588,7 @@ def _stored_recipe(
     waits for a concurrent inserter to commit. Run the subsequent lookup in a separate statement,
     so under READ COMMITTED it sees the row that won, reading the pair's row and the live
     holder of the key in one snapshot. Recipe rows are never deleted, but `normalise-recipes`,
-    `restore-recipes` and `supersede_replay` can retire a row or rewrite its key between the
+    `rekey-left-out-recipes`, `restore-recipes` and `supersede_replay` can retire a row or rewrite its key between the
     insert and the lookup. A lookup that finds neither row inserts again. Version rows are
     never deleted, so the existence check cannot go stale before the insert.
     """

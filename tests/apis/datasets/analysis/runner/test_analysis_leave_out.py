@@ -1040,6 +1040,47 @@ def test_a_new_holder_keys_the_request_anew_and_a_sum_without_members_keeps_its_
     assert refused.value.code == "left_out_member_held"
 
 
+def test_a_new_holder_of_a_body_that_left_a_member_keys_the_request_anew() -> None:
+    """A stored list went without an agency of the United Kingdom, which the index has since moved
+    out, first under no one and then under France, whose row may then include it."""
+
+    def moved_under(parent: str | None) -> CodeIndex:
+        agency = PartyRow(dcid="UKOfficeA", kind="party", party_class="official", parent=parent)
+        return CodeIndex(
+            stamp=_INDEX.stamp,
+            declarations=tuple(_INDEX.declarations.values()),
+            codes=_INDEX.codes,
+            statvars=(),
+            parties=(*_index(bodies=()).parties.values(), agency),
+        )
+
+    frame = _flows(
+        _AGENCY,
+        ("country/GBR", "2024", 1.0),
+        ("UKOfficeA", "2024", 2.0),
+        ("country/FRA", "2024", 4.0),
+    )
+    stores = Stores()
+    listed = _listed(_sum(dataset(AID, AID_V1), ("origin", ["country/GBR"])), "origin")
+    ref = _run(stores, listed, frame, _IATI, index=_index(bodies=("UKOfficeA",))).evaluation.ref
+    pooled = _pooling(dataset(ref.spec_id, ref.content_version))
+    apart, under_france = (
+        prepare_analysis(
+            AnalysisRequest.model_validate({"tree": pooled}),
+            source=_reading(stores, frame, _IATI, moved_under(parent)),
+        ).key
+        for parent in (None, "country/FRA")
+    )
+
+    assert apart != under_france
+    assert _values(stores, _run(stores, pooled, frame, _IATI, index=moved_under(None))) == {
+        "2024": 4.0
+    }
+    with pytest.raises(AnalysisRefused) as refused:
+        _run(stores, pooled, frame, _IATI, index=moved_under("country/FRA"))
+    assert refused.value.code == "left_out_member_held"
+
+
 def test_a_code_named_with_its_dcid_prefix_is_the_code() -> None:
     stores = Stores()
     asked = [

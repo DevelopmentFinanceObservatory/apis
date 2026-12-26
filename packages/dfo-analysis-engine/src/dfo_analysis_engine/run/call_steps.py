@@ -41,6 +41,7 @@ from dfo_analysis_engine.spec.op_spec import (
     SumOfOpSpec,
 )
 from dfo_analysis_engine.spec.steps import (
+    WITHOUT_FIGURES_PARAM,
     LeftOut,
     Step,
     TotalMembers,
@@ -230,12 +231,6 @@ def _aggregate(
         unit=step_unit(result.resolved_unit, ratio=ratio),
         period_entities=result.period_entities,
     )
-
-
-WITHOUT_FIGURES_PARAM = "left_out_without_figures"
-"""The parameter of an `aggregate` step that names those of its `leave_out` with no row among the
-rows it reads, in the form of `leave_out`: one name may have a row in one column and none in
-another. A sum with none has no such parameter."""
 
 
 def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:

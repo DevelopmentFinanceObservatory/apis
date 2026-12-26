@@ -255,7 +255,7 @@ A restored row holds the body, hashes and `superseded_at` the run read, copied f
 
 ### Replay keys of recipes that leave members out
 
-`datasets-maintenance rekey-left-out-recipes` runs by hand, once per environment, after the first deploy whose image hashes what each `leave_out` name covered into a recipe's replay key. A recipe stored by an earlier image holds the key without that coverage, and a repeat write of its frame is refused until the row is re-keyed. The services can serve while it runs. Run the dry run first:
+`datasets-maintenance rekey-left-out-recipes` runs by hand in each environment, once every apis and worker instance is on an image that hashes what each `leave_out` name covered into a recipe's replay key. A recipe stored by an older image holds the key without that coverage, and the newer image refuses a repeat write of its frame until the row is re-keyed. An older image refuses a re-keyed row the same way, so do not run it while one still serves. The newer image can serve while it runs. Run the dry run first:
 
 ```sh
 gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
@@ -264,7 +264,9 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
   --wait --args=rekey-left-out-recipes
 ```
 
-The `datasets_recipes_rekeyed` line counts the rows and names the `run_id`. Before a rollback to an earlier image, run `restore-recipes,--run=$RUN_ID`, since that image computes the former keys. A recipe the newer image stored has no pre-image and keeps its key. The run exits 1 when it leaves a row, each named on a `datasets_recipe_rekey_skipped` line, or refuses to start on a row it cannot read (`datasets_recipes_rekey_refused`). A second run changes nothing.
+The `datasets_recipes_rekeyed` line counts the rows and names the `run_id`. Keep every `run_id`. The run exits 1 when it leaves a row, each named on a `datasets_recipe_rekey_skipped` line, or refuses to start on a row it cannot read (`datasets_recipes_rekey_refused`). A second run rewrites only rows an older image stored since, so run it again if one wrote after the first run.
+
+To roll back to an older image, run `restore-recipes,--run=$RUN_ID` for each re-key run immediately before the traffic move, since that image computes the former keys. A recipe the newer image stored itself has no pre-image and keeps its key, and the older image refuses to repeat it. After the next roll forward, run the re-key again, since the restore put the former keys back.
 
 ### Party-kind coverage after the services move
 
