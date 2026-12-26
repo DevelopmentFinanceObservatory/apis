@@ -204,24 +204,22 @@ def test_every_name_comes_from_the_environment_variables():
         )
     ]
     # Only one of the two maintenance updates runs per deployment. The compatibility check's
-    # updates and executions run in deploy_compatibility.sh.
-    # Eleven job update sites, twelve job executions, two service updates, two reads of the apis
-    # service, four traffic updates, and three reads each of the verify and held id check
-    # executions: two of its status and one of its task.
+    # updates and executions run in deploy_compatibility.sh, and the artefact checks and the
+    # search catalogue build in cloud_run_job.sh.
+    # Eleven job update sites, ten job executions, two service updates, two reads of the apis
+    # service and four traffic updates.
     assert Counter(targets) == {
-        "tasks list \\": 2,
-        'describe "${execution}" \\': 4,
         **{
             f'"${{{{ vars.{name} }}}}"': count
             for name, count in {
-                "JOB_DATASETS_MIGRATE": 3,
+                "JOB_DATASETS_MIGRATE": 2,
                 "JOB_PRESENTATION_MIGRATE": 2,
                 "JOB_DATASETS_MAINTENANCE": 6,
                 "JOB_DATASETS_REFERENCE_GATE": 1,
                 "JOB_ORIGIN_CATALOGUE": 1,
                 "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
                 "JOB_GRAPH_RELEASE": 4,
-                "JOB_SEARCH_CATALOGUE": 4,
+                "JOB_SEARCH_CATALOGUE": 2,
                 "SERVICE_WORKER": 1,
                 "SERVICE_APIS": 7,
             }.items()
@@ -244,10 +242,6 @@ def test_every_name_comes_from_the_environment_variables():
         (
             "Point the graph release job at the new image",
             "Ensure a compatible graph release is published",
-        ),
-        (
-            "Point the search catalogue job at the new image",
-            "Build the search catalogue on the new image",
         ),
     ],
 )
@@ -273,125 +267,262 @@ def test_the_build_fetches_the_public_spec_kit_without_a_credential():
     assert "secrets" not in _step("image").get("env", {})
 
 
-def test_search_catalogue_builds_on_the_new_image_before_traffic_moves():
-    """The build key includes the image's commit and a format bump starts an empty format
-    root, so the deploy runs the job once on the new image and waits for it, after the
-    origin catalogue and graph release it reads are ensured and before either service moves.
-    The job exits 0 on some runs that publish nothing, so a verify execution after it decides
-    whether a build is published; either failure stops the deploy."""
-    names = [step.get("name") for step in _steps()]
-    update = "Point the search catalogue job at the new image"
-    build = "Build the search catalogue on the new image"
-    executions = [
-        step.get("name")
-        for step in _steps()
-        if 'jobs execute "${{ vars.JOB_SEARCH_CATALOGUE }}"' in step.get("run", "")
-    ]
-    update_run = _named(update)["run"]
-    build_run = _named(build)["run"]
+_ORIGIN_CHECK = "Check the held ids and the origin catalogue"
+_RELEASE_CHECKS = "Check the graph release and the search catalogue"
+_ORIGIN = "Ensure a compatible origin catalogue is published"
+_GRAPH = "Ensure a compatible graph release is published"
+_START_SEARCH = "Start the search catalogue build on the new image"
+_WAIT_SEARCH = "Wait for the search catalogue build and verify it"
 
-    assert 'gcloud run jobs update "${{ vars.JOB_SEARCH_CATALOGUE }}"' in update_run
-    assert "--image=" in update_run
-    assert executions == [build]
-    run_job, verify_job = build_run.split("gcloud run jobs execute ")[1:]
-    assert "--wait" in run_job
-    assert "--async" not in run_job
-    assert "--args" not in run_job
-    assert "--async" in verify_job
-    assert "--wait" not in verify_job
-    assert "--args=-m,search.catalogue.verify" in verify_job
-    assert build_run.lstrip().startswith("set -euo pipefail")
-    assert (
-        names.index("Ensure a compatible origin catalogue is published")
-        < names.index("Ensure a compatible graph release is published")
-        < names.index(update)
-        < names.index(build)
-        < names.index("Stage the new revision with no traffic")
+
+def test_checks_then_builds_run_before_the_stage_and_the_search_verify_before_traffic():
+    """Every job a check or build runs on holds the new image first, both migrations have
+    applied before the held id check, the graph release and search catalogue jobs move only once
+    the origin catalogue they read is published, and the search catalogue is verified before the
+    worker and traffic move."""
+    names = [step.get("name") for step in _steps()]
+    order = [
+        "Run the datasets migration job",
+        "Run the presentation migration job",
+        "Point the origin catalogue candidate job at the new image",
+        _ORIGIN_CHECK,
+        _ORIGIN,
+        "Point the graph release job at the new image",
+        "Point the search catalogue job at the new image",
+        _RELEASE_CHECKS,
+        _GRAPH,
+        _START_SEARCH,
+        "Stage the new revision with no traffic",
+        "Fail on errors the candidate revision answered while warming",
+        _WAIT_SEARCH,
+        "Point the datasets worker at the new image",
+        "Move traffic to the candidate revision",
+    ]
+    assert [name for name in names if name in order] == order
+    assert _named(_WAIT_SEARCH)["env"]["BUILD"] == "${{ steps.search_build.outputs.execution }}"
+    assert _named(_START_SEARCH)["env"]["CHECKS"] == (
+        "${{ steps.origin_check.outputs.origin }} ${{ steps.release_checks.outputs.graph }}"
+        " ${{ steps.release_checks.outputs.search }}"
     )
 
 
-# A search catalogue job whose verify executions exit with the codes in `VERIFY_CODES`, in
-# order (`none` is a failure whose task has no exit code). Each `--async` verify start prints
-# a new execution name. An execution newer than all of them, `exec-newer`, is always listed,
-# with no exit code yet, as a scheduled run would be.
-_VERIFY_GCLOUD = """#!/bin/bash
+# Executions of jobs named by their module, or `build` without one. Each start takes the next
+# code of `CODE_<name>` (the last one again when they run out). `nostart` starts nothing, and
+# `none` fails with no exit code.
+_EXECUTIONS_GCLOUD = """#!/bin/bash
 args="$*"
-echo "$args" >> "$GCLOUD_LOG"
+last="${args##*--execution=}"; [ "$last" != "$args" ] || last="${args#*describe }"
 case "$args" in
-  *"executions list"*) echo exec-newer ;;
+  *"jobs execute"*)
+    case "$args" in
+      *held_digests*) name=held ;;
+      *origin_catalogue.build.verify*) name=origin ;;
+      *release.jobs.verify*) name=graph ;;
+      *search.catalogue.verify*) name=search ;;
+      *) name=build ;;
+    esac
+    n=$(grep -c "^start $name$" "$GCLOUD_LOG")
+    echo "start $name" >> "$GCLOUD_LOG"
+    var="CODE_$name"; read -r -a codes <<< "${!var:-0}"
+    code="${codes[$n]:-${codes[${#codes[@]}-1]}}"
+    [ "$code" != nostart ] || exit 1
+    echo "$name-$n-$code" ;;
+  *"executions describe"*)
+    last="${last%% *}"
+    echo "wait $last" >> "$GCLOUD_LOG"
+    [ "${last##*-}" = 0 ] && echo 2026-01-01T00:00:00Z,1 || echo 2026-01-01T00:00:00Z, ;;
   *"tasks list"*)
-    name="${args#*--execution=}"; name="${name%% *}"
-    code=$(cat "$STATE.$name"); [ "$code" = none ] || echo "$code" ;;
-  *"executions describe"*completionTime*) echo 2026-01-01T00:00:00Z ;;
-  *"executions describe"*succeededCount*)
-    name="${args#*describe }"; name="${name%% *}"
-    [ "$(cat "$STATE.$name")" = 0 ] && echo 1 || echo 0 ;;
-  *"--args=-m,search.catalogue.verify"*)
-    read -r -a codes <<< "$VERIFY_CODES"
-    n=$(cat "$STATE.n" 2>/dev/null || echo 0)
-    echo $((n + 1)) > "$STATE.n"
-    echo "${codes[$n]}" > "$STATE.verify-$n"
-    echo "verify-$n" ;;
-  *"jobs execute"*) echo run >> "$STATE.runs" ;;
+    last="${last%% *}"
+    [ "${last##*-}" = none ] || echo "${last##*-}" ;;
 esac
 """
 
 
-@pytest.mark.parametrize(
-    ("codes", "exit_code", "runs"),
-    [
-        ("0", 0, 1),
-        ("4 0", 0, 2),
-        ("4 4 0", 0, 3),
-        ("4 4 4", 1, 3),
-        ("1", 1, 1),
-        ("3", 1, 1),
-        ("4 5", 1, 2),
-        ("none", 1, 1),
-    ],
-    ids=[
-        "clean",
-        "one-retry",
-        "two-retries",
-        "mismatch-persists",
-        "refused",
-        "no-pointer",
-        "other-after-retry",
-        "no-exit-code",
-    ],
-)
-def test_the_search_catalogue_step_runs_the_job_again_only_when_verify_exits_4(
-    tmp_path: Path, codes: str, exit_code: int, runs: int
-):
-    """A release published after the job's run makes verify exit 4 (`release_mismatch`), and a
-    later run builds it, so the step runs the job and verify again, two more times at most.
-    Another exit stops it at once, and a mismatch after the last round fails the step."""
+def _run_executions(name: str, tmp_path: Path, **env: str):
+    """Runs a step's script with the deploy's cloud_run_job.sh and returns the run, the
+    executions it started and waited for in order, and its outputs."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "gcloud").write_text(_VERIFY_GCLOUD)
+    (bin_dir / "gcloud").write_text(_EXECUTIONS_GCLOUD)
     (bin_dir / "gcloud").chmod(0o755)
-    log = tmp_path / "gcloud.log"
-    log.touch()
-    script = re.sub(
-        r"\$\{\{[^}]*\}\}", "svc", _named("Build the search catalogue on the new image")["run"]
-    )
-
+    log, output, summary = (tmp_path / part for part in ("gcloud.log", "output", "summary"))
+    for file in (log, output, summary):
+        file.touch()
     ran = subprocess.run(
-        ["bash", "-c", script],
+        ["bash", "-c", _named(name)["run"]],
         env={
+            **dict.fromkeys(_named(name)["env"], "x"),
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "DEPLOY_SCRIPTS": str(_SCRIPT.parent),
             "GCLOUD_LOG": str(log),
-            "STATE": str(tmp_path / "state"),
-            "VERIFY_CODES": codes,
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": str(summary),
+            **env,
         },
         capture_output=True,
         text=True,
         check=False,
     )
+    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    return ran, log.read_text().splitlines(), outputs
 
-    assert ran.returncode == exit_code, ran.stderr
-    assert (tmp_path / "state.runs").read_text().count("run") == runs
-    assert ran.stdout.count("::warning::Verify found") == runs - 1
+
+@pytest.mark.parametrize(
+    ("held", "origin", "exit_code", "output"),
+    [
+        ("0", "0", 0, "0"),
+        ("3", "0", 0, "0"),
+        ("4", "0", 1, "0"),
+        ("5", "0", 1, "0"),
+        ("none", "0", 1, "0"),
+        ("nostart", "0", 1, "0"),
+        ("0", "1", 0, "1"),
+        ("0", "none", 0, "unread"),
+        ("0", "nostart", 0, "unread"),
+        (None, "0", 0, "0"),
+    ],
+    ids=[
+        "clean",
+        "held-stale",
+        "held-unchecked",
+        "held-alias-key",
+        "held-no-code",
+        "held-not-started",
+        "origin-unpublished",
+        "origin-no-code",
+        "origin-not-started",
+        "rollback",
+    ],
+)
+def test_the_held_id_and_origin_checks_start_together_and_keep_their_own_verdicts(
+    tmp_path: Path, held: str | None, origin: str, exit_code: int, output: str
+):
+    """Both checks start before the first wait, and both are waited for before the held id check
+    can stop the deploy. Stale held ids warn; a check that reports nothing is never a pass. A
+    rollback, `held` None, starts no held id check."""
+    ran, calls, written = _run_executions(
+        _ORIGIN_CHECK,
+        tmp_path,
+        ROLLBACK="true" if held is None else "false",
+        CODE_held=held or "5",
+        CODE_origin=origin,
+    )
+
+    assert ran.returncode == exit_code, ran.stdout + ran.stderr
+    assert written == {"origin": output}
+    started = ["start origin"] if held is None else ["start held", "start origin"]
+    assert [call for call in calls if call.startswith("start")] == started
+    assert calls[: len(started)] == started
+    assert bool((tmp_path / "summary").read_text()) is (held == "3")
+
+
+@pytest.mark.parametrize(
+    ("graph", "search", "outputs"),
+    [
+        ("0", "0", {"graph": "0", "search": "0"}),
+        ("4", "3", {"graph": "4", "search": "3"}),
+        ("none", "nostart", {"graph": "unread", "search": "unread"}),
+    ],
+    ids=["published", "unpublished", "unread"],
+)
+def test_the_graph_and_search_checks_start_together_and_leave_the_verdict_to_later_steps(
+    tmp_path: Path, graph: str, search: str, outputs: dict[str, str]
+):
+    ran, calls, written = _run_executions(
+        _RELEASE_CHECKS, tmp_path, CODE_graph=graph, CODE_search=search
+    )
+
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert written == outputs
+    assert calls[:2] == ["start graph", "start search"]
+
+
+@pytest.mark.parametrize(
+    ("checks", "codes", "exit_code", "overlaps"),
+    [
+        ("0 0 0", {}, 0, True),
+        ("0 0 0", {"build": "nostart"}, 0, True),
+        ("0 0 4", {"search": "4"}, 0, False),
+        ("0 4 0", {}, 0, False),
+        ("1 0 0", {}, 0, False),
+        ("0 0 unread", {}, 0, False),
+        ("  ", {}, 0, False),
+        ("0 0 3", {"build": "1", "search": "3"}, 1, False),
+        ("0 0 3", {"build": "nostart"}, 0, False),
+        ("0 0 3", {"search": "none"}, 1, False),
+    ],
+    ids=[
+        "all-published",
+        "build-not-started",
+        "other-release",
+        "graph-rebuilt",
+        "origin-rebuilt",
+        "search-unread",
+        "no-outputs",
+        "nothing-loadable",
+        "another-run-published",
+        "verify-unread",
+    ],
+)
+def test_the_search_build_overlaps_the_stage_only_over_a_published_catalogue(
+    tmp_path: Path, checks: str, codes: dict[str, str], exit_code: int, overlaps: bool
+):
+    """A candidate staged over an empty root answers 503 on the catalogue route, so without
+    three clean checks the step waits for the build and a loadable catalogue."""
+    ran, calls, outputs = _run_executions(
+        _START_SEARCH,
+        tmp_path,
+        CHECKS=checks,
+        **{f"CODE_{name}": code for name, code in codes.items()},
+    )
+
+    assert ran.returncode == exit_code, ran.stdout + ran.stderr
+    assert (calls == ["start build"]) is overlaps
+    assert ("start search" in calls) is not overlaps
+    started = codes.get("build") != "nostart"
+    assert outputs["execution"] == (f"build-0-{codes.get('build', '0')}" if started else "")
+
+
+@pytest.mark.parametrize(
+    ("build", "codes", "exit_code", "reruns"),
+    [
+        ("first-0", "0", 0, 0),
+        ("first-1", "0", 0, 0),
+        ("", "0", 0, 0),
+        ("first-0", "4 0", 0, 1),
+        ("first-0", "4 4 0", 0, 2),
+        ("first-0", "4 4 4", 1, 2),
+        ("first-0", "1", 1, 0),
+        ("first-0", "4 5", 1, 1),
+        ("first-0", "none", 1, 0),
+        ("first-0", "nostart", 1, 0),
+    ],
+    ids=[
+        "clean",
+        "build-failed",
+        "build-not-started",
+        "one-retry",
+        "two-retries",
+        "mismatch-persists",
+        "refused",
+        "other-after-retry",
+        "no-exit-code",
+        "verify-not-started",
+    ],
+)
+def test_the_search_catalogue_step_runs_the_job_again_only_when_verify_exits_4(
+    tmp_path: Path, build: str, codes: str, exit_code: int, reruns: int
+):
+    """The step waits for the build the earlier step started, and verify decides whatever that
+    build's status. A release published after the build makes verify exit 4
+    (`release_mismatch`), and a later run builds it, so the step runs the job and verify again,
+    two more times at most. Another exit stops it at once."""
+    ran, calls, _ = _run_executions(_WAIT_SEARCH, tmp_path, BUILD=build, CODE_search=codes)
+
+    assert ran.returncode == exit_code, ran.stdout + ran.stderr
+    assert calls[0] == (f"wait {build}" if build else "start search")
+    assert calls.count("start build") == reruns
+    assert calls.count("start search") == reruns + 1
 
 
 def test_the_scheduled_origin_catalogue_job_moves_to_the_new_image_right_after_traffic():
@@ -401,7 +532,7 @@ def test_the_scheduled_origin_catalogue_job_moves_to_the_new_image_right_after_t
     names = [step.get("name") for step in _steps()]
     candidate = 'gcloud run jobs {} "${{{{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}}}"'
     point_candidate = "Point the origin catalogue candidate job at the new image"
-    ensure = "Ensure a compatible origin catalogue is published"
+    ensure = _ORIGIN
     point_scheduled = "Point the scheduled jobs at the staged revision's image"
     move = "Move traffic to the candidate revision"
 
@@ -425,26 +556,32 @@ def test_the_scheduled_origin_catalogue_job_moves_to_the_new_image_right_after_t
 _FAKE_GCLOUD = """#!/bin/bash
 echo "$*" >> "$GCLOUD_LOG"
 case "$*" in
-  *dfo_data_tools.release.jobs.verify*)
-    statuses=($VERIFY_STATUSES)
-    exit "${statuses[$(($(grep -c dfo_data_tools.release.jobs.verify "$GCLOUD_LOG") - 1))]}" ;;
+  *verify*) exit "$VERIFY_STATUS" ;;
+  *) exit "$BUILD_STATUS" ;;
 esac
 """
 
 
 @pytest.mark.parametrize(
-    ("verify_statuses", "status", "executions"),
+    ("name", "build_status", "verify_status", "status", "executions"),
     [
-        ("0", 0, ["verify"]),
-        ("3 0", 0, ["verify", "build", "verify"]),
-        ("1 1", 1, ["verify", "build", "verify"]),
+        (_ORIGIN, 0, 0, 0, ["build", "verify"]),
+        (_ORIGIN, 1, 0, 1, ["build"]),
+        (_ORIGIN, 0, 1, 1, ["build", "verify"]),
+        (_GRAPH, 0, 0, 0, ["build", "verify"]),
+        (_GRAPH, 1, 0, 1, ["build"]),
+        (_GRAPH, 0, 1, 1, ["build", "verify"]),
     ],
-    ids=["opens", "builds-then-opens", "still-refused"],
 )
-def test_the_graph_release_step_verifies_builds_once_and_verifies_again(
-    tmp_path: Path, verify_statuses: str, status: int, executions: list[str]
+def test_a_build_step_builds_once_then_verifies(
+    tmp_path: Path,
+    name: str,
+    build_status: int,
+    verify_status: int,
+    status: int,
+    executions: list[str],
 ):
-    """A failed verify runs one build, and a second failed verify stops the deploy."""
+    """A failed build, or a failed verify of what it published, stops the deploy."""
     gcloud = tmp_path / "bin" / "gcloud"
     gcloud.parent.mkdir()
     gcloud.write_text(_FAKE_GCLOUD)
@@ -452,16 +589,15 @@ def test_the_graph_release_step_verifies_builds_once_and_verifies_again(
     log = tmp_path / "gcloud.log"
     log.touch()
     # The step, with workflow expressions filled in as Actions would.
-    step = re.sub(
-        r"\$\{\{[^}]*\}\}", "dev", _named("Ensure a compatible graph release is published")["run"]
-    )
+    step = re.sub(r"\$\{\{[^}]*\}\}", "dev", _named(name)["run"])
 
     ran = subprocess.run(
         ["bash", "-c", step],
         env={
             "PATH": f"{gcloud.parent}:/usr/bin:/bin",
             "GCLOUD_LOG": str(log),
-            "VERIFY_STATUSES": verify_statuses,
+            "BUILD_STATUS": str(build_status),
+            "VERIFY_STATUS": str(verify_status),
         },
         capture_output=True,
         text=True,
@@ -470,10 +606,7 @@ def test_the_graph_release_step_verifies_builds_once_and_verifies_again(
 
     assert ran.returncode == status, ran.stderr
     calls = log.read_text().splitlines()
-    assert [
-        "verify" if "--args=-m,dfo_data_tools.release.jobs.verify" in call else "build"
-        for call in calls
-    ] == executions
+    assert ["verify" if "verify" in call else "build" for call in calls] == executions
     assert all(call.startswith("run jobs execute") and "--wait" in call for call in calls)
 
 
@@ -603,11 +736,12 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
     latest revision again without the tag, then check the released image serves."""
     names = [step.get("name") for step in _steps()]
 
-    assert names[-17:] == [
+    assert names[-18:] == [
         "Check the store can still take the rollback target",
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
         "Fail on errors the candidate revision answered while warming",
+        _WAIT_SEARCH,
         "Check the store can take the rollback target before traffic moves",
         "Point the datasets worker at the new image",
         "Move traffic to the candidate revision",
@@ -941,7 +1075,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 36
+    assert len(later) == 38
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     forward = " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
     for step in later:
@@ -960,7 +1094,8 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
                 "Point the datasets migration job at the new image": forward,
                 "Run the datasets migration job": forward,
                 "Point the presentation migration job at the new image": forward,
-                "Check stored names and held ids against the new image's identity rules": forward,
+                _ORIGIN: " && steps.origin_check.outputs.origin != '0'",
+                _GRAPH: " && steps.release_checks.outputs.graph != '0'",
                 "Run the presentation migration job": forward,
             }.get(step.get("name"), "")
             assert step["if"] == guard, step
@@ -1005,7 +1140,7 @@ _MOVE = "Move traffic to the candidate revision"
         ),
         (
             "Point the search catalogue job at the new image",
-            "Build the search catalogue on the new image",
+            _RELEASE_CHECKS,
         ),
     ],
 )
@@ -1274,7 +1409,7 @@ def test_the_datasets_worker_moves_after_the_probe_and_before_traffic():
     names = [step.get("name") for step in _steps()]
 
     assert (
-        names.index("Fail on errors the candidate revision answered while warming") + 2
+        names.index("Fail on errors the candidate revision answered while warming") + 3
         == names.index("Point the datasets worker at the new image")
         == names.index("Move traffic to the candidate revision") - 1
     )
