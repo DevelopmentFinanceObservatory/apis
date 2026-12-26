@@ -24,7 +24,8 @@
   with no `Preference-Applied`. `Prefer: wait=0` asks for no wait: the route answers the job
   once it is dispatched, with `Preference-Applied: wait=0`. A failed job answers its problem.
   A build runs inline only while the request waits, and one still running as the wait ends, on
-  any exit of the route, goes to the worker (`builds.end_inline`).
+  any exit of the route, goes to the worker (`builds.end_inline`). A build that finds no slot free
+  goes there too, and a request with no open wait left answers its job at once.
   Before any of that past the dataset id and the caller, it admits the request as `read-heavy`
   (`admission.Admission.admit`), taking a token of the caller's per-minute rate or answering
   `429 rate_limited` with `Retry-After`, and adding nothing to its daily count. The `build`
@@ -142,7 +143,7 @@ from dfo_apis.v2.builds import (
     serving_release,
 )
 from dfo_apis.v2.caching import CacheClass, cached_response
-from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.frame_timing import frame_timing
@@ -187,7 +188,7 @@ from dfo_apis.v2.versions import (
     version_unknown,
     wire_time,
 )
-from dfo_apis.v2.work import blocking, page_handler, wait_slot
+from dfo_apis.v2.work import blocking, page_handler
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -374,9 +375,8 @@ def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None
 
 
 def _open_wait(runtime: DatasetsRuntime, caller: V2Caller) -> AbstractContextManager[bool]:
-    """The caller's open wait, in the wait class or the legacy waits as `wait_slot` takes it,
-    yielding whether one was free. It refuses nothing where `wait_slot` refuses a full wait
-    class."""
+    """The caller's open wait, in the wait class or the legacy waits, yielding whether one was
+    free."""
     admission = current_classes()
     if admission is None:
         return runtime.waits.holding(caller.key)
@@ -446,15 +446,10 @@ def datasets_router(
 
         def hold_wait() -> float | None:
             # The wait opens before the job exists, so only a request that waits builds inline.
-            # A signed-in request with no free wait goes to the worker; an anonymous one meets
-            # the wait class's refusal.
+            # The build of a request with no free wait goes to the worker.
             nonlocal held
             if not background and deadline is not None and time.monotonic() < deadline:
-                held = waiting.enter_context(
-                    wait_slot(runtime.waits, caller)
-                    if caller.tier is Tier.ANONYMOUS
-                    else _open_wait(runtime, caller)
-                )
+                held = waiting.enter_context(_open_wait(runtime, caller))
             return deadline if held else None
 
         try:
