@@ -87,6 +87,7 @@ from dfo_analysis_engine.kernel.common import (
     validate_entity_columns,
 )
 from dfo_analysis_engine.verbs.aggregate import refuse_untyped_code_groups
+from dfo_analysis_engine.verbs.side_read import SideRead, described, same_names
 from dfo_analysis_engine.vocabulary.time_grain import span_label
 from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
 
@@ -211,7 +212,8 @@ class GrowthResult:
     `len(entity_growths)` they make every entity in the narrowed input.
     `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
-    None when no cell names any beside the member it shows.
+    None when no cell names any beside the member it shows. `reads` has the rows inside the window
+    of the entities computed.
     """
 
     frame: Frame
@@ -226,6 +228,7 @@ class GrowthResult:
     exclusions: Exclusions = field(default_factory=Exclusions)
     entities_left_out: dict[ExclusionReason, int] = field(default_factory=dict)
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
 
 
 def _indices(positions: Iterable[int]) -> pa.Array:
@@ -499,4 +502,11 @@ def run_growth(
             if count
         },
         reporter_cells=reporter_cells,
+        reads=(
+            SideRead(
+                slot="frame_ref",
+                rows=described(frame, computed_rows),
+                names=same_names(entity_by),
+            ),
+        ),
     )

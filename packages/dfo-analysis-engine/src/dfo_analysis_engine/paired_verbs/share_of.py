@@ -135,6 +135,7 @@ from dfo_analysis_engine.paired_verbs.two_sided import (
     split_keys,
     sum_side,
 )
+from dfo_analysis_engine.verbs.side_read import SideRead, same_names
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 
 
@@ -372,6 +373,7 @@ class ShareOfResult:
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
 
     @property
     def dropped_key_count(self) -> int:
@@ -650,6 +652,20 @@ def run_share_of(
     )
     numerator_pooled = numerator.pooled_over(pairing.matched)
     denominator_pooled = denominator.pooled_over(pairing.matched_denominator)
+    reads = (
+        numerator.read(
+            pairing.matched,
+            frame=numerator_frame,
+            slot="frame_ref",
+            names=same_names(numerator_by, keeps_variable=False),
+        ),
+        denominator.read(
+            pairing.matched_denominator,
+            frame=denominator_frame,
+            slot="denominator_frame_ref",
+            names=dict(zip(denominator_columns, numerator_by, strict=False)),
+        ),
+    )
     numerator_members = numerator.members(pairing.matched, overlapping=overlapping_reporters)
     denominator_members = denominator.members(
         pairing.matched_denominator, overlapping=overlapping_reporters
@@ -748,6 +764,7 @@ def run_share_of(
         reporters_summed=reporters_of(numerator_members, denominator_members),
         summed_reporters=summed_sets_of(numerator_members, denominator_members),
         reporter_cells=reporter_cells,
+        reads=reads,
     )
 
 

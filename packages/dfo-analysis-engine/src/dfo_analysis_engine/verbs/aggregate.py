@@ -118,6 +118,7 @@ from dfo_analysis_engine.verbs.leave_out import (
     without_listed,
     without_members,
 )
+from dfo_analysis_engine.verbs.side_read import SideRead, same_names
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED
 from dfo_analysis_engine.vocabulary.sums import summed_total
 from dfo_analysis_engine.vocabulary.time_grain import span_label
@@ -479,7 +480,7 @@ class AggregateResult:
     `leaving_out` is what `leave_out` took out of the sum, None without one. The
     coverage counts then describe the whole's groups, less those of members named on a
     `group_by` column, and `group_summaries` the result's.
-    `reduced_rows` are the rows the reduction read, once every other was left out.
+    `reads` has the rows the reduction read, once every other was left out.
     """
 
     frame: Frame
@@ -504,7 +505,7 @@ class AggregateResult:
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
     leaving_out: LeavingOut | None = field(default=None, metadata={NOT_A_FACT: True})
-    reduced_rows: pa.Table | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
 
 
 def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
@@ -533,6 +534,15 @@ class CheckedAggregateInput:
     exclusions: Exclusions
     whole: pa.Table
     leaving_out: LeavingOut | None = None
+
+    def read(self, group_by: Sequence[str]) -> SideRead:
+        """What a sum by `group_by` reads of the input."""
+        return SideRead(
+            slot="frame_ref",
+            rows=self.table,
+            names=same_names(group_by),
+            left_out=() if self.leaving_out is None else self.leaving_out.members,
+        )
 
 
 def checked_aggregate_input(
@@ -867,7 +877,7 @@ def reduce_aggregate(
         leaving_out=None
         if checked.leaving_out is None
         else replace(checked.leaving_out, groups_left_empty=grid.groups_left_empty),
-        reduced_rows=table,
+        reads=(checked.read(key_columns),),
     )
 
 

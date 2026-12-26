@@ -22,12 +22,19 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import asdict
 from functools import cache
 from typing import Any
 
 from dfo_analysis_engine.run.evaluate import REPLAYED, CoreContributors, data_roots
 from dfo_analysis_engine.spec.recipe import left_out_coverage
-from dfo_analysis_engine.verbs.leave_out import Covered, Covers, LeavingOut, with_coverage
+from dfo_analysis_engine.verbs.leave_out import (
+    Covered,
+    Covers,
+    LeavingOut,
+    judged_cells,
+    with_coverage,
+)
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
 from dfo_apis.datasets.analysis.runner.planning import PlannedRoot, leave_out_entries
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -248,44 +255,45 @@ def moved_roots(planned: Sequence[PlannedRoot], resolved: Sequence[ResolvedRoot]
 def holders_digest(
     working: Mapping[str, Any], resolved: Sequence[ResolvedRoot], *, codes: CodeIndex | None
 ) -> str | None:
-    """The sha256 of what may hold each member the tree `working` leaves out, and of the class
-    of each party it covers, and whether the index lists it, at the sum that leaves it out and
-    at every node above, which may pool a column that sum lists. `None` where no node is checked
-    for them. All decide refusals alone, so the op-spec leaves them out (`Covered`) and the request key has them
-    (`answers.request_key`)."""
+    """The sha256 of what `codes` says of each cell the engine judges for a member the tree
+    `working` leaves out (`judged_cells`), at the sum that leaves it out and at every node above,
+    which may pool a column that sum lists. `None` where no node is checked. What may hold a cell,
+    its class and whether the index lists it decide refusals alone, so the op-spec leaves them out
+    (`Covered`) and the request key has them (`answers.request_key`)."""
     for_roots = left_out_covers(codes, resolved)
     if for_roots is None:
         return None
-    held: list[object] = []
+    judged: list[object] = []
 
-    def walk(node: Mapping[str, Any]) -> list[tuple[str, str]]:
-        """Record what `node` is checked for, and return each `(column, name)` left out at or
-        under it."""
+    def walk(node: Mapping[str, Any]) -> list[tuple[str, str, frozenset[str]]]:
+        """Record what `node` is checked for, and return each member left out at or under it:
+        its column, its name and the cells the op-spec says it covers."""
         if "root" in node:
             return []
-        below = [name for _, child in sorted(node["inputs"].items()) for name in walk(child)]
+        below = [one for _, child in sorted(node["inputs"].items()) for one in walk(child)]
         own = [
-            (column, value)
+            (column, value, frozenset(covered[value]["refs"]))
             for entry in leave_out_entries(_parameters(node))
             if isinstance(column := entry.get("column"), str)
-            and isinstance(values := entry.get("values"), list)
-            for value in values
-            if isinstance(value, str)
+            and isinstance(covered := entry.get("covered"), dict)
+            for value in entry["values"]
         ]
-        named = [*own, *below]
-        if named and not node.get(REPLAYED):
+        left_out = [*own, *below]
+        if left_out and not node.get(REPLAYED):
             covers = for_roots(data_roots(node))
-            for column, value in named:
-                covered = covers(column, value)
-                classes = sorted(covered.classes.items())
-                unlisted = ["unlisted"] if covered.unlisted else []
-                held.append([column, value, sorted(covered.held_by), classes, *unlisted])
-        return named
+            judged.extend(
+                [column, cell, asdict(held)]
+                for column, member, covered in left_out
+                for cell, held in judged_cells(column, member, covered, covers)
+            )
+        return left_out
 
     walk(working)
-    if not held:
+    if not judged:
         return None
-    return hashlib.sha256(json.dumps(held, separators=(",", ":")).encode()).hexdigest()
+    # `sorted` gives each set of cells one order.
+    text = json.dumps(judged, default=sorted, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def _datasets_read(index: CodeIndex, roots: Sequence[ResolvedRoot]) -> frozenset[str]:

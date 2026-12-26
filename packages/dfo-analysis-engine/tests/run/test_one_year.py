@@ -137,6 +137,12 @@ _STEADY: tuple[_Row, ...] = (
     ("dcid:USA", "dcid:TCD", "2024", 9.0),
     ("dcid:USA", "dcid:TCD", "2025", 8.0),
 )
+_BOTH_CHANGES = _change(_BY_RECIPIENT, _RECIPIENT)
+_REGION: tuple[_Row, ...] = (
+    ("dcid:GAVI", "dcid:AFR", "2024", 40.0),
+    ("dcid:USA", "dcid:AFR", "2024", 120.0),
+    ("dcid:USA", "dcid:AFR", "2025", 85.0),
+)
 
 
 @pytest.mark.parametrize(
@@ -292,6 +298,21 @@ _STEADY: tuple[_Row, ...] = (
             {_DONOR: _PER_RECIPIENT},
             id="a-filtered-change-over-the-total-of-all",
         ),
+        *(
+            pytest.param(
+                {
+                    "op_spec": {"verb": verb, "parameters": {"numerator_by": by}},
+                    "inputs": {"frame_ref": _BOTH_CHANGES, "denominator_frame_ref": below},
+                },
+                _flows(*_ROWS, *_REGION, kinds={"dcid:AFR": "total"}),
+                {_DONOR: _PER_RECIPIENT},
+                id=f"{verb}-without-the-total-its-{side}-dropped",
+            )
+            for verb, side, by, below in (
+                ("quotient_of", "numerator", [], _KENYA_CHANGE),
+                ("share_of", "denominator", [_RECIPIENT], _BOTH_CHANGES),
+            )
+        ),
     ],
 )
 def test_a_change_states_the_members_with_a_figure_in_one_year(
@@ -384,6 +405,42 @@ def test_the_end_is_latest_by_the_years_the_source_reports_not_those_read(
 
     assert entries is not None
     assert [entry.end_is_latest for entry in entries] == [end_is_latest]
+
+
+@pytest.mark.parametrize(
+    ("purposes", "stated"),
+    [(["health", "education"], False), (["education"], None)],
+    ids=["every-variable", "one-of-two"],
+)
+def test_a_year_that_may_be_that_of_a_variable_not_read_is_not_stated(
+    purposes: list[str], stated: bool | None
+) -> None:
+    """The sources report 2026 for one of the two purposes, which only the caller knows."""
+    kind = f"{_DONOR}_party_kind"
+    frame = Frame.build(
+        role_keys=["stat_var_purpose", _DONOR, kind],
+        rows=[
+            {
+                "stat_var": "dcid:X",
+                "stat_var_purpose": purpose,
+                "time_period": year,
+                "value": 1.0,
+                _DONOR: donor,
+                kind: "party",
+            }
+            for purpose in ("health", "education")
+            for donor, year in (("dcid:A", "2024"), ("dcid:A", "2025"), ("dcid:B", "2024"))
+        ],
+    )
+    kept = {"kind": "category_match", "column": "stat_var_purpose", "values": purposes}
+
+    entries = _entries(
+        _change(_sum(_step("filter", _ROOT_NODE, predicates=[kept]))), frame, newest_year=2026
+    )
+
+    assert entries
+    assert entries[0].end_is_latest is stated
+    assert ("end_is_latest" in entries[0].model_dump(mode="json")) == (stated is not None)
 
 
 @pytest.mark.parametrize(

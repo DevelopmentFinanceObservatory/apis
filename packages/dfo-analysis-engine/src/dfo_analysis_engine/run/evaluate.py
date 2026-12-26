@@ -84,25 +84,21 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (
     WINDOW_BOUNDS,
     AggregateOpSpec,
-    CompareOpSpec,
-    JoinOpSpec,
     OpSpecRequestVariant,
     OrderedThresholdPredicateRequest,
     ParameterInvalid,
     Populations,
-    QuotientOfOpSpec,
     RelativeYear,
     RollingRef,
-    ShareOfOpSpec,
-    SumOfOpSpec,
     WindowRolling,
 )
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populations
-from dfo_analysis_engine.spec.steps import Step, TotalMembers
+from dfo_analysis_engine.spec.steps import CORE_CONTRIBUTORS_PARAM, Step, TotalMembers
 from dfo_analysis_engine.verbs.aggregate import AggregateResult
 from dfo_analysis_engine.verbs.growth import GrowthResult
-from dfo_analysis_engine.verbs.leave_out import NO_HOLDERS, Covers, LeavingOut
+from dfo_analysis_engine.verbs.leave_out import Covers, LeavingOut
+from dfo_analysis_engine.verbs.side_read import same_names
 
 __all__ = [
     "REPLAYED",
@@ -144,10 +140,6 @@ type CoreContributors = Callable[[LeavingOut], Sequence[str]]
 """Of the members a sum left out, by the names the call gives them, those whose core
 contributions stay in the figures of the multilateral organisations the sum still adds. The
 caller reads it from its code index, which the engine cannot."""
-
-CORE_CONTRIBUTORS_PARAM = "core_contributors"
-"""The parameter of an `aggregate` step that names them, beside `leave_out`. A step's `kept`
-holds counts alone, and a reader needs to know whose money stays."""
 
 
 def _with_core_contributors(step: Step | None, members: Sequence[str]) -> Step | None:
@@ -668,17 +660,14 @@ class _Walk:
                 total_members=None
                 if self.policy.total_members is None
                 else self.policy.total_members(data_roots(node)),
-                covers=NO_HOLDERS
-                if node.get(REPLAYED) is True
-                else None
-                if self.policy.covers is None
-                else self.policy.covers(data_roots(node)),
+                covers=None if self.policy.covers is None else self.policy.covers(data_roots(node)),
+                replayed=node.get(REPLAYED) is True,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:
                 refused.roots = tuple(sorted(set(_root_indices(node))))
             raise
-        changes = _kept_changes(below, built, call)
+        changes = _kept_changes(below, call)
         if not reads_sums:
             sums = ()
         elif isinstance(call.result, AggregateResult) and isinstance(built, AggregateOpSpec):
@@ -745,79 +734,24 @@ class _Walk:
             ref=ref,
             sums=sums,
             roots=tuple(dict.fromkeys(self.roots[index].read for index in sorted(read_roots))),
+            root_rows=[self.roots[index].input.frame.table for index in sorted(read_roots)],
             newest_year=None if newest is None else newest(read_roots),
         )
         return place, self.changes[place]
 
 
-@dataclass(frozen=True, kw_only=True)
-class _Side:
-    """What a step reads of one input: the `slot`, the `entity` its rows are bound to, and the
-    column of the step's result that `names` gives each input column its rows are matched by,
-    None where the result keeps the input's columns under their own names."""
-
-    slot: str
-    entity: Mapping[str, str] = field(default_factory=dict)
-    names: Mapping[str, str] | None = None
-
-
-def _sides_read(op_spec: OpSpecVariant) -> tuple[_Side, ...]:
-    """The sides `op_spec` reads. Its result takes its columns from one side, a `compare`'s
-    `right_frame_ref` and any other's `frame_ref`, and matches the other side by the columns
-    the op-spec pairs, or by none, as a share does with the one total it divides by. A side
-    with no frame of its own is a second slice of `frame_ref`."""
-
-    def other(paired: Mapping[str, str]) -> dict[str, str]:
-        return {theirs: ours for ours, theirs in paired.items()}
-
-    match op_spec:
-        case CompareOpSpec() | SumOfOpSpec():
-            right = "frame_ref" if op_spec.right_frame_ref is None else "right_frame_ref"
-            names = other(op_spec.on)
-            compares = isinstance(op_spec, CompareOpSpec)
-            return (
-                _Side(
-                    slot="frame_ref",
-                    entity=op_spec.left_entity,
-                    names=names if compares else None,
-                ),
-                _Side(slot=right, entity=op_spec.right_entity, names=None if compares else names),
-            )
-        case ShareOfOpSpec() | QuotientOfOpSpec():
-            return (
-                _Side(slot="frame_ref", entity=op_spec.numerator_entity),
-                _Side(
-                    slot="frame_ref"
-                    if op_spec.denominator_frame_ref is None
-                    else "denominator_frame_ref",
-                    entity=op_spec.denominator_entity,
-                    names=other(op_spec.denominator_by),
-                ),
-            )
-        case JoinOpSpec():
-            keys = op_spec.right_keys or {column: column for column in op_spec.join_keys}
-            return (_Side(slot="frame_ref"), _Side(slot="right_frame_ref", names=other(keys)))
-        case _:
-            return (_Side(slot="frame_ref"),)
-
-
 def _kept_changes(
-    below: Mapping[str, Mapping[_Place, Change]], op_spec: OpSpecVariant, call: VerbCall
+    below: Mapping[str, Mapping[_Place, Change]], call: VerbCall
 ) -> dict[_Place, Change]:
-    """The changes `below` each input of `call`, the call of `op_spec`, each with the groups
-    its result reads. The rows an `aggregate` added name the groups its result pools, and any
-    other result names those it keeps. A change two sides read keeps the groups of either."""
-    tables = [call.frame.table]
-    if isinstance(call.result, AggregateResult) and call.result.reduced_rows is not None:
-        tables.append(call.result.reduced_rows)
+    """The changes `below` each input of `call`, each with the groups its result is made of:
+    those the rows read of the input name (`SideRead.rows`) and the result, by the columns it has
+    from that input, still names. A change two sides read keeps the groups of either."""
     kept: dict[_Place, Change] = {}
-    for side in _sides_read(op_spec):
+    for side in call.reads:
         for place, change in below.get(side.slot, {}).items():
-            own = {column: column for column in change.columns}
-            bound = pa.table({column: [value] for column, value in side.entity.items()})
-            read = change.kept(bound, own)
-            for table in tables:
-                read = read.kept(table, own if side.names is None else side.names)
+            read = change.kept(side.rows, same_names(change.columns)).kept(
+                call.frame.table, side.names
+            )
             kept[place] = read if place not in kept else kept[place].joined(read)
     return kept
 
@@ -830,5 +764,5 @@ def _with_own_rows(
     members' figures, and for a sum across periods."""
     if op_spec.aggregation != "sum" or TIME_PERIOD_COLUMN not in op_spec.group_by:
         return ()
-    assert result.reduced_rows is not None
-    return (SummedRows(rows=result.reduced_rows, group_by=tuple(op_spec.group_by)), *below)
+    (read,) = result.reads
+    return (SummedRows(rows=read.rows, group_by=tuple(op_spec.group_by)), *below)

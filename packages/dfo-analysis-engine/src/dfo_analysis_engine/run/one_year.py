@@ -35,10 +35,16 @@ from typing import cast
 import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import Frame, array_kernel, scalar_kernel, unit_codes
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, UnitCell
+from dfo_frame_grammar.grammar import (
+    STAT_VAR_COLUMN,
+    TIME_PERIOD_COLUMN,
+    VALUE_COLUMN,
+    UnitCell,
+)
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from dfo_analysis_engine.kernel.columnar import group_rows, in_periods
+from dfo_analysis_engine.kernel.columnar import distinct, group_rows, in_periods
+from dfo_analysis_engine.kernel.common import BREAKDOWN_PREFIX
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.summary import facts_json
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -142,11 +148,15 @@ class OneYearMembers(BaseModel):
     )
     window_start: str
     window_end: str
-    end_is_latest: bool = Field(
+    end_is_latest: bool | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
         description="whether `window_end` is the newest year the sources of `roots` report for "
         "the variables read, whatever years were asked for, so a missing figure may be one not "
         "yet published. A year reported in part counts and a projected one does not. False when "
-        "a later year is reported, and when the newest year is not known"
+        "a later year is reported, and when the newest year is not known. Absent when a step "
+        "between a root and the change left out some of the root's variables, since the later "
+        "year may be theirs",
     )
     role: str = Field(description="the role column whose members these are")
     groups_compared: int = Field(
@@ -208,7 +218,7 @@ class Change:
     window_end: str
     columns: tuple[str, ...]
     unit: UnitCell | None
-    end_is_latest: bool
+    end_is_latest: bool | None
     roots: tuple[RootRead, ...]
     # The key of every group compared that the steps above have kept, those with a one-year
     # member among them.
@@ -244,11 +254,13 @@ def change_of(
     ref: FrameRef,
     sums: Sequence[SummedRows],
     roots: tuple[RootRead, ...],
+    root_rows: Sequence[pa.Table],
     newest_year: int | None,
 ) -> Change:
     """The one-year members behind `growth`, which read the frame `totals` named `ref`, whose
     rows are the totals of the first of `sums`, each sum reading the totals of the next.
-    `newest_year` is the newest year the sources of `roots` report, None when it is unknown.
+    `newest_year` is the newest year the sources of `roots`, whose rows are `root_rows`, report,
+    None when it is unknown.
 
     Raises:
         AnalysisRefused: `non_finite_result`, for a member whose rows of one year add past the
@@ -259,7 +271,9 @@ def change_of(
         for one in growth.entity_growths
     ]
     columns = tuple(column for column, _ in growth.entity_growths[0].entity_key)
+    told_by = _variable_columns(root_rows)
     read = {
+        *told_by,
         VALUE_COLUMN,
         TIME_PERIOD_COLUMN,
         *columns,
@@ -309,7 +323,9 @@ def change_of(
         window_end=end,
         columns=columns,
         unit=growth.resolved_unit,
-        end_is_latest=_reaches(end, newest_year),
+        end_is_latest=_reaches(end, newest_year)
+        if _reads_every_variable(behind, root_rows, told_by, since=start)
+        else None,
         roots=roots,
         compared=tuple(key for key, _, _ in keyed),
         roles=roles,
@@ -326,6 +342,36 @@ def _reaches(period: str, newest_year: int | None) -> bool:
         and period.isdecimal()
         and int(period) == newest_year
     )
+
+
+def _variable_columns(root_rows: Sequence[pa.Table]) -> tuple[str, ...]:
+    """The columns of `root_rows` that tell one variable from another: `stat_var` and its codes,
+    less one with a single cell."""
+    return tuple(
+        column
+        for column in dict.fromkeys(name for rows in root_rows for name in rows.column_names)
+        if (column == STAT_VAR_COLUMN or column.startswith(BREAKDOWN_PREFIX))
+        and len({cell for rows in root_rows for cell in distinct(rows, column)}) > 1
+    )
+
+
+def _reads_every_variable(
+    behind: pa.Table, root_rows: Sequence[pa.Table], columns: Sequence[str], *, since: str
+) -> bool:
+    """Whether `behind`, the rows behind a change, name in `columns` every variable `root_rows`
+    has a row of in `since` or later. A variable with none there is not reported later either."""
+    for column in columns:
+        if column not in behind.column_names:
+            return False
+        read = set(distinct(behind, column))
+        for rows in root_rows:
+            periods = rows.column(TIME_PERIOD_COLUMN)
+            later = rows.select([column]).filter(
+                array_kernel("greater_equal", periods.combine_chunks(), pa.scalar(since))
+            )
+            if not read.issuperset(distinct(later, column)):
+                return False
+    return True
 
 
 def _rows_behind(rows: pa.Table, totals: pa.Table, columns: Sequence[str]) -> pa.Table:

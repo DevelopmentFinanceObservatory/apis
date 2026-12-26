@@ -50,9 +50,15 @@ frame without one is refused by `LeaveOutRuleError`.
 
 An exclusion outlives the call that makes it. Each later call has its `LeftOutMember` records,
 with the cells each name covered when the sum was computed. Two results leave the same members
-out where those cells are the same, whatever the names. A total that may stand in a list is no
-figure of a member not listed until a later call pools the column, so `refuse_pooled_holders`
-gives that call the refusal a direct sum gets.
+out where those bodies are the same, whatever the names (`LeftOutMember.bodies`). A total that
+may stand in a list is no figure of a member not listed until the result of a later call drops
+the column, by adding across it or by reading its one row, so `refuse_pooled_holders` judges
+each side of every call by the rows it read and the roles its result dropped
+(`verbs.side_read.SideRead`). A column is judged while the result has it, under the name the
+result gives it (`LeftOutMember.at`): the column of a side that dropped its own is another
+list's, whose members no sum left out. A member one side of a `sum_of` left out is not looked
+for in the rows of the other. A column the op-spec binds to one cell is not judged either,
+since the caller named whose figure it is, unless a `sum_of` adds that cell to another.
 """
 
 from __future__ import annotations
@@ -160,8 +166,12 @@ class LeftOutMember:
     among them, the `refs` of those whose rows went with it, how many rows, and the `periods` in
     which it had one, each sorted. `group` is whether members of a group went, which are those
     the caller states for every period. A member with no row in the sum has no `refs` and no
-    `periods`. `listed` is whether the sum groups by `column`. `levels` are the place levels its
-    rows share, none where a cell it covered had no row."""
+    `periods`. `levels` are the place levels its rows share, none where a cell it covered had no
+    row. `totals` are the cells it covered that are party totals.
+
+    `at` is the column of the result that lists the members beside this one: `column` where the
+    sum groups by it, another where a later call paired it with one, and empty once a call has
+    pooled it. The record stays then, since the figures still lack the member."""
 
     column: str
     member: str
@@ -170,8 +180,22 @@ class LeftOutMember:
     row_count: int
     periods: tuple[str, ...]
     group: bool = False
-    listed: bool = False
     levels: tuple[str, ...] = ()
+    totals: tuple[str, ...] = ()
+    at: str = ""
+
+    @property
+    def listed(self) -> bool:
+        """Whether the result has a column that lists the members beside this one."""
+        return bool(self.at)
+
+    @property
+    def bodies(self) -> frozenset[str]:
+        """The cells it covered, less a group's name and its totals. Such a total is the money of
+        the group's members, so a group and its members named one by one leave out the same. A
+        total of the group with no row is not known for one, and stays among them."""
+        named = {self.member, *self.totals} if self.group else set()
+        return frozenset(self.covered) - named
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -383,8 +407,9 @@ def without_members(table: pa.Table, named: Sequence[NamedMember]) -> tuple[pa.T
                 row_count=rows.num_rows,
                 periods=tuple(distinct(rows, TIME_PERIOD_COLUMN)),
                 group=one.group and bool(went) and went != [one.member],
-                listed=one.listed,
                 levels=_shared_levels(rows, one.column) if one.refs.issubset(went) else (),
+                totals=tuple(sorted(one.totals)),
+                at=one.column if one.listed else "",
             )
         )
     if named and not any(gone.refs for gone in members):
@@ -417,6 +442,18 @@ def without_members(table: pa.Table, named: Sequence[NamedMember]) -> tuple[pa.T
     )
 
 
+def judged_cells(
+    column: str, member: str, covered: Collection[str], covers: Covers
+) -> list[tuple[str, Covered]]:
+    """The cells a sum across `column` is checked for where `member` is left out, each with what
+    `covers` says of it: the name, and each cell of `covered`, what it covered when it was left
+    out, that `covers` no longer gives it. `refuse_pooled_holders` judges a sum by these alone,
+    so a caller that keeps an answer keys it by them."""
+    named = covers(column, member)
+    lapsed = sorted(set(covered) - named.refs - {member})
+    return [(member, named), *((cell, covers(column, cell)) for cell in lapsed)]
+
+
 def refuse_pooled_holders(
     table: pa.Table,
     left_out: Mapping[str, Collection[LeftOutMember]],
@@ -424,20 +461,23 @@ def refuse_pooled_holders(
     pooled: Collection[str],
     covers: Checked | None,
 ) -> None:
-    """Refuse to pool the `pooled` columns of `table`, the rows a call reduces once its totals are
-    settled, where a row may include the amounts of a member that the sums behind its variable
-    left out (`left_out`, by `stat_var` cell). No row shows where the member was, so it is judged
-    as a name with no row is, and so is each cell it covered that `covers` no longer gives it. A
-    stored call was judged when it was first computed (`NO_HOLDERS`).
+    """Refuse to give `table`, the rows a call reads once its totals are settled, as figures of all
+    of the `pooled` columns, which its result drops, where a row may include the amounts of a member that the sums behind its variable
+    left out of the column (`left_out`, by `stat_var` cell, and `LeftOutMember.at`). No row shows
+    where the member was, so it is judged as a name with no row is, and so is each cell it covered
+    that `covers` no longer gives it (`judged_cells`). A stored call was judged when it was first
+    computed (`NO_HOLDERS`).
 
     Raises:
         LeaveOutRuleError: No `covers`, or a party column with no kind column.
         LeftOutMemberHeldError: A row may include a member's amount.
+        LeftOutGroupWithoutMembersError: The caller does not know the member's name
+            (`Covered.unlisted`), and a place not of its level, which it may include, stays.
     """
     if covers == NO_HOLDERS:
         return
     for variable in distinct(table, STAT_VAR_COLUMN) if left_out else ():
-        members = sorted(one for one in left_out.get(variable, ()) if one.column in pooled)
+        members = sorted(one for one in left_out.get(variable, ()) if one.at in pooled)
         if not members:
             continue
         if covers is None:
@@ -446,16 +486,14 @@ def refuse_pooled_holders(
             )
         rows = table.filter(_is_one_of(table, STAT_VAR_COLUMN, {variable}))
         for gone in members:
-            column, member = gone.column, gone.member
-            out = {cell for one in members if one.column == column for cell in one.covered}
-            lapsed = set(gone.covered) - covers(column, member).refs - {member}
-            for cell in (member, *sorted(lapsed)):
-                held = covers(column, cell)
+            column, member = gone.at, gone.member
+            places = column in TYPED_ROLES and column not in PARTY_ROLES
+            for cell, held in judged_cells(gone.column, member, gone.covered, covers):
                 one = NamedMember(
                     column=column,
                     member=cell,
                     refs=held.refs | {cell},
-                    held_by=held.held_by - out,
+                    held_by=held.held_by,
                     group=held.group,
                     classes=held.classes,
                     levels=frozenset(gone.levels),
@@ -464,6 +502,8 @@ def refuse_pooled_holders(
                     raise LeftOutMemberHeldError(
                         column=column, member=member, held_by=sorted(held_by)
                     )
+                if held.unlisted and places and _others(rows, column, apart=gone.levels):
+                    raise LeftOutGroupWithoutMembersError(column=column, member=member, group=cell)
 
 
 def without_listed(table: pa.Table, named: Sequence[NamedMember]) -> pa.Table:
@@ -558,6 +598,14 @@ def _shared_levels(table: pa.Table, column: str) -> tuple[str, ...]:
 def _regions(table: pa.Table, column: str, *, apart: Collection[str]) -> set[str]:
     """The places of `column` that no row's type calls a country or puts at a level of `apart`,
     every one where `table` has no type column."""
+    return _others(table, column, apart=apart, countries_apart=True)
+
+
+def _others(
+    table: pa.Table, column: str, *, apart: Collection[str], countries_apart: bool = False
+) -> set[str]:
+    """The places of `column` that no row's type puts at a level of `apart`, less the countries
+    where `countries_apart`, every one where `table` has no type column."""
     places = set(distinct(table, column))
     types = type_column(column)
     if types not in table.column_names:
@@ -565,7 +613,7 @@ def _regions(table: pa.Table, column: str, *, apart: Collection[str]) -> set[str
     disjoint = {
         cell
         for cell in distinct(table, types)
-        if names_a_country(cell) or not levels_of(cell).isdisjoint(apart)
+        if (countries_apart and names_a_country(cell)) or not levels_of(cell).isdisjoint(apart)
     }
     return places.difference(distinct(table.filter(_is_one_of(table, types, disjoint)), column))
 
