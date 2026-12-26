@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "repository": "DevelopmentFinanceObservatory/apis",
-  "commit": "306fa028494dce613a44aa1b462ac46dce83f956",
+  "commit": "a5af1bcb5f0ba7c57f8fc0c14ee97bc0376c5808",
   "captured_from": "dfo_apis.app.create_app() in process",
-  "capture_sha256": "4288a277b86ccfbe9bba4133f841920f681dffda44e9d9c0ba4a47d763697f42"
+  "capture_sha256": "b40422d403efabb35de02b1822e644496de4b75c70498c5631b9e568ebfb8222"
 }
