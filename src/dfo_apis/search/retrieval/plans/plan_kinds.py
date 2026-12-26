@@ -40,7 +40,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
 )
 from dfo_apis.stores.specs.issued import issued_version
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from dfo_data_tools.indexes.series_coverage.reads.held_cut import CutBasis, cut_basis
+from dfo_data_tools.indexes.source_facts.served_periods import CutBasis, cut_basis
 from dfo_data_tools.materialise.facets.candidates import (
     MemberProbe,
     NationalCurrency,
@@ -138,7 +138,7 @@ class PairPlan:
     (`facets.plan_answer`); a plan whose dispatch changes (`narrowed`, `windowed`,
     `omitting`, `read_in_years`) has none until it is stated again.
     `_held` and `_served` have the groups `held` and `served` found, by the catalogue their
-    points were cut under (`held_cut.cut_basis`). One plan is read under several source
+    points were cut under (`served_periods.cut_basis`). One plan is read under several source
     scopes: a part elects and previews under its own, and a preview launched once the part has
     returned reads the same plan under the request's (`enrichment._launch_trailing_tasks`). A
     plan the part memo stores answers later requests too, all of the catalogue build and code

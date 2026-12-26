@@ -35,7 +35,6 @@ from dfo_data_tools.indexes.series_coverage.facets import (
 from dfo_data_tools.indexes.series_coverage.facets import (
     rank_candidates as _coverage_rank_candidates,
 )
-from dfo_data_tools.indexes.series_coverage.reads.held_cut import facet_cut
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.source_facts.member_folds import (
     member_set_digest,
@@ -44,6 +43,7 @@ from dfo_data_tools.indexes.source_facts.member_folds import (
     newest_refresh,
     refresh_nodes,
 )
+from dfo_data_tools.indexes.source_facts.served_periods import facet_cut
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
 from dfo_data_tools.materialise.vocabulary.errors import (

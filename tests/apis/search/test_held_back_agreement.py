@@ -49,8 +49,8 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_ca
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.indexes.series_coverage.reads.held_cut import served_until
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.indexes.source_facts.served_periods import served_until
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.materialise.run.pipeline import materialise_spec
 from dfo_data_tools.materialise.run.request import MaterialisationRequest

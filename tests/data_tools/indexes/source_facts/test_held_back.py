@@ -28,8 +28,8 @@ from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, in
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding import catalogue as catalogue_context
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, bound_catalogue
-from dfo_data_tools.indexes.series_coverage.reads.held_cut import facet_cut
 from dfo_data_tools.indexes.source_facts import held_back as held_back_module
+from dfo_data_tools.indexes.source_facts.served_periods import facet_cut
 from dfo_data_tools.materialise.facets.candidates import FacetBinding, NationalCurrency
 from dfo_data_tools.materialise.run.request import MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, election_window

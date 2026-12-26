@@ -2559,7 +2559,7 @@ def test_a_plan_serves_what_each_scope_and_build_serves_and_counts_it_once(monke
     build finds the groups and dates of the first, and a facet's source is judged once for all
     its dates."""
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
-    from dfo_data_tools.indexes.series_coverage.reads import held_cut
+    from dfo_data_tools.indexes.source_facts import served_periods
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
     from tests.data_tools.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, bound_ledger_index
 
@@ -2602,9 +2602,9 @@ def test_a_plan_serves_what_each_scope_and_build_serves_and_counts_it_once(monke
         assert plan.held is plan.held
         assert ledger.point_dates(None) is ledger.point_dates(None)
         assert plan_series.opt_in(None) is plan_series.opt_in(in_2025.years)
-        judged, judge_facet = [], held_cut.judge_facet
+        judged, judge_facet = [], served_periods.judge_facet
         monkeypatch.setattr(
-            held_cut, "judge_facet", lambda **kw: judged.append(kw) or judge_facet(**kw)
+            served_periods, "judge_facet", lambda **kw: judged.append(kw) or judge_facet(**kw)
         )
         plan_series.kept_points(ledger.group[0], ledger.group[0].dates, include=frozenset())
         assert len(judged) == 1
