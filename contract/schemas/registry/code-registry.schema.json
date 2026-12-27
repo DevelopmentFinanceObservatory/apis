@@ -1581,6 +1581,7 @@
                     "DELETE /v2/components/{id}",
                     "GET /internal/datasets/records/{id}/members",
                     "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
+                    "GET /internal/graph/codes",
                     "GET /internal/graph/names",
                     "GET /internal/graph/nodes",
                     "GET /internal/graph/schema",

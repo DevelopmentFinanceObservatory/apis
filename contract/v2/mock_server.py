@@ -2951,6 +2951,7 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
         ("GET", r"internal/graph/schema/search", first_party),
         ("GET", r"internal/graph/nodes", first_party),
         ("GET", r"internal/graph/names", first_party),
+        ("GET", r"internal/graph/codes", first_party),
         ("POST", r"internal/search/stated-scope", stated_scope),
         ("POST", r"internal/search/restore", first_party),
         ("GET", rf"internal/presentation/shares/{ID}", stored_share),
