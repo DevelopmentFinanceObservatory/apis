@@ -114,13 +114,12 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
 )
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import Clock, utc_now
-from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.warnings import REPORTER_CODES
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -1122,7 +1121,3 @@ _DIVERGENCE_CONSTRAINT_IDS = {
     "normal_form_hash": "recipe_requires_matching_normal_form_hash",
     "replay_key": "recipe_requires_matching_replay_key",
 }
-
-
-def classify_recipe_store_exception(exc: BaseException) -> ProblemSpec | None:
-    return classify_datasets_refusal(exc) if isinstance(exc, RecipeRefusal) else None

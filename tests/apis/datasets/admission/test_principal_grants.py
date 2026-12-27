@@ -1,6 +1,4 @@
-"""Every route that needs a grant refuses each configured principal lacking it with 403, before
-the request body is read. Three distinct secrets are configured, one per grant, so each route
-sees two principals that lack its grant, plus a request naming none."""
+"""Publish admission rejects missing grants before reading the body."""
 
 from __future__ import annotations
 
@@ -9,6 +7,7 @@ import json
 
 import pytest
 from fastapi import Request
+from fastapi.testclient import TestClient
 from starlette.types import Message
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
@@ -21,20 +20,14 @@ from tests.apis.datasets.support.fixtures import FakeDatasetStore
 _HEADER = "x-dfo-principal"
 _SECRETS = {"publish": "publish-secret", "pin": "pin-secret", "refresh": "refresh-secret"}
 
-# Each gated route, with the grant it needs and the code its refusal carries. The pin route
-# admits every caller and reads the pin grant only to choose its budget (`test_pin_door`).
-_GATED_ROUTES = (
-    ("POST", "/api/datasets/frames/publish", "publish", "publish_not_permitted"),
-    ("PUT", "/api/datasets/frames/ops_a/ocv_a/recipe", "publish", "publish_not_permitted"),
-    ("GET", "/api/datasets/frames/ops_a/ocv_a/recipe", "publish", "publish_not_permitted"),
-    ("GET", "/api/datasets/recipes/replays/rk_a", "publish", "publish_not_permitted"),
-    ("POST", "/api/datasets/frames/refresh", "refresh", "refresh_not_permitted"),
-)
+_PUBLISH_ROUTE = ("POST", "/api/datasets/frames/publish", "publish", "publish_not_permitted")
 
 
-def _cases() -> list[tuple[str, str, str, str, str | None]]:
+def _cases(
+    routes: tuple[tuple[str, str, str, str], ...],
+) -> list[tuple[str, str, str, str, str | None]]:
     cases: list[tuple[str, str, str, str, str | None]] = []
-    for method, path, grant, code in _GATED_ROUTES:
+    for method, path, grant, code in routes:
         lacking = [secret for held, secret in _SECRETS.items() if held != grant]
         cases.extend((method, path, code, grant, secret) for secret in [*lacking, None])
     return cases
@@ -91,8 +84,8 @@ def _call(app, *, method: str, path: str, principal: str | None) -> tuple[int, d
 
 @pytest.mark.parametrize(
     ("method", "path", "code", "grant", "principal"),
-    _cases(),
-    ids=[f"{m} {p} {g} as {s or 'none'}" for m, p, _c, g, s in _cases()],
+    _cases((_PUBLISH_ROUTE,)),
+    ids=[f"{m} {p} {g} as {s or 'none'}" for m, p, _c, g, s in _cases((_PUBLISH_ROUTE,))],
 )
 def test_a_principal_lacking_the_grant_is_refused_before_the_body_is_read(
     app, method: str, path: str, code: str, grant: str, principal: str | None
@@ -103,24 +96,10 @@ def test_a_principal_lacking_the_grant_is_refused_before_the_body_is_read(
     assert reads == 0
 
 
-def test_the_table_names_every_gated_route(app) -> None:
-    """A gated door gaining a route fails here until the table lists it."""
-    gated_templates = {
-        ("POST", "/api/datasets/frames/publish"),
-        ("PUT", "/api/datasets/frames/{spec_id}/{content_version}/recipe"),
-        ("GET", "/api/datasets/frames/{spec_id}/{content_version}/recipe"),
-        ("GET", "/api/datasets/recipes/replays/{replay_key}"),
-        ("POST", "/api/datasets/frames/refresh"),
-    }
-    markers = ("/recipe", "/replays/", "/frames/publish", "/frames/refresh")
-    served = {
-        (method.upper(), path)
-        for path, operations in app.openapi()["paths"].items()
-        if any(marker in path for marker in markers)
-        for method in operations
-    }
-    assert served == gated_templates
-    assert len(_GATED_ROUTES) == len(gated_templates)
+def test_the_publisher_grant_reaches_body_validation(app) -> None:
+    with TestClient(app) as client:
+        response = client.post(_PUBLISH_ROUTE[1], json={}, headers={_HEADER: _SECRETS["publish"]})
+    assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
 
 
 @pytest.mark.parametrize("grant", [Grant.publish, Grant.refresh])

@@ -57,6 +57,13 @@ from tests.apis.datasets._frame_doubles import (
     canonical_frame_digest,
     link_frame1_only,
 )
+from tests.apis.datasets._inventory_doubles import _deferred_batch, _InventoryRecordingArtifactStore
+from tests.apis.datasets._materialise_doubles import (
+    _CountedLedger,
+    _FrameTrackingLedger,
+    _PermitLog,
+)
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._snapshot_doubles import (
     _NOW,
     FakeSnapshotReader,
@@ -66,17 +73,7 @@ from tests.apis.datasets._snapshot_doubles import (
     _version,
     make_client_for_door,
 )
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_materialise_semaphore import (
-    _CountedLedger,
-    _FrameTrackingLedger,
-    _PermitLog,
-)
-from tests.apis.datasets.test_snapshot_lifecycle import (
-    _deferred_batch,
-    _InventoryRecordingArtifactStore,
-)
 from tests.apis.stores.artifacts.conftest import FakeGCSClient, RecordingArtifactInventory
 
 _FIVE_MINUTES = timedelta(minutes=5)

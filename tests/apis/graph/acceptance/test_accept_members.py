@@ -21,7 +21,8 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.entity_resolution.resolver import near_matches
-from tests.apis.graph.conftest import FakeGraphNodeReader, make_client, make_resolver
+from tests.apis.graph.conftest import FakeGraphNodeReader, make_resolver
+from tests.apis.graph.doors.support import make_client
 from tests.data_tools.release.support import serving_index
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")

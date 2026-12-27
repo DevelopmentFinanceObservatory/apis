@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import candidate_c
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import read_published_pointer
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.platform.publication.jobs import acquire_lease, release_lease
-from dfo_data_tools.platform.web.app import create_app
+from tests.apis.graph.conftest import GRAPH_REFRESH_HEADERS, native_graph_app
 from tests.apis.graph.test_release_documents import release as release
 from tests.data_tools.indexes.origin_catalogue.support import encode_sample, publish_sample
 
@@ -87,7 +87,7 @@ def test_catalogue_swap_waits_for_matching_documents(
     service = CatalogueService(artifact_uri=uri, recheck_seconds=0)
     monkeypatch.setattr(surface, "get_catalogue_service", lambda: service)
     documents.prepare(root, current_release().loaded)()
-    with TestClient(create_app([surface.graph_surface(warm_before_ready=True)])) as client:
+    with TestClient(native_graph_app(warm_before_ready=True)) as client:
         candidate = publish_sample(uri, build_id="build-b")
         with pytest.raises(FileNotFoundError):
             service.snapshot_current()
@@ -95,7 +95,9 @@ def test_catalogue_swap_waits_for_matching_documents(
         snapshot = candidate_catalogue(candidate, un_system_enabled=True)
         documents._prepare(root, current_release().loaded, snapshot)()
         assert service.snapshot_current().build_id == "build-b"
-        assert client.get("/api/graph/schema").status_code == 200
+        assert (
+            client.get("/internal/graph/schema", headers=GRAPH_REFRESH_HEADERS).status_code == 200
+        )
         assert sum(reader.calls.values()) == 0
     publish_sample(uri, build_id="build-c")
     assert service.snapshot_current().build_id == "build-c"

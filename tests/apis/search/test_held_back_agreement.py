@@ -25,7 +25,6 @@ import pytest
 from pydantic import TypeAdapter
 
 from dfo_apis.datasets.identities.adapter import identity_requested_window
-from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, window_holds
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
@@ -47,9 +46,8 @@ from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.source_facts.served_periods import served_until
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.materialise.run.pipeline import materialise_spec
@@ -62,12 +60,8 @@ from search.engine.region.composite_answer import (
 )
 from search.engine.region.result import RegionResult
 from search.engine.spec_build import build_spec
-from tests.apis.datasets._artifact_doubles import FakeArtifactStore
-from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting.test_definition_door import _client
-from tests.apis.datasets.runtime import test_composite_download as composite_download
-from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as collapse
+from tests.apis.datasets import _composite_doubles
+from tests.apis.datasets import _groupby_doubles as collapse
 from tests.apis.search import test_facet_election_agreement as agreement
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
 from tests.apis.search.scope import test_basis as basis
@@ -384,7 +378,7 @@ def test_a_composite_window_serves_a_run_as_the_mint_of_its_identity_does(
 
 def _composite_identity() -> dict:
     """The CRS inclusive education composite over 2019 to 2024."""
-    identity = composite_download._identity()
+    identity = _composite_doubles._identity()
     identity["requested_window"] = {"kind": "range", "start_year": 2019, "end_year": 2024}
     return identity
 
@@ -400,27 +394,27 @@ def _composite_rows(*, unelected: bool) -> list[_CompositeRow]:
     grant equivalents. With `unelected`, the CRS members' grant equivalents end in 2024 and
     each holds a CRS commitments facet in 2024 and 2025 that the component's election leaves
     out, as it ranks the grant equivalents' six years in the window above it."""
-    members = composite_download._members()
+    members = _composite_doubles._members()
     bilateral = [member.removeprefix("dcid:") for member in members["bilateral"]]
     imputed = members["imputed"][0].removeprefix("dcid:")
     crs_years = tuple(range(2019, 2025 if unelected else 2026))
     return [
         *(
-            (dcid, composite_download._CRS_FACET, "GrantEquivalent", crs_years)
+            (dcid, _composite_doubles._CRS_FACET, "GrantEquivalent", crs_years)
             for dcid in bilateral
         ),
         *((dcid, _CRS_OTHER_FACET, "Commitment", (2024, 2025)) for dcid in bilateral if unelected),
-        (imputed, composite_download._IMPUTED_FACET, "GrantEquivalent", tuple(range(2020, 2025))),
+        (imputed, _composite_doubles._IMPUTED_FACET, "GrantEquivalent", tuple(range(2020, 2025))),
     ]
 
 
 def _composite_coverage(rows: list[_CompositeRow]) -> FakeCoverageService:
     """The coverage index of `rows`, each facet described by its source and method, in USD."""
-    provenance = {**composite_download._SDMX_PROVENANCE, _CRS_OTHER_FACET: sources.CRS}
+    provenance = {**_composite_doubles._SDMX_PROVENANCE, _CRS_OTHER_FACET: sources.CRS}
     methods = {facet: method for _dcid, facet, method, _years in rows}
     index = build_coverage_index(
         [
-            (dcid, facet, composite_download._PROVIDER, composite_download._RECIPIENT, list(years))
+            (dcid, facet, _composite_doubles._PROVIDER, _composite_doubles._RECIPIENT, list(years))
             for dcid, facet, _method, years in rows
         ],
         role_names={
@@ -439,11 +433,11 @@ def _composite_coverage(rows: list[_CompositeRow]) -> FakeCoverageService:
 
 def _composite_sdmx(rows: list[_CompositeRow], request: httpx.Request) -> httpx.Response:
     """The rows of `rows` for the members `request` names, as SDMX CSV."""
-    provenance = {**composite_download._SDMX_PROVENANCE, _CRS_OTHER_FACET: sources.CRS}
+    provenance = {**_composite_doubles._SDMX_PROVENANCE, _CRS_OTHER_FACET: sources.CRS}
     named = str(request.url.params.get("c[variableMeasured]", "")).split(",")
-    body = composite_download._CSV_HEADER + "".join(
-        f"dataflow,DC:DF_OBS(1.0.0),I,{dcid},{composite_download._PROVIDER},"
-        f"{composite_download._RECIPIENT},USD,{method},NotApplicable,"
+    body = _composite_doubles._CSV_HEADER + "".join(
+        f"dataflow,DC:DF_OBS(1.0.0),I,{dcid},{_composite_doubles._PROVIDER},"
+        f"{_composite_doubles._RECIPIENT},USD,{method},NotApplicable,"
         f"{provenance[facet]},{year},100,,{facet}\r\n"
         for dcid, facet, method, years in rows
         if dcid in named
@@ -484,8 +478,8 @@ def _composite_searched(
     members = sorted({member for item in mint.served for member in item.members or ()})
     graph = FakeGraph(
         nodes={
-            composite_download._PROVIDER: {"label": "France", "type": "Country"},
-            composite_download._RECIPIENT: {"label": "Kenya", "type": "Country"},
+            _composite_doubles._PROVIDER: {"label": "France", "type": "Country"},
+            _composite_doubles._RECIPIENT: {"label": "Kenya", "type": "Country"},
             **{dcid: basis._member_node(dcid) for dcid in members},
         }
     )
@@ -526,49 +520,6 @@ def _composite_searched(
 
 
 @pytest.mark.parametrize(
-    ("unelected", "stated"),
-    [
-        pytest.param(False, [("partial", False, sources.CRS, 2025, 2025)], id="elected-facet"),
-        # The commitments facet reaching 2025 is a candidate of every CRS member and no member's
-        # elected facet, so neither side states its partial year.
-        pytest.param(True, [], id="unelected-facet"),
-    ],
-)
-def test_a_composite_answer_and_its_mint_state_the_same_runs(
-    serve_catalogue: Callable[[Catalogue], None], unelected: bool, stated: list[_Stated]
-) -> None:
-    """The CRS component's rows reach 2025, which CRS marks partial, so the composite's mint
-    states the run, merged across its components, and Search's composite answer states the
-    same, unserved, as the window names no opt-in, once its components' read plans settle,
-    whether the answer reads no preview, streams it or embeds it. Where only a facet the
-    component's election leaves out reaches 2025, neither states it."""
-    identity, rows = _composite_identity(), _composite_rows(unelected=unelected)
-    coverage = _composite_coverage(rows)
-    serve_catalogue(current_catalogue())
-    client = _client(
-        graph=FakeMintGraphReader(
-            labels={composite_download._PROVIDER: "France", composite_download._RECIPIENT: "Kenya"}
-        ),
-        sdmx_transport=httpx.MockTransport(lambda request: _composite_sdmx(rows, request)),
-        coverage=coverage,
-        artifact_store=FakeArtifactStore(),
-        settings=DatasetsBuildSettings.from_env(),
-    )
-
-    minted = composite_download._mint(client, identity=identity)
-
-    assert minted.status_code == 200, minted.text
-    assert [
-        (h["kind"], h["served"], h["source"], h["start_year"], h["end_year"])
-        for h in minted.json()["coverage"].get("held_back", [])
-    ] == stated
-    assert {
-        path: _composite_searched(identity, coverage, path=path)
-        for path in ("plain", "streamed", "embedded")
-    } == dict.fromkeys(("plain", "streamed", "embedded"), stated)
-
-
-@pytest.mark.parametrize(
     ("include", "served"),
     [
         pytest.param(["partial"], {2025}, id="opted-in"),
@@ -595,7 +546,7 @@ def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
             dcid,
             facet,
             method,
-            (*years, 2025) if facet == composite_download._IMPUTED_FACET else years,
+            (*years, 2025) if facet == _composite_doubles._IMPUTED_FACET else years,
         )
         for dcid, facet, method, years in _composite_rows(unelected=False)
     ]
@@ -624,57 +575,6 @@ def _two_year_sdmx() -> httpx.MockTransport:
             200, text=body, headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"}
         )
     )
-
-
-def test_a_groupby_sum_states_the_runs_of_the_frame_it_sums(
-    serve_catalogue: Callable[[Catalogue], None],
-) -> None:
-    """The source marks 2020 partial and the window names no opt-in, so the mint cuts 2020
-    and states the run held back. The sum of both members over the recipient states the same
-    run, unserved, as its base does, minted and answered from its record."""
-    collapse._marking(serve_catalogue, "2020")
-    client = _client(
-        graph=collapse._graph(),
-        sdmx_transport=_two_year_sdmx(),
-        version_store=FakeVersionRecordDatasetStore(),
-        code_index=collapse._code_index(),
-        coverage=FakeCoverageService(
-            build_coverage_index(
-                [
-                    (member, collapse._FACET_ID, ABSENT_ENTITY, collapse._RECIPIENT, [2019, 2020])
-                    for member in (collapse._MEMBER_A, collapse._MEMBER_B)
-                ],
-                role_names={
-                    member: RoleNames(donor=None, recipient="recipient")
-                    for member in (collapse._MEMBER_A, collapse._MEMBER_B)
-                },
-                facet_metadata={
-                    collapse._FACET_ID: FacetMetadata(
-                        provenance_id=collapse._PROVENANCE,
-                        measurement_method=collapse._MEASUREMENT_METHOD,
-                        unit=collapse._UNIT,
-                    )
-                },
-            )
-        ),
-    )
-    spec_id, sidecar = collapse._spec_id_and_sidecar()
-
-    def stated(options: dict) -> list[_Stated]:
-        minted = collapse._mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
-        window = minted["coverage"]["window"]
-        assert (window["start_year"], window["end_year"]) == (2019, 2019)
-        return [
-            (h["kind"], h["served"], h["source"], h["start_year"], h["end_year"])
-            for h in minted["coverage"].get("held_back", [])
-        ]
-
-    run = [("partial", False, collapse._PROVENANCE, 2020, 2020)]
-    assert stated({"bundle": False}) == run
-    summed = {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}
-    assert stated(summed) == run
-    # A repeat answers from the recorded version.
-    assert stated(summed) == run
 
 
 @pytest.mark.parametrize(

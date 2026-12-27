@@ -17,7 +17,7 @@ from tests.apis.app.test_warm_before_ready import skills as skills
 from tests.apis.graph.test_release_documents import release as release
 
 
-@pytest.mark.usefixtures("skills", "_register_dfo_graph_pack")
+@pytest.mark.usefixtures("skills", "_register_dfo_graph_pack", "mount_native_graph")
 @pytest.mark.parametrize("legacy", [False, True])
 def test_registry_changed_or_unknown_does_not_seed_the_old_table(
     release, monkeypatch, tmp_path, legacy
@@ -48,7 +48,7 @@ def test_registry_changed_or_unknown_does_not_seed_the_old_table(
         monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
         warm = AsyncMock()
         monkeypatch.setattr(surface, "_warm", warm)
-        with TestClient(api.create_app()) as client:
+        with TestClient(api.create_v2_app()) as client:
             assert client.get("/readyz").status_code == 200
             warm.assert_awaited_once()
     finally:

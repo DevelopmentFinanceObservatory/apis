@@ -78,6 +78,8 @@ from dfo_apis.datasets.doors.examples import (
     VALUES_PROPERTY,
     DescribedContentVersionPath,
     DescribedIdPath,
+    OcvContentVersion,
+    OpsSpecId,
 )
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.execution.deps import Deps, DepsCell
@@ -88,7 +90,6 @@ from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable, store_answe
 from dfo_apis.datasets.versions.manifests.description_record import served_record
 from dfo_apis.datasets.versions.manifests.description_steps import graph_named_refs
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
-from dfo_apis.datasets.wire.models.publish import OcvContentVersion, OpsSpecId
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.schema import (
     DESCRIPTION_OPENAPI_SCHEMA,

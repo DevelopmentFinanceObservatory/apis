@@ -6,7 +6,6 @@ Hand-built specs and indexes avoid graph and LLM calls.
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.parts.envelope import (
     QueryEcho,
@@ -65,9 +64,6 @@ from tests.apis.search.support._builders import (
     value_slot,
 )
 from tests.apis.search.support._conjoin_fixtures import region_result
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._search_app import search_app
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -638,20 +634,3 @@ class TestMatchOrderSurvivesOntoTheWire:
 # ---------------------------------------------------------------------------
 # The envelope's own skills member on the published response schema
 # ---------------------------------------------------------------------------
-
-
-def _schema_client() -> TestClient:
-    app = search_app(
-        graph=FakeGraph(),
-        resolver=make_resolver(FakeGraph()),
-        llm=FakeLLM(),
-        sdmx=FakeSdmxClient(),
-    )
-    return TestClient(app, raise_server_exceptions=True)
-
-
-def test_skills_field_appears_in_the_published_response_schema():
-    resp = _schema_client().get("/api/search/json-schema")
-    assert resp.status_code == 200
-    resolution_schema = resp.json()["response"]["$defs"]["Resolution"]
-    assert "skills" in resolution_schema["properties"]

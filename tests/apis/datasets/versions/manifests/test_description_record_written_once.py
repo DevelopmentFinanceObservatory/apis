@@ -13,9 +13,6 @@ as they are.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
-from typing import Any
-
 import pytest
 
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -25,63 +22,19 @@ from tests.apis.datasets._description_doubles import (
     NUMERATOR,
     OCV,
     OPS_ID,
-    datasets_client,
     forget_record,
-    mint_definition,
     publish,
     publish_body,
+    publish_client,
     quotient_steps,
     read_record,
     served_steps,
     store_as_frame1_era,
 )
+from tests.apis.datasets._rendering_store_doubles import _RenderableArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting.test_definition_door_currency import (
-    _FakeHeadStore,
-    _RenderableArtifactStore,
-)
 
 # Past every configured head maximum age, so the next mint rebuilds.
-_STALE = timedelta(days=30)
-
-
-def _rebuilt(client, heads: _FakeHeadStore, spec_id: str) -> dict[str, Any]:
-    """A second mint of the `definition` fixture after its head has aged, so it materialises
-    again and writes onto the version the first mint stored. A head hit writes no record."""
-    heads.age_head(spec_id, age=_STALE)
-    manifest = mint_definition(client)
-    assert manifest["trace"]["served_from"] != "head"
-    return manifest
-
-
-def test_a_mint_that_finds_its_version_recorded_leaves_the_record_as_it_is() -> None:
-    store = FakeVersionRecordDatasetStore()
-    heads = _FakeHeadStore()
-    client = datasets_client(store, head_store=heads)
-    first = mint_definition(client)
-    spec_id, content_version = first["definition"]["spec_id"], first["content_version"]
-    written = read_record(store, subject_id=spec_id, content_version=content_version)
-    assert written is not None
-
-    second = _rebuilt(client, heads, spec_id)
-
-    assert second["content_version"] == content_version
-    assert read_record(store, subject_id=spec_id, content_version=content_version) == written
-
-
-def test_a_mint_that_finds_its_version_without_a_record_writes_one() -> None:
-    store = FakeVersionRecordDatasetStore()
-    heads = _FakeHeadStore()
-    client = datasets_client(store, head_store=heads)
-    first = mint_definition(client)
-    spec_id, content_version = first["definition"]["spec_id"], first["content_version"]
-    forget_record(store, subject_id=spec_id, content_version=content_version)
-
-    _rebuilt(client, heads, spec_id)
-
-    record = read_record(store, subject_id=spec_id, content_version=content_version)
-    assert record is not None
-    assert record.basis == "mint"
 
 
 # A version recorded before frame hashes, holding a partial frame1 document whose digest is
@@ -93,7 +46,7 @@ _ERAS = pytest.mark.parametrize("frame1_era", [False, True], ids=["hashed", "fra
 def test_a_republish_of_a_frame_without_a_record_writes_one(frame1_era: bool) -> None:
     store = FakeVersionRecordDatasetStore()
     artifacts = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
-    client = datasets_client(store, artifact_store=artifacts)
+    client = publish_client(store, artifact_store=artifacts)
     steps = quotient_steps()
     assert publish(client, publish_body(steps=steps)).status_code == 200
     forget_record(store, subject_id=OPS_ID, content_version=OCV)
@@ -109,41 +62,9 @@ def test_a_republish_of_a_frame_without_a_record_writes_one(frame1_era: bool) ->
     assert served_steps(record) == steps
 
 
-_WINNER_PREPARED = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
-_WINNER_SOURCE_NAME = "The winner's source name"
-
-
-def test_a_writer_that_lost_the_race_records_the_winners_citation_and_date() -> None:
-    """The version row holds what the first writer stored, here a date and a source name no
-    mint of this test would produce. A later mint that rebuilds the same version, finding no
-    record, builds it from the stored version and not from its own trace."""
-    store = FakeVersionRecordDatasetStore()
-    heads = _FakeHeadStore()
-    client = datasets_client(store, head_store=heads)
-    first = mint_definition(client)
-    spec_id, content_version = first["definition"]["spec_id"], first["content_version"]
-    forget_record(store, subject_id=spec_id, content_version=content_version)
-    citation = first["citation"]
-    citation["sources"][0]["label"] = _WINNER_SOURCE_NAME
-    with store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.version_record SET prepared_at = %s, citation = %s "
-            "WHERE subject_id = %s AND content_version = %s",
-            (_WINNER_PREPARED, citation, spec_id, content_version),
-        )
-
-    loser = _rebuilt(client, heads, spec_id)
-
-    assert loser["content_version"] == content_version
-    record = read_record(store, subject_id=spec_id, content_version=content_version)
-    assert record is not None
-    assert record.evidence.prepared == date(2026, 1, 2)
-    assert [source.name for source in record.evidence.sources] == [_WINNER_SOURCE_NAME]
-
-
 def _published_with_steps_first() -> DescriptionRecord:
     store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store)
+    client = publish_client(store)
     assert publish(client, publish_body(steps=quotient_steps())).status_code == 200
     record = read_record(store, subject_id=OPS_ID, content_version=OCV)
     assert record is not None
@@ -161,7 +82,7 @@ def test_null_steps_fill_once_from_a_matching_republish_and_are_noted_as_late(
     those steps states."""
     store = FakeVersionRecordDatasetStore()
     artifacts = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
-    client = datasets_client(store, artifact_store=artifacts)
+    client = publish_client(store, artifact_store=artifacts)
     assert publish(client, publish_body()).status_code == 200
     first = read_record(store, subject_id=OPS_ID, content_version=OCV)
     assert first is not None
@@ -211,7 +132,7 @@ def test_a_chained_frame_first_published_without_steps_takes_its_roots_as_inputs
     """`ai` lists the immediate input frames, here a filtered frame by the `cv_` of its
     bytes. The late steps retrieve the roots, which replace that lineage as the inputs."""
     store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store)
+    client = publish_client(store)
     filtered = "cv_" + "f0" * 16
     lineage = {"input_content_versions": [filtered, DENOMINATOR[1]]}
     steps = [
@@ -250,7 +171,7 @@ def test_filled_steps_never_change_when_a_later_publish_words_them_differently()
     """A republish whose steps carry the same facts under other labels is accepted, and the
     record keeps the steps and the late-field note of the publish that filled them."""
     store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store)
+    client = publish_client(store)
     assert publish(client, publish_body()).status_code == 200
     steps = quotient_steps()
     assert publish(client, publish_body(steps=steps)).status_code == 200
@@ -269,7 +190,7 @@ def test_filled_steps_never_change_when_a_later_publish_words_them_differently()
 
 def test_a_republish_without_steps_over_recorded_steps_changes_nothing() -> None:
     store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store)
+    client = publish_client(store)
     assert publish(client, publish_body(steps=quotient_steps())).status_code == 200
     recorded = read_record(store, subject_id=OPS_ID, content_version=OCV)
     assert recorded is not None
@@ -283,7 +204,7 @@ def test_a_republish_without_steps_over_recorded_steps_changes_nothing() -> None
 def test_a_republish_with_empty_steps_over_a_record_without_steps_is_refused() -> None:
     """Empty steps retrieve no version, so they would replace the lineage's inputs with none."""
     store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store)
+    client = publish_client(store)
     assert publish(client, publish_body()).status_code == 200
     recorded = read_record(store, subject_id=OPS_ID, content_version=OCV)
     assert recorded is not None

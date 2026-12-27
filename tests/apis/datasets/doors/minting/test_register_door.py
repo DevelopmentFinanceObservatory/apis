@@ -30,13 +30,13 @@ from tests.apis.datasets._identity_builders import (
     pinned_identity,
     register_body,
 )
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets._store_fault_doubles import (
     BlockingFakeDatasetStore,
     DriverExplodingFakeDatasetStore,
     PoolTimeoutFakeDatasetStore,
 )
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import (
     FakeDatasetStore,
     identity_of_encoded_size,

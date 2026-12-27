@@ -12,47 +12,27 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-import search.engine.v1.routes as search_app_module
 from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 from dfo_apis.search.models.spec.spec_id import collecting_offers
 from dfo_apis.search.models.terms.dataset_ref import offered_refs
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import response_cache_flow
 from search.engine.deps import SearchDepsCell
 from search.engine.envelope import now_ms
-from search.engine.events import ResponseEvent
 from search.engine.region import phase_answer
 from search.engine.response_cache_keys import to_bundle, to_entry
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import make_request, observe_answer, offline_events
-from tests.apis.search.support._options_fixtures import (
-    KENYA_DCID,
-    options_request,
-    place_graph,
-    place_materialise_graph,
-)
-from tests.apis.search.support._search_app import search_app
-from tests.apis.search.test_iati_dataset import (
-    DAC2A_NET_ODA,
-    IATI_DISBURSEMENTS,
-    DefaultSeatLLM,
-)
+from tests.apis.search.support._harness import observe_answer
+from tests.apis.search.support._oda_answer import oda_to_kenya as _oda_to_kenya
 from tests.apis.search.test_minted_sources import (
-    IN_2024,
-    TO_KENYA,
     _coverage,  # noqa: F401  # fixture
     _extender_release,  # noqa: F401  # fixture
     listing,  # noqa: F401  # fixture
-    minted_graph,
 )
 from tests.apis.search.test_part_sources import _source_alternatives
 from tests.apis.search.test_response_cache_flow import READER, _new_cache, make_scope
 from tests.apis.v2.answer.conftest import unchecked_edits  # noqa: F401  # fixture
-from tests.fixtures import FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -63,19 +43,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 _ANSWER_FIXTURES = ("_coverage", "_extender_release", "listing", "unchecked_edits")
-
-
-def _oda_to_kenya(cache: ResponseCache | None = None) -> ResolveResponse:
-    """A v1 answer whose part lists source rows that offer other datasets."""
-    events = offline_events(
-        make_request("ODA to Kenya"),
-        graph=minted_graph("ODA", DAC2A_NET_ODA, IATI_DISBURSEMENTS),
-        llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-        response_cache=cache,
-    )
-    (event,) = [event for event in events if isinstance(event, ResponseEvent)]
-    return event.response
 
 
 def _row_identities(response: ResolveResponse) -> list[Any]:
@@ -220,42 +187,3 @@ def test_a_v1_cache_hit_walks_no_event_for_offered_ids(monkeypatch: pytest.Monke
     asyncio.run(hit())
 
     assert walked == []
-
-
-def test_the_v1_options_timing_total_leaves_out_the_generation_refresh(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    clock = [0]
-    monkeypatch.setattr(search_app_module, "now_ms", lambda: clock[0])
-
-    class _StaleGeneration(FakeGeneration):
-        """A stamp stale at the first refresh, which waits 5 s, and fresh after it."""
-
-        stale = True
-
-        async def refresh_if_stale(self, *, timeout_s: float = 1.0) -> None:
-            if self.stale:
-                self.stale = False
-                clock[0] += 5_000
-
-    graph = place_graph()
-    client = TestClient(
-        search_app(
-            graph=graph,
-            resolver=make_resolver(graph),
-            llm=FakeLLM(),
-            sdmx=FakeSdmxClient(observations={}),
-            materialise_graph=place_materialise_graph(),
-            generation=_StaleGeneration(),
-        ),
-        raise_server_exceptions=False,
-    )
-    body = options_request(entities={"observationAbout": [KENYA_DCID]}).model_dump(
-        by_alias=True, mode="json"
-    )
-
-    resp = client.post("/api/search/options", json=body)
-
-    assert resp.status_code == 200, resp.text
-    assert clock[0] == 5_000
-    assert resp.json()["diagnostics"]["timing_ms"]["total"] < 5_000

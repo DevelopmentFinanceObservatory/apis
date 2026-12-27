@@ -29,7 +29,6 @@ from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.release.serving.service import ReleaseService
-from search.engine.deps import SearchDepsCell
 from tests.apis.search.support._harness import EMPTY_SDMX
 from tests.data_tools.release.support import build_view_release
 from tests.fixtures import FakeGraph, FakeLLM
@@ -252,50 +251,8 @@ def _first_search_lines(caplog: pytest.LogCaptureFixture) -> list[tuple[int, str
     ]
 
 
-@pytest.mark.parametrize(
-    ("outcome", "error"),
-    [
-        ("answers", None),
-        ("fails", "RuntimeError"),
-        ("is cancelled inside", "CancelledError"),
-        ("outlasts the limit", "TimeoutError"),
-    ],
-)
-def test_startup_asks_one_search_and_serves_whatever_its_outcome(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    outcome: str,
-    error: str | None,
-) -> None:
-    asked: list[object] = []
-
-    async def resolve(body: object, **_deps: object) -> None:
-        asked.append(body)
-        if outcome == "fails":
-            raise RuntimeError("the graph is down")
-        if outcome == "is cancelled inside":
-            raise asyncio.CancelledError
-        if outcome == "outlasts the limit":
-            await asyncio.Event().wait()
-
-    monkeypatch.setattr(app_module, "resolve_async", resolve)
-    if outcome == "outlasts the limit":
-        monkeypatch.setattr(app_module, "_FIRST_SEARCH_TIMEOUT_S", 0.05)
-
-    with caplog.at_level(logging.INFO, logger=app_module.__name__), TestClient(_app()) as client:
-        assert len(asked) == 1
-        assert client.get("/api/search/healthz").status_code == 200
-
-    assert len(asked) == 1
-    assert _first_search_lines(caplog) == [
-        (logging.INFO, "search_startup_stage", None)
-        if error is None
-        else (logging.WARNING, "search_startup_stage_failed", error)
-    ]
-
-
 def test_cancelling_startup_stops_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _app()
+    app = _app(with_doors=False)
 
     async def cancelled_start() -> None:
         asking = asyncio.Event()
@@ -333,33 +290,6 @@ def test_the_first_search_ends_at_the_startup_deadline(
     assert [error for _, _, error in _first_search_lines(caplog)] == ["TimeoutError"]
 
 
-@pytest.mark.usefixtures("common_readings")
-def test_the_first_search_stores_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Startup leaves the response cache, the part memo and the definition rows untouched,
-    and the same question from a caller then misses the cache and stores its answer."""
-    question = "health ODA grants from USA to Ethiopia"
-    monkeypatch.setattr(app_module, "_FIRST_SEARCH", question)
-    asked = AsyncMock(wraps=app_module.resolve_async)
-    monkeypatch.setattr(app_module, "resolve_async", asked)
-    cell = SearchDepsCell()
-
-    with TestClient(_app(deps_cell=cell)) as client:
-        asked.assert_awaited_once()
-        deps = cell.get()
-        assert deps.response_cache is not None
-        assert deps.part_memo is not None
-        before = deps.response_cache.stats()
-        assert (before.entries, before.hits, before.misses) == (0, 0, 0)
-        assert deps.part_memo.stats()["entries"] == 0
-        assert asked.await_args.kwargs.get("definition_rows") is None
-
-        body = {"input": {"kind": "raw_text", "query": question}}
-        assert client.post("/api/search/resolve", json=body).status_code == 200
-        after = deps.response_cache.stats()
-        assert after.entries > 0
-        assert after.hits == 0
-
-
 @pytest.mark.parametrize(
     "options",
     [{"first_search": False}, {"graph_answered": False}, {"warm_deadline": 0.0}],
@@ -368,6 +298,6 @@ def test_the_first_search_stores_nothing(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_startup_asks_no_search(monkeypatch: pytest.MonkeyPatch, options: dict) -> None:
     resolve = AsyncMock()
     monkeypatch.setattr(app_module, "resolve_async", resolve)
-    with TestClient(_app(**options)):
+    with TestClient(_app(with_doors=False, **options)):
         pass
     resolve.assert_not_awaited()

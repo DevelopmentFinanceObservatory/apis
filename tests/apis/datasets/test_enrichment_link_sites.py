@@ -57,6 +57,10 @@ _EXEMPT: dict[Site, str] = {
     ("dfo_apis/presentation/frames/locate.py", "v2_location", "rendering_key"): (
         "keys a v2 version's canonical frame, which has no party-kind cell"
     ),
+}
+
+
+_LEGACY_EXEMPT: dict[Site, str] = {
     ("dfo_apis/datasets/doors/stored/files.py", "_render_digest", "rendering_key"): (
         "matches a fresh render's artifact to the requested rendering by its unsalted identity, "
         "reading and writing no link"
@@ -114,9 +118,9 @@ def _production_sites() -> list[Site]:
 def test_every_link_and_lookup_site_passes_the_enrichment_digest() -> None:
     sites = set(_production_sites())
 
-    assert sites - _EXEMPT.keys() == set(), (
-        "pass `enrichment_digest=<serving code index>.enrichment_digest`, or list the site "
-        "in _EXEMPT with the reason a party kind never reaches it"
+    assert sites - (_EXEMPT.keys() | _LEGACY_EXEMPT.keys()) == set(), (
+        "pass `enrichment_digest=<serving code index>.enrichment_digest` or explain "
+        "why the site needs an exemption"
     )
 
 

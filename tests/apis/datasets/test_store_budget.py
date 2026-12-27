@@ -39,7 +39,9 @@ from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.telemetry.timings import count
+from tests.apis.datasets import _canonical_identity_doubles as canonical_fixture_fixtures
 from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._definition_feed import _coverage_service as _definition_coverage_service
 from tests.apis.datasets._frame_doubles import (
     _BASE_URL,
     _body,
@@ -48,12 +50,9 @@ from tests.apis.datasets._frame_doubles import (
     _sdmx_transport,
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.doors.minting import test_mint_canonical_identity as canonical_fixture
-from tests.apis.datasets.doors.minting.test_definition_door import (
-    _coverage_service as _definition_coverage_service,
-)
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.data_tools.indexes.code_index.aid_identity import IMPUTED_PROVENANCE
@@ -314,7 +313,7 @@ def _alias_surface(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[_Surface, 
             years=canonical_fixture._YEARS,
         ),
     ) as built:
-        posted = canonical_fixture._input(canonical_fixture._identity(pins_bound=False))
+        posted = canonical_fixture._input(canonical_fixture_fixtures._identity(pins_bound=False))
         yield built, {"schema_version": 1, "input": posted, "options": {"bundle": False}}
 
 
@@ -365,7 +364,9 @@ def test_a_snapshot_under_a_posted_id_makes_one_version_read_per_bound_served_id
         minted = built.client.post("/api/datasets", json=mint)
         assert minted.status_code == 200, minted.text
         posted_id, content_version = mint["input"]["spec_id"], minted.json()["content_version"]
-        newer = recompute_identity(canonical_fixture._identity(pins_bound=False, named=False))
+        newer = recompute_identity(
+            canonical_fixture_fixtures._identity(pins_bound=False, named=False)
+        )
         built.registry.register_served_definition(
             served=newer, schema_version=1, posted_spec_id=posted_id
         )

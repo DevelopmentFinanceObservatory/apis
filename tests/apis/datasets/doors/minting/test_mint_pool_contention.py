@@ -38,6 +38,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.apis.datasets._app_factories import make_app
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._version_record_store import (
     _VERSION_RECORD_SCHEMA,
     _decode_row,
@@ -46,7 +47,6 @@ from tests.apis.datasets._version_record_store import (
     own_blocks_only,
     write_functions,
 )
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.stores.artifacts.conftest import FakeGCSClient

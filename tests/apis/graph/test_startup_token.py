@@ -13,6 +13,8 @@ from dfo_data_tools.platform.generation.source import GenerationReadResult
 from tests.apis.app.test_warm_before_ready import skills as skills
 from tests.apis.graph.test_release_documents import release as release
 
+pytestmark = pytest.mark.usefixtures("mount_native_graph")
+
 
 @pytest.mark.usefixtures("_register_dfo_graph_pack", "skills")
 def test_startup_rechecks_recently_acquired_generation(release, monkeypatch):
@@ -30,7 +32,7 @@ def test_startup_rechecks_recently_acquired_generation(release, monkeypatch):
     monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
     warm = AsyncMock()
     monkeypatch.setattr(surface, "_warm", warm)
-    with TestClient(api.create_app()) as client:
+    with TestClient(api.create_v2_app()) as client:
         assert client.get("/readyz").status_code == 200
         assert generation.stamp().token == token
         warm.assert_awaited_once()

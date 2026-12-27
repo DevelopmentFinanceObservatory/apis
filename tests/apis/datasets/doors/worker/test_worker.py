@@ -13,16 +13,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.datasets.doors.minting.definition import (
-    DefinitionDeps,
-    classify_definition_exception,
-)
 from dfo_apis.datasets.doors.worker import runner as worker_module
 from dfo_apis.datasets.doors.worker.runner import (
     OperationSuperseded,
     OperationTransientFailure,
     run_operation,
 )
+from dfo_apis.datasets.execution.definition import classify_definition_exception
 from dfo_apis.datasets.identities.adapter import MemberReadBounds, family_basis
 from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import artifact_rendering
@@ -34,6 +31,7 @@ from dfo_apis.datasets.serving.heads.heads import (
 )
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
 from dfo_apis.datasets.serving.reads import serve as serve_module
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.persisted_responses import WorkDeadlinePassed
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
 from dfo_apis.datasets.wire.records.versions import HeadFence, HeadFenceLost, SubjectHead

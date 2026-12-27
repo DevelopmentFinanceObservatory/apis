@@ -66,7 +66,6 @@ from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import with_member_arcs
-from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_options_surface import (
     _LIFE_EXPECTANCY_ARCS,
     _LIFE_EXPECTANCY_SHAPE,
@@ -102,7 +101,7 @@ from tests.apis.v2.support import fake_graph_checks
 from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, make_resolver
 from tests.fixtures.provenance import index_provenance
 from tests.version_2 import version_2
 
@@ -226,18 +225,6 @@ class Rig:
     describes: list[bool]
     ledger: Ledger = dataclasses.field(default_factory=Ledger)
 
-    def v1(self) -> TestClient:
-        return TestClient(
-            search_app(
-                graph=self.graph,
-                resolver=make_resolver(self.graph),
-                llm=FakeLLM(),
-                sdmx=FakeSdmxClient(observations={}, availability={}),
-                materialise_graph=self.materialise_graph,
-            ),
-            raise_server_exceptions=True,
-        )
-
     def v2(
         self, groups: tuple[RouteGroup, ...] = (RouteGroup.SEARCH,), *, graph: Any = None
     ) -> TestClient:
@@ -350,44 +337,23 @@ def _parse_sse(body: str) -> list[tuple[str, dict]]:
     return frames
 
 
-def test_a_route_7_picker_shows_the_rows_and_parents_the_v1_stream_prefetches(rig: Rig):
-    entry = {
-        "entry_kind": "identity",
-        "variable_text": GERMANY_TO_GUATEMALA.spec_id,
-        "identity": dict(GERMANY_TO_GUATEMALA.identity),
-    }
-    streamed = rig.v1().post(
-        "/api/search/resolve",
-        json={
-            "input": {"kind": "dataset_resubmit", "entries": [entry]},
-            "response_options": {"include_option_coverage": True},
-        },
-        headers={"Accept": "text/event-stream"},
-    )
-    assert streamed.status_code == 200, streamed.text
-    prefetched = {
-        frame["key"]["property"]["ref"]: [
-            (
-                o["value"]["ref"]["ref"],
-                o.get("served_rows"),
-                o.get("served_rows_exact"),
-                o.get("parent"),
-            )
-            for o in frame["options"]
-        ]
-        for event, frame in _parse_sse(streamed.text)
-        if event == "slot_options" and frame["key"].get("property")
-    }
-    # Every option the fixture's menus list is counted, and purpose has parents.
-    assert set(prefetched) >= {_PURPOSE, _MODALITY}
-    assert all(rows is not None for menu in prefetched.values() for _, rows, _, _ in menu)
-    assert {parent for *_, parent in prefetched[_PURPOSE]} == {None, "CRSPurposeCode100"}
-
+def test_a_route_7_picker_counts_the_fixture_rows_and_states_their_parents(rig: Rig):
     with rig.v2() as v2:
-        for prop, options in prefetched.items():
-            items = _page(_options(v2, GERMANY_TO_GUATEMALA, prop))
-            shown = [(i["id"], i.get("rows"), i.get("rows_exact"), i.get("parent")) for i in items]
-            assert shown == options, prop
+        purpose = _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        modality = _page(_options(v2, GERMANY_TO_GUATEMALA, _MODALITY))
+    assert {
+        item["id"]: (item["rows"], item["rows_exact"], item.get("parent")) for item in purpose
+    } == {
+        "CRSPurposeCode100": (4, True, None),
+        "CRSPurposeCode110": (3, True, "CRSPurposeCode100"),
+        "CRSPurposeCode120": (1, True, "CRSPurposeCode100"),
+    }
+    assert {item["id"]: (item["rows"], item["rows_exact"]) for item in modality} == {
+        "CRSCooperationModalityC": (3, True),
+        "CRSCooperationModalityC01": (3, True),
+        "CRSCooperationModalityD": (1, True),
+        "CRSCooperationModalityD02": (1, True),
+    }
     assert rig.llm.calls == []
 
 

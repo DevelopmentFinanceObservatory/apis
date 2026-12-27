@@ -33,7 +33,6 @@ from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
@@ -51,14 +50,7 @@ from tests.apis.datasets._frame_doubles import (
     spy_on_requests,
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._legacy_conversion_trace import MIGRATED_CONVERSION
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting.test_definition_door import _client
-from tests.apis.datasets.doors.minting.test_definition_door_currency import (
-    _FakeHeadStore,
-    _RenderableArtifactStore,
-)
-from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
+from tests.apis.datasets._groupby_doubles import (
     _CSV_BODY,
     _CSV_HEADER,
     _FACET_ID,
@@ -73,12 +65,17 @@ from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _code_index,
     _coverage_service,
     _graph,
-    _mint,
     _sdmx_transport,
     _sole_member_sdmx_transport,
     _spec_id_and_sidecar,
     _spec_id_and_sidecar_sole_member,
 )
+from tests.apis.datasets._groupby_index_doubles import _hierarchical_code_index
+from tests.apis.datasets._legacy_conversion_trace import MIGRATED_CONVERSION
+from tests.apis.datasets._rendering_store_doubles import _FakeHeadStore, _RenderableArtifactStore
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import _mint
 from tests.apis.datasets.test_download_links import _RenewingArtifactStore
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
@@ -680,21 +677,6 @@ def _two_year_coverage_service() -> FakeCoverageService:
                 )
             },
         )
-    )
-
-
-def _hierarchical_code_index() -> CodeIndex:
-    """`_code_index` with `testAxis` declared a level axis. Both codes are roots, so level 0
-    keeps them apart."""
-    base = _code_index()
-    return CodeIndex(
-        stamp=base.stamp,
-        declarations=tuple(
-            replace(declaration, hierarchical=True, disjoint_from_children=True)
-            for declaration in base.declarations.values()
-        ),
-        codes=base.codes,
-        statvars=base.statvars,
     )
 
 

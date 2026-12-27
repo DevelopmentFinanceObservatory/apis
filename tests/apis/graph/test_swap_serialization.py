@@ -16,9 +16,12 @@ from dfo_data_tools.platform.generation.source import GenerationReadResult
 from dfo_data_tools.release.format import open_release
 from dfo_data_tools.release.serving.service import ReleaseService
 from tests.apis.app.test_warm_before_ready import skills as skills
+from tests.apis.graph.conftest import GRAPH_REFRESH_HEADERS
 from tests.apis.graph.test_release_documents import release as release
 from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 from tests.data_tools.release.support import build_view_release
+
+pytestmark = pytest.mark.usefixtures("mount_native_graph")
 
 
 @pytest.mark.usefixtures("_register_dfo_graph_pack", "skills")
@@ -56,7 +59,7 @@ def test_concurrent_local_flips_use_the_final_pair(release, tmp_path, monkeypatc
         await install(*args, **kwargs)
 
     monkeypatch.setattr(documents, "install", pause)
-    with TestClient(api.create_app()) as client, ThreadPoolExecutor(1) as pool:
+    with TestClient(api.create_v2_app()) as client, ThreadPoolExecutor(1) as pool:
         token = "rev-b"
         build_view_release(root, dc_serving_revision=token, facet_scaling="1000")
         candidate = open_release(root, local_dir=tmp_path / "next")
@@ -80,6 +83,12 @@ def test_concurrent_local_flips_use_the_final_pair(release, tmp_path, monkeypatc
         releases.close()
         assert refresh.result(timeout=10).build_id == "build-b"
         assert releases.snapshot().release_id == candidate.manifest.release_id
-        assert client.get("/api/graph/schema").json()["generation"] == token
-        assert client.get("/api/graph/schema/usage").status_code == 200
+        assert (
+            client.get("/internal/graph/schema", headers=GRAPH_REFRESH_HEADERS).json()["generation"]
+            == token
+        )
+        assert (
+            client.get("/internal/graph/schema/usage", headers=GRAPH_REFRESH_HEADERS).status_code
+            == 200
+        )
         assert sum(reader.calls.values()) == 0

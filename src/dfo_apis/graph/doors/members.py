@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, Request, Response
 
+from dfo_apis.graph.doors import routing
 from dfo_apis.graph.doors.context import published_membership, request_runtime
 from dfo_apis.graph.doors.node import classify_node_exception, graph_read_problem
 from dfo_apis.graph.doors.pagination import limit_openapi, page_limit
@@ -37,7 +38,6 @@ from dfo_apis.graph.operations.node import (
 from dfo_apis.graph.reads.deps import (
     GraphDepsDep,
 )
-from dfo_apis.graph.wire import routing
 from dfo_apis.graph.wire.openapi_examples import (
     AS_OF,
     MEMBERS_DCID,

@@ -15,7 +15,6 @@ from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.calls import Input, admit, build_op_spec
 from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_apis.datasets.frames.frame_layout import frame_from_frame_layout_table
-from tests.apis.datasets.test_analysis_summed_roots import _aggregate, _post, _rig
 
 _PLACES = ["country/KEN", "DACCountriesTotal"]
 
@@ -63,18 +62,6 @@ def test_the_grammar_refuses_every_cell_the_reader_fills(cell: str | None) -> No
 
     with pytest.raises(FrameError):
         build_frame_from_arrow(table, role_keys=["recipient", "recipient_label"])
-
-
-def test_a_root_with_a_label_its_render_left_empty_is_read() -> None:
-    """The render writes the rig's label and ISO cells empty."""
-    client, _, root = _rig()
-    rendering = {"columns": ["recipient_label", "recipient_iso3"]}
-
-    response = _post(
-        client, _aggregate({**root, "rendering": rendering}, group_by=["recipient", "stat_var"])
-    )
-
-    assert response.status_code == 200, response.text
 
 
 _REF = {"spec_id": "spec_" + "c" * 32, "content_version": "cv_" + "3" * 32}

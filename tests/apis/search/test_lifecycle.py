@@ -26,7 +26,8 @@ from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.entity_resolution.shared import release_shared
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from search.engine.app import create_app, search_surface
+from dfo_data_tools.platform.web.app import create_app as platform_create_app
+from search.engine.app import search_surface
 from search.engine.assemble import build_unsupported_part
 from search.engine.core import resolve, resolve_async
 from search.engine.envelope import make_diagnostics, make_query_echo
@@ -34,7 +35,6 @@ from search.engine.spec_build import build_unsupported_definition
 from tests.apis.search.binding.test_llm_transport import install_scripted_models
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import EMPTY_SDMX
-from tests.apis.search.support._options_fixtures import options_request
 from tests.conftest import OfflineContractViolation
 from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
 
@@ -56,6 +56,10 @@ _REAL_WARM = llm_module.warm
 
 # These queries need the dev-finance fixtures to exercise the data path.
 _DEFAULT_SDMX = FakeSdmxClient()
+
+
+def _shared_app(**kwargs):
+    return platform_create_app([search_surface(with_doors=False, **kwargs)])
 
 
 class TestLiveGraphClientToken:
@@ -311,7 +315,7 @@ def _stand_in_resolution() -> Resolution:
 def test_lifespan_leaves_the_search_logger_to_propagate_to_root(root_logger: str):
     """Records from both Search trees (`search.*` and `dfo_apis.search.*`) reach the root
     JSON handler that `log-config.json` installs; the config sets a level on both roots."""
-    app = create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)
+    app = _shared_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)
     with TestClient(app):
         pass
 
@@ -329,7 +333,7 @@ def test_startup_warns_once_when_the_fallback_reads_every_query(
     monkeypatch.setattr(settings(), "parser_service_url", url)
     with (
         caplog.at_level(logging.WARNING),
-        TestClient(create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
+        TestClient(_shared_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
     ):
         pass
     said = [r for r in caplog.records if "SEARCH_PARSER_SERVICE_URL" in r.getMessage()]
@@ -340,7 +344,7 @@ class TestLifespanWarm:
     """Lifespan calls llm.warm() when no LLM is injected; re-raises on failure."""
 
     def test_warm_called_when_no_llm_injected(self):
-        app = create_app(graph=FakeGraph(), sdmx=EMPTY_SDMX)  # llm=None triggers warm
+        app = _shared_app(graph=FakeGraph(), sdmx=EMPTY_SDMX)  # llm=None triggers warm
         # The lifespan builds the process's own LLM(memo=...) right after
         # warm(); this test asserts on warm, so the constructor is stubbed
         # as well.
@@ -353,7 +357,7 @@ class TestLifespanWarm:
         mock_llm.assert_called_once()
 
     def test_warm_not_called_when_llm_injected(self):
-        app = create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)
+        app = _shared_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)
         with (
             patch("dfo_apis.search.runtime.clients.llm.warm", new_callable=AsyncMock) as mock_warm,
             TestClient(app),
@@ -361,7 +365,7 @@ class TestLifespanWarm:
             mock_warm.assert_not_called()
 
     def test_boot_fails_on_missing_gemini_key(self):
-        app = create_app(graph=FakeGraph(), sdmx=EMPTY_SDMX)  # llm=None triggers warm
+        app = _shared_app(graph=FakeGraph(), sdmx=EMPTY_SDMX)  # llm=None triggers warm
         with (
             patch(
                 "dfo_apis.search.runtime.clients.llm.warm",
@@ -387,7 +391,7 @@ class TestLifespanWarm:
         """The real check, run as a task beside startup, against a scripted Gemini."""
         monkeypatch.setattr(llm_module, "warm", _REAL_WARM)
         models = install_scripted_models(monkeypatch, outcome)
-        app = create_app(graph=FakeGraph(), sdmx=EMPTY_SDMX)  # llm=None triggers warm
+        app = _shared_app(graph=FakeGraph(), sdmx=EMPTY_SDMX)  # llm=None triggers warm
         with patch("search.engine.app.LLM") as mock_llm:
             if starts:
                 with TestClient(app):
@@ -416,7 +420,7 @@ class TestLifespanClientOwnership:
 
         with (
             patch("search.engine.app.LiveSdmxClient", side_effect=_SpySdmx),
-            TestClient(create_app(graph=FakeGraph(), llm=FakeLLM())),
+            TestClient(_shared_app(graph=FakeGraph(), llm=FakeLLM())),
         ):
             pass
 
@@ -426,7 +430,7 @@ class TestLifespanClientOwnership:
     def test_injected_sdmx_is_never_built_or_closed(self):
         with (
             patch("search.engine.app.LiveSdmxClient") as mock_sdmx,
-            TestClient(create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
+            TestClient(_shared_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
         ):
             pass
 
@@ -461,7 +465,7 @@ class TestLifespanClientOwnership:
 
         with (
             patch("search.engine.app.LiveGraphClient", new=_FakeLiveGraphClientClass),
-            TestClient(create_app(llm=FakeLLM(), sdmx=EMPTY_SDMX)),
+            TestClient(_shared_app(llm=FakeLLM(), sdmx=EMPTY_SDMX)),
         ):
             pass
 
@@ -471,7 +475,7 @@ class TestLifespanClientOwnership:
     def test_injected_graph_is_never_built_or_closed(self):
         with (
             patch("search.engine.app.LiveGraphClient") as mock_graph,
-            TestClient(create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
+            TestClient(_shared_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
         ):
             pass
 
@@ -486,7 +490,7 @@ class TestLifespanClientOwnership:
 
         with (
             patch("search.engine.app.RateTableCache", side_effect=_SpyRateCache),
-            TestClient(create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
+            TestClient(_shared_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
         ):
             pass
 
@@ -496,7 +500,7 @@ class TestLifespanClientOwnership:
         with (
             patch("search.engine.app.RateTableCache") as mock_rate_cache,
             TestClient(
-                create_app(
+                _shared_app(
                     graph=FakeGraph(),
                     llm=FakeLLM(),
                     sdmx=EMPTY_SDMX,
@@ -541,7 +545,7 @@ class TestSkillsIndexLifespanOwnership:
 
         with (
             patch.object(app_module, "acquire_shared_index", _spy_acquire_shared_index),
-            TestClient(create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
+            TestClient(_shared_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
         ):
             assert "shared" in captured
 
@@ -570,7 +574,7 @@ class TestSkillsIndexLifespanOwnership:
             captured["shared"] = shared
             return shared
 
-        app = create_app(graph=FakeGraph(), sdmx=EMPTY_SDMX)  # llm=None triggers warm
+        app = _shared_app(graph=FakeGraph(), sdmx=EMPTY_SDMX)  # llm=None triggers warm
         with (
             patch.object(app_module, "acquire_shared_index", _spy_acquire_shared_index),
             patch(
@@ -602,7 +606,7 @@ class TestSkillsIndexLifespanOwnership:
             patch.object(app_module, "acquire_shared_index", _fail_acquire),
             patch.object(app_module, "release_shared_index", _fail_release),
             TestClient(
-                create_app(
+                _shared_app(
                     graph=FakeGraph(),
                     llm=FakeLLM(),
                     sdmx=EMPTY_SDMX,
@@ -812,129 +816,3 @@ class TestGenerationLifespanWiring:
             assert released == [captured["profiles"]]
 
         asyncio.run(_body())
-
-    def test_unconfigured_generation_environment_still_serves_normally(self, monkeypatch):
-        """Neither `DFO_GRAPH_GENERATION` nor `DFO_GRAPH_GENERATION_SERVICE`
-        set (the common case before the `infra` repository's own grant lands) must never
-        fail a request. The real, unmocked shared provider degrades to
-        "unknown" and the surface serves normally, mirroring dfo_apis.graph.app's
-        own identical test for the resolve door.
-        """
-        for var in ("DFO_GRAPH_GENERATION", "DFO_GRAPH_GENERATION_SERVICE"):
-            monkeypatch.delenv(var, raising=False)
-
-        app = create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)
-        with TestClient(app, raise_server_exceptions=True) as client:
-            resp = client.get("/api/search/healthz")
-        assert resp.status_code == 200, resp.text
-
-
-class TestGenerationRefreshBeforeCacheLookup:
-    """`resolve`/`list_options` both call `deps.generation.
-    refresh_if_stale()` once at their own entry, ahead of any cache lookup.
-    Asserted here as call order against a spy provider, not merely that it
-    is called at all.
-    """
-
-    def test_resolve_endpoint_refreshes_before_resolve_async_runs(self, monkeypatch):
-        order: list[str] = []
-
-        class _SpyGeneration(FakeGeneration):
-            async def refresh_if_stale(self, *, timeout_s: float = 1.0) -> None:
-                order.append("refresh_if_stale")
-
-        async def _fake_resolve_async(request, **_kwargs):
-            order.append("resolve_async")
-            return _stand_in_resolution()
-
-        app = create_app(
-            graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX, generation=_SpyGeneration()
-        )
-        with TestClient(app, raise_server_exceptions=True) as client:
-            monkeypatch.setattr("search.engine.v1.routes.resolve_async", _fake_resolve_async)
-            resp = client.post(
-                "/api/search/resolve", json={"input": {"kind": "raw_text", "query": "x"}}
-            )
-
-        assert resp.status_code == 200, resp.text
-        assert order == ["refresh_if_stale", "resolve_async"]
-
-    @pytest.mark.parametrize(
-        ("include_skills", "expected"),
-        [(True, ["ready", "resolve_async"]), (False, ["resolve_async"])],
-        ids=["skills", "no-skills"],
-    )
-    def test_resolve_asking_for_skills_waits_for_the_first_index_build(
-        self, monkeypatch, include_skills, expected
-    ):
-        """The lifespan does not wait for the skills index's first build, so a resolve that
-        asks for skills waits for it, within half its soft deadline, before the pipeline."""
-        order: list[str] = []
-        waits: list[float] = []
-
-        class _PendingIndex:
-            index = None
-
-            async def ready(self, *, timeout_s: float) -> None:
-                order.append("ready")
-                waits.append(timeout_s)
-
-        async def _fake_resolve_async(request, **_kwargs):
-            order.append("resolve_async")
-            return _stand_in_resolution()
-
-        app = create_app(
-            graph=FakeGraph(),
-            llm=FakeLLM(),
-            sdmx=EMPTY_SDMX,
-            generation=FakeGeneration(),
-            skills_index=_PendingIndex(),  # ty: ignore[invalid-argument-type]
-        )
-        with TestClient(app, raise_server_exceptions=True) as client:
-            monkeypatch.setattr("search.engine.v1.routes.resolve_async", _fake_resolve_async)
-            resp = client.post(
-                "/api/search/resolve",
-                json={
-                    "input": {"kind": "raw_text", "query": "x"},
-                    "response_options": {"include_skills": include_skills},
-                },
-            )
-
-        assert resp.status_code == 200, resp.text
-        assert order == expected
-        assert all(0 < wait <= settings().request_timeout_s / 2 for wait in waits)
-
-    def test_options_endpoint_refreshes_before_resolve_options_target_runs(self, monkeypatch):
-        order: list[str] = []
-
-        class _SpyGeneration(FakeGeneration):
-            async def refresh_if_stale(self, *, timeout_s: float = 1.0) -> None:
-                order.append("refresh_if_stale")
-
-        def _fake_resolve_options_target(*_args, **_kwargs):
-            # Short-circuits before any real population derivation. This
-            # test is only about call ORDER, not about building a valid
-            # options target (tests/apis/search/test_options_response_cache.py
-            # and test_options_surface.py already cover that pipeline).
-            order.append("resolve_options_target")
-            raise RuntimeError("stand-in: this test asserts call order, never a real response")
-
-        monkeypatch.setattr(
-            "search.engine.role_options.resolve_options_target", _fake_resolve_options_target
-        )
-        app = create_app(
-            graph=FakeGraph(),
-            llm=FakeLLM(),
-            sdmx=EMPTY_SDMX,
-            generation=_SpyGeneration(),
-            # list_options refuses without a materialise_graph, so this call-order-only test injects one to reach
-            # resolve_options_target rather than refusing earlier at that guard.
-            materialise_graph=FakeGraph(),
-        )
-        body = options_request(entities={"observationAbout": ["country/KEN"]}).model_dump(
-            by_alias=True, mode="json"
-        )
-        with TestClient(app, raise_server_exceptions=False) as client:
-            client.post("/api/search/options", json=body)
-
-        assert order == ["refresh_if_stale", "resolve_options_target"]

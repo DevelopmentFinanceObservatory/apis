@@ -16,10 +16,7 @@ from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool, offered_creates
 from dfo_apis.datasets.serving.reads.move_facts_refill import REFILL_OFFER_JOIN_SECONDS
 from dfo_apis.presentation.app import presentation_surface
-from dfo_apis.presentation.doors.components import build_components_door
-from dfo_apis.presentation.doors.frames import build_frames_door
 from dfo_apis.presentation.reads.newest_frames import NewestPending
-from dfo_apis.presentation.shares.door import build_shares_door
 from dfo_data_tools.assembler.catalogue import CatalogueRelease, load_release
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.testing.fakes import (
@@ -75,6 +72,10 @@ def release_registry(release: CatalogueRelease) -> FakeReleaseRegistry:
 @pytest.fixture
 def doors(release_registry: FakeReleaseRegistry) -> tuple[DoorContribution, ...]:
     """The doors whose routes refuse, as `presentation_surface` builds them."""
+    from dfo_apis.presentation.doors.components import build_components_door
+    from dfo_apis.presentation.doors.frames import build_frames_door
+    from dfo_apis.presentation.doors.shares import build_shares_door
+
     reads = build_class_executor(1, "test-frames-bare", surface="presentation")
     return (
         build_components_door(release_registry=release_registry, bare_reads=reads),

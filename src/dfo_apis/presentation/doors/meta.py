@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request, Response
 
-from dfo_apis.presentation.wire.models import CapabilitiesResponse
+from dfo_apis.presentation.doors.models import CapabilitiesResponse
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.web.static_response import freeze_public_json

@@ -15,7 +15,6 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from fastapi.testclient import TestClient
 from langfuse import Langfuse
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
@@ -39,6 +38,7 @@ from dfo_apis.search.models.response import (
     NoDataPart,
     Resolution,
 )
+from dfo_apis.v2.answer.route import _served_code
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 from dfo_data_tools.platform.wire.caller import (
     UNRESOLVED_IDENTITY,
@@ -49,11 +49,7 @@ from dfo_data_tools.platform.wire.caller import (
 from search.engine import resolve_trace
 from search.engine.core import ResolveRecord, resolve_line
 from search.engine.envelope import make_diagnostics, make_query_echo
-from search.engine.events import ResponseEvent
-from search.engine.v1.routes import _event_source, _served_code
-from tests.apis.search.support._harness import EMPTY_SDMX, make_request, resolve_log_lines
-from tests.apis.search.support._search_app import search_app
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.apis.search.support._harness import make_request, resolve_log_lines
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -568,98 +564,3 @@ def test_the_request_awaits_its_export_up_to_the_cap_without_blocking_the_loop(
 
 async def _never() -> None:
     await asyncio.Event().wait()
-
-
-@pytest.mark.parametrize("cancelled", ["in_block", "in_wait", "closed_body"])
-def test_a_cancelled_request_queues_its_trace_without_waiting(monkeypatch, held_worker, cancelled):
-    monkeypatch.setattr(resolve_trace, "EXPORT_WAIT_S", 30.0)
-    record = ResolveRecord()
-
-    def _line():
-        return resolve_line(
-            make_request("aid to Kenya"),
-            record,
-            caller=None,
-            transport="sse",
-            served_code=_served_code,
-        )
-
-    async def _request() -> None:
-        if cancelled == "closed_body":
-
-            async def _stream():
-                no_data = NoDataPart(status="no_data", no_data=NoData(reason="entity_not_resolved"))
-                yield ResponseEvent(
-                    response=Resolution(
-                        query_echo=make_query_echo("aid to Kenya", extract_skipped=False),
-                        diagnostics=make_diagnostics("test-build", [], {}, 5),
-                        parts=[no_data],
-                    )
-                )
-                await _never()
-
-            body = _event_source(
-                _stream(), hard_deadline=time.monotonic() + 60, record=record, line=_line()
-            )
-            await anext(body)
-            await body.aclose()
-            return
-        async with _line():
-            if cancelled == "in_block":
-                await _never()
-
-    async def _run() -> None:
-        task = asyncio.create_task(_request())
-        if cancelled != "closed_body":
-            # Long enough to reach the block, or the wait past it.
-            await asyncio.sleep(0.05)
-            task.cancel()
-        # A request that waited for the held export would hang here.
-        await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), timeout=2)
-
-    trace_token = set_trace_id(_TRACE_ID)
-    identity_token = set_delivery_identity(
-        replace(UNRESOLVED_IDENTITY, surface=DeliverySurface.website)
-    )
-    try:
-        with resolve_log_lines() as lines:
-            asyncio.run(_run())
-    finally:
-        reset_delivery_identity(identity_token)
-        reset_trace_id(trace_token)
-
-    [logged] = lines
-    assert logged["trace"] == "queued"
-
-
-@pytest.mark.parametrize("transport", ["buffered", "sse"])
-def test_a_failing_langfuse_client_leaves_the_resolve_standing(monkeypatch, transport):
-    for name, value in _ON.items():
-        monkeypatch.setenv(name, value)
-    calls: list[str] = []
-
-    def _failing_client():
-        calls.append("client")
-        raise RuntimeError("langfuse down")
-
-    monkeypatch.setattr(resolve_trace, "_client", _failing_client)
-    # The test app vouches for no caller, so the request is named as the website's.
-    website = replace(UNRESOLVED_IDENTITY, surface=DeliverySurface.website)
-    monkeypatch.setattr("search.engine.core.current_delivery_identity", lambda: website)
-    graph = FakeGraph()
-    app = search_app(graph=graph, resolver=make_resolver(graph), llm=FakeLLM(), sdmx=EMPTY_SDMX)
-    headers = {"Accept": "text/event-stream"} if transport == "sse" else {}
-
-    with resolve_log_lines() as lines:
-        resp = TestClient(app, raise_server_exceptions=False).post(
-            "/api/search/resolve",
-            json={"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}},
-            headers=headers,
-        )
-
-    _drain()
-    assert resp.status_code == 200
-    [logged] = lines
-    assert logged["error_code"] is None
-    assert logged["trace"] == "failed"
-    assert calls == ["client"]

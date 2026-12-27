@@ -320,19 +320,6 @@ def test_a_minted_identity_is_read_at_its_own_dcids(
     )
 
 
-def test_a_place_the_un_front_door_refused_is_not_an_empty_result(doors: Doors) -> None:
-    """A UN series with no observation at the place it binds refuses `upstream_error`,
-    retryable, when the UN front door refused that place, since the empty read says
-    nothing about it."""
-    identity = doors.identity(UN_SERIES, {_SUBJECT: [KEN]})
-    doors.mint_graph.un_refused = frozenset({KEN})
-
-    refused = doors.mint(identity)
-
-    assert refused.status_code == 502, refused.text
-    assert (refused.json()["code"], refused.json()["retryable"]) == ("upstream_error", True)
-
-
 def test_a_un_series_with_no_observation_and_no_refusal_is_an_empty_result(doors: Doors) -> None:
     """The same UN series at the same place, with the front door open, is the empty
     result."""
@@ -343,17 +330,28 @@ def test_a_un_series_with_no_observation_and_no_refusal_is_an_empty_result(doors
     assert "empty_result" in warning_codes(manifest)
 
 
-def test_data_the_registry_withholds_is_not_an_empty_result(doors: Doors) -> None:
-    """A definition with no admitted observation at its place refuses
-    `excluded_by_registry` when a provenance the origin registry withholds holds data
-    there."""
+def test_un_refusal_is_a_retryable_upstream_failure_in_the_shared_mint(doors: Doors) -> None:
+    from dfo_apis.datasets.wire.codes.materialise import UnSystemUnavailable
+
+    identity = doors.identity(UN_SERIES, {_SUBJECT: [KEN]})
+    doors.mint_graph.un_refused = frozenset({KEN})
+    with pytest.raises(UnSystemUnavailable) as failure:
+        doors.mint_core(identity)
+    assert (failure.value.status, failure.value.code, failure.value.retryable) == (
+        502,
+        "upstream_error",
+        True,
+    )
+
+
+def test_withheld_registry_data_refuses_in_the_shared_mint(doors: Doors) -> None:
+    from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
+
     identity = doors.identity(WDI, {_SUBJECT: [AFRICA]})
     doors.mint_graph.withheld = ("dc/base/PlaceSetWithheld",)
-
-    refused = doors.mint(identity)
-
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "excluded_by_registry"
+    with pytest.raises(ExcludedByRegistry) as failure:
+        doors.mint_core(identity)
+    assert (failure.value.status, failure.value.code) == (422, "excluded_by_registry")
 
 
 # Invariant 3.

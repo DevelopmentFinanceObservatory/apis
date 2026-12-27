@@ -29,10 +29,10 @@ from dfo_apis.datasets.runtime import generation as generation_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.graph.app import graph_surface
+from dfo_apis.graph.reads.deps import GraphDepsCell
 from dfo_apis.presentation.app import presentation_surface
-from dfo_apis.skills.app import skills_surface
+from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.release.serving.service import ReleaseService
@@ -40,6 +40,7 @@ from search.engine.app import search_surface
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets.doors.worker.test_worker_app import _complete_run, _submit, _task_body
+from tests.apis.graph.conftest import FakeGraphNodeReader
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 from tests.data_tools.release.support import build_view_release
@@ -79,9 +80,9 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Release
     served.close()
 
 
-def test_the_composed_app_starts_and_reads_the_code_index_with_no_release_bound(
-    service: ReleaseService,
-):
+def test_the_native_composed_app_starts_and_reads_the_unbound_release(service: ReleaseService):
+    cell = GraphDepsCell()
+    graph = FakeGraphNodeReader(nodes={"country/KEN": {"typeOf": ("Country",), "name": ("Kenya",)}})
     surfaces = [
         search_surface(
             graph=FakeGraph(),
@@ -93,19 +94,19 @@ def test_the_composed_app_starts_and_reads_the_code_index_with_no_release_bound(
             artifact_store=FakeArtifactStore(),
             **{name: object() for name in _DATASETS_LIVE_DEPENDENCIES},
         ),
-        # Capabilities read neither the graph nor the resolver.
-        graph_surface(graph=object(), resolver=object(), coverage=get_coverage_service()),
+        graph_surface(graph=graph, resolver=object(), deps_cell=cell),
         presentation_surface(revision_store=object(), frame_store=object()),
-        skills_surface(),
     ]
     app = create_app(surfaces)
+    mount_v2(app, build_v2_app([RouteGroup.GRAPH], graph_deps=cell))
 
     with TestClient(app) as client:
-        for prefix in ("/api/search", "/api/datasets", "/api/graph"):
-            response = client.get(f"{prefix}/capabilities")
-            assert response.status_code == 200, response.text
-        assert client.get("/api/presentation/healthz").status_code == 200
-        assert client.get("/api/skills/healthz").status_code == 200
+        response = client.get("/v2/graph/node", params={"id": "country/KEN"})
+
+    assert response.status_code == 200, response.text
+    (item,) = response.json()["items"]
+    assert (item["id"], item["label"]) == ("country/KEN", "Kenya")
+    assert graph.calls["node_arcs_many"]
 
 
 def test_the_datasets_worker_starts_and_runs_on_the_served_code_index_with_no_release_bound(

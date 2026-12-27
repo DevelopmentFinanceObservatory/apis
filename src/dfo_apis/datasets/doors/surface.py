@@ -47,10 +47,9 @@ from fastapi import FastAPI
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
 from dfo_apis.datasets.analysis.recipes.store import RecipeStore
-from dfo_apis.datasets.doors.routing import build_id_grammar_refusal_router
 
 if TYPE_CHECKING:
-    from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+    from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
 
 from dfo_apis.datasets.execution.deps import DepsCell, DepsOverrides, open_deps
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -234,6 +233,8 @@ def datasets_surface(
 
     # Append grammar refusals after real routes. The converter excludes valid ids.
     if with_doors:
+        from dfo_apis.datasets.doors.routing import build_id_grammar_refusal_router
+
         router.routes.extend(build_id_grammar_refusal_router().routes)
 
     @contextmanager

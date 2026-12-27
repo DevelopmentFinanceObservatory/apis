@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
-from dfo_apis.presentation.doors.components import classify_components_exception
+from dfo_apis.presentation.wire.drawing_refusal import classify_components_exception
 from dfo_data_tools.assembler.catalogue import CatalogueRelease, load_release
 from dfo_data_tools.assembler.catalogue.limits import Limit, chart_limits
 from dfo_data_tools.assembler.core.errors import AssemblerRefusal

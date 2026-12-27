@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.platform.runtime.build import build_commit
-from tests.apis.graph.conftest import make_client
+from tests.apis.graph.doors.support import make_client
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
 

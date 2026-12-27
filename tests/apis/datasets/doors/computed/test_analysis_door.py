@@ -57,8 +57,9 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootExpired,
     SpecRoot,
 )
+from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
 from dfo_apis.datasets.doors.computed import analysis_routes
-from dfo_apis.datasets.doors.computed.analysis import AnalysisBackpressure, RunningAnalyses
+from dfo_apis.datasets.doors.computed.analysis import AnalysisBackpressure
 from dfo_apis.datasets.execution import verify as record_verification
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.render import renditions

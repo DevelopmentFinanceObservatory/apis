@@ -16,7 +16,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
 )
 from tests.apis.datasets._analysis_doubles import FakeRootSource
-from tests.apis.datasets.test_analysis_summed_roots import _aggregate, _post, _rig
+from tests.apis.datasets.test_analysis_summed_roots import _aggregate
+from tests.apis.datasets.test_legacy_analysis_summed_roots import _post, _rig
 
 
 def _rank(data: dict, **arguments: Any) -> dict:

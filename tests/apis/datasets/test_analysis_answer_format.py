@@ -13,7 +13,7 @@ import pytest
 
 from dfo_apis.datasets.analysis.runner import answers, computing
 from dfo_apis.datasets.analysis.runner import requests as analysis
-from tests.apis.datasets.analysis.runner.test_analysis_root_pins import _PLAIN, _Rig
+from tests.apis.datasets.analysis.runner.test_legacy_analysis_root_pins import _PLAIN, _Rig
 
 _GOLDEN = Path(__file__).with_name("root_plan_golden.json")
 

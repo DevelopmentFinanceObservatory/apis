@@ -251,10 +251,10 @@ def _presentation_factory(shared: _Shared) -> Surface:
     )
 
 
-def _skills_factory(shared: _Shared) -> Surface:
+def _skills_factory() -> Surface:
     from dfo_apis.skills.app import skills_surface
 
-    return skills_surface(with_doors=shared.with_doors)
+    return skills_surface()
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,7 +269,6 @@ _GATED_SURFACES: tuple[_GatedSurface, ...] = (
     _GatedSurface("datasets_surface", _datasets_factory),
     _GatedSurface("graph_surface", _graph_factory),
     _GatedSurface("presentation_surface", _presentation_factory),
-    _GatedSurface("skills_surface", _skills_factory),
 )
 
 
@@ -299,6 +298,7 @@ def all_surfaces() -> list[Surface]:
     return [
         search_surface(rate_cache=rate_cache),
         *(gated.factory(shared) for gated in _GATED_SURFACES),
+        _skills_factory(),
     ]
 
 
@@ -346,6 +346,9 @@ def deployed_surfaces(
     surfaces.extend(
         gated.factory(shared) for gated in _GATED_SURFACES if getattr(flags, gated.flag)
     )
+    # Search owns the guide index. The separate Skills router serves only v1.
+    if with_doors and flags.skills_surface:
+        surfaces.append(_skills_factory())
     return [_timed(surface) for surface in surfaces] if flags.startup_timings else surfaces
 
 

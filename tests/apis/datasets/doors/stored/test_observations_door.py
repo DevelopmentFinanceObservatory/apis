@@ -53,6 +53,8 @@ from tests.apis.datasets._app_factories import offline_allowances
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import fake_deps_cell, ledger_of
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._materialise_doubles import _FrameTrackingLedger
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._snapshot_doubles import (
     FakeSnapshotReader,
     FakeSpecReader,
@@ -60,8 +62,6 @@ from tests.apis.datasets._snapshot_doubles import (
     _store_and_locate,
 )
 from tests.apis.datasets._version_facts import facts_from_body
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
-from tests.apis.datasets.test_materialise_semaphore import _FrameTrackingLedger
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import build_observations_planned

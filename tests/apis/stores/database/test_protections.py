@@ -107,7 +107,7 @@ _BY_MIGRATION = {
         "subject_active",
     },
     "presentation/reads/retention.py": {"get_withdrawal"},
-    "presentation/shares/door.py": {"delete_share"},
+    "presentation/doors/shares.py": {"delete_share"},
     "presentation/shares/operations.py": {"delete_share", "snapshot_share"},
     "presentation/shares/search_parts.py": {"get_withdrawal"},
     "presentation/shares/slot_pass.py": {"withdrawals_of"},

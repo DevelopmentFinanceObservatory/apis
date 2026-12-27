@@ -24,39 +24,31 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from tests.apis.datasets._canonical_identity_doubles import (
+    _identity,
+)
+from tests.apis.datasets._definition_feed import _coverage_service
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting.test_definition_door import _client, _coverage_service
+from tests.apis.datasets.doors.minting.test_definition_door import _client
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.data_tools.indexes.code_index.aid_identity import (
-    AID_TYPE,
     IMPUTED_MEMBER_COUNT,
     IMPUTED_PROVENANCE,
-    imputed_education_aid_identity,
 )
 
 _PROVIDER = "country/FRA"
 _RECIPIENT = "country/KEN"
 _YEARS = (2020, 2021)
 _LIVE = {"x-dfo-principal": "live-refresh-principal"}
-_PINS = ("crsTypeOfFlow", AID_TYPE)
 
 _CSV_HEADER = (
     "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,financingProvider,financingRecipient,unit,"
     "measurementMethod,observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,"
     "facetId\r\n"
 )
-
-
-def _identity(*, pins_bound: bool, named: bool = True) -> dict:
-    identity = imputed_education_aid_identity(source=IMPUTED_PROVENANCE if named else None)
-    if not pins_bound:
-        for slot in identity["slots"]:
-            if slot["property"] in _PINS:
-                slot["binding"] = {"state": "unbound"}
-    return identity
 
 
 def _populated() -> tuple[str, ...]:

@@ -109,12 +109,15 @@ def test_no_model_names_a_removed_field(documents, document):
     assert found == set()
 
 
-@pytest.mark.parametrize("document", ["openapi", "search_schema"])
-def test_the_search_models_drop_their_removed_fields(documents, document):
-    models = dict(_models(documents[document]))
+def _assert_search_model_fields(document):
+    models = dict(_models(document))
     assert "ResolvedStatVar" not in models
     held = {model: models[model] & removed for model, removed in _REMOVED_FROM_MODEL.items()}
     assert held == dict.fromkeys(_REMOVED_FROM_MODEL, frozenset())
     assert {"served_count", "data_date_range"} <= models["ResolvedStatVars"]
     assert {"stat_var", "definition"} <= models["RelatedMeasure"]
     assert {"include_observations", "include_option_coverage"} <= models["ResolveOptions"]
+
+
+def test_the_search_models_drop_their_removed_fields(documents):
+    _assert_search_model_fields(documents["search_schema"])

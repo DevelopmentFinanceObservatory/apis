@@ -97,11 +97,6 @@ class TestProblemDetailsComponentsShareOneCanonicalShape:
         # ProblemDetails' own `cause` field references it.
         problem_details_cause = schemas["ProblemDetails"]["properties"]["cause"]
         assert _refs_named(problem_details_cause, "Cause")
-        # Search text-door parts share the `Cause` component.
-        assert "Unsupported" in schemas
-        assert _refs_named(schemas["Unsupported"]["properties"]["cause"], "Cause")
-        assert "NoData" in schemas
-        assert _refs_named(schemas["NoData"]["properties"]["cause"], "Cause")
 
 
 def _refs_named(node: object, name: str) -> bool:

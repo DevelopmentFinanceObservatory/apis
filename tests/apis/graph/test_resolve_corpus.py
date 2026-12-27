@@ -1,24 +1,26 @@
 """The resolve regression corpus (`tests/data_tools/indexes/entity_resolution/corpus/resolve_cases.yaml`) runs every
-case through `POST /api/graph/resolve` over the shared resolver, the real membership
-policy it publishes, and a fake graph, and checks every expectation a case states on the wire.
+case through the shared resolution operation, using the real membership policy and a fake graph.
 The fake graph types each node as the case declares, so a case catches a wrong kind only for
 the types it records."""
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
-from dfo_apis.graph.operations.node import NODE_MEMBERSHIP_SLOT
-from tests.apis.graph.conftest import FakeGraphNodeReader, make_client, make_resolver
+from dfo_apis.graph.nodes.resolve_models import GraphResolveRequest
+from dfo_apis.graph.operations.resolve import run_resolve
+from dfo_apis.graph.reads.deps import GRAPH_DEPS_SLOT
+from tests.apis.graph.conftest import FakeGraphNodeReader, make_resolver, native_graph_client
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
 
 _CORPUS = (
-    Path(__file__).parents[3]
+    Path(__file__).parents[2]
     / "data_tools"
     / "indexes"
     / "entity_resolution"
@@ -76,10 +78,7 @@ def test_the_corpus_is_well_formed():
 @pytest.mark.parametrize("case", _params())
 def test_a_case_resolves_as_the_corpus_expects(shared_resolver, case: dict[str, Any]):
     graph = _graph(case)
-    client = make_client(graph=graph, resolver=make_resolver(shared_resolver, graph=graph))
-    # An injected resolver leaves the policy to its caller; publish the shared one, as the
-    # live lifespan does, so a group or region carries its count.
-    NODE_MEMBERSHIP_SLOT.set(client.app, shared_resolver.policy)
+    client = native_graph_client(graph=graph, resolver=make_resolver(shared_resolver, graph=graph))
     body: dict[str, Any] = {"texts": [case["text"]]}
     if case.get("kinds") is not None:
         body["kinds"] = case["kinds"]
@@ -87,10 +86,16 @@ def test_a_case_resolves_as_the_corpus_expects(shared_resolver, case: dict[str, 
         body["code_system"] = case["code_system"]
 
     with client:
-        response = client.post("/api/graph/resolve", json=body)
-
-    assert response.status_code == 200, response.text
-    (result,) = response.json()["results"]
+        deps = getattr(client.app.state, GRAPH_DEPS_SLOT.name)
+        result_body = client.portal.call(
+            partial(
+                run_resolve,
+                deps,
+                GraphResolveRequest.model_validate(body),
+                policy=shared_resolver.policy,
+            )
+        )
+    (result,) = result_body.model_dump(mode="json")["results"]
     expect = case["expect"]
     assert result["input"] == case["text"]
     assert result["status"] == expect["status"]

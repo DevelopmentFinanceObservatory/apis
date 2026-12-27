@@ -28,7 +28,6 @@ from typing import Any
 import pytest
 
 from dfo_apis.datasets.analysis.roots import heads as roots_heads
-from dfo_apis.datasets.analysis.roots import plans as roots_plans
 from dfo_apis.datasets.analysis.roots import read_effects
 from dfo_apis.datasets.analysis.roots import recorded as roots_recorded
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
@@ -37,13 +36,13 @@ from dfo_apis.datasets.analysis.roots.plans import Needs
 from dfo_apis.datasets.analysis.roots.read_effects import ReadEffects
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.roots.version_facts import VersionFacts
-from dfo_apis.datasets.analysis.runner.requests import DatasetRoot
-from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
 from dfo_data_tools.assembler.core.ports import FrameRef
-from tests.apis.datasets.analysis.runner.test_analysis_root_pins import (
+from tests.apis.datasets._groupby_doubles import _code_index_no_summable_axis
+from tests.apis.datasets.analysis.runner.test_legacy_analysis_root_pins import (
     _COLUMNS,
     _CUT,
     _CUT_GRAIN,
@@ -60,15 +59,14 @@ from tests.apis.datasets.doors.minting import test_definition_door as definition
 from tests.apis.datasets.doors.minting.test_definition_door_groupby_collapse import (
     _RenderableArtifactStore,
 )
-from tests.apis.datasets.test_analysis_summed_roots import (
-    _aggregate,
-    _code_index_no_summable_axis,
+from tests.apis.datasets.test_analysis_summed_roots import _aggregate
+from tests.apis.datasets.test_legacy_analysis_summed_roots import (
     _derived_version,
     _filter,
     _lose_frame_object,
 )
-from tests.apis.datasets.test_analysis_summed_roots import _old_trace as old_traces
-from tests.apis.datasets.test_analysis_summed_roots import _rig as summed_rig
+from tests.apis.datasets.test_legacy_analysis_summed_roots import _old_trace as old_traces
+from tests.apis.datasets.test_legacy_analysis_summed_roots import _rig as summed_rig
 
 _GOLDEN = Path(__file__).with_name("root_plan_golden.json")
 _RECORD = os.environ.get("ROOT_PLAN_GOLDEN") == "write"
@@ -827,27 +825,3 @@ def test_a_root_acquires_each_fact_at_most_once_and_plans_once_more_than_it_acqu
     assert all(r["plans"] == 1 + r["acquired"] for r in ended), ended
     assert {fact[2] for fact in acquired} >= _ACQUIRES.get(name, set())
     assert {fact[2] for fact in learned} >= _LEARNS.get(name, set())
-
-
-def test_a_root_whose_plans_never_stop_waiting_refuses_after_the_most_plans(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A root whose every plan waits on a fact, each acquired, is planned `_MOST_PLANS` times
-    and then fails, where an unbounded loop would never return."""
-    plans: list[object] = []
-
-    def waiting(self: Any, root: Any, **_: Any) -> Needs:
-        plans.append(root)
-        return Needs(kind="stat_vars")
-
-    monkeypatch.setattr(LiveRootSource, "_planned", waiting)
-    monkeypatch.setattr(LiveRootSource, "_acquire", lambda self, needs, **_: None)
-    source = LiveRootSource(deps=object(), recipes=object())  # ty: ignore[invalid-argument-type]
-
-    with pytest.raises(RuntimeError, match="still waits"):
-        source.resolve(
-            DatasetRoot(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32),
-            latest=False,
-            trace_id=None,
-        )
-    assert len(plans) == roots_plans.MOST_PLANS

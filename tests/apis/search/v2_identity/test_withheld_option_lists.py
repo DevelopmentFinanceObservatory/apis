@@ -88,23 +88,6 @@ def test_the_dataset_looked_up_for_an_item_is_the_one_its_edit_stores(
     assert _each_edit_withdrawn(page, doors.reader, _public(doors.spec), doors.spec.spec_id)
 
 
-def test_api_places_are_withdrawn_under_the_version_2_ids_too(doors: Doors) -> None:
-    """`/api` lists the places beside Kenya, and Uganda's figures go with the dataset a pick of it
-    reads."""
-    before = doors.api()
-    for place, left in ((_UGANDA, before.figures | {_UGANDA: {}}), (_KENYA, None)):
-        _, identity = _place(place)
-        document = identity.model_dump(mode="json", exclude_none=True)
-        for totals in ("kept", "left_out"):
-            query = runtime.import_search_query(document, sources=[])
-            if "party_totals" in query:
-                query["party_totals"] = totals
-            canonical = runtime.registry_bytes(query)
-            doors.reader.ids = frozenset({mint_spec_id(canonical), *stored_names(canonical, "2")})
-            figures = doors.api().figures
-            assert figures == left if left else not any(figures.values())
-
-
 def test_the_places_of_a_version_2_dataset_with_no_family_are_listed_whole(
     doors: Doors, no_families: None
 ) -> None:

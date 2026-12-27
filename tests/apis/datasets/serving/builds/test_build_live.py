@@ -97,7 +97,10 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesA
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from tests.apis.datasets.doors.minting import test_mint_composite as composite_mint
+from tests.apis.datasets import _composite_doubles as composite_mint
+from tests.apis.datasets import _party_totals_doubles as party_fixture
+from tests.apis.datasets._materialise_doubles import _swapping_release
+from tests.apis.datasets._stored_description_doubles import family_description
 from tests.apis.datasets.serving.builds._support import (
     _ACTIVATION,
     _ESTIMATE,
@@ -111,9 +114,6 @@ from tests.apis.datasets.serving.builds._support import (
     publish_registered,
     register_definition,
 )
-from tests.apis.datasets.serving.reads import test_serve_party_totals as party_fixture
-from tests.apis.datasets.test_materialise_semaphore import _swapping_release
-from tests.apis.datasets.versions.manifests.test_description_record import _family_raw, _mint
 from tests.apis.search.support._harness import MATERIALISE_BASE_URL
 from tests.apis.search.v2_identity.test_composite_rate_gap import answered
 from tests.apis.stores.database.live_database import (
@@ -230,7 +230,7 @@ def _descriptions(store, *version_ids: str) -> dict[str, Any]:
 
 def _described(dataset: str, version_id: str, name: str, *inputs: DescriptionRecord):
     """A stored description that has `name` for its title, over the short records `inputs`."""
-    record = _mint(_family_raw())
+    record = family_description()
     evidence = record.evidence.model_copy(update={"title": name})
     named = {"id": dataset, "content_version": version_id, "evidence": evidence}
     return StoredDescription(record.model_copy(update=named), inputs)

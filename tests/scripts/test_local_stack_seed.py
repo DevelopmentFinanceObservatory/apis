@@ -22,10 +22,10 @@ from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 
 _LOCAL_STACK = Path(__file__).parents[2] / "scripts" / "local-stack"

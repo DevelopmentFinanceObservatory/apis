@@ -27,7 +27,8 @@ from dfo_apis.graph.wire.routing import DCID_MAX_LENGTH
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.build import build_commit
-from tests.apis.graph.conftest import FakeGraphNodeReader, make_app, make_client
+from tests.apis.graph.conftest import FakeGraphNodeReader
+from tests.apis.graph.doors.support import make_app, make_client
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")

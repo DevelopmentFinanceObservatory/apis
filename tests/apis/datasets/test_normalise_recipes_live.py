@@ -23,6 +23,7 @@ from dfo_apis.maintenance.recipes.restore import (
     run_restore_recipes,
     run_survey_recipes,
 )
+from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
@@ -63,14 +64,17 @@ from tests.apis.maintenance.recipes.test_restore_recipes import (
     _seed_left_out,
     _swept_chain,
 )
-from tests.apis.stores.database.live_database import live_database  # noqa: F401  (a fixture)
-from tests.apis.stores.database.test_live import _DSN, _pool
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    live_database,  # noqa: F401 (fixture)
+)
 
 pytestmark = [
     pytest.mark.live,
     pytest.mark.usefixtures("live_database"),
     pytest.mark.skipif(
-        not _DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live dataset_store tests"
+        not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live dataset_store tests"
     ),
 ]
 
@@ -116,7 +120,7 @@ class _LiveStores:
 
 @pytest.fixture
 def live_store() -> Iterator[LiveDatasetStore]:
-    pool = _pool()
+    pool = ConnectionPool(connect=connect_live, size=2)
     try:
         yield LiveDatasetStore(connections=pool)
     finally:
@@ -298,7 +302,7 @@ def test_the_sweep_survey_dry_run_and_restore_over_postgres_rows(
     assert _rows(stores) == before
     assert _preimages(stores) == []
 
-    pool = _pool(size=1)
+    pool = ConnectionPool(connect=connect_live, size=1)
     try:
         _race(stores, monkeypatch, LiveDatasetStore(connections=pool))
         lines = _sweep(stores, capsys, skipped=len(_SKIPS))
@@ -552,7 +556,7 @@ def test_a_dry_run_locks_no_stored_row_and_its_lines_are_the_real_runs(
     before = _rows(stores)
     write = upgrades.write_upgrade
     refused: list[str | None] = []
-    pool = _pool(size=1)
+    pool = ConnectionPool(connect=connect_live, size=1)
     other = LiveDatasetStore(connections=pool)
 
     def probing(tx: Any, plan: Any, **kwargs: Any) -> Any:

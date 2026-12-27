@@ -433,9 +433,7 @@ NodesEntry = NodeResponse | NotHeldEntry
 
 Dcid = Annotated[
     str,
-    StringConstraints(
-        pattern=rf"^{routing.DcidConvertor.regex}$", max_length=routing.DCID_MAX_LENGTH
-    ),
+    StringConstraints(pattern=rf"^{routing.DCID_PATTERN}$", max_length=routing.DCID_MAX_LENGTH),
 ]
 """A node dcid as a request body names it, in the node route's `{dcid}` path syntax and with
 its 512-character ceiling."""

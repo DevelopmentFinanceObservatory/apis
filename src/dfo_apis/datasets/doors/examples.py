@@ -27,10 +27,12 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import Path
+from pydantic import Field
 
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_apis.datasets.analysis.recipes.forms import RECIPE_FORM, recipe_hashes
 from dfo_apis.datasets.analysis.recipes.root_options import canonical_options
+from dfo_apis.datasets.wire.models.publish import OCV_CONTENT_VERSION_PATTERN, OPS_SPEC_ID_PATTERN
 from dfo_data_tools.platform.vocabulary.sample_data import (
     KENYA_ODA_CONTENT_VERSION,
     KENYA_ODA_DEFINITION,
@@ -46,10 +48,6 @@ _UNKNOWN_DERIVED_SPEC_ID = "ops_" + "0" * 32
 _UNKNOWN_DERIVED_CONTENT_VERSION = "ocv_" + "0" * 32
 _UNKNOWN_DIGEST = "sha256:" + "0" * 64
 _UNKNOWN_REPLAY_KEY = "rpk_" + "0" * 32
-# The frame the publish example writes, apart from the all-zero pair the 404 examples name.
-_PUBLISHED_SPEC_ID = "ops_" + "1" * 32
-_PUBLISHED_CONTENT_VERSION = "ocv_" + "1" * 32
-
 _KENYA_ODA_VERSION = {"spec_id": KENYA_ODA_SPEC_ID, "content_version": KENYA_ODA_CONTENT_VERSION}
 
 SPEC_ID = openapi_example("Net ODA to Kenya", KENYA_ODA_SPEC_ID)
@@ -70,13 +68,8 @@ DERIVED_CONTENT_VERSION = openapi_example(
     "A derived frame's content version", _UNKNOWN_DERIVED_CONTENT_VERSION
 )
 DERIVED_DIGEST = openapi_example("A derived frame file's digest", _UNKNOWN_DIGEST)
-PUBLISHED_SPEC_ID = openapi_example(
-    "The id of the frame the publish example writes", _PUBLISHED_SPEC_ID
-)
-PUBLISHED_CONTENT_VERSION = openapi_example(
-    "The content version of the frame the publish example writes", _PUBLISHED_CONTENT_VERSION
-)
-
+OpsSpecId = Annotated[str, Field(pattern=OPS_SPEC_ID_PATTERN)]
+OcvContentVersion = Annotated[str, Field(pattern=OCV_CONTENT_VERSION_PATTERN)]
 SpecIdPath = Annotated[str, Path(openapi_examples=SPEC_ID)]
 ContentVersionPath = Annotated[str, Path(openapi_examples=CONTENT_VERSION)]
 DigestPath = Annotated[str, Path(openapi_examples=DIGEST)]
@@ -154,22 +147,6 @@ PIN_BODY = openapi_example(
 EXPORT_BODY = openapi_example(
     "Export the newest version of net ODA to Kenya as a CSV bundle",
     {"frame": {"spec_id": KENYA_ODA_SPEC_ID}, "format": "csv", "bundle": True},
-)
-
-_ONE_ROW_FRAME = [
-    {"stat_var": "dcid:Exemplar", "time_period": "2020", "value": 1.0, "recipient": "country/KEN"}
-]
-
-PUBLISH_BODY = openapi_example(
-    "Publish a one-row derived frame (changed rows need a new spec_id and content_version)",
-    {
-        "schema_version": 1,
-        "spec_id": _PUBLISHED_SPEC_ID,
-        "content_version": _PUBLISHED_CONTENT_VERSION,
-        "role_keys": ["recipient"],
-        "rows": _ONE_ROW_FRAME,
-        "input_content_versions": [KENYA_ODA_CONTENT_VERSION],
-    },
 )
 
 

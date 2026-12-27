@@ -15,6 +15,7 @@ import json
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from functools import cache
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -97,21 +98,17 @@ from dfo_data_tools.materialise.frames.statistics import (
 )
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_entries
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from tests.apis.datasets import _groupby_doubles as family_fixture
 from tests.apis.datasets._description_doubles import (
     DENOMINATOR,
     FAMILY_AXIS,
-    GROUPBY_OPTIONS,
     NUMERATOR,
     OCV,
     OPS_ID,
-    datasets_client,
-    mint_family,
     publish_body,
     quotient_steps,
 )
 from tests.apis.datasets._version_facts import facts_from_body
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as family_fixture
 from tests.data_tools.description._kit import validate_description
 from tests.data_tools.description.text.test_accept_compose import PROVIDERS as _WORKED_PROVIDERS
 from tests.data_tools.description.text.test_accept_compose import WORKED_DIMENSIONS
@@ -167,11 +164,10 @@ def _version(manifest: Mapping[str, Any], **facts: Any) -> VersionRecord:
 
 @cache
 def _family_manifests() -> tuple[dict[str, Any], dict[str, Any]]:
-    """The family fixture's raw mint and its groupby collapse, minted once."""
-    client = datasets_client(FakeVersionRecordDatasetStore(), fixture="family")
-    raw = mint_family(client, options={"bundle": False})
-    collapsed = mint_family(client, options=GROUPBY_OPTIONS)
-    return raw, collapsed
+    """The recorded raw and collapsed manifests of the offline family mint."""
+    fixture = Path(__file__).resolve().parents[2] / "fixtures" / "family_manifests.json"
+    documents = json.loads(fixture.read_text())
+    return documents["raw"], documents["collapsed"]
 
 
 def _family_raw() -> dict[str, Any]:

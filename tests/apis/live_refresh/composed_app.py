@@ -61,15 +61,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import itertools
-import os
-import shutil
-import tempfile
 import threading
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import cast
 
 import httpx
@@ -77,12 +72,11 @@ import rfc8785
 from fastapi import APIRouter, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict
 
-import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger, allowance_limits
 from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
-from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
 from dfo_apis.datasets.doors.minting.definition import DefinitionDeps
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.doors.worker.runner import run_operation
@@ -127,7 +121,6 @@ from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,
@@ -143,9 +136,9 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.web.app import create_app
-from dfo_data_tools.release.serving.service import get_release_service, reset_release_service
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.offline_services import SDMX_BASE_URL, offline_services
 from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.apis.stores.specs.conftest import FakeDatasetStore
@@ -154,7 +147,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
 )
 from tests.data_tools.indexes.series_coverage.support import coverage_table
-from tests.data_tools.release.support import build_session_release
 
 LIVE_REFRESH_PRINCIPAL = "live-refresh-test-principal"
 PUBLISH_PRINCIPAL = "datasets-publish-test-principal"
@@ -177,7 +169,6 @@ _FACET_ID = "facet1"
 _PROVENANCE = "OECD_DAC2A"
 _MEASUREMENT_METHOD = "GrantEquivalent"
 _UNIT = "USD"
-_SDMX_BASE_URL = "https://datacommons.one.org/core/api"
 _LABELS = {
     "country/GHA": "Ghana",
     "country/KEN": "Kenya",
@@ -540,7 +531,7 @@ def _sdmx_client(observations: Observations) -> SdmxClient:
             headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
         )
 
-    return SdmxClient(base_url=_SDMX_BASE_URL, transport=httpx.MockTransport(handler))
+    return SdmxClient(base_url=SDMX_BASE_URL, transport=httpx.MockTransport(handler))
 
 
 def _graph(observations: Observations) -> FakeMintGraphReader:
@@ -1066,40 +1057,6 @@ def compose(
     )
     app.include_router(_test_router(composed))
     return composed
-
-
-# What the surfaces read at construction and startup. The doubles stand in for every service
-# these name. `offline_services()` sets them, and a test that enters the app's lifespan sets
-# them too.
-STARTUP_ENV = {
-    "DFO_PUBLIC_SITE_URL": "https://site.example",
-    "DATASETS_GRAPH_BASE_URL": _SDMX_BASE_URL,
-    "DATASETS_SDMX_BASE_URL": _SDMX_BASE_URL,
-    "DATASETS_ARTIFACT_BUCKET_WORKING": "working-bucket",
-    "DATASETS_ARTIFACT_BUCKET_PINNED": "pinned-bucket",
-}
-
-
-@contextmanager
-def offline_services() -> Iterator[None]:
-    """Do for a process outside pytest what `tests/conftest.py` does for the test suite: set
-    `STARTUP_ENV` where unset, install the fake origin catalogue service, publish the suite's
-    graph release (`build_session_release`) to a temporary `GRAPH_RELEASE_URI`, and bind the
-    release the process's release service serves, which every surface reads."""
-    for name, value in STARTUP_ENV.items():
-        os.environ.setdefault(name, value)
-    release_dir = Path(tempfile.mkdtemp(prefix="live-refresh-graph-release-"))
-    os.environ[URI_ENV_VAR] = (release_dir / "releases").as_uri()
-    try:
-        build_session_release(os.environ[URI_ENV_VAR])
-        with (
-            catalogue_service_module.singleton.poisoned_for_test(fake_catalogue_service()),
-            bound_served_release(get_release_service()),
-        ):
-            yield
-    finally:
-        reset_release_service()
-        shutil.rmtree(release_dir, ignore_errors=True)
 
 
 def main(argv: Sequence[str] | None = None) -> None:

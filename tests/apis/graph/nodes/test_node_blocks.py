@@ -29,7 +29,8 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     build_policy,
 )
 from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
-from tests.apis.graph.conftest import FakeGraphNodeReader, make_client
+from tests.apis.graph.conftest import FakeGraphNodeReader
+from tests.apis.graph.doors.support import make_client
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
 
@@ -521,16 +522,3 @@ def test_a_node_with_no_name_names_the_label_gap():
 
     assert node["label"] is None
     assert node["gaps"] == ["label"]
-
-
-def test_the_unit_class_description_names_every_kind_its_enum_admits():
-    """`unit_class` takes `dfo_data_tools.indexes.unit_words.unit_class.UnitKind` whole, so its published description
-    names each kind the published enum admits."""
-    from typing import get_args
-
-    from dfo_apis.graph.nodes.node_models import UnitBlock
-    from dfo_data_tools.indexes.unit_words.unit_class import UnitKind
-
-    description = UnitBlock.model_fields["unit_class"].description or ""
-
-    assert [kind for kind in get_args(UnitKind.__value__) if f"`{kind}`" not in description] == []

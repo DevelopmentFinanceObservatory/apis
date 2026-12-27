@@ -22,6 +22,7 @@ import pytest
 from dfo_apis.datasets.analysis.runner.requests import overlap_policy_key
 from dfo_apis.datasets.render.renditions import stored_frame_location
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
+from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.wire.warnings import reporters_combined_message
 from dfo_apis.maintenance.frame_facts_backfills import (
@@ -36,8 +37,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
+from tests.apis.datasets._groupby_doubles import (
     _APART,
     _APART_SOLO,
     _EAST,
@@ -50,14 +50,16 @@ from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _TWO_MEMBERS,
     _WEST,
     _Declared,
-    _ledger_client,
     _ledger_code_index,
+    _ledger_coverage_service,
+    _ledger_graph,
+    _ledger_sdmx_transport,
     _ledger_spec,
-    _mint,
 )
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.maintenance.recorded_versions import mint_record, recording_dependencies
 from tests.apis.presentation.frames.test_frame_store_composition import NoOpReferenceWriter
-from tests.data_tools.description._kit import validate_description
 
 _SUM = {"groupby": {"by": ["recipient"], "op": "sum"}}
 
@@ -86,7 +88,7 @@ class _RefusingReads(_InventoryRecordingArtifactStore):
 
 @dataclass(frozen=True)
 class _Rig:
-    client: Any
+    deps: MintDeps
     store: FakeVersionRecordDatasetStore
     artifacts: _RefusingReads
     declared: _Declared
@@ -96,14 +98,15 @@ class _Rig:
 def _rig(declared: _Declared, *, absent_zero: bool) -> _Rig:
     store = FakeVersionRecordDatasetStore()
     artifacts = _RefusingReads(inventory=LiveArtifactInventory(store=store))
-    client = _ledger_client(
-        declared=declared,
-        absent_zero=absent_zero,
-        version_store=store,
-        artifact_store=artifacts,
-        description_store=LiveDescriptionStore(store=store),
+    deps = recording_dependencies(
+        store=store,
+        artifacts=artifacts,
+        graph=_ledger_graph(declared=declared),
+        transport=_ledger_sdmx_transport(declared),
+        code_index=_ledger_code_index(declared, absent_zero=absent_zero),
+        coverage=_ledger_coverage_service(declared),
     )
-    return _Rig(client, store, artifacts, declared, absent_zero)
+    return _Rig(deps, store, artifacts, declared, absent_zero)
 
 
 def _manifest_verdict(warnings: list[dict]) -> list[tuple[str, int | None]]:
@@ -129,19 +132,7 @@ def _caveat_verdict(caveats: list[dict]) -> list[tuple[str, int | None]]:
     return list(kinds.items())
 
 
-def _read_everywhere(rig: _Rig, spec_id: str, content_version: str) -> list[Any]:
-    """The reporter verdict of the version at the snapshot door, the description door and the
-    version record beside a card's frame, the first two with every frame read refused, and the
-    served description checked against the kit's schema and structure rules."""
-    rig.artifacts.refusing = True
-    try:
-        snapshot = rig.client.get(f"/api/datasets/{spec_id}/{content_version}")
-        described = rig.client.get(f"/api/datasets/{spec_id}/{content_version}/description")
-    finally:
-        rig.artifacts.refusing = False
-    assert snapshot.status_code == 200, snapshot.text
-    assert described.status_code == 200, described.text
-    validate_description(described.json())
+def _card_verdict(rig: _Rig, spec_id: str, content_version: str) -> list[tuple[str, int | None]]:
     card = LiveFrameStore(
         snapshots=LiveSnapshotReader(store=rig.store, facts_stamp=EVERY_FACTS_ROW),
         artifacts=rig.artifacts,
@@ -154,11 +145,7 @@ def _read_everywhere(rig: _Rig, spec_id: str, content_version: str) -> list[Any]
     ).load(frame_ref=FrameRef(spec_id=spec_id, content_version=content_version))
     record = card.description_record
     assert record is not None and record.caveats is not None
-    return [
-        _manifest_verdict(snapshot.json()["warnings"]),
-        _caveat_verdict(described.json()["caveats"]),
-        _caveat_verdict([caveat.model_dump(mode="json") for caveat in record.caveats]),
-    ]
+    return _caveat_verdict([caveat.model_dump(mode="json") for caveat in record.caveats])
 
 
 _REPORTER_CODES = ("reporters_summed", "reporters_combined")
@@ -192,72 +179,6 @@ def _without_reporter_warnings(rig: _Rig, spec_id: str, content_version: str) ->
 
 
 _COMBINED_TWO = [("reporters_combined", 2)]
-
-
-@pytest.mark.parametrize(
-    ("declared", "absent_zero", "options", "pre_code", "verdict"),
-    [
-        pytest.param(_APART, True, {}, False, _COMBINED_TWO, id="raw-two-reporters"),
-        pytest.param(_APART_SOLO, True, {}, False, [], id="raw-one-reporter"),
-        pytest.param(
-            _TWO_MEMBERS, False, _SUM, False, [("reporters_summed", None)], id="collapse-sums-two"
-        ),
-        pytest.param(_APART, True, _SUM, False, _COMBINED_TWO, id="collapse-keeps-them-apart"),
-        pytest.param(_APART, True, {}, True, [], id="stored-before-the-count"),
-    ],
-)
-def test_every_read_of_a_version_states_the_verdict_it_stores(
-    declared: _Declared,
-    absent_zero: bool,
-    options: dict,
-    pre_code: bool,
-    verdict: list[tuple[str, int | None]],
-) -> None:
-    """The mint's manifest, the snapshot door, the description door and the record beside a
-    card's frame state one reporter verdict, the version's stored one, and the two doors fetch
-    no frame. A collapse states its own verdict, never the raw version's: the sum of two
-    reporters warns `reporters_summed` alone. A version stored before versions counted their
-    reporters states none on every read until the backfill runs."""
-    spec_id, sidecar = _ledger_spec(
-        recipients=(_RECIPIENT, _SECOND_RECIPIENT) if absent_zero else (_RECIPIENT,)
-    )
-    rig = _rig(declared, absent_zero=absent_zero)
-    minted = _mint(
-        rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **options}
-    )
-    if pre_code:
-        _without_reporter_warnings(rig, spec_id, minted["content_version"])
-    else:
-        assert _manifest_verdict(minted["warnings"]) == verdict
-
-    assert _read_everywhere(rig, spec_id, minted["content_version"]) == [verdict] * 3
-
-
-@pytest.mark.parametrize("combined_first", [True, False], ids=["combined-first", "summed-first"])
-def test_a_version_storing_both_reporter_codes_states_reporters_summed_on_every_read(
-    combined_first: bool,
-) -> None:
-    """An older revision's collapse copies its base's `reporters_combined` beside the
-    `reporters_summed` its own sum raises. `reporters_summed` says a value adds several
-    reporters, which `reporters_combined` says no value does, so every read states the sum's
-    verdict alone, in whichever order the row stores the two."""
-    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT,))
-    rig = _rig(_TWO_MEMBERS, absent_zero=False)
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **_SUM})
-    content_version = minted["content_version"]
-    warnings, _body = _stored_warnings(rig, spec_id, content_version)
-    (summed,) = [w for w in warnings if w["code"] == "reporters_summed"]
-    combined = {
-        "code": "reporters_combined",
-        "severity": "warn",
-        "message": reporters_combined_message(2),
-        "reporting_organisation_count": 2,
-    }
-    others = [w for w in warnings if w["code"] not in _REPORTER_CODES]
-    pair = [combined, summed] if combined_first else [summed, combined]
-    _store_warnings(rig, spec_id, content_version, [*others, *pair], policy_key=_rig_policy(rig))
-
-    assert _read_everywhere(rig, spec_id, content_version) == [[("reporters_summed", None)]] * 3
 
 
 def _policy_stamp(rig: _Rig, spec_id: str, content_version: str) -> str | None:
@@ -371,61 +292,6 @@ def _reporter_codes(warnings: list) -> list[tuple[str, int | None]]:
 
 
 @pytest.mark.parametrize(
-    ("declared", "recipients", "options", "verdict"),
-    [
-        pytest.param(
-            _APART, (_RECIPIENT, _SECOND_RECIPIENT), {}, [("reporters_combined", 2)], id="raw"
-        ),
-    ],
-)
-def test_the_backfill_gives_a_version_stored_before_the_count_what_a_fresh_mint_stores(
-    declared: _Declared,
-    recipients: tuple[str, ...],
-    options: dict,
-    verdict: list[tuple[str, int | None]],
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """A mint stamps the row with the policy it counted under. A dry run of a row stored with
-    no stamp counts it, reports the bytes and rows of the frame it reads, and writes nothing.
-    The run writes, in the column and the body, the warnings a fresh mint of the same frame
-    stores, and the policy stamp, after which every read states what it states for a fresh
-    mint, and a second run selects nothing."""
-    spec_id, sidecar = _ledger_spec(recipients=recipients)
-    rig = _rig(declared, absent_zero=True)
-    minted = _mint(
-        rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **options}
-    )
-    content_version = minted["content_version"]
-    fresh = copy.deepcopy(_stored_warnings(rig, spec_id, content_version))
-    assert _reporter_codes(fresh[0]) == verdict
-    assert _policy_stamp(rig, spec_id, content_version) == _rig_policy(rig)
-    fresh_reads = _read_everywhere(rig, spec_id, content_version)
-    _without_reporter_warnings(rig, spec_id, content_version)
-    before = _stored_warnings(rig, spec_id, content_version)
-    location = stored_frame_location(
-        LiveSnapshotReader(store=rig.store, facts_stamp=EVERY_FACTS_ROW).read_artifact_locations(
-            spec_id, content_version
-        )
-    )
-    assert location is not None
-
-    dry = _backfilled(rig, dry_run=True, capsys=capsys)
-    assert dry["added"] == 1
-    assert (dry["frame_bytes"], dry["frame_rows"]) == (location.size_bytes, len(recipients))
-    assert _stored_warnings(rig, spec_id, content_version) == before
-    assert _policy_stamp(rig, spec_id, content_version) is None
-
-    run = _backfilled(rig, dry_run=False, capsys=capsys)
-    assert run["added"] == 1
-    assert _stored_warnings(rig, spec_id, content_version) == fresh
-    assert _policy_stamp(rig, spec_id, content_version) == _rig_policy(rig)
-    assert _read_everywhere(rig, spec_id, content_version) == fresh_reads
-
-    again = _backfilled(rig, dry_run=False, capsys=capsys)
-    assert (again["added"], again["unchanged"], again["frame_bytes"]) == (0, 0, 0)
-
-
-@pytest.mark.parametrize(
     ("policy", "outcome", "verdict"),
     [
         pytest.param(
@@ -448,7 +314,7 @@ def test_a_rerun_under_another_policy_recounts_a_stored_reporters_combined(
     to the new count, or removed when fewer than two remain."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT, _THIRD_RECIPIENT))
     rig = _rig(_FOUR, absent_zero=True)
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    minted = mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     content_version = minted["content_version"]
     warnings, _body = _stored_warnings(rig, spec_id, content_version)
     kept = [w for w in warnings if w["code"] != "reporters_combined"]
@@ -495,7 +361,9 @@ def test_the_backfill_never_selects_a_collapse(
     minted before the count states no reporter verdict until it is minted again."""
     spec_id, sidecar = _ledger_spec(recipients=recipients)
     rig = _rig(declared, absent_zero=True)
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **_SUM})
+    minted = mint_record(
+        rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **_SUM}
+    )
     content_version = minted["content_version"]
     if stripped:
         _without_reporter_warnings(rig, spec_id, content_version)
@@ -545,13 +413,13 @@ def test_a_collapse_minted_again_stores_its_verdict_and_policy_stamp(
     spec_id, sidecar = _ledger_spec(recipients=recipients)
     rig = _rig(declared, absent_zero=True)
     options = {"bundle": False, **_SUM}
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options=options)
+    minted = mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options=options)
     content_version = minted["content_version"]
     fresh = copy.deepcopy(_stored_warnings(rig, spec_id, content_version))
     assert _reporter_codes(fresh[0]) == verdict
     _without_reporter_warnings(rig, spec_id, content_version)
 
-    again = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options=options)
+    again = mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options=options)
 
     assert again["content_version"] == content_version
     column, body = _stored_warnings(rig, spec_id, content_version)
@@ -567,12 +435,12 @@ def test_a_raw_version_minted_again_stores_its_verdict_and_policy_stamp(
     the build counts and the current policy's stamp, so the backfill reads it no more."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    minted = mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     content_version = minted["content_version"]
     fresh = copy.deepcopy(_stored_warnings(rig, spec_id, content_version))
     _without_reporter_warnings(rig, spec_id, content_version)
 
-    _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
 
     assert _stored_warnings(rig, spec_id, content_version) == fresh
     assert _policy_stamp(rig, spec_id, content_version) == _rig_policy(rig)
@@ -589,7 +457,7 @@ def test_the_backfill_counts_a_party_totals_cut_as_a_raw_version(
     base."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_FOUR, absent_zero=True)
-    cut = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    cut = mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     content_version = cut["content_version"]
     with rig.store.transaction() as tx:
         tx.execute(
@@ -613,7 +481,7 @@ def test_the_backfill_passes_over_a_row_stamped_with_the_current_policy(
     the run reads no frame for it, whatever its warnings hold."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    minted = mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     content_version = minted["content_version"]
     _without_reporter_warnings(rig, spec_id, content_version)
     with rig.store.transaction() as tx:
@@ -639,7 +507,7 @@ def test_the_backfill_never_selects_a_row_holding_reporters_summed(
     read and no line."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    minted = mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     content_version = minted["content_version"]
     warnings, _body = _stored_warnings(rig, spec_id, content_version)
     summed = {"code": "reporters_summed", "severity": "warn", "message": "summed"}
@@ -667,7 +535,7 @@ def test_the_backfill_stamps_a_row_whose_warnings_column_is_null(
     run reads as no warning: it gets its verdict and the stamp, and a second run reads nothing."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    minted = mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     content_version = minted["content_version"]
     with rig.store.transaction() as tx:
         row = tx.fetch_one(
@@ -716,7 +584,7 @@ def test_a_frame_whose_record_counts_no_rows_is_judged_by_its_size_before_any_fe
     are fetched, so the run never holds more than the ledger."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    minted = mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     location = stored_frame_location(
         LiveSnapshotReader(store=rig.store, facts_stamp=EVERY_FACTS_ROW).read_artifact_locations(
             spec_id, minted["content_version"]
@@ -744,7 +612,7 @@ def test_the_backfill_leaves_a_version_whose_frame_names_one_reporter(
 ) -> None:
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    minted = mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     _without_reporter_warnings(rig, spec_id, minted["content_version"])
     before = _stored_warnings(rig, spec_id, minted["content_version"])
 
@@ -766,7 +634,7 @@ def test_the_backfill_logs_and_leaves_a_version_it_cannot_read(
 ) -> None:
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
-    minted = _mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    minted = mint_record(rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     content_version = minted["content_version"]
     _without_reporter_warnings(rig, spec_id, content_version)
     before = _stored_warnings(rig, spec_id, content_version)
@@ -792,3 +660,139 @@ def test_the_backfill_logs_and_leaves_a_version_it_cannot_read(
         if line.get("event") == "datasets_reporters_combined_backfill_left"
     ] == [("WARNING", content_version, outcome)]
     assert _stored_warnings(rig, spec_id, content_version) == before
+
+
+class TestReporterAgreement:
+    read_verdict = staticmethod(_card_verdict)
+
+    @pytest.mark.parametrize(
+        ("declared", "absent_zero", "options", "pre_code", "verdict"),
+        [
+            pytest.param(_APART, True, {}, False, _COMBINED_TWO, id="raw-two-reporters"),
+            pytest.param(_APART_SOLO, True, {}, False, [], id="raw-one-reporter"),
+            pytest.param(
+                _TWO_MEMBERS,
+                False,
+                _SUM,
+                False,
+                [("reporters_summed", None)],
+                id="collapse-sums-two",
+            ),
+            pytest.param(_APART, True, _SUM, False, _COMBINED_TWO, id="collapse-keeps-them-apart"),
+            pytest.param(_APART, True, {}, True, [], id="stored-before-the-count"),
+        ],
+    )
+    def test_every_read_of_a_version_states_the_verdict_it_stores(
+        self,
+        declared: _Declared,
+        absent_zero: bool,
+        options: dict,
+        pre_code: bool,
+        verdict: list[tuple[str, int | None]],
+    ) -> None:
+        """The mint's manifest, the snapshot door, the description door and the record beside a
+        card's frame state one reporter verdict, the version's stored one, and the two doors fetch
+        no frame. A collapse states its own verdict, never the raw version's: the sum of two
+        reporters warns `reporters_summed` alone. A version stored before versions counted their
+        reporters states none on every read until the backfill runs."""
+        spec_id, sidecar = _ledger_spec(
+            recipients=(_RECIPIENT, _SECOND_RECIPIENT) if absent_zero else (_RECIPIENT,)
+        )
+        rig = _rig(declared, absent_zero=absent_zero)
+        minted = mint_record(
+            rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **options}
+        )
+        if pre_code:
+            _without_reporter_warnings(rig, spec_id, minted["content_version"])
+        else:
+            assert _manifest_verdict(minted["warnings"]) == verdict
+
+        assert self.read_verdict(rig, spec_id, minted["content_version"]) == verdict
+
+    @pytest.mark.parametrize(
+        "combined_first", [True, False], ids=["combined-first", "summed-first"]
+    )
+    def test_a_version_storing_both_reporter_codes_states_reporters_summed_on_every_read(
+        self,
+        combined_first: bool,
+    ) -> None:
+        """An older revision's collapse copies its base's `reporters_combined` beside the
+        `reporters_summed` its own sum raises. `reporters_summed` says a value adds several
+        reporters, which `reporters_combined` says no value does, so every read states the sum's
+        verdict alone, in whichever order the row stores the two."""
+        spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT,))
+        rig = _rig(_TWO_MEMBERS, absent_zero=False)
+        minted = mint_record(
+            rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **_SUM}
+        )
+        content_version = minted["content_version"]
+        warnings, _body = _stored_warnings(rig, spec_id, content_version)
+        (summed,) = [w for w in warnings if w["code"] == "reporters_summed"]
+        combined = {
+            "code": "reporters_combined",
+            "severity": "warn",
+            "message": reporters_combined_message(2),
+            "reporting_organisation_count": 2,
+        }
+        others = [w for w in warnings if w["code"] not in _REPORTER_CODES]
+        pair = [combined, summed] if combined_first else [summed, combined]
+        _store_warnings(
+            rig, spec_id, content_version, [*others, *pair], policy_key=_rig_policy(rig)
+        )
+
+        assert self.read_verdict(rig, spec_id, content_version) == [("reporters_summed", None)]
+
+    @pytest.mark.parametrize(
+        ("declared", "recipients", "options", "verdict"),
+        [
+            pytest.param(
+                _APART, (_RECIPIENT, _SECOND_RECIPIENT), {}, [("reporters_combined", 2)], id="raw"
+            ),
+        ],
+    )
+    def test_the_backfill_gives_a_version_stored_before_the_count_what_a_fresh_mint_stores(
+        self,
+        declared: _Declared,
+        recipients: tuple[str, ...],
+        options: dict,
+        verdict: list[tuple[str, int | None]],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A mint stamps the row with the policy it counted under. A dry run of a row stored with
+        no stamp counts it, reports the bytes and rows of the frame it reads, and writes nothing.
+        The run writes, in the column and the body, the warnings a fresh mint of the same frame
+        stores, and the policy stamp, after which every read states what it states for a fresh
+        mint, and a second run selects nothing."""
+        spec_id, sidecar = _ledger_spec(recipients=recipients)
+        rig = _rig(declared, absent_zero=True)
+        minted = mint_record(
+            rig.deps, spec_id=spec_id, sidecar=sidecar, options={"bundle": False, **options}
+        )
+        content_version = minted["content_version"]
+        fresh = copy.deepcopy(_stored_warnings(rig, spec_id, content_version))
+        assert _reporter_codes(fresh[0]) == verdict
+        assert _policy_stamp(rig, spec_id, content_version) == _rig_policy(rig)
+        fresh_reads = self.read_verdict(rig, spec_id, content_version)
+        _without_reporter_warnings(rig, spec_id, content_version)
+        before = _stored_warnings(rig, spec_id, content_version)
+        location = stored_frame_location(
+            LiveSnapshotReader(
+                store=rig.store, facts_stamp=EVERY_FACTS_ROW
+            ).read_artifact_locations(spec_id, content_version)
+        )
+        assert location is not None
+
+        dry = _backfilled(rig, dry_run=True, capsys=capsys)
+        assert dry["added"] == 1
+        assert (dry["frame_bytes"], dry["frame_rows"]) == (location.size_bytes, len(recipients))
+        assert _stored_warnings(rig, spec_id, content_version) == before
+        assert _policy_stamp(rig, spec_id, content_version) is None
+
+        run = _backfilled(rig, dry_run=False, capsys=capsys)
+        assert run["added"] == 1
+        assert _stored_warnings(rig, spec_id, content_version) == fresh
+        assert _policy_stamp(rig, spec_id, content_version) == _rig_policy(rig)
+        assert self.read_verdict(rig, spec_id, content_version) == fresh_reads
+
+        again = _backfilled(rig, dry_run=False, capsys=capsys)
+        assert (again["added"], again["unchanged"], again["frame_bytes"]) == (0, 0, 0)

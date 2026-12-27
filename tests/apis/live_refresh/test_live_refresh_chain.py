@@ -24,13 +24,13 @@ from tests.apis.live_refresh.composed_app import (
     MEMBERS,
     PUBLISH,
     RECIPIENTS,
-    STARTUP_ENV,
     ComposedApp,
     compose,
     derived_publish_body,
     initial_value,
 )
 from tests.apis.live_refresh.wire_pairs import WIRE_PAIRS_PATH, record_wire_pairs
+from tests.apis.offline_services import STARTUP_ENV
 
 _GHANA, _KENYA, _TANZANIA, _UGANDA = RECIPIENTS
 _NAMES = {_GHANA: "Ghana", _KENYA: "Kenya", _TANZANIA: "Tanzania", _UGANDA: "Uganda"}

@@ -5,8 +5,6 @@ from __future__ import annotations
 import contextvars
 import logging
 import threading
-from collections.abc import Sequence
-from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
@@ -42,7 +40,6 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
     ArtifactNotFound,
-    ArtifactReferenceWriter,
     Revocation,
     SnapshotNotFound,
     SnapshotRevoked,
@@ -55,6 +52,12 @@ from tests.apis.datasets._app_factories import make_client, offline_allowances
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import fake_deps_cell, settings_with
 from tests.apis.datasets._executor_doubles import BrokenSubmitExecutor
+from tests.apis.datasets._reference_doubles import (
+    AlwaysRaisingArtifactReferenceWriter,
+    BlockingFakeArtifactReferenceWriter,
+    FakeArtifactReferenceWriter,
+    FlakyOnceArtifactReferenceWriter,
+)
 from tests.apis.datasets._snapshot_doubles import (
     FakeSnapshotReader,
     FakeSpecReader,
@@ -93,122 +96,6 @@ def _spent(ledger: LiveAllowanceLedger) -> dict[tuple[str, str], int]:
         (cast(str, row["caller_key"]), cast(str, row["kind"])): cast(int, row["count"])
         for row in rows
     }
-
-
-@dataclass
-class FakeArtifactReferenceWriter(ArtifactReferenceWriter):
-    """Live references keep `created_at`; soft-deleted references reactivate with a new time.
-
-    `record_reference_unless_revoked` reads `revoked` and `unlinked` at call time for
-    copy-window tests.
-    """
-
-    records: dict[tuple[str, str, str, str, str], datetime] = field(default_factory=dict)
-    removed_at: dict[tuple[str, str, str, str, str], datetime | None] = field(default_factory=dict)
-    revoked: dict[tuple[str, str], str | None] = field(default_factory=dict)
-    unlinked: set[tuple[str, str, str]] = field(default_factory=set)
-
-    def record_reference(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> datetime:
-        key = (principal, artifact_digest, subject_id, content_version, reference_kind)
-        if key not in self.records or self.removed_at.get(key) is not None:
-            self.records[key] = now
-            self.removed_at[key] = None
-        return self.records[key]
-
-    def record_reference_unless_revoked(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-        revoked_under: Sequence[str] = (),
-        require_link: bool = True,
-    ) -> datetime:
-        for subject in (subject_id, *revoked_under):
-            if (subject, content_version) in self.revoked:
-                raise SnapshotRevoked(
-                    id=subject_id,
-                    content_version=content_version,
-                    reason=self.revoked[(subject, content_version)],
-                )
-        if require_link and (subject_id, content_version, artifact_digest) in self.unlinked:
-            raise ArtifactNotFound(
-                id=subject_id, content_version=content_version, artifact_digest=artifact_digest
-            )
-        return self.record_reference(
-            principal=principal,
-            artifact_digest=artifact_digest,
-            subject_id=subject_id,
-            content_version=content_version,
-            reference_kind=reference_kind,
-            now=now,
-        )
-
-    def soft_delete(self, key: tuple[str, str, str, str, str], *, removed_at: datetime) -> None:
-        self.removed_at[key] = removed_at
-
-
-class AlwaysRaisingArtifactReferenceWriter(FakeArtifactReferenceWriter):
-    """Raises `DatasetsStoreUnavailable` on every reference write."""
-
-    def record_reference(self, **kwargs):
-        raise DatasetsStoreUnavailable("exemplar diagnostics")
-
-
-class FlakyOnceArtifactReferenceWriter(FakeArtifactReferenceWriter):
-    """Fails once, then records references through the idempotent fake."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.calls = 0
-
-    def record_reference(self, **kwargs):
-        self.calls += 1
-        if self.calls == 1:
-            raise DatasetsStoreUnavailable("exemplar diagnostics")
-        return super().record_reference(**kwargs)
-
-
-class BlockingFakeArtifactReferenceWriter(FakeArtifactReferenceWriter):
-    """Blocks reference writes on events so tests can fill the executor deterministically."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.entered = threading.Event()
-        self.release = threading.Event()
-
-    def record_reference(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> datetime:
-        self.entered.set()
-        self.release.wait(timeout=5.0)
-        return super().record_reference(
-            principal=principal,
-            artifact_digest=artifact_digest,
-            subject_id=subject_id,
-            content_version=content_version,
-            reference_kind=reference_kind,
-            now=now,
-        )
 
 
 def test_unregistered_id_refuses_spec_not_found():

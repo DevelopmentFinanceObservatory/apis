@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Request, Response
 
 from dfo_apis.graph.config import GRAPH_NODE_TIMEOUT_SECONDS
+from dfo_apis.graph.doors import routing
 from dfo_apis.graph.nodes.source_models import (
     SourceCatalogue,
     SourceDocumentation,
@@ -21,7 +22,6 @@ from dfo_apis.graph.operations.sources import (
     sources_failure,
 )
 from dfo_apis.graph.reads.deps import GraphDepsDep
-from dfo_apis.graph.wire import routing
 from dfo_apis.graph.wire.openapi_examples import DOCUMENTATION_DCID
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import (

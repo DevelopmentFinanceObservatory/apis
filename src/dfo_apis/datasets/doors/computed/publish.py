@@ -246,7 +246,7 @@ from dfo_apis.datasets.doors.computed.publish_body import (
     PublishRowTooLong,
     decode_publish_body,
 )
-from dfo_apis.datasets.doors.examples import PUBLISH_BODY
+from dfo_apis.datasets.doors.computed.publish_examples import PUBLISH_BODY
 from dfo_apis.datasets.execution.deps import Deps, DepsCell, DepsNotStarted
 from dfo_apis.datasets.models.recipe import MAX_RECIPE_BYTES, Recipe
 from dfo_apis.datasets.render.renditions import (
@@ -267,7 +267,7 @@ from dfo_apis.datasets.wire.records.versions import (
     VersionRecordWriter,
 )
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
-from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
+from dfo_apis.datasets.wire.refusals.failures import classify_failure
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined, MintBackpressure
 from dfo_apis.stores.artifacts.errors import (
     ArtifactInventoryError,
@@ -290,7 +290,7 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
-from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
+from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal, classify_refusal
 from dfo_data_tools.platform.wire.validation import BodyParams, validation_problem
 
 logger = logging.getLogger(__name__)
@@ -577,7 +577,9 @@ def held_stored_frame_hash(
 def classify_publish_exception(exc: BaseException) -> ProblemSpec | None:
     if isinstance(exc, PublishBodyRejected):
         return exc.spec
-    return classify_datasets_refusal(exc)
+    if isinstance(exc, (ArtifactRecordConflictError, ArtifactInventoryError, ArtifactWriteError)):
+        return classify_failure(exc)
+    return classify_refusal(exc)
 
 
 _PUBLISH_ROUTE = "/api/datasets/frames/publish"
@@ -1344,6 +1346,7 @@ def build_publish_door(
         registry_endpoints=route_registry_endpoints(router, "datasets.publish"),
         classify=classify_publish_exception,
         exception_types=(
+            Refusal,
             PublishFrameInvalid,
             PublishBodyRejected,
             PublishBodyEncodingInvalid,

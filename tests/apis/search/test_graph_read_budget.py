@@ -14,9 +14,6 @@ from dfo_apis.search.runtime.degraded_reads import (
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure, graph_read_cut
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from search.engine.region.phase_rank_bind import _read_denominators
-from tests.apis.search.support._reading import HEALTH_ODA, script_readings
-from tests.apis.search.test_app import make_client
-from tests.fixtures import FakeGraph
 
 # Whole answers compare equal only when each has its related measures, and a read past its
 # deadline is dropped with no flag. A loaded runner can spend over the default second on it.
@@ -67,28 +64,6 @@ def test_optional_denominator_cut_disallows_cache_even_if_no_denominator_is_sele
     assert state.denominator_read_failure is failure
     assert not lost.degraded
     assert not lost.storable
-
-
-@pytest.mark.parametrize("stream", [False, True])
-def test_required_detection_cut_refuses_instead_of_claiming_no_data(stream, monkeypatch):
-    class CutGraph(FakeGraph):
-        def detect_svs(self, query):
-            raise _cut()
-
-    script_readings(monkeypatch, {"health ODA grants from USA to Ethiopia": HEALTH_ODA})
-    client = make_client(graph=CutGraph())
-    response = client.post(
-        "/api/search/resolve",
-        headers={"accept": "text/event-stream" if stream else "application/json"},
-        json={"input": {"kind": "raw_text", "query": "health ODA grants from USA to Ethiopia"}},
-    )
-    if stream:
-        assert "event: error\n" in response.text
-        assert "service_unavailable" in response.text
-        assert "event: response\n" not in response.text
-    else:
-        assert response.status_code == 503
-        assert response.json()["code"] == "service_unavailable"
 
 
 def test_optional_transport_cut_preserves_the_answer_and_bypasses_both_cache_layers(

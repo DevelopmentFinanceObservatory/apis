@@ -30,7 +30,7 @@ from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.described import PARTS
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from search.engine.app import search_documents
-from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, SearchDepsCell, search_deps
+from search.engine.deps import SearchDeps, SearchDepsCell, search_deps
 from search.engine.options.options_response_cache import OptionsResponseCache
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
@@ -40,7 +40,6 @@ from tests.apis.search.support._base_identity import make_base, subject_entity
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
-from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_v2_dataset_options import converting
 from tests.apis.search.test_withheld_figures import _UNRELATED, _failing_at, _pick, _Reader
 from tests.apis.v2.answer.test_route import _SKILLS, Definitions, Ledger, _services
@@ -157,7 +156,6 @@ class Doors:
             obs={f"{place_fixtures.LIFE_EXPECTANCY_SV}|{ref}": years for ref in _PLACES},
             children=place_fixtures._PLACE_CHILDREN,
         )
-        app = search_app(graph=places)
         (kenya,) = place_fixtures._PLACE_FACETS.values()
         facets = {(place_fixtures.LIFE_EXPECTANCY_SV, ref): kenya for ref in _PLACES}
         reader = FakeGraphReader(
@@ -165,8 +163,6 @@ class Doors:
             subjects=place_fixtures.LIFE_EXPECTANCY_SUBJECTS,
             facets=facets,
         )
-        SEARCH_DEPS_SLOT.set(app, self._deps(places, reader))
-        self.v1 = TestClient(app)
         self._places = (places, reader)
         graph = graph_of_two_donors()
         self.v2 = self._over(_stored(self.spec), graph, member_walk_reader(graph))
@@ -197,28 +193,6 @@ class Doors:
             options_response_cache=OptionsResponseCache(enabled=True, max_entries=8),
             withdrawn_datasets=self.reader,
         )
-
-    def api(self, *, include_coverage: bool = True, identity: Any = None) -> Listed:
-        """The places `/api` lists beside Kenya."""
-        identity = identity or _place(_KENYA)[1].model_dump(mode="json", exclude_none=True)
-        served = self.v1.post(
-            "/api/search/options",
-            json={
-                "identity": identity,
-                "for": {"role": "observationAbout"},
-                "include_coverage": include_coverage,
-            },
-        )
-        assert served.status_code == 200, served.text
-        body = served.json()
-        items = {item["value"]["ref"]["ref"]: item for item in body["options"]["items"]}
-        figures = {}
-        for ref, item in items.items():
-            covered = item.pop("coverage", {})
-            covered.pop("kind", None)
-            item["has_data"] = covered.pop("has_data", None)
-            figures[ref] = covered
-        return Listed(figures, items, body["diagnostics"]["warnings"], served.headers)
 
     def places(self, stored: StoredDefinition) -> Listed:
         """The places route 7 lists beside that of `stored`."""
@@ -267,7 +241,6 @@ def _from_the_uk(spec: Spec) -> str:
 
 
 _LISTS = {
-    "api-place": (Doors.api, _UGANDA, lambda _: _place(_UGANDA)[0]),
     "v2-provider": (lambda d: d.page("provider"), provider._GBR, _from_the_uk),
     "v2-slot": (
         lambda d: d.page(_PURPOSE),
@@ -304,12 +277,17 @@ def test_an_option_states_no_figure_while_the_dataset_a_pick_of_it_reads_is_with
 @pytest.mark.parametrize("checked", [True, False], ids=["withdrawn", "unchecked"])
 @pytest.mark.parametrize("listing", [row[0] for row in _LISTS.values()], ids=_LISTS)
 def test_no_option_of_a_withdrawn_dataset_states_a_figure(
-    doors: Doors, listing: Callable[[Doors], Listed], checked: bool
+    doors: Doors,
+    listing: Callable[[Doors], Listed],
+    checked: bool,
+    *,
+    own_dataset: str | None = None,
+    cacheable_page: bool = True,
 ) -> None:
     """The same holds of every dataset while the withdrawals cannot be read. The page of that
     read is one no cache keeps."""
     before = listing(doors)
-    own = _place(_KENYA)[0] if listing is Doors.api else doors.spec.spec_id
+    own = own_dataset or doors.spec.spec_id
     doors.reader.ids = frozenset({own}) if checked else None
     after = listing(doors)
     assert not any(after.figures.values())
@@ -319,7 +297,7 @@ def test_no_option_of_a_withdrawn_dataset_states_a_figure(
     assert warning["code"] == ("observations_withdrawn" if checked else "withdrawal_check_failed")
     about = warning["dataset"]["id"] if "dataset" in warning else warning["spec_id"]
     assert about == own
-    if listing is not Doors.api:
+    if cacheable_page:
         assert after.partial is not checked
         assert (after.headers["cache-control"] == "no-store") is not checked
     else:
@@ -357,7 +335,6 @@ def test_the_currencies_of_a_withdrawn_dataset_are_not_listed(
 
 def test_a_list_that_states_no_figure_asks_for_no_withdrawal(doors: Doors) -> None:
     doors.reader.ids = None
-    assert doors.api(include_coverage=False).warnings == []
     page = doors.page("source")
     assert page.rest
     assert (page.warnings, page.partial) == ([], False)

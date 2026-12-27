@@ -13,7 +13,7 @@ from dfo_apis.datasets.admission.allowance import (
     allowance_limits,
 )
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
-from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings

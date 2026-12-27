@@ -8,9 +8,8 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.app import create_app, deployed_surfaces
+from dfo_apis.app import create_app, create_v2_app, deployed_surfaces
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
-from tests.apis.search.support._search_app import with_fake_search_deps
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -72,16 +71,23 @@ def test_factory_resolves_to_the_expected_route_set():
 
 def test_deployed_app_honors_dfo_cors_origins_on_a_real_preflight(monkeypatch):
     """Verifies CORS end-to-end through the actually-deployed composition
-    (dfo_apis.app.create_app), which is what applies parse_cors_origins()
+    (dfo_apis.app.create_v2_app), which applies parse_cors_origins()
     app-wide in production -- distinct from search's own standalone factory
     (search.engine.app.create_app), which tests/apis/search/test_app.py covers
     separately.
     """
     monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")
-    app = create_app()
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
+    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    app = create_v2_app()
     client = TestClient(app, raise_server_exceptions=False)
+    schema = client.get("/v2/openapi.json")
+    assert schema.status_code == 200, schema.text
+    assert "post" in schema.json()["paths"]["/v2/search/resolve"]
+
     resp = client.options(
-        "/api/search/resolve",
+        "/v2/search/resolve",
         headers={
             "Origin": "https://app.example.com",
             "Access-Control-Request-Method": "POST",
@@ -151,10 +157,12 @@ def test_deployed_app_preflight_carries_trace_id_header(monkeypatch):
     the stack it wraps.
     """
     monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")
-    app = create_app()
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    app = create_v2_app()
     client = TestClient(app, raise_server_exceptions=False)
     resp = client.options(
-        "/api/search/resolve",
+        "/v2/search/resolve",
         headers={
             "Origin": "https://app.example.com",
             "Access-Control-Request-Method": "POST",
@@ -173,11 +181,13 @@ def test_deployed_app_rejected_preflight_carries_trace_id_header(monkeypatch):
     just as much as an allowed preflight or an ordinary response does.
     """
     monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")
-    app = create_app()
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    app = create_v2_app()
     client = TestClient(app, raise_server_exceptions=False)
 
     disallowed_origin = client.options(
-        "/api/search/resolve",
+        "/v2/search/resolve",
         headers={
             "Origin": "https://evil.example.com",
             "Access-Control-Request-Method": "POST",
@@ -187,7 +197,7 @@ def test_deployed_app_rejected_preflight_carries_trace_id_header(monkeypatch):
     assert TRACE_ID_HEADER in disallowed_origin.headers
 
     disallowed_method = client.options(
-        "/api/search/resolve",
+        "/v2/search/resolve",
         headers={
             "Origin": "https://app.example.com",
             "Access-Control-Request-Method": "DELETE",
@@ -195,59 +205,3 @@ def test_deployed_app_rejected_preflight_carries_trace_id_header(monkeypatch):
     )
     assert disallowed_method.status_code == 400
     assert TRACE_ID_HEADER in disallowed_method.headers
-
-
-def test_deployed_app_carries_cors_headers_on_a_bare_exception_500(monkeypatch):
-    """The same guarantee as `test_unclassified_error_response_carries_cors_headers`
-    in `tests/data_tools/platform/web/test_classify_dispatch.py`, but through the actually-
-    deployed composition (`dfo_apis.app.create_app`) rather than a dummy
-    surface -- the real call site every other CORS test in this module
-    covers for the happy and preflight paths. `FrozenJSON.respond` is
-    patched to raise a plain `RuntimeError`, a type absent from
-    `classify_search_exception`'s own recognized types and from Search's
-    declared `exception_types`, so `GET /api/search/capabilities` takes the
-    true bare-Exception path dispatched by `ServerErrorMiddleware`.
-    """
-    import dfo_data_tools.platform.web.static_response
-
-    def _raise(*_args: object, **_kwargs: object):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(dfo_data_tools.platform.web.static_response.FrozenJSON, "respond", _raise)
-    monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")
-    app = with_fake_search_deps(create_app())
-    client = TestClient(app, raise_server_exceptions=False)
-
-    resp = client.get("/api/search/capabilities", headers={"Origin": "https://app.example.com"})
-
-    assert resp.status_code == 500
-    assert resp.headers.get_list("access-control-allow-origin") == ["https://app.example.com"]
-
-
-def test_deployed_app_with_no_cors_origins_configured_adds_no_cors_headers(monkeypatch):
-    """`dfo_apis.app.create_app` passes `cors_origins=parse_cors_origins()`
-    straight through to `dfo_data_tools.platform.web.app.create_app` -- an unset
-    `DFO_CORS_ORIGINS` yields an empty list there, and an empty
-    `cors_origins` must add no CORS headers at all, with no wildcard
-    fallback, on the bare-Exception 500 path just as on any other. Same
-    guarantee as `test_no_cors_origins_configured_adds_no_cors_headers_and_no_wildcard`
-    in `tests/data_tools/platform/web/test_classify_dispatch.py`, but through the actually-
-    deployed composition rather than a hand-built `Surface`. `FrozenJSON.respond`
-    is patched to raise a plain `RuntimeError`, mirroring
-    `test_deployed_app_carries_cors_headers_on_a_bare_exception_500` above, so
-    `GET /api/search/capabilities` takes the same bare-Exception path.
-    """
-    monkeypatch.delenv("DFO_CORS_ORIGINS", raising=False)
-    import dfo_data_tools.platform.web.static_response
-
-    def _raise(*_args: object, **_kwargs: object):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(dfo_data_tools.platform.web.static_response.FrozenJSON, "respond", _raise)
-    app = with_fake_search_deps(create_app())
-    client = TestClient(app, raise_server_exceptions=False)
-
-    resp = client.get("/api/search/capabilities", headers={"Origin": "https://app.example.com"})
-
-    assert resp.status_code == 500
-    assert "access-control-allow-origin" not in resp.headers

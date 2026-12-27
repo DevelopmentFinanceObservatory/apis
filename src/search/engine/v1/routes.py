@@ -7,15 +7,16 @@ import json
 import logging
 import sys
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine
 from contextlib import (
     AbstractAsyncContextManager,
     aclosing,
 )
-from typing import TYPE_CHECKING, Annotated, NamedTuple
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 
 from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.routing import APIRoute
 from starlette.types import Receive, Scope, Send
 
 from dfo_apis.search.models.capability_schema import schema_payload
@@ -41,6 +42,7 @@ from dfo_apis.search.runtime.errors import (
     EngineInputError,
     served_problem,
 )
+from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.indexes.binding.release import (
     bound_release_or_none,
 )
@@ -702,7 +704,43 @@ async def get_catalogue(
     )
 
 
-def add_routes(router: APIRouter) -> None:
+STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
+
+
+def _stated_scope_route_class(admits: Callable[[Request], bool]) -> type[APIRoute]:
+    """A route class that answers a caller `admits` refuses with the `/v2` `forbidden`
+    problem, before FastAPI reads the body."""
+
+    class _FirstPartyRoute(APIRoute):
+        def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+            handler = super().get_route_handler()
+
+            async def check_then_handle(request: Request) -> Response:
+                if not admits(request):
+                    return problem_response(
+                        "forbidden", detail="This caller may not use this operation."
+                    )
+                return await handler(request)
+
+            return check_then_handle
+
+    return _FirstPartyRoute
+
+
+def read_stated_scopes_first_party(
+    body: StatedScopeRequest,
+) -> JSONResponse:
+    """`read_stated_scopes` for a first-party caller, with the same readings
+    answered `no-store`. The route admits only the callers `search_surface`'s `stated_scope_admits` accepts."""
+    return JSONResponse(
+        read_scopes(body).model_dump(mode="json"),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def add_routes(
+    router: APIRouter, *, stated_scope_admits: Callable[[Request], bool] | None = None
+) -> None:
     """Register the v1 HTTP doors on the Search surface."""
     router.post(
         "/api/search/resolve", response_model=ResolveResponse, responses=_RESOLVE_RESPONSES
@@ -718,3 +756,12 @@ def add_routes(router: APIRouter) -> None:
     )(get_json_schema)
     router.get("/api/search/capabilities", response_model=SearchCapabilities)(get_capabilities)
     router.get("/api/search/catalogue", response_model=CatalogueResponse)(get_catalogue)
+    if stated_scope_admits is not None:
+        router.add_api_route(
+            STATED_SCOPE_FIRST_PARTY_PATH,
+            read_stated_scopes_first_party,
+            methods=["POST"],
+            response_model=StatedScopeResponse,
+            include_in_schema=False,
+            route_class_override=_stated_scope_route_class(stated_scope_admits),
+        )

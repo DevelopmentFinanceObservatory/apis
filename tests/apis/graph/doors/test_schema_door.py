@@ -44,8 +44,20 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.web.app import create_app
-from tests.apis.graph.conftest import FakeGraphNodeReader, FakeUnGraph, make_client, wait_until
-from tests.apis.graph.schema_fixture import STAMP, TERMS, index_of, index_row, listing, node_targets
+from tests.apis.graph.conftest import FakeGraphNodeReader, FakeUnGraph, wait_until
+from tests.apis.graph.doors.support import make_client
+from tests.apis.graph.schema_fixture import (
+    _SIMPLE_NODES,
+    _SIMPLE_SUBJECTS,
+    _SIMPLE_TARGETS,
+    STAMP,
+    TERMS,
+    SimpleSchemaReader,
+    index_of,
+    index_row,
+    listing,
+    node_targets,
+)
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
@@ -56,44 +68,12 @@ _TERMS = "/api/graph/schema/terms"
 _CHECK = "/api/graph/schema/check"
 _IDENTITY = {"Accept-Encoding": "identity"}
 
-_ARC_SUBJECTS = {
-    ("Class", "typeOf"): (
-        ArcSubject(dcid="FinancialFlow", names=("Financial flow",), provenances=(_DFO,)),
-        ArcSubject(dcid="Thing", names=("Thing",), provenances=("dc/base/Schema",)),
-    ),
-    ("Property", "typeOf"): (
-        ArcSubject(dcid="crsPurpose", names=("CRS purpose",), provenances=(_DFO,)),
-    ),
-}
-_NODES = {
-    "FinancialFlow": {"typeOf": ("Class",), "subClassOf": ("Thing",), "name": ("Financial flow",)},
-    "Thing": {"typeOf": ("Class",)},
-    "crsPurpose": {"typeOf": ("Property",), "domainIncludes": ("FinancialFlow",)},
-    "CRSPurposeCode120": {"typeOf": ("Thing",)},
-}
-_ARC_TARGETS = node_targets(_NODES)
+
+def _graph() -> SimpleSchemaReader:
+    return SimpleSchemaReader()
 
 
-class _Graph(FakeGraphNodeReader):
-    """The door's fixture graph, counting the builds in `builds` by their one `Class` listing."""
-
-    def __init__(self) -> None:
-        super().__init__(nodes=_NODES, arc_subjects=_ARC_SUBJECTS, arc_targets=_ARC_TARGETS)
-        self.builds = 0
-
-    def node_arc_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
-        if dcid == "Class":
-            self.builds += 1
-        return super().node_arc_subjects(
-            dcid, property=property, filters=filters, max_results=max_results, deadline=deadline
-        )
-
-
-def _graph() -> _Graph:
-    return _Graph()
-
-
-def _builds(graph: _Graph) -> int:
+def _builds(graph: SimpleSchemaReader) -> int:
     return graph.builds
 
 
@@ -101,7 +81,7 @@ def _reads(graph: FakeGraphNodeReader) -> int:
     return sum(graph.calls.values())
 
 
-class _BlockingReader(_Graph):
+class _BlockingReader(SimpleSchemaReader):
     """Blocks the build's listings until `release` is set."""
 
     def __init__(self) -> None:
@@ -428,7 +408,9 @@ class _FailingOnceReader(FakeGraphNodeReader):
     """Raises on the first build's first read and serves every later one."""
 
     def __init__(self) -> None:
-        super().__init__(nodes=_NODES, arc_subjects=_ARC_SUBJECTS, arc_targets=_ARC_TARGETS)
+        super().__init__(
+            nodes=_SIMPLE_NODES, arc_subjects=_SIMPLE_SUBJECTS, arc_targets=_SIMPLE_TARGETS
+        )
         self.failed = False
 
     def node_arc_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
@@ -682,7 +664,9 @@ class _FailingCheckReader(FakeGraphNodeReader):
     """Raises `error` on a read naming `BrokenCode`, which only the check reads."""
 
     def __init__(self, error: Exception) -> None:
-        super().__init__(nodes=_NODES, arc_subjects=_ARC_SUBJECTS, arc_targets=_ARC_TARGETS)
+        super().__init__(
+            nodes=_SIMPLE_NODES, arc_subjects=_SIMPLE_SUBJECTS, arc_targets=_SIMPLE_TARGETS
+        )
         self._error = error
 
     def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
@@ -701,7 +685,9 @@ class _BlockingCheckReader(FakeGraphNodeReader):
     `waiting`."""
 
     def __init__(self) -> None:
-        super().__init__(nodes=_NODES, arc_subjects=_ARC_SUBJECTS, arc_targets=_ARC_TARGETS)
+        super().__init__(
+            nodes=_SIMPLE_NODES, arc_subjects=_SIMPLE_SUBJECTS, arc_targets=_SIMPLE_TARGETS
+        )
         self.release = threading.Semaphore(0)
         self.waiting = 0
         self._lock = threading.Lock()
@@ -727,7 +713,7 @@ _NEW_TERMS = {
 }
 _MARKED_TERMS = {**TERMS, **_NEW_TERMS}
 _MARKED_NODES = {
-    **_NODES,
+    **_SIMPLE_NODES,
     "rangedProp": {"typeOf": ("Property",), "rangeIncludes": ("RangeClass",)},
     "RangeClass": {"typeOf": ("Class",), "subClassOf": ("Thing",)},
     "DocClass": {"typeOf": ("Class",), "subClassOf": ("Thing",)},
@@ -751,10 +737,10 @@ def _marked_graph() -> FakeGraphNodeReader:
     return FakeGraphNodeReader(
         nodes=_MARKED_NODES,
         arc_subjects={
-            **_ARC_SUBJECTS,
+            **_SIMPLE_SUBJECTS,
             **{
                 (kind, "typeOf"): (
-                    *_ARC_SUBJECTS[(kind, "typeOf")],
+                    *_SIMPLE_SUBJECTS[(kind, "typeOf")],
                     *listing(kind, _NEW_TERMS),
                 )
                 for kind in ("Class", "Property")

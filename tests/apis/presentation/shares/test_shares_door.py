@@ -25,27 +25,22 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from dfo_apis.datasets.admission.allowance import (
-    AllowanceExhausted,
     AllowanceKind,
     LiveAllowanceLedger,
 )
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.admission.retention_admission import (
-    OpenPinBudgetExhausted,
-    PinBudgetExhausted,
-    PinUnitHeld,
     copy_to_pinned,
 )
 from dfo_apis.maintenance import references
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_MAX_CONCURRENCY
-from dfo_apis.presentation.reads.live import LiveFrames
-from dfo_apis.presentation.shares import operations as shares_operations
-from dfo_apis.presentation.shares.door import (
+from dfo_apis.presentation.doors.shares import (
     MAX_SHARE_PAYLOAD_BYTES,
     build_shares_door,
-    classify_shares_exception,
 )
+from dfo_apis.presentation.reads.live import LiveFrames
+from dfo_apis.presentation.shares import operations as shares_operations
 from dfo_apis.presentation.store import shares as shares_store
 from dfo_apis.presentation.store.ids import mint_share_id
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareRecord
@@ -68,9 +63,10 @@ from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.platform.wire.caller import Caller, address_key
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint, registered_status
-from dfo_data_tools.platform.wire.problem import ProblemDetails, Refusal
+from dfo_data_tools.platform.wire.problem import ProblemDetails
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.presentation.shares.support import Allowances
 from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
 
 _SITE = "https://site.example"
@@ -92,31 +88,6 @@ _PRINCIPALS = Principals(
         (_VERIFY_PRINCIPAL, Grant.verify),
     ),
 )
-
-
-class Allowances:
-    """An `AllowanceLedger` that admits `limit` spends of each kind per caller and records each
-    unit held. `spent` lists the share units, `cards` the card units."""
-
-    def __init__(self, *, limit: int) -> None:
-        self.limit = limit
-        self.held: list[tuple[str, AllowanceKind]] = []
-
-    @property
-    def spent(self) -> list[tuple[str, AllowanceKind]]:
-        return [unit for unit in self.held if unit[1] == AllowanceKind.share]
-
-    @property
-    def cards(self) -> list[tuple[str, AllowanceKind]]:
-        return [unit for unit in self.held if unit[1] == AllowanceKind.card]
-
-    def spend(self, caller: Caller, kind: AllowanceKind, now: datetime) -> None:
-        if self.held.count((caller.key, kind)) >= self.limit:
-            raise AllowanceExhausted(kind=kind, limit=self.limit, now=now)
-        self.held.append((caller.key, kind))
-
-    def refund(self, caller: Caller, kind: AllowanceKind, now: datetime) -> None:
-        self.held.remove((caller.key, kind))
 
 
 class _Door:
@@ -1747,21 +1718,6 @@ def test_a_read_that_waits_past_the_admission_wait_refuses_503(
 _DAY = datetime(2026, 6, 1, tzinfo=UTC)
 
 
-@pytest.mark.parametrize(
-    ("refusal", "detail"),
-    [
-        (PinUnitHeld(retry_after=10), PinUnitHeld.detail),
-        (PinBudgetExhausted(limit=1, now=_DAY), PinBudgetExhausted.detail),
-        (OpenPinBudgetExhausted(limit=1, now=_DAY), OpenPinBudgetExhausted.detail),
-    ],
-    ids=["held", "budget", "open-budget"],
-)
-def test_a_pin_capacity_refusal_answers_the_pin_doors_detail(refusal: Refusal, detail: str):
-    spec = classify_shares_exception(refusal)
-
-    assert (spec.status, spec.code, spec.detail) == (503, "service_unavailable", detail)
-
-
 _ANSWER_DATASETS = ("spec_" + "1" * 32, "spec_" + "2" * 32)
 # The version each part was drawn from, and a newer one published since.
 _DRAWN = {_ANSWER_DATASETS[0]: "cv_" + "a" * 32, _ANSWER_DATASETS[1]: "cv_" + "b" * 32}
@@ -2174,48 +2130,3 @@ def test_a_live_answer_share_refuses_a_snapshot_conversion_and_stays_live(
     body = _assert_refused(resp, status=409, code="share_not_convertible")
     assert body["retryable"] is False
     assert (shared["mode"], shared["revision"], pins.kept) == ("live", 1, [])
-
-
-def test_a_version_without_a_csv_refuses_a_share_as_expired(monkeypatch: pytest.MonkeyPatch):
-    """The remedy is an expired version's, a new version, so the cause is the same."""
-    from types import SimpleNamespace
-
-    from dfo_apis.presentation.shares import search_parts
-
-    _install_answer_reads(monkeypatch, latest=_DRAWN)
-    version = SimpleNamespace(
-        version_id=_DRAWN[_ANSWER_DATASETS[0]],
-        dataset_id=_ANSWER_DATASETS[0],
-        expires_at=None,
-        files={},
-    )
-
-    part, refusal = search_parts._servable(object(), version)
-
-    assert part is None
-    assert refusal is not None and refusal.reason == "expired"
-
-
-def test_only_a_derived_definition_has_no_legacy_query(monkeypatch: pytest.MonkeyPatch):
-    from dfo_apis.presentation.shares import search_parts
-    from dfo_apis.stores.specs.reader import StoredDefinition
-
-    def stored(identity: dict[str, object]) -> StoredDefinition:
-        return StoredDefinition(
-            spec_id=_ANSWER_DATASETS[0],
-            schema_version=1,
-            identity=identity,
-            identity_bytes=b"{}",
-            identity_digest="",
-            identity_version="2",
-        )
-
-    derived = {"identity_version": 2, "inputs": {"a": _ANSWER_DATASETS[1]}, "steps": []}
-    assert search_parts._query(stored(derived)) is None
-
-    def broken(document):
-        raise KeyError("slots")
-
-    monkeypatch.setattr(search_parts, "definition_plan", broken)
-    with pytest.raises(KeyError):
-        search_parts._query(stored({"identity_version": 2, "shape": {"kind": "stat_var"}}))

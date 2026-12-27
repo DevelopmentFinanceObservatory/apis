@@ -34,6 +34,9 @@ from typing import Any
 import httpx
 import pytest
 
+from dfo_apis.datasets.models.definition import CanonicalDefinition
+from dfo_apis.datasets.models.options import MintOptions
+from dfo_apis.datasets.serving.heads.kinds.spec_id import mint_spec_id
 from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     Operation,
@@ -77,11 +80,10 @@ from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.core import resolve_async
-from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._app_factories import mint_deps
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader, RecordingVersionWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
@@ -821,32 +823,33 @@ class Doors:
             "resubmit", ResolveRequest(input=DatasetResubmitInput(entries=list(entries)))
         )
 
-    def mint(self, identity: BaseIdentity) -> httpx.Response:
-        """The Datasets mint's response to `identity` posted as a definition."""
+    def mint_core(self, identity: BaseIdentity) -> dict[str, Any]:
+        """Build the same definition through the shared Datasets operation."""
         store = FakeDatasetStore()
-        client = make_client(
+        deps = mint_deps(
             registry=LiveSpecRegistry(store=store),
             spec_reader=LiveSpecReader(store=store),
             graph=self.mint_graph,
             sdmx=self._materialise_sdmx,
             artifact_store=FakeArtifactStore(),
-            snapshot_reader=FakeSnapshotReader(),
-            reference_writer=FakeArtifactReferenceWriter(),
             coverage=self._coverage,
         )
+        reader = FakeSnapshotReader()
+        deps.version_writer = RecordingVersionWriter(reader=reader, inner=deps.version_writer)
+        deps.snapshot_reader = reader
         projection = identity.model_dump(mode="json", exclude_none=True)
         spec_id = mint_identity(projection)[0]
-        definition = {"schema_version": 1, "spec_id": spec_id, "identity": projection}
+        definition = CanonicalDefinition(schema_version=1, spec_id=spec_id, identity=projection)
         self._recorder.door = "mint"
         try:
-            return client.post(
-                "/api/datasets",
-                json={
-                    "schema_version": 1,
-                    "input": {"kind": "spec_id", "spec_id": spec_id, "definition": definition},
-                    "options": {"bundle": False},
-                },
+            manifest = mint_spec_id(
+                spec_id,
+                definition=definition,
+                scope=None,
+                options=MintOptions(bundle=False),
+                deps=deps,
             )
+            return manifest.model_dump(mode="json", exclude_none=True)
         finally:
             self._recorder.door = "setup"
 
@@ -1135,9 +1138,7 @@ def check_minted(
     """A mint of `identity` writes the observations the world holds at the dcids it binds,
     over the dcids that hold them, from reads of those dcids alone. Returns the manifest."""
     entities = {role: sorted(dcids) for role, dcids in identity.entities.items()}
-    minted = doors.mint(identity)
-    assert minted.status_code == 200, minted.text
-    manifest = minted.json()
+    manifest = doors.mint_core(identity)
     assert manifest["coverage"]["rows"] == held_observations(stat_var, entities, year)
     assert served_counts(manifest) == {
         role: len(dcids) for role, dcids in held_at(stat_var, entities, year).items()

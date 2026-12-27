@@ -39,9 +39,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
 )
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
-from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.doors.minting.test_definition_door import _client
-from tests.apis.datasets.doors.minting.test_mint_composite import (
+from tests.apis.datasets._composite_doubles import (
     _CSV_HEADER,
     _DAC2A,
     _DAC2A_FACET,
@@ -49,10 +47,14 @@ from tests.apis.datasets.doors.minting.test_mint_composite import (
     _IMPUTED_YEARS,
     _PROVIDER,
     _RECIPIENT,
-    _composite_client,
-    _csv_rows,
     _dac2a_oda_identity,
     _identity,
+)
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.datasets.doors.minting.test_mint_composite import (
+    _composite_client,
+    _csv_rows,
     _mint,
 )
 from tests.apis.datasets.support.fixtures import FakeDatasetStore

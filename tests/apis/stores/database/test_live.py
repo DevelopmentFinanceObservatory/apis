@@ -36,7 +36,6 @@ from dfo_apis.datasets.admission.allowance import (
 )
 from dfo_apis.datasets.admission.principals import Principal
 from dfo_apis.datasets.admission.retention_admission import CopyClaimUnsettled, PreparingCopy
-from dfo_apis.datasets.analysis.derived import DerivedReads, manifest_body, read_derived_manifest
 from dfo_apis.datasets.analysis.recipes.forms import (
     RecipeRecord,
     recipe_hashes,
@@ -51,16 +50,12 @@ from dfo_apis.datasets.analysis.recipes.store import (
     RunWarningsRefused,
     run_warnings_breach,
 )
-from dfo_apis.datasets.doors.computed.derived import DerivedManifest
-from dfo_apis.datasets.doors.minting.definition import DefinitionDeps
-from dfo_apis.datasets.doors.minting.heads import head_content_version
-from dfo_apis.datasets.doors.stored.pin import pin_artifact
 from dfo_apis.datasets.doors.worker import runner as worker_module
 from dfo_apis.datasets.doors.worker.runner import OperationSuperseded, run_operation
 from dfo_apis.datasets.models.manifest import DERIVED_JUDGED, FactsKey, facts_row
 from dfo_apis.datasets.models.recipe import MAX_RECIPE_BYTES, Recipe
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, PublicSiteSettings
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads.kinds.spec_id import served_spec_id
 from dfo_apis.datasets.serving.heads.render_ahead import heads_read_since
 from dfo_apis.datasets.serving.operations.jobs import JOB_KINDS
@@ -73,6 +68,7 @@ from dfo_apis.datasets.serving.operations.store import (
     fail_abandoned_operations,
     live_at,
 )
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.head_store import (
     LiveHeadStore,
@@ -105,9 +101,7 @@ from dfo_apis.stores.artifacts.inventory import (
     LiveArtifactInventory,
 )
 from dfo_apis.stores.artifacts.store import (
-    ArtifactStore,
     CopyBounds,
-    StoredArtifact,
     Tier,
 )
 from dfo_apis.stores.database import v2_versions
@@ -143,14 +137,12 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from dfo_data_tools.platform.wire.caller import Caller
-from tests.apis.datasets._app_factories import offline_allowances
 from tests.apis.datasets._legacy_conversion_trace import (
     LEGACY_CONVERSION,
     LEGACY_DEFLATED_CONVERSION,
     MIGRATED_CONVERSION,
     MIGRATED_DEFLATED_CONVERSION,
 )
-from tests.apis.datasets._snapshot_doubles import FakeSpecReader
 from tests.apis.datasets._version_record_store import TEST_BASIS, materialisation_record
 from tests.apis.stores.database._dev_warning_model import DevWarningModel
 from tests.apis.stores.database.live_database import (  # noqa: F401  (`live_database` is a fixture)
@@ -607,74 +599,6 @@ def _linked_digests(live_store, subject_id: str) -> list[str]:
             (subject_id, "cv1"),
         )
     return [cast(str, row["artifact_digest"]) for row in rows]
-
-
-def test_a_pin_refuses_when_a_rerender_replaces_its_link_during_the_copy(live_store):
-    """The working copy is servable when the pin reads it and expired when a re-render links
-    new bytes, which happens before the copy records the pinned location. The pin refuses,
-    because snapshot reads cannot list a pin the version does not link."""
-    pinned_at = datetime.now(UTC)
-    suffix = uuid4().hex
-    subject_id = f"spec:test-live-pin-relink-{suffix}"
-    old = f"sha256:test-live-pin-relink-old-{suffix}"
-    new = f"sha256:test-live-pin-relink-new-{suffix}"
-    _seed_linked_artifact(
-        live_store,
-        subject_id=subject_id,
-        digests=(old, new),
-        location=("working", pinned_at - timedelta(days=29)),
-    )
-    inventory = LiveArtifactInventory(store=live_store)
-    rerender = LiveVersionRecordWriter(store=live_store, now=lambda: pinned_at + timedelta(days=2))
-
-    class _RerenderDuringCopy:
-        copy_lands_within = CopyBounds().lands_within
-
-        def copy(self, digest, *, from_tier, to_tier, source=None):
-            rerender.record_artifact(
-                subject_id=subject_id,
-                content_version="cv1",
-                artifact=ArtifactRecord(
-                    artifact_digest=new, rendering=_RELINK_RENDERING, media_type="application/zip"
-                ),
-            )
-            inventory.record(
-                digest=digest,
-                tier=to_tier,
-                bucket="pinned-bucket",
-                object_name=digest,
-                size_bytes=7,
-                uploaded=True,
-            )
-            return StoredArtifact(
-                digest=digest,
-                tier=to_tier,
-                bucket="pinned-bucket",
-                object_name=digest,
-                size_bytes=7,
-                deduplicated=False,
-            )
-
-    with pytest.raises(ArtifactNotFound):
-        pin_artifact(
-            id=subject_id,
-            content_version="cv1",
-            artifact_digest=old,
-            principal="first-party",
-            spec_reader=FakeSpecReader(spec_ids=[subject_id]),
-            snapshot_reader=LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW),
-            artifact_store=_RerenderDuringCopy(),
-            reference_writer=LiveArtifactReferenceWriter(store=live_store),
-            allowances=offline_allowances(),
-            now=lambda: pinned_at,
-        )
-
-    assert _linked_digests(live_store, subject_id) == [new]
-    with live_store.transaction() as tx:
-        references = tx.fetch_all(
-            "SELECT 1 FROM datasets.artifact_reference WHERE subject_id = %s", (subject_id,)
-        )
-    assert references == []
 
 
 def _an_advisory_lock_is_blocked(live_store) -> bool:
@@ -1645,11 +1569,7 @@ def _full_size_recipe(replay_key: str) -> dict[str, object]:
 _SUMMED_WARNING = {"code": "reporters_summed", "severity": "warn", "message": "Summed."}
 
 
-def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
-    """A client posts a recipe of exactly `MAX_RECIPE_BYTES`, and an Analysis run of the frame
-    then writes it with a warning. The body stays the posted one byte for byte, so every read
-    of it parses, the warning is a row of its own under the run's policy, whose text a later
-    run under that policy replaces, and the derived manifest answers with the later text."""
+def _stored_warning(live_store):
     subject_id = _recipe_frame_stored(live_store)
     recipes = LiveRecipeStore(store=live_store)
     replay_key = f"rpk_{uuid4().hex}"
@@ -1680,6 +1600,15 @@ def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
     other = replace(warned, warnings=({**_SUMMED_WARNING, "message": "Other."},))
     assert not recipes.write_recipe(record, run_warnings=other).created
 
+    return subject_id, recipes, posted, other
+
+
+def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
+    """A client posts a recipe of exactly `MAX_RECIPE_BYTES`, and an Analysis run of the frame
+    then writes it with a warning. The body stays the posted one byte for byte, so every read
+    of it parses, the warning is a row of its own under the run's policy, whose text a later
+    run under that policy replaces."""
+    subject_id, recipes, posted, other = _stored_warning(live_store)
     stored = recipes.read_recipe(spec_id=subject_id, content_version=_STORED_OCV)
     assert stored is not None
     compact = json.dumps(dict(stored.body), separators=(",", ":"), sort_keys=True).encode()
@@ -1691,27 +1620,6 @@ def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
         [other],
     )
     assert recipes.read_run_warnings(spec_id=subject_id, content_version=_STORED_OCV) == [other]
-    reads = DerivedReads(
-        snapshot_reader=LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW),
-        version_writer=LiveVersionRecordWriter(store=live_store),
-        artifact_store=cast(ArtifactStore, None),
-        recipe_reader=recipes,
-        facts_stamp="stamp",
-        now=lambda: datetime.now(UTC),
-        frame1_max_bytes=DatasetsBuildSettings().frame1_decode_max_bytes,
-    )
-    manifest = DerivedManifest.model_validate(
-        manifest_body(
-            read_derived_manifest(
-                spec_id=subject_id,
-                content_version=_STORED_OCV,
-                reads=reads,
-                site=PublicSiteSettings(public_site_url="https://site.example"),
-                serving_policy=warned.overlapping_reporters,
-            )
-        )
-    ).model_dump(mode="json")
-    assert manifest["warnings"] == list(other.warnings)
 
 
 def test_a_run_that_settles_a_code_withdraws_it_from_every_warning_row_of_its_frame(live_store):
@@ -2257,15 +2165,6 @@ def test_live_head_store_reads_every_asked_specs_stored_head_in_one_transaction(
     assert replaced_head is not None
     assert replaced_head.dependencies is not None
     assert replaced_head.dependencies["imported_data"] == "sha256:replaced-import"
-    assert (
-        head_content_version(
-            reads[replaced],
-            now=replaced_head.confirmed_at,
-            recheck_interval=timedelta(seconds=900),
-            serve_stale_max_age=timedelta(days=14),
-        )
-        is None
-    )
 
 
 def test_live_head_store_two_racing_writers_agree_on_exactly_one_winner(live_store):

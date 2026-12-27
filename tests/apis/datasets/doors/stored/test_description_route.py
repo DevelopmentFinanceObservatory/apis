@@ -61,6 +61,7 @@ from dfo_data_tools.materialise.frames.statistics import EntityFigure, RoleFigur
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.web.static_response import encode_json_body
+from tests.apis.datasets import _definition_feed as definition_fixture
 from tests.apis.datasets._app_factories import RunningClient
 from tests.apis.datasets._description_doubles import (
     DENOMINATOR,
@@ -69,10 +70,7 @@ from tests.apis.datasets._description_doubles import (
     NUMERATOR,
     OCV,
     OPS_ID,
-    datasets_client,
     forget_record,
-    mint_definition,
-    mint_family,
     publish,
     publish_body,
     quotient_steps,
@@ -80,9 +78,13 @@ from tests.apis.datasets._description_doubles import (
     version_rows,
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._legacy_description_doubles import (
+    datasets_client,
+    mint_definition,
+    mint_family,
+)
+from tests.apis.datasets._rendering_store_doubles import _RenderableArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting import test_definition_door as definition_fixture
-from tests.apis.datasets.doors.minting.test_definition_door_currency import _RenderableArtifactStore
 from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,

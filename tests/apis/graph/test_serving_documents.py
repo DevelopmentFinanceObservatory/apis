@@ -16,12 +16,12 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import candidate_c
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.platform.generation.provider import GraphGeneration
 from dfo_data_tools.platform.generation.source import GenerationReadResult
-from dfo_data_tools.platform.web.app import create_app
 from tests.apis.app.test_warm_before_ready import skills as skills
+from tests.apis.graph.conftest import GRAPH_REFRESH_HEADERS, native_graph_app
 from tests.apis.graph.test_release_documents import release as release
 from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 
-pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
+pytestmark = pytest.mark.usefixtures("mount_native_graph", "_register_dfo_graph_pack")
 
 
 @pytest.mark.parametrize("token", [None, "new-revision"])
@@ -38,7 +38,7 @@ def test_deployment_starts_cold_without_seeding_on_mixer_drift(
     monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
     warm = AsyncMock()
     monkeypatch.setattr(surface, "_warm", warm)
-    app = api.create_app()
+    app = api.create_v2_app()
     with TestClient(app) as client:
         assert client.get("/readyz").status_code == 200
         warm.assert_awaited_once()
@@ -52,7 +52,7 @@ def test_deployment_starts_cold_without_seeding_on_mixer_drift(
 def test_matching_mixer_still_requires_published_documents(release, skills, monkeypatch):
     monkeypatch.setenv("DFO_WARM_BEFORE_READY", "true")
     monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
-    with pytest.raises(FileNotFoundError), TestClient(api.create_app()):
+    with pytest.raises(FileNotFoundError), TestClient(api.create_v2_app()):
         pytest.fail("Ready without the required documents")
 
 
@@ -77,7 +77,7 @@ def test_catalogue_swap_preserves_prepared_entries_and_token_change_clears_them(
     monkeypatch.setattr(surface, "acquire_shared_generation", lambda **kwargs: generation)
     monkeypatch.setattr(surface, "get_catalogue_service", lambda: catalogue)
     documents.prepare(root, current_release().loaded)()
-    app = create_app([surface.graph_surface(warm_before_ready=True)])
+    app = native_graph_app(warm_before_ready=True)
     with TestClient(app) as client:
         deps = getattr(app.state, surface.GRAPH_DEPS_SLOT.name)
         loaded = current_release()
@@ -95,7 +95,10 @@ def test_catalogue_swap_preserves_prepared_entries_and_token_change_clears_them(
             assert deps.dataset_usage.cached_many([key])[key] is not old_usage
         for route, cache in (("schema", deps.schema), ("schema/usage", deps.dataset_usage)):
             hits = cache.stats()["hits"]
-            assert client.get(f"/api/graph/{route}").status_code == 200
+            assert (
+                client.get(f"/internal/graph/{route}", headers=GRAPH_REFRESH_HEADERS).status_code
+                == 200
+            )
             assert cache.stats()["hits"] > hits
         assert sum(reader.calls.values()) == 0
         token = "new-revision"

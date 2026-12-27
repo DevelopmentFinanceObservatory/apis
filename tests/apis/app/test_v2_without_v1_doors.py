@@ -1,17 +1,22 @@
 """Exercise the application lifespans with the legacy HTTP routers omitted."""
 
-from contextlib import asynccontextmanager
+import socket
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import copy_context
 from dataclasses import replace
+from threading import Thread
+from time import monotonic, sleep
 from types import SimpleNamespace
 
+import httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 
 import dfo_apis.app as entry
 import dfo_apis.datasets.doors.surface as datasets
 import dfo_apis.graph.app as graph
 import dfo_apis.presentation.app as presentation
-import dfo_apis.skills.app as skills
 import dfo_apis.v2.mount as mount
 from dfo_apis.citations import CITE_PREFIX
 from dfo_apis.datasets.admission.principals import Grant, Principals
@@ -25,10 +30,19 @@ from dfo_apis.v2.datasets import DRAWING_PATH as VERSION_DRAWING
 from dfo_apis.v2.graph import NAMES_PATH, NODES_PATH
 from dfo_apis.v2.service import CATALOGUE_PATH
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_surface
+from tests.apis.e2e.kenya import OBSERVATIONS, QUESTION, VALUES, YEARS
 from tests.apis.graph.schema_fixture import NODES, schema_graph
-from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
+from tests.apis.presentation.components import test_component_write_crash_live as write_fixtures
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._harness import (
+    EMPTY_SDMX,
+    materialise_double_from_obs,
+    member_walk_reader,
+    with_member_arcs,
+)
 from tests.apis.stores.database.live_database import SERVER_DSN, live_database  # noqa: F401
 from tests.apis.v2 import test_versions_live as versions
 from tests.apis.v2.answer.doubles import Ledger
@@ -43,10 +57,12 @@ from tests.apis.v2.test_versions_live import (
     _rig,
     _store_definition,
 )
+from tests.apis.v2.token_support import install_signer
 from tests.fixtures import FakeGraph, make_resolver
 from tests.search_catalogue.support import origin_snapshot
 
 store = versions.store
+component_database = write_fixtures.presentation
 _REFRESH = "refresh-secret"
 
 _RELEASE = "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
@@ -62,7 +78,6 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
         "datasets",
         "graph",
         "presentation",
-        "skills",
     }
     for surface in surfaces:
         assert surface.capability_version
@@ -71,7 +86,6 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
         assert not surface.public_paths
 
 
-@pytest.mark.parametrize("path", ["/api/search/stated-scope-read", "/internal/search/stated-scope"])
 @pytest.mark.parametrize(
     "mount_search",
     [
@@ -86,16 +100,19 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
     ],
 )
 def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
-    monkeypatch, mount_search, path
+    monkeypatch, mount_search
 ):
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", str(mount_search).lower())
     monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
     monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "scope-test")
-    client = TestClient(entry.create_app(with_doors=False))
+    path = "/internal/search/stated-scope"
+    client = TestClient(entry.create_v2_app())
     body = {"texts": ["total US ODA"]}
     accepted = {"x-dfo-principal": "scope-test"}
     control = client.post(path, json=body, headers=accepted)
+    for old_path in ("/api/search/stated-scope", "/api/search/stated-scope-read"):
+        assert client.post(old_path, json=body, headers=accepted).status_code == 404
     if not mount_search:
         assert control.status_code == 404
         return
@@ -105,20 +122,42 @@ def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
     assert reading["total"] is True
     assert control.headers["cache-control"] == "no-store"
     denied = client.post(path, content=b"invalid JSON")
-    expected = (401, "unauthenticated") if path.startswith("/internal/") else (403, "forbidden")
+    expected = (401, "unauthenticated")
     assert (denied.status_code, denied.json()["code"]) == expected
     assert path not in client.get("/openapi.json").json()["paths"]
-    assert client.post("/api/search/stated-scope", json=body, headers=accepted).status_code == 404
 
 
-@pytest.mark.live
-@pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN for the v2 journey")
-def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypatch, request):  # noqa: F811
-    request.getfixturevalue("_shared_resolvekit_pack")
-    database = request.getfixturevalue("store")
-    _enable_v2_identity(monkeypatch, request)
-    dataset, definition = _promotable()
-    rig = _rig(database, tmp_path, sync_budget_rows=1, dataset=dataset)
+@contextmanager
+def _serve_v2():
+    """Start the stripped image's Uvicorn factory over a loopback socket."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        config = uvicorn.Config(
+            "dfo_apis.app:create_v2_app", factory=True, log_config=None, access_log=False
+        )
+        server = uvicorn.Server(config)
+        context = copy_context()
+        thread = Thread(target=lambda: context.run(server.run, sockets=[sock]), daemon=True)
+        thread.start()
+        try:
+            deadline = monotonic() + 15
+            while not server.started:
+                assert thread.is_alive() and monotonic() < deadline, "v2 factory failed to start"
+                sleep(0.01)
+            with httpx.Client(
+                base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=30
+            ) as client:
+                yield client
+        finally:
+            server.should_exit = True
+            thread.join(10)
+            assert not thread.is_alive(), "v2 factory failed to stop"
+
+
+def _install_surfaces(
+    monkeypatch, serve_catalogue, tmp_path, rig, reader, materialiser, components, feed=None
+):
     runtime = replace(
         rig.runtime,
         principals=Principals(
@@ -126,7 +165,6 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             secrets=(("first-party-secret", Grant.publish), (_REFRESH, Grant.refresh)),
         ),
     )
-    _store_definition(database, rig.dataset, definition)
     serve_catalogue(origin_snapshot(tmp_path))
     for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
         monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
@@ -137,7 +175,6 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
     index = SimpleNamespace(index=_SKILLS)
 
     def search(**kwargs):
-        reader = FakeGraph()
         return search_surface(
             **kwargs,
             graph=reader,
@@ -145,21 +182,18 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             llm=_SpendingBank(),
             sdmx=EMPTY_SDMX,
             conversion_catalogue=ConversionCatalogueService(),
-            materialise_graph=member_walk_reader(reader),
+            materialise_graph=materialiser,
+            materialise_sdmx=feed,
             skills_index=index,
             generation=FakeGeneration(token="gen-a"),
         )
 
     graph_factory = graph.graph_surface
-    skill_factory = skills.skills_surface
     nodes = schema_graph(
         nodes={**NODES, "country/KEN": {"typeOf": ("Country",), "name": ("Kenya",)}}
     )
     monkeypatch.setattr(entry, "search_surface", search)
     monkeypatch.setattr(graph, "graph_surface", lambda **kw: graph_factory(**kw, graph=nodes))
-    monkeypatch.setattr(
-        skills, "skills_surface", lambda **kw: skill_factory(**kw, skills_index=index)
-    )
 
     @asynccontextmanager
     async def open_deps(**kwargs):
@@ -193,8 +227,8 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             frame_store=FakeFrameStore(),
             allowances=allowance,
             caller_settings=runtime.settings.caller,
-            dataset_store=database,
-            check_frame=refusing_withdrawn(database),
+            dataset_store=rig.store,
+            check_frame=refusing_withdrawn(rig.store),
         ),
     )
     build = mount.build_v2_app
@@ -205,7 +239,7 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             *a,
             **kw,
             edit_checks=fake_graph_checks(),
-            component_store=Store(),
+            component_store=components,
             search_answers=AnswerServices(
                 callers=AnswerCallers(
                     principals=rig.runtime.principals, caller=rig.runtime.settings.caller
@@ -216,7 +250,93 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             release_id=lambda: _RELEASE,
         ),
     )
-    app = entry.create_app(with_doors=False)
+
+
+@pytest.mark.live
+@pytest.mark.skipif(
+    not SERVER_DSN or not write_fixtures._PRESENTATION_DSN,
+    reason="set both live store DSNs for the rehearsal",
+)
+@pytest.mark.usefixtures("live_database")
+def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
+    request.getfixturevalue("_shared_resolvekit_pack")
+    _enable_v2_identity(monkeypatch, request)
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    database = request.getfixturevalue("store")
+    components = request.getfixturevalue("component_database")
+    owner = install_signer(tmp_path, monkeypatch)()
+    reader = FakeGraph()
+    facets, feed = materialise_double_from_obs(OBSERVATIONS)
+    materialiser = with_member_arcs(facets, reader)
+    rig = _rig(database, tmp_path, sync_budget_rows=1, dataset="unused", graph=materialiser)
+    index = build_coverage_index(
+        [("Count_Person", "f0", ABSENT_ENTITY, "country/KEN", list(map(int, YEARS)))],
+        role_names={"Count_Person": RoleNames(donor=None, recipient="observationAbout")},
+        facet_metadata={"f0": FacetMetadata(provenance_id="dc/base/WorldDevelopmentIndicators")},
+    )
+    rig.deps = replace(rig.deps, sdmx=feed, coverage=FakeCoverageService(index))
+    rig.runtime = replace(rig.runtime, definition_deps=lambda: rig.deps)
+    _install_surfaces(
+        monkeypatch, serve_catalogue, tmp_path, rig, reader, materialiser, components, feed
+    )
+    with feed, _serve_v2() as client:
+        with _pinned_date():
+            answer = client.post("/v2/search/resolve", json={"question": QUESTION})
+        assert answer.status_code == 200, answer.text
+        (part,) = answer.json()["parts"]
+        assert part.get("dataset"), answer.text
+        dataset = part["dataset"]["id"]
+        made = client.post(
+            f"/v2/datasets/{dataset}/versions",
+            json={},
+            headers={**owner, "Prefer": "wait=0"},
+        )
+        assert made.status_code == 202, made.text
+        rig.run_worker(made.json()["id"])
+        built = client.get(made.headers["location"])
+        assert built.json()["status"] == "succeeded", built.text
+        version = built.json()["result"]["version"]
+        chart = client.post(
+            "/v2/components",
+            json={
+                "kind": "line",
+                "source": {"dataset": dataset, "version": version},
+                "select": {"intent": {}},
+            },
+            headers={**owner, "Idempotency-Key": "9e6d994e4cf5421bbc4ea71e6f427611"},
+        )
+        assert chart.status_code == 201, chart.text
+        drawing = client.get(
+            COMPONENT_DRAWING.format(component_id=chart.json()["id"]),
+            headers={"x-dfo-principal": _REFRESH},
+        )
+        assert drawing.status_code == 200, drawing.text
+        card = drawing.json()
+        assert card["kind"] == "line"
+        assert card["source"]["dataset"]["id"] == dataset
+        assert card["source"]["version"] == card["drawn_on"]["version"] == version
+        rows = card["payload"]["rows"]
+        assert len(rows) == len(YEARS)
+        assert {r["time_period"]: r["value"] for r in rows} == dict(zip(YEARS, VALUES, strict=True))
+        assert {(r["stat_var"], r["observationAbout"]) for r in rows} == {
+            ("Count_Person", "country/KEN")
+        }
+
+
+@pytest.mark.live
+@pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN for the v2 journey")
+def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypatch, request):  # noqa: F811
+    request.getfixturevalue("_shared_resolvekit_pack")
+    database = request.getfixturevalue("store")
+    _enable_v2_identity(monkeypatch, request)
+    dataset, definition = _promotable()
+    rig = _rig(database, tmp_path, sync_budget_rows=1, dataset=dataset)
+    _store_definition(database, rig.dataset, definition)
+    reader = FakeGraph()
+    _install_surfaces(
+        monkeypatch, serve_catalogue, tmp_path, rig, reader, member_walk_reader(reader), Store()
+    )
+    app = entry.create_v2_app()
     with TestClient(app, follow_redirects=False) as client:
         for path in (
             "/api/search/resolve",
@@ -321,7 +441,7 @@ def test_graph_explorer_can_authenticate_without_a_dataset_runtime(monkeypatch):
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "false")
     monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "reader")
-    client = TestClient(entry.create_app(with_doors=False))
+    client = TestClient(entry.create_v2_app())
     for route in ("/internal/graph/nodes", "/internal/graph/names", "/internal/graph/codes"):
         absent = client.get(route)
         assert (absent.status_code, absent.json()["code"]) == (401, "unauthenticated")

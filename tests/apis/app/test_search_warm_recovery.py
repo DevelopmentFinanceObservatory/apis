@@ -19,6 +19,7 @@ from tests.fixtures import FakeGraph, FakeLLM
 def recovery(skills, monkeypatch):
     monkeypatch.setenv("DFO_WARM_BEFORE_READY", "true")
     monkeypatch.setenv("DFO_WARM_COLD_FALLBACK", "true")
+    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
 
 
 def test_failed_build_retries_after_readiness(monkeypatch, caplog):
@@ -42,12 +43,12 @@ def test_failed_build_retries_after_readiness(monkeypatch, caplog):
     monkeypatch.setattr(shared, "build_index", build)
     monkeypatch.setattr(shared, "SKILLS_INDEX_FIRST_BUILD_RETRY_INITIAL_SECONDS", 0.01)
     monkeypatch.setattr(service, "search_surface", surface)
-    app = service.create_app()
+    app = service.create_v2_app()
     with TestClient(app) as client:
         index = app.state.search_deps.skills_index
         assert index.index is None
         assert client.get("/readyz").status_code == 200
-        assert client.get("/api/search/healthz").status_code == 200
+        assert client.get("/v2").status_code == 200
         assert "Starting Search without a skills index" in caplog.text
 
         async def recover():
@@ -69,13 +70,13 @@ def test_warm_failure_does_not_hide_required_resolver_error(monkeypatch):
     monkeypatch.setattr(search, "acquire_shared", missing_cache)
     with (
         pytest.raises(RuntimeError, match="RESOLVEKIT_CACHE_DIR"),
-        TestClient(service.create_app()),
+        TestClient(service.create_v2_app()),
     ):
         pytest.fail("startup succeeded without resolver configuration")
 
 
 def test_unexpected_skills_wait_failure_starts_cold(skills, caplog):
     skills.ready.side_effect = TimeoutError("skills warmup timed out")
-    with TestClient(service.create_app()) as client:
+    with TestClient(service.create_v2_app()) as client:
         assert client.get("/readyz").status_code == 200
         assert "Skills index warmup failed" in caplog.text

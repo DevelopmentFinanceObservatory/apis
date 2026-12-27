@@ -5,21 +5,17 @@ surface's classifier with that endpoint bound, at the one status the registry gi
 
 from __future__ import annotations
 
-import logging
-from collections import Counter
-
 import pytest
 from fastapi import APIRouter
 
 from dfo_apis.presentation.app import presentation_surface
-from dfo_apis.presentation.doors.components import classify_components_exception
 from dfo_apis.presentation.wire import refusals
 from dfo_apis.presentation.wire.codes import (
     CODE_RETRY_MODE,
     PRESENTATION_SERVED_CODES,
     SHARE_CODE_CATALOGUE,
-    UNCHANGED_RETRY_MODES,
 )
+from dfo_apis.presentation.wire.drawing_refusal import classify_components_exception
 from dfo_apis.presentation.wire.refusals import frame_unavailable_spec, retry_mode, retry_mode_codes
 from dfo_apis.presentation.wire.routes import RENDER_ENDPOINT, ROUTE_ENDPOINTS
 from dfo_data_tools.assembler.core.errors import WriteRefused
@@ -29,82 +25,16 @@ from dfo_data_tools.platform.web import refusal as platform_refusal
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,
     check_endpoint_exemplars,
-    combine_classifiers,
 )
-from dfo_data_tools.platform.wire import codes
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec
 from tests.code_registry import (
-    problem_statuses,
     registered_endpoints,
     registered_status_codes,
-    unbound_routes,
 )
 
 # The route of a real registry endpoint the exemplar contract tests bind or leave unbound.
 _ROUTE = next(iter(ROUTE_ENDPOINTS))
-
-# Routes that serve no registry endpoint: they refuse only with platform codes.
-_UNBOUND_PATHS = frozenset(
-    {
-        "/api/presentation/healthz",
-        "/api/presentation/capabilities",
-        "/api/presentation/release",
-    }
-)
-
-
-def test_every_presentation_route_binds_the_registry_endpoint_it_serves(
-    release_registry: FakeReleaseRegistry,
-):
-    """The surface binds every Presentation endpoint the registry maps through
-    `ROUTE_ENDPOINTS`, and leaves only the routes in `_UNBOUND_PATHS` unbound."""
-    surface = presentation_surface(release_registry=release_registry)
-
-    assert surface.registry_endpoints == ROUTE_ENDPOINTS
-    assert set(surface.registry_endpoints.values()) == registered_endpoints("presentation.")
-    assert {path for _, path in unbound_routes(surface)} == _UNBOUND_PATHS
-
-
-def test_each_presentation_endpoint_belongs_to_one_door(doors: tuple[DoorContribution, ...]):
-    """`classify_by_door` tries the door that owns the bound endpoint first, so a shared endpoint
-    would hand one door's routes to the other."""
-    owners = Counter(
-        endpoint for door in doors for endpoint in set(door.registry_endpoints.values())
-    )
-    assert [endpoint for endpoint, count in owners.items() if count > 1] == []
-
-
-def test_every_presentation_refusal_goes_out_at_its_registered_status(
-    release_registry: FakeReleaseRegistry, door_refusals: list[tuple[str, BaseException]]
-):
-    """On a render route `retryable` holds only for a code the same request may pass later."""
-    surface = presentation_surface(release_registry=release_registry)
-    disagreements: set[tuple[str, str, str, int]] = set()
-    swept: set[str] = set()
-    for endpoint, exemplar in door_refusals:
-        with bound_registry_endpoint(endpoint):
-            spec = surface.classify(exemplar)
-        assert spec is not None, repr(exemplar)
-        swept.add(endpoint)
-        if problem_statuses(spec.code, endpoint) != {spec.status}:
-            disagreements.add((type(exemplar).__qualname__, endpoint, spec.code, spec.status))
-        if endpoint == RENDER_ENDPOINT and spec.retryable:
-            assert CODE_RETRY_MODE[spec.code] in UNCHANGED_RETRY_MODES, repr(exemplar)
-    assert swept == registered_endpoints("presentation.")
-    assert sorted(disagreements) == []
-
-
-def test_a_registry_that_drops_a_raised_code_fails_the_surface_build(
-    monkeypatch: pytest.MonkeyPatch, release_registry: FakeReleaseRegistry
-):
-    real = codes.problem_statuses
-    monkeypatch.setattr(
-        codes, "problem_statuses", lambda code: {} if code == "write_refused" else real(code)
-    )
-
-    with pytest.raises(LookupError):
-        presentation_surface(release_registry=release_registry)
 
 
 def _write_refused() -> WriteRefused:
@@ -191,21 +121,6 @@ def test_a_door_that_breaks_the_exemplar_contract_fails_at_startup(
 ):
     with pytest.raises(LookupError, match=rule):
         check_endpoint_exemplars((door,), door.classify)
-
-
-def test_door_classifiers_leave_logging_to_the_platform(
-    door_refusals: list[tuple[str, BaseException]],
-    doors: tuple[DoorContribution, ...],
-    caplog: pytest.LogCaptureFixture,
-):
-    """The startup sweep runs every classifier, so one that logs would log at every boot."""
-    classify = combine_classifiers(*(door.classify for door in doors))
-    with caplog.at_level(logging.DEBUG):
-        for endpoint, exemplar in door_refusals:
-            with bound_registry_endpoint(endpoint):
-                classify(exemplar)
-
-    assert caplog.records == []
 
 
 @pytest.mark.parametrize(
@@ -357,7 +272,7 @@ def test_every_code_the_surface_answers_states_a_mode_of_its_own(
     """Each code a Presentation refusal can carry is named by `retry_mode`'s tables: the codes
     the registry maps on a presentation endpoint, the surface's own catalogue, the shares
     door's codes, and the platform's default refusals. None falls to a default."""
-    surface = presentation_surface(release_registry=release_registry)
+    surface = presentation_surface(with_doors=False, release_registry=release_registry)
     answered = (
         {
             code

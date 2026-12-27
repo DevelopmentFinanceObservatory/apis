@@ -111,7 +111,7 @@ from dfo_apis.graph.schema.schema_models import (
     SchemaDocument,
     SchemaFinding,
 )
-from dfo_apis.graph.wire.routing import DcidConvertor
+from dfo_apis.graph.wire.routing import DCID_PATTERN
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.constraint_values import (
@@ -125,7 +125,7 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 _CLASS: Final[str] = "Class"
 _PROPERTY: Final[str] = "Property"
 _READ_PROPERTIES: Final[tuple[str, ...]] = ("typeOf", "name")
-_DCID: Final[re.Pattern[str]] = re.compile(rf"{DcidConvertor.regex}")
+_DCID: Final[re.Pattern[str]] = re.compile(rf"{DCID_PATTERN}")
 _CONSTRAINT: Final = "constraint_properties"
 _OBSERVATION: Final = "observation_properties"
 

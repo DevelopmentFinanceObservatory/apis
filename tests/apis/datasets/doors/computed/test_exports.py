@@ -104,16 +104,16 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import CallerUnresolved, address_key
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, POPULATION, POPULATION_V1, Stores
 from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._definition_feed import _BASE_URL
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._rendering_store_doubles import _FakeHeadStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.analysis.test_derived import _roots
 from tests.apis.datasets.analysis.test_derived import _stored as _stored_derived
-from tests.apis.datasets.doors.minting.test_definition_door import _BASE_URL
-from tests.apis.datasets.doors.minting.test_definition_door_currency import _FakeHeadStore
 from tests.apis.datasets.doors.stored.test_pin_door import _ledger, _spent
 from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import _mint
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 # A flow dataset as DAC2a serves one: France and Germany give to Kenya.

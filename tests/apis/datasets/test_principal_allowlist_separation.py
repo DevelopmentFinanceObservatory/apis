@@ -19,6 +19,7 @@ from dfo_data_tools.platform.wire.caller import address_key
 from tests.apis.datasets._app_factories import make_client, offline_allowances
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import fake_deps_cell
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._snapshot_doubles import (
     FakeSnapshotReader,
     FakeSpecReader,
@@ -26,7 +27,6 @@ from tests.apis.datasets._snapshot_doubles import (
     _version,
     make_client_for_door,
 )
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)

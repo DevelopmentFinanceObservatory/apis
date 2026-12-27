@@ -66,7 +66,8 @@ from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
 from tests.apis.datasets._release_doubles import bound_index
-from tests.apis.graph.conftest import FakeGraphNodeReader, make_client, make_resolver
+from tests.apis.graph.conftest import FakeGraphNodeReader, make_resolver
+from tests.apis.graph.doors.support import make_client
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     restrictive_catalogue,

@@ -24,12 +24,12 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import (
 )
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, ReplayedFrame
 from dfo_apis.datasets.doors.computed.publish import PublishRecipeStoreMissing, publish_frame
-from dfo_apis.datasets.doors.examples import (
+from dfo_apis.datasets.doors.computed.publish_examples import (
     PUBLISH_BODY,
     PUBLISHED_CONTENT_VERSION,
     PUBLISHED_SPEC_ID,
-    RECIPE_BODY,
 )
+from dfo_apis.datasets.doors.examples import RECIPE_BODY
 from dfo_apis.datasets.models.recipe import MAX_RECIPE_BYTES, Recipe
 from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
@@ -47,10 +47,10 @@ from dfo_apis.stores.dataset_records.snapshot import (
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from tests._json_fields import json_fields
 from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
 from tests.apis.datasets._snapshot_doubles import FakeSpecReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 

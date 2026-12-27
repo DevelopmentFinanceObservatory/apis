@@ -42,12 +42,9 @@ from dfo_data_tools.description.text.citation import citation_line
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from tests.apis.datasets import _groupby_doubles as groupby_fixture_fixtures
 from tests.apis.datasets._app_factories import make_client
-from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.doors.minting.test_definition_door import _client as definition_door_client
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
-from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as groupby_fixture
-from tests.apis.datasets.serving.reads.test_serve_bounds import (
+from tests.apis.datasets._bounds_doubles import (
     _FACET,
     _RECIPIENT,
     _coverage_service,
@@ -55,8 +52,12 @@ from tests.apis.datasets.serving.reads.test_serve_bounds import (
     _mint_body,
     _sdmx_transport,
 )
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
+from tests.apis.datasets.doors.minting.test_definition_door import _client as definition_door_client
+from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as groupby_fixture
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _PROVENANCE_REF = "OECD_DAC2A"
@@ -461,32 +462,32 @@ def test_a_collapse_minted_over_a_renamed_base_cites_the_base_s_stored_citation(
     by" the DFO, which summed the base's variables, where the base's reads "via"."""
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
         **_NAMED_NODES,
-        groupby_fixture._MEMBER_A: {
-            **groupby_fixture._MEMBER_ARCS,
+        groupby_fixture_fixtures._MEMBER_A: {
+            **groupby_fixture_fixtures._MEMBER_ARCS,
             "testAxis": ("TestAxisA",),
             "name": ("Member A",),
         },
-        groupby_fixture._MEMBER_B: {
-            **groupby_fixture._MEMBER_ARCS,
+        groupby_fixture_fixtures._MEMBER_B: {
+            **groupby_fixture_fixtures._MEMBER_ARCS,
             "testAxis": ("TestAxisB",),
             "name": ("Member B",),
         },
-        groupby_fixture._PROVENANCE: {"typeOf": ("Provenance",), "isPartOf": (_DATASET,)},
+        groupby_fixture_fixtures._PROVENANCE: {"typeOf": ("Provenance",), "isPartOf": (_DATASET,)},
         _DATASET: {"typeOf": ("Dataset",), "name": (_FIRST_NAME,)},
     }
-    graph = FakeMintGraphReader(arcs=arcs, labels={groupby_fixture._RECIPIENT: "Kenya"})
+    graph = FakeMintGraphReader(arcs=arcs, labels={groupby_fixture_fixtures._RECIPIENT: "Kenya"})
     artifact_store = _InventoryRecordingArtifactStore(
         inventory=LiveArtifactInventory(store=version_store)
     )
     client = definition_door_client(
         graph=graph,
-        sdmx_transport=groupby_fixture._sdmx_transport(),
+        sdmx_transport=groupby_fixture_fixtures._sdmx_transport(),
         version_store=version_store,
         artifact_store=artifact_store,
-        code_index=groupby_fixture._code_index(),
-        coverage=groupby_fixture._coverage_service(),
+        code_index=groupby_fixture_fixtures._code_index(),
+        coverage=groupby_fixture_fixtures._coverage_service(),
     )
-    spec_id, sidecar = groupby_fixture._spec_id_and_sidecar()
+    spec_id, sidecar = groupby_fixture_fixtures._spec_id_and_sidecar()
     groupby_options = {"bundle": True, "groupby": {"by": ["recipient"], "op": "sum"}}
 
     base = groupby_fixture._mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": True})
@@ -525,14 +526,14 @@ def test_a_collapse_reminted_under_a_changed_catalogue_keeps_the_base_s_recorded
     whatever origin warnings the call's catalogue finds. It assembles no manifest of the
     derived rendering, whose body the stored base gives."""
     client = definition_door_client(
-        graph=groupby_fixture._graph(),
-        sdmx_transport=groupby_fixture._sdmx_transport(),
+        graph=groupby_fixture_fixtures._graph(),
+        sdmx_transport=groupby_fixture_fixtures._sdmx_transport(),
         version_store=version_store,
         head_writer=LiveHeadStore(store=version_store),
-        code_index=groupby_fixture._code_index(),
-        coverage=groupby_fixture._coverage_service(),
+        code_index=groupby_fixture_fixtures._code_index(),
+        coverage=groupby_fixture_fixtures._coverage_service(),
     )
-    spec_id, sidecar = groupby_fixture._spec_id_and_sidecar()
+    spec_id, sidecar = groupby_fixture_fixtures._spec_id_and_sidecar()
     _title, detail, severity = DATASETS_WARNING_CATALOGUE["un_system_unavailable"]
 
     def unavailable_at(place: str) -> None:
@@ -728,7 +729,7 @@ def test_a_collapse_whose_base_a_concurrent_mint_wrote_first_takes_the_base_s_pr
     `prepared_at`. The write finds the base, records nothing rendered, and the call renders the
     collapse again from the stored base, so the collapsed record, its response, its linked
     bundle and its next mint all carry the base's stored `prepared_at`."""
-    graph = groupby_fixture._graph()
+    graph = groupby_fixture_fixtures._graph()
     spec_store = FakeDatasetStore()
     artifact_store = _InventoryRecordingArtifactStore(
         inventory=LiveArtifactInventory(store=version_store)
@@ -738,15 +739,15 @@ def test_a_collapse_whose_base_a_concurrent_mint_wrote_first_takes_the_base_s_pr
         return definition_door_client(
             graph=graph,
             store=spec_store,
-            sdmx_transport=groupby_fixture._sdmx_transport(),
+            sdmx_transport=groupby_fixture_fixtures._sdmx_transport(),
             version_store=version_store,
             artifact_store=artifact_store,
             version_writer=version_writer,
-            code_index=groupby_fixture._code_index(),
-            coverage=groupby_fixture._coverage_service(),
+            code_index=groupby_fixture_fixtures._code_index(),
+            coverage=groupby_fixture_fixtures._coverage_service(),
         )
 
-    spec_id, sidecar = groupby_fixture._spec_id_and_sidecar()
+    spec_id, sidecar = groupby_fixture_fixtures._spec_id_and_sidecar()
     groupby_options = {"bundle": True, "groupby": {"by": ["recipient"], "op": "sum"}}
     base = groupby_fixture._mint(
         client(), spec_id=spec_id, sidecar=sidecar, options={"bundle": False}
@@ -795,16 +796,16 @@ def test_a_collapse_whose_base_a_concurrent_mint_wrote_first_takes_the_base_s_wa
 
     def client(version_writer=None):
         return definition_door_client(
-            graph=groupby_fixture._graph(),
+            graph=groupby_fixture_fixtures._graph(),
             store=spec_store,
-            sdmx_transport=groupby_fixture._sdmx_transport(),
+            sdmx_transport=groupby_fixture_fixtures._sdmx_transport(),
             version_store=version_store,
             version_writer=version_writer,
-            code_index=groupby_fixture._code_index(),
-            coverage=groupby_fixture._coverage_service(),
+            code_index=groupby_fixture_fixtures._code_index(),
+            coverage=groupby_fixture_fixtures._coverage_service(),
         )
 
-    spec_id, sidecar = groupby_fixture._spec_id_and_sidecar()
+    spec_id, sidecar = groupby_fixture_fixtures._spec_id_and_sidecar()
     unavailable_at("country/GRC")
     base = groupby_fixture._mint(
         client(), spec_id=spec_id, sidecar=sidecar, options={"bundle": False}

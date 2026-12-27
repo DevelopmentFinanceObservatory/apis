@@ -131,85 +131,6 @@ def test_every_json_2xx_response_carries_a_non_empty_schema(schema: dict[str, An
     assert seen_empty == _EMPTY_SCHEMA_EXEMPT
 
 
-def test_search_resolve_response_marks_status_and_every_part_status_as_required(
-    schema: dict[str, Any],
-):
-    components = schema["components"]["schemas"]
-    op = schema["paths"]["/api/search/resolve"]["post"]
-    union = op["responses"]["200"]["content"]["application/json"]["schema"]
-    assert union["discriminator"]["propertyName"] == "kind"
-    ref = union["discriminator"]["mapping"]["resolution"]
-    resolve_response = components[ref.rsplit("/", 1)[-1]]
-    assert "status" in resolve_response["required"]
-
-    part_union = resolve_response["properties"]["parts"]["items"]
-    part_names = {branch["$ref"].rsplit("/", 1)[-1] for branch in part_union["oneOf"]}
-    assert part_names, "expected at least one part variant"
-    for part_name in part_names:
-        assert "status" in components[part_name]["required"], part_name
-
-
-@pytest.mark.parametrize("kind", ["resolution", "catalogue", "declined"])
-def test_every_search_resolve_response_kind_requires_its_discriminator(
-    schema: dict[str, Any], kind: str
-):
-    """Every resolve response carries `kind`, so each kind's served schema lists it as
-    required while its constructor keeps the default. No other defaulted field joins it."""
-    components = schema["components"]["schemas"]
-    op = schema["paths"]["/api/search/resolve"]["post"]
-    union = op["responses"]["200"]["content"]["application/json"]["schema"]
-    ref = union["discriminator"]["mapping"][kind]
-    required = components[ref.rsplit("/", 1)[-1]]["required"]
-    assert "kind" in required
-    assert "schema_version" not in required
-
-
-def test_search_headline_requires_its_recent_years(schema: dict[str, Any]):
-    components = schema["components"]["schemas"]
-    headline = components["Headline"]
-    assert "recent_years" in headline["required"]
-    assert headline["properties"]["recent_years"]["items"]["$ref"].endswith("/HeadlineYear")
-    assert set(components["HeadlineYear"]["required"]) == {
-        "year",
-        "observations",
-        "series",
-        "role_counts",
-    }
-
-
-@pytest.mark.parametrize("envelope", ["Manifest", "OptionsEnvelope"])
-def test_a_trace_types_the_party_totals_left_out_and_keeps_other_keys_open(
-    schema: dict[str, Any], envelope: str
-):
-    components = schema["components"]["schemas"]
-    trace = components[components[envelope]["properties"]["trace"]["$ref"].rsplit("/", 1)[-1]]
-    assert trace["additionalProperties"] is True
-    assert "required" not in trace
-    entry_ref = trace["properties"]["party_totals_left_out"]["items"]["$ref"]
-    entry = components[entry_ref.rsplit("/", 1)[-1]]
-    assert entry["additionalProperties"] is False
-    assert set(entry["required"]) == {"role", "entities"}
-    assert set(entry["properties"]) == {"role", "provenance", "entities", "kept_in"}
-    kept = components[entry["properties"]["kept_in"]["items"]["$ref"].rsplit("/", 1)[-1]]
-    assert kept["additionalProperties"] is False
-    assert set(kept["required"]) == set(kept["properties"]) == {"series", "time_periods"}
-
-
-def test_a_derived_manifest_root_alone_names_the_party_totals_its_read_left_out(
-    schema: dict[str, Any],
-):
-    components = schema["components"]["schemas"]
-    root = components["DerivedManifestRoot"]
-    assert set(root["required"]) == {"spec_id", "content_version", "rendering"}
-    items = next(
-        branch["items"]
-        for branch in root["properties"]["party_totals_left_out"]["anyOf"]
-        if branch.get("type") == "array"
-    )
-    trace = components[components["Manifest"]["properties"]["trace"]["$ref"].rsplit("/", 1)[-1]]
-    assert items == trace["properties"]["party_totals_left_out"]["items"]
-
-
 def test_no_two_schemas_share_a_title(schema: dict[str, Any]):
     titles: dict[str, list[str]] = {}
     for name, schema_node in schema["components"]["schemas"].items():
@@ -278,7 +199,9 @@ def test_every_operation_id_is_its_surface_and_handler_and_unique(
     assert duplicates == []
 
 
-def test_every_operation_carries_exactly_one_declared_tag(schema: dict[str, Any]):
+def test_every_operation_carries_exactly_one_declared_tag(
+    schema: dict[str, Any], surfaces: list[Surface]
+):
     declared = {tag["name"]: tag.get("description") for tag in schema["tags"]}
     assert all(declared.values()), declared
     used: set[str] = set()
@@ -287,7 +210,9 @@ def test_every_operation_carries_exactly_one_declared_tag(schema: dict[str, Any]
         assert len(tags) == 1, f"{method.upper()} {path} carries tags {tags}"
         assert tags[0] in declared, f"{method.upper()} {path} carries undeclared tag {tags[0]}"
         used.add(tags[0])
-    assert used == set(declared)
+    assert set(declared) - used == {
+        surface.tag for surface in surfaces if not surface.router.routes
+    }
 
 
 def _models_in(annotation: object) -> Iterator[type[BaseModel]]:

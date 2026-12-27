@@ -198,7 +198,6 @@ from dfo_apis.datasets.admission.admission import (
     keying_holds_no_bytes,
 )
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.datasets.analysis.derived import record_facts
 from dfo_apis.datasets.analysis.roots.plans import CarriedReads
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner.answers import (
@@ -231,18 +230,18 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
 )
 from dfo_apis.datasets.analysis.runner.runtime import _JOIN_RETRY_AFTER_S as _JOIN_RETRY_AFTER_S
-from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses as RunningAnalyses
 from dfo_apis.datasets.analysis.runner.runtime import analysis_bounds as analysis_bounds
 from dfo_apis.datasets.analysis.runner.runtime import analysis_permit as analysis_permit
 from dfo_apis.datasets.analysis.runner.runtime import analysis_stores as analysis_stores
 from dfo_apis.datasets.analysis.runner.runtime import (
     classify_analysis_exception as classify_analysis_exception,
 )
-from dfo_apis.datasets.analysis.runner.verification import (
+from dfo_apis.datasets.doors.computed.anchor import (
     AnchorRequest,
     run_anchor,
 )
 from dfo_apis.datasets.doors.computed.derived import DerivedManifest, derived_manifest_model
+from dfo_apis.datasets.doors.computed.derived_reads import record_facts
 from dfo_apis.datasets.doors.headers import NO_STORE_HEADERS
 from dfo_apis.datasets.execution.deps import Deps
 from dfo_apis.datasets.models.manifest import WarningModel
@@ -949,7 +948,6 @@ __all__ = [
     "AnchorAnswer",
     "CallerOverShare",
     "ResolvedRootBody",
-    "RunningAnalyses",
     "analysis_bounds",
     "analysis_permit",
     "analysis_stores",

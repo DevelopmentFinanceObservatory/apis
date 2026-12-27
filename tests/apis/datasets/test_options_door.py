@@ -27,21 +27,19 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
-from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._identity_builders import register_body
-from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting.test_definition_door import (
-    _coverage_service as _currency_coverage_service,
-)
-from tests.apis.datasets.doors.minting.test_definition_door import (
+from tests.apis.datasets._definition_feed import _coverage_service as _currency_coverage_service
+from tests.apis.datasets._definition_feed import (
     _currency_graph,
     _currency_sdmx_transport,
     _unit_request_identity,
 )
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._identity_builders import register_body
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
+from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,

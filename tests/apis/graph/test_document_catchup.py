@@ -15,9 +15,12 @@ from dfo_data_tools.platform.generation.source import GenerationReadResult
 from dfo_data_tools.release.format import open_release
 from dfo_data_tools.release.serving.service import ReleaseService
 from tests.apis.app.test_warm_before_ready import skills as skills
+from tests.apis.graph.conftest import GRAPH_REFRESH_HEADERS
 from tests.apis.graph.test_release_documents import release as release
 from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 from tests.data_tools.release.support import build_view_release
+
+pytestmark = pytest.mark.usefixtures("mount_native_graph")
 
 
 @pytest.mark.usefixtures("_register_dfo_graph_pack")
@@ -50,7 +53,7 @@ def test_idle_instance_follows_both_pointers(
     monkeypatch.setattr(surface, "get_catalogue_service", lambda: catalogue)
     monkeypatch.setenv("DFO_WARM_BEFORE_READY", "true")
     monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
-    with TestClient(api.create_app()) as client:
+    with TestClient(api.create_v2_app()) as client:
         candidate = publish_sample(uri, build_id="build-b")
         snapshot = candidate_catalogue(candidate, un_system_enabled=True)
         if scenario == "missing-intermediate":
@@ -76,6 +79,16 @@ def test_idle_instance_follows_both_pointers(
         if scenario == "unknown":
             assert "swapping cold" in caplog.text
         else:
-            assert client.get("/api/graph/schema").json()["generation"] == token
-            assert client.get("/api/graph/schema/usage").status_code == 200
+            assert (
+                client.get("/internal/graph/schema", headers=GRAPH_REFRESH_HEADERS).json()[
+                    "generation"
+                ]
+                == token
+            )
+            assert (
+                client.get(
+                    "/internal/graph/schema/usage", headers=GRAPH_REFRESH_HEADERS
+                ).status_code
+                == 200
+            )
             assert sum(reader.calls.values()) == 0

@@ -1,42 +1,37 @@
-"""Shared harness for the description record, publish steps, description route and backfill tests.
+"""Description records and publish requests for Dataset tests.
 
-One `FakeVersionRecordDatasetStore` backs the version writer, the snapshot reader, the artifact
-inventory and the description store, so a record written in the version-row transaction is the
-record the route and the backfill read. `datasets_client` composes the whole Datasets surface
-over that store for one of two mint fixtures: `definition`, one variable at one recipient
-(`test_definition_door`), or `family`, two members on the summable `testAxis` that a groupby
-collapses (`test_serve_groupby_collapse`). Either client also publishes `ops_` frames.
+One SQLite-backed store holds version rows, artifact links, and description records.
+The retained publisher writes through the same stores the readers and backfill use.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import httpx
+from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.doors.computed.publish import build_publish_door
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.store_errors import classify_store_exception
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dfo_apis.stores.specs.reader import LiveSpecReader
-from dfo_apis.stores.specs.registry import LiveSpecRegistry
-from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
-from tests.apis.datasets._app_factories import RunningClient, make_client
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.web.doors import combine_classifiers
+from tests.apis.datasets import _definition_feed as definition_fixture
+from tests.apis.datasets import _groupby_doubles as family_fixture_fixtures
+from tests.apis.datasets._deps_doubles import fake_deps_cell
 from tests.apis.datasets._frame_doubles import link_frame1_only
-from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._rendering_store_doubles import _RenderableArtifactStore
+from tests.apis.datasets._snapshot_doubles import make_client_for_door
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting import test_definition_door as definition_fixture
-from tests.apis.datasets.doors.minting.test_definition_door_currency import (
-    _FakeHeadStore,
-    _RenderableArtifactStore,
-)
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
-from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as family_fixture
-from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 if TYPE_CHECKING:
     from dfo_data_tools.description.records.facts import DescriptionRecord
@@ -44,7 +39,7 @@ if TYPE_CHECKING:
 PRINCIPAL = "publisher-principal"
 AUTH_HEADERS = {"x-dfo-principal": PRINCIPAL}
 
-FAMILY_MEMBERS = (family_fixture._MEMBER_A, family_fixture._MEMBER_B)
+FAMILY_MEMBERS = (family_fixture_fixtures._MEMBER_A, family_fixture_fixtures._MEMBER_B)
 FAMILY_AXIS = "testAxis"
 GROUPBY_OPTIONS = {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}
 GROUPBY_QUERY = "bundle=false&groupby.by=recipient&groupby.op=sum"
@@ -116,97 +111,6 @@ def version_rows(store: FakeVersionRecordDatasetStore, subject_id: str) -> set[s
     return {str(row["content_version"]) for row in rows}
 
 
-def datasets_client(
-    store: FakeVersionRecordDatasetStore,
-    *,
-    fixture: str = "definition",
-    with_description_store: bool = False,
-    artifact_store: _RenderableArtifactStore | None = None,
-    head_store: _FakeHeadStore | None = None,
-    graph_reader: FakeMintGraphReader | None = None,
-    catalogue: CatalogueService | None = None,
-) -> RunningClient:
-    """The Datasets surface over `store`, minting `fixture`'s variables and publishing frames.
-
-    `with_description_store` passes a description store over `store` to `make_client`, which
-    the description route reads through. `head_store` lets a test age the subject head the
-    client advances. `graph_reader` replaces the fixture's graph, and `catalogue` the
-    process-wide catalogue service each request binds."""
-    graph, sdmx_transport, coverage, code_index = {
-        "definition": (
-            definition_fixture._graph,
-            definition_fixture._sdmx_transport,
-            definition_fixture._coverage_service,
-            lambda: None,
-        ),
-        "family": (
-            family_fixture._graph,
-            family_fixture._sdmx_transport,
-            family_fixture._coverage_service,
-            family_fixture._code_index,
-        ),
-    }[fixture]
-    registry_store = FakeDatasetStore()
-    kwargs: dict[str, Any] = {}
-    if with_description_store:
-        kwargs["description_store"] = LiveDescriptionStore(store=store)
-    index = code_index()
-    if index is not None:
-        kwargs["code_index"] = index
-    return make_client(
-        registry=LiveSpecRegistry(store=registry_store),
-        spec_reader=LiveSpecReader(store=registry_store),
-        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
-        graph=graph_reader if graph_reader is not None else graph(),
-        sdmx=SdmxClient(base_url=definition_fixture._BASE_URL, transport=sdmx_transport()),
-        artifact_store=artifact_store
-        if artifact_store is not None
-        else _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store)),
-        version_writer=LiveVersionRecordWriter(store=store),
-        head_writer=head_store if head_store is not None else _FakeHeadStore(),
-        reference_writer=FakeArtifactReferenceWriter(),
-        coverage=coverage(),
-        publish_allowed_principals=frozenset({PRINCIPAL}),
-        catalogue=catalogue,
-        **kwargs,
-    )
-
-
-def definition_mint(client: httpx.Client | RunningClient) -> httpx.Response:
-    """Mint the `definition` fixture's one variable at its one recipient."""
-    return client.post(
-        "/api/datasets",
-        json={
-            "schema_version": 1,
-            "input": {
-                "kind": "statvar_set",
-                "statvars": [definition_fixture._STAT_VAR_REF],
-                "scope": definition_fixture._SCOPE,
-            },
-            "options": {"bundle": False},
-        },
-    )
-
-
-def mint_definition(client: httpx.Client | RunningClient) -> dict[str, Any]:
-    """`definition_mint`'s manifest, after checking it succeeded."""
-    response = definition_mint(client)
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
-def mint_family(
-    client: httpx.Client | RunningClient,
-    *,
-    options: Mapping[str, object],
-    window: dict[str, object] | None = None,
-) -> dict[str, Any]:
-    """Mint the `family` fixture's two members under `options`, its window `window` when
-    given."""
-    spec_id, sidecar = family_fixture._spec_id_and_sidecar(window=window)
-    return family_fixture._mint(client, spec_id=spec_id, sidecar=sidecar, options=dict(options))
-
-
 def quotient_steps(*, kept_entities: int = 38, numerator_label: str = "Gross ODA disbursements"):
     """The design's quotient chain over `NUMERATOR` and `DENOMINATOR`, in canonical form."""
     return [
@@ -270,7 +174,35 @@ def publish_body(*, steps: list[dict[str, object]] | None = None, value: float =
     return body
 
 
-def publish(client: httpx.Client | RunningClient, body: Mapping[str, object]) -> httpx.Response:
+def publish_client(
+    store: FakeVersionRecordDatasetStore,
+    *,
+    artifact_store: ArtifactStore | None = None,
+    graph_reader: GraphReader | None = None,
+) -> TestClient:
+    """Mount only the computed publisher over the version and inventory stores."""
+    settings = DatasetsBuildSettings.from_env()
+    deps = fake_deps_cell(
+        settings=settings,
+        graph=graph_reader if graph_reader is not None else definition_fixture._graph(),
+        artifact_store=(
+            artifact_store
+            if artifact_store is not None
+            else _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
+        ),
+        description_store=LiveDescriptionStore(store=store),
+        recipe_store=LiveRecipeStore(store=store),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
+        version_writer=LiveVersionRecordWriter(store=store),
+    )
+    door = build_publish_door(
+        deps=deps, settings=settings, allowed_principals=frozenset({PRINCIPAL})
+    )
+    classify = combine_classifiers(door.classify, classify_store_exception)
+    return make_client_for_door(replace(door, classify=classify))
+
+
+def publish(client: httpx.Client | TestClient, body: Mapping[str, object]) -> httpx.Response:
     return client.post("/api/datasets/frames/publish", json=dict(body), headers=AUTH_HEADERS)
 
 

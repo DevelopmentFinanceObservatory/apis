@@ -227,3 +227,38 @@ def schema_graph(
         },
         arc_targets={**node_targets(nodes, terms), **arc_targets},
     )
+
+
+_SIMPLE_SUBJECTS = {
+    ("Class", "typeOf"): (
+        ArcSubject(dcid="FinancialFlow", names=("Financial flow",), provenances=(DFO,)),
+        ArcSubject(dcid="Thing", names=("Thing",), provenances=("dc/base/Schema",)),
+    ),
+    ("Property", "typeOf"): (
+        ArcSubject(dcid="crsPurpose", names=("CRS purpose",), provenances=(DFO,)),
+    ),
+}
+_SIMPLE_NODES = {
+    "FinancialFlow": {"typeOf": ("Class",), "subClassOf": ("Thing",), "name": ("Financial flow",)},
+    "Thing": {"typeOf": ("Class",)},
+    "crsPurpose": {"typeOf": ("Property",), "domainIncludes": ("FinancialFlow",)},
+    "CRSPurposeCode120": {"typeOf": ("Thing",)},
+}
+_SIMPLE_TARGETS = node_targets(_SIMPLE_NODES)
+
+
+class SimpleSchemaReader(FakeGraphNodeReader):
+    """A small mixed-origin schema graph, counting the builds in `builds` by their one `Class` listing."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            nodes=_SIMPLE_NODES, arc_subjects=_SIMPLE_SUBJECTS, arc_targets=_SIMPLE_TARGETS
+        )
+        self.builds = 0
+
+    def node_arc_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
+        if dcid == "Class":
+            self.builds += 1
+        return super().node_arc_subjects(
+            dcid, property=property, filters=filters, max_results=max_results, deadline=deadline
+        )

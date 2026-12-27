@@ -27,14 +27,14 @@ from dfo_data_tools.assembler.core.frame_view import (
 from dfo_data_tools.assembler.testing.frames import build_frame_doc
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._description_doubles import (
-    datasets_client,
     forget_record,
     publish,
+    publish_client,
     read_record,
 )
+from tests.apis.datasets._groupby_doubles import _code_index
+from tests.apis.datasets._rendering_store_doubles import _RenderableArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting.test_definition_door_currency import _RenderableArtifactStore
-from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import _code_index
 
 _SOURCE = "provenance/IMFWorldEconomicOutlook"
 _ROOT = ("spec_" + "a1" * 16, "cv_" + "b2" * 16)
@@ -124,7 +124,7 @@ def _published_chain(
     store = FakeVersionRecordDatasetStore()
     artifacts = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
     _record_root(store, continuations=continuations)
-    client = datasets_client(store, artifact_store=artifacts)
+    client = publish_client(store, artifact_store=artifacts)
     for body in (
         _body(_FIRST, inputs=_ROOT, stat_var="dcid:ops_growth"),
         _body(_SECOND, inputs=_FIRST, stat_var="dcid:ops_growth_twice", steps=second_steps),
@@ -227,7 +227,7 @@ def test_late_steps_replace_the_continuations_a_stepless_publish_stored() -> Non
     recounts one series, as Presentation then groups the frame."""
     store = FakeVersionRecordDatasetStore()
     _record_root(store, continuations=[_ROOT_CONTINUATION])
-    client = datasets_client(store)
+    client = publish_client(store)
     stepless = _body(_FIRST, inputs=_ROOT, stat_var="dcid:ops_growth", steps=False)
     stepless["input_content_versions"] = ["cv_" + "0a" * 16]
 
@@ -256,7 +256,7 @@ def test_a_republish_counts_series_under_the_stored_continuations_over_the_ones_
     through the version write."""
     store = FakeVersionRecordDatasetStore()
     _record_root(store, continuations=[_ROOT_CONTINUATION])
-    client = datasets_client(store)
+    client = publish_client(store)
     body = _body(_FIRST, inputs=_ROOT, stat_var="dcid:ops_growth")
     assert publish(client, body).status_code == 200
     forget_record(store, subject_id=_FIRST[0], content_version=_FIRST[1])

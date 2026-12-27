@@ -1267,7 +1267,7 @@ def ratio_twins_of(five_tuple: FiveTuple, index: CodeIndex | None = None) -> Rat
 
 def prepare_index_views() -> None:
     """Loads the release's code index and measure index and builds the views of the index
-    that search reads on every resolve: its five-tuples (`index_carries_five_tuple`), its
+    that search reads on every resolve: its five-tuples (`index_five_tuples`), its
     ratio families (`ratio_twins_of`) and the member views (`dfo_data_tools.indexes.code_index.views.members.prepare_member_views`). Each is otherwise built
     by the first request that reads it, about 135 ms on the dev release's code index."""
     index = get_index()
@@ -1275,11 +1275,6 @@ def prepare_index_views() -> None:
     index_five_tuples(index)
     ratio_twins(index)
     prepare_member_views(index)
-
-
-def index_carries_five_tuple(five_tuple: FiveTuple, index: CodeIndex | None = None) -> bool:
-    """Whether the release's code index has a row of `five_tuple`."""
-    return five_tuple in index_five_tuples(index or get_index())
 
 
 def query_phrases_read(

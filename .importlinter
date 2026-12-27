@@ -346,7 +346,6 @@ layers =
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.datasets.analysis.runner.runtime -> dfo_apis.datasets.execution.deps
-    dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.analysis.derived
     dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.models.manifest
     dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.execution.deps
     dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
@@ -381,7 +380,6 @@ layers =
     recipes
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
-    dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.analysis.derived
 
 [importlinter:contract:datasets-serving-layers]
 name = Datasets serving: heads and v2 builds above reads above the operation queue
@@ -407,7 +405,6 @@ layers =
     manifests
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
-    dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.analysis.derived
     dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
 
 [importlinter:contract:datasets-wire-layers]
@@ -497,8 +494,8 @@ containers = dfo_apis.presentation
 exhaustive = True
 layers =
     app
-    components | shares | version
     doors
+    components | shares | version
     reads
     frames | wire | config
     store

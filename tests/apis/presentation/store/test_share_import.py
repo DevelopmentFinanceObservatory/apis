@@ -5,12 +5,18 @@ idempotence, and refused shares that store nothing."""
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import ClassVar
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.presentation.app import presentation_surface
+from dfo_apis.presentation.shares.door import build_share_import_door
+from dfo_apis.presentation.shares.operations import build_shares_lifespan
 from dfo_apis.presentation.store.share_import import (
     ShareImport,
     SlotDrawsNoFrame,
@@ -29,8 +35,12 @@ from dfo_data_tools.assembler.core.ports import (
     FrameUnavailable,
     RevisionRecord,
 )
+from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.web.app import create_app
+from dfo_data_tools.platform.web.doors import check_endpoint_exemplars, combine_classifiers
 from dfo_data_tools.platform.wire.caller import Caller
-from tests.apis.presentation.store.conftest import FakePresentationStore
+from tests.apis.presentation.shares.support import Allowances
+from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
 
 _DATASET = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
 _REFRESHED = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "c" * 32)
@@ -450,3 +460,63 @@ def test_an_import_pins_each_card_revisions_frame_and_each_slots_frame(case: str
         "canvSnap": {(_DATASET, "cmp_chart"), (_REFRESHED, "cmp_chart")},
     }[case]
     assert set(pins.pins) == expected
+
+
+def test_the_standalone_import_route_keeps_owned_shares(release_registry):
+    store = LiveShareStore(store=FakePresentationStore())
+    pins = _Pins()
+    allowances = Allowances(limit=0)
+    lifespan = build_shares_lifespan(
+        release_registry=release_registry,
+        share_store=store,
+        revision_store=_Revisions(),
+        frame_store=pins,
+        allowances=allowances,
+        caller=CallerSettings(),
+        check_frame=none_withdrawn,
+    )
+    door = build_share_import_door(
+        lifespan=lifespan,
+        principals=Principals(
+            header="x-dfo-principal", secrets=(("importer", Grant.share_import),)
+        ),
+    )
+    surface = presentation_surface(with_doors=False, release_registry=release_registry)
+    classify = combine_classifiers(door.classify, surface.classify)
+    check_endpoint_exemplars((door,), classify)
+    surface = replace(
+        surface,
+        router=door.router,
+        classify=classify,
+        exception_types=door.exception_types,
+        lifespan=door.lifespan,
+        registry_endpoints=door.registry_endpoints,
+    )
+    headers = {"x-dfo-principal": "importer"}
+    body = {key: value for key, value in _CASES["cardLive"].items() if key != "id"}
+    path = "/api/presentation/shares/cardLive/import"
+
+    with TestClient(create_app([surface])) as client:
+        refused = client.put(path, json=body)
+        assert (refused.status_code, refused.json()["code"]) == (403, "share_import_not_permitted")
+        invalid = client.put(path, json={}, headers=headers)
+        assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
+        with pytest.raises(ShareNotFound):
+            store.read_share(share_id="cardLive")
+        assert pins.pins == []
+
+        created = client.put(path, json=body, headers=headers)
+        assert (created.status_code, created.json()) == (201, {"id": "cardLive", "imported": True})
+        repeated = client.put(path, json=body | {"title": "Different"}, headers=headers)
+        assert (repeated.status_code, repeated.json()) == (
+            200,
+            {"id": "cardLive", "imported": False},
+        )
+        assert client.get("/api/presentation/shares/cardLive").status_code == 404
+
+    record = store.read_share(share_id="cardLive")
+    assert record.title == body["title"]
+    assert record.write_token_sha256 == bytes.fromhex(_DIGEST)
+    assert set(pins.pins) == {(_DATASET, "cmp_chart")}
+    assert len(pins.pins) == 2  # The card revision and the imported slot each pin its frame.
+    assert allowances.spent == []

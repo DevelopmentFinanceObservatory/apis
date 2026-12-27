@@ -44,7 +44,7 @@ from tests.apis.search.support._options_fixtures import (
 )
 from tests.apis.search.support._refusal_detail import assert_cut, assert_names_plainly
 from tests.apis.search.support._search_app import search_app
-from tests.apis.search.test_app import make_client
+from tests.apis.search.test_v1_app import make_client
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 

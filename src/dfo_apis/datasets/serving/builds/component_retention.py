@@ -281,15 +281,6 @@ def settle(
     return result
 
 
-def release_unneeded(store: DatasetStore, *, component_id: str) -> None:
-    """Reconcile the component's `hold` rows against its settled draw and pending attempts."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
-        _lock_component(tx, component_id)
-        holds = _hold_rows(tx, component_id)
-        v2_versions.lock_versions(tx, [version for version, _ in holds])
-        _release_unneeded(tx, component_id, holds)
-
-
 def reconcile_page_holds(
     store: DatasetStore, *, component_id: str, state_seq: int, page_roots: Sequence[str]
 ) -> None:

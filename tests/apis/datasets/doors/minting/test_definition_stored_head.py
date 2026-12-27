@@ -32,16 +32,17 @@ from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from tests.apis.datasets._operation_store import FakeOperationDatasetStore
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting.test_definition_door import (
+from tests.apis.datasets._definition_feed import (
     _CSV_HEADER,
     _RECIPIENT,
     _SCOPE,
     _STAT_VAR,
     _STAT_VAR_REF,
-    _mint_one_spec,
 )
+from tests.apis.datasets._operation_store import FakeOperationDatasetStore
+from tests.apis.datasets._rendering_store_doubles import _FakeHeadStore
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets.doors.minting.test_definition_door import _mint_one_spec
 from tests.apis.datasets.doors.minting.test_definition_door_currency import (
     _FACET,
     _PAST_INTERVAL,
@@ -49,7 +50,6 @@ from tests.apis.datasets.doors.minting.test_definition_door_currency import (
     _client,
     _counting_transport,
     _CoverageFromFacets,
-    _FakeHeadStore,
     _mutable_graph,
     _row,
 )

@@ -38,16 +38,20 @@ from dfo_apis.datasets.versions.storage.version_lister import (
 )
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
+from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
-from tests.apis.stores.database.live_database import live_database  # noqa: F401  (a fixture)
-from tests.apis.stores.database.test_live import _DSN, _pool
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    live_database,  # noqa: F401 (fixture)
+)
 
 pytestmark = [
     pytest.mark.live,
     pytest.mark.usefixtures("live_database"),
     pytest.mark.skipif(
-        not _DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live dataset_store tests"
+        not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live dataset_store tests"
     ),
 ]
 
@@ -59,7 +63,7 @@ _SINCE = _NOW - timedelta(days=7)
 
 @pytest.fixture
 def live_store():
-    pool = _pool()
+    pool = ConnectionPool(connect=connect_live, size=2)
     try:
         yield LiveDatasetStore(connections=pool)
     finally:
@@ -183,7 +187,7 @@ def test_the_retention_delete_keeps_a_read_written_while_it_waits(
     cutoff = _NOW - FILE_READ_RETENTION
     _read(live_store, "spec_fresh", "sha256:fresh", read_at=cutoff - timedelta(days=1))
     _read(live_store, "spec_aged", "sha256:aged", read_at=cutoff - timedelta(days=1))
-    pool = _pool(size=3)
+    pool = ConnectionPool(connect=connect_live, size=3)
     store = LiveDatasetStore(connections=pool)
     deleted: list[int] = []
     try:
@@ -433,7 +437,7 @@ def test_migration_0064_seeds_the_files_written_in_the_window_and_keeps_recorded
     recorded = now - timedelta(hours=3)
     _read(live_store, "spec_read", "sha256:read", read_at=recorded)
 
-    pool = _pool()
+    pool = ConnectionPool(connect=connect_live, size=2)
     try:
         with pool.borrow() as conn:
             cursor = conn.cursor()

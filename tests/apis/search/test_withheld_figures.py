@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any, TypeAliasType, cast, get_args
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from dfo_apis.search.families.dataset_content import lookup_names
@@ -65,7 +64,7 @@ from dfo_apis.v2.answer.projection import project, project_named
 from dfo_data_tools.indexes.code_index.model.scope_conventions import INCLUSIVE_SOURCES
 from search.engine import withheld_fields, withheld_figures, withheld_options
 from search.engine.app import search_documents
-from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, search_deps
+from search.engine.deps import SearchDeps, search_deps
 from search.engine.envelope import iter_response_specs, now_ms
 from search.engine.events import (
     DoneEvent,
@@ -102,22 +101,19 @@ from tests.apis.search import test_whole_total_bind_e2e as whole
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.scope import test_whole_option as whole_option
 from tests.apis.search.support._harness import (
-    EMPTY_SDMX,
     offline_events,
     offline_resolve,
-    parse_sse,
 )
+from tests.apis.search.support._oda_answer import oda_to_kenya as _oda_to_kenya
 from tests.apis.search.support._picks import Pick, stated_picks
-from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_minted_sources import (
     _coverage,  # noqa: F401  # fixture
     _extender_release,  # noqa: F401  # fixture
     listing,  # noqa: F401  # fixture
 )
-from tests.apis.search.test_v1_cache_and_options_at_defaults import _oda_to_kenya
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
 from tests.apis.v2.answer.test_projection import PANEL
-from tests.fixtures import FakeGraph, make_resolver
+from tests.fixtures import make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -1496,56 +1492,3 @@ def two_part_deps(monkeypatch: pytest.MonkeyPatch, reader: _Reader) -> SearchDep
         response_cache=ResponseCache(),
         withdrawn_datasets=reader,
     )
-
-
-@pytest.mark.parametrize("streamed", [False, True], ids=["buffered", "sse"])
-def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
-    monkeypatch: pytest.MonkeyPatch, streamed: bool
-) -> None:
-    """The answer follows each change of the set, and no cache, the reader's own included,
-    keeps the one before: figures left out while the set could not be read come back."""
-    reader = _Reader(())
-    app = search_app(graph=FakeGraph(), resolver=None, llm=None, sdmx=EMPTY_SDMX)
-    SEARCH_DEPS_SLOT.set(app, two_part_deps(monkeypatch, reader))
-    client = TestClient(app, raise_server_exceptions=False)
-    headers = {"Accept": "text/event-stream"} if streamed else {}
-
-    def ask() -> dict[str, Any]:
-        served = client.post("/api/search/resolve", json=two_part_request(), headers=headers)
-        assert served.status_code == 200, served.text
-        assert served.headers["cache-control"] in {"no-store", "no-cache, no-transform"}
-        if not streamed:
-            return served.json()
-        (response,) = [data for kind, data in parse_sse(served.text) if kind == "response"]
-        return response["response"]
-
-    before = ask()["parts"]
-    ids = [part["spec"]["spec_id"] for part in before]
-    assert len(set(ids)) == 2
-    reader.ids = frozenset({ids[0]})
-    after = ask()["parts"]
-
-    codes = [{w["code"] for w in part["warnings"]} for part in after]
-    assert ["observations_withdrawn" in found for found in codes] == [True, False]
-    assert after[1]["spec"]["resolved"] == before[1]["spec"]["resolved"]
-    assert after[0]["spec"]["resolved"].get("headline") is None
-    counts = [
-        {
-            option.get("member_count")
-            for menu in part["spec"]["resolved"]["slot_options"]
-            for option in menu["options"]
-        }
-        for part in (before[0], after[0])
-    ]
-    assert counts[0] - {None}
-    assert counts[1] == {None}
-
-    reader.ids = None
-    unchecked = ask()["parts"]
-    assert all(
-        "withdrawal_check_failed" in {w["code"] for w in part["warnings"]} for part in unchecked
-    )
-    reader.ids = frozenset()
-    assert [part["spec"]["resolved"] for part in ask()["parts"]] == [
-        part["spec"]["resolved"] for part in before
-    ]
