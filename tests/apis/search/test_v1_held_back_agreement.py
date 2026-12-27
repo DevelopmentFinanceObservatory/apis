@@ -23,12 +23,13 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.apis.datasets import _composite_doubles
 from tests.apis.datasets import _groupby_doubles as collapse
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.doors.minting.test_definition_door import _client
-from tests.apis.datasets.runtime import test_composite_download as composite_download
+from tests.apis.datasets.doors.minting.test_mint_composite import _mint
 from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as legacy_collapse
 from tests.apis.search import test_facet_election_agreement as agreement
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
@@ -123,7 +124,7 @@ def test_a_composite_answer_and_its_mint_state_the_same_runs(
     serve_catalogue(current_catalogue())
     client = _client(
         graph=FakeMintGraphReader(
-            labels={composite_download._PROVIDER: "France", composite_download._RECIPIENT: "Kenya"}
+            labels={_composite_doubles._PROVIDER: "France", _composite_doubles._RECIPIENT: "Kenya"}
         ),
         sdmx_transport=httpx.MockTransport(lambda request: _composite_sdmx(rows, request)),
         coverage=coverage,
@@ -131,7 +132,7 @@ def test_a_composite_answer_and_its_mint_state_the_same_runs(
         settings=DatasetsBuildSettings.from_env(),
     )
 
-    minted = composite_download._mint(client, identity=identity)
+    minted = _mint(client, identity=identity)
 
     assert minted.status_code == 200, minted.text
     assert [
