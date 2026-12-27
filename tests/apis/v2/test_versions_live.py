@@ -102,10 +102,12 @@ from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitReque
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run import dependencies
+from dfo_data_tools.materialise.vocabulary import window as materialisation_window
 from dfo_data_tools.materialise.vocabulary.window import LatestYear
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from search.engine.definition_rows import definitions_first
 from search.engine.events import SentenceEvent
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._un_sidecar import _sidecar
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
@@ -2010,6 +2012,44 @@ def test_a_rebuild_of_the_same_rows_returns_the_same_version(store, tmp_path):
     assert "requested" not in body and "changed" not in body
 
 
+def test_an_open_range_keeps_its_identity_and_version_across_a_clock_rollover(
+    store, tmp_path, monkeypatch, v2_identity
+):
+    """The feed ends in 2016, before either clock year that closes the read."""
+    rig = _rig(store, tmp_path, dataset="unset")
+    v2_identity()
+    window = {"kind": "range", "from": 2015}
+    definition = {**_V2_DEFINITION, "window": window}
+    rig.dataset, canonical = prepare_definition(definition, rules=identity_runtime.enabled_rules())
+    _store_definition(store, rig.dataset, json.loads(canonical))
+    ends: list[int | None] = []
+    original = build.materialise_definition
+
+    def record_read(**kwargs):
+        (request,) = kwargs["requests"]
+        ends.append(request.window.end_year)
+        return original(**kwargs)
+
+    monkeypatch.setattr(build, "materialise_definition", record_read)
+    monkeypatch.setattr(materialisation_window, "current_year", lambda: 2026)
+    first = _built(rig)
+    monkeypatch.setattr(materialisation_window, "current_year", lambda: 2027)
+    # A recorded rebuild repeats its original read window. Request a fresh head instead.
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", rig.dataset)
+    response = rig.post()
+
+    assert response.status_code == 201, response.text
+    assert ends == [2026, 2027]
+    again = response.json()
+    assert again["id"] == first["id"]
+    coverage = first["coverage"]
+    assert (coverage["from"], coverage["to"], coverage["rows"]) == (2015, 2016, 2)
+    assert again["coverage"] == coverage
+    held = rig.client.get(f"/v2/datasets/{rig.dataset}")
+    assert held.status_code == 200, held.text
+    assert (held.json()["id"], held.json()["definition"]["window"]) == (rig.dataset, window)
+
+
 @pytest.mark.parametrize(
     ("rules", "changed"), [(BUILD_RULES, []), (BUILD_RULES - 1, ["build_rule"])]
 )
@@ -3194,6 +3234,62 @@ def test_a_build_of_a_series_excluded_under_its_provenance_is_refused(
     assert refused.status_code == 422, refused.text
     assert refused.json()["code"] == "excluded_by_registry"
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+
+
+def test_an_empty_version_waits_for_a_successful_registry_check(store, tmp_path):
+    """A failed eligibility reread leaves no objects, version or head."""
+    variable, place = "Count_Person", "country/KEN"
+
+    class EmptyGraph(FakeMintGraphReader):
+        fail_reread = True
+        rereads = 0
+
+        def withheld_at(self, variables, entities, *, deadline=None, max_bytes=None):
+            assert (tuple(variables), tuple(entities)) == ((variable,), (place,))
+            self.rereads += 1
+            if self.fail_reread:
+                raise GraphReadError("registry reread failed", upstream_status=503)
+            return {}
+
+    graph = EmptyGraph(
+        arcs={
+            variable: {"typeOf": ("StatisticalVariable",), "measuredProperty": ("count",)},
+            place: {"typeOf": ("Country",), "name": ("Kenya",)},
+        }
+    )
+    rig = _rig(store, tmp_path, dataset="unset", graph=graph)
+    sidecar = _sidecar(graph, variable, (place,))
+    rig.dataset = sidecar["spec_id"]
+    rig.deps.registry.register_definition(
+        identity_definition=sidecar["identity"], schema_version=1, supplied_spec_id=rig.dataset
+    )
+
+    refused = rig.post()
+
+    assert (refused.status_code, refused.json()["code"], refused.json()["action"]) == (
+        502,
+        "upstream_error",
+        "retry",
+    )
+    assert graph.rereads >= 1
+    assert rig.files.objects.names() == rig.files.pinned.names() == []
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+    assert (
+        _sql("SELECT latest_version FROM datasets.v2_dataset WHERE latest_version IS NOT NULL")
+        == []
+    )
+
+    graph.fail_reread = False
+    before = graph.rereads
+    built = _built(rig)
+
+    assert graph.rereads > before
+    assert built["coverage"]["rows"] == 0
+    assert "empty_result" in {warning["code"] for warning in built["warnings"]}
+    assert _sql(
+        "SELECT latest_version FROM datasets.v2_dataset WHERE dataset_id = %s", rig.dataset
+    ) == [(built["id"],)]
+    assert _sql("SELECT id FROM datasets.v2_version") == [(built["id"],)]
 
 
 def test_a_version_built_before_its_series_was_excluded_is_not_the_latest_answer(
