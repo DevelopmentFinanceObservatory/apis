@@ -1,0 +1,1031 @@
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -814,129 +814,4 @@
+           fi
+
+-  # Answers the v1 wire of the base commit (see "Compute the base commit") and of this tree,
+-  # each with its own lock and interpreter under `env -i` and the settings in
+-  # scripts/v1_wire_gate_data/env, and fails on any difference that
+-  # scripts/v1_wire_gate_data/differences.json does not name with both values.
+-  v1-wire-gate:
+-    needs: passed-tree
+-    if: >-
+-      !cancelled() &&
+-      needs.passed-tree.outputs.passed != 'true' &&
+-      github.event.pull_request.draft != true &&
+-      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+-    runs-on: ubuntu-latest
+-    timeout-minutes: 20
+-    # The Datasets and Presentation legs migrate one database per tree on this server
+-    # and write artefacts to the storage emulator the first step starts. A service
+-    # container takes no arguments, and the emulator needs `-scheme http`.
+-    services:
+-      postgres:
+-        image: postgres:18-alpine
+-        env:
+-          POSTGRES_PASSWORD: v1-wire-gate
+-        ports: ["127.0.0.1:5432:5432"]
+-        options: >-
+-          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s
+-          --health-retries 30
+-    env:
+-      V1_WIRE_GATE_PG_HOST: 127.0.0.1
+-      V1_WIRE_GATE_PG_PORT: "5432"
+-      V1_WIRE_GATE_PG_PASSWORD: v1-wire-gate
+-      V1_WIRE_GATE_GCS_HOST: http://127.0.0.1:4443
+-    steps:
+-      - name: Start the storage emulator
+-        run: >-
+-          docker run --rm -d -p 127.0.0.1:4443:4443
+-          fsouza/fake-gcs-server@sha256:797ce226d62f947c009dc40246b30cfb456b8473d8241407f9d6f2c04e4d69ef
+-          -scheme http -port 4443 -public-host 127.0.0.1:4443
+-
+-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+-        with:
+-          path: head
+-          fetch-depth: 0
+-          persist-credentials: false
+-
+-      # v1 is what dev serves, so a pull request and a push to v2 compare with the merge
+-      # base with dev. On dev that merge base is the pushed commit itself, so a push to
+-      # dev compares with dev's tip before the push. A push to dev whose old tip is no
+-      # ancestor of the new one has no base and fails.
+-      - name: Compute the base commit
+-        id: base
+-        working-directory: head
+-        env:
+-          EVENT: ${{ github.event_name }}
+-          BEFORE: ${{ github.event.before }}
+-          TARGET: ${{ github.base_ref }}
+-        run: |
+-          set -euo pipefail
+-          git fetch --no-tags origin +refs/heads/dev:refs/remotes/origin/dev
+-          head="$(git rev-parse HEAD)"
+-          dev="$(git rev-parse origin/dev)"
+-          if [[ "$(git rev-parse --is-shallow-repository)" != false ]]; then
+-            echo "::error title=v1 wire gate::the clone of $head is shallow, so its merge base with dev's tip $dev cannot be found; check it out with fetch-depth: 0"
+-            exit 1
+-          fi
+-          if ! base="$(git merge-base origin/dev HEAD)"; then
+-            echo "::error title=v1 wire gate::$head and dev's tip $dev have no merge base: the branch shares no history with dev"
+-            exit 1
+-          fi
+-          if [[ "$base" == "$head" ]]; then
+-            if [[ "$EVENT" != push ]]; then
+-              why="only a push has an old tip to compare with"
+-            elif [[ -z "$BEFORE" || "$BEFORE" =~ ^0+$ ]]; then
+-              why="the push created the branch, so it has no old tip"
+-            elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+-              why="its old tip $BEFORE is not in the clone"
+-            elif ! git merge-base --is-ancestor "$BEFORE" HEAD; then
+-              why="its old tip $BEFORE is no ancestor of it, as after a force push"
+-            else
+-              base="$BEFORE"
+-            fi
+-          fi
+-          if [[ "$base" == "$head" ]]; then
+-            echo "::error title=v1 wire gate::no base to compare $head with: dev holds it, and $why"
+-            exit 1
+-          fi
+-          echo "v1 wire gate base: $base"
+-          if [[ "$(git rev-parse "$base^{tree}")" == "$(git rev-parse "HEAD^{tree}")" ]]; then
+-            echo "::notice title=v1 wire gate::base $base and head have identical trees"
+-          fi
+-          echo "sha=$base" >> "$GITHUB_OUTPUT"
+-          # A pull request's target branch holds the uncovered list the gate ratchets
+-          # against when the base commit predates the gate.
+-          listed=scripts/v1_wire_gate_data/uncovered.json
+-          if [[ -n "${TARGET:-}" ]]; then
+-            git fetch --no-tags origin "+refs/heads/$TARGET:refs/remotes/origin/$TARGET"
+-            if git cat-file -e "origin/$TARGET:$listed" 2>/dev/null; then
+-              git show "origin/$TARGET:$listed" > ../target-uncovered.json
+-              echo "ratchet=--ratchet-list=target-uncovered.json" >> "$GITHUB_OUTPUT"
+-            fi
+-          fi
+-
+-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+-        with:
+-          path: base
+-          ref: ${{ steps.base.outputs.sha }}
+-          persist-credentials: false
+-
+-      - name: Install uv
+-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+-        with:
+-          version: "0.13.13"
+-          enable-cache: true
+-          cache-dependency-glob: "*/uv.lock"
+-
+-      - name: Sync each tree from its own lock
+-        run: |
+-          set -euo pipefail
+-          for tree in base head; do
+-            (cd "$tree" && uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups --group test)
+-          done
+-
+-      - name: Compare the v1 wire at default settings
+-        env:
+-          RATCHET: ${{ steps.base.outputs.ratchet }}
+-        run: python3 head/scripts/v1_wire_gate.py base head ${RATCHET:+"$RATCHET"}
+-
+   # actionlint (with shellcheck over every run block) and zizmor read the
+   # files under .github only. The actionlint image is pinned by digest and
+@@ -982,5 +857,5 @@
+       github.event.pull_request.draft != true &&
+       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+-    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
++    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
+     runs-on: ubuntu-latest
+     timeout-minutes: 5
+@@ -1033,5 +908,5 @@
+   record-passed-tree:
+     continue-on-error: true
+-    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
++    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
+     if: >-
+       github.run_attempt == 1 &&
+@@ -1049,6 +924,5 @@
+       needs.package-install.result == 'success' &&
+       needs.docker.result == 'success' &&
+-      needs.workflow-lint.result == 'success' &&
+-      needs.v1-wire-gate.result == 'success'
++      needs.workflow-lint.result == 'success'
+     runs-on: ubuntu-latest
+     timeout-minutes: 5
+--- a/.github/workflows/migrations.yml
++++ b/.github/workflows/migrations.yml
+@@ -353,5 +353,4 @@
+             tests/apis/search/test_durable_memo_live.py \
+             tests/apis/stores/database/test_live.py \
+-            tests/apis/stores/database/test_legacy_reads_live.py \
+             tests/apis/stores/database/test_warning_formats_live.py \
+             tests/apis/maintenance/test_warning_backfill_live.py \
+@@ -366,5 +365,4 @@
+             tests/apis/datasets/serving/builds/test_build_crash_live.py \
+             tests/apis/datasets/serving/builds/test_keeping_live.py \
+-            tests/apis/datasets/serving/builds/test_legacy_keeping_live.py \
+             tests/apis/v2/test_versions_live.py \
+             tests/apis/v2/test_saved_frame_reference.py \
+@@ -428,5 +426,4 @@
+             tests/apis/maintenance/test_command_bindings_live.py \
+             tests/apis/maintenance/test_component_takedown_live.py \
+-            tests/apis/maintenance/test_takedown_legacy_routes_live.py \
+             tests/apis/presentation/components/test_accounts_live.py \
+             tests/apis/presentation/components/test_component_pass_live.py \
+--- a/.importlinter
++++ b/.importlinter
+@@ -320,5 +320,5 @@
+     presentation
+     datasets
+-    search | graph | skills
++    search | graph
+     stores | citations | contract
+ ignore_imports =
+@@ -358,10 +358,6 @@
+ layers =
+     surface
+-    v1
+-    worker | meta
++    worker
+     computed
+-    stored
+-    minting
+-    routing | headers | examples
+
+ [importlinter:contract:datasets-analysis-layers]
+@@ -476,6 +472,4 @@
+ layers =
+     app
+-    capability
+-    doors
+     release_documents
+     operations
+@@ -495,5 +489,4 @@
+ layers =
+     app
+-    doors
+     components | shares | version
+     reads
+@@ -519,16 +512,4 @@
+ forbidden_modules =
+     dfo_apis.datasets
+-
+-[importlinter:contract:skills-layers]
+-name = Skills: the surface factory on top, codes at the bottom
+-type = layers
+-containers = dfo_apis.skills
+-exhaustive = True
+-layers =
+-    app
+-    doors
+-    deps | version
+-    response_cache | routing | models | openapi_examples
+-    codes
+
+ [importlinter:contract:presentation-frames-layers]
+@@ -687,5 +668,5 @@
+ exhaustive = True
+ layers =
+-    doors | capability_schema
++    capability_schema
+     response
+     outcomes
+@@ -694,12 +675,4 @@
+     spec
+     terms
+-
+-[importlinter:contract:search-models-doors-layers]
+-name = Search v1 examples
+-type = layers
+-containers = dfo_apis.search.models.doors
+-exhaustive = True
+-layers =
+-    openapi_examples
+
+ [importlinter:contract:search-models-parts-layers]
+@@ -1009,12 +982,8 @@
+     search.engine.role_options
+ forbidden_modules =
+-    dfo_apis.graph.doors
+-    dfo_apis.skills.doors
+     dfo_apis.graph.app
+     dfo_apis.presentation.shares.door
+     dfo_apis.datasets.doors
+-    dfo_apis.presentation.doors
+     search.engine.app
+-    search.engine.v1
+
+ [importlinter:contract:version-independent-models]
+@@ -1030,15 +999,9 @@
+     dfo_apis.search.families
+ forbidden_modules =
+-    dfo_apis.search.models.doors
+     dfo_apis.datasets.wire.models
+-    dfo_apis.graph.doors
+-    dfo_apis.skills.doors
+     dfo_apis.datasets.doors
+-    dfo_apis.presentation.doors
+ ignore_imports =
+     # Version stamps cover the published compatibility schemas.
+     dfo_apis.datasets.wire.version -> dfo_apis.datasets.wire.schema
+-    # Only the public HTTP adapter loads the v1 examples.
+-    search.engine.v1.routes -> dfo_apis.search.models.doors.openapi_examples
+
+ [importlinter:contract:worker-without-v1]
+@@ -1052,13 +1015,4 @@
+     dfo_apis.presentation.shares.visible
+ forbidden_modules =
+-    dfo_apis.graph.doors
+-    dfo_apis.presentation.doors
+-    dfo_apis.search.models.doors
+-    dfo_apis.skills.doors
+-    dfo_apis.datasets.doors.stored
+-    dfo_apis.datasets.doors.minting
+     dfo_apis.datasets.doors.computed
+-    dfo_apis.datasets.doors.v1
+-    search.engine.v1
+-    dfo_apis.datasets.doors.meta
+     dfo_apis.presentation.shares.door
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -74,13 +74,4 @@
+     /opt/uv-python/*/lib/python3*/site-packages/pip-*.dist-info
+
+-# Only the isolated rehearsal job builds this target. The serving image
+-# below copies from build, so it never installs the test dependencies.
+-FROM build AS rehearsal
+-RUN --mount=type=cache,target=/root/.cache/uv \
+-    uv sync --frozen --extra engine --extra datasets --extra graph --extra eval --no-default-groups --group test
+-ENV RESOLVEKIT_OFFLINE=1
+-CMD ["/app/.venv/bin/python", "-m", "pytest", "-q", "-s", "tests/apis/e2e/test_v2_rehearsal.py"]
+-
+-# Runtime stage: the interpreter, the venv, and the warmed resolvekit cache.
+ FROM --platform=linux/amd64 debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
+
+@@ -132,4 +123,4 @@
+ # The log config writes every log line as JSON for Cloud Logging
+ # (dfo_data_tools.platform.telemetry.cloud_logging).
+-CMD exec uvicorn --factory dfo_apis.app:create_app --host 0.0.0.0 --port "${PORT}" \
++CMD exec uvicorn --factory dfo_apis.app:create_v2_app --host 0.0.0.0 --port "${PORT}" \
+     --log-config /app/log-config.json
+--- a/justfile
++++ b/justfile
+@@ -186,8 +186,8 @@
+         mkdir -p "$RESOLVEKIT_CACHE_DIR"
+     fi
+-    echo "Search API (reload) → http://localhost:{{PORT}}/api/search/healthz"
++    echo "Search API (reload) → http://localhost:{{PORT}}/readyz"
+     echo "  graph: {{SEARCH_GRAPH_BASE}}"
+     uv run {{SYNC_ARGS}} \
+-        uvicorn --factory dfo_apis.app:create_app --reload --host 127.0.0.1 --port {{PORT}} \
++        uvicorn --factory dfo_apis.app:create_v2_app --reload --host 127.0.0.1 --port {{PORT}} \
+         --log-config log-config.json
+
+@@ -435,7 +435,7 @@
+         mkdir -p "$RESOLVEKIT_CACHE_DIR"
+     fi
+-    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/api/search/healthz"
++    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/readyz"
+     uv run {{SYNC_ARGS}} \
+-        uvicorn --factory dfo_apis.app:create_app --host 127.0.0.1 --port {{PORT}} \
++        uvicorn --factory dfo_apis.app:create_v2_app --host 127.0.0.1 --port {{PORT}} \
+         --log-config log-config.json
+
+--- a/src/dfo_apis/app.py
++++ b/src/dfo_apis/app.py
+@@ -2,5 +2,5 @@
+
+ Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
+-`DFO_PRESENTATION_SURFACE`, and `DFO_SKILLS_SURFACE` gate the other surfaces.
++and `DFO_PRESENTATION_SURFACE` gate the other surfaces.
+ `DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS` and `DFO_V2_MOUNT_SEARCH` mount one `/v2` route group apiece (`dfo_apis.v2`). With all four off, `/v2` is not served. The
+ search group reads the `SearchDeps` the Search surface's lifespan sets in a `SearchDepsCell`.
+@@ -8,5 +8,5 @@
+ Datasets requires `DATASET_STORE_RUNTIME_DB_USER` and Graph requires
+ `GRAPH_DCP_BASE_URL`. Presentation requires its runtime database user and
+-the datasets runtime user. Skills uses Search's shared graph index.
++the datasets runtime user.
+ Gated packages load only when their flags enable them, keeping optional dependencies such
+ as the Datasets `pg8000` driver out of engine-only installs.
+@@ -34,5 +34,5 @@
+ from typing import TYPE_CHECKING, Literal
+
+-from fastapi import FastAPI, Request, Response
++from fastapi import FastAPI, Response
+ from pydantic import field_validator
+ from pydantic_settings import BaseSettings, SettingsConfigDict
+@@ -73,5 +73,4 @@
+     graph_surface: bool = False
+     presentation_surface: bool = False
+-    skills_surface: bool = False
+     worker_surface: bool = False
+     graph_cold_on_missing: bool = False
+@@ -91,5 +90,4 @@
+         "graph_surface",
+         "presentation_surface",
+-        "skills_surface",
+         "worker_surface",
+         "graph_cold_on_missing",
+@@ -163,6 +161,4 @@
+     warm_before_ready: bool = False
+     graph_deps: GraphDepsCell | None = None
+-    with_doors: bool = True
+-    stored_shares: bool = False
+
+
+@@ -173,5 +169,4 @@
+     assert link is not None  # `datasets` is set whenever the Datasets surface mounts
+     return datasets_surface(
+-        with_doors=shared.with_doors,
+         settings=shared.datasets_settings,
+         rate_cache=shared.rate_cache,
+@@ -185,5 +180,4 @@
+
+     return graph_surface(
+-        with_doors=shared.with_doors,
+         warm_before_ready=shared.warm_before_ready,
+         cold_on_mixer_mismatch=shared.warm_before_ready,
+@@ -197,6 +191,4 @@
+     rate_cache: RateTableCache,
+     *,
+-    with_doors: bool = True,
+-    stored_shares: bool = False,
+     datasets: DatasetsLink | None = None,
+     settings: DatasetsBuildSettings | None = None,
+@@ -218,5 +210,5 @@
+
+     newest = None
+-    if (with_doors or stored_shares) and datasets is not None:
++    if datasets is not None:
+         from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
+
+@@ -233,6 +225,4 @@
+     settings = settings or DatasetsBuildSettings.from_env()
+     return presentation_surface(
+-        stored_shares=stored_shares,
+-        with_doors=with_doors,
+         live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
+         principals=Principals.resolve(settings=settings),
+@@ -245,15 +235,7 @@
+     return build_presentation_surface(
+         shared.rate_cache,
+-        stored_shares=shared.stored_shares,
+         datasets=shared.datasets,
+         settings=shared.datasets_settings,
+-        with_doors=shared.with_doors,
+-    )
+-
+-
+-def _skills_factory() -> Surface:
+-    from dfo_apis.skills.app import skills_surface
+-
+-    return skills_surface()
++    )
+
+
+@@ -299,5 +281,4 @@
+         search_surface(rate_cache=rate_cache),
+         *(gated.factory(shared) for gated in _GATED_SURFACES),
+-        _skills_factory(),
+     ]
+
+@@ -305,5 +286,4 @@
+ def deployed_surfaces(
+     *,
+-    with_doors: bool = True,
+     datasets_settings: DatasetsBuildSettings | None = None,
+     datasets: DatasetsLink | None = None,
+@@ -326,10 +306,7 @@
+         warm_deadline=deadline,
+         graph_deps=graph_deps,
+-        stored_shares=flags.v2_mount_components,
+-        with_doors=with_doors,
+     )
+     surfaces = [
+         search_surface(
+-            with_doors=with_doors,
+             rate_cache=rate_cache,
+             warm_before_ready=flags.warm_before_ready,
+@@ -338,7 +315,4 @@
+             # jobs have none, so they ask no search of their own.
+             first_search=bool(os.environ.get("K_SERVICE")),
+-            stated_scope_admits=(
+-                _publish_admits(datasets_settings) if flags.v2_mount_search else None
+-            ),
+             deps_cell=search_deps,
+         )
+@@ -347,18 +321,5 @@
+         gated.factory(shared) for gated in _GATED_SURFACES if getattr(flags, gated.flag)
+     )
+-    # Search owns the guide index. The separate Skills router serves only v1.
+-    if with_doors and flags.skills_surface:
+-        surfaces.append(_skills_factory())
+     return [_timed(surface) for surface in surfaces] if flags.startup_timings else surfaces
+-
+-
+-def _publish_admits(settings: DatasetsBuildSettings | None) -> Callable[[Request], bool]:
+-    """Whether a request has the Datasets principal that grants `publish`, the one `ai`
+-    sends, read from `settings` or the environment."""
+-    from dfo_apis.datasets.admission.principals import Grant, Principals
+-    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+-
+-    principals = Principals.resolve(settings=settings or DatasetsBuildSettings.from_env())
+-    return lambda request: Grant.publish in principals.parse(request).grants
+
+
+@@ -407,8 +368,8 @@
+ def create_v2_app() -> FastAPI:
+     """Zero-argument server factory for an image built without the public v1 packages."""
+-    return create_app(with_doors=False)
+-
+-
+-def create_app(*, with_doors: bool = True) -> FastAPI:
++    return create_app()
++
++
++def create_app() -> FastAPI:
+     """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
+     `POST /internal/datasets/operations/{operation_id}/run` and its Presentation pass runners
+@@ -511,5 +472,4 @@
+         app = platform_create_app(
+             deployed_surfaces(
+-                with_doors=with_doors,
+                 datasets_settings=settings,
+                 datasets=link,
+--- a/src/dfo_apis/datasets/doors/surface.py
++++ b/src/dfo_apis/datasets/doors/surface.py
+@@ -57,5 +57,4 @@
+ from dfo_apis.datasets.serving.operations.store import (
+     OperationStore,
+-    classify_operation_store_exception,
+ )
+ from dfo_apis.datasets.serving.operations.task_client import TaskClient
+@@ -78,5 +77,4 @@
+ from dfo_data_tools.indexes.binding.release import bound_served_release
+ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+-from dfo_data_tools.indexes.code_index.model.shared import get_index
+ from dfo_data_tools.indexes.origin_catalogue.serving.service import (
+     CatalogueService,
+@@ -88,5 +86,4 @@
+ from dfo_data_tools.platform.web.app import Surface
+ from dfo_data_tools.platform.web.doors import (
+-    DoorContribution,
+     check_endpoint_exemplars,
+     combine_classifiers,
+@@ -99,5 +96,4 @@
+ def datasets_surface(
+     *,
+-    with_doors: bool = True,
+     settings: DatasetsBuildSettings | None = None,
+     registry: SpecRegistry | None = None,
+@@ -139,17 +135,10 @@
+
+     A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads
+-    `get_index()`, which can change between requests. When `with_doors` is enabled, construction
+-    reads the index under the served release and fails if that release lacks one. With
+-    `with_doors=False`, the Datasets lifespan still publishes the dependencies for v2 callers.
++    `get_index()`, which can change between requests.
+     `coverage` defaults to the
+     bound release's coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`).
+     `rate_cache` defaults to a separate cache. Pass Search's when composing both.
+
+-    `pin_allowed_principals` and `publish_allowed_principals` set separate allowlists,
+-    defaulting to `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` and `DATASETS_FIRST_PARTY_PRINCIPAL`.
+-    Pinning has no delete route, so publish permission grants no pin permission. The exports
+-    door reads the pin allowlist as the pin door does: its holders spend the daily pin budget
+-    alone. The recipe door admits the publish allowlist. The frame refresh door admits
+-    `settings.live_refresh_principal` alone.
++    The publish allowlist defaults to `DATASETS_FIRST_PARTY_PRINCIPAL`.
+
+     Each request binds `catalogue`'s loaded snapshot. It defaults to the process-wide service,
+@@ -179,21 +168,11 @@
+     _release = release if release is not None else get_release_service()
+     cell = deps_cell if deps_cell is not None else DepsCell()
+-    doors: tuple[DoorContribution, ...] = ()
+-    if with_doors:
+-        from dfo_apis.datasets.doors.v1.routes import datasets_doors
+-
+-        # The doors read the code index as they are built, so they are built under the release a
+-        # request would bind, and keep none of what they read.
+-        with bound_served_release(_release):
+-            if code_index is None:
+-                get_index()
+-            doors = datasets_doors(
+-                deps=cell,
+-                settings=_settings,
+-                code_index=code_index,
+-                running_analyses=running_analyses,
+-                pin_allowed_principals=pin_allowed_principals,
+-                publish_allowed_principals=publish_allowed_principals,
+-            )
++    from dfo_apis.datasets.doors.computed.publish import build_publish_door
++
++    doors = (
++        build_publish_door(
++            deps=cell, settings=_settings, allowed_principals=publish_allowed_principals
++        ),
++    )
+     overrides = DepsOverrides(
+         coverage=coverage if coverage is not None else get_coverage_service(),
+@@ -221,20 +200,11 @@
+     )
+
+-    # Store classifiers cover errors shared across doors. Grammar refusals fall through to the
+-    # platform's `StarletteHTTPException` handling.
+     classify = combine_classifiers(
+         *(door.classify for door in doors),
+         classify_store_exception,
+-        classify_operation_store_exception,
+     )
+     check_endpoint_exemplars(doors, classify)
+
+     router = flatten(doors)
+-
+-    # Append grammar refusals after real routes. The converter excludes valid ids.
+-    if with_doors:
+-        from dfo_apis.datasets.doors.routing import build_id_grammar_refusal_router
+-
+-        router.routes.extend(build_id_grammar_refusal_router().routes)
+
+     @contextmanager
+--- a/src/dfo_apis/graph/app.py
++++ b/src/dfo_apis/graph/app.py
+@@ -235,5 +235,4 @@
+ def graph_surface(
+     *,
+-    with_doors: bool = True,
+     warm_before_ready: bool = False,
+     cold_on_mixer_mismatch: bool = False,
+@@ -288,36 +287,4 @@
+     codes: CodeCatalogue = {}
+     capability_version = PLATFORM_CAPABILITY_VERSION
+-    if with_doors:
+-        from dfo_apis.graph.capability.codes import GRAPH_CODE_CATALOGUE
+-        from dfo_apis.graph.capability.health import build_health_door
+-        from dfo_apis.graph.capability.json_schema import build_json_schema_door
+-        from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
+-        from dfo_apis.graph.doors.members import build_members_door
+-        from dfo_apis.graph.doors.node import build_node_door
+-        from dfo_apis.graph.doors.resolve import build_resolve_door
+-        from dfo_apis.graph.doors.schema import build_schema_door
+-        from dfo_apis.graph.doors.schema_search import build_schema_search_door
+-        from dfo_apis.graph.doors.sources import build_sources_door
+-        from dfo_apis.graph.doors.variables import build_variables_door
+-
+-        codes = GRAPH_CODE_CATALOGUE
+-        capability_version = GRAPH_CAPABILITY_VERSION
+-        # Distinct literal prefixes keep documentation and node routes disjoint. The members
+-        # route goes ahead of the node route, whose dcid convertor accepts slashes and would
+-        # take `<dcid>/members` as one dcid. The health and node doors read the code index as
+-        # they are built, so the doors are built under the release a request would bind.
+-        with bound_served_release(release):
+-            doors = (
+-                build_health_door(),
+-                build_json_schema_door(),
+-                build_resolve_door(),
+-                build_sources_door(),
+-                build_schema_door(),
+-                build_schema_search_door(),
+-                build_members_door(),
+-                build_variables_door(),
+-                build_node_door(),
+-            )
+-
+     router = flatten(doors)
+
+--- a/src/dfo_apis/presentation/app.py
++++ b/src/dfo_apis/presentation/app.py
+@@ -33,10 +33,8 @@
+
+ from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
+-from dfo_apis.datasets.admission.class_executor import build_class_executor
+ from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
+ from dfo_apis.datasets.admission.principals import Principals
+ from dfo_apis.datasets.analysis.recipes.store import RecipeReader
+ from dfo_apis.datasets.serving.operations.jobs import Job
+-from dfo_apis.presentation.config import PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY
+
+ if TYPE_CHECKING:
+@@ -79,6 +77,4 @@
+ def presentation_surface(
+     *,
+-    with_doors: bool = True,
+-    stored_shares: bool = False,
+     revision_store: RevisionStore | None = None,
+     frame_store: FrameStore | None = None,
+@@ -99,6 +95,4 @@
+     """Build the Presentation `Surface`. Unset stores use live dependencies. Injected stores
+     are shared across doors. The pinned release supplies the surface capability version.
+-    With `with_doors=False`, the surface keeps that capability version. With `stored_shares`
+-    it also opens the shared store for the private operations.
+
+     `live_refresh` is the caller the render routes admit. `None`, the default, refuses every
+@@ -146,36 +140,6 @@
+
+     doors: tuple[DoorContribution, ...] = ()
+-    private_shares = None
+-    if with_doors:
+-        from dfo_apis.presentation.doors.components import build_components_door
+-        from dfo_apis.presentation.doors.frames import build_frames_door
+-        from dfo_apis.presentation.doors.meta import build_meta_door
+-        from dfo_apis.presentation.doors.release import build_release_door
+-
+-        bare_reads = build_class_executor(
+-            PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY, "frames-bare", surface="presentation"
+-        )
+-        doors = (
+-            build_meta_door(
+-                capability_version=capability_version, catalog_version=release.catalog_version
+-            ),
+-            build_components_door(
+-                frame_store=frame_store,
+-                revision_store=revision_store,
+-                release_registry=effective_release_registry,
+-                snapshot_reader=snapshot_reader,
+-                recipe_reader=recipe_reader,
+-                vocabulary_source=vocabulary_source,
+-                live_refresh=live_refresh,
+-                allowances=allowances,
+-                caller=caller_settings,
+-                principals=principals,
+-                newest=newest_frames,
+-                bare_reads=bare_reads,
+-            ),
+-            build_frames_door(frame_store=frame_store, newest=newest_frames, bare_reads=bare_reads),
+-            build_release_door(release_registry=effective_release_registry),
+-        )
+-    if (with_doors or stored_shares) and (share_store is not None or revision_store is None):
++    if share_store is not None or revision_store is None:
++        from dfo_apis.presentation.shares.door import build_share_import_door
+         from dfo_apis.presentation.shares.operations import (
+             answer_shares_enabled,
+@@ -199,17 +163,5 @@
+             answer_shares=answer_shares,
+         )
+-        if with_doors:
+-            from dfo_apis.presentation.doors.shares import share_routes
+-
+-            doors = (
+-                *doors,
+-                share_routes(
+-                    lifespan=shared_lifespan,
+-                    principals=principals,
+-                    answer_shares=answer_shares,
+-                ),
+-            )
+-        else:
+-            private_shares = shared_lifespan
++        doors = (build_share_import_door(lifespan=shared_lifespan, principals=principals),)
+
+     router = flatten(doors)
+@@ -222,6 +174,4 @@
+     async def lifespan(app: FastAPI):
+         async with AsyncExitStack() as stack:
+-            if private_shares is not None:
+-                await stack.enter_async_context(private_shares(app))
+             for door in doors:
+                 if door.lifespan is not None:
+--- a/src/search/engine/app.py
++++ b/src/search/engine/app.py
+@@ -40,5 +40,5 @@
+ )
+
+-from fastapi import APIRouter, FastAPI, Request
++from fastapi import APIRouter, FastAPI
+ from fastapi.exceptions import RequestValidationError
+
+@@ -137,5 +137,4 @@
+ from dfo_data_tools.platform.web.app import Surface
+ from dfo_data_tools.platform.web.app import create_app as platform_create_app
+-from dfo_data_tools.platform.web.doors import path_registry_endpoints
+ from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
+ from dfo_data_tools.platform.wire.problem import ProblemSpec
+@@ -939,5 +938,4 @@
+ def search_surface(
+     *,
+-    with_doors: bool = True,
+     warm_before_ready: bool = False,
+     warm_deadline: float | None = None,
+@@ -959,12 +957,7 @@
+     generation: GenerationProvider | None = None,
+     conversion_catalogue: ConversionCatalogueService | None = None,
+-    stated_scope_admits: Callable[[Request], bool] | None = None,
+     deps_cell: SearchDepsCell | None = None,
+ ) -> Surface:
+     """Build Search's `Surface` and a lifespan that publishes `SearchDeps`.
+-
+-    `stated_scope_admits` registers the first-party stated-scope read at
+-    `STATED_SCOPE_FIRST_PARTY_PATH` and says which callers may use it. Without it the path
+-    does not exist. Only the legacy router serves this path.
+
+     With `first_search`, the lifespan resolves one fixed question before the app serves
+@@ -1064,8 +1057,4 @@
+
+     router = APIRouter()
+-    if with_doors:
+-        from search.engine.v1.routes import add_routes
+-
+-        add_routes(router, stated_scope_admits=stated_scope_admits)
+
+     return Surface(
+@@ -1111,14 +1100,5 @@
+         ),
+         lifespan=lifespan,
+-        registry_endpoints=path_registry_endpoints(
+-            router,
+-            {
+-                "/api/search/resolve": "search.resolve",
+-                "/api/search/options": "search.options",
+-                "/api/search/catalogue": "search.catalogue",
+-            },
+-        )
+-        if with_doors
+-        else {},
++        registry_endpoints={},
+         request_scope=api_request_scope,
+     )
+--- a/tests/apis/app/openapi/test_openapi_response_models.py
++++ b/tests/apis/app/openapi/test_openapi_response_models.py
+@@ -21,5 +21,4 @@
+ from dfo_apis.app import all_surfaces
+ from dfo_apis.datasets.models.manifest import Manifest
+-from dfo_apis.datasets.wire.models.manifest import OptionsEnvelope
+ from dfo_apis.datasets.wire.schema import OperationResource
+ from dfo_apis.search.models.spec.observations import SpecObservations
+@@ -230,5 +229,4 @@
+ _EXCLUDE_NONE_DATASETS_MODELS: tuple[type[BaseModel], ...] = (
+     Manifest,
+-    OptionsEnvelope,
+     OperationResource,
+     SpecObservations,
+--- a/tests/apis/app/test_v2_without_v1_doors.py
++++ b/tests/apis/app/test_v2_without_v1_doors.py
+@@ -71,7 +71,7 @@
+ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
+     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "false")
+-    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
++    for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
+         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
+-    surfaces = entry.deployed_surfaces(with_doors=False)
++    surfaces = entry.deployed_surfaces()
+     assert {surface.name for surface in surfaces} == {
+         "search",
+@@ -80,8 +80,8 @@
+         "presentation",
+     }
++    routes = {route.path for surface in surfaces for route in surface.router.routes}
++    assert routes == {"/api/datasets/frames/publish", "/api/presentation/shares/{share_id}/import"}
+     for surface in surfaces:
+         assert surface.capability_version
+-        assert not surface.router.routes
+-        assert not surface.registry_endpoints
+         assert not surface.public_paths
+
+@@ -169,5 +169,5 @@
+     for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
+         monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
+-    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
++    for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
+         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
+     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
+@@ -477,5 +477,5 @@
+     monkeypatch.setenv("ORIGIN_CATALOGUE_URI", catalogue)
+     monkeypatch.setenv("GRAPH_RELEASE_URI", release)
+-    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
++    for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
+         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
+     for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
+--- a/tests/apis/datasets/doors/computed/test_publish_admission_middleware.py
++++ b/tests/apis/datasets/doors/computed/test_publish_admission_middleware.py
+@@ -131,9 +131,8 @@
+
+
+-def test_datasets_surface_without_legacy_doors_does_not_mount_publish() -> None:
+-    surface = datasets_surface(with_doors=False)
+-
+-    assert surface.router.routes == []
+-    assert surface.middleware == ()
++def test_datasets_surface_registers_only_the_granted_publisher() -> None:
++    surface = datasets_surface()
++    assert [route.path for route in surface.router.routes] == [_PUBLISH_ROUTE]
++    assert surface.middleware
+
+
+--- a/tests/apis/graph/conftest.py
++++ b/tests/apis/graph/conftest.py
+@@ -289,5 +289,5 @@
+     """Use the production Graph lifecycle and mount the native routes on its cell."""
+     cell = GraphDepsCell()
+-    outer = create_app([graph_surface(with_doors=False, deps_cell=cell, **surface_options)])
++    outer = create_app([graph_surface(deps_cell=cell, **surface_options)])
+     mount_v2(
+         outer,
+--- a/tests/apis/graph/test_app.py
++++ b/tests/apis/graph/test_app.py
+@@ -35,5 +35,5 @@
+         monkeypatch.delenv(var, raising=False)
+
+-    surface = graph_surface(with_doors=False, graph=FakeGraphNodeReader())
++    surface = graph_surface(graph=FakeGraphNodeReader())
+
+     assert surface.name == "graph"
+@@ -67,5 +67,5 @@
+     monkeypatch.setattr(app_module, "acquire_shared", _spy_acquire_shared)
+
+-    surface = graph_surface(with_doors=False, node_pool_size=0)
++    surface = graph_surface(node_pool_size=0)
+     app = create_app([surface])
+
+@@ -111,5 +111,5 @@
+     monkeypatch.setattr(app_module, "DcpReadExecutor", _SpyThreadPoolExecutor)
+
+-    surface = graph_surface(with_doors=False)
++    surface = graph_surface()
+     app = create_app([surface])
+
+--- a/tests/apis/presentation/store/test_share_import.py
++++ b/tests/apis/presentation/store/test_share_import.py
+@@ -482,5 +482,5 @@
+         ),
+     )
+-    surface = presentation_surface(with_doors=False, release_registry=release_registry)
++    surface = presentation_surface(release_registry=release_registry)
+     classify = combine_classifiers(door.classify, surface.classify)
+     check_endpoint_exemplars((door,), classify)
+--- a/tests/apis/presentation/wire/test_refusal_registry.py
++++ b/tests/apis/presentation/wire/test_refusal_registry.py
+@@ -273,5 +273,5 @@
+     the registry maps on a presentation endpoint, the surface's own catalogue, the shares
+     door's codes, and the platform's default refusals. None falls to a default."""
+-    surface = presentation_surface(with_doors=False, release_registry=release_registry)
++    surface = presentation_surface(release_registry=release_registry)
+     answered = (
+         {
+--- a/tests/apis/stores/database/test_protections.py
++++ b/tests/apis/stores/database/test_protections.py
+@@ -42,7 +42,4 @@
+     "datasets/execution/verify.py": {"get_withdrawal", "withdrawals_of"},
+     "datasets/analysis/roots/recorded.py": {"read_version_state"},
+-    "datasets/doors/minting/heads.py": {"read_stored_heads"},
+-    "datasets/doors/stored/description.py": {"get_withdrawal"},
+-    "datasets/doors/stored/versions.py": {"read_version_state"},
+     "datasets/execution/v2_jobs.py": {"get_withdrawal", "has_version"},
+     "datasets/render/retention.py": {"read_version_state"},
+@@ -108,5 +105,4 @@
+     },
+     "presentation/reads/retention.py": {"get_withdrawal"},
+-    "presentation/doors/shares.py": {"delete_share"},
+     "presentation/shares/operations.py": {"delete_share", "snapshot_share"},
+     "presentation/shares/search_parts.py": {"get_withdrawal"},
+@@ -144,5 +140,4 @@
+     "dataset_blocks_in_api": {
+         "datasets/analysis/published.py": {"record_version"},
+-        "datasets/doors/stored/observations.py": {"record_version"},
+         "datasets/runtime/delivery.py": {"record_version"},
+         "datasets/serving/builds/takedown.py": {"v2_pairs"},
+@@ -165,5 +160,4 @@
+     "withdrawn_inputs_at_computed_addresses": {
+         "datasets/analysis/published.py": {"read_version_state"},
+-        "datasets/doors/computed/export_files.py": {"read_version_state"},
+     },
+     "withdrawn_versions_in_components": {
+--- a/tests/apis/v2/limits/test_stages.py
++++ b/tests/apis/v2/limits/test_stages.py
+@@ -264,6 +264,4 @@
+ # fails until it is an `ANSWER_PATHS` row or listed here.
+ _OFF_THE_ANSWER = {
+-    # The v1 resolve door, which serves no route 4 answer.
+-    ("search.engine.v1.routes:_resolve", "resolve_async"): 1,
+     # Startup's own search, once per server start on Cloud Run. It answers no caller, so there
+     # is no one to reserve spend for, and it runs unmetered.
+--- a/tests/apis/v2/support.py
++++ b/tests/apis/v2/support.py
+@@ -5,5 +5,4 @@
+ import functools
+ import json
+-import os
+ from collections.abc import Callable, Mapping
+ from pathlib import Path
+@@ -27,5 +26,5 @@
+     from dfo_apis.v2.edit_checks import EditChecks
+
+-WITH_V1 = os.environ.get("DFO_TEST_WITHOUT_V1") != "1"
++WITH_V1 = False
+ CONTRACT = Path(__file__).resolve().parents[3] / "contract" / "v2" / "openapi.yaml"
+ # The document with every response-only schema closed, so a member the contract does not
+--- a/tests/apis/v2/test_dataset_delivery.py
++++ b/tests/apis/v2/test_dataset_delivery.py
+@@ -41,5 +41,5 @@
+
+
+-def _mounted_app(monkeypatch, *, with_doors: bool, admission: str):
++def _mounted_app(monkeypatch, *, admission: str):
+     for flag in (
+         "DFO_WORKER_SURFACE",
+@@ -170,11 +170,10 @@
+     monkeypatch.setattr(datasets, "read_traces", lambda tx, version: {})
+     monkeypatch.setattr(datasets, "_frame_view", lambda runtime, version, **_: {})
+-    return entrypoint.create_app(with_doors=with_doors), reads, fail_file
+-
+-
+-@pytest.mark.parametrize("with_doors", (True, False), ids=("combined", "v2-only"))
++    return entrypoint.create_app(), reads, fail_file
++
++
+ @pytest.mark.parametrize("admission", ("modules", "classes"))
+-def test_public_delivery_counts_and_caller(monkeypatch, caplog, with_doors, admission):
+-    app, reads, fail_file = _mounted_app(monkeypatch, with_doors=with_doors, admission=admission)
++def test_public_delivery_counts_and_caller(monkeypatch, caplog, admission):
++    app, reads, fail_file = _mounted_app(monkeypatch, admission=admission)
+     caplog.set_level("INFO", logger=logger.name)
+     definition = f"/v2/datasets/{_DATASET}"
+--- a/tests/apis/v2/test_graph_routes.py
++++ b/tests/apis/v2/test_graph_routes.py
+@@ -209,5 +209,4 @@
+         [
+             graph_surface(
+-                with_doors=WITH_V1,
+                 graph=graph,
+                 deps_cell=cell,
+--- a/tests/apis/v2/test_mount.py
++++ b/tests/apis/v2/test_mount.py
+@@ -64,5 +64,4 @@
+         graph = FakeGraph()
+         return search_surface(
+-            with_doors=WITH_V1,
+             graph=graph,
+             resolver=make_resolver(graph),
+@@ -78,5 +77,5 @@
+         monkeypatch.delenv(name, raising=False)
+     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
+-    return lambda: dfo_apis_app.create_app(with_doors=WITH_V1)
++    return lambda: dfo_apis_app.create_app()
+
+
+--- a/tests/conformance/test_duplicate_rules.py
++++ b/tests/conformance/test_duplicate_rules.py
+@@ -52,9 +52,6 @@
+         "capability refusal exemplars",
+         "dfo_data_tools.platform.web.version:_render_body_exemplars",
+-        2,
+-        (
+-            "dfo_apis.presentation.version:render_refusal_exemplars",
+-            "dfo_apis.skills.version:_render_body_exemplars",
+-        ),
++        1,
++        ("dfo_apis.presentation.version:render_refusal_exemplars",),
+     ),
+ )
+--- a/tests/conformance/test_route_metadata.py
++++ b/tests/conformance/test_route_metadata.py
+@@ -122,8 +122,5 @@
+         counts[row["surface"]] = counts.get(row["surface"], 0) + 1
+     assert counts == {
+-        "search": 7,
+-        "datasets": 82,
+-        "graph": 21,
+-        "presentation": 21,
+-        "skills": 4,
++        "datasets": 1,
++        "presentation": 1,
+     }
