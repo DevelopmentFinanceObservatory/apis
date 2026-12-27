@@ -251,6 +251,8 @@ def step_refusal_detail(
         and "periods" in refusal.fix
     ):
         return ratio_years_detail(name, definition, at_one_date=at_one_date)
+    if name is not None and "of_several_wholes" in refusal.fix:
+        return ratio_wholes_detail(name, definition)
     return _named(_step_detail(refusal, refused.verb, name, definition, lines=lines), labels)
 
 
@@ -426,6 +428,26 @@ def ratio_years_detail(
         f"{why} Add up {two} over the same years first, then divide the sums with a share step, "
         "or set the step's operation to mean."
     )
+
+
+def ratio_wholes_detail(name: str, definition: Mapping[str, Any]) -> str:
+    """Why the step `name` cannot add ratios of different wholes, and how to get one ratio of them."""
+    step = next(each for each in definition["steps"] if each["as"] == name)
+    why = (
+        f"The step {name} adds up ratios of different wholes, such as the percentages of several "
+        "places, and the sum is not the ratio of those wholes together."
+    )
+    if step["op"] == "compare":
+        return f"{why} Set the step's operation to difference to compare the two."
+    sides = ratio_sides(definition, name) if step["op"] == "aggregate" else None
+    two = "the two amounts that the ratio divides" if sides is None else " and ".join(sides)
+    edit = (
+        f"{why} Add up {two} first, over the members that have both, then divide the sums with a "
+        "share step"
+    )
+    if step["op"] == "aggregate":
+        return f"{edit}, or set the step's operation to mean, max or min."
+    return f"{edit}."
 
 
 def _amounts_apart(
@@ -963,6 +985,7 @@ __all__ = [
     "levels_mixed_detail",
     "ratio_detail",
     "ratio_of_totals",
+    "ratio_wholes_detail",
     "ratio_years_detail",
     "step_refusal_detail",
 ]

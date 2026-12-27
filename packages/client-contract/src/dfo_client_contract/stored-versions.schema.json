@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/python/client-contract/src/dfo_client_contract/stored-versions.schema.json",
   "title": "StoredVersions",
-  "description": "The saved form of a stored-versions check: for each spec the check named, the version a `latest: \"stored\"` read of it would serve from its stored head, or null when that read would not serve from the head. `to_json()` (`toJSON()` in TypeScript) writes it and `StoredVersions.from_json` (`StoredVersions.fromJSON`) reads it back, so a page built in one language checks freshness in another. A writer lists the heads sorted by `spec_id` by code point, each spec once.",
+  "description": "The saved form of a stored-versions check: for each dataset the check named, the version DFO held of it. Format 1 is a check of `/api`, which gives the version a `latest: \"stored\"` read of a spec would serve from its stored head, or null when that read would not serve from the head. Format 2 is a check of `/v2`, which gives the latest version of a dataset, or null when it has none yet, and can name a calculation by its `ops_` id. The versions of the two do not compare. `to_json()` (`toJSON()` in TypeScript) writes it and `StoredVersions.from_json` (`StoredVersions.fromJSON`) reads it back, so a page built in one language checks freshness in another. A writer lists the heads sorted by `spec_id` by code point, each id once.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,10 @@
   ],
   "properties": {
     "format_version": {
-      "const": 1
+      "enum": [
+        1,
+        2
+      ]
     },
     "heads": {
       "type": "array",
@@ -19,6 +22,26 @@
       "maxItems": 64,
       "items": {
         "$ref": "#/$defs/head"
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "format_version": {
+        "const": 1
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "heads": {
+        "items": {
+          "properties": {
+            "spec_id": {
+              "pattern": "^spec_"
+            }
+          }
+        }
       }
     }
   },
@@ -33,10 +56,10 @@
       "properties": {
         "spec_id": {
           "type": "string",
-          "pattern": "^spec_[0-9a-f]{32}$"
+          "pattern": "^(spec|ops)_[0-9a-f]{32}$"
         },
         "content_version": {
-          "description": "The dataset version the stored head names, or null when a stored read would not serve from the head: no head, a head whose import was replaced, a head past the serve-stale ceiling, a revoked version, or a spec DFO has not registered.",
+          "description": "In format 2, the latest version of the dataset, or null when it has none yet. In format 1, the dataset version the stored head names, or null when a stored read would not serve from the head: no head, a head whose import was replaced, a head past the serve-stale ceiling, a revoked version, or a spec DFO has not registered.",
           "oneOf": [
             {
               "type": "string",

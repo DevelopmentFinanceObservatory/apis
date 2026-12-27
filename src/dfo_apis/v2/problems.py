@@ -5,8 +5,9 @@ A problem's status and action come from the contract's code registry
 A problem whose action is `retry` has `retry_after` and the `Retry-After` header. Every problem
 is `no-store`, and a problem answering a request a limit counted has that count's
 `X-RateLimit-*` headers (`record_rate_headers`). A store that could not answer, such as a
-connection borrow that times out (`PoolTimeoutError`) or a cut statement, answers a retryable
-`503 service_unavailable` wherever it is raised.
+connection borrow that times out (`PoolTimeoutError`), a wait the request's deadline ended
+(`DeadlinePassed`) or a cut statement, answers a retryable `503 service_unavailable` wherever it
+is raised.
 """
 
 from __future__ import annotations
@@ -296,10 +297,12 @@ async def _on_problem(request: Request, exc: Exception) -> Response:
     )
 
 
-async def _on_pool_timeout(request: Request, _exc: Exception) -> Response:
+async def _on_pool_timeout(request: Request, exc: Exception) -> Response:
     return problem_response(
         "service_unavailable",
-        detail="The store had no free connection.",
+        detail="The request ran out of time."
+        if isinstance(exc, TimeoutError)
+        else "The store had no free connection.",
         headers=_rate_headers(request),
     )
 

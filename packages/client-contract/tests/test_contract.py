@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import jsonschema
 import pytest
 
 import dfo_client_contract
@@ -102,3 +103,22 @@ def test_client_code_tables_share_codes_only_with_the_refusal_codes() -> None:
     assert not tables["warning"] & (tables["client"] | tables["proxy"] | refusals)
     assert dfo_client_contract.proxy_codes_schema()["title"] == "Proxy codes"
     assert dfo_client_contract.warning_codes_schema()["title"] == "Warning codes"
+
+
+@pytest.mark.parametrize(
+    ("format_version", "prefix", "valid"),
+    [
+        (1, "spec_", True),
+        (1, "ops_", False),
+        (2, "spec_", True),
+        (2, "ops_", True),
+        (3, "spec_", False),
+    ],
+)
+def test_a_saved_check_names_a_calculation_only_in_format_2(
+    format_version: int, prefix: str, valid: bool
+) -> None:
+    head = {"spec_id": prefix + "a" * 32, "content_version": "cv_" + "b" * 32}
+    saved = {"format_version": format_version, "heads": [head]}
+    schema = jsonschema.Draft202012Validator(contract.stored_versions_schema())
+    assert schema.is_valid(saved) is valid

@@ -50,13 +50,15 @@ in this order:
      `latest`, since it ranks each line by its one whole span: cause `derived_input_unusable`.
    - a `rank`, a `share`, a relative `growth`, or an `aggregate` or `compare` that adds, over
      positions in a ranking (`Lines.ordinal`), which are no amounts: cause `derived_input_ordinal`.
-   - a step that uses ratios as no ratio may be used (`Lines.barred`), refused as the build would,
-     in its words: an `aggregate` or a `rank` that adds the years of a share, and an `aggregate`,
-     a `rank` or a `compare` that adds quotients, with cause `composed_unit_sum_unsupported`, and a
+   - a step that uses ratios as no ratio may be used (`lines.barred`), refused as the build would,
+     in its words: an `aggregate` or a `rank` that adds the years of a share, an `aggregate`,
+     a `rank` or a `compare` that adds quotients, and an `aggregate`, a `share` or a `compare` that
+     adds ratios of different wholes (`lines.Lines.wholes`), such as shares that are each of an
+     amount of their own or relative changes, with cause `composed_unit_sum_unsupported`, and a
      `share` that divides a quotient or a relative change, or divides by one, with cause
-     `quotient_of_side_unit_unsupported`. Whether a percentage that a dataset publishes is added
-     over years, and whether values that each stand for several years are, the build tells from the
-     rows.
+     `quotient_of_side_unit_unsupported`. Whether a percentage that a dataset publishes is added over
+     years, places or parties, and whether values that each stand for several years are added over
+     years, the build tells from the versions it reads.
    - a `rank` whose `partition_by` names a column its input lacks: cause `role_ambiguous`. One
      that names every key column leaves none to rank, as an input of one line does, and answers `400 request_invalid`.
    - an `aggregate` by or a `filter` on a column its input lacks (an `aggregate` directly over a
@@ -137,7 +139,11 @@ from dfo_apis.contract import input_bounds
 from dfo_apis.datasets.analysis.builds import base_definitions
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, StepRefused, check_steps
-from dfo_apis.datasets.execution.step_refusals import ratio_detail, ratio_years_detail
+from dfo_apis.datasets.execution.step_refusals import (
+    ratio_detail,
+    ratio_wholes_detail,
+    ratio_years_detail,
+)
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import (
@@ -762,7 +768,7 @@ def _check_steps(
 def _check_amounts(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: str) -> None:
     """Refuse a `rank`, a `share`, a relative `growth` or a sum over positions in a ranking."""
     for side in ("input", "of"):
-        if side in step and lines[step[side]].ordinal and lines[step[side]].barred(step):
+        if side in step and lines[step[side]].ordinal and line_rules.barred(step, side, lines):
             raise ProblemError(
                 "derive_step_invalid",
                 cause="derived_input_ordinal",
@@ -783,24 +789,26 @@ def _check_ratios(
     at: str,
     at_one_date: Callable[[], Collection[str]],
 ) -> None:
-    """Refuse a step that adds or divides ratios that no build of it can (`Lines.barred`), as a build
+    """Refuse a step that adds or divides ratios that no build of it can (`lines.barred`), as a build
     refuses it. `step` is one of `definition`."""
     for side in ("input", "of"):
-        if side not in step or not (barred := lines[step[side]].barred(step)):
+        if side not in step or not (barred := line_rules.barred(step, side, lines)):
             continue
         code = (
             RefusalCode.QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED
             if Use.DIVIDE in barred
             else RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
         )
+        if Use.ADD_YEARS in barred:
+            detail = ratio_years_detail(step["as"], definition, at_one_date=at_one_date())
+        elif barred == {Use.ADD_WHOLES}:
+            detail = ratio_wholes_detail(step["as"], definition)
+        else:
+            detail = ratio_detail(code, step)
         raise ProblemError(
             "derive_step_invalid",
             cause=code.value,
-            detail=(
-                ratio_years_detail(step["as"], definition, at_one_date=at_one_date())
-                if Use.ADD_YEARS in barred
-                else ratio_detail(code, step)
-            ),
+            detail=detail,
             pointer=f"{at}/{side}",
         )
 

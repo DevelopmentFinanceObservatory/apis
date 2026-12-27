@@ -1457,6 +1457,7 @@ _WARNING_ROWS = [
     ("unit_not_as_stated", "warning", "warnings"),
     ("currency_not_yet_shared", "warning", "warnings"),
     ("figures_differ_from_source", "warning", "warnings"),
+    ("years_not_final", "warning", "warnings"),
     ("observation_attributes_in_notes", "warning", "warnings"),
     ("members_deduplicated", "retired", None),
 ]

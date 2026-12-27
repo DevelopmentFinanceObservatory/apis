@@ -94,6 +94,7 @@ from dfo_analysis_engine.definition.periods import (
     relative_periods,
     years_operation,
 )
+from dfo_analysis_engine.definition.values import Use
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter
 from dfo_analysis_engine.vocabulary.place_type import type_column
@@ -262,6 +263,27 @@ def check_steps(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) ->
     for step in definition["steps"]:
         if step["op"] == "join":
             _check_join(step)
+
+
+def refuse_added_wholes(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) -> None:
+    """Refuse a step of the canonical derived `definition` that adds ratios of different wholes, where
+    `lines` are those of the versions it reads (`StoredInputs.lines`), which say so of the ratios that
+    a publisher states too. A step that uses ratios as none may be used, or adds their years, is left
+    to the run.
+
+    Raises:
+        AnalysisRefused: `composed_unit_sum_unsupported`, at the first such step.
+    """
+    over = line_rules.tree_lines(definition["steps"], lines)
+    for step in definition["steps"]:
+        sides = [side for side in ("input", "of") if side in step]
+        if any(line_rules.barred(step, side, over) == {Use.ADD_WHOLES} for side in sides):
+            verb = verb_of(step)
+            raise AnalysisRefused(
+                Refusal.ratios_of_several_wholes(verb=verb),
+                verb=verb,
+                path=path_to(definition, step["as"]),
+            )
 
 
 def input_root(
@@ -870,6 +892,7 @@ __all__ = [
     "path_to",
     "place_level_columns",
     "reads_two_roots",
+    "refuse_added_wholes",
     "step_at",
     "step_names",
     "steps_running",

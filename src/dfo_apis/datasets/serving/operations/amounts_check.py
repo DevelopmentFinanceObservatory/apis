@@ -20,9 +20,9 @@ end is written by `record_unmade_check`, in the transaction that ends the job (`
 
 - A failure that a retry can clear counts a try. The version keeps the `rules` it was checked
   under, with `tried_under` and `tried_at` for the rules and the time of the try.
-- A rebuild refused for amounts in unlike units or for years of a ratio added up (`shared_amounts.STORED_FAULTS`) is
-  the last one: the version takes today's rules and a caution of that fault. No new calculation reads such a
-  version (`input_cautions.certain_fault`).
+- A rebuild refused for amounts in unlike units or for ratios added up over years or of different
+  wholes (`shared_amounts.STORED_FAULTS`) is the last one: the version takes today's rules and a
+  caution of that fault. No new calculation reads such a version (`input_cautions.certain_fault`).
 - Any other failure, and a rebuild that gives another `cv_`, is the last one: the version takes
   today's rules and the caution that the check could not be made.
 """

@@ -11,11 +11,21 @@ import pytest
 
 from dfo_apis.datasets.analysis.builds import stored_inputs
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
+from dfo_apis.datasets.analysis.builds.tree import InputVersion
 from dfo_apis.datasets.analysis.runner.requests import AnalysisTooLarge
-from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    COMPOSITES,
+    DAC1,
+    DAC2A,
+    DAC2A_BILATERAL,
+)
 from tests.apis.v2.support import facts_of
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _SPLICED = next(each for each in COMPOSITES if each.kind == "spliced")
+_CRS = "provenance/OECDCreditorReportingSystem"
+_MEAN = {"stat_type": "meanValue"}
+_PER_HEAD = {"stat_type": "measuredValue", "measurement_denominator": "dcid:Count_Person"}
 _STEP = {"as": "k", "op": "rank", "input": "a", "by": "value"}
 _BASE = {
     "identity_version": 2,
@@ -124,3 +134,76 @@ def test_a_lineage_budget_refuses_before_reading_the_level(store):
     assert refused.value.code == "over_ceiling"
     assert refused.value.count == 3
     assert store.read == ["transaction", ["top"]]
+
+
+@pytest.mark.parametrize(
+    ("dataset", "unit", "stated", "recipients", "wholes"),
+    [
+        (DAC2A, "Percent", {}, 2, {"provider": "country/FRA", "recipient": None}),
+        (DAC2A, "Percent", {}, 1, {"provider": "country/FRA"}),
+        (DAC2A, "USD", _MEAN, 2, {"provider": "country/FRA", "recipient": None}),
+        (_CRS, "USD", _PER_HEAD, 2, {"provider": "country/FRA", "recipient": None}),
+        (DAC2A, "USD", _PER_HEAD, 2, {"recipient": None}),
+        (DAC2A, "USD", _PER_HEAD, 1, {}),
+        (DAC2A_BILATERAL, "USD", _PER_HEAD, 2, {"recipient": None}),
+        (DAC1, "USD", _PER_HEAD, 2, {"provider": "country/FRA"}),
+        (DAC2A, "USD", {"stat_type": "measuredValue"}, 2, {}),
+        (DAC2A, None, {}, 2, {}),
+    ],
+    ids=[
+        "percentage",
+        "of-one-recipient",
+        "mean",
+        "denominator-of-no-declared-side",
+        "per-head-of-the-recipient",
+        "per-head-of-one-recipient",
+        "per-head-through-a-composite",
+        "per-head-of-the-provider",
+        "amount",
+        "unknown",
+    ],
+)
+def test_the_lines_of_a_version_say_by_which_parties_its_ratios_differ(
+    store, monkeypatch, dataset, unit, stated, recipients, wholes
+):
+    definition = {**_BASE, "roles": {"provider": ["country/FRA"]}, "open_roles": ["recipient"]}
+    version = SimpleNamespace(
+        version_id="low",
+        dataset_id="spec_low",
+        inputs={},
+        facts=facts_of(),
+        manifest={
+            "definition": {"identity": {}},
+            "trace": {
+                "resolved_stat_vars": [{"ref": "dcid:Amount_Unlisted", **stated}],
+                "facets": [
+                    {"axis": "unit", "ref": unit},
+                    {"axis": "provenance", "ref": dataset},
+                ],
+                "components": [
+                    {"role": part.role, "provenance": part.dataset}
+                    for composite in COMPOSITES
+                    if composite.provenance == dataset
+                    for part in composite.components
+                ],
+            },
+            "output_profile": {
+                "columns": [
+                    {"name": "financingProvider", "distinct": 1},
+                    {"name": "financingRecipient", "distinct": recipients},
+                    {"name": "time_period", "distinct": 5},
+                    {"name": "value", "distinct": None},
+                ]
+            },
+        },
+    )
+    inputs = StoredInputs(
+        store=cast(Any, store),
+        code_index=load_index(INDEX_FIXTURE),
+        versions=cast(Any, {"low": version}),
+    )
+    monkeypatch.setattr(StoredInputs, "definition", lambda *_: definition)
+
+    lines = inputs.lines({"a": InputVersion(dataset_id="spec_low", version_id="low")})["a"]
+
+    assert lines.wholes == wholes
