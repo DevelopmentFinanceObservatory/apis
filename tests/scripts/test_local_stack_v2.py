@@ -218,3 +218,27 @@ def test_local_app_enables_component_writes_only_for_the_mounted_group(monkeypat
     monkeypatch.setattr(module, "v2_route_groups", lambda: ("service", "datasets"))
     module.create_app()
     assert captured[1][1]["component_writes"] is False
+
+
+def test_the_local_launcher_mounts_the_routes_its_seed_and_smoke_use(monkeypatch):
+    from dfo_apis.app import datasets_link, v2_route_groups
+    from dfo_apis.v2.mount import RouteGroup, build_v2_app
+
+    launcher = (_LOCAL / "stack.sh").read_text()
+    flags = launcher.split("V2_SETTINGS=(", 1)[1].split(")", 1)[0].split()
+    monkeypatch.delenv("DFO_V2_IDENTITY", raising=False)
+    for name in flags:
+        monkeypatch.setenv(name, "1")
+    app = build_v2_app(
+        [RouteGroup(group) for group in v2_route_groups()],
+        datasets_deps=datasets_link().cell,
+        component_writes="DFO_V2_COMPONENT_WRITES" in flags,
+    )
+    offered = {
+        (method, route.path) for route in app.state.offered_routes for method in route.methods
+    }
+    assert ("GET", "/v2") in offered
+    assert ("POST", "/v2/components") in offered
+    assert ("POST", "/internal/presentation/shares") in offered
+    if "scripts/local-stack/seed_v2.py" in launcher:
+        assert ("POST", "/v2/datasets") in offered

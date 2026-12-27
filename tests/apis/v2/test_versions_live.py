@@ -260,9 +260,11 @@ def _rig(
     slots: int = 4,
     dataset: str | None = None,
     graph: OriginGraphClient | None = None,
+    deps: DefinitionDeps | None = None,
 ) -> _Rig:
     objects = DirectoryObjects(tmp_path / "bucket")
-    deps = build_deps(store)
+    if deps is None:
+        deps = build_deps(store)
     if graph is not None:
         deps = replace(deps, graph=graph, enrichment=EnrichmentLookup(graph))
     settings = DatasetsBuildSettings().model_copy(
@@ -430,6 +432,121 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     listed = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()
     assert [item["id"] for item in listed["items"]] == [cv]
     assert not schema_errors("VersionPage", listed), schema_errors("VersionPage", listed)
+
+
+@pytest.mark.parametrize("unelected", [False, True], ids=["elected-facet", "unelected-facet"])
+def test_a_composite_answer_and_a_version_state_the_same_held_back_runs(
+    store, tmp_path, monkeypatch, bind_catalogue, unelected
+):
+    from search.engine import core
+    from search.engine.app import search_documents
+    from search.engine.deps import SearchDepsCell, search_deps
+    from tests.apis.datasets import _composite_doubles as composite
+    from tests.apis.search.scope.test_basis import _member_node
+    from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+    from tests.apis.search.test_held_back_agreement import (
+        _composite_coverage,
+        _composite_identity,
+        _composite_rows,
+        _composite_sdmx,
+    )
+    from tests.apis.v2.answer.test_route import Definitions, Ledger, _services
+    from tests.apis.v2.options_support import FailingLLM
+    from tests.apis.v2.support import fake_graph_checks
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+        dev_provenance_nodes,
+        documenting,
+    )
+    from tests.data_tools.indexes.source_facts import test_held_back as sources
+    from tests.fixtures import FakeGraph, make_resolver
+
+    bind_catalogue(documenting({sources.CRS: dev_provenance_nodes()[sources.CRS]}))
+    rows = _composite_rows(unelected=unelected)
+    coverage = _composite_coverage(rows)
+    labels = {composite._PROVIDER: "France", composite._RECIPIENT: "Kenya"}
+    mint_graph = FakeMintGraphReader(labels=labels)
+    deps = replace(
+        build_deps(store),
+        graph=mint_graph,
+        enrichment=EnrichmentLookup(mint_graph),
+        coverage=coverage,
+        sdmx=SdmxClient(
+            base_url="https://sdmx.invalid/core/api",
+            transport=httpx.MockTransport(lambda request: _composite_sdmx(rows, request)),
+        ),
+    )
+    identity = recompute_identity(_composite_identity())
+    deps.registry.register_definition(
+        identity_definition=identity.identity,
+        schema_version=1,
+        supplied_spec_id=identity.spec_id,
+    )
+    rig = _rig(store, tmp_path, dataset=identity.spec_id, deps=deps)
+    graph = FakeGraph(
+        nodes={
+            **{dcid: {"label": label, "type": "Country"} for dcid, label in labels.items()},
+            **{dcid: _member_node(dcid) for dcid in {row[0] for row in rows}},
+        }
+    )
+    monkeypatch.setattr(core, "get_coverage_service", lambda: coverage)
+    cell = SearchDepsCell()
+    cell.set(
+        search_deps(
+            graph=graph,
+            resolver=make_resolver(graph),
+            llm=FailingLLM(),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            documents=search_documents(),
+        ),
+        request_scope=nullcontext,
+    )
+    app = build_v2_app(
+        [RouteGroup.SEARCH, RouteGroup.DATASETS, RouteGroup.JOBS],
+        datasets=rig.runtime,
+        search_deps=cell,
+        search_answers=_services(Definitions(), Ledger()),
+        edit_checks=fake_graph_checks(graph),
+    )
+    rig.client = TestClient(app)
+
+    answer = rig.client.post("/v2/search/resolve", json={"base": identity.spec_id})
+    assert answer.status_code == 200, answer.text
+    (part,) = answer.json()["parts"]
+    assert part["status"] == "definite"
+    assert part["dataset"]["id"] == identity.spec_id
+    built = _built(rig)
+    assert built["dataset"]["id"] == identity.spec_id
+    [(manifest,)] = _sql("SELECT manifest FROM datasets.v2_version WHERE id = %s", built["id"])
+    expected = (
+        []
+        if unelected
+        else [
+            {
+                "kind": "partial",
+                "served": False,
+                "source": sources.CRS,
+                "start_year": 2025,
+                "end_year": 2025,
+            }
+        ]
+    )
+    recorded = manifest["coverage"].get("held_back") or []
+    keys = ("kind", "served", "source", "start_year", "end_year")
+    assert [{key: run[key] for key in keys} for run in recorded] == expected
+    assert part["coverage"].get("held_back_runs", []) == [
+        {
+            "partial": run["kind"] == "partial",
+            "served": run["served"],
+            "source": run["source"],
+            "start_year": run["start_year"],
+            "end_year": run["end_year"],
+        }
+        for run in recorded
+    ]
+    phrases = [] if unelected else ["2025 (partial)"]
+    assert (
+        part["coverage"].get("held_back", []) == built["coverage"].get("held_back", []) == phrases
+    )
 
 
 def test_class_mode_builds_in_the_bounded_worker_and_gets_a_class_page(

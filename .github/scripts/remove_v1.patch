@@ -329,16 +329,17 @@
 +      "tests/apis/v2/test_record_operations_live.py::test_members_read_search_rows_without_promotion",
        "tests/apis/search/models/test_dataset_resubmit.py::TestResubmitCandidatesEntry::test_a_candidate_refuses_posted_members"
      ]
-@@ -286,5 +291,7 @@
+@@ -286,5 +291,8 @@
      "statement": "Hold back partial and projected periods by default and identify the affected runs consistently across reads.",
      "tests": [
 -      "tests/apis/search/test_v1_held_back_agreement.py::test_a_composite_answer_and_its_mint_state_the_same_runs"
 +      "tests/apis/search/test_held_back_agreement.py::test_search_and_the_mint_of_one_request_state_the_same_runs",
 +      "tests/apis/search/test_held_back_agreement.py::test_a_composite_component_serves_the_partial_year_its_window_opts_in_to",
-+      "tests/apis/v2/answer/test_projection.py::test_each_held_back_run_is_stated_by_its_years_kind_and_source"
++      "tests/apis/v2/answer/test_projection.py::test_each_held_back_run_is_stated_by_its_years_kind_and_source",
++      "tests/apis/v2/test_versions_live.py::test_a_composite_answer_and_a_version_state_the_same_held_back_runs"
      ]
    },
-@@ -338,5 +345,6 @@
+@@ -338,5 +346,6 @@
      "statement": "Use a native facet or a declared conversion recipe for a requested unit.",
      "tests": [
 -      "tests/apis/datasets/doors/minting/test_definition_door.py::TestConversionRefusalsMapTo422OnRetrieval::test_declared_non_nominal_qualifier_refuses_recipe_not_declared_with_its_cause",
@@ -346,7 +347,7 @@
 +      "tests/data_tools/materialise/vocabulary/test_member_unit_decision.py::test_no_recipe_declared_refuses_on_the_entry_and_on_a_mint_alike",
        "tests/data_tools/materialise/facets/test_group_facets.py::test_group_request_prefers_native_currency_candidate_over_a_higher_ranked_alternative"
      ]
-@@ -346,5 +354,6 @@
+@@ -346,5 +355,6 @@
      "statement": "Validate requested currency codes, roles and price bases against the unit vocabulary.",
      "tests": [
 -      "tests/apis/search/test_v1_problem_details.py::TestResubmitIdentityRefusals::test_unit_request_lowercase_currency_is_request_invalid_400",
@@ -354,7 +355,7 @@
 +      "tests/apis/datasets/identities/test_adapter.py::test_to_materialisation_request_refuses_a_role_shaped_currency_the_shape_lacks",
        "tests/data_tools/materialise/facets/test_series_breadth.py::test_a_unit_request_ranks_its_currency_candidates_by_the_places_they_cover"
      ]
-@@ -354,5 +363,6 @@
+@@ -354,5 +364,6 @@
      "statement": "A missing exchange rate produces a coverage gap. Record the effect of missing deflators on the served rows.",
      "tests": [
 -      "tests/apis/datasets/doors/minting/test_definition_door.py::TestConversionRefusalsMapTo422OnRetrieval::test_legacy_native_currency_refuses_rate_coverage_gap_with_its_cause",
@@ -362,14 +363,14 @@
 +      "tests/data_tools/materialise/conversion/test_conversion_finish.py::test_a_year_missing_its_deflator_is_left_out_and_named_in_the_manifest",
        "tests/data_tools/materialise/rates/test_rate_tables.py::test_missing_value_cell_is_a_coverage_gap_not_a_validation_failure"
      ]
-@@ -370,5 +380,5 @@
+@@ -370,5 +381,5 @@
      "statement": "Refuse a currency conversion on an incompatible measure.",
      "tests": [
 -      "tests/apis/datasets/doors/minting/test_definition_door.py::TestConversionRefusalsMapTo422OnRetrieval::test_non_currency_native_unit_refuses_facet_binding_unsupported"
 +      "tests/data_tools/materialise/vocabulary/test_member_unit_decision.py::test_unit_only_non_currency_failure_propagates_unchanged"
      ]
    },
-@@ -407,6 +417,10 @@
+@@ -407,6 +418,10 @@
      "statement": "An empty probe can report an empty result. Check eligibility before storing an empty version.",
      "tests": [
 -      "tests/apis/datasets/doors/minting/test_definition_door_currency.py::test_an_empty_probe_writes_nothing_until_its_registry_check_completes",
@@ -382,7 +383,7 @@
 +      "tests/apis/v2/test_versions_live.py::test_an_empty_version_waits_for_a_successful_registry_check"
      ]
    },
-@@ -423,5 +437,6 @@
+@@ -423,5 +438,6 @@
      "tests": [
        "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_mint_naming_a_superseded_variable_refuses_excluded_by_registry",
 -      "tests/apis/datasets/versions/manifests/test_legacy_origin_warnings.py::test_the_mint_door_refuses_a_superseded_or_excluded_variable"
@@ -390,7 +391,7 @@
 +      "tests/apis/v2/test_versions_live.py::test_a_build_of_a_series_excluded_under_its_provenance_is_refused"
      ]
    },
-@@ -453,5 +468,7 @@
+@@ -453,5 +469,7 @@
      "statement": "Identify the originating data commons for each entity and facet.",
      "tests": [
 -      "tests/apis/graph/doors/test_variables_door.py::test_each_item_carries_its_label_origins_datasets_and_sources"
@@ -399,6 +400,14 @@
 +      "tests/apis/v2/test_graph_routes.py::test_graph_details_use_the_place_read_and_refuse_missing_nodes"
      ]
    },
+--- a/contract/tools/check_preview.sh
++++ b/contract/tools/check_preview.sh
+@@ -3,5 +3,4 @@
+ set -euo pipefail
+ python contract/tools/check_package_data.py
+-python contract/tools/served_openapi.py --check
+ python contract/tools/mirror.py
+ python contract/v2/policy.py --check
 --- a/justfile
 +++ b/justfile
 @@ -186,8 +186,8 @@
@@ -412,7 +421,15 @@
 +        uvicorn --factory dfo_apis.app:create_v2_app --reload --host 127.0.0.1 --port {{PORT}} \
          --log-config log-config.json
 
-@@ -435,7 +435,7 @@
+@@ -393,7 +393,4 @@
+ sentence-golden RUN:
+     uv run {{SYNC_ARGS}} python scripts/sentence_golden.py {{RUN}}
+-# Send the sentence panel to the deployed resolver and write raw and digest files (live, ~5 min; pass slice names such as `crs ids`)
+-sentence-panel *ARGS:
+-    uv run {{SYNC_ARGS}} python scripts/sentence_panel/run.py {{ARGS}}
+
+ # Needs LANGFUSE_PROJECT_ID, the project the keys must name, and writes only changed items.
+@@ -435,7 +432,7 @@
          mkdir -p "$RESOLVEKIT_CACHE_DIR"
      fi
 -    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/api/search/healthz"
@@ -517,6 +534,14 @@
 +    local probe="${1:-/v2}"
      if server_running; then
          echo "dfo-apis already running (pid $(cat "$PID_FILE"))"
+@@ -119,6 +117,6 @@
+ }
+
+-# The mixed stack keeps DFO_V2_IDENTITY off when enabling the v2 smoke settings.
+ V2_SETTINGS=(
++    DFO_V2_IDENTITY
+     DFO_V2_MOUNT_DATASETS DFO_V2_MOUNT_JOBS DFO_V2_MOUNT_SERVICE
+     DFO_V2_KEEPING DFO_V2_LIVE_SLOT_PASS DFO_V2_DEFINITION_ROWS
 @@ -127,13 +125,5 @@
 
  smoke_v2() {
