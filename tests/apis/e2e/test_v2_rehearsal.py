@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.e2e.kenya import OBSERVATIONS, QUESTION, VALUES, YEARS
 from tests.apis.live_refresh import composed_app as storage
+from tests.apis.offline_services import STARTUP_ENV
 from tests.apis.search.conftest import _pin_extract_date as _pin_extract_date
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import materialise_double_from_obs, with_member_arcs
@@ -26,7 +27,7 @@ from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 @pytest.mark.usefixtures("_pin_extract_date")
 def test_v2_rehearsal(monkeypatch: pytest.MonkeyPatch):
-    for name, value in storage.STARTUP_ENV.items():
+    for name, value in STARTUP_ENV.items():
         monkeypatch.setenv(name, value)
 
     graph = FakeGraph()
