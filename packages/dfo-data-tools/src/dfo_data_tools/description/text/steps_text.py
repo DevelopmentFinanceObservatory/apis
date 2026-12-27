@@ -173,7 +173,7 @@ def describe_steps(
             gaps.append(f"steps.{step.id}.op")
             text = f"Applied {step.op}, an operation this release does not describe."
         else:
-            text = operation.template(words)
+            text = " ".join([operation.template(words), *_notes_before(words)])
         record["text"] = clipped(text, limit=LONG_TEXT_MAX_LENGTH)
         served.append(record)
     return DescribedSteps(served=served, gaps=gaps)
@@ -415,7 +415,12 @@ def bound_entities(step: Step) -> list[str]:
 def _left_out_members(step: Step) -> list[tuple[str, list[str]]]:
     """The members an aggregate leaves out by name (its `leave_out` parameter): each column, with
     the bare dcids named in it. Empty for a step that leaves none out."""
-    entries = _params(step).get("leave_out") if step.op == "aggregate" else None
+    return _named_by_column(_params(step), "leave_out") if step.op == "aggregate" else []
+
+
+def _named_by_column(params: Mapping[str, object], param: str) -> list[tuple[str, list[str]]]:
+    """The `{column, values}` entries of `param`: each column, with the bare dcids named in it."""
+    entries = params.get(param)
     return [
         (entry["column"], [str(value).removeprefix(_DCID_PREFIX) for value in entry["values"]])
         for entry in (entries if isinstance(entries, list) else ())
@@ -583,6 +588,17 @@ def row_sources(steps: Sequence[Step]) -> list[tuple[Step, tuple[Lead, ...]]]:
     return list(under(steps[-1], ())) if steps else []
 
 
+def summed_family(
+    step: Step, steps: Mapping[str, Step], families: Mapping[str, FlowFamily]
+) -> FlowFamily | None:
+    """The flow family, of `families` (`input_families`), of the version `step` reads through those
+    of `steps` with one input. `None` where one on the way has two."""
+    read = step.input
+    while isinstance(read, str) and read in steps:
+        read = steps[read].input
+    return families.get(read.id) if isinstance(read, VersionRef) else None
+
+
 @dataclass(slots=True)
 class _Words:
     """One step and the words around it: earlier steps' names, the period and party nouns,
@@ -618,12 +634,7 @@ class _Words:
     def summed_family(self) -> FlowFamily | None:
         """The flow family of the variable the step reads, traced to the version retrieved
         through steps of one input, else the described version's own."""
-        step_input = self.step.input
-        while isinstance(step_input, str) and step_input in self.steps:
-            step_input = self.steps[step_input].input
-        if isinstance(step_input, VersionRef):
-            return self.families.get(step_input.id, self.family)
-        return self.family
+        return summed_family(self.step, self.steps, self.families) or self.family
 
     def variable(self, role: str) -> tuple[str, bool] | None:
         """The variable the step's input in `role` includes, and whether its values are ranks by
@@ -1391,9 +1402,34 @@ def _aggregate(words: _Words) -> str:
     if without is None:
         return _sentence(head, words)
     joiner = " and " if skipping else ", "
-    return " ".join(
-        [_sentence(f"{head}{joiner}leaving out {without}", words), *_left_out_notes(words)]
-    )
+    return " ".join([_sentence(f"{head}{joiner}leaving out {without}", words), *_own_notes(words)])
+
+
+def _own_notes(words: _Words) -> list[str]:
+    """The notes on the members the step's own `leave_out` names."""
+    kept = words.step.kept if words.step.kept is not MISSING else {}
+    return _left_out_notes(words, _params(words.step), kept, _without_figures(words.step))
+
+
+def _notes_before(words: _Words) -> list[str]:
+    """For each side of the step whose result drops a column an earlier step listed without
+    named members, who they are and what the step still adds of them
+    (`dfo_analysis_engine.spec.steps.LEFT_OUT_BEFORE_PARAM`)."""
+    entries = _params(words.step).get("left_out_before")
+    texts: list[str] = []
+    for entry in entries if isinstance(entries, list) else ():
+        kept = entry.get("kept", {})
+        members = [one for _, named in _named_by_column(entry, "leave_out") for one in named]
+        names = _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT)
+        texts.append(
+            " ".join(
+                [
+                    f"Left out before this step: {names}.",
+                    *_left_out_notes(words, entry, kept, [], own=False),
+                ]
+            )
+        )
+    return list(dict.fromkeys(texts))
 
 
 def _left_out_words(words: _Words) -> str | None:
@@ -1409,32 +1445,36 @@ def _members_named(step: Step) -> list[str]:
     return [member for _, named in _left_out_members(step) for member in named]
 
 
-def _core_contributors(step: Step) -> list[str]:
-    """The bare dcids of the members an aggregate leaves out whose core contributions stay in the
-    figures of the multilaterals it adds, as the engine states them beside `leave_out`
-    (`dfo_analysis_engine.run.evaluate.CORE_CONTRIBUTORS_PARAM`)."""
-    stated = _params(step).get("core_contributors") if step.op == "aggregate" else None
+def _core_contributors(params: Mapping[str, object]) -> list[str]:
+    """The bare dcids of the members left out whose core contributions stay in the figures of the
+    multilaterals a step adds, as the engine states them beside `leave_out`
+    (`dfo_analysis_engine.spec.steps.CORE_CONTRIBUTORS_PARAM`)."""
+    stated = params.get("core_contributors")
     return [
         str(one).removeprefix(_DCID_PREFIX) for one in (stated if isinstance(stated, list) else ())
     ]
 
 
-def _without_figures(step: Step) -> list[str]:
-    """The bare dcids of the members an aggregate leaves out that its data has no row for, as the
-    engine states them beside `leave_out`
-    (`dfo_analysis_engine.run.call_steps.WITHOUT_FIGURES_PARAM`)."""
-    stated = _params(step).get("left_out_without_figures") if step.op == "aggregate" else None
-    return [
-        str(one).removeprefix(_DCID_PREFIX) for one in (stated if isinstance(stated, list) else ())
+def _without_figures(step: Step) -> list[tuple[str | None, list[str]]]:
+    """The members an aggregate leaves out that its data has no row for, as the engine states them
+    beside `leave_out` (`dfo_analysis_engine.run.call_steps.WITHOUT_FIGURES_PARAM`): each column,
+    with the bare dcids named in it. A step stored with the names alone has them under no
+    column."""
+    param = "left_out_without_figures"
+    stated = _params(step).get(param) if step.op == "aggregate" else None
+    names = [
+        one.removeprefix(_DCID_PREFIX)
+        for one in (stated if isinstance(stated, list) else ())
+        if isinstance(one, str)
     ]
+    return [*([(None, names)] if names else []), *_named_by_column(_params(step), param)]
 
 
-def without_figures_text(names: str, *, count: int) -> str:
-    """That the data has no figures of the `count` members `names`, which is no statement that they
-    gave nothing."""
-    return (
-        f"The data read here has no figures under the {'name' if count == 1 else 'names'} {names}."
-    )
+def without_figures_text(names: str, *, count: int, noun: str | None = None) -> str:
+    """That the data has no figures of the `count` members `names`, each a `noun` where it is said,
+    which is no statement that they gave nothing."""
+    under = " ".join([*([noun] if noun else []), "name" if count == 1 else "names"])
+    return f"The data read here has no figures under the {under} {names}."
 
 
 def _capped_labels(members: Sequence[str], vocabulary: Vocabulary, *, cap: int) -> str:
@@ -1469,40 +1509,38 @@ def core_contributions_text(named: str | None) -> str:
     )
 
 
-def _left_out_notes(words: _Words) -> list[str]:
-    """What a reader must know of a sum that leaves members out, from the counts its step
-    keeps (`dfo_analysis_engine.run.call_steps`): the names the data has them under, groups read
-    by their current members, those with no figures in the data read, periods another has no figure
-    in, the amounts that may still include a
-    member's, and the groups with no row. A noun or a fact of one flow family is stated only
-    where the summed variable belongs to it (`_Words.summed_family`). On a column the sum groups
-    by, each row that stays is its own member's figure, so what may include a left-out member's is
-    said of the others alone."""
-    kept = words.step.kept if words.step.kept is not MISSING else {}
-    group_by = _params(words.step).get("group_by")
+def _left_out_notes(
+    words: _Words,
+    params: Mapping[str, object],
+    kept: Mapping[str, int],
+    absent: Sequence[tuple[str | None, list[str]]],
+    *,
+    own: bool = True,
+) -> list[str]:
+    """What a reader must know of a sum without the members the `leave_out` of `params` names,
+    `absent` of them with no figures, from the counts `kept` of its step
+    (`dfo_analysis_engine.run.call_steps`), what changes how the figure reads first: the
+    amounts that still are or may include a member's, the names with no figures in the data read,
+    which is no statement that they gave nothing, the periods another has no figure in, the
+    groups with no row, then groups read by their current members and the names the data has the
+    members under. A noun or a fact of one flow family is stated only where the summed variable
+    belongs to it (`_Words.summed_family`). On a column the sum groups by, each row that stays is
+    its own member's figure, so what may include a left-out member's is said of the others alone.
+    `own` is whether the step is the sum that leaves them out, and not a later one of any verb."""
+    step, still = (
+        ("the sum", "The sum still adds") if own else ("this step", "This step still reads")
+    )
+    left_out = _named_by_column(params, "leave_out")
+    named = sum(len(members) for _, members in left_out)
+    group_by = params.get("group_by")
     grouped = group_by if isinstance(group_by, list) else []
-    columns = [column for column, _ in _left_out_members(words.step) if column not in grouped]
+    columns = [column for column, _ in left_out if column not in grouped]
     axes = {axis for column in columns if (axis := role_key_axis(column)) is not None}
     family = words.summed_family()
     notes: list[str] = []
-    if groups := kept.get("left_out_groups"):
-        subject = "The group left out goes" if groups == 1 else "The groups left out go"
-        notes.append(f"{subject} by current members in every {words.period()}.")
-    absent = _without_figures(words.step)
-    with_figures = len(_members_named(words.step)) - len(absent)
-    if (refs := kept.get("left_out_refs")) and (groups or refs != with_figures):
-        notes.append(
-            f"What is left out has figures under {counted(refs, 'name', 'names')} in the data, "
-            "counting the bodies, codes and members below those named."
-        )
-    if absent:
-        named = _capped_labels(absent, words.vocabulary, cap=NAMED_LEFT_OUT)
-        notes.append(without_figures_text(named, count=len(absent)))
-    if short := kept.get("periods_short_of_left_out"):
-        notes.append(
-            f"In {counted(short, words.period(), words.period(2))} the sum covers, a member left "
-            "out has no figures."
-        )
+    if contributors := _core_contributors(params):
+        names = _capped_labels(contributors, words.vocabulary, cap=NAMED_LEFT_OUT)
+        notes.append(core_contributions_text(None if len(contributors) == named else names))
     if residuals := kept.get("left_out_residuals"):
         axis = next(iter(axes)) if len(axes) == 1 and family is not None else None
         amounts = (
@@ -1510,9 +1548,7 @@ def _left_out_notes(words: _Words) -> list[str]:
             if axis is not None
             else counted(residuals, "unallocated amount", "unallocated amounts")
         )
-        notes.append(
-            f"The sum still adds {amounts}, which may include figures of what was left out."
-        )
+        notes.append(f"{still} {amounts}, which may include figures of what was left out.")
     if kept.get("left_out_unstated"):
         kinds = [
             words.vocabulary.axis_name(column.removeprefix(_DCID_PREFIX).removeprefix(_CODE_PREFIX))
@@ -1521,7 +1557,7 @@ def _left_out_notes(words: _Words) -> list[str]:
             if role_key_axis(column) is None
         ]
         notes.append(
-            f"The sum still adds amounts with no stated {' or '.join(dict.fromkeys(kinds))}, "
+            f"{still} amounts with no stated {' or '.join(dict.fromkeys(kinds))}, "
             "which may include figures of what was left out."
         )
     if "origin" in axes and words.step.reporters_summed is not MISSING:
@@ -1529,17 +1565,38 @@ def _left_out_notes(words: _Words) -> list[str]:
             "The accounts of other reporting organisations may include money that came from what "
             "was left out."
         )
-    if contributors := _core_contributors(words.step):
-        named = _capped_labels(contributors, words.vocabulary, cap=NAMED_LEFT_OUT)
+    # The column is said only where the sum leaves members of several out.
+    several = len(left_out) > 1
+    for column, members in absent:
+        names = _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT)
+        noun = _column_noun(column, words, family) if several and column is not None else None
+        notes.append(without_figures_text(names, count=len(members), noun=noun))
+    if short := kept.get("periods_short_of_left_out"):
         notes.append(
-            core_contributions_text(
-                None if len(contributors) == len(_members_named(words.step)) else named
-            )
+            f"In {counted(short, words.period(), words.period(2))} {step} covers, a member left "
+            "out has no figures."
         )
     if emptied := kept.get("groups_left_empty"):
         has = "group has" if emptied == 1 else "groups have"
         notes.append(f"{emptied} result {has} no row, since all figures there were left out.")
+    if groups := kept.get("left_out_groups"):
+        subject = "The group left out goes" if groups == 1 else "The groups left out go"
+        notes.append(f"{subject} by current members in every {words.period()}.")
+    if (refs := kept.get("left_out_refs")) and (
+        groups or refs != named - sum(len(members) for _, members in absent)
+    ):
+        notes.append(
+            f"What is left out has figures under {counted(refs, 'name', 'names')} in the data, "
+            "counting the bodies, codes and members below those named."
+        )
     return notes
+
+
+def _column_noun(column: str, words: _Words, family: FlowFamily | None) -> str | None:
+    """What a member of `column` is called: "recipient", "sector"."""
+    if (axis := role_key_axis(column)) is not None:
+        return words.vocabulary.roles(family).noun(axis).singular
+    return words.vocabulary.axis_name(column.removeprefix(_DCID_PREFIX).removeprefix(_CODE_PREFIX))
 
 
 _COMPARISONS: Final[Mapping[str, str]] = {

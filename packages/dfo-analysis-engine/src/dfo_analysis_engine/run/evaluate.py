@@ -101,11 +101,13 @@ from dfo_analysis_engine.run.anchor import (
     named_columns_under,
 )
 from dfo_analysis_engine.run.artifact import Exclusion
+from dfo_analysis_engine.run.call_steps import left_out_before
 from dfo_analysis_engine.run.calls import (
     CarriedFacts,
     CarryRule,
     DroppedSeries,
     Input,
+    LeftOutNames,
     VerbCall,
     admit,
     build_op_spec,
@@ -150,14 +152,19 @@ from dfo_analysis_engine.spec.op_spec import (
 )
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.spec.rolling import anchor_roots_of, canonical_populations
-from dfo_analysis_engine.spec.steps import Step
+from dfo_analysis_engine.spec.steps import (
+    CORE_CONTRIBUTORS_PARAM,
+    LEFT_OUT_BEFORE_PARAM,
+    Step,
+)
 from dfo_analysis_engine.verbs.aggregate import AggregateResult
 from dfo_analysis_engine.verbs.compare import CompareResult
 from dfo_analysis_engine.verbs.filter import FilterResult
 from dfo_analysis_engine.verbs.growth import GrowthResult
 from dfo_analysis_engine.verbs.join import JoinResult
-from dfo_analysis_engine.verbs.leave_out import NO_HOLDERS, LeavingOut
+from dfo_analysis_engine.verbs.leave_out import LeavingOut
 from dfo_analysis_engine.verbs.rank import RankResult, year_in_window
+from dfo_analysis_engine.verbs.side_read import same_names
 from dfo_analysis_engine.verbs.sum_of import SumOfResult
 
 __all__ = [
@@ -190,13 +197,15 @@ class RootFrame:
     manifest lists them, the facts about its measure and periods its
     manifest states (`calls.CarriedFacts`), and the dataset version it was
     read from (`read`), `None` where that is the pair itself. The pair's `content_version` is the
-    `cv_` a verb reading the frame mints over."""
+    `cv_` a verb reading the frame mints over. `left_out` are the members the sums that made the
+    frame left out (`calls.Input.left_out`), for a frame that is itself a tree's result."""
 
     ref: FrameRef
     frame: Frame
     components: tuple[CompositeComponent, ...] = ()
     carried: CarriedFacts = field(default_factory=CarriedFacts)
     read: RootRead | None = None
+    left_out: LeftOutNames = field(default_factory=dict, repr=False)
 
 
 logger = logging.getLogger(__name__)
@@ -463,7 +472,9 @@ class EvaluatedStep:
     (`run.currency_years`). `leaving_out` is what an `aggregate` left out of its sum
     (`AggregateResult.leaving_out`), None for any other call. `core_contributors` are those of its
     members whose core contributions stay in the sum (`Policy.core_contributors`), which `step`
-    names under `CORE_CONTRIBUTORS_PARAM`."""
+    names under `CORE_CONTRIBUTORS_PARAM`. `left_out_before` has, for each side whose input lists a
+    column without a member and whose result drops it, what the call still adds beside that member
+    (`calls.VerbCall.left_out_before`), with the core contributors among those left out."""
 
     node: int
     verb: str
@@ -483,20 +494,16 @@ class EvaluatedStep:
     early_years: Mapping[str, EarlyYears] = field(default_factory=dict)
     leaving_out: LeavingOut | None = None
     core_contributors: tuple[str, ...] = ()
+    left_out_before: tuple[tuple[LeavingOut, tuple[str, ...]], ...] = ()
 
 
-CORE_CONTRIBUTORS_PARAM = "core_contributors"
-"""The parameter of an `aggregate` step that names them, beside `leave_out`. A step's `kept`
-holds counts alone, and a reader needs to know whose money stays."""
-
-
-def _with_core_contributors(step: Step | None, members: Sequence[str]) -> Step | None:
-    """`step` naming `members` under `CORE_CONTRIBUTORS_PARAM`, as it is with none."""
-    if step is None or not members:
+def _with_params(step: Step | None, stated: Mapping[str, Sequence[Any]]) -> Step | None:
+    """`step` with each parameter of `stated` that has an entry."""
+    added = {name: list(entries) for name, entries in stated.items() if entries}
+    if step is None or not added:
         return step
     params = step.params if isinstance(step.params, dict) else {}
-    stated = {**params, CORE_CONTRIBUTORS_PARAM: list(members)}
-    return step.model_copy(update={"params": dict(sorted(stated.items()))})
+    return step.model_copy(update={"params": dict(sorted({**params, **added}.items()))})
 
 
 # What is known of a frame under a policy without rules.
@@ -534,7 +541,9 @@ class Evaluation[Known]:
     members with a figure in one year alone of a change the tree computes over a sum
     (`dfo_analysis_engine.run.one_year`), empty when there are none, and None when the tree
     computes no such change or its rows do not tell the members. `sums` are the rows of the sums that
-    the values of `frame` are, the last sum's first, where the policy's `states_sums` asks."""
+    the values of `frame` are, the last sum's first, where the policy's `states_sums` asks.
+    `left_out` are the members the sums behind each variable of `frame` left out, for a caller that
+    reads the result as a root of another tree (`RootFrame.left_out`)."""
 
     ref: FrameRef
     frame: Frame
@@ -554,6 +563,7 @@ class Evaluation[Known]:
     divided: DividedAmounts | None = field(default=None, repr=False)
     one_year_members: tuple[OneYearMembers, ...] | None = None
     sums: tuple[SummedRows, ...] = field(default=(), repr=False)
+    left_out: LeftOutNames = field(default_factory=dict, repr=False)
 
 
 def evaluate[Known](
@@ -602,7 +612,7 @@ def evaluate[Known](
         policy=policy,
         states_result=memberships is not None and memberships.states_result,
     )
-    call, tree, carried, known, sums = walk.derived(recipe, sums_wanted=policy.states_sums)
+    call, tree, carried, known, sums, changes = walk.derived(recipe, sums_wanted=policy.states_sums)
     checking = (
         replace(memberships, failed=functools.cache(memberships.failed))
         if memberships is not None
@@ -632,8 +642,9 @@ def evaluate[Known](
         if memberships is not None and (memberships.with_result or memberships.states_result)
         else None,
         divided=None if divided is None else divided.beside(call.frame),
-        one_year_members=one_year_members(walk.changes.values(), call.frame),
+        one_year_members=one_year_members(changes.values()),
         sums=sums,
+        left_out=call.left_out,
     )
 
 
@@ -824,6 +835,7 @@ def _admitted_roots(
                 content_version=root.ref.content_version,
                 components=root.components,
                 carried=root.carried,
+                left_out=root.left_out,
             ),
         )
     return admitted
@@ -1165,6 +1177,10 @@ def _without_period(
     )
 
 
+# What tells one change over a sum from another (`_Walk._recorded_change`).
+type _Place = tuple[object, ...]
+
+
 @dataclass(kw_only=True)
 class _Walk[Known]:
     roots: Mapping[int, _Root]
@@ -1178,7 +1194,7 @@ class _Walk[Known]:
     reached: int = 0
     # Each change over a sum by the totals, years and entities it reads, so the relative
     # and the absolute change of the same totals are read once.
-    changes: dict[tuple[object, ...], Change] = field(default_factory=dict)
+    changes: dict[_Place, Change] = field(default_factory=dict)
 
     def _years_before(
         self, op_spec: OpSpecVariant, inputs: Mapping[str, Input], pairs: Mapping[str, Any], cv: str
@@ -1216,12 +1232,20 @@ class _Walk[Known]:
 
     def derived(
         self, node: Mapping[str, Any], *, sums_wanted: bool = False
-    ) -> tuple[VerbCall, dict[str, Any], dict[str, Any], Known, tuple[SummedRows, ...]]:
+    ) -> tuple[
+        VerbCall,
+        dict[str, Any],
+        dict[str, Any],
+        Known,
+        tuple[SummedRows, ...],
+        dict[_Place, Change],
+    ]:
         """`node` computed, its computed tree, how its facts were copied from its roots'
-        (`Evaluation.carry`), what is known of it (`policy.Rules.after`), and, where the step above
-        asks for them (`sums_wanted`), the rows of the sums its result is made of, its own first
-        (`one_year.carries_sums`). Nodes are numbered as they are reached, before their inputs,
-        which is `recipe.derived_nodes` order."""
+        (`Evaluation.carry`), what is known of it (`policy.Rules.after`), where the step above asks
+        for them (`sums_wanted`) the rows of the sums its result is made of, its own first
+        (`one_year.carries_sums`), and the changes over a sum at or below it, each with the groups
+        its result keeps. Nodes are numbered as they are reached, before their inputs, which is
+        `recipe.derived_nodes` order."""
         index = self.reached
         self.reached += 1
         inputs: dict[str, Input] = {}
@@ -1229,6 +1253,7 @@ class _Walk[Known]:
         trees: dict[str, dict[str, Any]] = {}
         carries: dict[str, dict[str, Any]] = {}
         sums: tuple[SummedRows, ...] = ()
+        below: dict[str, dict[_Place, Change]] = {}
         reads_sums = carries_sums(node["op_spec"].get("verb"), wanted=sums_wanted)
         for slot, child in node["inputs"].items():
             if "root" in child:
@@ -1241,7 +1266,7 @@ class _Walk[Known]:
                     sums = self.policy.root_sums(root.ref.content_version)
             else:
                 try:
-                    call, trees[slot], carries[slot], known, sums = self.derived(
+                    call, trees[slot], carries[slot], known, sums, below[slot] = self.derived(
                         child, sums_wanted=reads_sums
                     )
                 except AnalysisRefused as refused:
@@ -1297,11 +1322,8 @@ class _Walk[Known]:
                 total_members=None
                 if self.policy.total_members is None
                 else self.policy.total_members(data_roots(node)),
-                covers=NO_HOLDERS
-                if node.get(REPLAYED) is True
-                else None
-                if self.policy.covers is None
-                else self.policy.covers(data_roots(node)),
+                covers=None if self.policy.covers is None else self.policy.covers(data_roots(node)),
+                replayed=node.get(REPLAYED) is True,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:
@@ -1309,12 +1331,16 @@ class _Walk[Known]:
                 refused.verb = str(op_spec["verb"])
                 refused.path = ()
             raise
+        changes = _kept_changes(below, call)
         if not reads_sums:
             sums = ()
         elif isinstance(call.result, AggregateResult) and isinstance(built, AggregateOpSpec):
             sums = _with_own_rows(built, call.result, sums)
         elif isinstance(call.result, GrowthResult) and sums:
-            self._record_change(node, call.result, read=inputs["frame_ref"], pairs=pairs, sums=sums)
+            place, change = self._recorded_change(
+                node, call.result, read=inputs["frame_ref"], pairs=pairs, sums=sums
+            )
+            changes[place] = change
             sums = ()
         tree = {"frame": pair(call.ref), "op_spec": call.canonical_op_spec, "inputs": trees}
         if anchors := node.get(_ANCHOR_ROOTS):
@@ -1330,16 +1356,28 @@ class _Walk[Known]:
             elif under is not None and _keeps_values(built):
                 self.divided[call.ref.content_version] = under
         leaving_out = call.result.leaving_out if isinstance(call.result, AggregateResult) else None
-        contributors: tuple[str, ...] = ()
-        if leaving_out is not None and self.policy.core_contributors is not None:
-            contributors = tuple(self.policy.core_contributors(data_roots(node))(leaving_out))
+        contributors = self._core_contributors(node, leaving_out)
+        before = tuple(
+            (facts, self._core_contributors(node["inputs"][slot], facts))
+            for slot, facts in call.left_out_before
+        )
         self.steps.append(
             EvaluatedStep(
                 node=index,
                 verb=str(op_spec["verb"]),
                 sides=call.sides,
                 dropped=call.dropped,
-                step=_with_core_contributors(call.step, contributors),
+                step=_with_params(
+                    call.step,
+                    {
+                        CORE_CONTRIBUTORS_PARAM: contributors,
+                        LEFT_OUT_BEFORE_PARAM: [
+                            entry
+                            for facts, stay in before
+                            if (entry := left_out_before(facts, stay))
+                        ],
+                    },
+                ),
                 reporters_summed=call.reporters_summed,
                 summed_reporters=call.summed_reporters,
                 framed_reporters=call.framed_reporters,
@@ -1365,6 +1403,7 @@ class _Walk[Known]:
                 early_years=self._years_before(built, inputs, pairs, call.ref.content_version),
                 leaving_out=leaving_out,
                 core_contributors=contributors,
+                left_out_before=before,
             )
         )
         rule = call.carry_rule
@@ -1377,9 +1416,18 @@ class _Walk[Known]:
         if (rules := self.policy.rules) is not None:
             by_slot = {slot: each.known for slot, each in inputs.items()}
             known = rules.after(built, by_slot, name=call.ref.spec_id)
-        return call, tree, carried, known, sums
+        return call, tree, carried, known, sums, changes
 
-    def _record_change(
+    def _core_contributors(
+        self, node: Mapping[str, Any], leaving_out: LeavingOut | None
+    ) -> tuple[str, ...]:
+        """`Policy.core_contributors` of `leaving_out` over the roots `node` reads, or is."""
+        if leaving_out is None or self.policy.core_contributors is None:
+            return ()
+        roots = frozenset({node["root"]}) if "root" in node else data_roots(node)
+        return tuple(self.policy.core_contributors(roots)(leaving_out))
+
+    def _recorded_change(
         self,
         node: Mapping[str, Any],
         growth: GrowthResult,
@@ -1387,14 +1435,14 @@ class _Walk[Known]:
         read: Input,
         pairs: Mapping[str, Mapping[str, str]],
         sums: tuple[SummedRows, ...],
-    ) -> None:
-        """Keep the one-year members behind `growth`, the result of `node` over the totals `read`
-        of `sums`, unless a change over the same totals already covers its entities."""
+    ) -> tuple[_Place, Change]:
+        """The one-year members behind `growth`, the result of `node` over the totals `read` of
+        `sums`, and their place, read once for every change over the same totals and entities."""
         ref = FrameRef(**pairs["frame_ref"])
         keys = frozenset(one.entity_key for one in growth.entity_growths)
         place = (ref.content_version, growth.window_start, growth.window_end, keys)
         if place in self.changes:
-            return
+            return place, self.changes[place]
         read_roots = data_roots(node)
         newest = self.policy.newest_year
         self.changes[place] = change_of(
@@ -1403,9 +1451,27 @@ class _Walk[Known]:
             ref=ref,
             sums=sums,
             roots=tuple(dict.fromkeys(self.roots[index].read for index in sorted(read_roots))),
+            root_rows=[self.roots[index].input.frame.table for index in sorted(read_roots)],
             newest_year=None if newest is None else newest(read_roots),
             memberships=None if self.policy.rules is None else self.policy.memberships,
         )
+        return place, self.changes[place]
+
+
+def _kept_changes(
+    below: Mapping[str, Mapping[_Place, Change]], call: VerbCall
+) -> dict[_Place, Change]:
+    """The changes `below` each input of `call`, each with the groups its result is made of:
+    those the rows read of the input name (`SideRead.rows`) and the result, by the columns it has
+    from that input, still names. A change two sides read keeps the groups of either."""
+    kept: dict[_Place, Change] = {}
+    for side in call.reads:
+        for place, change in below.get(side.slot, {}).items():
+            read = change.kept(side.rows, same_names(change.columns)).kept(
+                call.frame.table, side.names
+            )
+            kept[place] = read if place not in kept else kept[place].joined(read)
+    return kept
 
 
 def _with_own_rows(
@@ -1416,5 +1482,5 @@ def _with_own_rows(
     members' figures, and for a sum across periods."""
     if op_spec.aggregation != "sum" or TIME_PERIOD_COLUMN not in op_spec.group_by:
         return ()
-    assert result.reduced_rows is not None
-    return (SummedRows(rows=result.reduced_rows, group_by=tuple(op_spec.group_by)), *below)
+    (read,) = result.reads
+    return (SummedRows(rows=read.rows, group_by=tuple(op_spec.group_by)), *below)

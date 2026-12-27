@@ -973,6 +973,54 @@ def test_a_name_with_no_row_is_said_to_have_no_figures_and_is_no_body_of_another
     assert "counting the bodies" not in text
 
 
+def test_a_name_with_no_row_in_one_column_is_noted_under_that_column() -> None:
+    """A step stored with the names alone, as the test above has it, states no column."""
+    left_out = [
+        {"column": column, "values": ["dcid:A"]}
+        for column in ("financingProvider", "financingRecipient")
+    ]
+    params: Any = {
+        "aggregation": "sum",
+        "leave_out": left_out,
+        "left_out_without_figures": left_out[1:],
+    }
+    steps = [
+        _retrieve("s1", _ODA),
+        Step(id="s2", op="aggregate", input="s1", params=params),
+    ]
+
+    served = describe_steps(steps, _vocabulary({"A": "Ada"}), families={}).served
+
+    assert served is not None
+    text = str(served[-1]["text"])
+    assert "The data read here has no figures under the recipient name Ada." in text
+
+
+@pytest.mark.parametrize("op", ["aggregate", "rank"])
+def test_a_later_step_says_who_an_earlier_list_lacks_and_what_it_still_reads(op: str) -> None:
+    """Both sides of a step may state the same, which is said once."""
+    before = {
+        "leave_out": [{"column": "financingProvider", "values": ["dcid:A"]}],
+        "kept": {"left_out_residuals": 1, "periods_short_of_left_out": 2},
+        "core_contributors": ["dcid:A"],
+    }
+    steps = [
+        _retrieve("s1", _ODA),
+        Step(id="s2", op=op, input="s1", params=cast("Any", {"left_out_before": [before, before]})),
+    ]
+
+    served = describe_steps(
+        steps, _vocabulary({"A": "Ada"}), grain="year", families={_ODA.id: "aid"}
+    ).served
+
+    assert served is not None
+    text = str(served[-1]["text"])
+    assert text.count("Left out before this step: Ada.") == 1
+    assert "Core contributions" in text
+    assert "This step still reads 1 unspecified provider" in text
+    assert "In 2 years this step covers, a member left out has no figures." in text
+
+
 def test_a_name_with_no_room_counts_the_members_left_out_before_it_cuts_them() -> None:
     names = {letter: letter * 40 for letter in "ABC"}
     steps = [

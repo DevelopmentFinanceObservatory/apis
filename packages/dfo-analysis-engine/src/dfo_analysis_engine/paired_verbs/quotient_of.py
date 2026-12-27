@@ -118,6 +118,7 @@ from dfo_analysis_engine.paired_verbs.two_sided import (
     totals_only_one_side_keeps,
 )
 from dfo_analysis_engine.verbs.aggregate import ComposedUnitSumError
+from dfo_analysis_engine.verbs.side_read import SideRead, same_names
 
 
 class QuotientOfSideUnitUnsupportedError(Exception):
@@ -321,6 +322,7 @@ class QuotientOfResult:
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
 
     @property
     def dropped_key_count(self) -> int:
@@ -578,6 +580,20 @@ def run_quotient_of(
     )
     numerator_pooled = numerator.pooled_over(kept_cells)
     denominator_pooled = denominator.pooled_over(kept_groups)
+    reads = (
+        numerator.read(
+            kept_cells,
+            frame=numerator_frame,
+            slot="frame_ref",
+            names=same_names(numerator_by, keeps_variable=False),
+        ),
+        denominator.read(
+            kept_groups,
+            frame=denominator_frame,
+            slot="denominator_frame_ref",
+            names=dict(zip(denominator_columns, numerator_by, strict=False)),
+        ),
+    )
     numerator_members = numerator.members(kept_cells, overlapping=overlapping_reporters)
     denominator_members = denominator.members(kept_groups, overlapping=overlapping_reporters)
 
@@ -692,6 +708,7 @@ def run_quotient_of(
         reporters_summed=reporters_of(numerator_members, denominator_members),
         summed_reporters=summed_sets_of(numerator_members, denominator_members),
         reporter_cells=reporter_cells,
+        reads=reads,
     )
 
 

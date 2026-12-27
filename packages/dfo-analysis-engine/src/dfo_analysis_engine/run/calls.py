@@ -156,6 +156,8 @@ from dfo_analysis_engine.verbs.aggregate import (
     UntypedCodeGroupError,
     refuse_untyped_code_groups,
 )
+from dfo_analysis_engine.verbs.leave_out import LeavingOut, LeftOutMember
+from dfo_analysis_engine.verbs.side_read import SideRead
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains, is_interval, time_grain
 
 if TYPE_CHECKING:
@@ -269,9 +271,9 @@ class CarriedFacts:
 
 _UNKNOWN = CarriedFacts()
 
-type LeftOutNames = Mapping[str, frozenset[tuple[str, str]]]
-"""The `(column, name)` pairs left out of each variable's rows, by its `stat_var` cell. A
-variable no sum left members out of has no entry."""
+type LeftOutNames = Mapping[str, frozenset[LeftOutMember]]
+"""The members left out of each variable's rows, by its `stat_var` cell. A variable no sum left
+members out of has no entry."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -823,7 +825,8 @@ class Outcome:
     amounts the result's values count (`run.amounts.fed`), and `names_rows` says that a row may name
     its one amount itself, as a verb that keeps the variable's rows gives. `divisor` are the
     rows of the sums the values are divided by. `cells_short` is the grid of a call served below the
-    coverage floor."""
+    coverage floor. `check_coverage` refuses a result below that floor, None for a call the floor
+    does not hold."""
 
     result: Any
     input_content_versions: list[str]
@@ -839,6 +842,7 @@ class Outcome:
     names_rows: bool = False
     divisor: Feed | None = None
     cells_short: FloorGrid | None = None
+    check_coverage: Callable[[], None] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -882,7 +886,11 @@ class VerbCall:
     counts the reporters that earlier sum read. `framed_reporters` are the overlapping
     reporters the result counts (`framed_reporters`): its rows', with, for a two-sided verb, the
     matched row of the other side behind each, and, for a result with no reporter column, every
-    input row's. `left_out` is the result's as `Input.left_out` is an input's. `amounts` is what each row of the result adds up, where `call_verb` was asked.
+    input row's. `left_out` is the result's as `Input.left_out` is an input's,
+    and `reads` what the call read of each input, each under a slot the call has a frame in.
+    `left_out_before` gives, by the slot of each side with a column the result drops, what the
+    call reads beside the members a step before it left out of it (`leave_out.judge_dropped`).
+    `amounts` is what each row of the result adds up, where `call_verb` was asked.
     `cells_short` is the grid of a call served below the coverage floor, `None` for any other.
     `unsure_at` are the places at which it takes two amounts together that may be in two units
     (`kernel.compared_units.UnitVerdict`)."""
@@ -912,6 +920,8 @@ class VerbCall:
     cells_short: FloorGrid | None = None
     unsure_at: frozenset[str] = frozenset()
     left_out: LeftOutNames = field(default_factory=dict)
+    reads: tuple[SideRead, ...] = field(default=(), repr=False)
+    left_out_before: tuple[tuple[str, LeavingOut], ...] = ()
 
     def summary(self) -> dict[str, Any]:
         """The call's summary in its normal envelope (see the module docstring), built when

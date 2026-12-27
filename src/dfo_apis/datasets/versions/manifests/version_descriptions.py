@@ -15,7 +15,8 @@ the composer words those refs from today's vocabulary or leaves a gap.
   from them, replacing the inputs its lineage listed with those its steps retrieve, the
   observation-group facts with those counted under the continuations those inputs include, and the version
   row's continuations with them, and it refuses steps whose facts differ from the stored
-  ones (`step_facts`).
+  ones (`step_facts`). Steps whose labels or notes alone differ leave the stored ones as they
+  are.
 
 A defect while building a record, here or inside the transaction, never fails the version
 write: the failure is logged once at error level (`versions.log_description_build_failure`),
@@ -36,6 +37,7 @@ from typing import Final
 
 from pydantic import MISSING, BaseModel, JsonValue
 
+from dfo_analysis_engine.spec.steps import NOTE_COUNTS, NOTE_PARAMS
 from dfo_apis.datasets.models.options import GroupbyOptions
 from dfo_apis.datasets.versions.manifests.description_record import (
     PublishedFrameFacts,
@@ -72,8 +74,10 @@ logger = logging.getLogger(__name__)
 # Members a republish may change: those that word a fact without stating one, and a step's
 # reporter verdicts, `reporters_summed` and `reporters_combined`, which a read states from the
 # warnings the version's manifest serves whatever the record stores
-# (`description_record.served_record`).
-_WORDING_MEMBERS = frozenset({"label", "at_mint", "reporters_summed", "reporters_combined"})
+# (`description_record.served_record`), and the counts a run takes from its day's code index.
+_WORDING_MEMBERS = (
+    frozenset({"label", "at_mint", "reporters_summed", "reporters_combined"}) | NOTE_COUNTS
+)
 
 # A publish's label read has the description route's bound (`doors.description`).
 _PUBLISH_LABEL_READ_SECONDS: Final = 10.0
@@ -500,8 +504,24 @@ def _guarded[T](version: VersionRecord, build: Callable[[], T]) -> T | None:
 
 
 def step_facts(steps: Sequence[Step]) -> list[object]:
-    """The facts `steps` state, without the labels that word them, for comparing two lists."""
-    return [_facts(step) for step in steps]
+    """The facts `steps` state, without the labels that word them and the notes a run adds to
+    explain itself (`NOTE_PARAMS`, `NOTE_COUNTS`), for comparing two lists."""
+    return [
+        _facts(
+            step.model_copy(
+                update={
+                    "params": {
+                        name: value
+                        for name, value in step.params.items()
+                        if name not in NOTE_PARAMS
+                    }
+                }
+            )
+            if isinstance(step.params, dict)
+            else step
+        )
+        for step in steps
+    ]
 
 
 def _facts(value: object) -> object:

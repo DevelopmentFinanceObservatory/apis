@@ -17,6 +17,7 @@ from dfo_frame_grammar.grammar import (
 from dfo_analysis_engine.spec.recipe import (
     RECIPE_SCHEMA_VERSION,
     derived_nodes,
+    left_out_coverage,
     normal_form,
     normal_form_hash,
     replay_key,
@@ -362,9 +363,10 @@ def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
     """The `normal_form_hash` and `replay_key` of the recipe `body`, its `tree`, `roots` and
     `execution_identity`, as the analysis route names the frame it runs: the normal form reads
     each root's `spec_id` and `options`, and the replay key each root's identity (its dataset
-    pair and any `enrichment_stamp`)."""
+    pair and any `enrichment_stamp`) and what the tree's `leave_out` names covered."""
+    tree = cast("Mapping[str, Any]", body["tree"])
     roots = cast("Sequence[Mapping[str, Any]]", body["roots"])
-    normal_hash = normal_form_hash(normal_form(cast("Mapping[str, Any]", body["tree"]), roots))
+    normal_hash = normal_form_hash(normal_form(tree, roots))
     key = replay_key(
         normal_form_hash=normal_hash,
         root_datasets=[
@@ -372,6 +374,7 @@ def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
             for root in roots
         ],
         execution_identities=[cast(str, body["execution_identity"])],
+        left_out_coverage=left_out_coverage(tree),
     )
     return normal_hash, key
 

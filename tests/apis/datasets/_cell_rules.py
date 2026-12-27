@@ -43,6 +43,11 @@ class CellRules:
     def record_left_out(self, _read: object, _entries: object, *, grouped: object) -> None:
         return None
 
+    replays = False
+
+    def root_left_out(self, _content_version: str, _frame: object) -> dict[str, Any]:
+        return {}
+
     def root_sums(self, _content_version: str) -> tuple[()]:
         return ()
 

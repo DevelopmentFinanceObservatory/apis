@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Literal, cast
 
@@ -27,6 +27,7 @@ from dfo_analysis_engine.definition.periods import PERIOD, years_operation
 from dfo_analysis_engine.kernel.memberships import CountedTwice, CoveringAmount
 from dfo_analysis_engine.run.amounts import covering_amount
 from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation, KeyPairs
+from dfo_analysis_engine.verbs.leave_out import LeavingOut
 from dfo_apis.datasets.analysis.builds import reader_words
 from dfo_apis.datasets.analysis.builds.absent_codes import AbsentCodes
 from dfo_apis.datasets.analysis.builds.measure_changes import (
@@ -483,7 +484,8 @@ LEAVE_OUT_NOTES = "leave_out_notes"
 
 @dataclass(frozen=True)
 class LeaveOutNotes(Finding):
-    """The sum of the step `step` leaves out `members` that its definition names. `absent` are those
+    """The sum of the step `step` leaves out `members` that its definition names, or, `before`, the
+    step reads a list that an earlier sum left them out of and gives no column of it. `absent` are those
     of them with no row in what the sum reads, and `short` the periods the sum covers in which
     another has no figure. `contributors` are those of them whose
     core contributions stay in the figures of the multilaterals that the sum still adds
@@ -495,6 +497,7 @@ class LeaveOutNotes(Finding):
     short: tuple[str, ...]
     contributors: tuple[str, ...]
     period: str
+    before: bool = False
 
     code = LEAVE_OUT_NOTES
     kind = FindingKind.LEAVE_OUT_NOTES
@@ -524,7 +527,8 @@ class LeaveOutNotes(Finding):
                 else {}
             ),
         }
-        return reader_words.leave_out_text(params, period=self.period), params
+        text = reader_words.leave_out_text(params, period=self.period, before=self.before)
+        return text, params
 
 
 def leave_out_notes(
@@ -532,28 +536,50 @@ def leave_out_notes(
 ) -> list[LeaveOutNotes]:
     """What a reader must know of each sum of `evaluation` that leaves members out, each once. A sum
     with nothing more to say than who is left out, as its definition does, has none. The years that
-    a member of a listed column has no figure in are no year the others lack anything in."""
-    found: dict[str, LeaveOutNotes] = {}
+    a member of a listed column has no figure in are no year the others lack anything in. A step that
+    adds up or reads such a list without the column has the same to say of it
+    (`EvaluatedStep.left_out_before`), unless another note has said it."""
+    found: dict[tuple[str, int], LeaveOutNotes] = {}
     for step, evaluated in _evaluated_steps(evaluation, definition):
-        if (leaving_out := evaluated.leaving_out) is None:
-            continue
-        periods = leaving_out.periods
-        absent = tuple(dict.fromkeys(one.member for one in leaving_out.members if not one.refs))
-        in_every = set(periods).intersection(
-            *(one.periods for one in leaving_out.members if one.refs and not one.listed)
-        )
-        short = tuple(period for period in periods if period not in in_every)
-        if not absent and not short and not evaluated.core_contributors:
-            continue
-        found[step["as"]] = LeaveOutNotes(
-            step=step["as"],
-            members=tuple(dict.fromkeys(one.member for one in leaving_out.members)),
-            absent=absent,
-            short=short,
-            contributors=tuple(dict.fromkeys(evaluated.core_contributors)),
-            period=reader_words.period_word(periods),
-        )
-    return list(found.values())
+        own = evaluated.leaving_out
+        judged = [] if own is None else [(own, evaluated.core_contributors)]
+        for at, (leaving_out, contributors) in enumerate((*judged, *evaluated.left_out_before)):
+            before = at >= len(judged)
+            note = _leave_out_note(step["as"], leaving_out, contributors, before=before)
+            if note is not None:
+                found[step["as"], at] = note
+    said: list[LeaveOutNotes] = []
+    for note in sorted(found.values(), key=lambda each: each.before):
+        if not note.before or not any(
+            replace(note, step=each.step, before=each.before) == each for each in said
+        ):
+            said.append(note)
+    return said
+
+
+def _leave_out_note(
+    step: str, leaving_out: LeavingOut, contributors: Collection[str], *, before: bool
+) -> LeaveOutNotes | None:
+    """What is to be said of `leaving_out` at the step `step`, `None` for nothing."""
+    periods = leaving_out.periods
+    members = leaving_out.members
+    # The step that listed the others has said who has no figure at all.
+    absent = () if before else tuple(dict.fromkeys(one.member for one in members if not one.refs))
+    in_every = set(periods).intersection(
+        *(one.periods for one in members if one.refs and (before or not one.listed))
+    )
+    short = tuple(period for period in periods if period not in in_every)
+    if not absent and not short and not contributors:
+        return None
+    return LeaveOutNotes(
+        step=step,
+        members=tuple(dict.fromkeys(one.member for one in members)),
+        absent=absent,
+        short=short,
+        contributors=tuple(dict.fromkeys(contributors)),
+        period=reader_words.period_word(periods),
+        before=before,
+    )
 
 
 def _evaluated_steps(

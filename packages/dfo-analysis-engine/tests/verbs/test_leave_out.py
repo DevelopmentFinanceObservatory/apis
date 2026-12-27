@@ -64,6 +64,25 @@ def _cells(column: str, *rows: _Row) -> Frame:
     )
 
 
+def _by_sector(*rows: tuple[str, str, float], kind: str | None = None) -> Frame:
+    """A frame of `(donor, sector, value)` rows of 2024, each donor of `kind` when given."""
+    kinds = {} if kind is None else {f"{_DONOR}_party_kind": kind}
+    return Frame.build(
+        role_keys=[_DONOR, _SECTOR, *kinds],
+        rows=[
+            {
+                "stat_var": "dcid:X",
+                _DONOR: donor,
+                _SECTOR: sector,
+                "time_period": "2024",
+                "value": value,
+                **kinds,
+            }
+            for donor, sector, value in rows
+        ],
+    )
+
+
 def _covering(covered: Mapping[str, Covered]) -> Covers:
     return lambda _column, member: covered.get(member, Covered())
 
@@ -257,7 +276,7 @@ def test_a_sum_leaves_out_all_a_name_covers(
         covers(column, value).group for value in sorted(values)
     ]
     assert step.leaving_out.groups_left_empty == emptied
-    assert step.leaving_out.residuals_kept == residuals
+    assert tuple((name, len(cells)) for name, cells in step.leaving_out.residuals_kept) == residuals
     # A member left out on request is no data gap.
     assert step.step is not None
     years = {period for one in step.leaving_out.members for period in one.periods}
@@ -435,7 +454,9 @@ def test_a_name_with_no_row_takes_nothing_out_and_is_named_once(group_by: list[s
         assert _yearly(evaluation) == {"2024": 10, "2025": 20}
         (step,) = evaluation.steps
         assert step.step is not None and isinstance(step.step.params, dict)
-        assert step.step.params["left_out_without_figures"] == ["dcid:JPN"]
+        assert step.step.params["left_out_without_figures"] == [
+            {"column": _DONOR, "values": ["dcid:JPN"]}
+        ]
         assert step.step.kept is not None
         assert step.step.kept.get("periods_short_of_left_out") == (
             None if _DONOR in group_by else 1
@@ -507,7 +528,7 @@ def test_a_sum_counts_the_codes_that_name_no_code_and_a_stored_sum_counts_them_a
         assert _yearly(evaluation) == {"2024": 6}
         (step,) = evaluation.steps
         assert step.leaving_out is not None and step.step is not None
-        assert step.leaving_out.residuals_kept == ((_SECTOR, 1),)
+        assert step.leaving_out.residuals_kept == ((_SECTOR, ("998",)),)
         assert step.step.kept is not None
         assert step.step.kept["left_out_unstated"] == 1
         assert "left_out_residuals" not in step.step.kept
@@ -527,14 +548,15 @@ def test_a_leave_out_names_at_most_a_hundred_members() -> None:
 
 
 @pytest.mark.parametrize(
-    ("other", "refused"),
-    [(["110"], True), ([], True), (["120"], False)],
-    ids=["another-member", "none", "the-same-member"],
+    ("other", "covered", "refused"),
+    [(["110"], (), True), ([], (), True), (["120"], (), False), (["120"], ("130",), True)],
+    ids=["another-member", "none", "the-same-member", "the-same-name-over-another-cell"],
 )
 def test_two_sums_of_one_variable_join_only_where_they_leave_out_the_same_members(
-    other: list[str], refused: bool
+    other: list[str], covered: tuple[str, ...], refused: bool
 ) -> None:
-    """Two units of one variable join, and a joined row cannot say who its side leaves out."""
+    """Two units of one variable join, and a joined row cannot say who its side leaves out. A
+    name covers `covered` too on the side that names `other`."""
 
     def priced(unit: str) -> Frame:
         return Frame.build(
@@ -551,9 +573,10 @@ def test_two_sums_of_one_variable_join_only_where_they_leave_out_the_same_member
             ],
         )
 
-    def summed(root: int, values: list[str]) -> dict[str, Any]:
+    def summed(root: int, values: list[str], *refs: str) -> dict[str, Any]:
+        covers = _covering(dict.fromkeys(values, Covered(refs=frozenset(refs))))
         leave_out = (
-            with_coverage([{"column": _SECTOR, "values": values}], _NONE) if values else None
+            with_coverage([{"column": _SECTOR, "values": values}], covers) if values else None
         )
         arguments: dict[str, Any] = {"aggregation": "sum", "group_by": ["time_period"]}
         if leave_out:
@@ -570,7 +593,7 @@ def test_two_sums_of_one_variable_join_only_where_they_leave_out_the_same_member
     join = build_op_spec({"verb": "join", "frame_ref": ref, "right_frame_ref": ref})
     tree = {
         "op_spec": json.loads(canonicalize_op_spec(join)),
-        "inputs": {"frame_ref": summed(0, ["120"]), "right_frame_ref": summed(1, other)},
+        "inputs": {"frame_ref": summed(0, ["120"]), "right_frame_ref": summed(1, other, *covered)},
     }
     roots = {
         at: RootFrame(ref=_ROOT, frame=priced(unit)) for at, unit in enumerate(("USDollar", "Euro"))
@@ -760,6 +783,24 @@ def test_two_sums_of_one_variable_join_only_where_they_leave_out_the_same_member
             id="a-column-describing-the-member",
         ),
         pytest.param(
+            _by_sector(("dcid:Official", "110", 11), ("dcid:Official", "120", 100)),
+            _DONOR,
+            [],
+            _NONE,
+            {
+                "leave_out": with_coverage(
+                    [
+                        {"column": _DONOR, "values": ["dcid:USA"]},
+                        {"column": _SECTOR, "values": ["120"]},
+                    ],
+                    _NONE,
+                )
+            },
+            "op_spec_invalid",
+            {},
+            id="one-party-with-no-kind-beside-a-code-with-a-row",
+        ),
+        pytest.param(
             _cells(_PLACE, ("dcid:africa", "2024", 9), ("dcid:country/KEN", "2024", 4)),
             _PLACE,
             ["dcid:country/KEN"],
@@ -785,3 +826,127 @@ def test_a_sum_that_could_still_include_the_member_is_refused(
 
     assert refused.value.code == code
     assert fix.items() <= refused.value.refusal.fix.items()
+
+
+@pytest.mark.parametrize("pools", [True, False], ids=["across-codes", "by-code"])
+def test_a_summed_rank_of_a_list_is_refused_only_where_it_pools_the_member_left_out(
+    pools: bool,
+) -> None:
+    """The list keeps the row of a code that includes the one left out."""
+    listed = build_op_spec(
+        {
+            "verb": "aggregate",
+            "frame_ref": _ROOT.model_dump(mode="json"),
+            "aggregation": "sum",
+            "group_by": [_DONOR, _SECTOR, "time_period"],
+            "leave_out": with_coverage([{"column": _SECTOR, "values": ["120"]}], _NONE),
+        }
+    )
+    rank = build_op_spec(
+        {
+            "verb": "rank",
+            "frame_ref": _ROOT.model_dump(mode="json"),
+            "rank_by": [_DONOR] if pools else [_SECTOR],
+            "aggregation": "sum",
+        }
+    )
+    tree = {
+        "op_spec": json.loads(canonicalize_op_spec(rank)),
+        "inputs": {
+            "frame_ref": {
+                "op_spec": json.loads(canonicalize_op_spec(listed)),
+                "inputs": {"frame_ref": {"root": 0}},
+            }
+        },
+    }
+    frame = _by_sector(
+        ("dcid:FRA", "100", 5), ("dcid:FRA", "120", 4), ("dcid:FRA", "110", 1), kind="party"
+    )
+    policy = Policy(covers=lambda _: _covering({"120": Covered(held_by=frozenset({"100"}))}))
+    roots = {0: RootFrame(ref=_ROOT, frame=frame)}
+
+    if not pools:
+        assert evaluate(tree, roots, policy=policy).frame.num_rows == 2
+        return
+    with pytest.raises(AnalysisRefused) as refused:
+        evaluate(tree, roots, policy=policy)
+    assert refused.value.code == "left_out_member_held"
+
+
+def _listed_then_pooled(frame: Frame, column: str, name: str, listed: Covers, now: Covers) -> Any:
+    """The sum over `frame` listed by `column` without `name`, which covers what `listed` says,
+    then pooled across `column` where the index says `now`."""
+    ref = _ROOT.model_dump(mode="json")
+    leave_out = with_coverage([{"column": column, "values": [name]}], listed, grouped=[column])
+    tree: dict[str, Any] = {"root": 0}
+    for parameters in (
+        {"group_by": [column, "time_period"], "leave_out": leave_out},
+        {"group_by": ["time_period"]},
+    ):
+        op_spec = build_op_spec(
+            {"verb": "aggregate", "frame_ref": ref, "aggregation": "sum", **parameters}
+        )
+        tree = {
+            "op_spec": json.loads(canonicalize_op_spec(op_spec)),
+            "inputs": {"frame_ref": tree},
+        }
+    roots = {0: RootFrame(ref=_ROOT, frame=frame)}
+    return evaluate(tree, roots, policy=Policy(covers=lambda _: now))
+
+
+def test_a_pooled_list_is_refused_under_the_name_left_out() -> None:
+    """The index no longer puts `B1` in the group, and gives the code that includes it."""
+    frame = _cells(_SECTOR, ("A1", "2024", 1), ("B1", "2024", 2), ("B", "2024", 5))
+    listed = _covering({"group": Covered(refs=frozenset({"A1", "B1"}), group=True)})
+    now = _covering(
+        {
+            "group": Covered(refs=frozenset({"A1"}), group=True),
+            "B1": Covered(held_by=frozenset({"B"})),
+        }
+    )
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _listed_then_pooled(frame, _SECTOR, "group", listed, now)
+
+    assert refused.value.code == "left_out_member_held"
+    assert {"member": "group", "held_by": ["B"]}.items() <= refused.value.refusal.fix.items()
+
+
+_ASIA_AND_KENYA = Covered(refs=frozenset({"dcid:asia", "dcid:country/KEN"}), group=True)
+
+
+@pytest.mark.parametrize(
+    ("name", "covered", "level", "held_by"),
+    [
+        ("dcid:asia", Covered(), "Continent", None),
+        ("dcid:asia", Covered(), "UNGeoRegion", ["dcid:africa"]),
+        ("dcid:both", _ASIA_AND_KENYA, "Continent", ["dcid:africa"]),
+    ],
+    ids=["one-level", "no-shared-level", "a-group-with-a-member-that-has-no-row"],
+)
+def test_a_list_of_regions_without_one_is_pooled_only_beside_regions_of_its_level(
+    name: str, covered: Covered, level: str, held_by: list[str] | None
+) -> None:
+    rows = [("dcid:africa", level, 1.0), ("dcid:asia", "Continent", 2.0)]
+    frame = Frame.build(
+        role_keys=[_PLACE, f"{_PLACE}_type"],
+        rows=[
+            {
+                "stat_var": "dcid:X",
+                _PLACE: place,
+                f"{_PLACE}_type": of_type,
+                "time_period": "2024",
+                "value": value,
+            }
+            for place, of_type, value in rows
+        ],
+    )
+    covers = _covering({name: covered})
+
+    if held_by is None:
+        assert _yearly(_listed_then_pooled(frame, _PLACE, name, covers, covers)) == {"2024": 1}
+        return
+    with pytest.raises(AnalysisRefused) as refused:
+        _listed_then_pooled(frame, _PLACE, name, covers, covers)
+    assert refused.value.code == "left_out_member_held"
+    assert {"member": name, "held_by": held_by}.items() <= refused.value.refusal.fix.items()

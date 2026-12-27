@@ -4,7 +4,7 @@ report what it summed (`summed_count`, `root_reporters_summed`).
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -236,11 +236,17 @@ def recorded_groups(manifest: Manifest, *, profile: OutputProfile | None) -> int
     )
 
 
-def reported_through(coverage: CoverageIndex, trace: Mapping[str, Any]) -> int | None:
-    """The newest year the datasets of a version with `trace` report for the variables it holds,
-    whatever years its window asked for (`CoverageIndex.reported_through`). `None` where the trace
-    names no dataset or variable, or `coverage` lacks one of its variables."""
+def reported_through(
+    coverage: CoverageIndex,
+    trace: Mapping[str, Any],
+    *,
+    of: Callable[[Sequence[str]], Sequence[str]] = tuple,
+) -> int | None:
+    """The newest year the datasets of a version with `trace` report for the variables it holds, or
+    those `of` them that are read, whatever years its window asked for
+    (`CoverageIndex.reported_through`). `None` where the trace names no dataset or variable, or
+    `coverage` lacks one of its variables."""
     return coverage.reported_through(
-        variables=[ref for ref, count in resolved_variables(trace) if count != 0],
+        variables=of([ref for ref, count in resolved_variables(trace) if count != 0]),
         provenances=trace_datasets(trace),
     )

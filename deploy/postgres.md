@@ -110,12 +110,13 @@ before the image that serves those routes takes traffic. The Deploy dev
 workflow does that in order (see "Running migrations").
 
 Migration `0053_frame_recipe_preimage.sql` creates
-`datasets.frame_recipe_preimage`, where `datasets-maintenance normalise-recipes` keeps each row it rewrites as it found it and
-`restore-recipes` reads it back. The sweep's dry run writes its pre-images to
+`datasets.frame_recipe_preimage`, where `datasets-maintenance normalise-recipes` and
+`rekey-left-out-recipes` keep each row they rewrite as they found it and
+`restore-recipes` reads it back. A dry run of either writes its pre-images to
 a temporary table, `sweep_frame_recipe_preimage`, which its rolled-back
 transaction drops, so only a run that writes needs the table: the migration
-must be applied before the maintenance job runs `normalise-recipes` without
-`--dry-run` on an image holding the task ([deploy/README.md](README.md), "Recipe
+must be applied before the maintenance job runs either task without
+`--dry-run` on an image holding it ([deploy/README.md](README.md), "Recipe
 migration to schema version 2").
 
 Migrations `0054_reference_gate_reader.sql` and presentation_store's

@@ -147,14 +147,39 @@ def test_a_list_without_a_member_notes_nothing_of_it() -> None:
     assert warnings == []
 
 
+def test_a_total_of_a_list_without_a_member_says_what_it_still_holds() -> None:
+    """The list has nothing to say of the country, and the step that adds it up does."""
+    listed = {
+        "as": "each",
+        "op": "aggregate",
+        "input": "a",
+        "by": ["period", "provider"],
+        "operation": "sum",
+        "leave_out": [{"column": "provider", "values": [_USA]}],
+    }
+    rows = [(provider, _KEN, year, 1.0) for provider in (_IDA, _USA) for year in (2019, 2020)]
+
+    [warning] = _warnings([*rows, (_IDA, _KEN, 2021, 1.0)], [], [_KEN], before=listed)
+
+    assert warning["params"] == {
+        "step": "t",
+        "members": [{"id": _USA, "label": "United States"}],
+        "periods_without_figures": ["2021"],
+        "core_contributors": [{"id": _USA, "label": "United States"}],
+    }
+    assert warning["detail"].startswith("Left out before this step: United States. ")
+
+
 def _warnings(
     rows: list[tuple[str, str, int, float]],
     left_out: list[str],
     recipients: list[str] | None,
+    *,
+    before: dict[str, Any] | None = None,
     **changes: object,
 ) -> list[dict[str, Any]]:
     """The notes on the total of `rows` without the providers `left_out`, over a dataset bound to
-    `recipients`."""
+    `recipients`, or on the total of the step `before`."""
     given = _source(rows, {(_FRA, _NET): range(2010, 2023)}, provider=())
     source = _Dac2a(**{each.name: getattr(given, each.name) for each in fields(given) if each.init})
     if recipients is not None:
@@ -164,11 +189,14 @@ def _warnings(
         "op": "aggregate",
         "by": [] if "period" in changes else ["period"],
         "operation": "sum",
-        "leave_out": [{"column": "provider", "values": left_out}],
+        **({"leave_out": [{"column": "provider", "values": left_out}]} if left_out else {}),
         **changes,
     }
-    evaluation, _, _ = _evaluated(source, total)
-    steps = [{"input": "a", **total}]
+    if before is None:
+        steps = [{"input": "a", **total}]
+    else:
+        steps = [before, {"input": before["as"], **total}]
+    evaluation, _, _ = _evaluated(source, *steps)
     definition = canonical_definition(
         {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": steps}
     )

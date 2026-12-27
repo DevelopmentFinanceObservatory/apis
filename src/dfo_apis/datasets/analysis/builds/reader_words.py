@@ -161,10 +161,11 @@ def totals_cut_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     return text
 
 
-def leave_out_text(params: Mapping[str, Any], *, period: str) -> str:
-    """Who a sum leaves out, and what of them its figures still hold or lack. `period` is what one
-    of its periods is called."""
-    text = f"Left out of this sum: {members_text(params)}."
+def leave_out_text(params: Mapping[str, Any], *, period: str, before: bool = False) -> str:
+    """Who a sum leaves out, or was left out `before` the step, and what of them its figures still
+    hold or lack. `period` is what one of its periods is called."""
+    left_out = "Left out before this step" if before else "Left out of this sum"
+    text = f"{left_out}: {members_text(params)}."
     if contributors := params.get("core_contributors"):
         every = len(contributors) == len(params["members"])
         named = None if every else members_text({"members": contributors})
@@ -174,7 +175,8 @@ def leave_out_text(params: Mapping[str, Any], *, period: str) -> str:
         text += f" {without_figures_text(named, count=len(absent))}"
     if short := params.get("periods_without_figures"):
         text += (
-            f" In {_counted(len(short), period)} the sum covers, a member left out has no figures."
+            f" In {_counted(len(short), period)} {'this step' if before else 'the sum'} covers, a "
+            "member left out has no figures."
         )
     return text
 

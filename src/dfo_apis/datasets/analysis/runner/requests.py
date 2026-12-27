@@ -228,6 +228,7 @@ from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
 from dfo_analysis_engine.run.anchor import ResolvedPeriods
 from dfo_analysis_engine.run.calls import (
     CarriedFacts,
+    LeftOutNames,
 )
 from dfo_analysis_engine.run.evaluate import (
     EvaluatedStep,
@@ -1243,6 +1244,12 @@ class SourceRules[Known](Rules[Known], Protocol):
         `resolved` of the roots the sum reads (`covering.core_contributors`)."""
         ...
 
+    @property
+    def replays(self) -> bool:
+        """Whether the build repeats a version, whose steps were judged when it was first built
+        (`evaluate.REPLAYED`)."""
+        ...
+
     def recorded_covers(
         self, read: Sequence[ResolvedRoot], *, grouped: Collection[str]
     ) -> Covers | None:
@@ -1269,6 +1276,11 @@ class SourceRules[Known](Rules[Known], Protocol):
 
     def root_sums(self, content_version: str) -> tuple[SummedRows, ...]:
         """The rows of the sums that the root of `content_version` is (`policy.Policy.root_sums`)."""
+        ...
+
+    def root_left_out(self, content_version: str, frame: Frame) -> LeftOutNames:
+        """The members that the sums behind the root of `content_version`, read as `frame`, left out
+        (`evaluate.RootFrame.left_out`)."""
         ...
 
 

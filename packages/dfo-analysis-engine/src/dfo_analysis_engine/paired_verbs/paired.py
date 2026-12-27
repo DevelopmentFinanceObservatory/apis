@@ -101,6 +101,7 @@ from dfo_analysis_engine.verbs.compare import (
     held_entities,
     slice_pair,
 )
+from dfo_analysis_engine.verbs.side_read import SideRead
 
 type PairedVerb = Literal["compare", "sum_of"]
 type SliceSide = Literal["left", "right"]
@@ -225,6 +226,7 @@ class PairedResult:
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
 
     @property
     def left_dropped_key_count(self) -> int:
@@ -578,4 +580,16 @@ def _run_paired(
         summed_reporters=summed_sets_of(members),
         reporters_summed=reporters_of(members),
         reporter_cells=reporter_cells,
+        reads=(
+            SideRead(
+                slot="frame_ref",
+                rows=left_rows,
+                names=dict(zip(left_by, data_columns, strict=True)),
+            ),
+            SideRead(
+                slot="right_frame_ref",
+                rows=right_rows,
+                names=dict(zip(right_by, data_columns, strict=True)),
+            ),
+        ),
     )

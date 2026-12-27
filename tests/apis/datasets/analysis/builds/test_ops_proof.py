@@ -151,6 +151,7 @@ def _stored(source: _Frames) -> StoredVersions:
     stored.reading = lambda definition, *, lines: source
     # No input is a calculation, so none is computed again.
     stored.compares, stored.shared = False, Shared()
+    stored.strict_replay = False
     stored.stored_inputs = no_store()
     stored.version = lambda version_id: SimpleNamespace(inputs={})
     stored.asked_for = lambda root, columns, *, without_party_totals: source.read(root)
