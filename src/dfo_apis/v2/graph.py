@@ -5,11 +5,12 @@
 `found`, `ambiguous` or `not_held`. Routes 13 and 14 take no `view=`, which answers `400
 request_invalid` naming the parameter.
 
-`internal_graph_router` serves the two first-party graph operations in the `no-store` class,
+`internal_graph_router` serves the first-party graph operations in the `no-store` class,
 for a caller whose principal holds the `refresh` grant (`service.first_party_route_class`):
 
 - `GET /internal/graph/nodes?id=` answers route 13's batch with each held node's public facts
   in `detail` (`_typed_detail`).
+- `GET /internal/graph/codes?code_system=&name=` resolves code names within one system.
 - `GET /internal/graph/names?name=&expand_members=` answers route 13's lookup over places,
   organisations and groups, each node with its exact `entity_kind` and each name with the
   resolver's full `resolution`, near matches for a name with no match, and the members of a
@@ -143,6 +144,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
 )
 from dfo_data_tools.indexes.entity_resolution.types import (
     PLACE_KINDS,
+    EntityKind,
     Kind,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
@@ -168,6 +170,7 @@ type PageSize = Annotated[int, Query(ge=1, le=500)]
 _PATH = "/v2/graph/node"
 NODES_PATH = "/internal/graph/nodes"
 NAMES_PATH = "/internal/graph/names"
+CODES_PATH = "/internal/graph/codes"
 _RELATIONS: dict[Relation, MembersRelation] = {
     "includes": "members",
     "child": "children",
@@ -530,7 +533,12 @@ no node for is `not_found` there, with the entity kept, and `not_held` on its it
 
 
 async def _lookup(
-    runtime: GraphRuntime, names: list[str], *, typed: bool, expand_members: bool = False
+    runtime: GraphRuntime,
+    names: list[str],
+    *,
+    typed: bool,
+    expand_members: bool = False,
+    code_system: str | None = None,
 ) -> dict[str, Any]:
     def summary(entity: EntityRef) -> dict[str, Any]:
         node = _summary(entity.ref, _kind(entity.kind), entity.label)
@@ -540,9 +548,19 @@ async def _lookup(
             node["entity_kind"] = entity.kind
         return node
 
-    kinds = list(DEFAULT_RESOLVE_KINDS) if typed else [*DEFAULT_RESOLVE_KINDS, "code"]
+    index = get_index()
+    kinds: list[EntityKind] = list(DEFAULT_RESOLVE_KINDS)
+    if code_system is not None:
+        if not index.is_code_system(code_system):
+            raise _invalid("code_system", "Name a code system in the served graph release.")
+        kinds = ["code"]
+    elif not typed:
+        kinds.append("code")
     body = GraphResolveRequest(
-        texts=names, kinds=kinds, expand=["members"] if expand_members else []
+        texts=names,
+        kinds=kinds,
+        code_system=code_system,
+        expand=["members"] if expand_members else [],
     )
     resolved = await run_resolve(runtime.deps, body, policy=runtime.membership, near_matches=typed)
     refs = list(
@@ -553,7 +571,6 @@ async def _lookup(
             if entity is not None
         )
     )
-    index = get_index()
     descriptions = {
         ref: code.definition for ref in refs if (code := index.code_by_dcid(ref)) is not None
     }
@@ -990,11 +1007,14 @@ async def _lookup_response(
     *,
     typed: bool,
     expand_members: bool = False,
+    code_system: str | None = None,
 ) -> Response:
     _check_names(names)
     with _read(cell, classifier=_classify_browse) as runtime:
         async with asyncio.timeout(GRAPH_RESOLVE_TIMEOUT_SECONDS):
-            body = await _lookup(runtime, names, typed=typed, expand_members=expand_members)
+            body = await _lookup(
+                runtime, names, typed=typed, expand_members=expand_members, code_system=code_system
+            )
             return _json(request, body, no_store=typed)
 
 
@@ -1161,7 +1181,7 @@ def _private_response(response: Response) -> Response:
 def internal_graph_router(
     cell: GraphDepsCell, *, principals: Callable[[], Principals]
 ) -> APIRouter:
-    """Typed node lookups, admitting a principal of
+    """Typed node, name, and code lookups, admitting a principal of
     `principals` with the `refresh` grant (`service.first_party_route_class`)."""
     router = APIRouter(route_class=first_party_route_class(principals))
 
@@ -1176,6 +1196,17 @@ def internal_graph_router(
         return await _lookup_response(
             request, cell, name, typed=True, expand_members=expand_members
         )
+
+    @router.get(CODES_PATH, include_in_schema=False)
+    async def get_typed_codes(
+        request: Request,
+        code_system: Annotated[str, Query(min_length=1, max_length=RESOLVE_TEXT_MAX_LENGTH)],
+        name: Annotated[list[str], Query()],
+    ) -> Response:
+        if len(request.query_params.getlist("code_system")) != 1:
+            raise _invalid("code_system", "Send exactly one code system.")
+        _node_id(code_system, "code_system")
+        return await _lookup_response(request, cell, name, typed=True, code_system=code_system)
 
     return router
 

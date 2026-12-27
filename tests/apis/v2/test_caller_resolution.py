@@ -1546,6 +1546,7 @@ _ROUTES = {
     ("GET", "/internal/graph/schema/search"): None,
     ("GET", "/internal/graph/nodes"): None,
     ("GET", "/internal/graph/names"): None,
+    ("GET", "/internal/graph/codes"): None,
     ("GET", "/v/{version_id}"): None,
     ("GET", "/v/{version_id}/data"): None,
 }

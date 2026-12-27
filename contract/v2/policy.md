@@ -60,6 +60,7 @@ Generated from `openapi.yaml` by `policy.py`.
 | `GET /internal/graph/schema/search` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
 | `GET /internal/graph/nodes` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
 | `GET /internal/graph/names` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
+| `GET /internal/graph/codes` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, rate_limited, upstream_error, service_unavailable, deadline_exceeded |
 
 ## Compatibility
 

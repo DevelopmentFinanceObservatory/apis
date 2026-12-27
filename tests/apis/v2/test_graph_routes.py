@@ -53,6 +53,9 @@ from tests.search_catalogue.support import origin_snapshot
 
 _PATH = "/v2/graph/node"
 _SECRET = "graph-fixture-secret"
+_PUBLISH_SECRET = "graph-publish-only-fixture-secret"
+_CODES_PATH = "/internal/graph/codes"
+_CRS_SYSTEM = "CRSPurposeCodeEnum"
 _FIRST_PARTY = {"x-dfo-principal": _SECRET}
 _OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
 _UN_PROPERTY = "unCode"
@@ -143,6 +146,15 @@ def graph_client(
                 "name": ("Kenya",),
                 "description": (_KENYA["description"],),
             },
+            "CRSPurposeCode12220": {"typeOf": (_CRS_SYSTEM,), "name": ("basic health care",)},
+            "CRSPurposeCode11260": {
+                "typeOf": (_CRS_SYSTEM,),
+                "name": ("lower secondary education",),
+            },
+            "CRSPurposeCode11321": {
+                "typeOf": (_CRS_SYSTEM,),
+                "name": ("lower secondary education",),
+            },
             GDP: {"typeOf": ("StatisticalVariable",), "name": ("GDP",)},
             CRS_VARIABLE: {"typeOf": ("StatisticalVariable",), "name": ("Official aid",)},
             _OECD: {"typeOf": ("Source",), "name": ("OECD",)},
@@ -215,7 +227,10 @@ def graph_client(
             )
         ]
     )
-    principals = Principals(header="x-dfo-principal", secrets=((_SECRET, Grant.refresh),))
+    principals = Principals(
+        header="x-dfo-principal",
+        secrets=((_SECRET, Grant.refresh), (_PUBLISH_SECRET, Grant.publish)),
+    )
     v2 = build_v2_app(
         [RouteGroup.GRAPH],
         graph_deps=cell,
@@ -305,8 +320,9 @@ def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
     [
         (NODES_PATH, {"id": "country/KEN"}),
         (NAMES_PATH, {"name": "Kenya"}),
+        (_CODES_PATH, {"code_system": _CRS_SYSTEM, "name": "PHC"}),
     ],
-    ids=["nodes", "names"],
+    ids=["nodes", "names", "codes"],
 )
 @pytest.mark.parametrize(
     "headers", [{}, {"x-dfo-principal": "not-the-secret"}], ids=["none", "wrong"]
@@ -336,6 +352,95 @@ def test_graph_routes_refuse_a_view_naming_the_parameter(graph_client, path, par
     refused = client.get(path, params=params)
     assert refused.status_code == 400, refused.text
     assert (refused.json()["code"], refused.json()["parameter"]) == ("request_invalid", "view")
+
+
+def test_typed_graph_resolves_codes_in_the_requested_system(graph_client) -> None:
+    client, _, _ = graph_client
+    names = ["basic health care", "phc", "lower secondary education", "Kenya"]
+    response = client.get(
+        _CODES_PATH, params={"code_system": _CRS_SYSTEM, "name": names}, headers=_FIRST_PARTY
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert "/api/" not in response.text
+    lookup = response.json()
+    assert lookup["mode"] == "lookup"
+    assert [item["name"] for item in lookup["items"]] == names
+    exact, alias, ambiguous, missing = lookup["items"]
+    for item in (exact, alias):
+        assert (item["status"], item["resolution"]["status"]) == ("found", "found")
+        assert item["node"]["id"] == "CRSPurposeCode12220"
+        assert item["node"]["kind"] == item["node"]["entity_kind"] == "code"
+        assert item["node"]["description"]
+        assert item["resolution"]["entity"] == {
+            "ref": "CRSPurposeCode12220",
+            "kind": "code",
+            "label": "basic health care",
+        }
+        assert item["resolution"]["members"] is None
+    assert exact["resolution"]["matched"] == {"text": "basic health care", "as": "name"}
+    assert alias["resolution"]["matched"] == {"text": "PHC", "as": "alias"}
+    assert (ambiguous["status"], ambiguous["resolution"]["status"]) == ("ambiguous", "ambiguous")
+    assert {choice["id"] for choice in ambiguous["choices"]} == {
+        "CRSPurposeCode11260",
+        "CRSPurposeCode11321",
+    }
+    assert {choice["entity_kind"] for choice in ambiguous["choices"]} == {"code"}
+    assert (missing["status"], missing["resolution"]["status"]) == ("not_held", "not_found")
+    assert isinstance(missing["near_matches"], list)
+
+    other_system = client.get(
+        _CODES_PATH,
+        params={"code_system": "DAC1AidTypeEnum", "name": "basic health care"},
+        headers=_FIRST_PARTY,
+    )
+    assert other_system.status_code == 200, other_system.text
+    assert other_system.json()["items"][0]["resolution"]["status"] == "not_found"
+
+
+def test_typed_graph_codes_require_the_refresh_grant(graph_client) -> None:
+    client, _, _ = graph_client
+    refused = client.get(
+        _CODES_PATH,
+        params={"code_system": _CRS_SYSTEM, "name": "PHC"},
+        headers={"x-dfo-principal": _PUBLISH_SECRET},
+    )
+    assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param({}, id="missing"),
+        pytest.param({"code_system": ""}, id="empty"),
+        pytest.param({"code_system": " "}, id="blank"),
+        pytest.param({"code_system": [_CRS_SYSTEM, _CRS_SYSTEM]}, id="repeated"),
+        pytest.param({"code_system": "CRS purpose"}, id="malformed"),
+        pytest.param({"code_system": "UnknownEnum"}, id="unknown"),
+        pytest.param({"code_system": "country/KEN"}, id="different-kind"),
+        pytest.param({"code_system": "a" * 201}, id="too-long"),
+    ],
+)
+def test_typed_graph_codes_reject_an_invalid_code_system(graph_client, params) -> None:
+    client, _, _ = graph_client
+    refused = client.get(_CODES_PATH, params={**params, "name": "PHC"}, headers=_FIRST_PARTY)
+    assert refused.status_code == 400, refused.text
+    assert (refused.json()["code"], refused.json()["parameter"]) == (
+        "request_invalid",
+        "code_system",
+    )
+
+
+def test_typed_graph_codes_limit_names(graph_client) -> None:
+    client, _, _ = graph_client
+    params = {"code_system": _CRS_SYSTEM}
+    allowed = client.get(_CODES_PATH, params={**params, "name": ["PHC"] * 25}, headers=_FIRST_PARTY)
+    assert allowed.status_code == 200, allowed.text
+    assert len(allowed.json()["items"]) == 25
+    for names in ([], [""], ["a" * 201], ["PHC"] * 26):
+        refused = client.get(_CODES_PATH, params={**params, "name": names}, headers=_FIRST_PARTY)
+        assert refused.status_code == 400, refused.text
+        assert (refused.json()["code"], refused.json()["parameter"]) == ("request_invalid", "name")
 
 
 def test_typed_graph_names_inline_members_on_request(graph_client) -> None:

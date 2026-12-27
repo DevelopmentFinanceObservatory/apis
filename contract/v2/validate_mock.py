@@ -440,6 +440,7 @@ def run_probes(base: str, world: str) -> None:
             f"/internal/presentation/datasets/{sid}/versions/{cv}/drawing",
             "/internal/graph/nodes?id=country/KEN",
             "/internal/graph/names?name=Kenya",
+            "/internal/graph/codes?code_system=CRSPurposeCodeEnum&name=PHC",
         ):
             call("GET", path)
 
