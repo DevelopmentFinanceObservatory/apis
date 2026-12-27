@@ -73,7 +73,9 @@ reservations queue on the total row's lock. A statement waits at most `LOCK_TIME
 and then runs within 50 ms more. Postgres counts a statement's lock wait inside its statement
 timeout, so `STATEMENT_TIMEOUT` is the two together. The store borrows a pooled connection
 within 250 ms (`spend.SPEND_BORROW_TIMEOUT_S`), and under a count's `deadline` no later than
-it. A reservation the store cannot write
+it. A reservation whose lock is not granted in time has written nothing, so it returns its
+connection and tries again, for up to `RESERVE_WAIT_S`: a busy instance can hold the total row
+past one wait. A reservation the store cannot write
 raises `LedgerUnavailable`, `503 model_unavailable`, since a model call runs only with its
 reservation. A count without a model call (`count`, for an answer's parts or a `read-heavy`
 read) that the store cannot write is skipped, and the request is served. A release the store
@@ -108,7 +110,7 @@ from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.timings import phase
-from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +119,10 @@ _LOCK_TIMEOUT_MS = 500
 _STATEMENT_TIMEOUT_MS = 550
 LOCK_TIMEOUT = f"{_LOCK_TIMEOUT_MS}ms"
 STATEMENT_TIMEOUT = f"{_STATEMENT_TIMEOUT_MS}ms"
+# The longest a reservation starts another wait for its locks after its first.
+RESERVE_WAIT_S = 2.0
+# The SQLSTATE of a lock not granted within `LOCK_TIMEOUT`.
+_LOCK_NOT_GRANTED = "55P03"
 # The bound of a correction or a release: a borrow, a lock wait and a statement.
 CLEANUP_BOUND_S = 1.0
 SPEND_CLASS = "spend"
@@ -515,7 +521,8 @@ class SpendLedger:
             CountExhausted: the `answer` count would pass the tier's daily limit.
             SpendExhausted: the share's day, the anonymous hour, or the whole day would pass
                 its ceiling, counting what is spent and what open reservations have.
-            LedgerUnavailable: the store failed or the statement timed out.
+            LedgerUnavailable: the store failed, the statement timed out, or its locks were not
+                granted within `RESERVE_WAIT_S`.
         """
         now = now or datetime.now(UTC)
         amounts = {"spend_micros" if spent else "reserve_micros": max_cost_micros}
@@ -556,12 +563,16 @@ class SpendLedger:
             )
         if parts > 0:
             adds.extend(self._count_adds(caller, parts, day))
-        try:
-            slots = self._add(adds, f"reserving spend of {caller.key!r}", now=now)
-        except _Refused as refused:
-            raise self._refusal(refused, now, share=share) from None
-        except _StoreFailed:
-            raise LedgerUnavailable() from None
+        last_try = time.monotonic() + RESERVE_WAIT_S
+        slots = None
+        while slots is None:
+            try:
+                slots = self._add(adds, f"reserving spend of {caller.key!r}", now=now)
+            except _Refused as refused:
+                raise self._refusal(refused, now, share=share) from None
+            except _StoreFailed as failed:
+                if not failed.lock_not_granted or time.monotonic() >= last_try:
+                    raise LedgerUnavailable() from None
         return Reservation(
             share=share,
             day=day,
@@ -738,7 +749,7 @@ class SpendLedger:
         transaction rolls back. A fault once the statements have run, while the commit is sent,
         raises it with `committing`, since the commit may have landed. The borrow and the block
         count to the request's `ledger` phase (`telemetry.timings.phase`)."""
-        failed = committing = False
+        failed = committing = lock_not_granted = False
         if cleanup:
             deadline = narrowed = time.monotonic() + CLEANUP_BOUND_S
         else:
@@ -764,8 +775,9 @@ class SpendLedger:
         except Exception as exc:
             logger.warning("%s failed: %s", doing, safe_diagnostics(exc))
             failed = True
+            lock_not_granted = extract_sqlstate(exc) == _LOCK_NOT_GRANTED
         if failed:
-            raise _StoreFailed(committing=committing)
+            raise _StoreFailed(committing=committing, lock_not_granted=lock_not_granted)
 
     def _add(
         self,
@@ -857,11 +869,13 @@ class SpendLedger:
 
 class _StoreFailed(Exception):
     """The store failed or a statement timed out. The transaction rolled back, unless the
-    failure came while it committed (`committing`), when it may have committed."""
+    failure came while it committed (`committing`), when it may have committed. A statement whose
+    lock was not granted in time (`lock_not_granted`) wrote nothing."""
 
-    def __init__(self, *, committing: bool = False) -> None:
+    def __init__(self, *, committing: bool = False, lock_not_granted: bool = False) -> None:
         super().__init__()
         self.committing = committing
+        self.lock_not_granted = lock_not_granted
 
 
 def _in_flight(add: _Add, used: Mapping[str, object] | None) -> bool:
