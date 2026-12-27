@@ -848,6 +848,7 @@ def test_a_sum_of_two_donors_aid(
             funds=lambda donor, passer, period: Pays.NOT_KNOWN,
             counts_payment=lambda *asked: False,
             at_one_date=lambda ref: at_one_date(ref, index=index),
+            part_of=index.party_ancestors,
         ),
         single=lambda role, ref: False,
         inside=lambda role, ref, total: False,
