@@ -4582,6 +4582,60 @@
     "type": "object"
    },
    "why": "A schema of the optional `one_year_members` of an analysis answer. No earlier member refers to it."
+  },
+  {
+   "pointer": "/static/deployed/routes/DELETE ~1api~1presentation~1shares~1{share_id}/endpoint",
+   "base": "dfo_apis.presentation.shares.door.delete_share",
+   "head": "dfo_apis.presentation.doors.shares.delete_share",
+   "why": "The public share handler moved to the v1 adapter. The protected importer stays in its own module. The HTTP contract is unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/GET ~1api~1presentation~1share-sample/endpoint",
+   "base": "dfo_apis.presentation.shares.door.read_share_sample",
+   "head": "dfo_apis.presentation.doors.shares.read_share_sample",
+   "why": "The public share handler moved to the v1 adapter. The protected importer stays in its own module. The HTTP contract is unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/GET ~1api~1presentation~1shares~1{share_id}/endpoint",
+   "base": "dfo_apis.presentation.shares.door.read_share",
+   "head": "dfo_apis.presentation.doors.shares.read_share",
+   "why": "The public share handler moved to the v1 adapter. The protected importer stays in its own module. The HTTP contract is unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/GET ~1api~1presentation~1shares~1{share_id}~1history/endpoint",
+   "base": "dfo_apis.presentation.shares.door.read_share_history",
+   "head": "dfo_apis.presentation.doors.shares.read_share_history",
+   "why": "The public share handler moved to the v1 adapter. The protected importer stays in its own module. The HTTP contract is unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/GET ~1api~1presentation~1shares~1{share_id}~1slots~1{slot}/endpoint",
+   "base": "dfo_apis.presentation.shares.door.read_share_slot_card",
+   "head": "dfo_apis.presentation.doors.shares.read_share_slot_card",
+   "why": "The public share handler moved to the v1 adapter. The protected importer stays in its own module. The HTTP contract is unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/GET ~1api~1presentation~1shares~1{share_id}~1slots~1{slot}~1data/endpoint",
+   "base": "dfo_apis.presentation.shares.door.read_share_slot_data",
+   "head": "dfo_apis.presentation.doors.shares.read_share_slot_data",
+   "why": "The public share handler moved to the v1 adapter. The protected importer stays in its own module. The HTTP contract is unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/POST ~1api~1presentation~1shares/endpoint",
+   "base": "dfo_apis.presentation.shares.door.create_share",
+   "head": "dfo_apis.presentation.doors.shares.create_share",
+   "why": "The public share handler moved to the v1 adapter. The protected importer stays in its own module. The HTTP contract is unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/POST ~1api~1presentation~1shares~1{share_id}~1snapshot/endpoint",
+   "base": "dfo_apis.presentation.shares.door.post_share_snapshot",
+   "head": "dfo_apis.presentation.doors.shares.post_share_snapshot",
+   "why": "The public share handler moved to the v1 adapter. The protected importer stays in its own module. The HTTP contract is unchanged."
+  },
+  {
+   "pointer": "/static/deployed/routes/PUT ~1api~1presentation~1shares~1{share_id}/endpoint",
+   "base": "dfo_apis.presentation.shares.door.replace_share",
+   "head": "dfo_apis.presentation.doors.shares.replace_share",
+   "why": "The public share handler moved to the v1 adapter. The protected importer stays in its own module. The HTTP contract is unchanged."
   }
  ],
  "pending": []
