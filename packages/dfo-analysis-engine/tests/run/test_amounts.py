@@ -133,6 +133,7 @@ def _knowing(**known: Any) -> Memberships:
         "funds": lambda donor, passer, period: Pays.NOT_KNOWN,
         "counts_payment": lambda *asked: False,
         "at_one_date": lambda ref: AtOneDate.NO,
+        "part_of": lambda party: (),
     }
     given = {name: known.pop(name) for name in facts if name in known}
     series = SeriesFacts(**{**facts, **given}) if given else None

@@ -533,7 +533,9 @@ def test_a_composite_answer_and_a_version_state_the_same_held_back_runs(
     recorded = manifest["coverage"].get("held_back") or []
     keys = ("kind", "served", "source", "start_year", "end_year")
     assert [{key: run[key] for key in keys} for run in recorded] == expected
-    assert part["coverage"].get("held_back_runs", []) == [
+    stated = part["coverage"].get("held_back_runs", [])
+    assert built["coverage"].get("held_back_runs", []) == stated
+    assert stated == [
         {
             "partial": run["kind"] == "partial",
             "served": run["served"],

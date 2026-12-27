@@ -7,7 +7,8 @@ calculation above it.
 
 A caution about members holds for the rows a calculation reads. A `filter` that names members, or
 keeps a level of place, before any step reads the others leaves the rest out (`readings`), so a caution about only those is
-left out too. A caution of wrong figures passes on with the years that the calculation reads.
+left out too. A caution of wrong figures, or of figures that are not final, passes on with the years
+that the calculation reads.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from dfo_analysis_engine.definition.lines import PARTY_WORDS, Lines
 from dfo_apis.datasets.analysis.builds.measure_changes import MEASURES_MIXED
 from dfo_apis.datasets.analysis.builds.reader_words import DATA, Sides, listed, sentence
 from dfo_apis.datasets.analysis.builds.tree import place_level_columns
+from dfo_apis.datasets.serving.builds import wrong_figures, years_not_final
 from dfo_apis.datasets.serving.builds.facts import (
     CODES_WITHOUT_DATA,
     COUNTRIES_WITH_DATA,
@@ -29,7 +31,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     SERIES_WITHOUT_DATA,
     YEARS_WITHOUT_DATA,
 )
-from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER, of_years
+from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.shared_amounts import AMOUNTS_OVERLAP
 from dfo_apis.datasets.wire.warnings import (
     PLACES_OR_DONORS_OVERLAP,
@@ -112,7 +114,8 @@ def passed_on(
     `own` the cautions of the calculation itself, which none here repeats, and `steps_of` gives
     the steps of an input that is a calculation, and none for any other. `sides` words the inputs,
     `several` are the party columns each has several members of, and `at_level` gives those of some
-    places that sit at a level of place. `years` are those read of each input (`years_read`)."""
+    places that sit at a level of place. `years` are those read of each input (`years_read`), every
+    year for one whose rows do not tell the years they come from."""
     read = readings(definition, lines)
     of_members = readings(_naming_members(definition, cautions, at_level=at_level), lines)
     found: dict[tuple[str, str | None], tuple[dict[str, Any], FindingFacts]] = {}
@@ -125,7 +128,7 @@ def passed_on(
         paired = any("of" in step for step in steps)
         for caution in cautions[name]:
             for stated_there in _apart(caution.warning):
-                if (each := of_years(stated_there, years[name])) is None:
+                if (each := _of_years(stated_there, years[name])) is None:
                     continue
                 # A level of place names no members, so the data of all countries stays all of them.
                 countries = each.get("params", {}).get("reasons") == [COUNTRIES_WITH_DATA]
@@ -165,6 +168,12 @@ def passed_on(
         # A value that adds reporters says already that the rows have several.
         and not (entry["code"] == REPORTERS_COMBINED and REPORTERS_SUMMED in codes)
     ]
+
+
+def _of_years(caution: Warned, years: Collection[int]) -> Warned | None:
+    """`caution` for the figures of `years` alone, `None` where it is about none of them."""
+    kept = wrong_figures.of_years(caution, years)
+    return None if kept is None else years_not_final.of_years(kept, years)
 
 
 def _naming_members(

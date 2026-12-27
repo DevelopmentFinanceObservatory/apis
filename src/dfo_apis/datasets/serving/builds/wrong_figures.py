@@ -19,6 +19,7 @@ from dfo_frame_grammar.frame import Frame
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.serving.builds.facts import FIGURES_KNOWN_WRONG, EntityFields
+from dfo_apis.datasets.serving.builds.years_not_final import year_words
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     WrongTreatment,
@@ -169,17 +170,8 @@ def _labelled(places: WrongYears, fields: EntityFields) -> list[dict[str, Any]]:
 
 
 def _in_words(places: Sequence[Mapping[str, Any]]) -> str:
-    """Each of `places` with its years, three or more in a row as a span: "Albania (2008, 2021 to
-    2023)"."""
-    found = []
-    for place in places:
-        runs = itertools.groupby(enumerate(place["years"]), key=lambda item: item[1] - item[0])
-        words: list[str] = []
-        for _, run in runs:
-            every = [year for _, year in run]
-            words += [f"{every[0]} to {every[-1]}"] if len(every) > 2 else map(str, every)
-        found.append(f"{place['label']} ({', '.join(words)})")
-    return ", ".join(found)
+    """Each of `places` with its years: "Albania (2008, 2021 to 2023)"."""
+    return ", ".join(f"{place['label']} ({year_words(place['years'])})" for place in places)
 
 
 __all__ = [

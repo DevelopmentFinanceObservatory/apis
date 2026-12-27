@@ -131,7 +131,8 @@ def reporters_combined_message(count: int) -> str:
 UNIT_NOT_AS_STATED = "unit_not_as_stated"
 """The warning of a version whose figures are not in the unit that its definition states, or of a
 `/v2` version that puts amounts in several currencies into one figure, where nothing converts them, or
-adds several years of a ratio, whose sum is not in its unit. A build of a new one is refused."""
+adds several years of a ratio or ratios of different wholes, whose sum is no ratio. A build of a new
+one is refused."""
 
 UNIT_NOT_AS_STATED_SEVERITY = "degraded"
 

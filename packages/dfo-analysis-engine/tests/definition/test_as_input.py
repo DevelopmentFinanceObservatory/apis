@@ -71,6 +71,8 @@ def test_lines_read_back_as_written_less_what_the_form_does_not_state(
         bound={},
         broken_down=frozenset(),
         named=frozenset(),
+        members={},
+        wholes={},
     )
     assert as_input(read, depth=depth) == stated
 

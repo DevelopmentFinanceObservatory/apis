@@ -4,7 +4,8 @@ publishes it.
 The caller resolves the version of every input (`doors.worker.v2_jobs`) and records them on the
 job. A build then does this, in order:
 
-1. It reads the versions under the calculation and the lines of each input (`stored_inputs`).
+1. It reads the versions under the calculation and the lines of each input (`stored_inputs`), and
+   refuses a step that adds ratios of different wholes (`tree.refuse_added_wholes`).
 2. It computes a derived input again where the build must know what its rows add up
    (`inputs_again`).
 3. It picks the start of each `growth` that states none (`growth_starts`).
@@ -121,6 +122,7 @@ from dfo_apis.datasets.analysis.builds.summed_roots import summed_whole
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     derived_request,
+    refuse_added_wholes,
 )
 from dfo_apis.datasets.analysis.builds.variable_names import (
     CalculationWords,
@@ -232,7 +234,8 @@ def build_derived(
 
     With `stored_fault`, the refusal of a step that `STORED_FAULTS` names, the build gives the
     stored version that `recorded` is of again. Its units are compared by their cells alone, its
-    years of ratios are added, and it has a warning of what is wrong with it.
+    ratios are added, over years and of different wholes, and it has a warning of what is wrong
+    with it.
 
     Raises:
         AnalysisRefused: `stored_fault`, where the build gives another version.
@@ -247,6 +250,8 @@ def build_derived(
     read_at = began_reading_at(services.store, job)
     stored_inputs.read(version.version_id for version in versions.values())
     lines = stored_inputs.lines(versions)
+    if stored_fault is None:
+        refuse_added_wholes(definition, lines=lines)
     source = StoredVersions(
         stored_inputs=stored_inputs,
         reads=services.reads,
@@ -504,8 +509,9 @@ class DerivedBuild:
         made = self._identified(evaluation)
         if isinstance(made, _Withdrawn):
             return made
-        years = self._years_read(computed)
-        checked = self._checked(evaluation, made, absent=absent, years=years)
+        root_years = self._root_years(computed)
+        years = self._years_read(computed, held=root_years)
+        checked = self._checked(evaluation, made, absent=absent, years=years, root_years=root_years)
         found = findings_of_run(
             evaluation,
             checked,
@@ -717,10 +723,29 @@ class DerivedBuild:
             continuing=self.stored_inputs.continuations(self.inputs.values()),
         )
 
-    def _years_read(self, computed: Computed[FrameFacts]) -> dict[str, frozenset[int]]:
-        """The years that the steps read of each input version."""
-        years = dict.fromkeys(self.input_ids, frozenset[int]())
-        for root, read in years_read(computed.evaluation.tree)[1].items():
+    def _root_years(self, computed: Computed[FrameFacts]) -> dict[int, frozenset[int]]:
+        """The years from the first to the last that the rows of each root name, by its index in the
+        tree. A root whose version records none, or whose rows do not each name a year
+        (`_mixes_years`), has no entry."""
+        held = {}
+        for index, root in enumerate(computed.roots):
+            version_id = root.dataset.content_version
+            span = v2_versions.covered_years(self.source.version(version_id).facts.get("coverage"))
+            if span is not None and not self._mixes_years(version_id):
+                held[index] = frozenset(range(span[0], span[1] + 1))
+        return held
+
+    def _years_read(
+        self, computed: Computed[FrameFacts], *, held: Mapping[int, frozenset[int]]
+    ) -> dict[str, frozenset[int]]:
+        """The years that the steps read of each input version, every year of one whose rows do not
+        tell the years they come from (`_mixes_years`). `held` are those of each root
+        (`_root_years`)."""
+        years = {
+            each: ALL_YEARS if self._mixes_years(each) else frozenset[int]()
+            for each in self.input_ids
+        }
+        for root, read in years_read(computed.evaluation.tree, held=held)[1].items():
             years[computed.roots[root].dataset.content_version] |= read
         return years
 
@@ -728,7 +753,12 @@ class DerivedBuild:
         """Whether the input version, or a calculation it is made from, takes several years together
         or chooses between them, so that its rows do not tell every year they come from."""
         return self.stored_inputs.has_step(
-            version_id, lambda step: step["op"] == "growth" or adds_years(step)
+            version_id,
+            lambda step: (
+                step["op"] == "growth"
+                or adds_years(step)
+                or (step["op"] == "rank" and not step.get("per_period"))
+            ),
         )
 
     def _checked(
@@ -738,6 +768,7 @@ class DerivedBuild:
         *,
         absent: AbsentCodes,
         years: Mapping[str, frozenset[int]],
+        root_years: Mapping[int, frozenset[int]],
     ) -> Checked:
         """What the checks beside the evaluation found."""
         run, version = self.source.run, self.source.version
@@ -753,10 +784,8 @@ class DerivedBuild:
             ),
             before_the_euro=last_years_before(
                 evaluation,
-                inputs=[
-                    (version(each), ALL_YEARS if self._mixes_years(each) else years[each])
-                    for each in self.input_ids
-                ],
+                inputs=[(version(each), years[each]) for each in self.input_ids],
+                held=root_years,
             ),
             cuts=[
                 TotalsLeftOut(name, run.cuts[version_id])

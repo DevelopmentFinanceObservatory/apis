@@ -2,8 +2,10 @@
 them.
 
 `Values` names the kinds, `_MAY` has what each may be used for, and `result` gives the kind that a
-step's result has. A check of a definition reads them for the kinds that `lines.step_lines` carries
-through its steps (`makes`, `uses`), and a build for the calls the engine ran (`call_makes`).
+step's result has. Whether the ratios that a step adds are of one whole depends on the columns it
+adds over, which `lines.Lines.wholes` has. A check of a definition reads them for the kinds that
+`lines.step_lines` carries through its steps (`makes`, `uses`), and a build for the calls the engine
+ran (`call_makes`).
 
 `None` in place of a kind is of values whose definition does not say what they are. No rule here
 bars their use, and the build checks the units of their rows. The engine keeps a record of its own
@@ -30,7 +32,7 @@ class Values(StrEnum):
     RATES = "rates"
     """One measure per another (a `quotient`)."""
     RELATIVE_CHANGES = "relative_changes"
-    """Changes in proportion to the first value (a relative `growth`)."""
+    """Changes in proportion to the first value (a relative `growth`), each of a whole of its own."""
     POSITIONS = "positions"
     """Places in a ranking, 1 being first (a `rank` with `output: "position"`)."""
     POSITION_CHANGES = "position_changes"
@@ -53,14 +55,16 @@ class Use(Enum):
 
     ADD_YEARS = auto()
     ADD_MEMBERS = auto()
+    ADD_WHOLES = auto()
+    """Add ratios of different wholes. No kind may be, and `lines.barred` says which steps do."""
     DIVIDE = auto()
     RANK = auto()
     RELATIVE_CHANGE = auto()
 
 
 _MAY: Mapping[Values, frozenset[Use]] = {
-    Values.AMOUNTS: frozenset(Use),
-    Values.SHARES: frozenset(Use) - {Use.ADD_YEARS},
+    Values.AMOUNTS: frozenset(Use) - {Use.ADD_WHOLES},
+    Values.SHARES: frozenset(Use) - {Use.ADD_WHOLES, Use.ADD_YEARS},
     # A unit of one measure per another adds to nothing, and is no side of another such unit.
     Values.RATES: frozenset({Use.RANK, Use.RELATIVE_CHANGE}),
     Values.RELATIVE_CHANGES: frozenset({Use.ADD_MEMBERS, Use.RANK, Use.RELATIVE_CHANGE}),

@@ -604,6 +604,7 @@ def test_flag_projected_converts_and_marks_a_year_t_projection() -> None:
     assert converted[VALUE_COLUMN].to_pylist()[0] == repr(_PROJECTION_EXPECTED)
     assert record.projected_count == 1
     assert record.projected_examples == ("CurrencyUSD@2019",)
+    assert record.projected_years == (2019,)
 
 
 def test_a_row_with_two_projected_terms_counts_once_and_names_both() -> None:
@@ -874,6 +875,7 @@ def _part_record(**changes: object) -> ConversionRecord:
         fallback_examples=(("KEN", "2020"),),
         projected_count=1,
         projected_examples=("KEN@2025",),
+        projected_years=(2025,),
     )
     return dataclasses.replace(record, **changes)  # type: ignore[arg-type]
 
@@ -885,6 +887,7 @@ def test_merged_record_sums_parts_under_one_recipe_and_table_versions() -> None:
             _part_record(
                 fallback_examples=(("SEN", "2021"),),
                 projected_examples=("SEN@2025",),
+                projected_years=(2019, 2025),
                 rate_omitted=(RateOmission(year=2019, rows=1, keys=("SEN@2019",)),),
             ),
         ]
@@ -894,6 +897,7 @@ def test_merged_record_sums_parts_under_one_recipe_and_table_versions() -> None:
     assert merged.fallback_examples == (("KEN", "2020"), ("SEN", "2021"))
     assert merged.projected_count == 2
     assert merged.projected_examples == ("KEN@2025", "SEN@2025")
+    assert merged.projected_years == (2019, 2025)
     assert merged.rate_omitted == (RateOmission(year=2019, rows=3, keys=("KEN@2019", "SEN@2019")),)
 
 

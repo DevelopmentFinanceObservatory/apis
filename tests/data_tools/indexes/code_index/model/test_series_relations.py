@@ -848,6 +848,7 @@ def test_a_sum_of_two_donors_aid(
             funds=lambda donor, passer, period: Pays.NOT_KNOWN,
             counts_payment=lambda *asked: False,
             at_one_date=lambda ref: at_one_date(ref, index=index),
+            part_of=index.party_ancestors,
         ),
         single=lambda role, ref: False,
         inside=lambda role, ref, total: False,
@@ -946,7 +947,7 @@ def test_a_changed_table_raises_the_version_of_the_rules():
     tables = json.dumps([plain(table) for table in tables], sort_keys=True)
     digest = hashlib.sha256(tables.encode()).hexdigest()[:16]
 
-    assert (SHARED_AMOUNTS_RULES, digest) == (8, "0d0d15b5207248a1"), (
+    assert (SHARED_AMOUNTS_RULES, digest) == (9, "0d0d15b5207248a1"), (
         "raise SHARED_AMOUNTS_RULES, then record it here with the new digest"
     )
 

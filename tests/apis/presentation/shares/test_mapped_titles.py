@@ -9,8 +9,7 @@ import time
 import pytest
 
 from dfo_apis.presentation.shares import mapped_titles, withdrawn_cards
-from dfo_apis.stores.database.definition_rows import DeadlinePassed
-from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.errors import DeadlinePassed
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
@@ -83,7 +82,7 @@ def test_no_payload_is_asked_for_once_the_request_deadline_has_passed(monkeypatc
     connection = _Connection(last=len(statements), after=lambda: late.append(120))
     store = _store(connection)
 
-    with request_deadline(time.monotonic() + 60), pytest.raises(PoolTimeoutError):
+    with request_deadline(time.monotonic() + 60), pytest.raises(DeadlinePassed):
         mapped_titles._readings(store, list(_SHARES.values()))
 
     assert connection.asked == statements

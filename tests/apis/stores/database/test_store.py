@@ -8,12 +8,15 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from types import SimpleNamespace
 
+import pg8000.exceptions
 import pytest
 
 from dfo_apis.stores.database.bounds import TransactionBounds
+from dfo_apis.stores.database.definition_rows import bound_statement
 from dfo_apis.stores.database.errors import (
     DatasetStoreConnectionError,
     DatasetStoreError,
+    DeadlinePassed,
     PoolTimeoutError,
 )
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -149,7 +152,7 @@ def test_a_borrow_from_an_exhausted_pool_ends_at_the_given_deadline(left_s):
     store = LiveDatasetStore(connections=pool, borrow_timeout=30.0)
     with pool.borrow():
         started = time.monotonic()
-        with pytest.raises(PoolTimeoutError), store.transaction(deadline=started + left_s):
+        with pytest.raises(DeadlinePassed), store.transaction(deadline=started + left_s):
             pass
         took = time.monotonic() - started
     assert took < max(left_s, 0) + 0.5
@@ -190,13 +193,88 @@ def test_a_bounded_transaction_gives_each_statement_the_time_left():
 
     sent = len(conn.executed)
     with (
-        pytest.raises(PoolTimeoutError),
+        pytest.raises(DeadlinePassed),
         store.transaction(deadline=time.monotonic() + 0.02, bound_io=True) as tx,
     ):
         time.sleep(0.03)
         tx.execute("SELECT 3")
     assert len(conn.executed) == sent
     assert (conn.commits, conn.rollbacks) == (1, 1)
+
+
+def test_the_borrow_timeout_of_an_exhausted_pool_is_not_the_deadline():
+    pool = ConnectionPool(connect=RecordingConnection, size=1)
+    store = LiveDatasetStore(connections=pool, borrow_timeout=0.02)
+    with (
+        pool.borrow(),
+        pytest.raises(PoolTimeoutError) as raised,
+        store.transaction(deadline=time.monotonic() + 30),
+    ):
+        pass
+    assert not isinstance(raised.value, DeadlinePassed)
+
+
+_CANCELLED = pg8000.exceptions.DatabaseError({"C": "57014"})
+_REFUSED = pg8000.exceptions.DatabaseError({"C": "23505"})
+_SOCKET_CUT = pg8000.exceptions.InterfaceError("network error")
+
+
+@pytest.mark.parametrize(
+    ("fault", "left_s", "bound_io", "raised", "kept"),
+    [
+        (_CANCELLED, 0.02, False, DeadlinePassed, True),
+        (_CANCELLED, 30.0, False, type(_CANCELLED), True),
+        (_REFUSED, 0.02, True, type(_REFUSED), True),
+        (_SOCKET_CUT, 0.02, True, DeadlinePassed, False),
+        (_SOCKET_CUT, 0.02, False, type(_SOCKET_CUT), False),
+    ],
+    ids=["cancelled", "cancelled-early", "refused", "socket-cut", "connection-lost"],
+)
+def test_a_statement_the_deadline_ends_raises_deadline_passed(
+    fault, left_s, bound_io, raised, kept
+):
+    """A fault the deadline did not cause stays as the driver raised it. The pool keeps a
+    connection whose statement the server cancelled, and closes one it lost."""
+
+    def fail(*_: object) -> None:
+        if left_s < 1:
+            time.sleep(left_s + 0.01)
+        raise fault
+
+    conn = RecordingConnection(on_execute=fail)
+    conn._usock = SimpleNamespace(settimeout=lambda _: None)
+    pool = ConnectionPool(connect=lambda timeout=None: conn, size=1)
+    store = LiveDatasetStore(connections=pool)
+
+    with (
+        pytest.raises(raised),
+        store.transaction(deadline=time.monotonic() + left_s, bound_io=bound_io) as tx,
+    ):
+        tx.execute("SELECT 1")
+    assert conn.rollbacks == 1
+    assert conn.closed is not kept
+
+
+def test_a_dial_the_deadline_ends_raises_deadline_passed():
+    def dial(*, timeout: float) -> RecordingConnection:
+        time.sleep(timeout)
+        raise DatasetStoreConnectionError("no answer")
+
+    store = LiveDatasetStore(connections=ConnectionPool(connect=dial, size=1))
+    with (
+        pytest.raises(DeadlinePassed),
+        store.transaction(deadline=time.monotonic() + 0.02, bound_io=True),
+    ):
+        pass
+
+
+def test_a_bound_statement_is_not_cancelled_before_its_deadline(monkeypatch):
+    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
+    conn = RecordingConnection()
+    with LiveDatasetStore(connections=_RecordingConnectionSource(conn)).transaction() as tx:
+        bound_statement(tx, 100.0105)
+    [(_, params)] = conn.executed
+    assert params == ("11ms",)
 
 
 def test_a_given_deadline_cuts_the_borrow_timeout_to_what_it_leaves():

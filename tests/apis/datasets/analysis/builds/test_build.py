@@ -5,6 +5,7 @@ continuations a derived build reads from the versions under its inputs
 from __future__ import annotations
 
 import csv
+import functools
 import io
 from collections.abc import Mapping
 from contextlib import nullcontext
@@ -21,9 +22,11 @@ from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.kernel.memberships import Checked
 from dfo_analysis_engine.refusal import AnalysisRefused, PeriodReversed, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
+from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.contract import warning_params
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis.builds import growth_starts, stored_versions
+from dfo_apis.datasets.analysis.builds.build import DerivedBuild
 from dfo_apis.datasets.analysis.builds.derived_version import derived_facts, unworded
 from dfo_apis.datasets.analysis.builds.findings import (
     TotalsCut,
@@ -42,6 +45,7 @@ from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.builds.version_frames import without_columns
+from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS, years_read
 from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
@@ -2090,3 +2094,97 @@ def test_a_place_with_no_type_is_asked_for_again_and_named_where_it_has_none(bef
         "input": "b" if before else "a",
     }
     assert warning["detail"].startswith("South Sudan is left out, because its level of place")
+
+
+@pytest.mark.parametrize(
+    ("step", "whole"),
+    [
+        ({"op": "growth"}, True),
+        ({"op": "rank"}, True),
+        ({"op": "rank", "per_period": True}, False),
+        ({"op": "filter"}, False),
+    ],
+    ids=["growth", "rank", "rank-of-each-year", "filter"],
+)
+def test_an_input_whose_rows_do_not_tell_their_years_is_read_whole(step, whole):
+    """A filter on 2024 over an input that is a calculation with `step`."""
+    kept = {"column": "time_period", "kind": "category_match", "values": ["2024"]}
+    tree = {
+        "op_spec": {"verb": Verb.FILTER, "parameters": {"predicates": [kept]}},
+        "inputs": {"input": {"root": 0}},
+    }
+    build = SimpleNamespace(
+        input_ids=["cv_a"], stored_inputs=SimpleNamespace(has_step=lambda _, such: such(step))
+    )
+    build._mixes_years = functools.partial(DerivedBuild._mixes_years, build)
+    root = SimpleNamespace(dataset=SimpleNamespace(content_version="cv_a"))
+    computed = SimpleNamespace(evaluation=SimpleNamespace(tree=tree), roots=[root])
+
+    years = DerivedBuild._years_read(cast(Any, build), cast(Any, computed), held={})
+
+    assert years == {"cv_a": ALL_YEARS if whole else {2024}}
+
+
+def _tree(verb: Verb, *children: Mapping[str, Any], **parameters: Any) -> dict[str, Any]:
+    slots = ("frame_ref", "other_ref")
+    return {
+        "op_spec": {"verb": verb, "parameters": parameters},
+        "inputs": dict(zip(slots, children, strict=False)),
+    }
+
+
+_FIRST, _SECOND = {"root": 0}, {"root": 1}
+_SHARED = frozenset(range(2018, 2024))
+_SINCE_2020 = {"column": "time_period", "kind": "ordered_threshold", "op": "gte", "value": "2020"}
+
+
+@pytest.mark.parametrize(
+    ("tree", "years"),
+    [
+        *(
+            pytest.param(_tree(verb, _FIRST, _SECOND), (_SHARED, _SHARED), id=verb)
+            for verb in (
+                Verb.SHARE_OF,
+                Verb.QUOTIENT_OF,
+                Verb.COMPARE,
+                Verb.SUM_OF,
+                Verb.JOIN,
+            )
+        ),
+        pytest.param(
+            _tree(
+                Verb.SHARE_OF,
+                _tree(Verb.FILTER, _FIRST, predicates=[_SINCE_2020]),
+                _tree(Verb.AGGREGATE, _SECOND, group_by=["time_period"]),
+            ),
+            (frozenset(range(2020, 2024)),) * 2,
+            id="share-of-a-total-of-each-year",
+        ),
+        pytest.param(
+            _tree(
+                Verb.SHARE_OF,
+                _tree(Verb.AGGREGATE, _FIRST, group_by=[]),
+                _tree(Verb.AGGREGATE, _SECOND, group_by=[]),
+            ),
+            (ALL_YEARS, ALL_YEARS),
+            id="share-of-totals-over-years",
+        ),
+        pytest.param(_tree(Verb.COMPARE, _FIRST), (ALL_YEARS,), id="two-parts-of-one-input"),
+    ],
+)
+def test_a_step_over_two_sides_reads_only_the_years_that_both_have(tree, years):
+    """Aid of 2016 to 2023 beside a series from 2018 that is projected to 2030."""
+    spans = {"cv_a": (2016, 2023), "cv_b": (2018, 2030)}
+    build = SimpleNamespace(
+        source=SimpleNamespace(
+            version=lambda each: SimpleNamespace(
+                facts={"coverage": {"from": spans[each][0], "to": spans[each][1]}}
+            )
+        ),
+        _mixes_years=lambda _: False,
+    )
+    roots = [SimpleNamespace(dataset=SimpleNamespace(content_version=each)) for each in spans]
+
+    held = DerivedBuild._root_years(cast(Any, build), cast(Any, SimpleNamespace(roots=roots)))
+
+    assert years_read(tree, held=held)[1] == dict(enumerate(years))

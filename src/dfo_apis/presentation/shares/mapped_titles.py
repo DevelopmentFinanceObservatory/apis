@@ -40,12 +40,12 @@ from dfo_apis.presentation.store.v2_component_reads import (
     may_come_from_card,
 )
 from dfo_apis.presentation.store.v2_components import Row, closed_cards, removed_by_operator
-from dfo_apis.stores.database.definition_rows import DeadlinePassed, bound_statement
+from dfo_apis.stores.database.definition_rows import bound_statement
+from dfo_apis.stores.database.errors import DeadlinePassed
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 # The most payload text one statement asks for. A share of a public list can have 10 MiB, and a list
 # has up to 500 of them. A larger payload is asked for alone.
@@ -56,8 +56,6 @@ _PAYLOAD_BYTES = 10 * 1024 * 1024
 # only of small objects takes about 250 MB, and up to 520 MB while it is searched, so two take at
 # most about 1 GB. A batch outlives its connection, so the pool does not limit them.
 _BATCHES_HELD = threading.BoundedSemaphore(2)
-
-_QUERY_CANCELED = "57014"
 
 
 def closed_with_card(
@@ -159,22 +157,17 @@ def _readings(presentation: DatasetStore, shares: Sequence[Row]) -> dict[str, Pa
     once, and a third waits. No statement starts after the request deadline or runs past it.
 
     Raises:
-        DeadlinePassed: the request deadline passed during a statement, just before it, or while a
-            batch waited for its turn.
-        PoolTimeoutError: it passed before the transaction got a connection.
+        DeadlinePassed: the request deadline ended a wait for a connection, a statement or a
+            batch's turn.
+        PoolTimeoutError: no connection freed up within the store's own limit.
     """
     by_id = {cast(str, share["id"]): share for share in shares}
 
     def fetch(sql: str, share_ids: Sequence[str]) -> list[Row]:
         deadline = bounded_deadline(None)
-        try:
-            with presentation.transaction(deadline=deadline) as tx:
-                bound_statement(tx, deadline)
-                return tx.fetch_all(sql, (list(share_ids),))
-        except Exception as exc:
-            if extract_sqlstate(exc) != _QUERY_CANCELED:
-                raise
-            raise DeadlinePassed from None
+        with presentation.transaction(deadline=deadline) as tx:
+            bound_statement(tx, deadline)
+            return tx.fetch_all(sql, (list(share_ids),))
 
     def read(share_id: str, payload: object) -> PayloadReading:
         share = by_id[share_id]

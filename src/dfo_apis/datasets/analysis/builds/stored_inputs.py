@@ -34,16 +34,23 @@ from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.v2_versions import Lineage, Naming, Version
+from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of
+from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.indexes.code_index.model.series_relations import at_one_date
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
+from dfo_data_tools.indexes.code_index.views.additivity import (
+    additive_across_entities,
+    stat_var_five_tuples,
+)
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continued_series_of_trace,
 )
+from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 
 if TYPE_CHECKING:
     from dfo_analysis_engine.definition.lines import Lines
@@ -183,12 +190,71 @@ class StoredInputs:
                     raise InputUnreadable(f"version {version_id} lacks a recorded input")
                 self._lines[key] = line_rules.output_lines(definition, self.lines(below))
             else:
-                self._lines[key] = self._lines_of_base(definition)
+                lines = self._lines_of_base(definition)
+                self._lines[key] = replace(lines, wholes=self._wholes_of(version_id, lines))
         return self._lines[key]
 
     @functools.cached_property
     def _lines_of_base(self) -> Callable[[Mapping[str, Any]], Lines]:
         return _base_lines(base_definitions.variables_between_parties(self.code_index))
+
+    def _wholes_of(self, version_id: str, lines: Lines) -> dict[str, str | None]:
+        """`Lines.wholes` of the base version `version_id`, whose definition gives `lines`: the party
+        columns that name whose whole its ratios are of. It is empty where its values are not known
+        to be ratios, and otherwise has values that do not add up over its parties
+        (`additive_across_entities`): percentages, rates, means, or a variable with a denominator.
+
+        A ratio between two parties is of the whole of one of them, the side that its datasets
+        declare (`DatasetDeclaration.ratio_base_axis`). Where they declare none, it can be of the
+        whole of any party that `lines` name."""
+        if self.code_index is None:
+            return {}
+        version = self.version(version_id)
+        manifest: Mapping[str, Any] = version.manifest or {}
+        trace, profile = manifest.get("trace"), manifest.get("output_profile")
+        definition = manifest.get("definition")
+        if not (
+            isinstance(trace, Mapping)
+            and isinstance(profile, Mapping)
+            and isinstance(definition, Mapping)
+        ):
+            return {}
+        five_tuples = stat_var_five_tuples(
+            self.code_index,
+            resolved_variables(version),
+            identity=definition.get("identity"),
+            stated=stated_five_tuples(trace.get("resolved_stat_vars") or ()),
+        )
+        facets = trace.get("facets") or ()
+        units = {
+            entry["ref"] for entry in facets if entry["axis"] == "unit" and entry["ref"] is not None
+        }
+        if additive_across_entities(five_tuples, units=units) is not False:
+            return {}
+        several = {
+            line_rules.column_word(column["name"])
+            for column in profile["columns"]
+            if (column["distinct"] or 0) > 1
+        }
+        wholes = {
+            word: member
+            for word, member in {**dict.fromkeys(several), **lines.members}.items()
+            if word in line_rules.PARTY_WORDS
+        }
+        declared = [
+            self.code_index.datasets.get(self.code_index.dataset_of(ref))
+            for ref in provenance_refs_of(facets)
+        ]
+        axes = {None if dataset is None else dataset.ratio_base_axis for dataset in declared}
+        axis = axes.pop() if len(axes) == 1 else None
+        divided = all(
+            each is not None
+            and (each.measurement_denominator is not None or each.denominator_unresolved)
+            for each in five_tuples
+        )
+        if axis is None or not divided or (side := ROLES[axis]) not in lines.names:
+            return wholes
+        return {word: member for word, member in wholes.items() if word == side}
 
     def under(self, version_id: str) -> tuple[Version, ...]:
         """`version_id` and every version it was computed from, each once: a version before those
@@ -398,19 +464,17 @@ class StoredInputs:
         }
 
 
-def _base_lines(between_parties: Callable[[str], bool]) -> Callable[[Mapping[str, Any]], Lines]:
+def _base_lines(
+    between_parties: Callable[[str], bool],
+) -> Callable[[Mapping[str, Any]], Lines]:
     """The lines of a base definition. `between_parties` says what a statistical variable is
     observed at (`base_definitions.variables_between_parties`)."""
     aliases = enabled_rules().aliases
-
-    def lines_of(definition: Mapping[str, Any]) -> Lines:
-        return base_definitions.base_lines(
-            definition,
-            between_parties=between_parties,
-            name=lambda word: column_name(word, aliases),
-        )
-
-    return lines_of
+    return functools.partial(
+        base_definitions.base_lines,
+        between_parties=between_parties,
+        name=lambda word: column_name(word, aliases),
+    )
 
 
 @dataclass(frozen=True)

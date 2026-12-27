@@ -42,13 +42,13 @@ def divided_totals(
     `periods`, giving the ratio of the totals of the same periods. A `rank` ranks by that ratio.
 
     `None` where the definition does not say how: no `share` step made the ratios, a filter on
-    anything but the period or a rank chose among them, the step adds the ratios of several
-    members that are each divided by an amount of their own, or the result has more than
-    `most_steps` steps."""
+    anything but the period or a rank chose among them, the step leaves members out, it adds the
+    ratios of several members that are each divided by an amount of their own, or the result has
+    more than `most_steps` steps."""
     steps = {step["as"]: step for step in definition["steps"]}
     step = steps[name]
     share = _share_under(definition, name, whole=True)
-    if share is None:
+    if share is None or step.get("leave_out"):
         return None
     pairs = pairs_of(share.get("by"))
     keyed = share.get("match") == "keyed"

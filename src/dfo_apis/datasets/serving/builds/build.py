@@ -89,6 +89,7 @@ from dfo_apis.datasets.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.datasets.runtime.config import container_memory_limit
 from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
 from dfo_apis.datasets.serving.builds.facts import (
+    Described,
     describe_build,
     frame_refs,
     preview_rows,
@@ -120,6 +121,10 @@ from dfo_apis.datasets.serving.builds.wrong_figures import (
     without_refused,
     wrong_figures_cautions,
     wrong_years,
+)
+from dfo_apis.datasets.serving.builds.years_not_final import (
+    not_final_caution,
+    projected_prices_caution,
 )
 from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
@@ -575,6 +580,7 @@ def _build_version(
     )
     if (caution := other_amounts_caution(requests, shape)) is not None:
         cautions.append(caution)
+    cautions += _not_final_cautions(facts, described=described, result=result)
     cautions += [newer_year_warning(*each, fields=fields) for each in sorted(late)]
     if cautions:
         facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), *cautions]
@@ -602,6 +608,27 @@ def _build_version(
         uncut_versions=uncut_versions,
         cut=cut,
     )
+
+
+def _not_final_cautions(
+    facts: Mapping[str, object], *, described: Described, result: MaterialisationResult
+) -> list[dict[str, object]]:
+    """The warnings of the figures of `result`, with the stored `facts`, that are not final
+    (`years_not_final`)."""
+    coverage = cast("Mapping[str, int | None]", facts["coverage"])
+    records = [each for each in result.member_conversion_records.values() if each is not None]
+    cautions = (
+        not_final_caution(
+            [run.model_dump(mode="json") for run in described.manifest.coverage.held_back or ()],
+            first=coverage["from"],
+            last=coverage["to"],
+        ),
+        projected_prices_caution(
+            result.trace.to_dict(),
+            years={year for record in records for year in record.projected_years},
+        ),
+    )
+    return [caution for caution in cautions if caution is not None]
 
 
 def leave_wrong_figures_out(

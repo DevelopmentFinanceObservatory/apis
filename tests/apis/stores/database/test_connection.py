@@ -24,6 +24,7 @@ from dfo_apis.stores.database.connection import (
 from dfo_apis.stores.database.errors import (
     DatasetStoreConfigError,
     DatasetStoreConnectionError,
+    DeadlinePassed,
     PoolTimeoutError,
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
@@ -408,6 +409,9 @@ class TestDefaultIsBroken:
 
     def test_true_for_dataset_store_connection_error(self):
         assert default_is_broken(DatasetStoreConnectionError("x")) is True
+
+    def test_a_passed_deadline_is_not_broken(self):
+        assert default_is_broken(DeadlinePassed("late")) is False
 
 
 def _refused_dial(sqlstate: str) -> DatasetStoreConnectionError:
