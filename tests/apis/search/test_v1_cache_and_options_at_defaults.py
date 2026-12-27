@@ -25,6 +25,11 @@ from search.engine.region import phase_answer
 from search.engine.response_cache_keys import to_bundle, to_entry
 from tests.apis.search.support._harness import observe_answer
 from tests.apis.search.support._oda_answer import oda_to_kenya as _oda_to_kenya
+from tests.apis.search.test_minted_sources import (
+    _coverage,  # noqa: F401  # fixture
+    _extender_release,  # noqa: F401  # fixture
+    listing,  # noqa: F401  # fixture
+)
 from tests.apis.search.test_part_sources import _source_alternatives
 from tests.apis.search.test_response_cache_flow import READER, _new_cache, make_scope
 from tests.apis.v2.answer.conftest import unchecked_edits  # noqa: F401  # fixture
