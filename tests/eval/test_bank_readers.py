@@ -233,6 +233,164 @@ def test_the_gate_replay_records_a_miss(replay: tuple[Path, Path, int]) -> None:
     ]
 
 
+def test_parser_counter_records_both_hits_and_misses(replay: tuple[Path, Path, int]) -> None:
+    _, _, port = replay
+
+    def count():
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            connection.request("GET", "/eval/reads")
+            response = connection.getresponse()
+            assert response.status == 200
+            return json.loads(response.read())["count"]
+        finally:
+            connection.close()
+
+    assert count() == 0
+    assert _post(port, QUERY).status_code == 200
+    assert _post(port, "broken").status_code == 503
+    assert count() == 2
+
+
+def test_head_instrumentation_counts_the_actual_revision_parser(replay, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from scripts import eval_reader_control
+    from scripts.eval_reader_server import instrument
+
+    store, _, _ = replay
+    server = replay_server(store, port=0, misses=tmp_path / "instrumented-misses")
+    instrument(server)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+    try:
+        monkeypatch.setattr(
+            eval_reader_control,
+            "datetime",
+            SimpleNamespace(now=lambda _: SimpleNamespace(year=2026)),
+        )
+        eval_reader_control.control(store, port)
+        assert _post(port, QUERY).status_code == 200
+        assert _post(port, "broken").status_code == 503
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        connection.request("GET", "/eval/reads")
+        response = connection.getresponse()
+        assert response.status == 200 and json.loads(response.read())["count"] == 3
+        connection.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_native_runner_observes_the_real_replay_server(replay: tuple[Path, Path, int]) -> None:
+    from search.eval.runner import run_v2_cases
+    from tests.eval.test_runner import _case
+
+    _, _, port = replay
+    calls = 0
+
+    async def serve(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            assert _post(port, QUERY).status_code == 200
+        return httpx.Response(200, json={"status": "definite", "parts": []})
+
+    async def run():
+        async def observe(request: httpx.Request) -> httpx.Response:
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            try:
+                connection.request("GET", request.url.path)
+                response = connection.getresponse()
+                return httpx.Response(response.status, content=response.read())
+            finally:
+                connection.close()
+
+        async with (
+            httpx.AsyncClient(transport=httpx.MockTransport(serve)) as client,
+            httpx.AsyncClient(transport=httpx.MockTransport(observe)) as observer,
+        ):
+            return await run_v2_cases(
+                [_case("one"), _case("two")],
+                url="http://app",
+                samples=1,
+                concurrency=2,
+                client=client,
+                observer_url=f"http://127.0.0.1:{port}",
+                observer_client=observer,
+            )
+
+    runs = asyncio.run(run())
+    assert sorted(run.samples[0].parser_calls for run in runs.values()) == [0, 1]
+
+
+def test_v2_eval_guide_proof_requires_a_complete_loaded_index():
+    from dataclasses import dataclass
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+
+    from scripts.eval_v2_app import install_guide_proof
+    from search.engine.deps import SEARCH_DEPS_SLOT
+
+    @dataclass
+    class Index:
+        failed_reads: int
+        may_omit_published_skills: bool = False
+
+    class IndexService:
+        index = Index(failed_reads=0)
+
+        async def ready(self, *, timeout_s):
+            return self.index
+
+    service = IndexService()
+    app = FastAPI()
+    SEARCH_DEPS_SLOT.set(app, SimpleNamespace(skills_index=service))
+    install_guide_proof(app)
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://eval"
+        ) as client:
+            good = await client.get("/internal/eval/guide-index")
+            service.index = Index(failed_reads=1)
+            bad = await client.get("/internal/eval/guide-index")
+            service.index = Index(failed_reads=0, may_omit_published_skills=True)
+            incomplete = await client.get("/internal/eval/guide-index")
+            return good, bad, incomplete
+
+    good, bad, incomplete = asyncio.run(run())
+    assert good.status_code == 200 and good.json()["complete"] is True
+    assert len(good.json()["digest"]) == 64
+    assert bad.status_code == 503
+    assert incomplete.status_code == 503
+
+
+def test_parser_usage_records_success_and_miss_without_the_question(replay, tmp_path):
+    store, _, _ = replay
+    reads = tmp_path / "reads.jsonl"
+    server = replay_server(store, port=0, misses=tmp_path / "other-misses", reads=reads)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        assert _post(port, QUERY).status_code == 200
+        assert _post(port, "broken").status_code == 503
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+    text = reads.read_text()
+    assert QUERY not in text and "broken" not in text
+    rows = [json.loads(line) for line in text.splitlines()]
+    assert len(rows) == 2
+    assert [row["hit"] for row in rows] == [True, False]
+    assert all(row["stage"] == "parser" and len(row["key"]) == 64 for row in rows)
+
+
 # A part with no measure is a target the contract refuses, so the app reads its query
 # through the fallback.
 REFUSED = {"status": 200, "model": MODEL, "route": "fast", "target": {**TARGET, "parts": [{}]}}
@@ -353,3 +511,40 @@ def test_the_app_fallback_replays_from_the_bank_and_records_a_miss(tmp_path: Pat
     assert [json.loads(line) for line in misses.read_text().splitlines()] == [
         {"stage": "fallback", "query": QUERY, "year": 2027, "model": "gemini-fallback-test"}
     ]
+
+
+def test_v2_replay_factory_installs_the_fallback_on_the_v2_only_app(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import contextmanager
+
+    from fastapi import FastAPI
+
+    from dfo_apis import app
+    from search.eval import reader_bank
+
+    calls = []
+    sentinel = FastAPI()
+
+    @contextmanager
+    def fallback(store, *, misses):
+        calls.append((store, misses))
+        yield
+
+    monkeypatch.setenv(reader_bank.STORE_ENV, str(tmp_path / "bank.jsonl"))
+    monkeypatch.setenv(reader_bank.MISSES_ENV, str(tmp_path / "misses.jsonl"))
+    monkeypatch.setattr(reader_bank, "fallback_reads", fallback)
+    monkeypatch.setattr(app, "create_v2_app", lambda: sentinel)
+    monkeypatch.setattr(app, "create_app", lambda **kwargs: pytest.fail("v1 factory called"))
+    from dfo_apis.stores.specs.runtime import opens_new_definitions
+    from scripts.eval_v2_app import replay_v2_app
+
+    for group in ("SERVICE", "DATASETS", "SEARCH"):
+        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
+    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
+    opens_new_definitions.cache_clear()
+    try:
+        assert replay_v2_app() is sentinel
+    finally:
+        opens_new_definitions.cache_clear()
+    assert calls == [(tmp_path / "bank.jsonl", tmp_path / "misses.jsonl")]

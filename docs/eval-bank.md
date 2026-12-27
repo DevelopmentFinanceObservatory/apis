@@ -211,6 +211,35 @@ unverifiable. A catalogue refusal's documented next read can establish its
 scope, and a recognised no-data reason determines its category. Unknown
 reasons and ambiguous evidence remain unverifiable.
 
+### Paired and nightly runs
+
+The paired driver accepts `--api-version 2` to score native Search answers. The
+manually dispatched gate and nightly workflows expose the same choice through
+`native_v2`; their default remains v1. The native paired replay requires a
+complete guide index on each app and checks that its digest stays unchanged.
+It also uses a local reader-bank observer to count parser reads and a dedicated
+`RECORDS_PRINCIPAL` to read complete dataset membership. A missing proof,
+incomplete membership, or missing parser observation remains visible as an
+infrastructure failure or an unverifiable check.
+
+Each replay uses its own checkout's parser and fallback. The head's local driver
+counts calls around that parser, verifies the imported checkout, and checks a
+recorded read and its counter before evaluation starts.
+
+The paired launcher injects a task client that rejects enqueues and lookups.
+This also prevents the Datasets startup sweep. Both sides use temporary
+databases. The driver seeds the unchanged resubmits before starting either
+server. The deployed nightly performs read-only membership checks for those
+in its selected tier before syncing or making any model requests. An absent
+or empty record stops the run and identifies the case.
+
+The deployed nightly does not expose the local replay's guide and parser proofs,
+so those assertions cannot be established there. A parser sample that succeeds
+after a retry also lacks an isolated counter. Do not switch the scheduled gate
+to v2 until a complete baseline and equivalent evidence are available.
+The native nightly runs when it cannot identify the served data build; it does
+not use an uncertain fingerprint to skip evaluation.
+
 ### Native answer recordings
 
 Record into a fresh directory. Use the same version for both steps. A replay

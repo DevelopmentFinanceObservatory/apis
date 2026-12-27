@@ -1,6 +1,16 @@
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -814,129 +814,4 @@
+@@ -339,7 +339,7 @@
+           CHECK_MEMO: ${{ github.base_ref == 'v2' || github.ref == 'refs/heads/v2' }}
+         run: |
+           replay_bank() {
+-            env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" DFO_V2_ANSWER_MEMO="$1" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank"
++            env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" DFO_V2_ANSWER_MEMO="$1" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank" --api-version 2
+           }
+           replay_bank false
+           if [[ "$CHECK_MEMO" == true ]]; then
+@@ -822,131 +822,6 @@
+             exit 1
            fi
 
 -  # Answers the v1 wire of the base commit (see "Compute the base commit") and of this tree,
@@ -130,21 +140,27 @@
 -
    # actionlint (with shellcheck over every run block) and zizmor read the
    # files under .github only. The actionlint image is pinned by digest and
-@@ -982,5 +857,5 @@
+   # zizmor by release, and zizmor runs offline, so the job depends on no
+@@ -990,7 +865,7 @@
+       always() &&
        github.event.pull_request.draft != true &&
        (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
 -    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
 +    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
      runs-on: ubuntu-latest
      timeout-minutes: 5
-@@ -1033,5 +908,5 @@
+     steps:
+@@ -1041,7 +916,7 @@
+   # keeps a failed upload from failing a run whose suite passed.
    record-passed-tree:
      continue-on-error: true
 -    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
 +    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
      if: >-
        github.run_attempt == 1 &&
-@@ -1049,6 +924,5 @@
+       (github.event_name == 'push' || github.base_ref == 'dev' || github.base_ref == 'v2') &&
+@@ -1057,8 +932,7 @@
+       needs.graph_only_install.result == 'success' &&
        needs.package-install.result == 'success' &&
        needs.docker.result == 'success' &&
 -      needs.workflow-lint.result == 'success' &&
@@ -152,6 +168,7 @@
 +      needs.workflow-lint.result == 'success'
      runs-on: ubuntu-latest
      timeout-minutes: 5
+     permissions:
 --- a/.github/workflows/migrations.yml
 +++ b/.github/workflows/migrations.yml
 @@ -353,5 +353,4 @@
@@ -1421,3 +1438,392 @@
 +    surface = search_surface(**kwargs)
      assert not surface.router.routes
      return surface
+--- a/.github/workflows/eval-gate.yml
++++ b/.github/workflows/eval-gate.yml
+@@ -115,11 +115,6 @@
+         required: false
+         default: false
+         type: boolean
+-      native_v2:
+-        description: Run the native v2 gate after its baseline is accepted
+-        required: false
+-        default: false
+-        type: boolean
+
+ permissions:
+   contents: read
+@@ -135,7 +130,7 @@
+   PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+   # The cases to run: core on a pull_request event, the dispatch's choice otherwise.
+   EVAL_SCOPE: ${{ inputs.scope || 'core' }}
+-  EVAL_API_VERSION: ${{ inputs.native_v2 && '2' || '1' }}
++  EVAL_API_VERSION: "2"
+   UV_SYNC_ARGS: --frozen --extra eval --extra api --extra engine --extra datasets --extra graph
+   UV_NO_SYNC: "1"
+   # Both apps bind on Gemini: CI holds no TypeSafe key, and the recorded bind fixtures are
+@@ -523,12 +518,10 @@
+             echo infra > "$out/reason"
+             exit 0
+           fi
+-          if [ "$EVAL_API_VERSION" = 2 ]; then
+-            for db in datasets_head datasets_base; do
+-              DATASET_STORE_DATABASE="$db" DFO_V2_IDENTITY=true \
+-                uv run python scripts/stage_eval_resubmits.py
+-            done
+-          fi
++          for db in datasets_head datasets_base; do
++            DATASET_STORE_DATABASE="$db" DFO_V2_IDENTITY=true \
++              uv run python scripts/stage_eval_resubmits.py
++          done
+
+           # Each app reads raw_text through the parser, replayed from head's
+           # reader bank (corpus/readers.jsonl) by search.eval.reader_bank
+@@ -538,14 +531,9 @@
+           # tree's parser model and fallback, refuses to start on a gap, and
+           # appends every reading the bank lacks to <side>-reader-misses.jsonl.
+           replay() {
+-            if [ "$EVAL_API_VERSION" = 2 ]; then
+-              EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+-                exec uv run python "$driver_dir/eval_reader_server.py" --store "$store" \
+-                serve --port "$1" --misses "$out/$2-reader-misses.jsonl" --queries "$queries"
+-            else
+-              exec uv run python -m search.eval.reader_bank --store "$store" \
+-                serve --port "$1" --misses "$out/$2-reader-misses.jsonl" --queries "$queries"
+-            fi
++            EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
++              exec uv run python "$driver_dir/eval_reader_server.py" --store "$store" \
++              serve --port "$1" --misses "$out/$2-reader-misses.jsonl" --queries "$queries"
+           }
+           wait_for_replay() {
+             for _ in $(seq 1 60); do
+@@ -583,88 +571,54 @@
+             echo infra > "$out/reason"
+             exit 0
+           fi
+-          if [ "$EVAL_API_VERSION" = 2 ]; then
+-            if [ -z "$base_parser_pid" ]; then
+-              echo "::error::The base checkout cannot replay its parser reads."
++          if [ -z "$base_parser_pid" ]; then
++            echo "::error::The base checkout cannot replay its parser reads."
++            echo 3 > "$out/code"
++            echo infra > "$out/reason"
++            exit 0
++          fi
++          for port in "$HEAD_PARSER_PORT" "$BASE_PARSER_PORT"; do
++            if ! uv run python "$driver_dir/eval_reader_control.py" --store "$store" --port "$port"; then
++              echo "::error::A parser replay or its read counter failed its control."
+               echo 3 > "$out/code"
+               echo infra > "$out/reason"
+               exit 0
+             fi
+-            for port in "$HEAD_PARSER_PORT" "$BASE_PARSER_PORT"; do
+-              if ! uv run python "$driver_dir/eval_reader_control.py" --store "$store" --port "$port"; then
+-                echo "::error::A parser replay or its read counter failed its control."
+-                echo 3 > "$out/code"
+-                echo infra > "$out/reason"
+-                exit 0
+-              fi
+-            done
+-          fi
+-
+-          base_app=dfo_apis.app:create_app
+-          if [ -n "$base_replay" ]; then
+-            base_app=search.eval.reader_bank:replay_app
+-          fi
+-          head_app=search.eval.reader_bank:replay_app
+-          if [ "$EVAL_API_VERSION" = 2 ]; then
+-            export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
+-            export DFO_V2_IDENTITY=true
+-            export RECORDS_PRINCIPAL=eval-records-ci-only
+-            export HEAD_PARSER_OBSERVER_URL="http://127.0.0.1:$HEAD_PARSER_PORT"
+-            export BASE_PARSER_OBSERVER_URL="http://127.0.0.1:$BASE_PARSER_PORT"
+-          fi
+-          if [ "$EVAL_API_VERSION" = 2 ]; then
+-            DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \
+-              SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$HEAD_PARSER_PORT" \
+-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/head-reader-misses.jsonl" \
+-              EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+-              uv run python "$driver_dir/eval_v2_app.py" --port "$HEAD_PORT" \
+-              > "$out/head-app.log" 2>&1 &
+-            head_pid=$!
+-            (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
+-              GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+-              SEARCH_PARSER_SERVICE_URL="$base_parser_url" \
+-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/base-reader-misses.jsonl" \
+-              RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" \
+-              EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+-              exec uv run python "$driver_dir/eval_v2_app.py" --port "$BASE_PORT") \
+-              > "$out/base-app.log" 2>&1 &
+-            base_pid=$!
+-          else
+-            DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \
+-              SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$HEAD_PARSER_PORT" \
+-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/head-reader-misses.jsonl" \
+-              uv run uvicorn --factory \
+-              "$head_app" --host 127.0.0.1 --port "$HEAD_PORT" \
+-              > "$out/head-app.log" 2>&1 &
+-            head_pid=$!
+-            (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
+-              GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+-              SEARCH_PARSER_SERVICE_URL="$base_parser_url" \
+-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/base-reader-misses.jsonl" \
+-              RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" exec uv run uvicorn \
+-              --factory "$base_app" --host 127.0.0.1 --port "$BASE_PORT") \
+-              > "$out/base-app.log" 2>&1 &
+-            base_pid=$!
+-          fi
++          done
++
++          export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
++          export DFO_V2_IDENTITY=true
++          export RECORDS_PRINCIPAL=eval-records-ci-only
++          export HEAD_PARSER_OBSERVER_URL="http://127.0.0.1:$HEAD_PARSER_PORT"
++          export BASE_PARSER_OBSERVER_URL="http://127.0.0.1:$BASE_PARSER_PORT"
++          DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \
++            SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$HEAD_PARSER_PORT" \
++            READER_BANK_STORE="$store" READER_BANK_MISSES="$out/head-reader-misses.jsonl" \
++            EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
++            uv run python "$driver_dir/eval_v2_app.py" --port "$HEAD_PORT" \
++            > "$out/head-app.log" 2>&1 &
++          head_pid=$!
++          (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
++            GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
++            SEARCH_PARSER_SERVICE_URL="$base_parser_url" \
++            READER_BANK_STORE="$store" READER_BANK_MISSES="$out/base-reader-misses.jsonl" \
++            RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" \
++            EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
++            exec uv run python "$driver_dir/eval_v2_app.py" --port "$BASE_PORT") \
++            > "$out/base-app.log" 2>&1 &
++          base_pid=$!
+           trap 'kill "$head_pid" "$base_pid" "$head_parser_pid" $base_parser_pid 2>/dev/null || true' EXIT
+
+           # Both surfaces must serve: a Datasets surface that did not mount
+           # would leave every members read a 404.
+           wait_for_app() {
+             for _ in $(seq 1 120); do
+-              if [ "$EVAL_API_VERSION" = 2 ]; then
+-                if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2" &&
+-                  curl -fsS -o /dev/null "http://127.0.0.1:$1/readyz"; then
+-                  # The read control uses head's evaluator against either app.
+-                  GRAPH_RELEASE_URI="$3" EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+-                    uv run python "$driver_dir/eval_v2_app.py" --check-reads --port "$1"
+-                  return $?
+-                fi
+-              else
+-                if curl -fsS -o /dev/null "http://127.0.0.1:$1/api/search/capabilities" &&
+-                  curl -fsS -o /dev/null "http://127.0.0.1:$1/api/datasets/healthz"; then
+-                  return 0
+-                fi
++              if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2" &&
++                curl -fsS -o /dev/null "http://127.0.0.1:$1/readyz"; then
++                # The read control uses head's evaluator against either app.
++                GRAPH_RELEASE_URI="$3" EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
++                  uv run python "$driver_dir/eval_v2_app.py" --check-reads --port "$1"
++                return $?
+               fi
+               if ! kill -0 "$2" 2>/dev/null; then
+                 break
+--- a/.github/workflows/eval-nightly.yml
++++ b/.github/workflows/eval-nightly.yml
+@@ -35,12 +35,6 @@
+ # from the service is a crash (2), which fails the job. An eval the service
+ # refuses measures nothing.
+ #
+-# A scheduled v1 core run skips unless the data the service serves has changed
+-# since the last judged run of either tier. The fingerprint compares the served
+-# release and catalogue from /api/graph/capabilities. If it cannot pin one ID,
+-# it carries forward the last judged ID or uses the pointer for the first run.
+-# Code changes are judged by the weekly full run and by the eval gate.
+-#
+ # Native v2 samples the served release from /v2 and needs proof of the served
+ # origin catalogue to skip. The service document currently omits that build.
+ # Each mode restores its own fingerprint and date of its last judged full run.
+@@ -62,10 +56,6 @@
+         type: choice
+         options: [full, core]
+         default: full
+-      native_v2:
+-        description: Run the native v2 evaluation after its baseline is accepted
+-        type: boolean
+-        default: false
+
+ permissions:
+   contents: read
+@@ -91,10 +81,9 @@
+     runs-on: ubuntu-latest
+     timeout-minutes: 60
+     env:
+-      EVAL_API_VERSION: ${{ inputs.native_v2 && '2' || '1' }}
+-      # Keep the existing v1 restore prefix, which versions the fingerprint format.
+-      NIGHTLY_FINGERPRINT_PREFIX: ${{ inputs.native_v2 && 'nightly-fingerprint-native-v2-' || 'nightly-fingerprint-v2-' }}
+-      NIGHTLY_TREND_FORMAT: ${{ inputs.native_v2 && 'native-v2' || 'v1' }}
++      EVAL_API_VERSION: "2"
++      NIGHTLY_FINGERPRINT_PREFIX: nightly-fingerprint-native-v2-
++      NIGHTLY_TREND_FORMAT: native-v2
+     permissions:
+       contents: read
+       id-token: write
+--- a/scripts/eval_nightly_fingerprint.py
++++ b/scripts/eval_nightly_fingerprint.py
+@@ -158,7 +158,7 @@
+ def main(argv: Sequence[str] | None = None) -> int:
+     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+     parser.add_argument("url", help="the deployed apis service's origin")
+-    parser.add_argument("--api-version", type=int, choices=(1, 2), default=1)
++    parser.add_argument("--api-version", type=int, choices=(1, 2), default=2)
+     args = parser.parse_args(argv)
+     readings = fingerprint(
+         args.url,
+--- a/scripts/eval_paired.py
++++ b/scripts/eval_paired.py
+@@ -1451,7 +1451,7 @@
+         "--api-version",
+         type=int,
+         choices=(1, 2),
+-        default=1,
++        default=2,
+         help="Search API version for both sides",
+     )
+     parser.add_argument("--samples", type=int, default=3, help="samples per case (default 3)")
+--- a/src/search/eval/bank_cli.py
++++ b/src/search/eval/bank_cli.py
+@@ -519,7 +519,7 @@
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("mode", choices=["record", "replay"])
+     parser.add_argument("staged", type=Path)
+-    parser.add_argument("--api-version", type=int, choices=(1, 2), default=1)
++    parser.add_argument("--api-version", type=int, choices=(1, 2), default=2)
+     parser.add_argument(
+         "--case-id",
+         action="append",
+--- a/src/search/eval/reader_bank.py
++++ b/src/search/eval/reader_bank.py
+@@ -43,7 +43,6 @@
+ import asyncio
+ import hashlib
+ import json
+-import os
+ import sys
+ from collections.abc import Collection, Iterable, Mapping
+ from contextlib import AbstractContextManager, suppress
+@@ -60,8 +59,6 @@
+ from search.eval.cases import DEFAULT_CORPUS_DIR
+
+ if TYPE_CHECKING:
+-    from fastapi import FastAPI
+-
+     from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+     from dfo_apis.search.runtime.clients.parser_fallback import FallbackRead
+
+@@ -423,17 +420,6 @@
+
+     print(f"replaying {len(samples)} fallback samples", flush=True)
+     return patch.object(parser_read, "read_with_gemini", read)
+-
+-
+-def replay_app() -> FastAPI:
+-    """The apis app (`dfo_apis.app.create_app`) with the parser fallback replayed from the
+-    bank at ``READER_BANK_STORE`` for the life of the process, appending misses to
+-    ``READER_BANK_MISSES`` (`fallback_reads`). For ``uvicorn --factory``."""
+-    from dfo_apis.app import create_app
+-
+-    store, misses = Path(os.environ[STORE_ENV]), Path(os.environ[MISSES_ENV])
+-    fallback_reads(store, misses=misses).__enter__()
+-    return create_app()
+
+
+ def _check(store: Path, *, queries: list[str], year: int) -> list[str]:
+--- a/src/search/eval/sync.py
++++ b/src/search/eval/sync.py
+@@ -788,7 +788,7 @@
+         "--api-version",
+         type=int,
+         choices=(1, 2),
+-        default=1,
++        default=2,
+         help="Search API version for the nightly",
+     )
+     parser.add_argument("--summary", type=Path, help="write the nightly Markdown summary here")
+--- a/tests/ci/test_eval_gate_workflow.py
++++ b/tests/ci/test_eval_gate_workflow.py
+@@ -247,7 +247,7 @@
+     assert len({spec["key"] for spec in caches.values()}) == 2
+     run = next(step["run"] for step in _steps("run") if step.get("id") == "eval")
+     launches = re.findall(r'RESOLVEKIT_CACHE_DIR="(\$\w+)"', run)
+-    assert launches == ["$HEAD_RESOLVEKIT_DIR", "$BASE_RESOLVEKIT_DIR"] * 2
++    assert launches == ["$HEAD_RESOLVEKIT_DIR", "$BASE_RESOLVEKIT_DIR"]
+
+
+ def test_each_side_checks_and_replays_its_readings_under_its_own_release():
+@@ -275,14 +275,14 @@
+     assert step["env"]["DFO_DATASETS_SURFACE"] == "1"
+     assert "postgres" in _WORKFLOW["jobs"]["run"]["services"]
+     assert migrated == ["datasets_head", "datasets_base"]
+-    assert served == ["datasets_head", "datasets_base"] * 2
++    assert served == ["datasets_head", "datasets_base"]
+     assert run.index('cd "$BASE_DIR" && migrate datasets_base') > 0
+-    assert "/api/datasets/healthz" in run.split("wait_for_app() {")[1].split("\n}")[0]
+-
+-
+-def test_native_gate_is_opt_in_and_observes_each_local_parser():
+-    native = _TRIGGERS["workflow_dispatch"]["inputs"]["native_v2"]
+-    assert native["default"] is False
++    assert "/api/" not in run
++
++
++def test_native_gate_observes_each_local_parser():
++    assert "native_v2" not in _TRIGGERS["workflow_dispatch"]["inputs"]
++    assert _WORKFLOW["env"]["EVAL_API_VERSION"] == "2"
+     step = next(step for step in _steps("run") if step.get("id") == "eval")
+     run = step["run"]
+     assert '"$driver_dir/eval_v2_app.py" --port "$HEAD_PORT"' in run
+@@ -846,7 +846,7 @@
+
+ def test_native_read_proof_uses_head_driver_and_each_apps_release(tmp_path):
+     run = next(step["run"] for step in _steps("run") if step.get("id") == "eval")
+-    launch_and_check = run[run.index("base_app=") : run.index('case "$EVAL_SCOPE" in')]
++    launch_and_check = run[run.index("export DFO_V2_MOUNT_SERVICE") : run.index('case "$EVAL_SCOPE" in')]
+     head, base = tmp_path / "head", tmp_path / "base"
+     for tree in (head, base):
+         (tree / "src").mkdir(parents=True)
+--- a/tests/ci/test_eval_nightly_workflow.py
++++ b/tests/ci/test_eval_nightly_workflow.py
+@@ -40,13 +40,12 @@
+     assert run["env"]["LANGFUSE_PROJECT_ID"] == "${{ vars.LANGFUSE_PROJECT_ID }}"
+
+
+-def test_native_nightly_is_opt_in_and_requires_the_records_credential():
+-    native = _WORKFLOW[True]["workflow_dispatch"]["inputs"]["native_v2"]
+-    assert native["default"] is False
++def test_native_nightly_requires_the_records_credential():
++    assert "native_v2" not in _WORKFLOW[True]["workflow_dispatch"]["inputs"]
+     run = _step("Run the nightly eval")
+     assert run["env"]["RECORDS_PRINCIPAL"] == "${{ secrets.RECORDS_PRINCIPAL }}"
+     job = _WORKFLOW["jobs"]["nightly"]
+-    assert job["env"]["EVAL_API_VERSION"] == "${{ inputs.native_v2 && '2' || '1' }}"
++    assert job["env"]["EVAL_API_VERSION"] == "2"
+     assert '--api-version "$EVAL_API_VERSION"' in _step("anything changed")["run"]
+     assert '--api-version "$EVAL_API_VERSION"' in run["run"]
+
+@@ -692,9 +691,7 @@
+     # One trend history per tier: the two take different cases.
+     restore, save = _step("Restore recent nightly verdicts"), _step("Save recent nightly verdicts")
+     prefix = f"nightly-trend-{tier}-${{{{ env.NIGHTLY_TREND_FORMAT }}}}-"
+-    assert _WORKFLOW["jobs"]["nightly"]["env"]["NIGHTLY_TREND_FORMAT"] == (
+-        "${{ inputs.native_v2 && 'native-v2' || 'v1' }}"
+-    )
++    assert _WORKFLOW["jobs"]["nightly"]["env"]["NIGHTLY_TREND_FORMAT"] == "native-v2"
+     assert restore["with"]["restore-keys"] == prefix
+     assert save["with"]["key"] == restore["with"]["key"]
+     assert save["with"]["key"].startswith(prefix)
+@@ -723,9 +720,7 @@
+ def test_native_fingerprints_and_weekly_full_dates_do_not_share_the_legacy_cache():
+     prefix = "${{ env.NIGHTLY_FINGERPRINT_PREFIX }}"
+     job = _WORKFLOW["jobs"]["nightly"]
+-    assert job["env"]["NIGHTLY_FINGERPRINT_PREFIX"] == (
+-        "${{ inputs.native_v2 && 'nightly-fingerprint-native-v2-' || 'nightly-fingerprint-v2-' }}"
+-    )
++    assert job["env"]["NIGHTLY_FINGERPRINT_PREFIX"] == "nightly-fingerprint-native-v2-"
+     restore = _step("Restore the last judged fingerprint")["with"]
+     save = _step("Save the fingerprint")["with"]
+     assert restore["restore-keys"] == prefix

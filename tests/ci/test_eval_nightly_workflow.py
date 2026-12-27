@@ -40,6 +40,17 @@ def test_the_nightly_writes_its_record_and_names_its_langfuse_project():
     assert run["env"]["LANGFUSE_PROJECT_ID"] == "${{ vars.LANGFUSE_PROJECT_ID }}"
 
 
+def test_native_nightly_is_opt_in_and_requires_the_records_credential():
+    native = _WORKFLOW[True]["workflow_dispatch"]["inputs"]["native_v2"]
+    assert native["default"] is False
+    run = _step("Run the nightly eval")
+    assert run["env"]["RECORDS_PRINCIPAL"] == "${{ secrets.RECORDS_PRINCIPAL }}"
+    job = _WORKFLOW["jobs"]["nightly"]
+    assert job["env"]["EVAL_API_VERSION"] == "${{ inputs.native_v2 && '2' || '1' }}"
+    assert '--api-version "$EVAL_API_VERSION"' in _step("anything changed")["run"]
+    assert '--api-version "$EVAL_API_VERSION"' in run["run"]
+
+
 _NOT_SKIPPED = "steps.decide.outputs.skip != 'true'"
 _ON_DEV = f"${{{{ !cancelled() && {_NOT_SKIPPED} && github.ref == 'refs/heads/dev' }}}}"
 
@@ -182,6 +193,7 @@ def _decide(
     repo: Path,
     *,
     event: str = "schedule",
+    api_version: str = "1",
     tier: str = "core",
     deployed: str | None = None,
     release: str = _RELEASE,
@@ -236,6 +248,7 @@ def _decide(
         "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
         "SEARCH_API_URL": "https://apis.invalid",
         "EVENT": event,
+        "EVAL_API_VERSION": api_version,
         "TIER": tier,
         "EVAL_COMMIT": head,
         "RUN_URL": "https://github.com/o/r/actions/runs/2",
@@ -505,6 +518,7 @@ def test_a_reading_the_script_cannot_take_runs_the_eval_and_saves_nothing(tmp_pa
         "GITHUB_STEP_SUMMARY": str(bad / "summary.md"),
         "SEARCH_API_URL": "https://apis.invalid",
         "EVENT": "schedule",
+        "EVAL_API_VERSION": "1",
         "TIER": "core",
         "EVAL_COMMIT": "abc",
         "RUN_URL": "https://github.com/o/r/actions/runs/2",
@@ -528,7 +542,6 @@ def test_every_eval_step_waits_on_the_decision_and_the_trend_keeps_first_attempt
     assert names.index(decide["name"]) < names.index("Run the nightly eval")
     # Every event restores it: a dispatch carries the last judged ids forward.
     assert "if" not in restore
-    assert restore["with"]["restore-keys"] == "nightly-fingerprint-v2-"
     assert _step("Run the nightly eval")["if"] == f"${{{{ {_NOT_SKIPPED} }}}}"
     later = _STEPS[names.index("Run the nightly eval") + 1 :]
     for step in later:
@@ -552,7 +565,6 @@ def test_only_a_judged_run_on_dev_saves_its_fingerprint():
     )
     assert save["uses"].startswith("actions/cache/save@")
     assert save["with"]["path"] == _step("Restore the last judged fingerprint")["with"]["path"]
-    assert save["with"]["key"].startswith("nightly-fingerprint-v2-${{ github.run_id }}")
 
 
 _TIER_NOW = 20_000 * _DAY
@@ -679,5 +691,46 @@ def test_the_eval_and_its_trend_take_the_tier_the_run_picked():
     assert '--schedule "$TIER"' in compare["run"]
     # One trend history per tier: the two take different cases.
     restore, save = _step("Restore recent nightly verdicts"), _step("Save recent nightly verdicts")
-    assert restore["with"]["restore-keys"] == f"nightly-trend-{tier}-v1-"
-    assert save["with"]["key"].startswith(f"nightly-trend-{tier}-v1-")
+    prefix = f"nightly-trend-{tier}-${{{{ env.NIGHTLY_TREND_FORMAT }}}}-"
+    assert _WORKFLOW["jobs"]["nightly"]["env"]["NIGHTLY_TREND_FORMAT"] == (
+        "${{ inputs.native_v2 && 'native-v2' || 'v1' }}"
+    )
+    assert restore["with"]["restore-keys"] == prefix
+    assert save["with"]["key"] == restore["with"]["key"]
+    assert save["with"]["key"].startswith(prefix)
+
+
+@pytest.mark.parametrize(
+    "served_catalogue",
+    [None, [], ["build-2", _CATALOGUE]],
+    ids=["failed read", "unknown", "disagree"],
+)
+@pytest.mark.parametrize(
+    ("api_version", "skip"), [("1", "true"), ("2", "false")], ids=["legacy", "native"]
+)
+def test_only_legacy_can_skip_with_the_last_judged_catalogue(
+    tmp_path, repo, api_version, skip, served_catalogue
+):
+    _commit(repo, "docs/notes.md")
+    done, outputs = _decide(
+        tmp_path, repo, api_version=api_version, served_catalogue=served_catalogue
+    )
+    assert outputs == {"written": "true", "skip": skip}, done.stdout
+    if api_version == "2":
+        assert "the served origin catalogue is unknown" in done.stdout
+
+
+def test_native_fingerprints_and_weekly_full_dates_do_not_share_the_legacy_cache():
+    prefix = "${{ env.NIGHTLY_FINGERPRINT_PREFIX }}"
+    job = _WORKFLOW["jobs"]["nightly"]
+    assert job["env"]["NIGHTLY_FINGERPRINT_PREFIX"] == (
+        "${{ inputs.native_v2 && 'nightly-fingerprint-native-v2-' || 'nightly-fingerprint-v2-' }}"
+    )
+    restore = _step("Restore the last judged fingerprint")["with"]
+    save = _step("Save the fingerprint")["with"]
+    assert restore["restore-keys"] == prefix
+    assert (
+        restore["key"] == save["key"] == prefix + "${{ github.run_id }}-${{ github.run_attempt }}"
+    )
+    assert restore["path"] == save["path"] == "${{ runner.temp }}/nightly-fingerprint.json"
+    assert 'last="$RUNNER_TEMP/nightly-fingerprint.json"' in _step("Pick the tier")["run"]

@@ -35,27 +35,17 @@ name: Eval nightly
 # from the service is a crash (2), which fails the job. An eval the service
 # refuses measures nothing.
 #
-# A scheduled core run skips the eval unless the data the service serves has
-# changed since the last judged run (exit 0 or 1), of either tier.
-# scripts/eval_nightly_fingerprint.py reads the commit the dev service runs
-# (its x-dfo-commit header), the graph release id and origin catalogue build id
-# their pointers name, and the ones the service serves (data_builds on
-# /api/graph/capabilities); the step adds the commit this run checks out, the
-# eval code, and when a full run last judged. The served ids, not the
-# pointers, are the release and catalogue the run compares and saves: each
-# instance swaps to a new pointer only after a request reaches it, so a build
-# counts as judged once the service serves it. A served id it cannot pin to one
-# value (no read reports an id, or instances disagree) carries the last judged
-# id forward with a warning, or, with none saved, takes the pointer's; while
-# that lasts the core run skips, and the full run judges. The core run goes
-# ahead when the release or catalogue id differs from the saved one, when
-# neither the service, the pointer nor a saved fingerprint names one, or when
-# no fingerprint was saved. A code change alone does not start it: nearly every
-# day changes code the service imports, so code is judged by the full run, and
-# on a pull request by the eval gate. A scheduled core day runs the full tier
-# when no full run has judged in 7 UTC days, so a missed Sunday is made up. A
-# skipped run names the earlier run in its summary. A run on dev that exits 0
-# or 1 saves its fingerprint in the actions cache, nightly-fingerprint-v2-*.
+# A scheduled v1 core run skips unless the data the service serves has changed
+# since the last judged run of either tier. The fingerprint compares the served
+# release and catalogue from /api/graph/capabilities. If it cannot pin one ID,
+# it carries forward the last judged ID or uses the pointer for the first run.
+# Code changes are judged by the weekly full run and by the eval gate.
+#
+# Native v2 samples the served release from /v2 and needs proof of the served
+# origin catalogue to skip. The service document currently omits that build.
+# Each mode restores its own fingerprint and date of its last judged full run.
+# A scheduled core day takes the full tier after 7 UTC days without a judged
+# full run. A run on dev that exits 0 or 1 saves its fingerprint.
 
 on:
   schedule:
@@ -72,6 +62,10 @@ on:
         type: choice
         options: [full, core]
         default: full
+      native_v2:
+        description: Run the native v2 evaluation after its baseline is accepted
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -96,6 +90,11 @@ jobs:
     name: Eval nightly
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      EVAL_API_VERSION: ${{ inputs.native_v2 && '2' || '1' }}
+      # Keep the existing v1 restore prefix, which versions the fingerprint format.
+      NIGHTLY_FINGERPRINT_PREFIX: ${{ inputs.native_v2 && 'nightly-fingerprint-native-v2-' || 'nightly-fingerprint-v2-' }}
+      NIGHTLY_TREND_FORMAT: ${{ inputs.native_v2 && 'native-v2' || 'v1' }}
     permissions:
       contents: read
       id-token: write
@@ -135,8 +134,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-fingerprint.json
-          key: nightly-fingerprint-v2-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: nightly-fingerprint-v2-
+          key: ${{ env.NIGHTLY_FINGERPRINT_PREFIX }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ env.NIGHTLY_FINGERPRINT_PREFIX }}
 
       # A schedule names its cron string and a dispatch its input; anything else
       # fails here, before the eval spends a call. A scheduled core day runs the
@@ -200,7 +199,7 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
             exit 0
           }
-          readings="$(uv run python -m scripts.eval_nightly_fingerprint "$SEARCH_API_URL")" || readings=""
+          readings="$(uv run python -m scripts.eval_nightly_fingerprint "$SEARCH_API_URL" --api-version "$EVAL_API_VERSION")" || readings=""
           if ! jq -e 'type == "object"' <<< "$readings" > /dev/null 2>&1; then
             echo "::warning::Could not fingerprint the deployed service."
             run "no fingerprint for this run."
@@ -247,6 +246,14 @@ jobs:
           echo "written=true" >> "$GITHUB_OUTPUT"
           echo "Fingerprint: $now"
 
+          # v2 does not report the served origin catalogue. A pointer is not proof
+          # that every instance has loaded it, so an unknown served build runs.
+          if [ "$EVAL_API_VERSION" = 2 ]; then
+            ids="$(served "$now" catalogue)"
+            if [ -z "$ids" ] || [ "$(wc -l <<< "$ids" | tr -d ' ')" -ne 1 ]; then
+              run "the served origin catalogue is unknown."
+            fi
+          fi
           if [ "$EVENT" != schedule ]; then run "a $EVENT run never skips."; fi
           if [ "$TIER" != core ]; then run "the scheduled $TIER run never skips."; fi
           if [ -z "$prev" ]; then run "no fingerprint from an earlier judged run."; fi
@@ -266,6 +273,7 @@ jobs:
         id: eval
         if: ${{ steps.decide.outputs.skip != 'true' }}
         env:
+          RECORDS_PRINCIPAL: ${{ secrets.RECORDS_PRINCIPAL }}
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
@@ -286,6 +294,7 @@ jobs:
           summary="$RUNNER_TEMP/nightly.md"
           rc=0
           uv run python -m search.eval.sync --nightly "$SEARCH_API_URL" --tier "$TIER" \
+            --api-version "$EVAL_API_VERSION" \
             --summary "$summary" --records "$RUNNER_TEMP/eval-records" || rc=$?
           echo "code=$rc" >> "$GITHUB_OUTPUT"
           if [ -f "$summary" ]; then
@@ -361,8 +370,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-trend.json
-          key: nightly-trend-${{ steps.tier.outputs.tier }}-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: nightly-trend-${{ steps.tier.outputs.tier }}-v1-
+          key: nightly-trend-${{ steps.tier.outputs.tier }}-${{ env.NIGHTLY_TREND_FORMAT }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-trend-${{ steps.tier.outputs.tier }}-${{ env.NIGHTLY_TREND_FORMAT }}-
 
       - name: Compare nightly pass rates
         id: trend
@@ -393,7 +402,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-trend.json
-          key: nightly-trend-${{ steps.tier.outputs.tier }}-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: nightly-trend-${{ steps.tier.outputs.tier }}-${{ env.NIGHTLY_TREND_FORMAT }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Only a run that judged (0 or 1) stands for its fingerprint. Each run saves
       # under its own key, and the restore step reads the newest.
@@ -402,4 +411,4 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-fingerprint.json
-          key: nightly-fingerprint-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ env.NIGHTLY_FINGERPRINT_PREFIX }}${{ github.run_id }}-${{ github.run_attempt }}

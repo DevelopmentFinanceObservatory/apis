@@ -70,10 +70,10 @@ import sys
 import traceback
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, get_args
+from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 import httpx
 from dfo_evals.langfuse_sink import (
@@ -93,10 +93,10 @@ from langfuse.api import DatasetStatus
 from langfuse.api.core.api_error import ApiError
 from pydantic_evals.reporting import EvaluationReport
 
-from dfo_data_tools.indexes.binding.release import bound_release, release_uri
+from dfo_data_tools.indexes.binding.release import bound_release, current_release, release_uri
 from dfo_data_tools.platform.web.app import COMMIT_HEADER
 from dfo_data_tools.release.serving.service import Release, get_release_service
-from search.eval.apis_auth import apis_auth
+from search.eval.apis_auth import ApisAuthError, apis_auth
 from search.eval.cases import (
     CHECK_NAMES,
     DEFAULT_CORPUS_DIR,
@@ -105,6 +105,7 @@ from search.eval.cases import (
     Tier,
     cases_in_tier,
     expectation_hash,
+    ineligibility,
     load_case_files,
 )
 from search.eval.checks import (
@@ -116,6 +117,7 @@ from search.eval.checks import (
     WireSchema,
     score_with_answer,
 )
+from search.eval.checks.base import MembersRefused
 from search.eval.corpus_dataset import (
     SUITE,
     CaseInputs,
@@ -138,9 +140,12 @@ from search.eval.runner import (
     EVAL_HEADERS,
     SCHEMA_PATH,
     CaseRun,
+    Sample,
     build_request,
     members_door_reader,
+    native_release_mismatch,
     run_cases,
+    run_v2_cases,
 )
 
 if TYPE_CHECKING:
@@ -407,18 +412,36 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
             """Post one case once and score its answer."""
             case, stem = by_id[inputs.case_id]
             state = states[case.id] = NightlyCase(case, stem)
-            runs = await run_cases(
-                [case], url=url, samples=_NIGHTLY_SAMPLES, concurrency=1, gate=gate
-            )
+            if ctx.api_version == 2:
+                runs = await run_v2_cases(
+                    [case],
+                    url=url,
+                    samples=_NIGHTLY_SAMPLES,
+                    concurrency=1,
+                    gate=gate,
+                    observer_url=ctx.parser_observer,
+                )
+            else:
+                runs = await run_cases(
+                    [case], url=url, samples=_NIGHTLY_SAMPLES, concurrency=1, gate=gate
+                )
             state.run = runs[case.id]
+            if ctx.api_version == 2:
+                _check_native_samples(state.run.samples, current_release().release_id)
             modal = state.run.modal
             body = modal.body if modal is not None else {"task_error": state.run.infra_error}
             outputs[(case.id, _TRIAL)] = body
             # The checks read the graph under the bound catalogue and release, so the scoring
             # thread runs in a copy of this context.
             context = contextvars.copy_context()
+            scoring_ctx = ctx.for_case()
+            if scoring_ctx.api_version == 2:
+                scoring_ctx = replace(
+                    scoring_ctx, parser_calls=modal.parser_calls if modal else None
+                )
             state.results = await loop.run_in_executor(
-                scorers, functools.partial(context.run, score_with_answer, case, body, ctx)
+                scorers,
+                functools.partial(context.run, score_with_answer, case, body, scoring_ctx),
             )
             return ScoredAnswer(
                 results=state.results,
@@ -623,7 +646,7 @@ class _InfraError(Exception):
     """A read the run needs before any case failed on infrastructure. ``main`` exits 3."""
 
 
-def _schema(url: str) -> tuple[Any, str]:
+def _schema(url: str, *, api_version: int = 1) -> tuple[Any, str]:
     """The search schema the app at ``url`` serves, and the commit its response names.
 
     The commit is ``unknown`` when the ``x-dfo-commit`` header is absent or empty, or when
@@ -631,7 +654,7 @@ def _schema(url: str) -> tuple[Any, str]:
     """
     try:
         response = httpx.get(
-            f"{url.rstrip('/')}{SCHEMA_PATH}",
+            f"{url.rstrip('/')}{'/v2/openapi.json' if api_version == 2 else SCHEMA_PATH}",
             timeout=_SCHEMA_TIMEOUT_S,
             headers=EVAL_HEADERS,
             auth=apis_auth(),
@@ -643,6 +666,61 @@ def _schema(url: str) -> tuple[Any, str]:
     if not revision or _REVISION_SEPARATOR in revision:
         revision = _UNKNOWN_REVISION
     return response.json(), revision
+
+
+def _check_native_samples(samples: Sequence[Sample], expected: str) -> None:
+    if any(native_release_mismatch(sample, expected) for sample in samples):
+        raise _InfraError("native answer release is missing or differs from the evaluator release")
+
+
+def _check_native_target(url: str, schema: Mapping[str, Any], expected: str) -> None:
+    """Refuse an incompatible target before syncing or spending on questions."""
+    from search.eval.v2_requests import check_native_routes
+
+    if not os.environ.get("RECORDS_PRINCIPAL"):
+        raise _InfraError("RECORDS_PRINCIPAL is required for native membership reads")
+    try:
+        check_native_routes(schema)
+        response = httpx.get(
+            f"{url.rstrip('/')}/v2",
+            timeout=_SCHEMA_TIMEOUT_S,
+            headers=EVAL_HEADERS,
+            auth=apis_auth(),
+        )
+        response.raise_for_status()
+        document = response.json()
+    except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+        raise _InfraError(f"Native service preflight failed: {exc}") from exc
+    if not expected or not isinstance(document, Mapping) or document.get("release") != expected:
+        raise _InfraError("native service release is missing or differs from the evaluator release")
+
+
+def _check_native_resubmits(
+    cases: Mapping[str, Sequence[Case]], *, url: str, release: Release
+) -> None:
+    """Prove that the selected unchanged resubmits have readable native records."""
+    from search.eval.v2_members import members_reader
+    from search.eval.v2_requests import unchanged_base
+
+    read = members_reader(url, principal=os.environ["RECORDS_PRINCIPAL"])
+    with bound_release(release):
+        for file in cases.values():
+            for case in file:
+                if case.door != "dataset_resubmit" or ineligibility(
+                    case, implemented_checks=CHECKS
+                ):
+                    continue
+                dataset = unchanged_base(build_request(case))
+                if dataset is None:
+                    raise _InfraError(f"Native resubmit {case.id} needs an edit before resolution")
+                try:
+                    members = read(dataset, {})
+                except (ApisAuthError, httpx.HTTPError, MembersRefused) as exc:
+                    raise _InfraError(
+                        f"Native resubmit {case.id} ({dataset}) could not read members: {_describe(exc)}"
+                    ) from exc
+                if not members:
+                    raise _InfraError(f"Native resubmit {case.id} ({dataset}) has no members")
 
 
 def _open_release() -> Release:
@@ -671,6 +749,8 @@ def _run_nightly(
     url: str,
     schema: Mapping[str, Any],
     release: Release,
+    *,
+    api_version: Literal[1, 2] = 1,
 ) -> NightlyRun:
     """``nightly`` under the served origin catalogue and ``release``, with live clients."""
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -681,12 +761,20 @@ def _run_nightly(
     # requests they build and the scoring threads inherit both bindings.
     catalogue = get_catalogue_service().snapshot()
     with score_clients() as clients, bound_catalogue(catalogue), bound_release(release):
+        principal = os.environ.get("RECORDS_PRINCIPAL", "")
         ctx = ScoreContext(
-            schema=WireSchema.from_document(schema),
+            schema=WireSchema.from_openapi(schema)
+            if api_version == 2
+            else WireSchema.from_document(schema),
             graph=clients.graph,
             sdmx=clients.sdmx,
             coverage=clients.coverage,
-            members=members_door_reader(url),
+            catalogue=catalogue,
+            api_version=api_version,
+            parser_observer=os.environ.get("NIGHTLY_PARSER_OBSERVER_URL") or None,
+            source_url=url if api_version == 2 else None,
+            records_principal=principal,
+            members=members_door_reader(url) if api_version == 1 else None,
         )
         return nightly(by_file, url=url, ctx=ctx)
 
@@ -696,6 +784,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--corpus-dir", type=Path, default=DEFAULT_CORPUS_DIR)
     parser.add_argument("--nightly", metavar="URL", help="run the nightly on URL")
+    parser.add_argument(
+        "--api-version",
+        type=int,
+        choices=(1, 2),
+        default=1,
+        help="Search API version for the nightly",
+    )
     parser.add_argument("--summary", type=Path, help="write the nightly Markdown summary here")
     parser.add_argument(
         "--records",
@@ -784,8 +879,15 @@ def _nightly_with(
     started_at = datetime.now(UTC)
     try:
         # The app's schema loads first, so an outage of the app reads as one.
-        schema, revision = _schema(args.nightly)
+        schema, revision = (
+            _schema(args.nightly, api_version=2) if args.api_version == 2 else _schema(args.nightly)
+        )
         release = _open_release()
+        # Only the tier's cases run. The sync and the push read every case.
+        cases = cases_in_tier(by_file, args.tier)
+        if args.api_version == 2:
+            _check_native_target(args.nightly, schema, release.release_id)
+            _check_native_resubmits(cases, url=args.nightly, release=release)
         sync_crash: Exception | None = None
         if langfuse is not None:
             try:
@@ -805,8 +907,11 @@ def _nightly_with(
                     unreachable = (
                         f"the dataset sync failed, so the run was not pushed ({_describe(exc)})"
                     )
-        # Only the tier's cases run. The sync and the push read every case.
-        run = _run_nightly(cases_in_tier(by_file, args.tier), args.nightly, schema, release)
+        run = (
+            _run_nightly(cases, args.nightly, schema, release, api_version=2)
+            if args.api_version == 2
+            else _run_nightly(cases, args.nightly, schema, release)
+        )
     except _InfraError as exc:
         print(f"eval infrastructure error: {exc}", file=sys.stderr)
         return _EXIT_INFRA
