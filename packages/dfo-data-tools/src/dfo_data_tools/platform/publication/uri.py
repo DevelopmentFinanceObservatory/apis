@@ -1,6 +1,7 @@
 """Reads and writes artefact bytes for `gs://` and `file://` URIs.
 
-GCS libraries load lazily. `gs://` deployments need `dfo-data-tools[coverage]`.
+GCS libraries load lazily. `gs://` deployments need `dfo-data-tools[coverage]`. One client
+serves every `gs://` call in the process (`_client`).
 Missing paths raise `FileNotFoundError`. Failed conditional writes return
 `False`. Listing a missing prefix returns an empty map, and deleting one is a
 no-op. Serving code reads artefacts. The publishing jobs
@@ -11,15 +12,48 @@ and prune them.
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import os
 import shutil
+import threading
 from pathlib import Path
+from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
+
+if TYPE_CHECKING:
+    from google.cloud import storage
 
 
 class ArtifactUriError(ValueError):
     """Raised for unsupported URI schemes or GCS URIs with no bucket."""
+
+
+_POOL_CONNECTIONS: Final = 16
+"""The connections the client keeps open: a server start reads up to 8 release parts beside
+8 catalogue files."""
+
+_client_lock = threading.Lock()
+
+
+def _client() -> storage.Client:
+    """The process's one storage client, built on the first `gs://` call, so its credentials,
+    token and connections are reused. The lock keeps concurrent first calls from building
+    two. A failed build is not kept."""
+    with _client_lock:
+        return _build_client()
+
+
+@functools.cache
+def _build_client() -> storage.Client:
+    from google.cloud import storage
+    from requests.adapters import HTTPAdapter
+
+    client = storage.Client()
+    # The library has no public setting for the pool size. Its default keeps 10 connections
+    # and closes any read beyond them after use, with a warning for each.
+    client._http.mount("https://", HTTPAdapter(pool_maxsize=_POOL_CONNECTIONS))
+    return client
 
 
 def join_uri(base_uri: str, *parts: str) -> str:
@@ -48,12 +82,10 @@ def _read_gs(*, bucket: str, object_name: str) -> bytes:
     if not bucket:
         raise ArtifactUriError(f"gs:// URI names no bucket (object {object_name!r})")
     from google.api_core.exceptions import NotFound
-    from google.cloud import storage
 
-    client = storage.Client()
-    blob = client.bucket(bucket).blob(object_name)
+    blob = _client().bucket(bucket).blob(object_name)
     try:
-        return blob.download_as_bytes()
+        return blob.download_as_bytes(single_shot_download=True)
     except NotFound as exc:
         raise FileNotFoundError(f"gs://{bucket}/{object_name} does not exist") from exc
 
@@ -80,17 +112,16 @@ def write_uri_bytes(uri: str, data: bytes) -> None:
 def _write_gs(*, bucket: str, object_name: str, data: bytes) -> None:
     if not bucket:
         raise ArtifactUriError(f"gs:// URI names no bucket (object {object_name!r})")
-    from google.cloud import storage
 
-    client = storage.Client()
-    blob = client.bucket(bucket).blob(object_name)
+    blob = _client().bucket(bucket).blob(object_name)
     blob.upload_from_string(data)
 
 
 def download_uri_to_path(uri: str, path: Path) -> None:
-    """Streams the object to `path`, overwriting it, without keeping it in
-    memory. Missing files or objects raise `FileNotFoundError`, and invalid
-    schemes or an empty GCS bucket raise `ArtifactUriError`."""
+    """Writes the object to `path`, overwriting it. A `gs://` object is held in
+    memory until it is written. Missing files or objects raise
+    `FileNotFoundError`, and invalid schemes or an empty GCS bucket raise
+    `ArtifactUriError`."""
     parsed = urlsplit(uri)
     if parsed.scheme == "file":
         shutil.copyfile(parsed.path, path)
@@ -107,12 +138,10 @@ def _download_gs(*, bucket: str, object_name: str, path: Path) -> None:
     if not bucket:
         raise ArtifactUriError(f"gs:// URI names no bucket (object {object_name!r})")
     from google.api_core.exceptions import NotFound
-    from google.cloud import storage
 
-    client = storage.Client()
-    blob = client.bucket(bucket).blob(object_name)
+    blob = _client().bucket(bucket).blob(object_name)
     try:
-        blob.download_to_filename(str(path))
+        blob.download_to_filename(str(path), single_shot_download=True)
     except NotFound as exc:
         raise FileNotFoundError(f"gs://{bucket}/{object_name} does not exist") from exc
 
@@ -172,12 +201,10 @@ def _read_gs_with_generation(*, bucket: str, object_name: str) -> tuple[bytes, s
     if not bucket:
         raise ArtifactUriError(f"gs:// URI names no bucket (object {object_name!r})")
     from google.api_core.exceptions import NotFound
-    from google.cloud import storage
 
-    client = storage.Client()
-    blob = client.bucket(bucket).blob(object_name)
+    blob = _client().bucket(bucket).blob(object_name)
     try:
-        data = blob.download_as_bytes()
+        data = blob.download_as_bytes(single_shot_download=True)
     except NotFound:
         return None
     if blob.generation is None:
@@ -227,10 +254,8 @@ def _write_gs_if_unchanged(
     if not bucket:
         raise ArtifactUriError(f"gs:// URI names no bucket (object {object_name!r})")
     from google.api_core.exceptions import PreconditionFailed
-    from google.cloud import storage
 
-    client = storage.Client()
-    blob = client.bucket(bucket).blob(object_name)
+    blob = _client().bucket(bucket).blob(object_name)
     match = int(expected_generation) if expected_generation is not None else 0
     try:
         blob.upload_from_string(data, if_generation_match=match)
@@ -275,13 +300,11 @@ def _list_file_object_times(path: Path) -> dict[str, float]:
 def _list_gs_object_times(*, bucket: str, prefix: str) -> dict[str, float]:
     if not bucket:
         raise ArtifactUriError(f"gs:// URI names no bucket (prefix {prefix!r})")
-    from google.cloud import storage
 
-    client = storage.Client()
     prefix = prefix.rstrip("/") + "/"
     return {
         blob.name[len(prefix) :]: blob.time_created.timestamp()
-        for blob in client.list_blobs(bucket, prefix=prefix)
+        for blob in _client().list_blobs(bucket, prefix=prefix)
         if blob.time_created is not None
     }
 
@@ -319,13 +342,11 @@ def _list_file_object_generations(path: Path) -> dict[str, tuple[float, str]]:
 def _list_gs_object_generations(*, bucket: str, prefix: str) -> dict[str, tuple[float, str]]:
     if not bucket:
         raise ArtifactUriError(f"gs:// URI names no bucket (prefix {prefix!r})")
-    from google.cloud import storage
 
-    client = storage.Client()
     prefix = prefix.rstrip("/") + "/"
     return {
         blob.name[len(prefix) :]: (blob.time_created.timestamp(), str(blob.generation))
-        for blob in client.list_blobs(bucket, prefix=prefix)
+        for blob in _client().list_blobs(bucket, prefix=prefix)
         if blob.time_created is not None and blob.generation is not None
     }
 
@@ -357,10 +378,8 @@ def _delete_gs_if_unchanged(*, bucket: str, object_name: str, expected_generatio
     if not bucket:
         raise ArtifactUriError(f"gs:// URI names no bucket (object {object_name!r})")
     from google.api_core.exceptions import NotFound, PreconditionFailed
-    from google.cloud import storage
 
-    client = storage.Client()
-    blob = client.bucket(bucket).blob(object_name)
+    blob = _client().bucket(bucket).blob(object_name)
     try:
         blob.delete(if_generation_match=int(expected_generation))
     except (NotFound, PreconditionFailed):
@@ -392,11 +411,9 @@ def _delete_gs_prefix(*, bucket: str, prefix: str) -> None:
     if not bucket:
         raise ArtifactUriError(f"gs:// URI names no bucket (prefix {prefix!r})")
     from google.api_core.exceptions import NotFound
-    from google.cloud import storage
 
-    client = storage.Client()
     prefix = prefix.rstrip("/") + "/"
-    for blob in client.list_blobs(bucket, prefix=prefix):
+    for blob in _client().list_blobs(bucket, prefix=prefix):
         # A concurrent prune of the same build can delete this blob between
         # this listing and this delete -- the docstring's "two prune
         # runs racing the same build is not an error" guarantee, so a

@@ -4,7 +4,8 @@ A full generation-2 collection walks every tracked object, about 1.6 million aft
 startup loads, and stalls the event loop for 250 to 320 ms on whichever request crosses
 the threshold. The loaded catalogues live until a service replaces them, so a collection
 gains nothing from walking them. `freeze_heap` moves them out of the collector's
-generations once the surface lifespans have loaded them.
+generations once the surface lifespans have loaded them. `collection_paused` keeps the collector off
+while a start's loads run, since they create objects that stay and almost no cyclic garbage.
 
 A frozen object in a reference cycle is never collected. A refreeze returns the frozen
 objects to the collector, runs a full collection, and freezes the survivors. It runs on a
@@ -38,6 +39,8 @@ import gc
 import os
 import threading
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Final
 
 FREEZE_HEAP_ENV: Final = "DFO_FREEZE_HEAP"
@@ -56,6 +59,9 @@ freezers = 0
 last_freeze = 0.0
 # A swap on a request path or a cache clear left a refreeze for the next recheck tick.
 due = False
+# Open `collection_paused` blocks, and whether the collector was on when the first opened.
+_pauses = 0
+_resume = False
 
 
 def heap_freeze_enabled() -> bool:
@@ -64,12 +70,31 @@ def heap_freeze_enabled() -> bool:
     return os.environ.get(FREEZE_HEAP_ENV, "true").strip().lower() not in _OFF_VALUES
 
 
+@contextmanager
+def collection_paused() -> Generator[None]:
+    """Keep the automatic collector off for the block, in every thread. The last open block
+    to end turns it on again, however it ends, if it was on when the first one began."""
+    global _pauses, _resume
+    with _lock:
+        if not _pauses:
+            _resume = gc.isenabled()
+            gc.disable()
+        _pauses += 1
+    try:
+        yield
+    finally:
+        with _lock:
+            _pauses -= 1
+            if not _pauses and _resume:
+                gc.enable()
+
+
 def freeze_heap() -> None:
     """Collect the startup garbage, then freeze every surviving object. Each call needs a
     matching `unfreeze_heap`.
 
-    The collector stays enabled during the loads. `gc.freeze` does not need any pairing with
-    `gc.disable`, which the Python docs advise for a process that forks."""
+    The collector is on again by then (`collection_paused`). `gc.freeze` does not need any
+    pairing with `gc.disable`, which the Python docs advise for a process that forks."""
     global freezers
     with _lock:
         freezers += 1

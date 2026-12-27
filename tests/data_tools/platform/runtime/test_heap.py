@@ -1,11 +1,12 @@
-"""Tests the heap freeze's configuration, its freeze count and its due and periodic
-refreezes (`dfo_data_tools.platform.runtime.heap`). `tests/conftest.py` resets the heap state around each
+"""Tests the heap freeze's configuration, its freeze count, its due and periodic
+refreezes, and the collector's pause (`dfo_data_tools.platform.runtime.heap`). `tests/conftest.py` resets the heap state around each
 test."""
 
 from __future__ import annotations
 
 import gc
 import weakref
+from collections.abc import Iterator
 
 import pytest
 
@@ -101,3 +102,27 @@ def test_a_tick_runs_a_refreeze_marked_due_before_the_period() -> None:
 
     assert evicted() is None
     assert _heap_frozen()
+
+
+@pytest.fixture
+def _collector_restored() -> Iterator[None]:
+    was_on = gc.isenabled()
+    yield
+    (gc.enable if was_on else gc.disable)()
+
+
+@pytest.mark.usefixtures("_collector_restored")
+@pytest.mark.parametrize("was_on", [True, False])
+def test_a_pause_gives_back_the_collector_as_it_found_it(was_on: bool) -> None:
+    """Nested pauses end with the outer one, and an exception ends one as a return does."""
+    (gc.enable if was_on else gc.disable)()
+
+    with heap.collection_paused():
+        with pytest.raises(ValueError, match="inner"), heap.collection_paused():
+            raise ValueError("inner")
+        assert not gc.isenabled()
+    assert gc.isenabled() is was_on
+
+    with pytest.raises(ValueError, match="outer"), heap.collection_paused():
+        raise ValueError("outer")
+    assert gc.isenabled() is was_on
