@@ -1741,6 +1741,32 @@ def test_a_share_of_aid_by_sector_is_known_to_be_one(kept, of_changes, sectors, 
     assert amounts.part_of_no_whole(share, memberships=_knowing_series(every_series)) == Checked()
 
 
+@pytest.mark.parametrize("recipient", [_DEVELOPING, _KENYA])
+@pytest.mark.parametrize(
+    ("donors", "less", "whole"),
+    [((_DAC,), _US, _DAC), ((_DAC,), _US, _OFFICIAL), (_DONORS, _US, _DAC)],
+    ids=["a-donor", "of-another-group", "of-those-added"],
+)
+def test_the_change_of_a_total_less_a_donor_is_in_that_of_the_total(
+    donors, less, whole, recipient, sectors, every_series
+):
+    every = _share_of(
+        _cells(sectors, donors, (recipient,)),
+        _cells(sectors, (whole,), (recipient,)),
+        of_changes=True,
+    )
+    alone = _cells(sectors, (less,), (recipient,))
+    away = _share_of(alone, alone, of_changes=True)
+    left = (
+        *(every.parts or ()),
+        *(dataclasses.replace(each, taken=not each.taken) for each in away.parts or ()),
+    )
+    divisors = tuple(dataclasses.replace(each, counted=left) for each in every.divisors)
+    share = dataclasses.replace(every, parts=left, divisors=divisors)
+
+    assert amounts.part_of_no_whole(share, memberships=_knowing_series(every_series)) == Checked()
+
+
 @pytest.mark.parametrize(
     ("without", "fault", "lacking"),
     [

@@ -2476,6 +2476,11 @@ def _aid_in(*held: tuple[str, str], years: Sequence[str] = ("2019", "2021")) -> 
     return _amounts_of(*((*each, year) for year in years for each in held))
 
 
+def _only_by_year(place: str, *, series: str = "Total") -> dict[str, Any]:
+    kept = _kept(_ROOT, "stat_var", f"dcid:{series}")
+    return _by_year(_kept(kept, "observationAbout", place))
+
+
 _KENYA_2021, _KENYA_2019 = ("Total", _K, "2021"), ("Total", _K, "2019")
 _OF_NIGERIA = [("Total", _N, year) for year in ("2019", "2021")]
 _TWO_CHANGES = _share_by_gender(
@@ -2525,38 +2530,75 @@ def test_a_share_of_a_change_is_asked_for_each_of_its_years(part, whole, fault, 
     assert ((*found.refs, found.period) if found and found.lacking else None) == lacking
 
 
-def _change_between(place: str, start: str | None, end: str) -> tuple[CountedRows, ...]:
+@pytest.mark.parametrize(
+    "whole", [_only_by_year(_A), _only_by_year(_W)], ids=["its-total", "the-world"]
+)
+@pytest.mark.parametrize("member", [("Total", _K), ("Health", _A)], ids=["a-place", "a-series"])
+@pytest.mark.parametrize("first", ["less", "change"])
+def test_a_total_less_a_member_changes_within_the_change_of_the_total(whole, member, first):
+    def change(tree: Any) -> dict[str, Any]:
+        return _changed(tree, "2019", "2021")
+
+    total, less = _only_by_year(_A), _only_by_year(member[1], series=member[0])
+    part = (
+        change(_step("compare", less, total, on=[_BY_GENDER]))
+        if first == "less"
+        else _step("compare", change(less), change(total), on=[_BY_GENDER])
+    )
+    data = _aid_in(*((series, place) for series in ("Total", "Health") for place in (_W, _A, _K)))
+    found = _run(_share_by_gender(part, change(whole)), data, **_SINGLE, relate=_related)
+
+    assert found.part_of_no_whole == Checked()
+
+
+def _change_between(
+    place: str, start: str | None, end: str, *, first: str = "Total"
+) -> tuple[CountedRows, ...]:
+    """The amount of `end` less that of `start`, of the series `first`."""
     row = pa.array([0], pa.int32())
     return tuple(
         CountedRows(
             source=pa.table(
-                {"stat_var": ["dcid:Total"], "observationAbout": [place], "time_period": [period]}
+                {
+                    "stat_var": [f"dcid:{series}"],
+                    "observationAbout": [place],
+                    "time_period": [period],
+                }
             ),
             rows=row,
             values=row,
             sides=row,
             taken=taken,
         )
-        for period, taken in ((end, False), (start, True))
+        for series, period, taken in (("Total", end, False), (first, start, True))
         if period is not None
     )
 
 
 @pytest.mark.parametrize(
-    ("start", "taken", "fault"),
+    ("start", "taken", "first", "fault"),
     [
-        ("2019", "2019", None),
-        ("2019/2020", "2019/2020", None),
-        ("2019", "2018/2019", _PARTLY),
-        ("2019", "2019/2021", _UNKNOWN),
-        ("2019/2021", "2019/2021", _UNKNOWN),
-        ("2019", None, None),
+        ("2019", "2019", "Total", None),
+        ("2019/2020", "2019/2020", "Total", None),
+        ("2019", "2018/2019", "Total", _UNKNOWN),
+        ("2019", "2019/2021", "Total", _UNKNOWN),
+        ("2019/2021", "2019/2021", "Total", _UNKNOWN),
+        ("2019", None, "Total", None),
+        ("2019", "2019", "Survey", _UNKNOWN),
     ],
-    ids=["a-year", "a-span", "a-longer-start", "to-the-end", "both-to-the-end", "no-start"],
+    ids=[
+        "a-year",
+        "a-span",
+        "a-longer-start",
+        "to-the-end",
+        "both-to-the-end",
+        "no-start",
+        "a-start-not-known",
+    ],
 )
-def test_what_a_whole_takes_away_is_of_a_part_where_their_periods_meet(start, taken, fault):
+def test_what_a_whole_takes_away_is_of_a_part_where_their_periods_meet(start, taken, first, fault):
     row = pa.array([0], pa.int32())
-    part = _change_between(_K, start, "2021")
+    part = _change_between(_K, start, "2021", first=first)
     whole = Divisors(
         parts=_change_between(_W, taken, "2021"),
         sums=row,
@@ -2615,7 +2657,8 @@ def _wrong_share(
     part: Mapping[str, _Counted], whole: Mapping[str, _Counted], checked: Checked[PartOfNoWhole]
 ) -> str | None:
     """What is wrong with `checked` by the parts of every series in every country and year, given
-    what each value of the two adds and takes away."""
+    what each value of the two adds and takes away. What a value adds back of an amount it takes away
+    is of neither in a year that the whole only takes away."""
     refusable = set()
     sound = True
     for value in part:
@@ -2625,9 +2668,11 @@ def _wrong_share(
             for sign in (1, -1)
         )
         mine, theirs, away = _atoms_of(counted), _atoms_of(held), _atoms_of(taken)
+        gone = {year for *_, year in away} - {year for *_, year in theirs}
+        mine -= {atom for atom in mine & _atoms_of(less) if atom[-1] in gone}
         sound = sound and mine <= theirs - away
         if held and taken:
-            years = {year for *_, year in counted}
+            years = {year for *_, year in mine}
             starts = _atoms_of([box for box in less if box[-1] not in years])
             sound = sound and starts <= away - theirs
         if not mine & theirs:

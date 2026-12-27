@@ -2914,7 +2914,9 @@ class ShareCheck:
         best: PartOfNoWhole | None = None
         cut: Cut | None = None
         try:
-            for part, whole, within in self._shares(*self._sides()[::2]):
+            counted, less, wholes = self._sides()
+            counted = counted.of(array_kernel("invert", self._put_back(counted, less, wholes)))
+            for part, whole, within in self._shares(counted, wholes):
                 if not (whole.added or whole.in_doubt):
                     cut = Cut.LASTING
                     continue
@@ -2923,8 +2925,8 @@ class ShareCheck:
                     return Checked(found)
                 best = best or found
             if best is None and _any_marked(self._search, _TAKEN):
-                for part, whole, _ in self._shares(*self._starts()):
-                    best = self._of_share(part, whole, within=True)
+                for part, whole, within in self._shares(*self._starts(counted, less, wholes)):
+                    best = self._of_share(part, whole, within=within, start=True)
                     if best is not None:
                         break
         except _CutShort as short:
@@ -2940,15 +2942,11 @@ class ShareCheck:
         if self._steps > _MOST_STEPS:
             raise _CutShort(Cut.LASTING)
 
-    def _sides(self, *, turned: bool = False) -> tuple[_Search, _Search, _Search]:
-        """What the parts add, what they take away, and the amounts of their wholes. With `turned`,
-        what is taken away counts as added and the reverse."""
+    def _sides(self) -> tuple[_Search, _Search, _Search]:
+        """What the parts add, what they take away, and the amounts of their wholes."""
         columns = [_CELL, _TAKEN, _DOUBT, *self._names]
         search = replace(self._search, codes=self._search.codes.select(columns))
         taken = array_kernel("not_equal", search.column(_TAKEN), 0)
-        if turned:
-            taken = array_kernel("invert", taken)
-            search = search.with_column(_TAKEN, taken.cast(pa.int32()))
         of_whole = array_kernel("greater_equal", search.column(_CELL), self._above)
         return (
             search.of(array_kernel("invert", array_kernel("or_", taken, of_whole))),
@@ -2956,17 +2954,28 @@ class ShareCheck:
             search.of(of_whole),
         )
 
-    def _starts(self) -> tuple[_Search, _Search]:
+    def _put_back(self, part: _Search, less: _Search, whole: _Search) -> pa.Array:
+        """Which amounts a `part` adds back of a larger one in `less`, which it takes away, where its
+        whole takes something away in that period and adds nothing. A change of a total less a member
+        adds the member's first year back so, and `_starts` compares the total."""
+        mine = self._in_whole(part)
+        taken = array_kernel("not_equal", whole.column(_TAKEN), 0)
+        there = self._meets(mine, whole.of(taken))
+        added = self._meets(mine, whole.of(array_kernel("invert", taken)))
+        rows = row_numbers(part.codes.num_rows).filter(array_kernel("and_not", there, added))
+        return self._surely_inside(part, rows, less)
+
+    def _starts(self, part: _Search, less: _Search, whole: _Search) -> tuple[_Search, _Search]:
         """The parts and the wholes with the signs turned, where a whole both adds some and takes
-        some away. Of the parts there is what they take away in a period of which they add nothing:
-        what a part takes away from amounts of its own period leaves less of them to be in the
-        whole."""
-        part, added, whole = self._sides(turned=True)
-        part = part.of(array_kernel("invert", self._meets(part, added)))
+        some away. Of the parts there is what they take away, `less`, in a period of which they add
+        nothing in `part`: what a part takes away from amounts of its own period leaves less of them
+        to be in the whole."""
+        less = less.of(array_kernel("invert", self._meets(less, part)))
         both = _on_several(whole.column(_CELL), whole.column(_TAKEN))
         cells = whole.column(_CELL).filter(both).unique()
-        read = array_kernel("is_in", self._in_whole(part).column(_CELL), value_set=cells)
-        return part.of(read), whole
+        read = array_kernel("is_in", self._in_whole(less).column(_CELL), value_set=cells)
+        turned = array_kernel("equal", whole.column(_TAKEN), 0).cast(pa.int32())
+        return less.of(read), whole.with_column(_TAKEN, turned)
 
     def _in_whole(self, part: _Search) -> _Search:
         """`part` with the cell of its whole in place of its own."""
@@ -3028,24 +3037,29 @@ class ShareCheck:
 
     def _held_at_once(self, part: _Search, whole: _Search) -> pa.Array:
         """Which amounts of `part` their whole surely has, being inside one it adds with nothing
-        taken away in a period that meets theirs. First those equal to one, for which nothing is
-        asked of the memberships, then those of a place or a party inside that of one and alike in
-        all else, and then those of a series inside its own as well."""
+        taken away in a period that meets theirs."""
         taken = array_kernel("not_equal", whole.column(_TAKEN), 0)
         sure = array_kernel("equal", whole.column(_DOUBT), 0)
+        rows = row_numbers(part.codes.num_rows)
+        rows = rows.filter(array_kernel("invert", self._meets(part, whole.of(taken))))
+        return self._surely_inside(part, rows, whole.of(array_kernel("and_not", sure, taken)))
+
+    def _surely_inside(self, part: _Search, rows: pa.Array, whole: _Search) -> pa.Array:
+        """Which amounts of `part`, of its `rows` alone, are surely inside one of `whole`. First those
+        equal to one, for which nothing is asked of the memberships, then those of a place or a party
+        inside that of one and alike in all else, and then those of a series inside its own as
+        well."""
         count = part.codes.num_rows
-        left = row_numbers(count).filter(array_kernel("invert", self._meets(part, whole.of(taken))))
-        whole = whole.of(array_kernel("and_not", sure, taken))
         roles = [name for name in self._names if name == PLACE_ROLE or name in PARTY_ROLES]
         found = [pa.array([], pa.int32())]
         for names in ((), roles, (*roles, STAT_VAR_COLUMN)):
             size = _ROWS_WIDENED if names else max(count, 1)
-            for start in range(0, len(left), size):
-                rows = left.slice(start, size)
-                found.append(rows.filter(self._held_by(part, rows, whole, wider=names)))
-            left = left.filter(
+            for start in range(0, len(rows), size):
+                some = rows.slice(start, size)
+                found.append(some.filter(self._held_by(part, some, whole, wider=names)))
+            rows = rows.filter(
                 array_kernel(
-                    "invert", array_kernel("is_in", left, value_set=pa.concat_arrays(found))
+                    "invert", array_kernel("is_in", rows, value_set=pa.concat_arrays(found))
                 )
             )
         return array_kernel("is_in", row_numbers(count), value_set=pa.concat_arrays(found))
@@ -3127,10 +3141,10 @@ class ShareCheck:
         return found
 
     def _of_share(
-        self, part: Sequence[_Codes], whole: _Whole, *, within: bool
+        self, part: Sequence[_Codes], whole: _Whole, *, within: bool, start: bool = False
     ) -> PartOfNoWhole | None:
         """What is wrong with one share, of the amounts `part` with `within` that others of it are
-        in the whole."""
+        in the whole. Of what the two take away (`start`) nothing is surely wrong."""
         outside: tuple[_Codes, _Codes] | None = None
         unsure: tuple[_Codes, _Codes] | None = None
         every = [*whole.added, *whole.in_doubt]
@@ -3151,7 +3165,7 @@ class ShareCheck:
                 outside = outside or (one, every[0])
         if outside is None and unsure is None:
             return None
-        if outside is not None and unsure is None and not within:
+        if outside is not None and unsure is None and not (within or start):
             return self._finding(ShareFault.OUTSIDE, *outside, every)
         if not (whole.taken or whole.in_doubt) and (pair := self._reversed(part, whole.added)):
             return self._finding(ShareFault.REVERSED, *pair, every)
