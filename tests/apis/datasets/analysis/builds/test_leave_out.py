@@ -355,10 +355,20 @@ def _over_version(
         resolved_periods=None,
         manifest=None,
     )
-    base, frames = held.version, held.stored_frame
-    held.version = lambda each: row if each == calculated.version_id else base(each)
-    held.stored_frame = lambda each: built.frame if each is row else frames(each)
-    held.calculation = lambda _: (below, _LINES)
+
+    class Listed(type(held)):
+        """The source with the version of the list, which each copy of it holds too."""
+
+        def version(self, version_id: str) -> Any:
+            return row if version_id == calculated.version_id else super().version(version_id)
+
+        def stored_frame(self, version: Any) -> Any:
+            return built.frame if version is row else super().stored_frame(version)
+
+        def calculation(self, version: Any) -> Any:
+            return below, _LINES
+
+    held.__class__ = Listed
     held.stored_inputs = inputs_of(held)
     held.stored_inputs.definitions[calculated.dataset_id] = below
     held.stored_inputs.definitions[_A.dataset_id] = {"stat_vars": []}
@@ -373,8 +383,6 @@ def _over_version(
     reading = held.reading(definition)
     if strict:
         reading = replace(reading, strict_replay=True, recorded_left_out=())
-    for name in ("version", "stored_frame", "calculation"):
-        setattr(reading, name, getattr(held, name))
     versions = {"a": calculated}
     read_inputs_again(reading, definition, versions)
     return compute_analysis(
