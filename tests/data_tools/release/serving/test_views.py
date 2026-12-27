@@ -12,10 +12,12 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
-from collections.abc import Callable, Collection
+import random
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import cast
 
+import pyarrow as pa
 import pytest
 
 from dfo_apis.presentation.app import presentation_surface
@@ -26,7 +28,12 @@ from dfo_data_tools.indexes.code_index.exchange.loader_checks import (
     content_hash,
 )
 from dfo_data_tools.indexes.code_index.model.types import IndexFormatError
-from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import (
+    ArcTablesBuilder,
+    ArcTablesError,
+    SpannerNode,
+    spanner_wire_arcs,
+)
 from dfo_data_tools.indexes.origin_catalogue.tables.families import summarise_table
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.release.format import (
@@ -38,7 +45,7 @@ from dfo_data_tools.release.format import (
     open_release,
 )
 from dfo_data_tools.release.parts.dfo import build_dfo_parts, dfo_inputs
-from dfo_data_tools.release.serving.origin import release_origin
+from dfo_data_tools.release.serving.origin import ReleaseOrigin, origin_view, release_origin
 from dfo_data_tools.release.serving.service import Release
 from dfo_data_tools.release.serving.views import (
     CODE_INDEX_PART,
@@ -245,6 +252,102 @@ def test_the_origin_view_is_the_catalogue_job_s_dfo_table(tmp_path: Path) -> Non
     assert len(job) == 20
     assert read.base_targets
     assert list(origin.families.items()) == list(summarise_table(job).items())
+
+
+_ENTITY_NODES = {
+    "StatisticalVariable": SpannerNode("StatisticalVariable", "Statistical variable", ("Class",)),
+    "Debt": SpannerNode("Debt", None, ("Class", "Topic")),
+    "dc/\u00e9t\u00e9": SpannerNode("dc/\u00e9t\u00e9", "\u00c9t\u00e9", ("Class",)),
+}
+_LITERAL_NODES = {
+    # Two ids of one value, and a literal whose value is an entity's id.
+    "name:2": SpannerNode("Dette \u00e9mise", None, ()),
+    "name:1": SpannerNode("Dette \u00e9mise", None, ()),
+    "a:3": SpannerNode("Debt", None, ()),
+}
+
+
+def test_the_origin_view_reads_edges_in_any_order_as_the_catalogue_job_reads_them() -> None:
+    """The view equals `ArcTablesBuilder`'s table over each variable's `Edge` rows, with edges
+    shuffled and repeated under a second provenance, two literal nodes of one value, a literal
+    whose value is another target's dcid, an authored target with no name, types or value, and
+    ids outside ASCII."""
+    targets = {
+        "typeOf": ["StatisticalVariable"],
+        "name": ["name:2", "name:1"],
+        "populationType": ["dc/\u00e9t\u00e9", "Debt", "a:3", "Unnamed"],
+        "alternateName": ["name:2"],
+    }
+    variables = {
+        "Var_B": targets,
+        "Var_\u00e9": targets,
+        "Var_A": {"typeOf": ["StatisticalVariable"], "populationType": ["a:3"]},
+    }
+    edges = [
+        (variable, predicate, target, provenance)
+        for variable, arcs in variables.items()
+        for predicate, objects in arcs.items()
+        for target in objects
+        for provenance in ("dc/p1", "dc/p2")
+    ]
+    random.Random(4).shuffle(edges)
+    nodes = _ENTITY_NODES | _LITERAL_NODES
+    job = ArcTablesBuilder()
+    for variable in sorted(variables):
+        job.add("dfo", variable, spanner_wire_arcs(variables[variable], nodes))
+
+    origin = _origin(edges, nodes)
+
+    assert list(origin.arcs.items()) == list(job.table("dfo").items())
+    assert list(origin.families.items()) == list(summarise_table(job.table("dfo")).items())
+
+
+def test_an_origin_view_target_neither_entity_nor_literal_is_refused() -> None:
+    """A typed node whose value is not its id refuses the view."""
+    nodes = _ENTITY_NODES | {"Debt": SpannerNode("Other", None, ("Class",))}
+    edges = [
+        ("Var", "typeOf", "StatisticalVariable", "dc/p1"),
+        ("Var", "populationType", "Debt", "dc/p1"),
+    ]
+
+    with pytest.raises(ViewRefused) as refused:
+        _origin(edges, nodes)
+
+    assert isinstance(refused.value.__cause__, ArcTablesError)
+    assert refused.value.__cause__.subject == "Debt"
+
+
+def _origin(
+    edges: list[tuple[str, str, str, str]], nodes: Mapping[str, SpannerNode]
+) -> ReleaseOrigin:
+    """The origin view of `edges` over `nodes`, every subject observed, and an empty authored
+    row for each end `nodes` lacks."""
+    ends = {end for subject, _, target, _ in edges for end in (subject, target)}
+    empty = SpannerNode(None, None, ())
+    rows = [(end, nodes.get(end, empty), end not in nodes) for end in sorted(ends)]
+    return origin_view(
+        series=pa.table({"variable_measured": sorted({edge[0] for edge in edges})}),
+        edges=pa.table(
+            dict(
+                zip(
+                    ("subject_id", "predicate", "object_id", "provenance"),
+                    map(list, zip(*edges, strict=True)),
+                    strict=True,
+                )
+            )
+        ),
+        nodes=pa.table(
+            {
+                "subject_id": [end for end, _, _ in rows],
+                "name": pa.array([node.name for _, node, _ in rows], pa.string()),
+                "types": pa.array(
+                    [list(node.types) or None for _, node, _ in rows], pa.list_(pa.string())
+                ),
+                "value": pa.array([node.value for _, node, _ in rows], pa.string()),
+                "authored": [authored for _, _, authored in rows],
+            }
+        ),
+    )
 
 
 def test_a_release_declaring_no_variable_has_an_empty_origin_view(tmp_path: Path) -> None:

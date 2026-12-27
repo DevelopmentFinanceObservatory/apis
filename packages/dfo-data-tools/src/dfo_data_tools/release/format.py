@@ -69,7 +69,7 @@ into a format-6 one by building the DFO layer again over the same platform parts
 changes a platform part sets `None`."""
 
 FETCH_WORKERS: Final[int] = 8
-"""Parts `open_release` downloads at once. Each download streams one GCS object to a file
+"""Parts `open_release` downloads at once. Each download reads one GCS object into a file
 and hashes it, so it spends most of its time waiting on the network."""
 
 MAX_ROWS = 2**21
@@ -801,7 +801,7 @@ def open_release(
     `UPGRADES_FROM`.
 
     Downloads each part this reader knows and `local_dir` lacks with one
-    streamed GET, up to `FETCH_WORKERS` at a time, checks its SHA-256, and maps
+    GET, up to `FETCH_WORKERS` at a time, checks its SHA-256, and maps
     the parts in manifest order. A part that fails to download or verify fails
     the open with the error of the earliest such part in the manifest. `parts`,
     when given, names the only parts to download and map; the others are left
