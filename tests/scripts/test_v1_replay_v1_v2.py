@@ -101,7 +101,7 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
 
     bank = CaseBank(recording.path)
     requests = {"recorded": recorded, "std-03": build_request(unrecorded), "long": long}
-    pairs = asyncio.run(replay(bank, requests, observations=False, both_on_miss=True))
+    pairs = asyncio.run(replay(bank, requests, observations=False))
 
     replayed = pairs["recorded"]
     assert (replayed["status"], replayed["v2_status"]) == (200, 200)
@@ -112,7 +112,6 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
     assert datasets <= set(replayed["v2_written"])
     assert pairs["std-03"]["status"] == "unreplayable"
     assert pairs["std-03"]["misses"]
-    assert pairs["std-03"]["v2_misses"]
     assert pairs["long"]["v2_problem"] == "request_invalid"
     assert {i: p["corpus_request"] for i, p in pairs.items()} == requests
     # Route 4's answer names the dataset of each part, and the case reads route 7 for the

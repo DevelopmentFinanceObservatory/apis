@@ -8,6 +8,9 @@ from the members door (``base.served_stat_vars``). A declared composite whose co
 are summed or spliced into one indicator (``resolved.stat_vars.sums_components`` or
 ``splices_components``) serves one total, so its count is not tested. With a null count
 and no members door to read, the check is unverifiable.
+
+A native part states its served count as ``members.served`` and a composite as a
+``sums_components`` or ``splices_components`` warning.
 """
 
 from __future__ import annotations
@@ -54,6 +57,8 @@ def total(
         return NA
     if FAMILY_TOTAL_ABSENT in _warning_codes(part, ctx):
         return fail(f"total: the part carries {FAMILY_TOTAL_ABSENT}")
+    if ctx.api_version == 2:
+        return _native_total(part, ctx)
     (spec,) = answers(part, ctx)
     if any(spec.read(f"resolved.stat_vars.{flag}", ctx) for flag in _COMPOSITE_FLAGS):
         return PASS
@@ -68,6 +73,19 @@ def total(
         if served is None:
             return unverifiable("total: no served count and no members door to count StatVars")
         count = len(set(served))
+    if count > 1:
+        return fail(f"total: the answer serves {count} StatVars, expected one total")
+    return PASS
+
+
+def _native_total(part: PartView, ctx: ScoreContext) -> Result:
+    """The dataset has one member, or declares that its members sum or splice into one."""
+    if not _warning_codes(part, ctx).isdisjoint(_COMPOSITE_FLAGS):
+        return PASS
+    members = part.body.get("members")
+    count = members.get("served") if isinstance(members, Mapping) else None
+    if type(count) is not int:
+        return unverifiable("total: the part states no served member count")
     if count > 1:
         return fail(f"total: the answer serves {count} StatVars, expected one total")
     return PASS

@@ -63,7 +63,7 @@ on:
         options: [full, core]
         default: full
       native_v2:
-        description: Run the native v2 evaluation after its baseline is accepted
+        description: Score /v2/search/resolve instead of /api/search/resolve
         type: boolean
         default: false
 
@@ -273,7 +273,8 @@ jobs:
         id: eval
         if: ${{ steps.decide.outputs.skip != 'true' }}
         env:
-          RECORDS_PRINCIPAL: ${{ secrets.RECORDS_PRINCIPAL }}
+          # Only a v2 run reads dataset members as this principal.
+          RECORDS_PRINCIPAL: ${{ env.EVAL_API_VERSION == '2' && secrets.RECORDS_PRINCIPAL || '' }}
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}

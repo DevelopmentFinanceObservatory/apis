@@ -7,6 +7,7 @@ import http.client
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 
 def control(store: Path, port: int) -> None:
@@ -22,7 +23,6 @@ def control(store: Path, port: int) -> None:
 
     try:
         model = get("/health")["model"]
-        before = get("/eval/reads")["count"]
         year = datetime.now(UTC).year
         with store.open(encoding="utf-8") as source:
             line = next(
@@ -37,15 +37,19 @@ def control(store: Path, port: int) -> None:
             )
         if line is None or not isinstance(line.get("query"), str):
             raise RuntimeError("no recorded parser control for the selected revision and year")
+        request_id = uuid4().hex
         connection.request(
             "POST",
             "/parse",
             json.dumps({"query": line["query"], "year": year}),
-            {"content-type": "application/json"},
+            {"content-type": "application/json", "x-eval-request": request_id},
         )
         response = connection.getresponse()
         response.read()
-        if response.status != 200 or get("/eval/reads")["count"] != before + 1:
+        if response.status != 200 or get(f"/eval/reads/{request_id}") != {
+            "count": 1,
+            "unattributed": 0,
+        }:
             raise RuntimeError("parser control or its counter failed")
     finally:
         connection.close()

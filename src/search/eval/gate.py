@@ -19,11 +19,16 @@ rows, in the order they apply:
 - every head sample is unreached, or a reached head sample passes: pass, reported unstable
   when another reached head sample fails. A pass no reached head sample supports
   (``Judgement.reached`` false) can turn into a failure on more samples.
+- on v2 in the nightly, which has no base, every reached head sample is unverifiable on a
+  check other than ``structural``: unverifiable, which is no failure. The nightly's
+  summary counts and names them.
 - no head sample passes and the case is new or changed: new-case failure, a regression
   outcome.
 - no head pass on ``structural``: structural failure, a regression outcome;
 - a base sample is infra: infra.
 - every base sample is unreached, or a reached base sample fails: pre-existing;
+- on v2, every reached head sample and every reached base sample is unverifiable:
+  unverifiable on both sides, which is no regression. The report counts and names them.
 - a reached base sample is unverifiable and none fails: unverifiable at base, a regression
   outcome.
 - every reached base sample passes ``disposition`` or ``answer`` on a wrong answer (see
@@ -103,6 +108,9 @@ class Outcome(StrEnum):
     UNSTABLE = "unstable"
     PRE_EXISTING = "pre_existing"
     UNVERIFIABLE_AT_BASE = "unverifiable_at_base"
+    UNVERIFIABLE_BOTH = "unverifiable_both"
+    """v2 only: no sample that reached the check could be verified, on either side or, in the
+    nightly, on the one side it runs."""
     WRONG_ANSWER_AT_BASE = "wrong_answer_at_base"
     INFRA = "infra"
     BASE_INCONCLUSIVE = "base_inconclusive"
@@ -195,6 +203,8 @@ def judge(
     known_failure: bool = False,
     known_task_failure: bool = False,
     new_case: bool = False,
+    has_base: bool = True,
+    api_version: Literal[1, 2] = 1,
 ) -> Judgement:
     """The gate verdict for one check of one case.
 
@@ -202,7 +212,10 @@ def judge(
     the confirm round, None until it ran. ``known_failure`` says the check is in the case's
     ``known_failure.checks``, ``known_task_failure`` that those checks include
     ``task_outcome``, and ``new_case`` that the case is new or changed against base, or that
-    the check is one the case dropped from its known failures.
+    the check is one the case dropped from its known failures. ``has_base`` False says the
+    run has no base side at all, as in the nightly, which judges every case as new.
+    ``api_version`` 2 tells a check no side of the run can verify (``UNVERIFIABLE_BOTH``)
+    from a head failure.
     """
     read: list[Observation] = list(head)
 
@@ -223,6 +236,9 @@ def judge(
     reached = [v for v in head_v if v != Verdict.UNREACHED]
     if not reached or Verdict.PASS in reached:
         return verdict(Outcome.PASS, unstable=Verdict.FAIL in reached, reached=bool(reached))
+    unverified = api_version == 2 and set(reached) == {Verdict.UNVERIFIABLE}
+    if unverified and not has_base and check != "structural":
+        return verdict(Outcome.UNVERIFIABLE_BOTH)
     if new_case:
         return verdict(Outcome.NEW_CASE_FAILURE)
     if check == "structural":
@@ -239,6 +255,8 @@ def judge(
     base_v = [v for _, v in reached_base]
     if not base_v or Verdict.FAIL in base_v:
         return verdict(Outcome.PRE_EXISTING)
+    if unverified and set(base_v) == {Verdict.UNVERIFIABLE}:
+        return verdict(Outcome.UNVERIFIABLE_BOTH)
     if Verdict.UNVERIFIABLE in base_v:
         return verdict(Outcome.UNVERIFIABLE_AT_BASE)
     if all(_wrong_answer(o, check=check, failed=failed) for o, _ in reached_base):

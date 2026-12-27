@@ -44,7 +44,9 @@ def test_native_nightly_is_opt_in_and_requires_the_records_credential():
     native = _WORKFLOW[True]["workflow_dispatch"]["inputs"]["native_v2"]
     assert native["default"] is False
     run = _step("Run the nightly eval")
-    assert run["env"]["RECORDS_PRINCIPAL"] == "${{ secrets.RECORDS_PRINCIPAL }}"
+    assert run["env"]["RECORDS_PRINCIPAL"] == (
+        "${{ env.EVAL_API_VERSION == '2' && secrets.RECORDS_PRINCIPAL || '' }}"
+    )
     job = _WORKFLOW["jobs"]["nightly"]
     assert job["env"]["EVAL_API_VERSION"] == "${{ inputs.native_v2 && '2' || '1' }}"
     assert '--api-version "$EVAL_API_VERSION"' in _step("anything changed")["run"]

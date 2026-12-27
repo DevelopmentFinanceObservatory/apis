@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import Counter
 
 import httpx
 import pytest
@@ -529,67 +530,71 @@ def test_fetch_native_schema_uses_public_openapi():
     assert asyncio.run(go()) == document
 
 
-def test_native_runner_attributes_parser_calls_to_each_request():
-    from search.eval import runner
-
-    counter = 0
+def _observed(answer, *cases: str, forwards: bool = True) -> tuple[dict, int]:
+    """The v2 runs of `cases` on an app that parses each post once, and the most posts it
+    had in flight. `answer` gives the status and body of the nth post, and an app that does
+    not forward the request id leaves its parser calls unattributed."""
+    calls: Counter[str | None] = Counter()
+    posts = in_flight = most = 0
 
     async def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal counter
-        if request.url.path == "/eval/reads":
-            return httpx.Response(200, json={"count": counter})
-        assert request.url.path == "/v2/search/resolve"
+        nonlocal posts, in_flight, most
+        path = request.url.path
+        if path.startswith("/eval/reads/"):
+            count = calls[path.removeprefix("/eval/reads/")]
+            return httpx.Response(200, json={"count": count, "unattributed": calls[None]})
+        posts, in_flight = posts + 1, in_flight + 1
+        most, post = max(most, in_flight), posts
         await asyncio.sleep(0.01)
-        counter += 1
-        return httpx.Response(200, json={"status": "definite", "parts": []})
+        calls[request.headers["x-eval-request"] if forwards else None] += 1
+        in_flight -= 1
+        status, body = answer(post)
+        return httpx.Response(status, json=body)
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await runner.run_v2_cases(
-                [_case("one"), _case("two")],
+                [_case(case) for case in cases],
                 url="http://app",
                 samples=1,
-                concurrency=2,
+                concurrency=len(cases),
                 client=client,
+                backoff_s=0,
                 observer_url="http://127.0.0.1:1234",
                 observer_client=client,
             )
 
-    runs = asyncio.run(go())
-    assert runs["one"].samples[0].parser_calls == 1
-    assert runs["two"].samples[0].parser_calls == 1
+    return asyncio.run(go()), most
 
 
-def test_native_runner_does_not_claim_parser_evidence_after_a_retry():
-    from search.eval import runner
+_V2_BODY = {"status": "definite", "parts": [{"status": "definite"}]}
 
-    counter = 0
-    posts = 0
 
-    async def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal counter, posts
-        if request.url.path == "/eval/reads":
-            return httpx.Response(200, json={"count": counter})
-        posts += 1
-        counter += 1
-        return httpx.Response(500 if posts == 1 else 200, json={"status": "definite", "parts": []})
+def test_native_runner_counts_parser_calls_of_posts_in_flight_together():
+    runs, most = _observed(lambda _post: (200, _V2_BODY), "one", "two")
+    assert most == 2
+    assert [run.samples[0].parser_calls for run in runs.values()] == [1, 1]
 
-    async def go():
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await runner.run_v2_cases(
-                [_case()],
-                url="http://app",
-                samples=1,
-                concurrency=1,
-                client=client,
-                backoff_s=0,
-                observer_url="http://127.0.0.1:1235",
-                observer_client=client,
-            )
 
-    run = asyncio.run(go())["case-1"]
-    assert posts == 2
-    assert run.samples[0].parser_calls is None
+def test_native_runner_keeps_the_parser_count_of_a_retried_sample():
+    runs, _ = _observed(lambda post: (500 if post == 1 else 200, _V2_BODY), "one")
+    (sample,) = runs["one"].samples
+    assert (sample.attempts, sample.parser_calls) == (2, 1)
+
+
+def test_native_runner_has_no_count_when_the_app_sends_no_request_id():
+    runs, _ = _observed(lambda _post: (200, _V2_BODY), "one", forwards=False)
+    assert runs["one"].samples[0].parser_calls is None
+
+
+def test_a_partial_native_part_is_degraded_and_retried_with_its_cause(caplog):
+    partial = {"status": "definite", "parts": [{"status": "definite", "partial": True}]}
+    runs, _ = _observed(lambda post: (200, partial if post == 1 else _V2_BODY), "one")
+    (sample,) = runs["one"].samples
+    assert (sample.attempts, sample.degraded) == (2, False)
+    assert "partial answer in parts [0]" in caplog.text
+    runs, _ = _observed(lambda _post: (200, partial), "one")
+    assert runs["one"].samples[0].degraded
 
 
 def test_native_runner_never_observes_a_nonloopback_service():

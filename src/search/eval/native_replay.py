@@ -33,7 +33,7 @@ class _V2Case:
 _CASE: ContextVar[_V2Case | None] = ContextVar("v2_case", default=None)
 
 
-def native_app(cell: Any, *, actual_store: Any | None = None) -> Any:
+def native_app(cell: Any) -> Any:
     """The `/v2` app with the search group over `cell`, its definition rows, ledger and
     dataset store the current case's doubles (`_CASE`), and its edit checks over the bound
     code index and the graph `cell` holds. Every caller's minute bucket is
@@ -66,23 +66,17 @@ def native_app(cell: Any, *, actual_store: Any | None = None) -> Any:
         return replace(checks, types=types)
 
     minutes = itertools.count(step=60 * 10**9)
-    from dfo_apis.v2.limits.spend import live_ledger
-
     services = AnswerServices(
         callers=AnswerCallers(
             principals=Principals(header=_PRINCIPAL_HEADER, secrets=((_PRINCIPAL, Grant.publish),)),
             caller=CallerSettings(),
         ),
-        ledger=live_ledger if actual_store is not None else lambda: case().ledger,
-        definitions=(lambda: actual_store)
-        if actual_store is not None
-        else lambda: case().definitions,
+        ledger=lambda: case().ledger,
+        definitions=lambda: case().definitions,
         buckets=MinuteBuckets(clock=lambda: next(minutes)),
     )
     # The search group reads only the runtime's store.
-    stores: Any = SimpleNamespace(
-        store=actual_store if actual_store is not None else _CaseStore(case)
-    )
+    stores: Any = SimpleNamespace(store=_CaseStore(case))
     return build_v2_app(
         [RouteGroup.SEARCH],
         search_deps=cell,
@@ -130,8 +124,7 @@ def _stored(request: Mapping[str, Any]) -> dict[str, Any]:
 @contextmanager
 def replay_case(request: Mapping[str, Any]) -> Generator[_V2Case]:
     """Bind fresh per-case stores for a native answer and its subsequent reads."""
-    from tests.apis.v2.answer.doubles import Definitions, Ledger
-    from tests.apis.v2.options_support import StoredDatasets
+    from search.eval.native_stores import Definitions, Ledger, StoredDatasets
 
     case = _V2Case(
         definitions=Definitions(), ledger=Ledger(), stored=StoredDatasets(_stored(request))

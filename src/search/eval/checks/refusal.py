@@ -29,6 +29,7 @@ from search.eval.checks.base import (
     Verdict,
     all_of,
     answer_kind,
+    asks_which_entity,
     expected_parts,
     fail,
     over_parts,
@@ -41,7 +42,11 @@ from search.eval.checks.base import (
 
 def _no_data(block: NoDataExpect, part: PartView, ctx: ScoreContext) -> Result:
     if ctx.api_version == 2:
-        code = answer_view.refusal_code(part.body, ctx, at=PartView.path)
+        code = (
+            "entity_ambiguous"
+            if asks_which_entity(part, ctx)
+            else answer_view.refusal_code(part.body, ctx, at=PartView.path)
+        )
         if not isinstance(code, str):
             return unverifiable("no_data: refusal code is absent")
         gate = code if code in get_args(NoDataGate) else None
@@ -93,7 +98,9 @@ def part_refusal(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
     """A no-data part's reason, category and gate, or an unsupported part's code."""
-    if isinstance(block, NoDataExpect) and part.status == "no_data":
+    if isinstance(block, NoDataExpect) and (
+        part.status == "no_data" or asks_which_entity(part, ctx)
+    ):
         return _no_data(block, part, ctx)
     if isinstance(block, UnsupportedExpect) and part.status == "unsupported":
         if block.code is None:

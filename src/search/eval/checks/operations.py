@@ -41,8 +41,12 @@ read as ``DACOfficialDonors``) lists none of its members, so it meets no rank.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from typing import Any
 
+from dfo_spec_kit.identity import IdentityError
+
+from dfo_apis.stores.specs.definition import ENGINE_ROLES, PARTIES
 from search.eval.cases import ExpectedOperation, StatusExpect
 from search.eval.checks import answer_view
 from search.eval.checks.answers import Answer, answers
@@ -53,13 +57,15 @@ from search.eval.checks.base import (
     PartView,
     Result,
     ScoreContext,
+    Verdict,
+    all_of,
     fail,
     infra_error,
     read_path,
     register_part,
     unverifiable,
 )
-from search.eval.checks.native import dataset_ids
+from search.eval.checks.native import base_definitions, open_slot, slot_bindings
 
 _FIELDS = ("verb", "over", "target_year")
 _SIDES = frozenset({"origin", "destination"})
@@ -164,104 +170,149 @@ def operations(
 def _native_operations(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """Score echoed native steps; leave implicit operations without proof visible."""
-    if block.operations is not None:
-        if not ctx.schema.has("parts[].steps"):
-            return unverifiable("native answer schema does not declare steps")
-        steps = part.body.get("steps", [])
-        if not isinstance(steps, list) or not all(isinstance(step, Mapping) for step in steps):
-            return fail("invalid native steps")
-        got = [
-            {"verb": step.get("verb"), "over": step.get("over"), "target_year": step.get("period")}
-            for step in steps
-        ]
-        want = [op.model_dump(include={"verb"} | op.model_fields_set) for op in block.operations]
-        unexpected = [
-            step for step in got if not any(_matches(step, expected) for expected in want)
-        ]
-        if unexpected:
-            return fail(f"unexpected operations: {unexpected}")
-        missing = [
-            expected for expected in want if not any(_matches(step, expected) for step in got)
-        ]
-        if missing and ctx.schema.has("route.mode"):
-            route = response.get("route")
-            if isinstance(route, Mapping) and route.get("mode") == "auto":
-                missing = [
-                    expected
-                    for expected in missing
-                    if expected.get("verb") not in {"growth", "explain", "report"}
-                ]
-            elif (
-                isinstance(route, Mapping)
-                and route.get("mode") == "offer"
-                and any(expected.get("verb") == "growth" for expected in missing)
-            ):
-                result = _native_spans_years(part, ctx)
-                if result is not PASS:
-                    return result
-                missing = [expected for expected in missing if expected.get("verb") != "growth"]
-        if missing:
-            return unverifiable("native answer does not echo every expected operation")
-        if any(expected.get("dimension") is not None for expected in want):
-            return unverifiable("native operation needs an open dimension")
-    if block.open_roles is not None:
-        return _native_open_roles(block.open_roles, part, ctx)
+    """The v1 rules on a native part: ``steps`` echo the operations, the stored definitions
+    state the open roles, slots and window, and a party's ``member_of`` states the group read
+    as members."""
+    try:
+        results = []
+        if block.operations is not None:
+            results.append(_native_steps(block.operations, part, response, ctx))
+        if block.open_roles is not None:
+            results.append(_native_open_roles(block.open_roles, part, ctx))
+        return all_of(results)
+    except READ_ERRORS as exc:
+        return infra_error(f"operations: dataset read failed: {exc}")
+
+
+def _native_steps(
+    expected: Sequence[ExpectedOperation],
+    part: PartView,
+    response: Mapping[str, Any],
+    ctx: ScoreContext,
+) -> Result:
+    if not ctx.schema.has("parts[].steps"):
+        return unverifiable("native answer schema does not declare steps")
+    steps = part.body.get("steps", [])
+    if not isinstance(steps, list) or not all(isinstance(step, Mapping) for step in steps):
+        return fail("invalid native steps")
+    got = [
+        {"verb": step.get("verb"), "over": step.get("over"), "target_year": step.get("period")}
+        for step in steps
+    ]
+    want = [op.model_dump(include={"verb"} | op.model_fields_set) for op in expected]
+    unexpected = [g for g in got if not any(_matches(g, w) for w in want)]
+    if unexpected:
+        return fail(f"unexpected operations: {unexpected}")
+    return all_of(_native_met(w, got, part, response, ctx) for w in want) if want else PASS
+
+
+def _native_met(
+    want: Mapping[str, Any],
+    echoed: Sequence[Mapping[str, Any]],
+    part: PartView,
+    response: Mapping[str, Any],
+    ctx: ScoreContext,
+) -> Result:
+    """Whether the part echoes `want` or meets it as ``_met`` does."""
+    verb, over, dimension = want["verb"], want.get("over"), want.get("dimension")
+    absent = fail(f"operations: got {list(echoed)}, expected {dict(want)}")
+    leaves_open = NA if dimension is None else _native_leaves_open(dimension, part, ctx)
+    if any(_matches(step, want) for step in echoed):
+        return PASS if dimension is None else leaves_open
+    if verb == "rank" and over != "category":
+        met = _native_lists({over} if over is not None else _LISTED, part, ctx)
+        return absent if met.verdict == Verdict.FAIL else met
+    if (verb == "rank" and dimension is None) or verb not in {
+        "rank",
+        "growth",
+        "explain",
+        "report",
+    }:
+        return absent
+    if not ctx.schema.has("route.mode"):
+        return unverifiable("native answer schema does not declare a route")
+    route = response.get("route")
+    mode = route.get("mode") if isinstance(route, Mapping) else None
+    if verb == "rank":
+        return leaves_open if mode in _STUDIO_MODES else absent
+    if mode == "auto":
+        return PASS
+    return _native_spans_years(part, ctx) if verb == "growth" and mode == "offer" else absent
+
+
+def _native_leaves_open(dimension: str, part: PartView, ctx: ScoreContext) -> Result:
+    definitions = base_definitions(part, ctx)
+    if isinstance(definitions, Result):
+        return definitions.at("operation dimension")
+    results = []
+    for definition in definitions:
+        try:
+            results.append(open_slot(dimension, definition, slot_bindings(definition)))
+        except IdentityError as exc:
+            results.append(unverifiable(f"the definition's slots are unreadable: {exc}"))
+    return all_of(results).at("operation dimension")
+
+
+def _native_lists(axes: AbstractSet[str], part: PartView, ctx: ScoreContext) -> Result:
+    """Whether every answer gives one value per member on one of `axes`: an open role, or a
+    role that binds a named group's members."""
+    definitions = base_definitions(part, ctx)
+    if isinstance(definitions, Result):
+        return definitions.at("rank")
+    names = part.body.get("names")
+    members = {
+        (name.get("kind"), name.get("node"))
+        for name in (names if isinstance(names, list) else ())
+        if isinstance(name, Mapping) and name.get("member_of")
+    }
+    for definition in definitions:
+        listed = {ENGINE_ROLES.get(role, role) for role in definition.get("open_roles", ())} | {
+            ENGINE_ROLES.get(role, role)
+            for role, refs in definition.get("roles", {}).items()
+            if any((role, ref) in members for ref in refs)
+        }
+        if not {"place" if axis == "observationAbout" else axis for axis in listed} & axes:
+            return fail(f"rank: the answer lists {sorted(listed)}, expected one of {sorted(axes)}")
     return PASS
 
 
 def _native_spans_years(part: PartView, ctx: ScoreContext) -> Result:
-    ids = dataset_ids(part)
-    if ctx.datasets is None or ids is None:
-        return unverifiable("growth: dataset definitions are unavailable or incomplete")
-    try:
-        for dataset_id in ids:
-            dataset = ctx.datasets(dataset_id)
-            definition = dataset.get("definition")
-            if dataset.get("kind") != "base" or not isinstance(definition, Mapping):
-                return unverifiable("growth: base definition is unavailable")
-            window = definition.get("window", {"kind": "all"})
-            if not isinstance(window, Mapping):
-                return unverifiable("growth: invalid window")
-            kind = window.get("kind")
-            if kind == "all":
+    definitions = base_definitions(part, ctx)
+    if isinstance(definitions, Result):
+        return definitions.at("growth")
+    for definition in definitions:
+        window = definition.get("window", {"kind": "all"})
+        if not isinstance(window, Mapping):
+            return unverifiable("growth: invalid window")
+        kind = window.get("kind")
+        if kind == "all":
+            continue
+        if kind == "range":
+            start, end = window.get("from"), window.get("to")
+            if any(value is not None and type(value) is not int for value in (start, end)):
+                return unverifiable("growth: invalid window bounds")
+            if start is None or end is None or start < end:
                 continue
-            if kind == "range":
-                start, end = window.get("from"), window.get("to")
-                if any(value is not None and type(value) is not int for value in (start, end)):
-                    return unverifiable("growth: invalid window bounds")
-                if start is None or end is None or start < end:
-                    continue
-            elif kind != "latest":
-                return unverifiable("growth: unknown window kind")
-            return fail("growth: the offered dataset does not span multiple years")
-    except READ_ERRORS as exc:
-        return infra_error(f"growth: dataset read failed: {exc}")
+        elif kind != "latest":
+            return unverifiable("growth: unknown window kind")
+        return fail("growth: the offered dataset does not span multiple years")
     return PASS
 
 
 def _native_open_roles(expected: Sequence[str], part: PartView, ctx: ScoreContext) -> Result:
-    ids = dataset_ids(part)
-    if ctx.datasets is None or ids is None:
-        return unverifiable("open roles: dataset definitions are unavailable or incomplete")
-    mapped = {"provider": "origin", "recipient": "destination"}
+    definitions = base_definitions(part, ctx)
+    if isinstance(definitions, Result):
+        return definitions.at("open roles")
     want = set(expected)
-    try:
-        for dataset_id in ids:
-            dataset = ctx.datasets(dataset_id)
-            definition = dataset.get("definition")
-            if dataset.get("kind") != "base" or not isinstance(definition, Mapping):
-                return unverifiable("open roles: base definition is unavailable")
-            opened = definition.get("open_roles", [])
-            if not isinstance(opened, list) or not all(
-                isinstance(role, str) and role in mapped for role in opened
-            ):
-                return unverifiable("open roles: invalid native roles")
-            got = {mapped[role] for role in opened}
-            if got != want:
-                return fail(f"open_roles: got {sorted(got)}, expected {sorted(want)}")
-    except READ_ERRORS as exc:
-        return infra_error(f"open roles: dataset read failed: {exc}")
+    for definition in definitions:
+        opened = definition.get("open_roles", [])
+        if not isinstance(opened, list) or not all(
+            isinstance(role, str) and role in PARTIES for role in opened
+        ):
+            return unverifiable("open roles: invalid native roles")
+        got = {ENGINE_ROLES[role] for role in opened}
+        if got != want:
+            return fail(f"open_roles: got {sorted(got)}, expected {sorted(want)}")
     return PASS
 
 

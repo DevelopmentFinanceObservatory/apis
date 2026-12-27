@@ -79,8 +79,11 @@ def skills(
 def _native_skills(
     block: DefiniteExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """Score the public guide projection only when its index is known complete."""
-    if not ctx.guide_index_complete:
+    """Score the public guide projection. The answer does not say when the app's guide index is
+    down or partial, so a run that proves the index (``guide_index_complete``) scores every
+    expectation. Without such a proof a missing guide is no evidence, and only the guides
+    the part names are scored."""
+    if ctx.guide_index_complete is False:
         return unverifiable("the guide index is not known complete")
     if not ctx.schema.has("parts[].guides") or not ctx.schema.has("guides"):
         return unverifiable("the native response does not declare guide fields")
@@ -92,11 +95,13 @@ def _native_skills(
         return fail("invalid answer guides")
     expected = block.skills
     assert expected is not None
+    missing = sorted(set(expected.ids or ()) - set(found))
+    if ctx.guide_index_complete is None and (missing or not found):
+        return NA
     if expected.present != bool(found):
         return fail(
             f"expected {'a matching guide' if expected.present else 'no matching guide'}, found {found}"
         )
-    missing = sorted(set(expected.ids or ()) - set(found))
     if missing:
         return fail(f"guides missing {missing}, found {sorted(found)}")
     for other in response.get("parts", []):

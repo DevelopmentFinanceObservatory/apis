@@ -1906,9 +1906,6 @@ def mapping(request: Mapping[str, Any]) -> dict[str, Any]:
 
 
 V2_PATH = "/v2/search/resolve"
-"""The principal the v2 leg posts under, which grants `publish`, so a body with
-`skip_cache` is admitted as v1 admits it."""
-
 _V2_LEG = "@v2"
 """The suffix of a case id under which `CaseBank` keeps the misses of the case's v2 leg."""
 
@@ -2029,9 +2026,6 @@ async def replay(
     *,
     observations: bool = True,
     progress: Callable[[str], None] = lambda _: None,
-    both_on_miss: bool = False,
-    actual_store: Any | None = None,
-    on_pair: Callable[[str, Mapping[str, Any]], None] = lambda _id, _row: None,
 ) -> dict[str, dict[str, Any]]:
     """Each case's v1 and v2 HTTP replies, or the reads it missed. With `observations` every
     v1 request asks for observations and option coverage; without, each keeps its recorded
@@ -2062,7 +2056,7 @@ async def replay(
         async with serving_app(
             bank,
             deps_cell=cell,
-            mount=lambda app: mount_v2(app, native_app(cell, actual_store=actual_store)),
+            mount=lambda app: mount_v2(app, native_app(cell)),
         ) as (app, client, deps):
             SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=None, part_memo=None))
             for case_id, request in requests.items():
@@ -2080,38 +2074,22 @@ async def replay(
                         served = await client.post(RESOLVE_PATH, json=body)
                     bank.check()
                     row = {"status": served.status_code, "v1": served.json(), "request": body}
-                    row |= await _v2_leg(
-                        bank, client, case_id, request, v1=row["v1"], actual_store=actual_store
-                    )
+                    row |= await _v2_leg(bank, client, case_id, request, v1=row["v1"])
                 except BankError:
                     if not any(key in bank.misses for key in (case_id, case_id + _V2_LEG)):
                         raise
                 if case_id in bank.misses:
                     row = {"status": "unreplayable"}
-                    if both_on_miss:
-                        try:
-                            row |= await _v2_leg(
-                                bank, client, case_id, request, v1={}, actual_store=actual_store
-                            )
-                        except BankError:
-                            if case_id + _V2_LEG not in bank.misses:
-                                raise
-                if case_id + _V2_LEG in bank.misses:
+                elif case_id + _V2_LEG in bank.misses:
                     row["v2_misses"] = sorted(bank.misses[case_id + _V2_LEG])
-                if hasattr(bank, "parser_calls"):
-                    row["parser_reads"] = {
-                        "v1": bank.parser_calls.get(case_id, 0),
-                        "v2": bank.parser_calls.get(case_id + _V2_LEG, 0),
-                    }
                 out[case_id] = row
-                on_pair(case_id, row)
                 progress(
                     f"[{len(out)}/{len(requests)}] {case_id} {row['status']} "
                     f"{row.get('v2_status', '-')}"
                 )
     for key, missed in bank.misses.items():
         if not key.endswith(_V2_LEG):
-            out[key].update(status="unreplayable", misses=sorted(missed))
+            out[key] = {"status": "unreplayable", "misses": sorted(missed)}
         elif key.removesuffix(_V2_LEG) in out and "v2_misses" not in out[key.removesuffix(_V2_LEG)]:
             out[key.removesuffix(_V2_LEG)]["v2_misses"] = sorted(missed)
     for case_id, row in out.items():
@@ -2127,7 +2105,6 @@ async def _v2_leg(
     request: Mapping[str, Any],
     *,
     v1: Mapping[str, Any],
-    actual_store: Any | None = None,
 ) -> dict[str, Any]:
     """Post the case's route 4 body, if it has one, under fresh doubles, and on a `200`
     read route 7's pages for the option menus of `v1`, the v1 answer
@@ -2152,19 +2129,16 @@ async def _v2_leg(
                 )
                 if reply.status_code == 200:
                     # Route 7 reads the definition rows route 4 wrote from the dataset store.
-                    if actual_store is None:
-                        case.stored.rows.update(case.definitions.rows)
-                    pages = await _route_7_pages(
-                        client, v1, reply.json(), case=case, actual_store=actual_store
-                    )
+                    case.stored.rows.update(case.definitions.rows)
+                    pages = await _route_7_pages(client, v1, reply.json(), case=case)
     finally:
         bank.case = case_id
     bank.check()
     out: dict[str, Any] = {
         "v2_request": body,
         "v2_status": reply.status_code,
-        "v2_written": sorted(case.definitions.written) if actual_store is None else None,
-        "v2_reserved": case.ledger.reserved if actual_store is None else None,
+        "v2_written": sorted(case.definitions.written),
+        "v2_reserved": case.ledger.reserved,
         "reasks": case.reasks,
     }
     if reply.status_code == 200:
@@ -2201,7 +2175,6 @@ async def _route_7_pages(
     v2: Mapping[str, Any],
     *,
     case: _V2Case | None = None,
-    actual_store: Any | None = None,
 ) -> list[dict[str, Any]]:
     """Route 7's answer to each read that judges the option menus of the v1 answer `v1`
     against the v2 answer `v2` (`project_consumer_fixtures.route_7_calls`), on the same app:
@@ -2222,14 +2195,7 @@ async def _route_7_pages(
         # The actions apply to the stored dataset, even if v1 selected different members.
         if case is not None and call.role in {"provider", "recipient", "place", "currency"}:
             case.node_types.clear()
-            if actual_store is not None:
-                from dfo_apis.stores.database.definition_rows import read_definition_row
-
-                with actual_store.transaction() as tx:
-                    row = read_definition_row(tx, call.dataset)
-                if row is not None:
-                    page["definition"] = row.definition
-            elif call.dataset in case.definitions.rows:
+            if call.dataset in case.definitions.rows:
                 page["definition"] = case.definitions.rows[call.dataset]["definition"]
         items: list[Any] = []
         partial = False

@@ -49,6 +49,7 @@ from search.eval.checks.base import (
     response_parts,
     unverifiable,
 )
+from search.eval.checks.native import refused_members
 from search.eval.checks.specs import SpecView, response_specs
 from search.eval.v2_datasets import DatasetUnknown
 
@@ -372,7 +373,7 @@ def _native_groundedness(response: Mapping[str, Any], ctx: ScoreContext) -> Resu
     except DatasetUnknown:
         return fail("native answer names an unknown dataset")
     except MembersRefused as exc:
-        return unverifiable(f"native membership refused: {exc.code}")
+        return refused_members(exc).at("native membership")
     except READ_ERRORS as exc:
         return infra_error(f"native definition or membership read failed: {type(exc).__name__}")
 

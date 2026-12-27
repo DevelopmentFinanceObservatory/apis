@@ -14,7 +14,8 @@ applies to it. Registering one also registers a case check that runs it over eve
 
 ``expected_parts`` pairs each expected part with the response in one pass, and every check
 reads the pairing from it. A definite part of an expectation that accepts candidates and
-no definite answer pairs with the candidate set (``status_block``). A part whose status
+no definite answer pairs with the candidate set (``status_block``). A native part that asks
+which entity a name means pairs with a refusal for ``entity_ambiguous`` (``_block``). A part whose status
 the expectation does not accept pairs with no block, and so does an expected part the response did not return: one past the last part
 returned, or any part of an answer whose kind the case does not accept. No check scores an
 unpaired part. A check reads UNREACHED for it when an applicable expectation block for that
@@ -37,6 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
 import httpx
 
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.stores.specs.definition import ROLES
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError
 from search.eval.cases import (
@@ -45,6 +47,7 @@ from search.eval.cases import (
     CheckName,
     Expect,
     Gl,
+    NoDataExpect,
     PartExpect,
     StatusExpect,
     StatusKey,
@@ -254,13 +257,16 @@ class ScoreContext:
     catalogue: Any | None = None
     side: Literal["head", "base"] = "head"
     api_version: Literal[1, 2] = 1
-    guide_index_complete: bool = False
-    """The native app loaded a complete guide index for this run."""
+    guide_index_complete: bool | None = None
+    """Whether the native app proved a complete guide index for this run. None when the run
+    has no such proof by design, as against a deployed app."""
     datasets: Callable[[str], Mapping[str, Any]] | None = None
     """The native public dataset reader, scoped to one case."""
     parser_calls: int | None = None
     """Observed parser calls attributable to this native request, or unknown."""
     parser_observer: str | None = None
+    """The parser server that counts each request's calls. None when the run has none by
+    design, as against a deployed app, whose parser the eval cannot reach."""
     source_url: str | None = None
     records_principal: str = field(default="", repr=False)
 
@@ -517,20 +523,68 @@ def expected_parts(
     parts = response_parts(response, ctx)
     if expect.parts is None:
         status = read_path(response, "status", ctx)
-        block = status_block(expect, status)
-        missed = "" if block is not None else f"status: got {status!r}"
-        return [ExpectedPart(expect, part.index, part, block, missed) for part in parts]
+        blocks = [_block(expect, status, part, ctx) for part in parts]
+        return [
+            ExpectedPart(
+                expect, part.index, part, block, "" if block else f"status: got {status!r}"
+            )
+            for part, block in zip(parts, blocks, strict=True)
+        ]
     return [
-        _at_position(e, i, parts[i] if i < len(parts) else None) for i, e in enumerate(expect.parts)
+        _at_position(e, i, parts[i] if i < len(parts) else None, ctx)
+        for i, e in enumerate(expect.parts)
     ]
 
 
-def _at_position(expectation: PartExpect, index: int, part: PartView | None) -> ExpectedPart:
+def _at_position(
+    expectation: PartExpect, index: int, part: PartView | None, ctx: ScoreContext
+) -> ExpectedPart:
     if part is None:
         return ExpectedPart(expectation, index, None, None, f"parts[{index}]: not returned")
-    block = status_block(expectation, part.status)
+    block = _block(expectation, part.status, part, ctx)
     missed = "" if block is not None else f"parts[{index}] status: got {part.status!r}"
     return ExpectedPart(expectation, index, part, block, missed)
+
+
+def asks_which_entity(part: PartView, ctx: ScoreContext) -> bool:
+    """Whether a native part refuses to choose between the entities one asked name matches.
+
+    v1 refuses such a name as no data for ``entity_ambiguous``. v2 states it as a candidates
+    part whose every reading is there because the name is ambiguous, and which binds the
+    asked name to no node. An ambiguous sector is another reason, and its name is a slot's.
+    """
+    if ctx.api_version != 2 or part.status != "candidates":
+        return False
+    candidates, names = part.body.get("candidates"), part.body.get("names")
+    if not isinstance(candidates, list) or not candidates or not isinstance(names, list):
+        return False
+    total = part.body.get("candidates_total")
+    return (
+        type(total) is int
+        and total > 1
+        and all(isinstance(c, Mapping) and c.get("reason") == "name_ambiguous" for c in candidates)
+        and any(
+            isinstance(name, Mapping)
+            and name.get("kind") in ROLES.values()
+            and name.get("origin") == "asked"
+            and name.get("node") is None
+            for name in names
+        )
+    )
+
+
+def _block(
+    expectation: Expect | PartExpect, status: object, part: PartView, ctx: ScoreContext
+) -> StatusExpect | None:
+    """``status_block``, and the ``no_data`` block that accepts ``entity_ambiguous`` for a part
+    that asks which entity a name means."""
+    block = status_block(expectation, status)
+    if block is not None or status != part.status or not asks_which_entity(part, ctx):
+        return block
+    refusal = expectation.for_status("no_data")
+    reason = refusal.reason if isinstance(refusal, NoDataExpect) else None
+    accepted = reason if isinstance(reason, list) else [reason]
+    return refusal if "entity_ambiguous" in accepted else None
 
 
 def part_pairs(expected: Iterable[ExpectedPart]) -> list[tuple[StatusExpect, PartView]]:

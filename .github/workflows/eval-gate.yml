@@ -79,9 +79,15 @@ name: Eval gate
 # changes job looks for one through the GitHub API: a core run accepts a core
 # or full record, a full run only a full one. When it finds one, the run and
 # report jobs skip, the verdict passes with a notice naming the earlier run,
-# and the PR comment is left as it is. A dispatch with `force` set runs the
+# and the PR comment is left as it is. A native v2 run names its record
+# `eval-judged-v2-...` and reads only those. A dispatch with `force` set runs the
 # eval anyway: `gh workflow run eval-gate.yml --ref <head branch> -f pr=<n>
 # -f force=true`.
+#
+# A dispatch with `native_v2` set scores /v2/search/resolve. It runs beside a v1
+# run for the same PR, reports the check `Eval gate (v2)`, writes its report to
+# the run summary and posts no PR comment, so `Eval gate` and the comment stay
+# the v1 run's.
 
 on:
   pull_request:
@@ -116,7 +122,7 @@ on:
         default: false
         type: boolean
       native_v2:
-        description: Run the native v2 gate after its baseline is accepted
+        description: Score /v2/search/resolve instead of /api/search/resolve
         required: false
         default: false
         type: boolean
@@ -124,10 +130,11 @@ on:
 permissions:
   contents: read
 
-# One group per PR across both triggers, so a newer eval cancels an older one.
+# One group per PR and API version across both triggers, so a newer eval cancels
+# an older one of its version.
 # The expression is PR_NUMBER's, since workflow concurrency cannot read env.
 concurrency:
-  group: eval-gate-${{ github.event.pull_request.number || inputs.pr }}
+  group: eval-gate-${{ inputs.native_v2 && 'v2-' || '' }}${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 env:
@@ -136,6 +143,7 @@ env:
   # The cases to run: core on a pull_request event, the dispatch's choice otherwise.
   EVAL_SCOPE: ${{ inputs.scope || 'core' }}
   EVAL_API_VERSION: ${{ inputs.native_v2 && '2' || '1' }}
+  JUDGED_RECORD: ${{ inputs.native_v2 && 'eval-judged-v2' || 'eval-judged' }}
   UV_SYNC_ARGS: --frozen --extra eval --extra api --extra engine --extra datasets --extra graph
   UV_NO_SYNC: "1"
   # Both apps bind on Gemini: CI holds no TypeSafe key, and the recorded bind fixtures are
@@ -244,7 +252,7 @@ jobs:
             *) echo "judged=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           for scope in $scopes; do
-            name="eval-judged-v${EVAL_API_VERSION}-$scope-$HEAD_SHA-$BASE_SHA"
+            name="$JUDGED_RECORD-$scope-$HEAD_SHA-$BASE_SHA"
             if ! run_id="$(gh api "repos/$REPO/actions/artifacts?name=$name" \
               --jq '[.artifacts[] | select(.expired == false)][0].workflow_run.id // empty')"; then
               echo "::warning::Could not look up the artifact $name; the eval runs unless another record turns up."
@@ -254,7 +262,7 @@ jobs:
               url="$GITHUB_SERVER_URL/$REPO/actions/runs/$run_id"
               echo "judged=true" >> "$GITHUB_OUTPUT"
               echo "run=$url" >> "$GITHUB_OUTPUT"
-              echo "Eval skipped: $url judged head $HEAD_SHA on base $BASE_SHA with API v$EVAL_API_VERSION at scope $scope." >> "$GITHUB_STEP_SUMMARY"
+              echo "Eval skipped: $url judged head $HEAD_SHA on base $BASE_SHA at scope $scope." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           done
@@ -455,9 +463,6 @@ jobs:
           # driver), BASE_GRAPH_RELEASE_URI (base's) and ORIGIN_CATALOGUE_URI.
           while IFS="=" read -r name uri; do export "$name=$uri"; done <<< "$staged"
 
-          : "${GRAPH_RELEASE_URI:?Head graph release is required}"
-          : "${BASE_GRAPH_RELEASE_URI:?Base graph release is required}"
-
           # The reader bank must hold every reading each app will ask for:
           # each eligible raw_text query of head's corpus, which the driver
           # posts to both apps, on each tree's parser model and fallback. A
@@ -524,10 +529,23 @@ jobs:
             exit 0
           fi
           if [ "$EVAL_API_VERSION" = 2 ]; then
-            for db in datasets_head datasets_base; do
-              DATASET_STORE_DATABASE="$db" DFO_V2_IDENTITY=true \
+            # Head's code registers the datasets the corpus posts back, in each
+            # database.
+            seed() {
+              DATASET_STORE_DATABASE="$1" DFO_V2_IDENTITY=true \
                 uv run python scripts/stage_eval_resubmits.py
-            done
+            }
+            if ! seed datasets_head; then
+              echo "::error::The corpus resubmits did not register in the head database."
+              echo head_crash > "$out/reason"
+              exit 1
+            fi
+            if ! seed datasets_base; then
+              echo "::error::The corpus resubmits did not register in the base database."
+              echo 3 > "$out/code"
+              echo infra > "$out/reason"
+              exit 0
+            fi
           fi
 
           # Each app reads raw_text through the parser, replayed from head's
@@ -838,7 +856,7 @@ jobs:
           overwrite: true
 
   verdict:
-    name: Eval gate
+    name: ${{ inputs.native_v2 && 'Eval gate (v2)' || 'Eval gate' }}
     needs: [changes, run]
     # !cancelled(), as in the report job: a cancelled, superseded run leaves no
     # failed check behind.
@@ -923,7 +941,7 @@ jobs:
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           case "$CODE" in
             0) echo "The eval judged the PR and reported no regression." ;;
-            1) echo "::notice::The eval found something to review; see the PR comment. It does not block the merge." ;;
+            1) echo "::notice::The eval found something to review; see the $([ "$EVAL_API_VERSION" = 2 ] && echo "Eval run summaries" || echo "PR comment"). It does not block the merge." ;;
             3)
               echo "::error::Eval exited 3: an infrastructure failure left the PR unjudged; see the Eval run summaries."
               exit 1
@@ -952,7 +970,7 @@ jobs:
         if: steps.combine.outputs.code == '0' || steps.combine.outputs.code == '1'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: eval-judged-v${{ env.EVAL_API_VERSION }}-${{ env.EVAL_SCOPE }}-${{ github.event.pull_request.head.sha || github.sha }}-${{ needs.changes.outputs.base }}
+          name: ${{ env.JUDGED_RECORD }}-${{ env.EVAL_SCOPE }}-${{ github.event.pull_request.head.sha || github.sha }}-${{ needs.changes.outputs.base }}
           path: ${{ runner.temp }}/eval-judged/judged.json
           if-no-files-found: error
           retention-days: 30
@@ -965,9 +983,10 @@ jobs:
     needs: [changes, report, verdict]
     # !cancelled(), as in the report job: a cancelled run leaves the comment to
     # the newer run that cancelled it. A run that found an earlier judgement
-    # leaves that run's comment in place.
+    # leaves that run's comment in place, and so does a native v2 run.
     if: >-
       !cancelled() &&
+      !inputs.native_v2 &&
       needs.changes.outputs.judged != 'true' &&
       github.event.pull_request.draft != true &&
       github.event.pull_request.head.repo.fork != true

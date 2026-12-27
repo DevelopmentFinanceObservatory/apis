@@ -115,7 +115,7 @@ def test_native_missing_count_evidence_stays_visible(changes):
 
 
 @pytest.mark.parametrize("flow", [False, True])
-def test_an_upper_bound_covers_all_reachable_rows_without_exact_count_tolerance(flow):
+def test_an_upper_bound_covers_all_reachable_rows_and_a_loose_one_proves_nothing(flow):
     settings = {}
     if flow:
         settings = {
@@ -123,7 +123,9 @@ def test_an_upper_bound_covers_all_reachable_rows_without_exact_count_tolerance(
             "coverage_stamp": current_release().release_id,
         }
     assert _check(exact=False, count=3, **settings).verdict == Verdict.PASS
-    assert _check(exact=False, count=10, **settings).verdict == Verdict.PASS
+    loose = _check(exact=False, count=10, **settings)
+    assert loose.verdict == Verdict.UNVERIFIABLE
+    assert "maximum=3" in loose.detail and "upper bound=10" in loose.detail
     assert _check(exact=False, count=2, **settings).verdict == Verdict.FAIL
 
 
@@ -158,10 +160,15 @@ def test_unconfirmed_bindings_or_missing_series_cannot_pass(overrides):
 
 
 def test_no_count_without_evidence_for_members_or_periods():
-    def unavailable(key, definition):
-        raise MembersRefused(code="member_not_resolvable", detail="unknown")
+    def refusing(code):
+        def refuse(key, definition):
+            raise MembersRefused(code=code, detail="unknown")
 
-    assert _check(membership=unavailable).verdict == Verdict.UNVERIFIABLE
+        return refuse
+
+    derived = refusing("derived_membership_requires_version")
+    assert _check(membership=derived).verdict == Verdict.UNVERIFIABLE
+    assert _check(membership=refusing("member_not_resolvable")).verdict == Verdict.FAIL
     assert _check(departures=[{"code": "member_unavailable"}]).verdict == Verdict.UNVERIFIABLE
     assert (
         _check(overrides={"window": {"kind": "latest"}}, held_back=[{"served": False}]).verdict
@@ -233,7 +240,7 @@ def _bilateral_composite(
 
 
 @pytest.mark.parametrize(
-    ("bound", "verdict"), [(2, Verdict.FAIL), (3, Verdict.PASS), (9, Verdict.PASS)]
+    ("bound", "verdict"), [(2, Verdict.FAIL), (3, Verdict.PASS), (9, Verdict.UNVERIFIABLE)]
 )
 def test_composite_proof_counts_only_bilateral_cells(bound, verdict):
     result = _bilateral_composite(bound)

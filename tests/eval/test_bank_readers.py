@@ -194,15 +194,27 @@ def replay(tmp_path: Path) -> Iterator[tuple[Path, Path, int]]:
         server.server_close()
 
 
-def _post(port: int, query: str) -> httpx.Response:
+def _post(port: int, query: str, *, request_id: str | None = None) -> httpx.Response:
     """POST /parse to the replay on the loopback, outside the suite's httpx guard, and
     hand back what the parser client would read."""
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         body = json.dumps({"query": query, "year": 2026})
-        connection.request("POST", "/parse", body, {"content-type": "application/json"})
+        headers = {"content-type": "application/json"}
+        if request_id is not None:
+            headers["x-eval-request"] = request_id
+        connection.request("POST", "/parse", body, headers)
         response = connection.getresponse()
         return httpx.Response(response.status, content=response.read())
+    finally:
+        connection.close()
+
+
+def _reads(port: int, request_id: str) -> dict[str, int]:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        connection.request("GET", f"/eval/reads/{request_id}")
+        return json.loads(connection.getresponse().read())
     finally:
         connection.close()
 
@@ -252,78 +264,114 @@ def test_parser_counter_records_both_hits_and_misses(replay: tuple[Path, Path, i
     assert count() == 2
 
 
-def test_head_instrumentation_counts_the_actual_revision_parser(replay, tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from scripts import eval_reader_control
+@pytest.fixture
+def instrumented(replay: tuple[Path, Path, int], tmp_path: Path) -> Iterator[int]:
+    """The port of a replay of the same bank that counts parser calls by request id."""
     from scripts.eval_reader_server import instrument
 
-    store, _, _ = replay
-    server = replay_server(store, port=0, misses=tmp_path / "instrumented-misses")
-    instrument(server)
+    server = instrument(replay_server(replay[0], port=0, misses=tmp_path / "instrumented-misses"))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    port = server.server_address[1]
     try:
-        monkeypatch.setattr(
-            eval_reader_control,
-            "datetime",
-            SimpleNamespace(now=lambda _: SimpleNamespace(year=2026)),
-        )
-        eval_reader_control.control(store, port)
-        assert _post(port, QUERY).status_code == 200
-        assert _post(port, "broken").status_code == 503
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-        connection.request("GET", "/eval/reads")
-        response = connection.getresponse()
-        assert response.status == 200 and json.loads(response.read())["count"] == 3
-        connection.close()
+        yield server.server_address[1]
     finally:
         server.shutdown()
         server.server_close()
         thread.join()
 
 
-def test_native_runner_observes_the_real_replay_server(replay: tuple[Path, Path, int]) -> None:
-    from search.eval.runner import run_v2_cases
-    from tests.eval.test_runner import _case
+def test_head_instrumentation_counts_the_actual_revision_parser(replay, instrumented, monkeypatch):
+    from types import SimpleNamespace
 
-    _, _, port = replay
-    calls = 0
+    from scripts import eval_reader_control
 
-    async def serve(request: httpx.Request) -> httpx.Response:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            assert _post(port, QUERY).status_code == 200
-        return httpx.Response(200, json={"status": "definite", "parts": []})
+    port = instrumented
+    monkeypatch.setattr(
+        eval_reader_control,
+        "datetime",
+        SimpleNamespace(now=lambda _: SimpleNamespace(year=2026)),
+    )
+    eval_reader_control.control(replay[0], port)
+    assert _reads(port, "one") == {"count": 0, "unattributed": 0}
+    assert _post(port, QUERY, request_id="one").status_code == 200
+    assert _post(port, "broken", request_id="one").status_code == 503
+    assert _post(port, QUERY).status_code == 200
+    assert _reads(port, "one") == {"count": 2, "unattributed": 1}
+    assert _reads(port, "two") == {"count": 0, "unattributed": 1}
 
-    async def run():
-        async def observe(request: httpx.Request) -> httpx.Response:
-            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+
+def test_each_attempt_counts_its_own_parser_calls_across_concurrent_posts(
+    instrumented, monkeypatch
+):
+    """The runner's id travels through the app and its parser client to the replay. The nth
+    post parses n times, the first two run together, and the first is retried."""
+    from starlette.applications import Starlette
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    from scripts.eval_v2_app import forward_request_ids
+    from search.eval.cases import validate_case
+    from search.eval.runner import V2_RESOLVE_PATH, run_v2_cases
+
+    asked: list[str] = []
+    both_waiting = asyncio.Event()
+
+    async def relay(request: httpx.Request) -> httpx.Response:
+        """Carry a call to the replay on the loopback, outside the suite's httpx guard."""
+
+        def send() -> httpx.Response:
+            connection = http.client.HTTPConnection("127.0.0.1", instrumented, timeout=10)
             try:
-                connection.request("GET", request.url.path)
+                headers = dict(request.headers)
+                connection.request(request.method, request.url.path, request.content, headers)
                 response = connection.getresponse()
                 return httpx.Response(response.status, content=response.read())
             finally:
                 connection.close()
 
+        return await asyncio.to_thread(send)
+
+    async def resolve(request):
+        asked.append(request.headers["x-eval-request"])
+        post = len(asked)
+        if post == 2:
+            both_waiting.set()
+        await asyncio.wait_for(both_waiting.wait(), timeout=10)
+        for _ in range(post):
+            await parser_service.parse(QUERY, year=2026)
+        body = {"status": "definite", "parts": [{"status": "definite"}]}
+        return JSONResponse(body, status_code=500 if post == 1 else 200)
+
+    app = Starlette(routes=[Route(V2_RESOLVE_PATH, resolve, methods=["POST"])])
+    parser_client = httpx.AsyncClient(transport=httpx.MockTransport(relay))
+    monkeypatch.setattr(parser_service, "_client", lambda: parser_client)
+    forward_request_ids(app)
+    raw = {"query": QUERY, "why": "A question.", "expect": {"definite": {}}}
+    cases = [validate_case({"id": name, **raw}, families={}) for name in ("one", "two")]
+
+    async def run():
         async with (
-            httpx.AsyncClient(transport=httpx.MockTransport(serve)) as client,
-            httpx.AsyncClient(transport=httpx.MockTransport(observe)) as observer,
+            parser_client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client,
+            httpx.AsyncClient(transport=httpx.MockTransport(relay)) as observer,
         ):
             return await run_v2_cases(
-                [_case("one"), _case("two")],
+                cases,
                 url="http://app",
                 samples=1,
                 concurrency=2,
                 client=client,
-                observer_url=f"http://127.0.0.1:{port}",
+                backoff_s=0,
+                observer_url=f"http://127.0.0.1:{instrumented}",
                 observer_client=observer,
             )
 
     runs = asyncio.run(run())
-    assert sorted(run.samples[0].parser_calls for run in runs.values()) == [0, 1]
+    scored = sorted((r.samples[0].attempts, r.samples[0].parser_calls) for r in runs.values())
+    assert scored == [(1, 2), (2, 3)]
+    assert [_reads(instrumented, sent) for sent in asked] == [
+        {"count": n, "unattributed": 0} for n in (1, 2, 3)
+    ]
 
 
 def test_v2_eval_guide_proof_requires_a_complete_loaded_index():
@@ -367,28 +415,6 @@ def test_v2_eval_guide_proof_requires_a_complete_loaded_index():
     assert len(good.json()["digest"]) == 64
     assert bad.status_code == 503
     assert incomplete.status_code == 503
-
-
-def test_parser_usage_records_success_and_miss_without_the_question(replay, tmp_path):
-    store, _, _ = replay
-    reads = tmp_path / "reads.jsonl"
-    server = replay_server(store, port=0, misses=tmp_path / "other-misses", reads=reads)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        port = server.server_address[1]
-        assert _post(port, QUERY).status_code == 200
-        assert _post(port, "broken").status_code == 503
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
-    text = reads.read_text()
-    assert QUERY not in text and "broken" not in text
-    rows = [json.loads(line) for line in text.splitlines()]
-    assert len(rows) == 2
-    assert [row["hit"] for row in rows] == [True, False]
-    assert all(row["stage"] == "parser" and len(row["key"]) == 64 for row in rows)
 
 
 # A part with no measure is a target the contract refuses, so the app reads its query
@@ -511,40 +537,3 @@ def test_the_app_fallback_replays_from_the_bank_and_records_a_miss(tmp_path: Pat
     assert [json.loads(line) for line in misses.read_text().splitlines()] == [
         {"stage": "fallback", "query": QUERY, "year": 2027, "model": "gemini-fallback-test"}
     ]
-
-
-def test_v2_replay_factory_installs_the_fallback_on_the_v2_only_app(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from contextlib import contextmanager
-
-    from fastapi import FastAPI
-
-    from dfo_apis import app
-    from search.eval import reader_bank
-
-    calls = []
-    sentinel = FastAPI()
-
-    @contextmanager
-    def fallback(store, *, misses):
-        calls.append((store, misses))
-        yield
-
-    monkeypatch.setenv(reader_bank.STORE_ENV, str(tmp_path / "bank.jsonl"))
-    monkeypatch.setenv(reader_bank.MISSES_ENV, str(tmp_path / "misses.jsonl"))
-    monkeypatch.setattr(reader_bank, "fallback_reads", fallback)
-    monkeypatch.setattr(app, "create_v2_app", lambda: sentinel)
-    monkeypatch.setattr(app, "create_app", lambda **kwargs: pytest.fail("v1 factory called"))
-    from dfo_apis.stores.specs.runtime import opens_new_definitions
-    from scripts.eval_v2_app import replay_v2_app
-
-    for group in ("SERVICE", "DATASETS", "SEARCH"):
-        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    opens_new_definitions.cache_clear()
-    try:
-        assert replay_v2_app() is sentinel
-    finally:
-        opens_new_definitions.cache_clear()
-    assert calls == [(tmp_path / "bank.jsonl", tmp_path / "misses.jsonl")]

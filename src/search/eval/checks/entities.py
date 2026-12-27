@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from dfo_apis.stores.specs.definition import ROLES
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from search.eval.cases import ExpectedEntity, StatusExpect
 from search.eval.checks.answers import Answer, over_answers
@@ -113,11 +114,10 @@ def _native_entities(expected: list[ExpectedEntity], part: PartView, ctx: ScoreC
     ids = dataset_ids(part)
     if ctx.datasets is None or ids is None:
         return unverifiable("entities: dataset definitions are unavailable or incomplete")
-    role_of = {"observationAbout": "place", "origin": "provider", "destination": "recipient"}
     groups = [entity for entity in expected if entity.expands]
-    group_roles = {role_of[str(entity.role)] for entity in groups}
+    group_roles = {ROLES[str(entity.role)] for entity in groups}
     want = {
-        (str(entity.dcid), role_of[str(entity.role)]) for entity in expected if not entity.expands
+        (str(entity.dcid), ROLES[str(entity.role)]) for entity in expected if not entity.expands
     }
     results = []
     try:
@@ -145,60 +145,49 @@ def _native_entities(expected: list[ExpectedEntity], part: PartView, ctx: ScoreC
                 if got == want
                 else fail(f"entities: extra {sorted(got - want)}, missing {sorted(want - got)}")
             ]
-            for entity in groups:
-                bound = roles.get(role_of[str(entity.role)], [])
-                if entity.or_total is not None and bound == [entity.or_total]:
-                    checks.append(PASS)
-                elif entity.dcid is not None or entity.group_id is not None:
-                    group = entity.group_id or entity.dcid
-                    names = part.body.get("names")
-                    matched = isinstance(names, list) and any(
-                        isinstance(name, Mapping)
-                        and name.get("kind") == role_of[str(entity.role)]
-                        and name.get("member_of") == group
-                        and name.get("node") in bound
-                        for name in names
-                    )
-                    checks.append(
-                        PASS
-                        if matched
-                        else unverifiable("entities: group membership is not evidenced")
-                    )
-                else:
-                    names = part.body.get("names")
-                    policy = shared_membership_policy()
-                    group_refs = (
-                        {
-                            name["node"]
-                            for name in names
-                            if isinstance(name, Mapping)
-                            and name.get("kind") == role_of[str(entity.role)]
-                            and isinstance(name.get("node"), str)
-                            and policy.kind_of(name["node"]) is not None
-                            and _same_label(policy.get(name["node"]).label, str(entity.label))
-                        }
-                        if isinstance(names, list)
-                        else set()
-                    )
-                    matched = (
-                        isinstance(names, list)
-                        and len(group_refs) == 1
-                        and any(
-                            isinstance(name, Mapping)
-                            and name.get("kind") == role_of[str(entity.role)]
-                            and name.get("member_of") in group_refs
-                            and name.get("node") in bound
-                            for name in names
-                        )
-                    )
-                    checks.append(
-                        PASS
-                        if matched
-                        else unverifiable(
-                            "entities: group expansion is not stated by the definition"
-                        )
-                    )
+            checks.extend(_native_group(entity, roles, part) for entity in groups)
             results.append(all_of(checks))
     except READ_ERRORS as exc:
         return infra_error(f"entities: dataset read failed: {exc}")
     return all_of(results)
+
+
+def _native_group(entity: ExpectedEntity, roles: Mapping[str, list[str]], part: PartView) -> Result:
+    """Whether the part reads `entity` as its members. A bound party's name states the group
+    it was expanded from (``member_of``) or is the published total of (``total_of``), so a
+    name stating another group, or this group's total, contradicts the case. With neither the
+    answer has no evidence of the group."""
+    role = ROLES[str(entity.role)]
+    bound = roles.get(role, [])
+    if entity.or_total is not None and bound == [entity.or_total]:
+        return PASS
+    names = part.body.get("names")
+    parties = [
+        name
+        for name in (names if isinstance(names, list) else ())
+        if isinstance(name, Mapping) and name.get("kind") == role
+    ]
+    served = [name for name in parties if name.get("node") in bound]
+    stated = {name["member_of"] for name in served if isinstance(name.get("member_of"), str)}
+    totals = {name["total_of"] for name in served if isinstance(name.get("total_of"), str)}
+    if entity.label is None:
+        wanted = {str(entity.group_id or entity.dcid)}
+        others = stated - wanted
+    else:
+        policy = shared_membership_policy()
+        registered = {
+            ref: _same_label(policy.get(ref).label, entity.label)
+            for ref in stated | totals | {name.get("node") for name in parties}
+            if isinstance(ref, str) and policy.kind_of(ref) is not None
+        }
+        named = {name.get("node") for name in parties}
+        wanted = {ref for ref, same in registered.items() if same and ref in named}
+        others = {ref for ref in stated if registered.get(ref) is False}
+    where = f"group {entity.label or entity.group_id or entity.dcid} on {role}"
+    if len(wanted) == 1 and stated & wanted:
+        return PASS
+    if others:
+        return fail(f"{where}: the answer names members of {sorted(others)}")
+    if totals & wanted:
+        return fail(f"{where}: read as the total {bound}, accepted total {entity.or_total!r}")
+    return unverifiable(f"{where}: the answer states no group membership")

@@ -867,3 +867,16 @@ def test_a_complete_run_has_the_table_and_no_qualifier():
 
     assert "| `answer`, first sample |" in text
     assert "Counts cover only the shards that reported." not in text
+
+
+def test_a_v2_report_names_its_version_and_the_cases_neither_side_could_verify():
+    unverifiable = _check("unverifiable_both", head=["unverifiable"], base=["unverifiable"])
+    cases = {"case-u": _case("unchanged", {"measure": unverifiable})}
+    report = _report(cases, api_version=2)
+    comment = _comment(report)
+    assert "of API v2" in comment.splitlines()[1]
+    assert "| Unverifiable on both sides | 1 |" in comment
+    assert "`case-u` measure" in comment
+    summary = paired_markdown(report)
+    assert "of API v2" in summary.splitlines()[0]
+    assert "Cases unverifiable on both sides (1)" in summary and "`case-u` measure" in summary

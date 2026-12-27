@@ -20,6 +20,7 @@ from collections.abc import AsyncGenerator, Hashable, Iterable, Mapping, Sequenc
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any
+from uuid import uuid4
 
 import httpx
 
@@ -316,25 +317,30 @@ async def run_v2_cases(
     )
 
 
-_OBSERVER_LOCKS: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = {}
+_REQUEST_ID_HEADER = "x-eval-request"
+"""The app under measure copies this id onto its parser calls (``scripts/eval_v2_app.py``)."""
 
 
 @dataclass(frozen=True)
 class _ParserObserver:
+    """The parser server that counts calls by request id (``scripts/eval_reader_server.py``)."""
+
     url: str
     client: httpx.AsyncClient
-    lock: asyncio.Lock
 
-    async def count(self) -> int:
+    async def count(self, request_id: str) -> int | None:
+        """How many parser calls the request made, or None when some call had no id and none
+        had this one, so that the unnamed call may be this request's."""
         try:
-            response = await self.client.get(f"{self.url}/eval/reads")
+            response = await self.client.get(f"{self.url}/eval/reads/{request_id}")
             response.raise_for_status()
-            count = response.json()["count"]
-            if type(count) is not int or count < 0:
+            body = response.json()
+            count, unattributed = body["count"], body["unattributed"]
+            if any(type(n) is not int or n < 0 for n in (count, unattributed)):
                 raise ValueError("invalid parser count")
-            return count
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             raise _InfraFailure("parser observation unavailable", retryable=False) from exc
+        return count if count or not unattributed else None
 
 
 @asynccontextmanager
@@ -353,18 +359,11 @@ async def _observer_scope(url: str | None, client: httpx.AsyncClient | None):
     ):
         raise ValueError("parser observer must be a loopback HTTP origin")
     origin = str(parsed).rstrip("/")
-    loop = asyncio.get_running_loop()
-    existing = _OBSERVER_LOCKS.get(origin)
-    if existing is not None and existing[0] is not loop and existing[0].is_running():
-        raise RuntimeError("parser observer cannot be shared across event loops")
-    if existing is None or existing[0] is not loop:
-        existing = (loop, asyncio.Lock())
-        _OBSERVER_LOCKS[origin] = existing
     if client is not None:
-        yield _ParserObserver(origin, client, existing[1])
+        yield _ParserObserver(origin, client)
     else:
         async with httpx.AsyncClient(timeout=5, trust_env=False) as owned:
-            yield _ParserObserver(origin, owned, existing[1])
+            yield _ParserObserver(origin, owned)
 
 
 async def _run_requests(
@@ -494,18 +493,11 @@ async def _run_sample(
         if attempt > 1:
             await asyncio.sleep(backoff_s)
         try:
-            if observer is None:
-                async with gate:
-                    last = await _post(http, endpoint, request, attempts=attempt)
-            else:
-                async with observer.lock:
-                    before = await observer.count()
-                    async with gate:
-                        last = await _post(http, endpoint, request, attempts=attempt)
-                    after = await observer.count()
-                    if after < before:
-                        raise _InfraFailure("parser counter moved backwards", retryable=False)
-                    last = replace(last, parser_calls=after - before if attempt == 1 else None)
+            request_id = None if observer is None else uuid4().hex
+            async with gate:
+                last = await _post(http, endpoint, request, attempts=attempt, request_id=request_id)
+            if observer is not None and request_id is not None:
+                last = replace(last, parser_calls=await observer.count(request_id))
         except _InfraFailure as exc:
             last = str(exc)
             if not exc.retryable:
@@ -527,13 +519,37 @@ def _retry_cause(sample: Sample) -> str | None:
         return None
     diagnostics = sample.body.get("diagnostics")
     timed_out = isinstance(diagnostics, dict) and diagnostics.get("timed_out") is True
-    return "timed_out" if timed_out else f"{DEGRADED_LEG_HEADER} header"
+    if timed_out:
+        return "timed_out"
+    if partial := _partial_parts(sample.body):
+        return f"partial answer in parts {partial}"
+    return f"{DEGRADED_LEG_HEADER} header"
 
 
-async def _post(http: httpx.AsyncClient, endpoint: str, request: dict, *, attempts: int) -> Sample:
+def _partial_parts(body: Mapping) -> list[int]:
+    """The positions of a v2 answer's parts marked ``partial``: a deadline or an unfinished
+    read left part of the reading out. A v1 body, which has a root ``kind``, has none."""
+    if "kind" in body or not isinstance(body.get("parts"), list):
+        return []
+    return [
+        index
+        for index, part in enumerate(body["parts"])
+        if isinstance(part, dict) and part.get("partial") is True
+    ]
+
+
+async def _post(
+    http: httpx.AsyncClient,
+    endpoint: str,
+    request: dict,
+    *,
+    attempts: int,
+    request_id: str | None = None,
+) -> Sample:
+    headers = None if request_id is None else {_REQUEST_ID_HEADER: request_id}
     started = time.perf_counter()
     try:
-        response = await http.post(endpoint, json=request)
+        response = await http.post(endpoint, json=request, headers=headers)
     except httpx.TransportError as exc:
         raise _InfraFailure(f"{type(exc).__name__}: {exc}") from exc
     elapsed_s = time.perf_counter() - started
@@ -550,7 +566,9 @@ async def _post(http: httpx.AsyncClient, endpoint: str, request: dict, *, attemp
     return Sample(
         body=body,
         status=response.status_code,
-        degraded=timed_out or response.headers.get(DEGRADED_LEG_HEADER) == "1",
+        degraded=timed_out
+        or bool(_partial_parts(body))
+        or response.headers.get(DEGRADED_LEG_HEADER) == "1",
         request_rejected=(response.is_client_error and body.get("code") in _REQUEST_REJECTED_CODES),
         attempts=attempts,
         elapsed_s=elapsed_s,

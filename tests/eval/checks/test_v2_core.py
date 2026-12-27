@@ -1,9 +1,17 @@
 """Score native answer disposition without assuming the retired Search wire."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
+from dfo_apis.stores.specs.definition import engine_definition, public_definition
+from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_apis.stores.specs.v2 import canonical_projection
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from search.eval.cases import Family, load_cases, validate_case
 from search.eval.checks import CHECKS, PART_CHECKS, ScoreContext, Verdict, WireSchema
 from search.eval.checks.base import PartView
 from tests.eval.checks.conftest import make_case
@@ -397,7 +405,14 @@ def test_native_groundedness_marks_a_failed_membership_read_as_infrastructure():
     assert result.verdict == Verdict.UNVERIFIABLE and result.infra
 
 
-def test_native_groundedness_distinguishes_an_unsupported_membership():
+@pytest.mark.parametrize(
+    ("code", "verdict"),
+    [
+        ("member_not_resolvable", Verdict.FAIL),
+        ("derived_membership_requires_version", Verdict.UNVERIFIABLE),
+    ],
+)
+def test_native_groundedness_distinguishes_an_unsupported_membership(code, verdict):
     from search.eval.checks.base import MembersRefused
 
     case = make_case({"definite": {}})
@@ -407,7 +422,7 @@ def test_native_groundedness_distinguishes_an_unsupported_membership():
     }
 
     def unsupported(_id, _definition):
-        raise MembersRefused(code="member_not_resolvable", detail="unsupported")
+        raise MembersRefused(code=code, detail="unsupported")
 
     ctx = ScoreContext(
         schema=context().schema,
@@ -417,7 +432,7 @@ def test_native_groundedness_distinguishes_an_unsupported_membership():
         members=unsupported,
     )
     result = CHECKS["groundedness"](case, answer, ctx)
-    assert result.verdict == Verdict.UNVERIFIABLE and not result.infra
+    assert result.verdict == verdict and not result.infra
 
 
 def test_native_groundedness_bounds_reads_before_requesting_them():
@@ -504,7 +519,16 @@ def test_native_echoed_operations_include_target_period():
     part.body["steps"][0]["period"] = 2021
     assert check(case.expect.definite, part, response, context()).verdict == Verdict.FAIL
     part.body["steps"] = []
-    assert check(case.expect.definite, part, response, context()).verdict == Verdict.UNVERIFIABLE
+    ctx = replace(
+        context(), datasets=lambda _: {"kind": "base", "definition": {"open_roles": ["provider"]}}
+    )
+    part.body["dataset"] = {"id": "spec_test"}
+    assert check(case.expect.definite, part, response, ctx).verdict == Verdict.FAIL
+    # Naming each member of a group lists the axis, as an open role does.
+    part.body["names"] = [{"kind": "place", "node": "country/KEN", "member_of": "africa"}]
+    listed = {"kind": "base", "definition": {"roles": {"place": ["country/KEN"]}}}
+    ctx = replace(ctx, datasets=lambda _: listed)
+    assert check(case.expect.definite, part, response, ctx).verdict == Verdict.PASS
 
 
 def test_native_open_roles_read_each_public_definition():
@@ -539,7 +563,7 @@ def test_native_automatic_studio_route_meets_an_unspoken_explanation():
     response["route"]["mode"] = "offer"
     assert (
         PART_CHECKS["operations"](case.expect.definite, part, response, context()).verdict
-        == Verdict.UNVERIFIABLE
+        == Verdict.FAIL
     )
 
 
@@ -573,20 +597,24 @@ def test_native_growth_offer_requires_a_multi_year_definition():
 def test_native_parsed_entry_needs_evidence_that_parser_was_not_called():
     case = make_case({"definite": {}}, door="parsed")
     response = {"status": "definite", "parts": [{"status": "definite"}]}
-    assert CHECKS["entry_path"](case, response, context()).verdict == Verdict.UNVERIFIABLE
-    ctx = ScoreContext(schema=context().schema, api_version=2, parser_calls=0)
+    # No observer, as against a deployed app: the run cannot ask the question.
+    assert CHECKS["entry_path"](case, response, context()).verdict == Verdict.NA
+    observed = replace(context(), parser_observer="http://127.0.0.1:1")
+    assert CHECKS["entry_path"](case, response, observed).verdict == Verdict.UNVERIFIABLE
+    ctx = replace(observed, parser_calls=0)
     assert CHECKS["entry_path"](case, response, ctx).verdict == Verdict.PASS
-    ctx = ScoreContext(schema=context().schema, api_version=2, parser_calls=1)
+    ctx = replace(observed, parser_calls=1)
     assert CHECKS["entry_path"](case, response, ctx).verdict == Verdict.FAIL
 
 
 def test_native_raw_entry_requires_a_parser_read():
     case = make_case({"definite": {}})
     response = {"status": "definite", "parts": [{"status": "definite"}]}
-    assert CHECKS["entry_path"](case, response, context()).verdict == Verdict.UNVERIFIABLE
-    ctx = ScoreContext(schema=context().schema, api_version=2, parser_calls=1)
+    observed = replace(context(), parser_observer="http://127.0.0.1:1")
+    assert CHECKS["entry_path"](case, response, observed).verdict == Verdict.UNVERIFIABLE
+    ctx = replace(observed, parser_calls=1)
     assert CHECKS["entry_path"](case, response, ctx).verdict == Verdict.PASS
-    ctx = ScoreContext(schema=context().schema, api_version=2, parser_calls=0)
+    ctx = replace(ctx, parser_calls=0)
     assert CHECKS["entry_path"](case, response, ctx).verdict == Verdict.FAIL
 
 
@@ -622,10 +650,14 @@ def test_native_guide_checks_require_complete_index_and_match_public_guides():
     part = PartView(index=0, body={"status": "definite"}, status="definite")
     check = PART_CHECKS["skills"]
     response = {"status": "definite", "parts": [part.body]}
-    assert check(case.expect.definite, part, response, context()).verdict == Verdict.UNVERIFIABLE
+    unproven = replace(context(), guide_index_complete=False)
+    assert check(case.expect.definite, part, response, unproven).verdict == Verdict.UNVERIFIABLE
+    assert check(case.expect.definite, part, response, context()).verdict == Verdict.NA
     ctx = ScoreContext(schema=context().schema, api_version=2, guide_index_complete=True)
     assert check(case.expect.definite, part, response, ctx).verdict == Verdict.PASS
     found = PartView(index=0, body={"status": "definite", "guides": ["oda"]}, status="definite")
+    answer = {**response, "guides": ["oda"]}
+    assert check(case.expect.definite, found, answer, context()).verdict == Verdict.FAIL
     assert (
         check(case.expect.definite, found, {**response, "guides": ["oda"]}, ctx).verdict
         == Verdict.FAIL
@@ -639,6 +671,11 @@ def test_native_guide_positive_requires_expected_id_and_answer_membership():
     ctx = ScoreContext(schema=context().schema, api_version=2, guide_index_complete=True)
     check = PART_CHECKS["skills"]
     assert check(case.expect.definite, part, response, ctx).verdict == Verdict.PASS
+    assert check(case.expect.definite, part, response, context()).verdict == Verdict.PASS
+    part.body["guides"] = ["other"]
+    assert check(case.expect.definite, part, response, ctx).verdict == Verdict.FAIL
+    assert check(case.expect.definite, part, response, context()).verdict == Verdict.NA
+    part.body["guides"] = ["oda"]
     assert (
         check(case.expect.definite, part, {**response, "guides": []}, ctx).verdict == Verdict.FAIL
     )
@@ -735,7 +772,7 @@ def test_native_measure_keeps_refused_membership_unverifiable_but_preserves_shap
     dataset = {"kind": "base", "definition": {"shape": {"population_type": "Person"}}}
 
     def refused(_id, _definition):
-        raise MembersRefused(code="member_not_resolvable", detail="unsupported")
+        raise MembersRefused(code=code, detail="unsupported")
 
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
@@ -743,6 +780,9 @@ def test_native_measure_keeps_refused_membership_unverifiable_but_preserves_shap
         datasets=lambda _: dataset,
         members=refused,
     )
+    code = "member_not_resolvable"
+    assert PART_CHECKS["measure"](case.expect.definite, part, {}, ctx).verdict == Verdict.FAIL
+    code = "derived_membership_requires_version"
     result = PART_CHECKS["measure"](case.expect.definite, part, {}, ctx)
     assert result.verdict == Verdict.UNVERIFIABLE and not result.infra
     dataset["definition"]["shape"]["population_type"] = "Country"
@@ -833,10 +873,13 @@ def test_native_group_expansion_needs_named_bound_member():
         datasets=lambda _: {"id": "spec_1", "kind": "base", "definition": definition},
     )
     assert PART_CHECKS["entities"](case.expect.definite, part, {}, ctx).verdict == Verdict.PASS
-    body["names"][0]["member_of"] = "Other"
+    del body["names"][0]["member_of"]
     assert (
         PART_CHECKS["entities"](case.expect.definite, part, {}, ctx).verdict == Verdict.UNVERIFIABLE
     )
+    for contradiction in ({"member_of": "Other"}, {"total_of": "Group7"}):
+        body["names"][0] = {"kind": "place", "node": "country/CAN", **contradiction}
+        assert PART_CHECKS["entities"](case.expect.definite, part, {}, ctx).verdict == Verdict.FAIL
 
 
 def test_native_group_label_needs_registry_and_an_explicit_bound_member():
@@ -970,8 +1013,6 @@ def test_native_no_data_provenance_uses_only_the_named_served_source():
 
 
 def test_native_provenance_requires_complete_unanimous_dataset_members():
-    from dfo_data_tools.indexes.code_index.model.shared import get_index
-
     node = "dataset/InternationalAidTransparencyInitiative"
     members = get_index().provenances_of(node)
     assert len(members) > 1
@@ -1111,6 +1152,33 @@ def test_native_candidate_families_pair_distinct_public_definitions():
     assert PART_CHECKS["candidates"](case.expect.candidates, part, {}, ctx).verdict != Verdict.PASS
 
 
+def test_native_candidate_from_a_composite_has_the_origin_its_components_declare():
+    composite = "provenance/ONEDAC2aBilateralAndImputedMultilateral"
+    families = {
+        "aid": Family(origin="dfo", dataset=composite, shape={"population_type": "FinancialFlow"})
+    }
+    expect = {"candidates": {"include_families": ["aid"]}}
+    case = validate_case({"id": "t", "query": "q", "why": "w", "expect": expect}, families=families)
+    body = {"candidates_total": 1, "candidates": [{"dataset": {"id": "spec_1"}}]}
+    part = PartView(index=0, body={"status": "candidates", **body}, status="candidates")
+    definition = {
+        "shape": {"population_type": "FinancialFlow"},
+        "facets": {"provenance": composite},
+    }
+
+    def verdict(origin):
+        row = SimpleNamespace(data_commons=SimpleNamespace(id=origin))
+        catalogue = SimpleNamespace(
+            provenance=lambda node: row if node == "provenance/OECDDAC2A" else None
+        )
+        stored = {"kind": "base", "definition": definition}
+        ctx = replace(context(), datasets=lambda _: stored, catalogue=catalogue)
+        return PART_CHECKS["candidates"](case.expect.candidates, part, {}, ctx).verdict
+
+    assert verdict("dfo") == Verdict.PASS
+    assert verdict("base") == Verdict.FAIL
+
+
 def test_native_no_data_category_uses_only_recognised_public_reasons():
     contract = json.loads(Path("src/dfo_apis/v2/openapi.json").read_text())
     ctx = ScoreContext(schema=WireSchema.from_openapi(contract), api_version=2)
@@ -1162,7 +1230,7 @@ def test_native_exclusions_are_read_from_excluded_source_names():
     assert PART_CHECKS["exclusions"](case.expect.definite, part, {}, ctx).verdict == Verdict.FAIL
 
 
-def test_native_spoken_growth_departure_without_machine_cause_is_unverifiable():
+def test_native_spoken_growth_departure_does_not_echo_the_growth():
     case = make_case({"definite": {"operations": [{"verb": "growth"}]}})
     body = {
         "status": "definite",
@@ -1171,6 +1239,154 @@ def test_native_spoken_growth_departure_without_machine_cause_is_unverifiable():
     part = PartView(index=0, status="definite", body=body)
     response = {"status": "definite", "parts": [body]}
     check = PART_CHECKS["operations"]
-    assert check(case.expect.definite, part, response, context()).verdict == Verdict.UNVERIFIABLE
+    assert check(case.expect.definite, part, response, context()).verdict == Verdict.FAIL
     body["departures"][0]["served"] = "another reading"
-    assert check(case.expect.definite, part, response, context()).verdict == Verdict.UNVERIFIABLE
+    assert check(case.expect.definite, part, response, context()).verdict == Verdict.FAIL
+
+
+_IMPUTED = "provenance/ONEImputedMultilateralSectors"
+_CRS = "provenance/OECDCreditorReportingSystem"
+_FLOW = "FinancialFlow|{}|measuredValue|Nominal|"
+
+
+def _stored(measure, provenance, slots):
+    """The public definition the registry stores for `slots` of a financial flow."""
+    document = {
+        "identity_version": 2,
+        "family": f"{provenance}@{_FLOW.format(measure)}",
+        "shape": {
+            "measure": measure,
+            "population_type": "FinancialFlow",
+            "stat_type": "measuredValue",
+            "measurement_qualifier": "Nominal",
+            "slots": slots,
+        },
+        "facets": {"provenance": provenance},
+    }
+    return public_definition(
+        canonical_projection(engine_definition(document), rules=enabled_rules())
+    )
+
+
+_IMPUTED_SLOTS = {
+    "crsTypeOfFlow": "CRSTypeOfFlow10",
+    "dac2aAidType": "DAC2aAidType106",
+    "financialFlowType": "Disbursement",
+    "nettingBasis": "Gross",
+}
+_HEALTH = {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}
+
+
+@pytest.mark.parametrize(
+    ("case_id", "status", "definition", "wrong"),
+    [
+        (
+            "dq-mls-010",
+            "definite",
+            ("attributedAmount", _IMPUTED, _IMPUTED_SLOTS),
+            {"crsPurpose": "CRSPurposeCode120"},
+        ),
+        (
+            "dq-mls-024",
+            "definite",
+            ("attributedAmount", _IMPUTED, {**_IMPUTED_SLOTS, "crsPurpose": _HEALTH}),
+            {"crsPurpose": "CRSPurposeCode120"},
+        ),
+        (
+            "crs-non-concessional-loans-france-india",
+            "no_data",
+            ("amount", _CRS, {"crsTypeOfFinance": "CRSTypeOfFinance420"}),
+            {"crsTypeOfFlow": "CRSTypeOfFlow10"},
+        ),
+    ],
+)
+def test_native_slots_a_stored_definition_leaves_out_are_read_from_its_family(
+    case_id, status, definition, wrong
+):
+    (case,) = [case for case in load_cases() if case.id == case_id]
+    block = case.expect.for_status(status)
+    steps = [{"verb": "rank", "over": "category"}] if block.operations else []
+    body = {"status": status, "dataset": {"id": "spec_1"}, "steps": steps}
+    part = PartView(index=0, body=body, status=status)
+    measure, provenance, slots = definition
+
+    def verdicts(slots):
+        stored = {"kind": "base", "definition": _stored(measure, provenance, slots)}
+        ctx = replace(context(), datasets=lambda _: stored)
+        return {
+            name: PART_CHECKS[name](block, part, {}, ctx).verdict
+            for name in ("measure", "operations")
+        }
+
+    assert verdicts(slots) == {
+        "measure": Verdict.PASS,
+        "operations": Verdict.PASS if steps else Verdict.NA,
+    }
+    assert verdicts({**slots, **wrong}) == {
+        "measure": Verdict.FAIL,
+        "operations": Verdict.FAIL if steps else Verdict.NA,
+    }
+
+
+def _ambiguous(**changes):
+    reading = {"dataset": {"id": "spec_1"}, "reason": "name_ambiguous"}
+    part = {
+        "status": "candidates",
+        "names": [{"kind": "recipient", "label": "Congo", "origin": "asked"}],
+        "candidates": [reading],
+        "candidates_total": 2,
+        **changes,
+    }
+    return {"status": "candidates", "parts": [part]}
+
+
+def test_native_ambiguous_entity_is_the_refusal_v1_states():
+    case = make_case({"no_data": {"reason": "entity_ambiguous", "category": "unresolved"}})
+    for name in ("disposition", "refusal"):
+        assert CHECKS[name](case, _ambiguous(), context()).verdict == Verdict.PASS
+    absent = make_case({"no_data": {"reason": "entity_ambiguous", "category": "absent"}})
+    assert CHECKS["refusal"](absent, _ambiguous(), context()).verdict == Verdict.FAIL
+
+
+@pytest.mark.parametrize(
+    ("reason", "changes"),
+    [
+        ("qualifier_not_bound", {}),
+        ("entity_ambiguous", {"candidates_total": 1}),
+        ("entity_ambiguous", {"names": [{"kind": "slot", "label": "health", "origin": "asked"}]}),
+        (
+            "entity_ambiguous",
+            {"names": [{"kind": "recipient", "node": "country/COD", "origin": "asked"}]},
+        ),
+        (
+            "entity_ambiguous",
+            {"candidates": [{"dataset": {"id": "spec_1"}, "reason": "nominated"}]},
+        ),
+    ],
+)
+def test_native_candidates_that_ask_no_entity_do_not_meet_a_refusal(reason, changes):
+    case = make_case({"no_data": {"reason": reason}})
+    assert CHECKS["disposition"](case, _ambiguous(**changes), context()).verdict == Verdict.FAIL
+
+
+@pytest.mark.parametrize(
+    ("members", "codes", "verdict"),
+    [
+        ({"served": 1}, [], Verdict.PASS),
+        ({"served": 2}, [], Verdict.FAIL),
+        ({"served": 2}, ["sums_components"], Verdict.PASS),
+        ({"served": 1}, ["family_total_absent"], Verdict.FAIL),
+        ({}, [], Verdict.UNVERIFIABLE),
+    ],
+)
+def test_native_total_counts_the_served_members(members, codes, verdict):
+    contract = json.loads(Path("src/dfo_apis/v2/openapi.json").read_text())
+    case = make_case({"definite": {"total": True}})
+    body = {
+        "status": "definite",
+        "members": members,
+        "warnings": [{"code": code, "severity": "info"} for code in codes],
+    }
+    part = PartView(index=0, body=body, status="definite")
+    ctx = ScoreContext(schema=WireSchema.from_openapi(contract), api_version=2)
+    assert PART_CHECKS["total"](case.expect.definite, part, {}, ctx).verdict == verdict

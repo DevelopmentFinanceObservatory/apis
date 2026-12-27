@@ -150,6 +150,37 @@ def _declared_origin(node: str, catalogue: Any) -> str | None:
     return next(iter(origins)) if len(origins) == 1 else None
 
 
+def match_native_source(
+    expected: Provenance, node: str | None, definition: Mapping[str, Any], ctx: ScoreContext
+) -> Result:
+    """Whether `node`, the source a dataset serves, is `expected`'s dataset and origin, and
+    whether its `definition` binds a source as `expected` says. `node` is None when the answer
+    names no single source."""
+    checks = []
+    if node is None and (expected.dataset is not None or expected.origin is not None):
+        checks.append(unverifiable("provenance: served source is not uniquely stated"))
+    elif node is not None:
+        if unconfirmed(expected.dataset):
+            checks.append(unverifiable("provenance dataset is unconfirmed"))
+        elif expected.dataset is not None and node != expected.dataset:
+            checks.append(fail(f"provenance dataset: got {node!r}, expected {expected.dataset!r}"))
+        if expected.origin is not None:
+            origin = _declared_origin(node, ctx.catalogue)
+            if origin is None:
+                checks.append(unverifiable("provenance: origin is not in the bound catalogue"))
+            elif origin != expected.origin:
+                checks.append(
+                    fail(f"provenance origin: got {origin!r}, expected {expected.origin!r}")
+                )
+    if expected.bound is not None:
+        facets = definition.get("facets", {})
+        if not isinstance(facets, Mapping):
+            checks.append(unverifiable("provenance: invalid facets"))
+        elif isinstance(facets.get("provenance"), str) != expected.bound:
+            checks.append(fail(f"provenance bound: expected {expected.bound}"))
+    return all_of(checks) if checks else PASS
+
+
 def _native_provenance(block: StatusExpect, part: PartView, ctx: ScoreContext) -> Result:
     expected = block.provenance
     forms = (
@@ -182,41 +213,10 @@ def _native_provenance(block: StatusExpect, part: PartView, ctx: ScoreContext) -
             and isinstance(name.get("node"), str)
         }
 
+        node = next(iter(sources)) if len(sources) == 1 else None
+
         def score(source: Provenance) -> Result:
-            checks = []
-            if source.dataset is not None or source.origin is not None:
-                if len(sources) != 1:
-                    checks.append(unverifiable("provenance: served source is not uniquely stated"))
-                else:
-                    (node,) = sources
-                    if source.dataset is not None:
-                        if unconfirmed(source.dataset):
-                            checks.append(unverifiable("provenance dataset is unconfirmed"))
-                        elif node != source.dataset:
-                            checks.append(
-                                fail(
-                                    f"provenance dataset: got {node!r}, expected {source.dataset!r}"
-                                )
-                            )
-                    if source.origin is not None:
-                        origin = _declared_origin(node, ctx.catalogue)
-                        if origin is None:
-                            checks.append(
-                                unverifiable("provenance: origin is not in the bound catalogue")
-                            )
-                        elif origin != source.origin:
-                            checks.append(
-                                fail(
-                                    f"provenance origin: got {origin!r}, expected {source.origin!r}"
-                                )
-                            )
-            if source.bound is not None:
-                facets = definition.get("facets", {})
-                if not isinstance(facets, Mapping):
-                    checks.append(unverifiable("provenance: invalid facets"))
-                elif isinstance(facets.get("provenance"), str) != source.bound:
-                    checks.append(fail("provenance bound state differs"))
-            return all_of(checks) if checks else PASS
+            return match_native_source(source, node, definition, ctx)
 
         if not families:
             return score(expected) if expected is not None else NA

@@ -14,6 +14,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from dfo_spec_kit.identity import IdentityError
+
 from search.eval.cases import BoundValue, Gl, MeasureForm, StatusExpect
 from search.eval.checks import answer_view
 from search.eval.checks.answers import Answer, answers
@@ -35,7 +37,7 @@ from search.eval.checks.base import (
     unconfirmed,
     unverifiable,
 )
-from search.eval.checks.native import dataset_ids
+from search.eval.checks.native import dataset_ids, open_slot, refused_members, slot_bindings
 
 
 def _shape_value(answer: Answer, key: str, ctx: ScoreContext) -> object:
@@ -219,7 +221,7 @@ def _native_measure(forms: list[MeasureForm], part: PartView, ctx: ScoreContext)
         datasets = [(dataset_id, ctx.datasets(dataset_id)) for dataset_id in ids]
         return any_of(_native_form(form, datasets, part, ctx) for form in forms)
     except MembersRefused as exc:
-        return unverifiable(f"stat_vars: membership unsupported: {exc.code}")
+        return refused_members(exc).at("stat_vars")
     except READ_ERRORS as exc:
         return infra_error(f"measure: dataset or membership read failed: {exc}")
 
@@ -258,28 +260,18 @@ def _native_form(
                 got = got.get("ref")
             if got != expected:
                 results.append(fail(f"shape {key}: got {got!r}, expected {expected!r}"))
-        slots = shape.get("slots", {})
-        if not isinstance(slots, Mapping):
-            readings.append(unverifiable("measure: invalid slot bindings"))
+        try:
+            bindings = slot_bindings(definition)
+        except IdentityError as exc:
+            readings.append(unverifiable(f"measure: the definition's slots are unreadable: {exc}"))
             continue
-        bindings: dict[str, frozenset[str] | None] = {}
-        for name, value in slots.items():
-            if value is None:
-                bindings[name] = None
-            elif isinstance(value, str):
-                bindings[name] = frozenset([value])
-            elif isinstance(value, Mapping) and isinstance(value.get("exact"), str):
-                bindings[name] = frozenset([value["exact"]])
-            elif (
-                isinstance(value, Mapping)
-                and isinstance(value.get("set"), list)
-                and all(isinstance(item, str) for item in value["set"])
-            ):
-                bindings[name] = frozenset(value["set"])
-            elif value != {"absent": True}:
-                return unverifiable("measure: invalid slot binding")
         results.extend(_bound(slot, value, bindings) for slot, value in form.bound.items())
-        results.extend(_open(slot, bindings) for slot in form.open)
+        results.extend(
+            unverifiable(f"open slot {slot} is unconfirmed")
+            if unconfirmed(slot)
+            else open_slot(str(slot), definition, bindings)
+            for slot in form.open
+        )
         readings.append(all_of(results) if results else PASS)
     reading = any_of(readings)
     if form.stat_vars is None:
@@ -295,7 +287,7 @@ def _native_form(
             for dataset_id, dataset in datasets
         ]
     except MembersRefused as exc:
-        return all_of([reading, unverifiable(f"stat_vars: membership unsupported: {exc.code}")])
+        return all_of([reading, refused_members(exc).at("stat_vars")])
     if part.status == "candidates":
         matched = pairs_one_to_one(
             len(wanted), len(member_sets), lambda i, j: wanted[i] in member_sets[j]

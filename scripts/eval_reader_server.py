@@ -10,31 +10,44 @@ if __name__ == "__main__":
     sys.path.pop(0)
 
 import os
+from collections import Counter
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 from unittest.mock import patch
 
+REQUEST_ID_HEADER = "x-eval-request"
+COUNT_PATH = "/eval/reads/"
+
 
 def instrument(server):
-    """Count calls around the server's own handler, retaining its exact response."""
+    """Count the parse calls of each eval request around the server's own handler, retaining
+    its exact response.
+
+    The app under measure copies the `x-eval-request` id of the question it answers onto its
+    parse call. `GET /eval/reads/<id>` answers the calls with that id as `count`, and as
+    `unattributed` the calls that had none, any of which may be that request's.
+    """
     original = server.RequestHandlerClass
     lock = Lock()
-    calls = [0]
+    calls: Counter[str | None] = Counter()
 
     class Observed(original):
         def do_GET(self):
-            if self.path == "/eval/reads":
-                with lock:
-                    count = calls[0]
-                self._send(200, {"count": count})
+            if not self.path.startswith(COUNT_PATH):
+                super().do_GET()
                 return
-            super().do_GET()
+            with lock:
+                found = {
+                    "count": calls[self.path.removeprefix(COUNT_PATH)],
+                    "unattributed": calls[None],
+                }
+            self._send(200, found)
 
         def do_POST(self):
             if self.path == "/parse":
                 with lock:
-                    calls[0] += 1
+                    calls[self.headers.get(REQUEST_ID_HEADER)] += 1
             super().do_POST()
 
     server.RequestHandlerClass = Observed
@@ -52,12 +65,8 @@ def main():
             raise RuntimeError(f"{module.__name__} was not loaded from the selected checkout")
     original = reader_bank.replay_server
 
-    def replay(
-        store: Path, *, port: int, misses: Path, reads: Path | None = None
-    ) -> ThreadingHTTPServer:
-        if reads is None:
-            return instrument(original(store, port=port, misses=misses))
-        return instrument(original(store, port=port, misses=misses, reads=reads))
+    def replay(*args, **kwargs) -> ThreadingHTTPServer:
+        return instrument(original(*args, **kwargs))
 
     with patch.object(reader_bank, "replay_server", replay):
         reader_bank.main()

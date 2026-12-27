@@ -6,7 +6,7 @@ event never starts it: a run that skipped its jobs would replace the failed chec
 commit with a skipped one, which GitHub counts as satisfied; ci.yml records the same
 hazard. The eval is advisory: the verdict job fails only when the eval could not judge
 the PR, and the comment job posts the report as one sticky PR comment. A run that judged
-the PR records it as an `eval-judged-v<api>-<scope>-<head>-<base>` artifact, and a later run for
+the PR records it as an `eval-judged-<scope>-<head>-<base>` artifact, and a later run for
 the same head and base at a scope that record covers skips the eval. The verdict's
 combining step, the judgement lookup and the comment job's shell steps run here under
 bash, with `gh` stubbed.
@@ -54,9 +54,11 @@ def test_a_push_to_a_main_pr_starts_the_gate_and_a_label_does_not():
     assert pr_input["required"] is True and pr_input["type"] == "number"
 
 
-def test_runs_for_one_pr_share_one_group_on_either_trigger():
+def test_runs_for_one_pr_share_one_group_on_either_trigger_and_a_native_run_has_its_own():
     assert _WORKFLOW["env"]["PR_NUMBER"] == f"${{{{ {_PR_NUMBER} }}}}"
-    assert _WORKFLOW["concurrency"]["group"] == f"eval-gate-${{{{ {_PR_NUMBER} }}}}"
+    assert _WORKFLOW["concurrency"]["group"] == (
+        f"eval-gate-${{{{ inputs.native_v2 && 'v2-' || '' }}}}${{{{ {_PR_NUMBER} }}}}"
+    )
     assert _WORKFLOW["concurrency"]["cancel-in-progress"] is True
     assert "github.event.pull_request.number" not in yaml.safe_dump(_WORKFLOW["jobs"])
 
@@ -294,8 +296,6 @@ def test_native_gate_is_opt_in_and_observes_each_local_parser():
     assert 'BASE_PARSER_OBSERVER_URL="http://127.0.0.1:$BASE_PARSER_PORT"' in run
     assert "RECORDS_PRINCIPAL=eval-records-ci-only" in run
     assert '--api-version "$EVAL_API_VERSION"' in run
-    assert "for db in datasets_head datasets_base" in run
-    assert "scripts/stage_eval_resubmits.py" in run
     identity = run.index("export DFO_V2_IDENTITY=true")
     assert identity < run.index('"$driver_dir/eval_v2_app.py" --port "$HEAD_PORT"')
     assert identity < run.index('"$driver_dir/eval_v2_app.py" --port "$BASE_PORT"')
@@ -386,15 +386,17 @@ def test_each_shard_runs_its_own_slice_and_uploads_its_code_under_its_index():
     # A reader bank that does not cover the base app, a base tree that cannot replay its
     # fallback, no deployed build, base migrations that did not apply, a base parser
     # replay or app that did not serve, a reading the base app asked for that the bank
-    # lacks, a failed parser counter control, and the driver's own code (0 or 1, and 3).
-    assert eval_step["run"].count('> "$out/code"') == 11
+    # lacks, a failed parser counter control, resubmits that did not register in the base
+    # database, and the driver's own code (0 or 1, and 3).
+    assert eval_step["run"].count('> "$out/code"') == 12
     assert "GITHUB_OUTPUT" not in eval_step["run"]
 
 
 def test_the_verdict_job_keeps_its_name_and_waits_for_every_job():
     verdict = _WORKFLOW["jobs"]["verdict"]
 
-    assert verdict["name"] == "Eval gate"
+    # A native run must not report the v1 check, even as a skipped one.
+    assert verdict["name"] == "${{ inputs.native_v2 && 'Eval gate (v2)' || 'Eval gate' }}"
     assert set(verdict["needs"]) == {"changes", "run"}
     # Not always(): a run a newer one cancelled leaves no failed check behind.
     assert _clauses(verdict["if"]) == {"!cancelled()", _NOT_DRAFT, _NOT_FORK}
@@ -407,7 +409,7 @@ def test_the_verdict_job_keeps_its_name_and_waits_for_every_job():
     assert download["with"]["pattern"] == "eval-gate-[0-9]*"
 
 
-def _combine(tmp_path: Path, codes: list[str | None]) -> tuple[int, str]:
+def _combine(tmp_path: Path, codes: list[str | None], *, api_version: str = "1") -> tuple[int, str]:
     """Run the verdict job's combining step on shard directories holding ``codes``; None
     is a shard that wrote no code."""
     step = next(step for step in _steps("verdict") if "every shard judged" in step["name"])
@@ -419,6 +421,7 @@ def _combine(tmp_path: Path, codes: list[str | None]) -> tuple[int, str]:
     env = {
         **os.environ,
         "EVAL_SHARDS": str(len(codes)),
+        "EVAL_API_VERSION": api_version,
         "SHARDS_DIR": str(shards),
         "GITHUB_OUTPUT": str(tmp_path / "output"),
     }
@@ -455,11 +458,14 @@ def test_the_verdict_fails_only_when_the_eval_could_not_judge(tmp_path, codes, m
         assert f"::error::{message}" in out
 
 
-def test_a_regression_is_a_notice_that_does_not_block(tmp_path):
-    returncode, out = _combine(tmp_path, ["0", "1"])
+@pytest.mark.parametrize(
+    ("api_version", "where"), [("1", "PR comment"), ("2", "Eval run summaries")]
+)
+def test_a_regression_is_a_notice_that_does_not_block(tmp_path, api_version, where):
+    returncode, out = _combine(tmp_path, ["0", "1"], api_version=api_version)
 
     assert returncode == 0
-    assert "::notice::The eval found something to review; see the PR comment." in out
+    assert f"::notice::The eval found something to review; see the {where}." in out
     assert "regression" not in out
 
 
@@ -476,6 +482,8 @@ def test_each_shard_that_could_not_judge_names_its_reason():
         "infra",  # the base tree cannot replay its fallback
         "head_crash",  # head migrations
         "infra",  # base migrations
+        "head_crash",  # resubmits did not register in the head database
+        "infra",  # resubmits did not register in the base database
         "head_crash",  # head parser replay did not serve
         "infra",  # base parser replay did not serve
         "infra",  # the base tree cannot replay its parser
@@ -527,7 +535,13 @@ def test_the_comment_job_writes_comments_and_runs_no_pr_code():
     comment = _WORKFLOW["jobs"]["comment"]
 
     assert set(comment["needs"]) == {"changes", "report", "verdict"}
-    assert _clauses(comment["if"]) == {"!cancelled()", _NOT_JUDGED, _NOT_DRAFT, _NOT_FORK}
+    assert _clauses(comment["if"]) == {
+        "!cancelled()",
+        "!inputs.native_v2",
+        _NOT_JUDGED,
+        _NOT_DRAFT,
+        _NOT_FORK,
+    }
     assert comment["permissions"] == {"pull-requests": "write"}
     uses = [str(step["uses"]) for step in comment["steps"] if "uses" in step]
     assert uses and all(use.startswith("actions/download-artifact") for use in uses)
@@ -699,8 +713,11 @@ def test_only_a_run_that_judged_records_its_judgement(tmp_path, codes, code):
     assert lines == ([] if code is None else [f"code={code}"])
     on_judged = "steps.combine.outputs.code == '0' || steps.combine.outputs.code == '1'"
     assert write["if"] == upload["if"] == on_judged
+    assert _WORKFLOW["env"]["JUDGED_RECORD"] == (
+        "${{ inputs.native_v2 && 'eval-judged-v2' || 'eval-judged' }}"
+    )
     assert upload["with"]["name"] == (
-        "eval-judged-v${{ env.EVAL_API_VERSION }}-${{ env.EVAL_SCOPE }}-"
+        "${{ env.JUDGED_RECORD }}-${{ env.EVAL_SCOPE }}-"
         "${{ github.event.pull_request.head.sha || github.sha }}-"
         "${{ needs.changes.outputs.base }}"
     )
@@ -711,7 +728,12 @@ def test_only_a_run_that_judged_records_its_judgement(tmp_path, codes, code):
 
 
 def _lookup(
-    tmp_path: Path, scope: str, records: list[str], *, api_version: str = "1", force: str = "false"
+    tmp_path: Path,
+    scope: str,
+    records: list[str],
+    *,
+    prefix: str = "eval-judged",
+    force: str = "false",
 ) -> tuple[dict[str, str], list[str]]:
     """Run the changes job's judgement lookup with ``records`` (artifact names) on file;
     return its outputs and the ``gh`` calls."""
@@ -735,7 +757,7 @@ def _lookup(
         **os.environ,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "EVAL_SCOPE": scope,
-        "EVAL_API_VERSION": api_version,
+        "JUDGED_RECORD": prefix,
         "FORCE": force,
         "REPO": "o/r",
         "HEAD_SHA": "h1",
@@ -755,11 +777,11 @@ def _lookup(
 @pytest.mark.parametrize(
     ("scope", "records", "judged"),
     [
-        ("core", ["eval-judged-v1-core-h1-b1"], True),
-        ("core", ["eval-judged-v1-full-h1-b1"], True),
-        ("full", ["eval-judged-v1-full-h1-b1"], True),
-        ("full", ["eval-judged-v1-core-h1-b1"], False),
-        ("core", ["eval-judged-v1-core-h1-b2", "eval-judged-v1-full-h2-b1"], False),
+        ("core", ["eval-judged-core-h1-b1"], True),
+        ("core", ["eval-judged-full-h1-b1"], True),
+        ("full", ["eval-judged-full-h1-b1"], True),
+        ("full", ["eval-judged-core-h1-b1"], False),
+        ("core", ["eval-judged-core-h1-b2", "eval-judged-full-h2-b1"], False),
         ("core", [], False),
     ],
     ids=[
@@ -783,10 +805,10 @@ def test_a_run_skips_when_a_record_covers_its_head_base_and_scope(tmp_path, scop
 
 @pytest.mark.parametrize(
     ("record", "judged"),
-    [("eval-judged-v1-full-h1-b1", False), ("eval-judged-v2-full-h1-b1", True)],
+    [("eval-judged-full-h1-b1", False), ("eval-judged-v2-full-h1-b1", True)],
 )
 def test_native_run_only_reuses_native_judgements(tmp_path, record, judged):
-    outputs, _calls = _lookup(tmp_path, "core", [record], api_version="2")
+    outputs, _calls = _lookup(tmp_path, "core", [record], prefix="eval-judged-v2")
     assert (outputs["judged"] == "true") is judged
 
 
@@ -794,7 +816,7 @@ def test_force_runs_the_eval_without_looking_for_a_record(tmp_path):
     force = _TRIGGERS["workflow_dispatch"]["inputs"]["force"]
     step = next(s for s in _steps("changes") if s.get("id") == "judged")
 
-    outputs, calls = _lookup(tmp_path, "core", ["eval-judged-v1-core-h1-b1"], force="true")
+    outputs, calls = _lookup(tmp_path, "core", ["eval-judged-core-h1-b1"], force="true")
 
     assert force["type"] == "boolean" and force["default"] is False
     assert step["env"]["FORCE"] == "${{ inputs.force || false }}"
@@ -842,6 +864,72 @@ def test_a_skipped_run_job_still_fails_the_verdict_when_nothing_judged(tmp_path)
 
     assert done.returncode == 1
     assert "::error::An eval run shard ended with skipped" in done.stdout
+
+
+def _run_eval_block(
+    tmp_path: Path, start: str, end: str, *, uv: str
+) -> tuple[subprocess.CompletedProcess, dict[str, str]]:
+    """Run the eval step from ``start`` up to ``end`` under bash, with ``uv`` the body of the
+    stub and this checkout as the base tree; return the result and the files it wrote."""
+    run = next(step["run"] for step in _steps("run") if step.get("id") == "eval")
+    block = run[run.index(start) : run.index(end)]
+    bin_dir, out = tmp_path / "bin", tmp_path / "out"
+    bin_dir.mkdir()
+    out.mkdir()
+    (bin_dir / "uv").write_text(f"#!/bin/bash\n{uv}\n")
+    (bin_dir / "uv").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "BASE_DIR": str(_WORKFLOW_PATH.parents[2]),
+        "BASE_GRAPH_RELEASE_URI": "base-release",
+        "EVAL_API_VERSION": "2",
+        "UV_CALLS": str(out / "calls"),
+        "out": str(out),
+    }
+    done = subprocess.run(
+        ["bash", "-c", f"set -euo pipefail\nstore=s\nqueries=q\nmigrate() {{ :; }}\n{block}"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done, {path.name: path.read_text().strip() for path in out.iterdir()}
+
+
+def test_a_base_like_this_checkout_replays_its_readings(tmp_path):
+    """The next pull request's base is this tree, so the gate must accept its reader bank."""
+    done, written = _run_eval_block(
+        tmp_path,
+        "if ! uv run python -m search.eval.reader_bank --store",
+        "# One database per tree",
+        uv='echo "$PWD ${GRAPH_RELEASE_URI:-}" >> "$UV_CALLS"',
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert set(written) == {"calls"}, done.stdout
+    assert written["calls"].splitlines()[-1] == f"{_WORKFLOW_PATH.parents[2]} base-release"
+
+
+@pytest.mark.parametrize(
+    ("database", "exit_code", "written"),
+    [
+        ("datasets_head", 1, {"reason": "head_crash"}),
+        ("datasets_base", 0, {"code": "3", "reason": "infra"}),
+    ],
+)
+def test_resubmits_that_do_not_register_state_whose_fault_it_is(
+    tmp_path, database, exit_code, written
+):
+    done, files = _run_eval_block(
+        tmp_path,
+        'if ! (cd "$BASE_DIR" && migrate datasets_base)',
+        "# Each app reads raw_text",
+        uv=f'[ "$DATASET_STORE_DATABASE" != {database} ]',
+    )
+
+    assert (done.returncode, files) == (exit_code, written), done.stdout + done.stderr
 
 
 def test_native_read_proof_uses_head_driver_and_each_apps_release(tmp_path):

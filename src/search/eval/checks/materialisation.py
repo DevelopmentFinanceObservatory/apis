@@ -127,7 +127,7 @@ from search.eval.checks.base import (
     unreached,
     unverifiable,
 )
-from search.eval.checks.native import dataset_ids
+from search.eval.checks.native import dataset_ids, refused_members
 from search.eval.checks.native_composite import CompositeUnproven, composite_row_count
 from search.eval.checks.specs import SpecView
 
@@ -372,6 +372,21 @@ def _nearest_total(totals: int, count: int) -> int:
     return above
 
 
+def _tolerance(count: int) -> float:
+    """How far a stated count may be from another: 5%, and at least one row."""
+    return max(1, count * 0.05)
+
+
+def _within_bound(proved: str, count: int, bound: int) -> Result:
+    """A stated upper `bound` on `count` proved rows, which it covers. ``rows_exact: false``
+    says the file can hold fewer rows than ``rows`` and does not say how many fewer, so a
+    bound beyond the tolerance neither confirms the count nor contradicts it."""
+    detail = f"{proved}, upper bound={bound}"
+    if bound - count > _tolerance(count):
+        return unverifiable(f"materialisation: the bound is loose: {detail}")
+    return Result(Verdict.PASS, detail)
+
+
 def _count_result(totals: int, expected_count: int, *, upper_bound: bool) -> Result:
     """Check a stated ceiling against every possible total, or an exact count within 5%."""
     if upper_bound:
@@ -385,11 +400,11 @@ def _count_result(totals: int, expected_count: int, *, upper_bound: bool) -> Res
             return unverifiable(
                 f"materialisation: ambiguous totals {smallest}..{largest} for upper bound {expected_count}"
             )
-        return Result(Verdict.PASS, f"maximum={largest}, upper bound={expected_count}")
+        return _within_bound(f"maximum={largest}", largest, expected_count)
     observed = _nearest_total(totals, expected_count)
     reachable = totals.bit_count()
     nearest = f", nearest of {reachable} reachable totals" if reachable > 1 else ""
-    tolerance = max(1, expected_count * 0.05)
+    tolerance = _tolerance(expected_count)
     if abs(observed - expected_count) > tolerance:
         return fail(
             f"exact: count mismatch: observed={observed}, expected={expected_count}, "
@@ -799,7 +814,7 @@ def _native_count(part: PartView, response: Mapping[str, Any], ctx: ScoreContext
             return unverifiable("materialisation: missing base definition")
         variables = ctx.members(key, definition)
     except MembersRefused as exc:
-        return unverifiable(f"materialisation: {exc.code}")
+        return refused_members(exc).at("materialisation")
     except READ_ERRORS as exc:
         return infra_error(f"materialisation: {type(exc).__name__}: {exc}")
     members = part.body.get("members")
@@ -857,8 +872,10 @@ def _native_composite(
     except READ_ERRORS as exc:
         return infra_error(f"materialisation: {type(exc).__name__}: {exc}")
     claimed = coverage["rows"]
-    detail = f"composite annual rows={count}, upper bound={claimed}"
-    return Result(Verdict.PASS, detail) if 0 < count <= claimed else fail(detail)
+    proved = f"composite annual rows={count}"
+    if not 0 < count <= claimed:
+        return fail(f"{proved}, upper bound={claimed}")
+    return _within_bound(proved, count, claimed)
 
 
 def _native_exact(

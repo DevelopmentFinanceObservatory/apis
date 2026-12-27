@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from dfo_apis.stores.specs.definition import ROLES
 from search.eval.cases import ExpectedUnit, StatusExpect, Window
 from search.eval.checks.answers import Answer, over_answers
 from search.eval.checks.base import (
@@ -103,12 +104,7 @@ def _native_request(block: StatusExpect, part: PartView, ctx: ScoreContext) -> R
                     want = block.unit.model_dump(mode="json", include=block.unit.model_fields_set)
                     currency = want.get("currency")
                     if isinstance(currency, Mapping) and "role" in currency:
-                        roles = {
-                            "observationAbout": "place",
-                            "origin": "provider",
-                            "destination": "recipient",
-                        }
-                        want["currency"] = {"role": roles.get(currency["role"], currency["role"])}
+                        want["currency"] = {"role": ROLES.get(currency["role"], currency["role"])}
                     got = {name: unit.get(name) for name in want} if unit is not None else None
                     checks.append(
                         PASS if got == want else fail(f"unit: got {got}, expected {want}")

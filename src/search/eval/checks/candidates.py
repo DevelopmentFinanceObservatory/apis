@@ -26,12 +26,11 @@ from search.eval.checks.base import (
     infra_error,
     pairs_one_to_one,
     register_part,
-    unconfirmed,
     unverifiable,
 )
 from search.eval.checks.measure import _native_form, match_form
 from search.eval.checks.native import dataset_ids
-from search.eval.checks.provenance import match_provenance
+from search.eval.checks.provenance import match_native_source, match_provenance
 
 
 def _family_match(form: MeasureForm, answer: Answer, ctx: ScoreContext) -> Result:
@@ -89,32 +88,11 @@ def _native_candidates(block: CandidatesExpect, part: PartView, ctx: ScoreContex
             definition = dataset.get("definition")
             if not isinstance(definition, Mapping):
                 return unverifiable("candidate provenance: definition unavailable")
-            facets = definition.get("facets", {})
-            if not isinstance(facets, Mapping):
-                return unverifiable("candidate provenance: invalid facets")
-            node = facets.get("provenance")
-            bound = isinstance(node, str)
-            checks = []
-            if expected.bound is not None and bound != expected.bound:
-                checks.append(fail("candidate provenance: bound state differs"))
-            if expected.dataset is not None or expected.origin is not None:
-                if not bound:
-                    checks.append(unverifiable("candidate provenance: served source is not stated"))
-                else:
-                    if expected.dataset is not None:
-                        if unconfirmed(expected.dataset):
-                            checks.append(
-                                unverifiable("candidate provenance: source is unconfirmed")
-                            )
-                        elif node != expected.dataset:
-                            checks.append(fail("candidate provenance: source differs"))
-                    if expected.origin is not None:
-                        row = ctx.catalogue.provenance(node) if ctx.catalogue is not None else None
-                        if row is None:
-                            checks.append(unverifiable("candidate provenance: origin unavailable"))
-                        elif row.data_commons.id != expected.origin:
-                            checks.append(fail("candidate provenance: origin differs"))
-            return all_of(checks) if checks else PASS
+            facets = definition.get("facets")
+            node = facets.get("provenance") if isinstance(facets, Mapping) else None
+            return match_native_source(
+                expected, node if isinstance(node, str) else None, definition, ctx
+            )
 
         families = list(block.family_forms.items())
         results = [

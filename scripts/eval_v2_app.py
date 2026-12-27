@@ -43,6 +43,43 @@ def install_guide_proof(app):
         )
 
 
+def forward_request_ids(app):
+    """Send each question's `x-eval-request` id on to the parser replay, which counts reads
+    by it."""
+    from contextvars import ContextVar
+
+    from dfo_apis.search.runtime.clients import parser_service
+
+    header = "x-eval-request"
+    current: ContextVar[str | None] = ContextVar("eval_request", default=None)
+    shared_client = parser_service._client
+
+    async def attach(request: httpx.Request) -> None:
+        if (value := current.get()) is not None:
+            request.headers[header] = value
+
+    def client() -> httpx.AsyncClient:
+        found = shared_client()
+        hooks = found.event_hooks
+        if attach not in hooks["request"]:
+            found.event_hooks = {**hooks, "request": [*hooks["request"], attach]}
+        return found
+
+    def bind(inner):
+        async def serve(scope, receive, send):
+            sent = dict(scope.get("headers") or ()).get(header.encode())
+            token = current.set(sent.decode() if sent else None)
+            try:
+                await inner(scope, receive, send)
+            finally:
+                current.reset(token)
+
+        return serve
+
+    parser_service._client = client
+    app.add_middleware(bind)
+
+
 def check_launch() -> None:
     from dfo_apis.app import v2_route_groups
     from dfo_apis.stores.specs.runtime import opens_new_definitions
@@ -78,11 +115,7 @@ def check_reads(port: int, *, principal: str, client: httpx.Client) -> None:
 
 
 def replay_v2_app():
-    from functools import partial
-    from unittest.mock import patch
-
     from dfo_apis.app import create_v2_app
-    from dfo_apis.datasets.doors import surface
     from dfo_apis.datasets.serving.operations.task_client import NullTaskClient
     from search.eval import reader_bank
 
@@ -90,40 +123,34 @@ def replay_v2_app():
     store = Path(os.environ[reader_bank.STORE_ENV])
     misses = Path(os.environ[reader_bank.MISSES_ENV])
     reader_bank.fallback_reads(store, misses=misses).__enter__()
-    # Supplying the task client also disables the release sweep at startup.
-    # Refuse an incompatible checkout before its lifespan can open live clients.
-    local = partial(surface.datasets_surface, task_client=NullTaskClient())
-    with patch.object(surface, "datasets_surface", wraps=local) as build:
-        app = create_v2_app()
-    if build.call_count != 1:
-        raise RuntimeError("The evaluation could not isolate the Datasets task client")
+    # It refuses every task, and a given client also disables the release sweep at startup.
+    app = create_v2_app(task_client=NullTaskClient())
     install_guide_proof(app)
+    forward_request_ids(app)
     return app
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int)
-    checks = parser.add_mutually_exclusive_group()
-    checks.add_argument("--check-source", action="store_true")
-    checks.add_argument("--check-reads", action="store_true")
-    args = parser.parse_args()
-    import uvicorn
-
+def check_source(root: Path) -> None:
+    """Refuse to run unless the service modules were imported from the checkout at `root`."""
     import dfo_apis.app as entrypoint
     import dfo_apis.stores.specs.runtime as identity
     import dfo_data_tools
     import search.engine.deps as deps
     import search.eval.reader_bank as reader_bank
 
-    root = Path(os.environ["EVAL_SELECTED_CHECKOUT"]).resolve()
     for module in (entrypoint, identity, dfo_data_tools, deps, reader_bank):
-        if not Path(module.__file__).resolve().is_relative_to(root):
+        if not Path(module.__file__).resolve().is_relative_to(root.resolve()):
             raise RuntimeError(f"{module.__name__} was not loaded from the selected checkout")
-    if args.check_source:
-        return
-    if args.port is None:
-        parser.error("--port is required")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--check-reads", action="store_true")
+    args = parser.parse_args()
+    import uvicorn
+
+    check_source(Path(os.environ["EVAL_SELECTED_CHECKOUT"]))
     if args.check_reads:
         with httpx.Client(timeout=90, trust_env=False) as client:
             check_reads(args.port, principal=os.environ["RECORDS_PRINCIPAL"], client=client)

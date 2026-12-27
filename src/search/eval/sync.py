@@ -291,6 +291,7 @@ class NightlyCase:
     file: str
     run: CaseRun | None = None
     results: dict[str, Result] | None = None
+    api_version: Literal[1, 2] = 1
 
     def modal_answer(self) -> ModalAnswer:
         """Group each case once, after retries and the vote over samples."""
@@ -300,7 +301,8 @@ class NightlyCase:
         return ModalAnswer.DEGRADED if modal.degraded else ModalAnswer.HEALTHY
 
     def judgements(self) -> dict[str, Judgement]:
-        """Each check judged as the gate judges a new case on one head sample."""
+        """Each check judged as the gate judges a new case on one head sample, except that
+        v2 leaves some checks unverifiable by design, which is no failure here."""
         known = _known(self.case)
         sample = self.run.modal if self.run is not None else None
         judgements = {}
@@ -324,6 +326,8 @@ class NightlyCase:
                 known_failure=check in known,
                 known_task_failure="task_outcome" in known,
                 new_case=True,
+                has_base=False,
+                api_version=self.api_version,
             )
         return judgements
 
@@ -411,7 +415,7 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
         async def task(inputs: CaseInputs) -> ScoredAnswer:
             """Post one case once and score its answer."""
             case, stem = by_id[inputs.case_id]
-            state = states[case.id] = NightlyCase(case, stem)
+            state = states[case.id] = NightlyCase(case, stem, api_version=ctx.api_version)
             if ctx.api_version == 2:
                 runs = await run_v2_cases(
                     [case],
@@ -511,9 +515,10 @@ def nightly_markdown(
     record: Path | None,
     push_error: str | None = None,
     tier: Tier = FULL_TIER,
+    api_version: int = 1,
 ) -> str:
-    """The nightly summary: unmarked failures and infrastructure losses, check by check,
-    then where the run went and the tokens it used.
+    """The nightly summary: unmarked failures, infrastructure losses and, on v2, the checks
+    the eval could not verify, check by check, then where the run went and the tokens it used.
 
     Args:
         states: The nightly's judged cases.
@@ -522,29 +527,35 @@ def nightly_markdown(
         record: The run record's directory, or None when none was written.
         push_error: Why the push did not complete, or None.
         tier: The tier the run took.
+        api_version: The API version the run scored, which the heading names.
     """
-    failures, infra = [], []
+    failures, infra, unverifiable = [], [], []
     for state in states:
         where = f"`{state.case.id}` ({state.file})"
         for check, judgement in state.judgements().items():
             if judgement.outcome == Outcome.INFRA:
                 error = state.run.infra_error if state.run is not None else "the task raised"
                 infra.append(f"- {where} `{check}`: {error or 'a check read failed'}")
-            elif judgement.blocks:
+            elif judgement.blocks or judgement.outcome == Outcome.UNVERIFIABLE_BOTH:
                 result = (state.results or {}).get(check)
                 detail = result.detail if result is not None and result.detail else "no pass"
                 trace = state.trace_id()
-                failures.append(
+                (failures if judgement.blocks else unverifiable).append(
                     f"- {where} `{check}`: {detail}" + (f" (trace `{trace}`)" if trace else "")
                 )
+    unverified = f"; {len(unverifiable)} checks unverifiable" if api_version == 2 else ""
     lines = [
-        "## Nightly Search eval",
+        f"## Nightly Search eval of API v{api_version}",
         "",
         f"{len(states)} eligible cases ({tier} run); {len(failures)} unmarked failing checks; "
-        f"{len(infra)} checks lost to infrastructure.",
+        f"{len(infra)} checks lost to infrastructure{unverified}.",
         degradation_summary(state.modal_answer() for state in states),
     ]
-    for title, entries in (("Unmarked failures", failures), ("Infrastructure", infra)):
+    for title, entries in (
+        ("Unmarked failures", failures),
+        ("Infrastructure", infra),
+        ("Unverifiable checks", unverifiable),
+    ):
         if entries:
             lines += ["", f"### {title}", "", *entries]
     if experiment is not None:
@@ -958,7 +969,12 @@ def _nightly_with(
                 crash = exc
 
     markdown = nightly_markdown(
-        run.states, experiment=experiment, record=path, push_error=push_error, tier=args.tier
+        run.states,
+        experiment=experiment,
+        record=path,
+        push_error=push_error,
+        tier=args.tier,
+        api_version=args.api_version,
     )
     print(markdown)
     if args.summary:

@@ -1,13 +1,15 @@
 """The head launcher must not replace the service revision being measured."""
 
-import os
-import subprocess
-import sys
+import asyncio
+import json
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from scripts import eval_v2_app
 from scripts.stage_eval_resubmits import seed
@@ -16,27 +18,10 @@ from search.eval.bank_cli import case_requests
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("selected", ["actual", "different"])
-def test_launcher_checks_the_imported_checkout(selected, tmp_path):
-    root = ROOT if selected == "actual" else tmp_path
-    result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts/eval_v2_app.py"), "--check-source"],
-        cwd=ROOT,
-        env={
-            **os.environ,
-            "SEARCH_GRAPH_BASE": "https://graph.invalid",
-            "EVAL_SELECTED_CHECKOUT": str(root),
-            "PYTHONPATH": f"{ROOT / 'src'}:{ROOT / 'packages/dfo-data-tools/src'}:{ROOT}",
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if selected == "actual":
-        assert result.returncode == 0, result.stderr
-    else:
-        assert result.returncode != 0
-        assert "was not loaded from the selected checkout" in result.stderr
+def test_launcher_checks_the_imported_checkout(tmp_path):
+    eval_v2_app.check_source(ROOT)
+    with pytest.raises(RuntimeError, match="was not loaded from the selected checkout"):
+        eval_v2_app.check_source(tmp_path)
 
 
 @pytest.mark.parametrize("with_identity", [False, True])
@@ -119,7 +104,6 @@ def test_members_control_reads_the_seeded_case(body, error):
 
 def test_guide_proof_exposes_the_served_release(monkeypatch):
     from fastapi import FastAPI
-    from fastapi.testclient import TestClient
 
     from dfo_data_tools.release.serving import service
     from search.engine import deps
@@ -147,30 +131,73 @@ def test_guide_proof_exposes_the_served_release(monkeypatch):
     assert body["release"] == "served-release"
 
 
-def test_replay_disables_stamp_sweeps_and_task_submission(monkeypatch, tmp_path):
-    from contextlib import nullcontext
+def test_each_parser_read_carries_the_id_of_its_question(monkeypatch):
+    from fastapi import FastAPI
 
-    import dfo_apis.app as entrypoint
+    from dfo_apis.search.runtime.clients import parser_service
+
+    seen = []
+    both_waiting = asyncio.Event()
+
+    async def replay(request):
+        seen.append((json.loads(request.content), request.headers.get("x-eval-request")))
+        if len(seen) == 2:
+            both_waiting.set()
+        await both_waiting.wait()
+        return httpx.Response(200)
+
+    shared = httpx.AsyncClient(transport=httpx.MockTransport(replay))
+    monkeypatch.setattr(parser_service, "_client", lambda: shared)
+    app = FastAPI()
+
+    @app.post("/ask/{name}")
+    async def ask(name: str):
+        await asyncio.create_task(parser_service._client().post("http://parser.test", json=name))
+
+    eval_v2_app.forward_request_ids(app)
+
+    async def go():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://app.test") as client:
+            await asyncio.gather(
+                *(client.post(f"/ask/{n}", headers={"x-eval-request": f"id-{n}"}) for n in "ab")
+            )
+            await client.post("/ask/c")
+
+    asyncio.run(go())
+    assert sorted(seen) == [("a", "id-a"), ("b", "id-b"), ("c", None)]
+
+
+def test_the_replay_app_refuses_tasks_and_replays_the_fallback(monkeypatch, tmp_path):
+    """The Datasets surface of the app the launcher serves takes the client that refuses
+    every task, which also turns off its startup sweep, and the app sends eval ids on."""
     from dfo_apis.datasets.doors import surface
-    from dfo_apis.datasets.serving.operations.task_client import NullTaskClient
+    from dfo_apis.search.runtime.clients import parser_service
+    from dfo_apis.stores.specs.runtime import opens_new_definitions
     from search.eval import reader_bank
 
-    monkeypatch.setenv(reader_bank.STORE_ENV, str(tmp_path))
-    monkeypatch.setenv(reader_bank.MISSES_ENV, str(tmp_path / "misses"))
-    monkeypatch.setattr(reader_bank, "fallback_reads", lambda *a, **kw: nullcontext())
-    monkeypatch.setattr(eval_v2_app, "check_launch", lambda: None)
-    monkeypatch.setattr(eval_v2_app, "install_guide_proof", lambda app: None)
+    store, misses = tmp_path / "bank.jsonl", tmp_path / "misses.jsonl"
+    monkeypatch.setenv(reader_bank.STORE_ENV, str(store))
+    monkeypatch.setenv(reader_bank.MISSES_ENV, str(misses))
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
+    for group in ("SERVICE", "DATASETS", "SEARCH"):
+        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
+    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
+    opens_new_definitions.cache_clear()
+    shared_client = parser_service._client
+    monkeypatch.setattr(parser_service, "_client", shared_client)  # restored after the test
+    with (
+        patch.object(reader_bank, "fallback_reads", return_value=nullcontext()) as fallback,
+        patch.object(surface, "datasets_surface", wraps=surface.datasets_surface) as built,
+    ):
+        try:
+            app = eval_v2_app.replay_v2_app()
+        finally:
+            opens_new_definitions.cache_clear()
 
-    def dependencies(*, task_client=None):
-        return task_client
-
-    monkeypatch.setattr(surface, "datasets_surface", dependencies)
-    monkeypatch.setattr(entrypoint, "create_v2_app", lambda: surface.datasets_surface())
-    client = eval_v2_app.replay_v2_app()
-    assert isinstance(client, NullTaskClient)
+    assert parser_service._client is not shared_client
+    fallback.assert_called_once_with(store, misses=misses)
+    (build,) = built.call_args_list
     with pytest.raises(NotImplementedError):
-        client.enqueue(operation_id="fixture", submission_count=1)
-    assert surface.datasets_surface is dependencies
-    monkeypatch.setattr(entrypoint, "create_v2_app", lambda: None)
-    with pytest.raises(RuntimeError, match="isolate"):
-        eval_v2_app.replay_v2_app()
+        build.kwargs["task_client"].enqueue(operation_id="fixture", submission_count=1)
+    assert TestClient(app).get("/v2/openapi.json").status_code == 200

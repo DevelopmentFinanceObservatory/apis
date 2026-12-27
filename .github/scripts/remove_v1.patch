@@ -614,88 +614,87 @@
 +from fastapi import FastAPI, Response
  from pydantic import field_validator
  from pydantic_settings import BaseSettings, SettingsConfigDict
-@@ -73,5 +73,4 @@
+@@ -74,5 +74,4 @@
      graph_surface: bool = False
      presentation_surface: bool = False
 -    skills_surface: bool = False
      worker_surface: bool = False
      graph_cold_on_missing: bool = False
-@@ -91,5 +90,4 @@
+@@ -92,5 +91,4 @@
          "graph_surface",
          "presentation_surface",
 -        "skills_surface",
          "worker_surface",
          "graph_cold_on_missing",
-@@ -163,6 +161,4 @@
+@@ -166,6 +164,4 @@
      warm_before_ready: bool = False
      graph_deps: GraphDepsCell | None = None
 -    with_doors: bool = True
 -    stored_shares: bool = False
 
 
-@@ -173,5 +169,4 @@
+@@ -176,5 +172,4 @@
      assert link is not None  # `datasets` is set whenever the Datasets surface mounts
      return datasets_surface(
 -        with_doors=shared.with_doors,
          settings=shared.datasets_settings,
          rate_cache=shared.rate_cache,
-@@ -185,5 +180,4 @@
+@@ -189,5 +184,4 @@
 
      return graph_surface(
 -        with_doors=shared.with_doors,
          warm_before_ready=shared.warm_before_ready,
          cold_on_mixer_mismatch=shared.warm_before_ready,
-@@ -197,6 +191,4 @@
+@@ -201,6 +195,4 @@
      rate_cache: RateTableCache,
      *,
 -    with_doors: bool = True,
 -    stored_shares: bool = False,
      datasets: DatasetsLink | None = None,
      settings: DatasetsBuildSettings | None = None,
-@@ -218,5 +210,5 @@
+@@ -222,5 +214,5 @@
 
      newest = None
 -    if (with_doors or stored_shares) and datasets is not None:
 +    if datasets is not None:
          from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
 
-@@ -233,6 +225,4 @@
+@@ -237,6 +229,4 @@
      settings = settings or DatasetsBuildSettings.from_env()
      return presentation_surface(
 -        stored_shares=stored_shares,
 -        with_doors=with_doors,
          live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
          principals=Principals.resolve(settings=settings),
-@@ -245,15 +235,7 @@
+@@ -249,15 +239,7 @@
      return build_presentation_surface(
          shared.rate_cache,
 -        stored_shares=shared.stored_shares,
          datasets=shared.datasets,
          settings=shared.datasets_settings,
 -        with_doors=shared.with_doors,
--    )
+     )
 -
 -
 -def _skills_factory() -> Surface:
 -    from dfo_apis.skills.app import skills_surface
 -
 -    return skills_surface()
-+    )
 
 
-@@ -299,5 +281,4 @@
+@@ -303,5 +285,4 @@
          search_surface(rate_cache=rate_cache),
          *(gated.factory(shared) for gated in _GATED_SURFACES),
 -        _skills_factory(),
      ]
 
-@@ -305,5 +286,4 @@
+@@ -309,5 +290,4 @@
  def deployed_surfaces(
      *,
 -    with_doors: bool = True,
      datasets_settings: DatasetsBuildSettings | None = None,
      datasets: DatasetsLink | None = None,
-@@ -326,10 +306,7 @@
+@@ -333,10 +313,7 @@
          warm_deadline=deadline,
          graph_deps=graph_deps,
 -        stored_shares=flags.v2_mount_components,
@@ -706,7 +705,7 @@
 -            with_doors=with_doors,
              rate_cache=rate_cache,
              warm_before_ready=flags.warm_before_ready,
-@@ -338,7 +315,4 @@
+@@ -345,7 +322,4 @@
              # jobs have none, so they ask no search of their own.
              first_search=bool(os.environ.get("K_SERVICE")),
 -            stated_scope_admits=(
@@ -714,7 +713,7 @@
 -            ),
              deps_cell=search_deps,
          )
-@@ -347,18 +321,5 @@
+@@ -354,20 +328,7 @@
          gated.factory(shared) for gated in _GATED_SURFACES if getattr(flags, gated.flag)
      )
 -    # Search owns the guide index. The separate Skills router serves only v1.
@@ -728,25 +727,25 @@
 -    sends, read from `settings` or the environment."""
 -    from dfo_apis.datasets.admission.principals import Grant, Principals
 -    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
--
+
 -    principals = Principals.resolve(settings=settings or DatasetsBuildSettings.from_env())
 -    return lambda request: Grant.publish in principals.parse(request).grants
 
+-
+ def _timed(surface: Surface) -> Surface:
+     """Time entry only, keeping each surface's cleanup on the platform exit stack."""
+@@ -415,8 +376,8 @@
+     """Zero-argument server factory for an image built without the public v1 packages.
+     `task_client` is `create_app`'s."""
+-    return create_app(with_doors=False, task_client=task_client)
++    return create_app(task_client=task_client)
 
-@@ -407,8 +368,8 @@
- def create_v2_app() -> FastAPI:
-     """Zero-argument server factory for an image built without the public v1 packages."""
--    return create_app(with_doors=False)
--
--
--def create_app(*, with_doors: bool = True) -> FastAPI:
-+    return create_app()
-+
-+
-+def create_app() -> FastAPI:
+
+-def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None) -> FastAPI:
++def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
      """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
      `POST /internal/datasets/operations/{operation_id}/run` and its Presentation pass runners
-@@ -511,5 +472,4 @@
+@@ -521,5 +482,4 @@
          app = platform_create_app(
              deployed_surfaces(
 -                with_doors=with_doors,
@@ -1440,45 +1439,136 @@
      return surface
 --- a/.github/workflows/eval-gate.yml
 +++ b/.github/workflows/eval-gate.yml
-@@ -115,11 +115,6 @@
-         required: false
-         default: false
-         type: boolean
--      native_v2:
--        description: Run the native v2 gate after its baseline is accepted
+@@ -79,15 +79,9 @@
+ # changes job looks for one through the GitHub API: a core run accepts a core
+ # or full record, a full run only a full one. When it finds one, the run and
+ # report jobs skip, the verdict passes with a notice naming the earlier run,
+-# and the PR comment is left as it is. A native v2 run names its record
+-# `eval-judged-v2-...` and reads only those. A dispatch with `force` set runs the
++# and the PR comment is left as it is. A dispatch with `force` set runs the
+ # eval anyway: `gh workflow run eval-gate.yml --ref <head branch> -f pr=<n>
+ # -f force=true`.
+-#
+-# A dispatch with `native_v2` set scores /v2/search/resolve. It runs beside a v1
+-# run for the same PR, reports the check `Eval gate (v2)`, writes its report to
+-# the run summary and posts no PR comment, so `Eval gate` and the comment stay
+-# the v1 run's.
+
+ on:
+   pull_request:
+@@ -118,11 +112,6 @@
+       # the input still takes the labels.
+       force:
+         description: Run the eval even when an earlier run judged this head on this base
 -        required: false
 -        default: false
 -        type: boolean
-
+-      native_v2:
+-        description: Score /v2/search/resolve instead of /api/search/resolve
+         required: false
+         default: false
+         type: boolean
+@@ -130,11 +119,10 @@
  permissions:
    contents: read
-@@ -135,7 +130,7 @@
+
+-# One group per PR and API version across both triggers, so a newer eval cancels
+-# an older one of its version.
++# One group per PR across both triggers, so a newer eval cancels an older one.
+ # The expression is PR_NUMBER's, since workflow concurrency cannot read env.
+ concurrency:
+-  group: eval-gate-${{ inputs.native_v2 && 'v2-' || '' }}${{ github.event.pull_request.number || inputs.pr }}
++  group: eval-gate-${{ github.event.pull_request.number || inputs.pr }}
+   cancel-in-progress: true
+
+ env:
+@@ -142,8 +130,8 @@
    PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
    # The cases to run: core on a pull_request event, the dispatch's choice otherwise.
    EVAL_SCOPE: ${{ inputs.scope || 'core' }}
 -  EVAL_API_VERSION: ${{ inputs.native_v2 && '2' || '1' }}
+-  JUDGED_RECORD: ${{ inputs.native_v2 && 'eval-judged-v2' || 'eval-judged' }}
 +  EVAL_API_VERSION: "2"
++  JUDGED_RECORD: eval-judged
    UV_SYNC_ARGS: --frozen --extra eval --extra api --extra engine --extra datasets --extra graph
    UV_NO_SYNC: "1"
    # Both apps bind on Gemini: CI holds no TypeSafe key, and the recorded bind fixtures are
-@@ -523,12 +518,10 @@
+@@ -468,9 +456,7 @@
+           # posts to both apps, on each tree's parser model and fallback. A
+           # head gap is the PR's to record; a base gap leaves nothing to
+           # compare with. Each check judges a reading against its own tree's
+-          # release, so both follow the staging. A base tree without the
+-          # fallback replay (reader_bank.replay_app) cannot replay its reads,
+-          # and one without reader_bank.py reads raw_text as it always did.
++          # release, so both follow the staging.
+           store="$PWD/corpus/readers.jsonl"
+           queries="$out/raw-text-queries.jsonl"
+           driver_dir="$PWD/scripts"
+@@ -480,18 +466,9 @@
+             echo head_crash > "$out/reason"
+             exit 1
+           fi
+-          base_replay=""
+-          if grep -qs "def replay_app" "$BASE_DIR/src/search/eval/reader_bank.py"; then
+-            base_replay=1
+-            if ! (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+-              uv run python -m search.eval.reader_bank --store "$store" coverage --queries "$queries"); then
+-              echo "::error::corpus/readers.jsonl lacks readings the base app will ask for, on the base tree's parser model. Record them with the base tree's configuration and commit corpus/readers.jsonl."
+-              echo 3 > "$out/code"
+-              echo infra > "$out/reason"
+-              exit 0
+-            fi
+-          elif [ -f "$BASE_DIR/src/search/eval/reader_bank.py" ]; then
+-            echo "::error::The base tree's reader_bank.py has no replay_app, so its fallback would read live Gemini."
++          if ! (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
++            uv run python -m search.eval.reader_bank --store "$store" coverage --queries "$queries"); then
++            echo "::error::corpus/readers.jsonl lacks readings the base app will ask for, on the base tree's parser model. Record them with the base tree's configuration and commit corpus/readers.jsonl."
+             echo 3 > "$out/code"
+             echo infra > "$out/reason"
+             exit 0
+@@ -528,25 +505,23 @@
              echo infra > "$out/reason"
              exit 0
            fi
 -          if [ "$EVAL_API_VERSION" = 2 ]; then
--            for db in datasets_head datasets_base; do
--              DATASET_STORE_DATABASE="$db" DFO_V2_IDENTITY=true \
+-            # Head's code registers the datasets the corpus posts back, in each
+-            # database.
+-            seed() {
+-              DATASET_STORE_DATABASE="$1" DFO_V2_IDENTITY=true \
 -                uv run python scripts/stage_eval_resubmits.py
--            done
--          fi
-+          for db in datasets_head datasets_base; do
-+            DATASET_STORE_DATABASE="$db" DFO_V2_IDENTITY=true \
+-            }
+-            if ! seed datasets_head; then
+-              echo "::error::The corpus resubmits did not register in the head database."
+-              echo head_crash > "$out/reason"
+-              exit 1
+-            fi
+-            if ! seed datasets_base; then
+-              echo "::error::The corpus resubmits did not register in the base database."
+-              echo 3 > "$out/code"
+-              echo infra > "$out/reason"
+-              exit 0
+-            fi
++          # Head's code registers the datasets the corpus posts back, in each
++          # database.
++          seed() {
++            DATASET_STORE_DATABASE="$1" DFO_V2_IDENTITY=true \
 +              uv run python scripts/stage_eval_resubmits.py
-+          done
++          }
++          if ! seed datasets_head; then
++            echo "::error::The corpus resubmits did not register in the head database."
++            echo head_crash > "$out/reason"
++            exit 1
+           fi
++          if ! seed datasets_base; then
++            echo "::error::The corpus resubmits did not register in the base database."
++            echo 3 > "$out/code"
++            echo infra > "$out/reason"
++            exit 0
++          fi
 
            # Each app reads raw_text through the parser, replayed from head's
            # reader bank (corpus/readers.jsonl) by search.eval.reader_bank
-@@ -538,14 +531,9 @@
+@@ -556,14 +531,9 @@
            # tree's parser model and fallback, refuses to start on a gap, and
            # appends every reading the bank lacks to <side>-reader-misses.jsonl.
            replay() {
@@ -1496,19 +1586,39 @@
            }
            wait_for_replay() {
              for _ in $(seq 1 60); do
-@@ -583,88 +571,54 @@
+@@ -580,109 +550,63 @@
+           }
+           (replay "$HEAD_PARSER_PORT" head) > "$out/head-parser.log" 2>&1 &
+           head_parser_pid=$!
+-          base_parser_pid=""
+-          base_parser_url=""
+-          if [ -n "$base_replay" ]; then
+-            (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+-              replay "$BASE_PARSER_PORT" base) > "$out/base-parser.log" 2>&1 &
+-            base_parser_pid=$!
+-            base_parser_url="http://127.0.0.1:$BASE_PARSER_PORT"
+-          fi
+-          trap 'kill "$head_parser_pid" $base_parser_pid 2>/dev/null || true' EXIT
++          (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
++            replay "$BASE_PARSER_PORT" base) > "$out/base-parser.log" 2>&1 &
++          base_parser_pid=$!
++          trap 'kill "$head_parser_pid" "$base_parser_pid" 2>/dev/null || true' EXIT
+           if ! wait_for_replay "$HEAD_PARSER_PORT" "$head_parser_pid" "$out/head-parser.log"; then
+             echo "::error::The head tree's parser replay did not serve /health."
+             echo head_crash > "$out/reason"
+             exit 1
+           fi
+-          if [ -n "$base_parser_pid" ] &&
+-            ! wait_for_replay "$BASE_PARSER_PORT" "$base_parser_pid" "$out/base-parser.log"; then
++          if ! wait_for_replay "$BASE_PARSER_PORT" "$base_parser_pid" "$out/base-parser.log"; then
+             echo "::error::The base tree's parser replay did not serve /health."
+             echo 3 > "$out/code"
              echo infra > "$out/reason"
              exit 0
            fi
 -          if [ "$EVAL_API_VERSION" = 2 ]; then
 -            if [ -z "$base_parser_pid" ]; then
 -              echo "::error::The base checkout cannot replay its parser reads."
-+          if [ -z "$base_parser_pid" ]; then
-+            echo "::error::The base checkout cannot replay its parser reads."
-+            echo 3 > "$out/code"
-+            echo infra > "$out/reason"
-+            exit 0
-+          fi
 +          for port in "$HEAD_PARSER_PORT" "$BASE_PARSER_PORT"; do
 +            if ! uv run python "$driver_dir/eval_reader_control.py" --store "$store" --port "$port"; then
 +              echo "::error::A parser replay or its read counter failed its control."
@@ -1525,7 +1635,8 @@
 -              fi
 -            done
 -          fi
--
++          done
+
 -          base_app=dfo_apis.app:create_app
 -          if [ -n "$base_replay" ]; then
 -            base_app=search.eval.reader_bank:replay_app
@@ -1572,8 +1683,7 @@
 -              > "$out/base-app.log" 2>&1 &
 -            base_pid=$!
 -          fi
-+          done
-+
+-          trap 'kill "$head_pid" "$base_pid" "$head_parser_pid" $base_parser_pid 2>/dev/null || true' EXIT
 +          export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
 +          export DFO_V2_IDENTITY=true
 +          export RECORDS_PRINCIPAL=eval-records-ci-only
@@ -1588,14 +1698,14 @@
 +          head_pid=$!
 +          (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
 +            GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
-+            SEARCH_PARSER_SERVICE_URL="$base_parser_url" \
++            SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$BASE_PARSER_PORT" \
 +            READER_BANK_STORE="$store" READER_BANK_MISSES="$out/base-reader-misses.jsonl" \
 +            RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" \
 +            EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
 +            exec uv run python "$driver_dir/eval_v2_app.py" --port "$BASE_PORT") \
 +            > "$out/base-app.log" 2>&1 &
 +          base_pid=$!
-           trap 'kill "$head_pid" "$base_pid" "$head_parser_pid" $base_parser_pid 2>/dev/null || true' EXIT
++          trap 'kill "$head_pid" "$base_pid" "$head_parser_pid" "$base_parser_pid" 2>/dev/null || true' EXIT
 
            # Both surfaces must serve: a Datasets surface that did not mount
            # would leave every members read a 404.
@@ -1623,6 +1733,27 @@
                fi
                if ! kill -0 "$2" 2>/dev/null; then
                  break
+@@ -856,7 +780,7 @@
+           overwrite: true
+
+   verdict:
+-    name: ${{ inputs.native_v2 && 'Eval gate (v2)' || 'Eval gate' }}
++    name: Eval gate
+     needs: [changes, run]
+     # !cancelled(), as in the report job: a cancelled, superseded run leaves no
+     # failed check behind.
+@@ -983,10 +907,9 @@
+     needs: [changes, report, verdict]
+     # !cancelled(), as in the report job: a cancelled run leaves the comment to
+     # the newer run that cancelled it. A run that found an earlier judgement
+-    # leaves that run's comment in place, and so does a native v2 run.
++    # leaves that run's comment in place.
+     if: >-
+       !cancelled() &&
+-      !inputs.native_v2 &&
+       needs.changes.outputs.judged != 'true' &&
+       github.event.pull_request.draft != true &&
+       github.event.pull_request.head.repo.fork != true
 --- a/.github/workflows/eval-nightly.yml
 +++ b/.github/workflows/eval-nightly.yml
 @@ -35,12 +35,6 @@
@@ -1643,7 +1774,7 @@
          options: [full, core]
          default: full
 -      native_v2:
--        description: Run the native v2 evaluation after its baseline is accepted
+-        description: Score /v2/search/resolve instead of /api/search/resolve
 -        type: boolean
 -        default: false
 
@@ -1663,6 +1794,16 @@
      permissions:
        contents: read
        id-token: write
+@@ -273,8 +262,7 @@
+         id: eval
+         if: ${{ steps.decide.outputs.skip != 'true' }}
+         env:
+-          # Only a v2 run reads dataset members as this principal.
+-          RECORDS_PRINCIPAL: ${{ env.EVAL_API_VERSION == '2' && secrets.RECORDS_PRINCIPAL || '' }}
++          RECORDS_PRINCIPAL: ${{ secrets.RECORDS_PRINCIPAL }}
+           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
 --- a/scripts/eval_nightly_fingerprint.py
 +++ b/scripts/eval_nightly_fingerprint.py
 @@ -158,7 +158,7 @@
@@ -1698,9 +1839,9 @@
          action="append",
 --- a/src/search/eval/reader_bank.py
 +++ b/src/search/eval/reader_bank.py
-@@ -43,7 +43,6 @@
+@@ -42,7 +42,6 @@
+ import argparse
  import asyncio
- import hashlib
  import json
 -import os
  import sys
@@ -1746,7 +1887,21 @@
      parser.add_argument("--summary", type=Path, help="write the nightly Markdown summary here")
 --- a/tests/ci/test_eval_gate_workflow.py
 +++ b/tests/ci/test_eval_gate_workflow.py
-@@ -247,7 +247,7 @@
+@@ -54,11 +54,9 @@
+     assert pr_input["required"] is True and pr_input["type"] == "number"
+
+
+-def test_runs_for_one_pr_share_one_group_on_either_trigger_and_a_native_run_has_its_own():
++def test_runs_for_one_pr_share_one_group_on_either_trigger():
+     assert _WORKFLOW["env"]["PR_NUMBER"] == f"${{{{ {_PR_NUMBER} }}}}"
+-    assert _WORKFLOW["concurrency"]["group"] == (
+-        f"eval-gate-${{{{ inputs.native_v2 && 'v2-' || '' }}}}${{{{ {_PR_NUMBER} }}}}"
+-    )
++    assert _WORKFLOW["concurrency"]["group"] == f"eval-gate-${{{{ {_PR_NUMBER} }}}}"
+     assert _WORKFLOW["concurrency"]["cancel-in-progress"] is True
+     assert "github.event.pull_request.number" not in yaml.safe_dump(_WORKFLOW["jobs"])
+
+@@ -249,7 +247,7 @@
      assert len({spec["key"] for spec in caches.values()}) == 2
      run = next(step["run"] for step in _steps("run") if step.get("id") == "eval")
      launches = re.findall(r'RESOLVEKIT_CACHE_DIR="(\$\w+)"', run)
@@ -1755,7 +1910,7 @@
 
 
  def test_each_side_checks_and_replays_its_readings_under_its_own_release():
-@@ -275,14 +275,14 @@
+@@ -277,14 +275,14 @@
      assert step["env"]["DFO_DATASETS_SURFACE"] == "1"
      assert "postgres" in _WORKFLOW["jobs"]["run"]["services"]
      assert migrated == ["datasets_head", "datasets_base"]
@@ -1763,32 +1918,101 @@
 +    assert served == ["datasets_head", "datasets_base"]
      assert run.index('cd "$BASE_DIR" && migrate datasets_base') > 0
 -    assert "/api/datasets/healthz" in run.split("wait_for_app() {")[1].split("\n}")[0]
--
--
++    assert "/api/" not in run
+
+
 -def test_native_gate_is_opt_in_and_observes_each_local_parser():
 -    native = _TRIGGERS["workflow_dispatch"]["inputs"]["native_v2"]
 -    assert native["default"] is False
-+    assert "/api/" not in run
-+
-+
 +def test_native_gate_observes_each_local_parser():
 +    assert "native_v2" not in _TRIGGERS["workflow_dispatch"]["inputs"]
 +    assert _WORKFLOW["env"]["EVAL_API_VERSION"] == "2"
      step = next(step for step in _steps("run") if step.get("id") == "eval")
      run = step["run"]
      assert '"$driver_dir/eval_v2_app.py" --port "$HEAD_PORT"' in run
-@@ -846,7 +846,7 @@
+@@ -383,20 +381,18 @@
+     assert upload["if"] == "always()"
+     # A re-run of a failed shard uploads the same name again in the same run.
+     assert upload["with"]["overwrite"] is True
+-    # A reader bank that does not cover the base app, a base tree that cannot replay its
+-    # fallback, no deployed build, base migrations that did not apply, a base parser
+-    # replay or app that did not serve, a reading the base app asked for that the bank
+-    # lacks, a failed parser counter control, resubmits that did not register in the base
++    # A reader bank that does not cover the base app, no deployed build, base migrations
++    # that did not apply, a base parser replay or app that did not serve, a reading the
++    # base app asked for that the bank lacks, a failed parser counter control, resubmits that did not register in the base
+     # database, and the driver's own code (0 or 1, and 3).
+-    assert eval_step["run"].count('> "$out/code"') == 12
++    assert eval_step["run"].count('> "$out/code"') == 10
+     assert "GITHUB_OUTPUT" not in eval_step["run"]
+
+
+ def test_the_verdict_job_keeps_its_name_and_waits_for_every_job():
+     verdict = _WORKFLOW["jobs"]["verdict"]
+
+-    # A native run must not report the v1 check, even as a skipped one.
+-    assert verdict["name"] == "${{ inputs.native_v2 && 'Eval gate (v2)' || 'Eval gate' }}"
++    assert verdict["name"] == "Eval gate"
+     assert set(verdict["needs"]) == {"changes", "run"}
+     # Not always(): a run a newer one cancelled leaves no failed check behind.
+     assert _clauses(verdict["if"]) == {"!cancelled()", _NOT_DRAFT, _NOT_FORK}
+@@ -475,14 +471,12 @@
+         "crash",  # staging failed otherwise
+         "head_crash",  # the reader bank does not cover the head app's readings
+         "infra",  # the reader bank does not cover the base app's readings
+-        "infra",  # the base tree cannot replay its fallback
+         "head_crash",  # head migrations
+         "infra",  # base migrations
+         "head_crash",  # resubmits did not register in the head database
+         "infra",  # resubmits did not register in the base database
+         "head_crash",  # head parser replay did not serve
+         "infra",  # base parser replay did not serve
+-        "infra",  # the base tree cannot replay its parser
+         "infra",  # a parser control or its counter failed
+         "head_crash",  # head app did not serve
+         "infra",  # base app did not serve
+@@ -533,7 +527,6 @@
+     assert set(comment["needs"]) == {"changes", "report", "verdict"}
+     assert _clauses(comment["if"]) == {
+         "!cancelled()",
+-        "!inputs.native_v2",
+         _NOT_JUDGED,
+         _NOT_DRAFT,
+         _NOT_FORK,
+@@ -709,9 +702,7 @@
+     assert lines == ([] if code is None else [f"code={code}"])
+     on_judged = "steps.combine.outputs.code == '0' || steps.combine.outputs.code == '1'"
+     assert write["if"] == upload["if"] == on_judged
+-    assert _WORKFLOW["env"]["JUDGED_RECORD"] == (
+-        "${{ inputs.native_v2 && 'eval-judged-v2' || 'eval-judged' }}"
+-    )
++    assert _WORKFLOW["env"]["JUDGED_RECORD"] == "eval-judged"
+     assert upload["with"]["name"] == (
+         "${{ env.JUDGED_RECORD }}-${{ env.EVAL_SCOPE }}-"
+         "${{ github.event.pull_request.head.sha || github.sha }}-"
+@@ -930,7 +921,9 @@
 
  def test_native_read_proof_uses_head_driver_and_each_apps_release(tmp_path):
      run = next(step["run"] for step in _steps("run") if step.get("id") == "eval")
 -    launch_and_check = run[run.index("base_app=") : run.index('case "$EVAL_SCOPE" in')]
-+    launch_and_check = run[run.index("export DFO_V2_MOUNT_SERVICE") : run.index('case "$EVAL_SCOPE" in')]
++    launch_and_check = run[
++        run.index("export DFO_V2_MOUNT_SERVICE") : run.index('case "$EVAL_SCOPE" in')
++    ]
      head, base = tmp_path / "head", tmp_path / "base"
      for tree in (head, base):
          (tree / "src").mkdir(parents=True)
+@@ -992,8 +985,6 @@
+ out="$PWD"
+ driver_dir="$PWD/scripts"
+ store=reader-bank.jsonl
+-base_replay=1
+-base_parser_url="http://127.0.0.1:$BASE_PARSER_PORT"
+ head_parser_pid=
+ base_parser_pid=
+ curl() { [[ "$4" = */v2 || "$4" = */readyz ]]; }
 --- a/tests/ci/test_eval_nightly_workflow.py
 +++ b/tests/ci/test_eval_nightly_workflow.py
-@@ -40,13 +40,12 @@
+@@ -40,15 +40,12 @@
      assert run["env"]["LANGFUSE_PROJECT_ID"] == "${{ vars.LANGFUSE_PROJECT_ID }}"
 
 
@@ -1798,14 +2022,17 @@
 +def test_native_nightly_requires_the_records_credential():
 +    assert "native_v2" not in _WORKFLOW[True]["workflow_dispatch"]["inputs"]
      run = _step("Run the nightly eval")
-     assert run["env"]["RECORDS_PRINCIPAL"] == "${{ secrets.RECORDS_PRINCIPAL }}"
+-    assert run["env"]["RECORDS_PRINCIPAL"] == (
+-        "${{ env.EVAL_API_VERSION == '2' && secrets.RECORDS_PRINCIPAL || '' }}"
+-    )
++    assert run["env"]["RECORDS_PRINCIPAL"] == "${{ secrets.RECORDS_PRINCIPAL }}"
      job = _WORKFLOW["jobs"]["nightly"]
 -    assert job["env"]["EVAL_API_VERSION"] == "${{ inputs.native_v2 && '2' || '1' }}"
 +    assert job["env"]["EVAL_API_VERSION"] == "2"
      assert '--api-version "$EVAL_API_VERSION"' in _step("anything changed")["run"]
      assert '--api-version "$EVAL_API_VERSION"' in run["run"]
 
-@@ -692,9 +691,7 @@
+@@ -694,9 +691,7 @@
      # One trend history per tier: the two take different cases.
      restore, save = _step("Restore recent nightly verdicts"), _step("Save recent nightly verdicts")
      prefix = f"nightly-trend-{tier}-${{{{ env.NIGHTLY_TREND_FORMAT }}}}-"
@@ -1816,7 +2043,7 @@
      assert restore["with"]["restore-keys"] == prefix
      assert save["with"]["key"] == restore["with"]["key"]
      assert save["with"]["key"].startswith(prefix)
-@@ -723,9 +720,7 @@
+@@ -725,9 +720,7 @@
  def test_native_fingerprints_and_weekly_full_dates_do_not_share_the_legacy_cache():
      prefix = "${{ env.NIGHTLY_FINGERPRINT_PREFIX }}"
      job = _WORKFLOW["jobs"]["nightly"]

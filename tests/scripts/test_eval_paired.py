@@ -13,7 +13,7 @@ import json
 import subprocess
 from collections import Counter
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -238,7 +238,7 @@ def run_driver(
     reads = m.Reads(
         catalogue=CATALOGUE,
         release=release or get_release_service(),
-        base_release=base_release or release or get_release_service(),
+        base_release=base_release,
         graph=graph or AllExist(),
     )
 
@@ -1331,7 +1331,7 @@ def test_the_head_round_and_the_probe_share_one_bound_on_posts(corpus, tmp_path,
 
     args = m._parser().parse_args([*paired_args(corpus, tmp_path), f"--concurrency={concurrency}"])
     release = get_release_service()
-    reads = m.Reads(catalogue=CATALOGUE, release=release, base_release=release, graph=AllExist())
+    reads = m.Reads(catalogue=CATALOGUE, release=release, graph=AllExist())
 
     async def go() -> int:
         mounts = {
@@ -1562,7 +1562,9 @@ def test_native_guide_proof_rejects_an_index_changed_during_the_run():
         asyncio.run(run())
 
 
-def test_paired_scoring_binds_each_sides_release(corpus, tmp_path, monkeypatch):
+@pytest.mark.parametrize("own_base_release", [True, False])
+def test_paired_scoring_binds_each_sides_release(corpus, tmp_path, monkeypatch, own_base_release):
+    """Base without a release of its own, as in every v1 run, is scored under head's."""
     head_root = (tmp_path / "head-release").as_uri()
     base_root = (tmp_path / "base-release").as_uri()
     head_manifest = build_view_release(head_root)
@@ -1582,20 +1584,51 @@ def test_paired_scoring_binds_each_sides_release(corpus, tmp_path, monkeypatch):
         head=steady,
         base=regressing,
         release=head_release,
-        base_release=base_release,
+        base_release=base_release if own_base_release else None,
     )
     assert code == 0
     assert head_posts[REGRESSING] == base_posts[REGRESSING] == 4
     assert {side for side, _ in seen} == {"head", "base"}
+    base_id = (base_manifest if own_base_release else head_manifest).release_id
     assert all(
-        release == (head_manifest.release_id if side == "head" else base_manifest.release_id)
+        release == (head_manifest.release_id if side == "head" else base_id)
         for side, release in seen
     )
 
 
-def test_paired_mode_refuses_a_missing_base_release(corpus, tmp_path):
+@pytest.mark.parametrize(("api_version", "held"), [(1, []), (2, ["head", "base"])])
+def test_only_a_v2_run_opens_the_base_release_and_holds_both(monkeypatch, api_version, held):
+    """A v1 run needs no BASE_GRAPH_RELEASE_URI and leaves the release's rechecks alone."""
+    paused = []
+
+    def service(name):
+        return SimpleNamespace(recheck_only_on_refresh=lambda: paused.append(name))
+
+    seen = []
+
+    async def record(args, reads):
+        seen.append(reads.base_release)
+        return 0
+
+    head, base = service("head"), service("base")
+    monkeypatch.delenv("BASE_GRAPH_RELEASE_URI", raising=False)
+    monkeypatch.setattr(m, "_load_catalogue", lambda: CATALOGUE)
+    monkeypatch.setattr(m, "_load_release", lambda: head)
+    if api_version == 2:
+        monkeypatch.setattr(m, "_load_base_release", lambda *_: base)
+    clients = SimpleNamespace(graph=None, sdmx=None, coverage=None)
+    monkeypatch.setattr(m, "score_clients", lambda: nullcontext(clients))
+    monkeypatch.setattr(m, "_main_async", record)
+    argv = ["--head-url=http://head", "--base-url=http://base", "--base-ref=HEAD"]
+
+    assert m.main([*argv, f"--api-version={api_version}"]) == 0
+    assert paused == held
+    assert seen == [base if api_version == 2 else None]
+
+
+def test_paired_v2_mode_refuses_a_missing_base_release(corpus, tmp_path):
     args = m._parser().parse_args(paired_args(corpus, tmp_path))
-    reads = m.Reads(catalogue=CATALOGUE, release=get_release_service(), graph=AllExist())
+    reads = m.Reads(catalogue=CATALOGUE, release=get_release_service(), api_version=2)
 
     async def go():
         async with httpx.AsyncClient() as client:
@@ -1648,7 +1681,47 @@ def test_native_samples_require_the_bound_release(tmp_path):
                 m._check_sample_release(SimpleNamespace(status=200, body={"release": value}))
 
 
+@pytest.mark.parametrize(
+    ("api_version", "outcome"),
+    [(1, Outcome.UNVERIFIABLE_AT_BASE), (2, Outcome.UNVERIFIABLE_BOTH)],
+)
+def test_a_check_neither_side_verifies_blocks_a_v1_run_alone(api_version, outcome):
+    case = next(c for c in load_cases() if c.id == "dq-crs-015")
+    state = m.CaseState(case=case, file="crs", new_case=False, api_version=api_version)
+    state.rounds["head"] = [_score(measure=Verdict.UNVERIFIABLE)] * 3
+    state.rounds["base"] = [_score(measure=Verdict.UNVERIFIABLE)] * 3
+
+    state.judge()
+
+    assert state.judgements["measure"].outcome == outcome
+    assert state.judgements["measure"].blocks is (api_version == 1)
+
+
+@pytest.mark.parametrize("api_version", [1, 2])
+def test_only_a_v2_report_names_its_version(corpus, tmp_path, monkeypatch, api_version):
+    """A v1 report keeps its headings, which name a version where the report states one."""
+
+    async def run_paired(*_args, **_kwargs):
+        return []
+
+    monkeypatch.setattr(m, "run_paired", run_paired)
+    args = m._parser().parse_args(paired_args(corpus, tmp_path))
+    release = get_release_service()
+    reads = m.Reads(
+        catalogue=CATALOGUE, release=release, base_release=release, api_version=api_version
+    )
+
+    async def go():
+        async with httpx.AsyncClient() as client:
+            await m.run(args, reads=reads, client=client)
+
+    asyncio.run(go())
+    report = json.loads(args.report.read_text())
+    assert report.get("api_version") == (2 if api_version == 2 else None)
+
+
 def test_new_only_native_corpus_still_proves_the_base_release(monkeypatch):
+    case = next(c for c in load_cases() if c.id == "dq-crs-015")
     release = get_release_service()
     release_id = release.snapshot().release_id
     reads = m.Reads(
@@ -1680,7 +1753,7 @@ def test_new_only_native_corpus_still_proves_the_base_release(monkeypatch):
         async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
             with m.bound_served_release(release):
                 return await m.run_paired(
-                    {},
+                    {"crs": [case]},
                     None,
                     head_url="http://head",
                     base_url="http://base",
@@ -1690,5 +1763,6 @@ def test_new_only_native_corpus_still_proves_the_base_release(monkeypatch):
                     reads=reads,
                 )
 
-    assert asyncio.run(go()) == []
+    (state,) = asyncio.run(go())
+    assert (state.new_case, state.api_version) == (True, 2)
     assert requests == ["head", "base", "head", "base"]

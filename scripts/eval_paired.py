@@ -103,7 +103,9 @@ tier (``left_core``).
 
 Scoring reads the graph, SDMX and the graph release's coverage view
 (``search.eval.live_clients``), so the environment needs the same graph settings and
-``GRAPH_RELEASE_URI`` as the apps.
+``GRAPH_RELEASE_URI`` as the apps. ``--api-version 2`` also needs ``RECORDS_PRINCIPAL`` to
+read a dataset's members and, in paired mode, ``BASE_GRAPH_RELEASE_URI``, the release base's
+answers are scored under. Version 1 scores both sides under ``GRAPH_RELEASE_URI``.
 ``just eval-paired`` and ``just eval-run`` wrap the two modes.
 """
 
@@ -122,6 +124,7 @@ import tempfile
 import traceback
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -224,7 +227,8 @@ _TIMEOUT_S = 90.0
 class Reads:
     """The graph, SDMX and coverage reads the checks score against, the origin
     catalogue the graph client's reads need bound, and the release service whose served
-    release a run binds beside it."""
+    release a run binds beside it. Base's answers are scored under ``base_release``, or under
+    ``release`` when it is None."""
 
     catalogue: Catalogue
     release: ReleaseService
@@ -254,7 +258,8 @@ class Reads:
             catalogue=self.catalogue,
             side=side,
             api_version=self.api_version,
-            guide_index_complete=guide_digest is not None,
+            # A proof that was sought and failed has already raised (`_guide_proof`).
+            guide_index_complete=True if guide_digest is not None else None,
             parser_observer=self.head_parser_observer
             if side == "head"
             else self.base_parser_observer,
@@ -335,6 +340,8 @@ class CaseState:
     """None for a case that was no improvement candidate, or whose check was lost to
     infrastructure; True when the candidate was confirmed improved, False when it was not
     (``run_paired``)."""
+    api_version: Literal[1, 2] = 1
+    """The API version both sides answered under, which ``judge`` reads."""
     improvement_lost: bool = False
     """The candidate's extension or confirm pair failed on infrastructure, so whether it
     improved is not judged."""
@@ -372,6 +379,7 @@ class CaseState:
                 known_failure=check in known,
                 known_task_failure="task_outcome" in known,
                 new_case=self.new_case or check in self.dropped_known,
+                api_version=self.api_version,
             )
 
     def waiting_for(self, outcome: Outcome) -> bool:
@@ -609,9 +617,14 @@ def _score_round(
             task.result()
 
 
-async def _with_release(awaitable: Any, release: ReleaseService) -> Any:
-    """Keep each concurrent scoring task on the release its app serves."""
-    with bound_served_release(release):
+def _release_scope(release: ReleaseService | None) -> AbstractContextManager[object]:
+    """Bind ``release`` for the block; None keeps the release the run already binds."""
+    return nullcontext() if release is None else bound_served_release(release)
+
+
+async def _with_release(awaitable: Any, release: ReleaseService | None) -> Any:
+    """Keep a concurrent scoring task on the release its app serves (`_release_scope`)."""
+    with _release_scope(release):
         return await awaitable
 
 
@@ -637,18 +650,22 @@ async def run_paired(
     base sample still fails it plainly, takes the confirm round beside the candidate
     regressions.
     """
-    if reads.base_release is None:
-        raise SetupError("paired evaluation needs a base graph release")
     new_ids = _new_ids(head_cases, base_cases)
     dropped = _dropped_known(head_cases, base_cases)
     states = [
-        CaseState(case, stem, case.id in new_ids, dropped.get(case.id, frozenset()))
+        CaseState(
+            case,
+            stem,
+            case.id in new_ids,
+            dropped.get(case.id, frozenset()),
+            api_version=reads.api_version,
+        )
         for stem, cases in head_cases.items()
         for case in cases
         if not ineligibility(case, implemented_checks=CHECKS)
     ]
     head_release_id = reads.release.snapshot().release_id
-    base_release_id = reads.base_release.snapshot().release_id
+    base_release_id = (reads.base_release or reads.release).snapshot().release_id
     head_guide = (
         await _guide_proof(head_url, expected_release=head_release_id, client=client)
         if reads.api_version == 2
@@ -740,7 +757,7 @@ async def run_paired(
                             ctx=ctx,
                             gate=gate,
                         ),
-                        reads.base_release if round_ == "base" else reads.release,
+                        reads.base_release if round_ == "base" else None,
                     )
                 )
         for state in extended:
@@ -772,7 +789,7 @@ async def run_paired(
         base_observer=base_ctx.parser_observer,
     )
     _score_round(to_confirm, head_confirm, "confirm_head", head_ctx, workers=concurrency)
-    with bound_served_release(reads.base_release):
+    with _release_scope(reads.base_release):
         _score_round(to_confirm, base_confirm, "confirm_base", base_ctx, workers=concurrency)
     for state in to_confirm:
         state.judge()
@@ -1078,7 +1095,8 @@ async def run_single(
 
     async def task(inputs: CaseInputs) -> ScoredAnswer:
         case, stem = by_id[inputs.case_id]
-        state = states[case.id] = CaseState(case, stem, new_case=True)
+        state = CaseState(case, stem, new_case=True, api_version=reads.api_version)
+        states[case.id] = state
         await _run_head(
             [state],
             url=url,
@@ -1496,8 +1514,8 @@ def _parser() -> argparse.ArgumentParser:
 
 async def run(args: argparse.Namespace, *, reads: Reads, client: httpx.AsyncClient) -> int:
     """Run the mode ``args`` selects, write its outputs, and return the exit code."""
-    if args.head_url and reads.base_release is None:
-        raise SetupError("paired evaluation needs a base graph release")
+    if args.head_url and reads.api_version == 2 and reads.base_release is None:
+        raise SetupError("a paired v2 evaluation needs a base graph release")
     with bound_catalogue(reads.catalogue), bound_served_release(reads.release):
         return await _run_bound(args, reads=reads, client=client)
 
@@ -1516,6 +1534,8 @@ async def _run_bound(args: argparse.Namespace, *, reads: Reads, client: httpx.As
         "shard": str(args.shard) if args.shard else None,
         "tier": args.tier,
     }
+    if reads.api_version == 2:
+        header["api_version"] = 2
 
     single, plan = None, None
     if args.single_url:
@@ -1664,10 +1684,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             tempfile.TemporaryDirectory(prefix="eval-base-release-") as base_dir,
             score_clients() as clients,
         ):
-            base_release = _load_base_release(release, Path(base_dir)) if args.head_url else None
-            release.recheck_only_on_refresh()
-            if base_release is not None:
-                base_release.recheck_only_on_refresh()
+            base_release = None
+            if args.api_version == 2:
+                # Each v2 answer names its release, so both services hold theirs for the run.
+                release.recheck_only_on_refresh()
+                if args.head_url:
+                    base_release = _load_base_release(release, Path(base_dir))
+                    base_release.recheck_only_on_refresh()
             reads = Reads(
                 catalogue=catalogue,
                 release=release,

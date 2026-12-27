@@ -26,7 +26,7 @@ from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, current_release
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.web.app import COMMIT_HEADER
 from search.eval.cases import load_case_files
-from search.eval.checks import ScoreContext, WireSchema
+from search.eval.checks import CHECKS, Result, ScoreContext, Verdict, WireSchema
 from search.eval.corpus_dataset import SUITE, case_inputs
 from search.eval.run_record import record_manifest, run_record
 from search.eval.runner import CaseRun, Sample
@@ -334,6 +334,38 @@ def test_nightly_reports_a_post_lost_to_infrastructure(tmp_path, monkeypatch, ct
     assert run.outputs == {("eth", 1): {"task_error": "HTTP 503"}}
     (result,) = _record(run).results
     assert result.fault == FaultClass.INFRA
+
+
+@pytest.mark.parametrize(
+    ("api_version", "check", "result", "code"),
+    [
+        (2, "measure", Result(Verdict.UNVERIFIABLE, "why"), 0),
+        (1, "measure", Result(Verdict.UNVERIFIABLE, "why"), 1),
+        (2, "structural", Result(Verdict.UNVERIFIABLE, "why"), 1),
+        (2, "measure", Result(Verdict.FAIL, "why"), 1),
+        (2, "measure", Result(Verdict.UNVERIFIABLE, "why", infra=True), 3),
+    ],
+    ids=["v2", "v1", "structural", "failure", "failed-read"],
+)
+def test_only_a_v2_nightly_passes_a_check_it_cannot_verify(
+    tmp_path, api_version, check, result, code
+):
+    ((case,),) = _write(tmp_path / "corpus", {"eth": ETHIOPIA}).values()
+    sample = Sample({}, 200, False, False, 1, 0.1)
+    state = m.NightlyCase(
+        case,
+        "eth",
+        run=CaseRun(case.id, {}, (sample,), sample, 1, None),
+        results=dict.fromkeys([*CHECKS, "answer"], Result(Verdict.PASS)) | {check: result},
+        api_version=api_version,
+    )
+
+    markdown = m.nightly_markdown([state], experiment=None, record=None, api_version=api_version)
+
+    assert m.nightly_exit_code([state]) == code
+    listed = f"### Unverifiable checks\n\n- `eth` (eth) `{check}`: why" in markdown
+    assert listed is (code == 0)
+    assert ("1 checks unverifiable" in markdown) is (code == 0)
 
 
 SLOW = """

@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import json
 import os
 import sys
@@ -302,9 +301,7 @@ def _append(misses: Path, lock: Lock, miss: Mapping[str, object]) -> None:
         stream.write(canonical(miss) + "\n")
 
 
-def replay_server(
-    store: Path, *, port: int, misses: Path, reads: Path | None = None
-) -> ThreadingHTTPServer:
+def replay_server(store: Path, *, port: int, misses: Path) -> ThreadingHTTPServer:
     """A server bound to `port` on the loopback (0 picks a free one) that answers the
     parser service's `/parse` and `/health` from `store`, appending each miss to `misses`.
     The caller runs and closes it."""
@@ -315,7 +312,6 @@ def replay_server(
     model = settings().parser_service_model
     replies = {key: line["value"] for key, line in load(store).items() if line["stage"] == "parser"}
     lock = Lock()
-    calls = [0]
 
     class Replay(BaseHTTPRequestHandler):
         def _send(self, status: int, body: dict[str, object]) -> None:
@@ -327,11 +323,6 @@ def replay_server(
             self.wfile.write(payload)
 
         def do_GET(self) -> None:
-            if self.path == "/eval/reads":
-                with lock:
-                    count = calls[0]
-                self._send(200, {"count": count})
-                return
             if self.path != "/health":
                 self._send(404, {"detail": "not found"})
                 return
@@ -341,22 +332,9 @@ def replay_server(
             if self.path != PARSE_PATH:
                 self._send(404, {"detail": "not found"})
                 return
-            with lock:
-                calls[0] += 1
             request = json.loads(self.rfile.read(int(self.headers["content-length"])))
             query, year = request["query"], request["year"]
-            key = parser_key(model=model, query=query, year=year)
-            saved = replies.get(key)
-            if reads is not None:
-                _append(
-                    reads,
-                    lock,
-                    {
-                        "stage": "parser",
-                        "key": hashlib.sha256(key.encode()).hexdigest(),
-                        "hit": saved is not None,
-                    },
-                )
+            saved = replies.get(parser_key(model=model, query=query, year=year))
             if saved is None:
                 miss = {"stage": "parser", "query": query, "year": year, "model": model}
                 _append(misses, lock, miss)
@@ -454,7 +432,6 @@ def main() -> None:
     replaying = commands.add_parser("serve", help="answer /parse from the bank")
     replaying.add_argument("--port", type=int, required=True)
     replaying.add_argument("--misses", type=Path, required=True)
-    replaying.add_argument("--reads", type=Path, help="record hashed parser reads for validation")
     replaying.add_argument(
         "--allow-gaps", action="store_true", help="serve even when the bank lacks readings"
     )
@@ -485,9 +462,7 @@ def _run(args: argparse.Namespace) -> None:
         if args.command == "coverage":
             print(f"{args.store} covers {len(queries)} queries for {args.year}")
             return
-        with replay_server(
-            args.store, port=args.port, misses=args.misses, reads=args.reads
-        ) as server:
+        with replay_server(args.store, port=args.port, misses=args.misses) as server:
             server.serve_forever()
         return
     queries = raw_text_queries(args.case_id)
