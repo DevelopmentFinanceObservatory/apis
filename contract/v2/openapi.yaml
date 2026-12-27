@@ -2972,6 +2972,51 @@ paths:
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /internal/graph/codes:
+    get:
+      operationId: resolveTypedCodes
+      tags: [internal]
+      summary: Typed code resolution
+      description: The matches for names in one graph code system, with entity kinds and hints for unresolved names. Members are never expanded. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
+      x-internal: true
+      x-cache-class: no-store
+      x-caller: first-party principal proof with the refresh grant
+      parameters:
+        - name: code_system
+          in: query
+          required: true
+          description: The graph id of a code system in the served release, such as CRSPurposeCodeEnum. Send it exactly once.
+          schema: { type: string, minLength: 1, maxLength: 200, pattern: '^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$' }
+        - name: name
+          in: query
+          required: true
+          style: form
+          explode: true
+          description: The code names, repeated once per name.
+          schema: { type: array, minItems: 1, maxItems: 25, items: { type: string, minLength: 1, maxLength: 200 } }
+      x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, internal_error, rate_limited, upstream_error, service_unavailable, deadline_exceeded]
+      responses:
+        "200":
+          description: The resolutions, in request order.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
+            Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TypedNameLookup" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/ProblemRetry" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
+        "502": { $ref: "#/components/responses/ProblemRetry" }
+        "503": { $ref: "#/components/responses/ProblemRetry" }
+        "504": { $ref: "#/components/responses/ProblemRetry" }
+        default: { $ref: "#/components/responses/Problem" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -8650,7 +8695,7 @@ components:
     TypedNameLookup:
       type: object
       required: [mode, items]
-      description: The typed form of the name lookup of GET /v2/graph/node, which GET /internal/graph/names returns, for the typed default kinds (places, organisations and groups).
+      description: The typed form of the name lookup of GET /v2/graph/node. GET /internal/graph/names uses it for places, organisations and groups. GET /internal/graph/codes uses it for one code system.
       properties:
         mode: { const: lookup }
         items:
@@ -8679,7 +8724,7 @@ components:
                     label: { type: string }
 
     NameResolution:
-      description: A typed name match, an item's resolution in GET /internal/graph/names, with explicit nulls for unavailable fields. Members are a v2 path or inline references.
+      description: A typed name or code match from a first-party Graph lookup, with explicit nulls for unavailable fields. Members of a name match are a v2 path or inline references.
       type: object
       required: [input, status, entity, matched, reading, projection, member_count, members, candidates, near_matches]
       properties:

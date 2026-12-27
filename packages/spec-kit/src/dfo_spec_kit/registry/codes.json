@@ -1598,6 +1598,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/graph/codes",
             "GET /v2/graph/node",
             "GET /v2/graph/node/detail",
             "GET /v2/graph/node/members",
@@ -3330,6 +3331,7 @@
             "DELETE /v2/components/{id}",
             "GET /internal/datasets/records/{id}/members",
             "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
+            "GET /internal/graph/codes",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -4177,6 +4179,7 @@
             "DELETE /v2/components/{id}",
             "GET /internal/datasets/records/{id}/members",
             "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
+            "GET /internal/graph/codes",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -5228,6 +5231,7 @@
             "DELETE /v2/components/{id}",
             "GET /internal/datasets/records/{id}/members",
             "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
+            "GET /internal/graph/codes",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -7138,6 +7142,7 @@
           "operations": [
             "DELETE /internal/presentation/shares/{id}",
             "DELETE /v2/components/{id}",
+            "GET /internal/graph/codes",
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/components/{id}/legacy/data",
@@ -7946,6 +7951,7 @@
             "DELETE /v2/components/{id}",
             "GET /internal/datasets/records/{id}/members",
             "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
+            "GET /internal/graph/codes",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -9232,6 +9238,7 @@
             "DELETE /v2/components/{id}",
             "GET /internal/datasets/records/{id}/members",
             "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
+            "GET /internal/graph/codes",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -11357,6 +11364,7 @@
             "DELETE /v2/components/{id}",
             "GET /internal/datasets/records/{id}/members",
             "GET /internal/datasets/records/{id}/versions/{cv}/inputs",
+            "GET /internal/graph/codes",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/graph/schema",
@@ -11882,6 +11890,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/graph/codes",
             "GET /v2/datasets/{id}/options",
             "GET /v2/graph/node",
             "GET /v2/graph/node/detail",
