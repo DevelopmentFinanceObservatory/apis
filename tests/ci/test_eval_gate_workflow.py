@@ -295,6 +295,7 @@ def test_native_gate_is_opt_in_and_observes_each_local_parser():
     assert 'HEAD_PARSER_OBSERVER_URL="http://127.0.0.1:$HEAD_PARSER_PORT"' in run
     assert 'BASE_PARSER_OBSERVER_URL="http://127.0.0.1:$BASE_PARSER_PORT"' in run
     assert "RECORDS_PRINCIPAL=eval-records-ci-only" in run
+    assert "DATASETS_FIRST_PARTY_PRINCIPAL=eval-first-party-ci-only" in run
     assert '--api-version "$EVAL_API_VERSION"' in run
     identity = run.index("export DFO_V2_IDENTITY=true")
     assert identity < run.index('"$driver_dir/eval_v2_app.py" --port "$HEAD_PORT"')

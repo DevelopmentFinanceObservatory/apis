@@ -269,6 +269,10 @@ class ScoreContext:
     design, as against a deployed app, whose parser the eval cannot reach."""
     source_url: str | None = None
     records_principal: str = field(default="", repr=False)
+    first_party_principal: str = field(default="", repr=False)
+    """The credential the app under measure answers at the first-party rate, sent with every v2
+    question. Empty asks as a guest, as against a deployed app. The records credential proves
+    no first-party caller (``Principals.resolve``)."""
 
     members: MembersReader | None = None
     """The responding app's members door (``runner.members_door_reader``): the wire states

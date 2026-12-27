@@ -54,9 +54,10 @@ _APP_TIMEOUT_STATUS = 504
 _APP_TIMEOUT_CODE = "timeout"
 
 # A caller past its rate says nothing about the question asked, so the runner waits the
-# seconds the app names and asks again. A longer wait, as for a day's limit, ends the sample.
+# seconds the app names and asks again, without using a retry. A sample waits this long in
+# all, so a wait for a day's limit ends it at once.
 _RATE_LIMITED_STATUS = 429
-_LONGEST_RATE_WAIT_S = 60.0
+_RATE_WAIT_BUDGET_S = 600.0
 
 # The app's unhandled error. It is retried, and a 500 that survives the retries is
 # scored as the answer. 501 refuses an unimplemented door or capability every time, so it
@@ -120,12 +121,14 @@ class _InfraFailure(Exception):
     """A post that is not a scorable answer: transport error, timeout, 429, 502, 503 or 504,
     or an unreadable body.
 
-    ``retryable`` is False where a retry would only repeat the failure: the app's request
-    timeout and a rate limit that lasts past ``_LONGEST_RATE_WAIT_S``. ``wait_s`` is the
-    least time before the retry.
+    ``retryable`` is False for the app's request timeout, which a retry would only
+    repeat, and True for every other failure. ``wait_s`` is the time a rate limit asks the
+    caller to wait, and None for every other failure.
     """
 
-    def __init__(self, message: str, *, retryable: bool = True, wait_s: float = 0.0) -> None:
+    def __init__(
+        self, message: str, *, retryable: bool = True, wait_s: float | None = None
+    ) -> None:
         super().__init__(message)
         self.retryable = retryable
         self.wait_s = wait_s
@@ -259,9 +262,10 @@ async def run_cases(
     extending a run that already took its ``repeat``.
 
     At most ``concurrency`` posts are in flight at once. A post that fails on transport,
-    times out, returns 429, 502, 503 or 504, or returns an unreadable body is retried, as is a
+    times out, returns 502, 503 or 504, or returns an unreadable body is retried, as is a
     500 and an answer that reports a degraded leg or a timeout. Each sample gets two
-    retries, ``backoff_s`` apart or the longer wait a 429 names. The app's request timeout, a 504 with problem code
+    retries, ``backoff_s`` apart. A 429 is asked again after the wait it names, up to
+    ``_RATE_WAIT_BUDGET_S`` a sample, and uses no retry. The app's request timeout, a 504 with problem code
     ``timeout``, is not retried: the sample is infrastructure at once. A sample degraded
     after the retries is kept and marked degraded, and a 500 after them is kept as the
     sample.
@@ -292,7 +296,7 @@ async def run_v2_cases(
     url: str,
     samples: int,
     concurrency: int,
-    principal: str,
+    principal: str = "",
     client: httpx.AsyncClient | None = None,
     backoff_s: float = 2.0,
     gate: asyncio.Semaphore | None = None,
@@ -302,11 +306,9 @@ async def run_v2_cases(
 ) -> dict[str, CaseRun]:
     """Resolve public v2 requests; reject a request v2 cannot state before posting.
 
-    ``principal`` is the records credential the members reads send. The posts send it too, so
-    the app counts them under the first-party rate and not a guest's.
+    ``principal`` is a first-party credential of the app under measure, which answers it at
+    the first-party rate. Without one the app counts the posts as a guest's.
     """
-    if not principal:
-        raise ValueError("the records principal is required")
     from search.eval.v2_requests import route_4_body
 
     if samples < 1:
@@ -327,7 +329,7 @@ async def run_v2_cases(
         backoff_s=backoff_s,
         gate=gate,
         honour_repeat=honour_repeat,
-        headers={PRINCIPAL_HEADER: principal},
+        headers={PRINCIPAL_HEADER: principal} if principal else None,
         observer_url=observer_url,
         observer_client=observer_client,
     )
@@ -513,14 +515,13 @@ async def _run_sample(
 
     A degraded answer or a 500 on the last attempt is returned as the sample. An
     infrastructure failure on the last attempt returns the error, even after an earlier
-    degraded answer or 500. A failure that is not retryable returns at once.
+    degraded answer or 500. A failure that is not retryable returns at once. A rate limit is
+    waited out and is not an attempt, and one the sample's budget cannot wait out returns.
     """
     last: Sample | str = ""
-    wait_s = 0.0
-    for attempt in range(1, _RETRIES + 2):
-        if attempt > 1:
-            await asyncio.sleep(max(backoff_s, wait_s))
-            wait_s = 0.0
+    attempt = 1
+    waitable_s = _RATE_WAIT_BUDGET_S
+    while attempt <= _RETRIES + 1:
         try:
             request_id = None if observer is None else uuid4().hex
             async with gate:
@@ -536,14 +537,23 @@ async def _run_sample(
                 last = replace(last, parser_calls=await observer.count(request_id))
         except _InfraFailure as exc:
             last = str(exc)
+            if exc.wait_s is not None:
+                waitable_s -= exc.wait_s
+                if waitable_s < 0:
+                    return last
+                await asyncio.sleep(exc.wait_s)
+                continue
             if not exc.retryable:
                 return last
-            cause, wait_s = last, exc.wait_s
+            cause = last
         else:
             cause = _retry_cause(last)
             if cause is None:
                 return last
         logger.warning("eval retry: case=%s attempt=%d cause=%s", case_id, attempt, cause)
+        attempt += 1
+        if attempt <= _RETRIES + 1:
+            await asyncio.sleep(backoff_s)
     return last
 
 
@@ -594,12 +604,8 @@ async def _post(
     elapsed_s = time.perf_counter() - started
     if response.status_code == _RATE_LIMITED_STATUS:
         named = response.headers.get("Retry-After", "")
-        wait_s = float(named) if named.isdecimal() else 0.0
-        raise _InfraFailure(
-            f"HTTP {_RATE_LIMITED_STATUS}",
-            retryable=wait_s <= _LONGEST_RATE_WAIT_S,
-            wait_s=wait_s,
-        )
+        wait_s = max(float(named), 1.0) if named.isdecimal() else 1.0
+        raise _InfraFailure(f"HTTP {_RATE_LIMITED_STATUS}", wait_s=wait_s)
     if response.status_code in _INFRA_STATUSES:
         raise _InfraFailure(f"HTTP {response.status_code}", retryable=not _is_app_timeout(response))
     try:

@@ -1586,7 +1586,7 @@
            }
            wait_for_replay() {
              for _ in $(seq 1 60); do
-@@ -580,108 +550,62 @@
+@@ -580,109 +550,63 @@
            }
            (replay "$HEAD_PARSER_PORT" head) > "$out/head-parser.log" 2>&1 &
            head_parser_pid=$!
@@ -1646,6 +1646,7 @@
 -            export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
 -            export DFO_V2_IDENTITY=true
 -            export RECORDS_PRINCIPAL=eval-records-ci-only
+-            export DATASETS_FIRST_PARTY_PRINCIPAL=eval-first-party-ci-only
 -            export HEAD_PARSER_OBSERVER_URL="http://127.0.0.1:$HEAD_PARSER_PORT"
 -            export BASE_PARSER_OBSERVER_URL="http://127.0.0.1:$BASE_PARSER_PORT"
 -          fi
@@ -1687,6 +1688,7 @@
 +          export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
 +          export DFO_V2_IDENTITY=true
 +          export RECORDS_PRINCIPAL=eval-records-ci-only
++          export DATASETS_FIRST_PARTY_PRINCIPAL=eval-first-party-ci-only
 +          export HEAD_PARSER_OBSERVER_URL="http://127.0.0.1:$HEAD_PARSER_PORT"
 +          export BASE_PARSER_OBSERVER_URL="http://127.0.0.1:$BASE_PARSER_PORT"
 +          DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \

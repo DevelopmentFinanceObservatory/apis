@@ -105,7 +105,8 @@ Scoring reads the graph, SDMX and the graph release's coverage view
 (``search.eval.live_clients``), so the environment needs the same graph settings and
 ``GRAPH_RELEASE_URI`` as the apps. ``--api-version 2`` also needs ``RECORDS_PRINCIPAL`` to
 read a dataset's members and, in paired mode, ``BASE_GRAPH_RELEASE_URI``, the release base's
-answers are scored under. Version 1 scores both sides under ``GRAPH_RELEASE_URI``.
+answers are scored under. ``DATASETS_FIRST_PARTY_PRINCIPAL``, the apps' own setting, goes with
+every v2 question, which they answer at a guest's rate without it. Version 1 scores both sides under ``GRAPH_RELEASE_URI``.
 ``just eval-paired`` and ``just eval-run`` wrap the two modes.
 """
 
@@ -238,6 +239,7 @@ class Reads:
     coverage: ServedCoverage | None = None
     api_version: Literal[1, 2] = 1
     records_principal: str = field(default="", repr=False)
+    first_party_principal: str = field(default="", repr=False)
     head_parser_observer: str | None = None
     base_parser_observer: str | None = None
 
@@ -265,6 +267,7 @@ class Reads:
             else self.base_parser_observer,
             source_url=url if self.api_version == 2 else None,
             records_principal=self.records_principal,
+            first_party_principal=self.first_party_principal,
             members=members_door_reader(url) if self.api_version == 1 else None,
         )
 
@@ -276,7 +279,7 @@ def _runner_for(ctx: ScoreContext) -> Any:
 def _runner_options(ctx: ScoreContext) -> dict[str, Any]:
     if ctx.api_version == 1:
         return {}
-    return {"observer_url": ctx.parser_observer, "principal": ctx.records_principal}
+    return {"observer_url": ctx.parser_observer, "principal": ctx.first_party_principal}
 
 
 @dataclass(frozen=True)
@@ -1698,6 +1701,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 coverage=clients.coverage,
                 api_version=args.api_version,
                 records_principal=os.environ.get("RECORDS_PRINCIPAL", ""),
+                first_party_principal=os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL", ""),
                 head_parser_observer=os.environ.get("HEAD_PARSER_OBSERVER_URL") or None,
                 base_parser_observer=os.environ.get("BASE_PARSER_OBSERVER_URL") or None,
             )
