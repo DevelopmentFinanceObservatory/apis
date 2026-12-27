@@ -210,6 +210,7 @@ def test_the_runner_posts_the_built_request_to_the_resolve_route():
     "failure",
     [
         httpx.Response(503, json={"code": "service_unavailable"}),
+        httpx.Response(429, json={"code": "rate_limited"}, headers={"Retry-After": "0"}),
         httpx.Response(500, json={"code": "internal_error"}),
         httpx.Response(504, text="<html>gateway timeout</html>"),
         httpx.Response(504, json={"code": "upstream_timeout"}),
@@ -217,7 +218,7 @@ def test_the_runner_posts_the_built_request_to_the_resolve_route():
         httpx.ConnectError("refused"),
         httpx.ReadTimeout("slow"),
     ],
-    ids=["503", "500", "504-gateway", "504-other-code", "non-json", "connect", "timeout"],
+    ids=["503", "429", "500", "504-gateway", "504-other-code", "non-json", "connect", "timeout"],
 )
 def test_an_infra_failure_is_retried_and_the_answer_scored(failure):
     script = _Script(failure, httpx.Response(200, json=_definite()))
@@ -248,6 +249,25 @@ def test_a_sample_failing_three_times_marks_the_case_infra(failure, error):
     assert run.modal is None
     assert run.samples == ()
     assert len(script.posted) == 3
+
+
+def test_a_rate_limit_is_waited_out_unless_it_outlasts_the_run(monkeypatch):
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(runner.asyncio, "sleep", sleep)
+    limited = [
+        httpx.Response(429, json={"code": "rate_limited"}, headers={"Retry-After": named})
+        for named in ("7", "3600")
+    ]
+    script = _Script(*limited)
+
+    run = _run([_case()], script)["case-1"]
+
+    assert waits == [7.0]
+    assert (run.infra_error, run.samples, len(script.posted)) == ("HTTP 429", (), 2)
 
 
 def test_the_apps_own_request_timeout_is_infra_and_is_not_retried():
@@ -557,6 +577,7 @@ def _observed(answer, *cases: str, forwards: bool = True) -> tuple[dict, int]:
                 [_case(case) for case in cases],
                 url="http://app",
                 samples=1,
+                principal="test-records",
                 concurrency=len(cases),
                 client=client,
                 backoff_s=0,
@@ -606,6 +627,7 @@ def test_native_runner_never_observes_a_nonloopback_service():
                 [_case()],
                 url="http://app",
                 samples=1,
+                principal="test-records",
                 concurrency=1,
                 observer_url="http://example.test",
             )
@@ -827,11 +849,17 @@ def test_v2_runner_posts_the_public_question_and_reads_its_actual_answer():
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await runner.run_v2_cases(
-                [_case()], url="http://app", samples=1, concurrency=1, client=client
+                [_case()],
+                url="http://app",
+                samples=1,
+                principal="test-records",
+                concurrency=1,
+                client=client,
             )
 
     runs = asyncio.run(exercise())
     assert [str(request.url) for request in seen] == ["http://app/v2/search/resolve"]
+    assert seen[0].headers["x-dfo-principal"] == "test-records"
     assert json.loads(seen[0].content) == {"question": "population of Kenya"}
     assert runs["case-1"].modal.body == _v2_answer()
 
@@ -847,7 +875,12 @@ def test_v2_runner_rejects_an_unrepresentable_edit_before_any_post(monkeypatch):
             transport=httpx.MockTransport(lambda _: pytest.fail("posted"))
         ) as client:
             return await runner.run_v2_cases(
-                [_case()], url="http://app", samples=1, concurrency=1, client=client
+                [_case()],
+                url="http://app",
+                samples=1,
+                principal="test-records",
+                concurrency=1,
+                client=client,
             )
 
     with pytest.raises(ValueError, match=r"case case-1.*dataset edit"):
@@ -867,7 +900,12 @@ def test_v2_runner_posts_parsed_fields_without_changing_their_meaning():
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await runner.run_v2_cases(
-                [case], url="http://app", samples=1, concurrency=1, client=client
+                [case],
+                url="http://app",
+                samples=1,
+                principal="test-records",
+                concurrency=1,
+                client=client,
             )
 
     asyncio.run(exercise())

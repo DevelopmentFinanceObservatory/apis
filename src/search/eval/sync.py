@@ -423,6 +423,7 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
                     samples=_NIGHTLY_SAMPLES,
                     concurrency=1,
                     gate=gate,
+                    principal=ctx.records_principal,
                     observer_url=ctx.parser_observer,
                 )
             else:

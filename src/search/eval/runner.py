@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 
 RESOLVE_PATH = "/api/search/resolve"
 V2_RESOLVE_PATH = "/v2/search/resolve"
+PRINCIPAL_HEADER = "x-dfo-principal"
 SCHEMA_PATH = "/api/search/json-schema"
 MEMBERS_PATH = "/api/datasets/{spec_id}/members"
 DEGRADED_LEG_HEADER = "X-Search-Degraded-Leg"
@@ -51,6 +52,11 @@ _INFRA_STATUSES = frozenset({502, 503, 504})
 # out the same deadline, so the runner does not retry it.
 _APP_TIMEOUT_STATUS = 504
 _APP_TIMEOUT_CODE = "timeout"
+
+# A caller past its rate says nothing about the question asked, so the runner waits the
+# seconds the app names and asks again. A longer wait, as for a day's limit, ends the sample.
+_RATE_LIMITED_STATUS = 429
+_LONGEST_RATE_WAIT_S = 60.0
 
 # The app's unhandled error. It is retried, and a 500 that survives the retries is
 # scored as the answer. 501 refuses an unimplemented door or capability every time, so it
@@ -111,16 +117,18 @@ class CaseRun:
 
 
 class _InfraFailure(Exception):
-    """A post that is not a scorable answer: transport error, timeout, 502, 503 or 504, or
-    an unreadable body.
+    """A post that is not a scorable answer: transport error, timeout, 429, 502, 503 or 504,
+    or an unreadable body.
 
-    ``retryable`` is False for the app's request timeout, which a retry would only
-    repeat, and True for every other failure.
+    ``retryable`` is False where a retry would only repeat the failure: the app's request
+    timeout and a rate limit that lasts past ``_LONGEST_RATE_WAIT_S``. ``wait_s`` is the
+    least time before the retry.
     """
 
-    def __init__(self, message: str, *, retryable: bool = True) -> None:
+    def __init__(self, message: str, *, retryable: bool = True, wait_s: float = 0.0) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.wait_s = wait_s
 
 
 def build_request(case: Case) -> dict:
@@ -251,9 +259,9 @@ async def run_cases(
     extending a run that already took its ``repeat``.
 
     At most ``concurrency`` posts are in flight at once. A post that fails on transport,
-    times out, returns 502, 503 or 504, or returns an unreadable body is retried, as is a
+    times out, returns 429, 502, 503 or 504, or returns an unreadable body is retried, as is a
     500 and an answer that reports a degraded leg or a timeout. Each sample gets two
-    retries, ``backoff_s`` apart. The app's request timeout, a 504 with problem code
+    retries, ``backoff_s`` apart or the longer wait a 429 names. The app's request timeout, a 504 with problem code
     ``timeout``, is not retried: the sample is infrastructure at once. A sample degraded
     after the retries is kept and marked degraded, and a 500 after them is kept as the
     sample.
@@ -284,6 +292,7 @@ async def run_v2_cases(
     url: str,
     samples: int,
     concurrency: int,
+    principal: str,
     client: httpx.AsyncClient | None = None,
     backoff_s: float = 2.0,
     gate: asyncio.Semaphore | None = None,
@@ -291,7 +300,13 @@ async def run_v2_cases(
     observer_url: str | None = None,
     observer_client: httpx.AsyncClient | None = None,
 ) -> dict[str, CaseRun]:
-    """Resolve public v2 requests; reject a request v2 cannot state before posting."""
+    """Resolve public v2 requests; reject a request v2 cannot state before posting.
+
+    ``principal`` is the records credential the members reads send. The posts send it too, so
+    the app counts them under the first-party rate and not a guest's.
+    """
+    if not principal:
+        raise ValueError("the records principal is required")
     from search.eval.v2_requests import route_4_body
 
     if samples < 1:
@@ -312,6 +327,7 @@ async def run_v2_cases(
         backoff_s=backoff_s,
         gate=gate,
         honour_repeat=honour_repeat,
+        headers={PRINCIPAL_HEADER: principal},
         observer_url=observer_url,
         observer_client=observer_client,
     )
@@ -377,6 +393,7 @@ async def _run_requests(
     backoff_s: float,
     gate: asyncio.Semaphore | None,
     honour_repeat: bool,
+    headers: Mapping[str, str] | None = None,
     observer_url: str | None = None,
     observer_client: httpx.AsyncClient | None = None,
 ) -> dict[str, CaseRun]:
@@ -396,6 +413,7 @@ async def _run_requests(
                     samples=max(samples, case.repeat or 1) if honour_repeat else samples,
                     gate=gate,
                     backoff_s=backoff_s,
+                    headers=headers,
                     observer=observer,
                 )
             )
@@ -431,12 +449,20 @@ async def _run_case(
     samples: int,
     gate: asyncio.Semaphore,
     backoff_s: float,
+    headers: Mapping[str, str] | None = None,
     observer: _ParserObserver | None = None,
 ) -> CaseRun:
     results = await asyncio.gather(
         *(
             _run_sample(
-                http, endpoint, case_id, request, gate=gate, backoff_s=backoff_s, observer=observer
+                http,
+                endpoint,
+                case_id,
+                request,
+                gate=gate,
+                backoff_s=backoff_s,
+                headers=headers,
+                observer=observer,
             )
             for _ in range(samples)
         )
@@ -480,6 +506,7 @@ async def _run_sample(
     *,
     gate: asyncio.Semaphore,
     backoff_s: float,
+    headers: Mapping[str, str] | None = None,
     observer: _ParserObserver | None = None,
 ) -> Sample | str:
     """Return the sample, or the last infrastructure error once retries run out.
@@ -489,20 +516,29 @@ async def _run_sample(
     degraded answer or 500. A failure that is not retryable returns at once.
     """
     last: Sample | str = ""
+    wait_s = 0.0
     for attempt in range(1, _RETRIES + 2):
         if attempt > 1:
-            await asyncio.sleep(backoff_s)
+            await asyncio.sleep(max(backoff_s, wait_s))
+            wait_s = 0.0
         try:
             request_id = None if observer is None else uuid4().hex
             async with gate:
-                last = await _post(http, endpoint, request, attempts=attempt, request_id=request_id)
+                last = await _post(
+                    http,
+                    endpoint,
+                    request,
+                    attempts=attempt,
+                    headers=headers,
+                    request_id=request_id,
+                )
             if observer is not None and request_id is not None:
                 last = replace(last, parser_calls=await observer.count(request_id))
         except _InfraFailure as exc:
             last = str(exc)
             if not exc.retryable:
                 return last
-            cause = last
+            cause, wait_s = last, exc.wait_s
         else:
             cause = _retry_cause(last)
             if cause is None:
@@ -544,15 +580,26 @@ async def _post(
     request: dict,
     *,
     attempts: int,
+    headers: Mapping[str, str] | None = None,
     request_id: str | None = None,
 ) -> Sample:
-    headers = None if request_id is None else {_REQUEST_ID_HEADER: request_id}
+    headers = dict(headers or {})
+    if request_id is not None:
+        headers[_REQUEST_ID_HEADER] = request_id
     started = time.perf_counter()
     try:
         response = await http.post(endpoint, json=request, headers=headers)
     except httpx.TransportError as exc:
         raise _InfraFailure(f"{type(exc).__name__}: {exc}") from exc
     elapsed_s = time.perf_counter() - started
+    if response.status_code == _RATE_LIMITED_STATUS:
+        named = response.headers.get("Retry-After", "")
+        wait_s = float(named) if named.isdecimal() else 0.0
+        raise _InfraFailure(
+            f"HTTP {_RATE_LIMITED_STATUS}",
+            retryable=wait_s <= _LONGEST_RATE_WAIT_S,
+            wait_s=wait_s,
+        )
     if response.status_code in _INFRA_STATUSES:
         raise _InfraFailure(f"HTTP {response.status_code}", retryable=not _is_app_timeout(response))
     try:

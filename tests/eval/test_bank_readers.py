@@ -340,6 +340,7 @@ def test_each_attempt_counts_its_own_parser_calls_across_concurrent_posts(
                 cases,
                 url="http://app",
                 samples=1,
+                principal="test-records",
                 concurrency=2,
                 client=client,
                 backoff_s=0,
