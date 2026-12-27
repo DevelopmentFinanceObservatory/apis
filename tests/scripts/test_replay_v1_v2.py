@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterator
 from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
@@ -16,12 +15,10 @@ from unittest.mock import patch
 import pytest
 
 from scripts.consumer_equality import CAPS, load_register
-from scripts.project_consumer_fixtures import route_7_calls
 from scripts.replay_v1_v2 import (
     APPROVED,
     CHECKS,
     KEY_RELATIONS,
-    CaseBank,
     Entry,
     _CaseStore,
     bound_requests,
@@ -33,15 +30,12 @@ from scripts.replay_v1_v2 import (
     may_differ,
     measure_named_by_query,
     measure_named_check,
-    replay,
     report,
     route_7_differences,
     row_counts,
 )
 from scripts.replay_v1_v2 import _route_7_pages as route_7_pages
-from search.eval.bank import Bank, BankError
-from tests.scripts.replay_v2_app_probe import offline_app
-from tests.version_2 import version_2
+from search.eval.bank import BankError
 
 _ENTRY = Entry(
     id="example",
@@ -1240,98 +1234,6 @@ def test_the_list_opens_with_the_ambiguous_name_and_every_entry_has_a_reason():
     assert all(e.kind in {"row", "surface"} for e in entries)
     assert len({e.id for e in entries}) == len(entries)
     assert APPROVED.exists()
-
-
-_LONG_QUESTION = "GDP India " + "for each year " * 160
-"""A raw-text query past 2000 characters, which route 4's schema refuses."""
-
-
-@pytest.fixture
-def _version_2() -> Iterator[None]:
-    with version_2():
-        yield
-
-
-@pytest.mark.usefixtures("_version_2")
-def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_case(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """A recorded question replays to a v1 body and route 4's answer, whose emit step
-    writes the definition row of every part's dataset; `std-03`, never recorded, misses its
-    model samples and is unreplayable without failing the run; a question past 2000
-    characters is route 4's `400 request_invalid` beside v1's `422 query_too_long`."""
-    from dfo_apis.search.runtime.clients.llm import LLM
-    from search.eval.bank_cli import run_cases
-    from search.eval.cases import load_cases
-    from search.eval.runner import build_request
-    from tests.fixtures import FakeLLM
-
-    (unrecorded,) = (c for c in load_cases() if c.id == "std-03")
-    recorded = {
-        "input": {"kind": "raw_text", "query": "GDP India"},
-        "response_options": {"include_skills": True},
-    }
-    fake = FakeLLM()
-
-    async def sample(self, *, config, prompt):
-        result, usage = await fake.generate_structured(
-            system=config.system_instruction, prompt=prompt, schema=config.response_schema
-        )
-        return result.model_dump_json(), usage
-
-    long = {"input": {"kind": "raw_text", "query": _LONG_QUESTION}}
-    assert len(_LONG_QUESTION) > 2000
-    monkeypatch.setattr("search.engine.app.create_app", offline_app)
-    recording = Bank(tmp_path / "reads.gz", recording=True)
-    with patch.object(LLM, "_fetch_text", sample):
-        asyncio.run(run_cases(recording, requests={"recorded": recorded}))
-    recording.save()
-
-    bank = CaseBank(recording.path)
-    requests = {"recorded": recorded, "std-03": build_request(unrecorded), "long": long}
-    pairs = asyncio.run(replay(bank, requests, observations=False))
-
-    replayed = pairs["recorded"]
-    assert (replayed["status"], replayed["v2_status"]) == (200, 200)
-    assert replayed["v2"]["question"] == recorded["input"]["query"]
-    assert len(replayed["v2"]["parts"]) == len(replayed["v1"]["parts"])
-    datasets = {part["dataset"]["id"] for part in replayed["v2"]["parts"] if "dataset" in part}
-    assert datasets
-    assert datasets <= set(replayed["v2_written"])
-    assert pairs["std-03"]["status"] == "unreplayable"
-    assert pairs["std-03"]["misses"]
-    assert pairs["long"]["v2_problem"] == "request_invalid"
-    assert {i: p["corpus_request"] for i, p in pairs.items()} == requests
-    # Route 4's answer names the dataset of each part, and the case reads route 7 for the
-    # role of every menu the v1 part prefetched on it.
-    calls = route_7_calls(replayed["v1"], replayed["v2"])
-    assert calls
-    assert [(p["part"], p["role"]) for p in replayed["v2_route_7"]] == [
-        (c.part, c.role) for c in calls
-    ]
-    bank.check()
-    # By default v1 asks for the observations route 4 reads and the counts route 7 gives.
-    asked = asyncio.run(replay(CaseBank(recording.path), {"long": long}))["long"]["request"]
-    assert asked["response_options"] == {
-        "include_observations": True,
-        "include_option_coverage": True,
-    }
-
-    result = report(pairs, load_approved())
-    assert result["http"]["long"] == {"v1": 422, "v2": 400}
-    (problem,) = result["cases"]["long"]["differences"]
-    assert problem == {
-        "kind": "problem",
-        "name": "code",
-        "v1": "query_too_long",
-        "v2": "request_invalid",
-    }
-    assert result["cases"]["std-03"]["verdict"] == "unreplayable"
-    # The offline app cannot describe the stored dataset, so route 7 serves no page and every
-    # slot row v1 holds differs.
-    assert {
-        d["name"] for d in result["cases"]["recorded"]["differences"] if d["kind"] == "route_7"
-    } >= {"SlotOption.value"}
 
 
 def test_a_route_4_leg_that_misses_a_read_is_not_evidenced_and_never_a_match():

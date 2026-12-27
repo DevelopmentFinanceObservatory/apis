@@ -23,9 +23,7 @@ from fastapi.testclient import TestClient
 from starlette.types import Message
 
 import dfo_apis.datasets.doors.computed.analysis as analysis_door
-from dfo_apis.datasets.admission import pricing
-from dfo_apis.datasets.admission.admission import bounded_materialise_slot
-from dfo_apis.datasets.admission.ledger import HandedBytes, hand_over_held, holding
+from dfo_apis.datasets.admission.ledger import HandedBytes, holding
 from dfo_apis.datasets.analysis.recipes.store import StoredRecipeInvalid
 from dfo_apis.datasets.analysis.runner.answers import run_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
@@ -41,7 +39,6 @@ from dfo_apis.datasets.doors.computed.derived_reads import (
     read_derived_manifest,
     root_reads,
 )
-from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.render import render_and_store as render_render_and_store
 from dfo_apis.datasets.render.renditions import (
     frame_file_location,
@@ -82,12 +79,12 @@ from tests.apis.datasets._frame_doubles import (
     link_frame1_only,
     spy_on_requests,
 )
-from tests.apis.datasets._held_io import HeldTransactionRefused, refuse_held_transactions
+from tests.apis.datasets._held_io import refuse_held_transactions
 from tests.apis.datasets._release_doubles import IndexServingRelease, bound_index
 from tests.apis.datasets._render_inputs import SITE
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.analysis.test_derived_citations import _version, _Versions
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
+from tests.apis.datasets.test_held_io import assert_held_transaction_guard
 from tests.data_tools.materialise._ledger import LEDGER, MEMBERS, SOLO, ledger_index
 
 
@@ -581,10 +578,6 @@ def test_a_frame_file_whose_bytes_are_gone_renders_again_to_the_ref_digest(
     assert "sha256:" + hashlib.sha256(response.content).hexdigest() == member["artifact"]["digest"]
 
 
-async def _on_the_loop(open_: Callable[[], None]) -> None:
-    open_()
-
-
 async def _in_the_send(open_: Callable[[], None], handed: HandedBytes) -> None:
     """Send a one-row file under `handed`, opening a transaction as each message leaves. The
     response gives `handed` back as it ends."""
@@ -602,69 +595,15 @@ async def _in_the_send(open_: Callable[[], None], handed: HandedBytes) -> None:
     await response({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send)
 
 
-@pytest.mark.parametrize(
-    ("opened_in", "refused"),
-    [
-        pytest.param(lambda open_, _handed: open_(), True, id="handing-context"),
-        # The send runs on the event loop, in a context of its own.
-        pytest.param(
-            lambda open_, handed: contextvars.Context().run(
-                asyncio.run, _in_the_send(open_, handed)
-            ),
-            True,
-            id="the-send",
-        ),
-        # Another request's work, on a worker thread in a context of its own, holds none.
-        pytest.param(
-            lambda open_, _handed: contextvars.Context().run(open_), False, id="another-request"
-        ),
-        # Async work on another event loop, which sends none of them, holds none either.
-        pytest.param(
-            lambda open_, _handed: contextvars.Context().run(asyncio.run, _on_the_loop(open_)),
-            False,
-            id="another-loop",
-        ),
-    ],
-)
-def test_no_transaction_runs_while_handed_bytes_are_held(
+def test_no_transaction_runs_in_the_task_sending_a_legacy_file(
     refused_held_transactions: list[str],
-    opened_in: Callable[[Callable[[], None], HandedBytes], None],
-    refused: bool,
 ) -> None:
-    """The guard every test runs under (`_held_io`) refuses a transaction opened while bytes a
-    reservation handed over to a send are held past the slot's end, in the context that handed
-    them over or in the send of them (`doors.derived._HeldFileResponse`), and admits one once
-    they are given back: the code holding them writes no record (`pricing`, rule 7). Another
-    request's work and async work on another event loop hold none of them, and open one."""
-    settings = DatasetsBuildSettings.from_env()
-    ledger = build_ledger(settings)
-    store = FakeVersionRecordDatasetStore()
+    """The separate response task holds the bytes until its send is complete."""
 
-    class Body:
-        pass
+    def in_send(open_: Callable[[], None], handed: HandedBytes) -> None:
+        contextvars.Context().run(asyncio.run, _in_the_send(open_, handed))
 
-    body = Body()
-    try:
-        with bounded_materialise_slot(
-            ledger, charge=pricing.build(settings.materialise_build_charge_bytes), wait_seconds=0
-        ):
-            handed = hand_over_held(body, keep=1)
-
-        def open_transaction() -> None:
-            with store.transaction():
-                pass
-
-        if refused:
-            with pytest.raises(HeldTransactionRefused):
-                opened_in(open_transaction, handed)
-        else:
-            opened_in(open_transaction, handed)
-        handed()
-        opened_in(open_transaction, handed)
-    finally:
-        store.close()
-    assert len(refused_held_transactions) == int(refused)
-    refused_held_transactions.clear()
+    assert_held_transaction_guard(refused_held_transactions, in_send, refused=True)
 
 
 def test_a_frame_stored_without_its_file_links_the_file_its_first_read_stores(

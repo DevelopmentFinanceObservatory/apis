@@ -11,8 +11,8 @@ The journeys run over the seeded readings in `$LOCAL_STACK_SEEDED`:
 - routes 10 and 11 serve the version and its files: parquet, frame and csv redirect at once and
   hash to the version's facts, xlsx and bundle answer 503 `file_pending` until the in-process file jobs
   finish and then redirect, and the bundle holds `README.md` and `data/codes.csv`;
-- a snapshot share of a card on the version keeps it: a component hold, `retention` `kept`
-  and no `expires_at`;
+- a native table component and an independent search snapshot each keep the exact version;
+  its component and share pin holds are present, `retention` is `kept`, and `expires_at` is absent;
 - an expired version answers 410 `version_expired`, and a body `rebuild` with its `cv_` stores
   it again under the same id with a later `built_at`;
 - `datasets-maintenance admin takedown` withdraws the kept version: routes 10 and 11 answer 410
@@ -31,6 +31,7 @@ import io
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -44,7 +45,7 @@ import httpx
 import jsonschema
 import yaml
 from referencing import Registry, Resource
-from smoke import SmokeFailure, _psql, minimal_card_intent
+from stack_support import SmokeFailure, _psql
 from upstream import load_fixture
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -150,7 +151,7 @@ def call(
         raise SmokeFailure(
             f"{where} answered {response.status_code}, not {wanted}: {response.text[:400]}"
         )
-    if path.startswith("/v2"):
+    if path.startswith(("/v2", "/internal/")):
         errors = contract_errors(method, path, response.status_code, response.headers, parsed)
         if errors:
             raise SmokeFailure(f"{where} breaks the contract: {errors}")
@@ -287,41 +288,67 @@ def wait_for_redirect(client: httpx.Client, spec: str, version: str, fmt: str) -
         time.sleep(min(float(response.headers["retry-after"]), 2))
 
 
-def card_intent(spec: str, version: str, stat_var: str) -> dict[str, Any]:
-    return {
-        **minimal_card_intent("table"),
-        "frame_ref": {"spec_id": spec, "content_version": version},
-        "select": {"stat_var": f"dcid:{stat_var.removeprefix('dcid:')}"},
-    }
-
-
 def check_keep(client: httpx.Client, spec: str, version: str, stat_var: str) -> list[str]:
-    """A snapshot share of a card on the version keeps it."""
+    """A native table and an independent search snapshot each keep this exact version."""
+    if read_version(client, spec, version)["id"] != version:
+        raise SmokeFailure(f"the version read did not return {version}")
+    caller = {
+        "x-dfo-caller-principal": os.environ["DFO_CALLER_PRINCIPAL"],
+        "x-dfo-caller": "ip:" + "0" * 32,
+        "Idempotency-Key": secrets.token_hex(16),
+    }
     _, card = call(
         client,
         "POST",
-        "/api/presentation/components",
+        "/v2/components",
         expect=201,
-        headers=FORWARDED,
-        body={"intent": card_intent(spec, version, stat_var)},
+        headers=caller,
+        body={"kind": "table", "source": {"dataset": spec, "version": version}},
     )
-    call(
+    token = "shw_" + secrets.token_urlsafe(16)
+    principal = {"x-dfo-principal": os.environ["LIVE_REFRESH_PRINCIPAL"]}
+    _, share = call(
         client,
         "POST",
-        "/api/presentation/shares",
+        "/internal/presentation/shares",
         expect=201,
-        headers=FORWARDED,
-        body={"cards": [{"component_id": card["component_id"], "revision": 1}], "latest": False},
+        headers=principal,
+        body={
+            "kind": "search",
+            "latest": False,
+            "cards": [],
+            "write_token": token,
+            "answer": {
+                "query": stat_var,
+                "parts": [{"part_index": 0, "dataset": spec, "version": version}],
+            },
+        },
     )
-    held = _psql(
-        "SELECT holder_kind FROM datasets.hold "
-        f"WHERE version_id = '{version}' AND released_at IS NULL"
+    if share["write_token"] != token:
+        raise SmokeFailure("the snapshot share did not return its write token")
+    _, opened = call(
+        client, "GET", f"/internal/presentation/shares/{share['id']}", expect=200, headers=principal
+    )
+    parts = opened.get("payload", {}).get("version_parts", [])
+    if (
+        opened.get("mode") != "snapshot"
+        or len(parts) != 1
+        or (parts[0].get("spec_id"), parts[0].get("content_version")) != (spec, version)
+    ):
+        raise SmokeFailure(f"the search snapshot did not retain {spec} {version}")
+    held = set(
+        _psql(
+            "SELECT holder_kind, holder_id FROM datasets.hold "
+            f"WHERE version_id = '{version}' AND released_at IS NULL"
+        ).splitlines()
     )
     row = _psql(
         f"SELECT kept_at IS NOT NULL, expires_at IS NULL FROM datasets.v2_version WHERE id = '{version}'"
     )
-    if held != "component" or row != "t|t":
-        raise SmokeFailure(f"the snapshot share left holds {held!r} and row {row!r} on {version}")
+    if not {f"component|{card['id']}", f"pin|share:{share['id']}"} <= held or row != "t|t":
+        raise SmokeFailure(
+            f"the independent component and search share left holds {held!r} and row {row!r} on {version}"
+        )
     _, listing = call(client, "GET", f"/v2/datasets/{spec}/versions", expect=200)
     (item,) = [item for item in listing["items"] if item["id"] == version]
     body = create_version(client, spec, expect=200)[1]
@@ -329,7 +356,7 @@ def check_keep(client: httpx.Client, spec: str, version: str, stat_var: str) -> 
     if not kept or "expires_at" in item or "expires_at" in body:
         raise SmokeFailure(f"{version} is listed as {item} and read as {body['retention']}")
     return [
-        f"2d keep: a snapshot share holds {version} as a component hold, kept with no expires_at"
+        f"2d keep: component {card['id']} and search snapshot {share['id']} independently keep {version}"
     ]
 
 

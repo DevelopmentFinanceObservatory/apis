@@ -1,4 +1,4 @@
-"""Contract tests for the omission reason vocabulary, OpenAPI fields, and SSE
+"""Contract tests for the omission reason vocabulary and SSE
 wire shape, so `website` can build `types.ts` against a fixture. Payloads use
 the real constructors, app entry points, and encoder.
 """
@@ -24,13 +24,12 @@ from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from search.engine import enrichment
-from search.engine.app import create_app
 from search.engine.codes import WARNING_CODES
 from search.engine.core import resolve_events
 from search.engine.events import ObservationsEvent, serialize_sse
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import parse_sse
-from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
 
 pytestmark = pytest.mark.usefixtures(
     "common_readings",
@@ -65,33 +64,12 @@ _EXPECTED_REASONS = frozenset(
 )
 
 
-def _schema() -> dict:
-    """The composed OpenAPI schema for the search engine surface, built with
-    no live credential -- app.openapi() needs no lifespan/materialise client,
-    same as test_openapi_response_models.py's own `schema` fixture."""
-    graph = FakeGraph()
-    app = create_app(graph=graph, resolver=make_resolver(graph), llm=FakeLLM())
-    return app.openapi()
-
-
 # ---------------------------------------------------------------------------
-# 1. The Literal reason vocabulary and the ObservationsOmission field set,
-#    pinned in /openapi.json -- what `website`'s types.ts diffs against.
+# 1. Each observation omission reason is a registered warning.
 # ---------------------------------------------------------------------------
 
 
-class TestObservationsOmissionOpenAPISchema:
-    def test_reason_vocabulary_is_pinned(self):
-        # Pydantic inlines this `Literal` as the `reason` property's enum.
-        schema = _schema()
-        omission = schema["components"]["schemas"]["ObservationsOmission"]
-        reason_schema = omission["properties"]["reason"]
-        assert reason_schema["type"] == "string"
-        assert set(reason_schema["enum"]) == _EXPECTED_REASONS
-        assert len(reason_schema["enum"]) == len(_EXPECTED_REASONS), (
-            "duplicate reason literal in the schema's enum"
-        )
-
+class TestObservationsOmissionVocabulary:
     def test_reason_vocabulary_matches_the_vocab_module(self):
         # Keep the hardcoded OpenAPI pin in sync with the vocabulary alias.
         assert set(get_args(ObservationsOmissionReason)) == _EXPECTED_REASONS
@@ -100,43 +78,6 @@ class TestObservationsOmissionOpenAPISchema:
         # Models and engine register reasons separately, so the test checks
         # each omission reason against the warning registry.
         assert set(get_args(ObservationsOmissionReason)) <= WARNING_CODES
-
-    def test_field_set_is_pinned(self):
-        schema = _schema()
-        omission = schema["components"]["schemas"]["ObservationsOmission"]
-        assert set(omission["properties"]) == {
-            "reason",
-            "message",
-            "pairs",
-            "cap",
-            "dispatched",
-            "empty",
-            "hard_failed",
-            "facet_rejected",
-        }
-        # Reject fields absent from the pinned wire shape.
-        assert omission["additionalProperties"] is False
-        assert omission["required"] == ["reason", "message"]
-        for optional_field in (
-            "pairs",
-            "cap",
-            "dispatched",
-            "empty",
-            "hard_failed",
-            "facet_rejected",
-        ):
-            branches = omission["properties"][optional_field]["anyOf"]
-            assert any(branch.get("type") == "integer" for branch in branches), optional_field
-            assert any(branch.get("type") == "null" for branch in branches), optional_field
-
-    def test_spec_observations_omitted_is_an_optional_ref(self):
-        schema = _schema()
-        spec_observations = schema["components"]["schemas"]["SpecObservations"]
-        omitted = spec_observations["properties"]["omitted"]
-        refs = {branch["$ref"] for branch in omitted["anyOf"] if "$ref" in branch}
-        assert refs == {"#/components/schemas/ObservationsOmission"}
-        assert any(branch.get("type") == "null" for branch in omitted["anyOf"])
-        assert "omitted" not in spec_observations.get("required", [])
 
 
 # ---------------------------------------------------------------------------

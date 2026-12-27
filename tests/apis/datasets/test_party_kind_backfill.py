@@ -20,15 +20,15 @@ from dfo_apis.maintenance import (
 )
 from dfo_apis.maintenance.frame_facts_backfills import run_backfill_party_kind_coverage
 from dfo_apis.maintenance.recipes import restore
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets import _party_totals_doubles as party_totals_fixtures
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
-from tests.apis.datasets.serving.reads import test_serve_party_totals as party_totals
-from tests.apis.datasets.wire.test_version_file_selector import (
-    _cut_family_code_index,
-    _cut_with_groupby,
-    _PartyRig,
-)
+from tests.apis.datasets._cut_family_doubles import recorded_cut_family
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.maintenance.recorded_versions import mint_record, recording_dependencies
 
 _OTHER_DATASET = "provenance/OtherTable"
 
@@ -96,8 +96,14 @@ def _counted_under_the_earlier_rule(version_store, manifest: dict[str, Any]) -> 
     return earlier
 
 
+@dataclass(frozen=True)
+class _PartyVersion:
+    version_store: FakeVersionRecordDatasetStore
+    artifact_store: _InventoryRecordingArtifactStore
+
+
 def _backfilled(
-    rig: _PartyRig,
+    rig: _PartyVersion,
     index: CodeIndex,
     *,
     dry_run: bool,
@@ -127,7 +133,7 @@ def _backfilled(
 
 @dataclass(frozen=True)
 class _Minted:
-    rig: _PartyRig
+    rig: _PartyVersion
     index: CodeIndex
     manifest: dict[str, Any]
     minted: dict[str, Any]
@@ -138,10 +144,24 @@ def _minted_then_counted_under_the_earlier_rule() -> _Minted:
     """A version minted today whose stored profile is then rewritten as the earlier rule
     counted it. The minted profile covers both providers."""
     index = _france_differs_by_dataset()
-    rig = _PartyRig()
-    spec_id, sidecar = party_totals._spec_id_and_sidecar()
-    manifest = party_totals._mint(
-        rig.client(index), spec_id=spec_id, sidecar=sidecar, options={"format": "csv"}
+    store = FakeVersionRecordDatasetStore()
+    artifacts = _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
+    rig = _PartyVersion(version_store=store, artifact_store=artifacts)
+    deps = recording_dependencies(
+        store=store,
+        artifacts=artifacts,
+        graph=party_totals_fixtures._graph(),
+        transport=party_totals_fixtures._sdmx_transport(),
+        coverage=party_totals_fixtures._coverage_service(),
+        code_index=index,
+    )
+    identity = party_totals_fixtures._IDENTITY
+    spec_id = recompute_identity(identity).spec_id
+    manifest = mint_record(
+        deps,
+        spec_id=spec_id,
+        sidecar={"schema_version": 1, "spec_id": spec_id, "identity": identity},
+        options={"format": "csv"},
     )
     minted, _ = _profiles(rig.version_store, manifest)
     assert [
@@ -391,9 +411,9 @@ def test_a_collapse_keeping_a_code_axis_is_counted_over_its_own_role_columns(cap
     """A groupby that sums and keeps a code axis mints a derived version whose frame holds
     `stat_var_testAxis` as a role column its base never declared. Recounting it reads the
     profile's own role columns, so it changes nothing and fails no version."""
-    _, _, version_store, artifact_store, cut, _ = _cut_with_groupby(
-        ["recipient", "testAxis"], flow_summable=True, output={"format": "parquet", "bundle": False}
-    )
+    family = recorded_cut_family(flow_summable=True)
+    version_store, artifact_store = family.version_store, family.artifact_store
+    cut = family.mint_cut(["recipient", "testAxis"], output={"format": "parquet", "bundle": False})
     with version_store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT output_profile FROM datasets.version_record WHERE content_version = %s",
@@ -408,7 +428,7 @@ def test_a_collapse_keeping_a_code_axis_is_counted_over_its_own_role_columns(cap
     failed = run_backfill_party_kind_coverage(
         store=version_store,
         artifact_store=artifact_store,
-        parties=_cut_family_code_index(flow_summable=True).parties,
+        parties=family.deps.code_index.parties,
         dry_run=False,
     )
 

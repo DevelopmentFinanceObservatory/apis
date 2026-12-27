@@ -61,6 +61,7 @@ from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from tests.apis.datasets import _cut_family_doubles as selector_fixture_fixtures
 from tests.apis.datasets import _groupby_doubles as collapse_fixture_fixtures
 from tests.apis.datasets import _party_totals_doubles as party_fixture_fixtures
 from tests.apis.datasets._app_factories import make_client
@@ -1213,7 +1214,7 @@ _KEEPS_TEST_AXIS = {"by": ["recipient", "testAxis"], "op": "sum"}
 def _cut_family_index(*, dac_total_kind: str) -> CodeIndex:
     """The cut family's index with `flowAxis` summable, the DAC total of `dac_total_kind`: a
     `total` the cut leaves out, or a `party` it keeps."""
-    index = selector_fixture._cut_family_code_index(flow_summable=True)
+    index = selector_fixture_fixtures._cut_family_code_index(flow_summable=True)
     return CodeIndex(
         stamp=index.stamp,
         declarations=index.declarations.values(),
@@ -1230,9 +1231,9 @@ def _cut_family_index(*, dac_total_kind: str) -> CodeIndex:
 
 def _cut_family_rig(*, dac_total_kind: str, stores_of: _Rig | None = None) -> _Rig:
     return _rig(
-        graph=selector_fixture._cut_family_graph(),
-        coverage=selector_fixture._cut_family_coverage(),
-        body=selector_fixture._CUT_FAMILY_CSV,
+        graph=selector_fixture_fixtures._cut_family_graph(),
+        coverage=selector_fixture_fixtures._cut_family_coverage(),
+        body=selector_fixture_fixtures._CUT_FAMILY_CSV,
         code_index=_cut_family_index(dac_total_kind=dac_total_kind),
         stores_of=stores_of,
     )
@@ -1240,7 +1241,7 @@ def _cut_family_rig(*, dac_total_kind: str, stores_of: _Rig | None = None) -> _R
 
 def _move_cut_family(rig: _Rig, *, spec_id: str, by: int) -> None:
     """Add `by` to every value the source serves and force the next refresh to rebuild."""
-    rig.body["text"] = selector_fixture._CUT_FAMILY_CSV.replace(
+    rig.body["text"] = selector_fixture_fixtures._CUT_FAMILY_CSV.replace(
         ",2020,9", f",2020,{9 + by}"
     ).replace(",2020,1", f",2020,{1 + by}")
     rig.head_store.age_head(spec_id, age=_PAST_MAX_AGE)
@@ -1251,11 +1252,11 @@ def test_a_derived_version_recorded_under_two_renderings_refreshes_until_they_di
     version. It refreshes while both render the current data as one frame, and refuses once a
     code index that makes the DAC total a total has the cut leave it out at a later head."""
     minting = _cut_family_rig(dac_total_kind="party")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     summed = party_fixture._mint(
         minting.client,
@@ -1316,11 +1317,11 @@ def test_a_rebuild_checks_the_renderings_again_at_the_version_it_materialised(
     flows swapped, that the groupby sums to that version again, and where the summed cut makes
     another frame: the refresh refuses `rendering_not_recorded`."""
     rig = _cut_family_rig(dac_total_kind="party")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     named = party_fixture._mint(
         rig.client,
@@ -1422,11 +1423,11 @@ def test_a_rebuild_that_remakes_the_named_frame_answers_current_once_its_renderi
     `rendering_not_recorded`; a frame recorded under the groupby alone stays current."""
     minting = _cut_family_rig(dac_total_kind="party")
     minting.body["text"] = _cut_family_body(_flows_value)
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     versions = {
         party_fixture._mint(minting.client, spec_id=spec_id, sidecar=sidecar, options=options)[
@@ -1493,11 +1494,11 @@ def _linked_from_another_head(
     link's heads, and mints the summed cut alone at B, which makes D there and names B on that
     link."""
     rig = _cut_family_rig(dac_total_kind="total")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     groupby = {"bundle": False, "groupby": _KEEPS_TEST_AXIS}
     summed_cut = {**_CUT_MINT, "groupby": _KEEPS_TEST_AXIS}
@@ -1779,11 +1780,11 @@ def test_a_one_minting_frame_at_the_head_it_was_made_from_answers_current_with_n
     frame, and a derived version whose links name no head and record the one groupby."""
     if unheaded:
         rig = _cut_family_rig(dac_total_kind="party")
-        spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+        spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
         sidecar = {
             "schema_version": 1,
             "spec_id": spec_id,
-            "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+            "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
         }
         named = party_fixture._mint(
             rig.client,
@@ -1817,11 +1818,11 @@ def test_a_named_version_whose_frame_expired_is_made_again_with_its_recorded_cut
     index makes V1 again from the head, replaying the cut its trace records, and answers
     `current`, rather than move to V2."""
     minting = _cut_family_rig(dac_total_kind="party")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     summed_cut = {**_CUT_MINT, "groupby": _KEEPS_TEST_AXIS}
     v1 = party_fixture._mint(minting.client, spec_id=spec_id, sidecar=sidecar, options=summed_cut)[
@@ -1855,11 +1856,11 @@ def test_a_cut_card_on_a_raw_version_answers_current_at_its_head_after_a_code_in
     answers `current` H with no render: the code index is outside the rule, and the cut's file
     linked under H records that the cut made H from H."""
     minting = _cut_family_rig(dac_total_kind="party")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     named = party_fixture._mint(
         minting.client, spec_id=spec_id, sidecar=sidecar, options=_CUT_MINT
@@ -1921,11 +1922,11 @@ def test_a_version_recorded_from_another_head_is_made_again_with_this_heads_cut(
     its trace B's empty cut. With D's frame file expired, a refresh of D at A makes the summed
     cut again from A with the cut A decides, which makes D, and answers `current` with D."""
     rig = _cut_family_rig(dac_total_kind="total")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     summed_cut = {**_CUT_MINT, "groupby": _KEEPS_TEST_AXIS}
 
@@ -1964,11 +1965,11 @@ def test_a_link_of_an_unreadable_groupby_keeps_its_version_from_counting_for_its
     read, so V counts for H only under case 2, which its summed-cut link's head rules out, and a
     summed-cut card on V renders the summed cut from H."""
     rig = _cut_family_rig(dac_total_kind="party")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     named = party_fixture._mint(
         rig.client,
@@ -2047,11 +2048,11 @@ def test_a_frame_of_two_renderings_at_a_fresh_head_that_made_it_answers_with_no_
     version from the head, and each links its file there naming that head. A refresh at the
     same fresh head answers `current` from the stored versions and renders nothing."""
     rig = _cut_family_rig(dac_total_kind="party")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     made = [
         party_fixture._mint(rig.client, spec_id=spec_id, sidecar=sidecar, options=options)[
@@ -2085,11 +2086,11 @@ def test_a_refresh_finds_the_version_its_rebuild_recorded(monkeypatch: pytest.Mo
     new data, and the check after the rebuild finds the groupby the rebuild recorded instead of
     rendering it again."""
     minting = _cut_family_rig(dac_total_kind="party")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     summed = party_fixture._mint(
         minting.client,
@@ -2107,7 +2108,7 @@ def test_a_refresh_finds_the_version_its_rebuild_recorded(monkeypatch: pytest.Mo
     minting.expire_frame(spec_id=spec_id, content_version=head)
     minting.expire_frame(spec_id=spec_id, content_version=summed["content_version"])
     # The head is fresh, so the rebuild runs only because the head read cannot render.
-    minting.body["text"] = selector_fixture._CUT_FAMILY_CSV.replace(",2020,9", ",2020,19")
+    minting.body["text"] = selector_fixture_fixtures._CUT_FAMILY_CSV.replace(",2020,9", ",2020,19")
     rendered: list[tuple[str, MintingOptions]] = []
     real = refresh_module.head_rendering
 
@@ -2142,11 +2143,11 @@ def test_a_refresh_finds_the_version_its_rebuild_recorded(monkeypatch: pytest.Mo
 
 def _cut_family_body(value) -> str:
     """The cut family's observations with `value(member, provider)` as each row's value."""
-    header = selector_fixture._CUT_FAMILY_CSV.splitlines(keepends=True)[0]
+    header = selector_fixture_fixtures._CUT_FAMILY_CSV.splitlines(keepends=True)[0]
     return header + "".join(
         f"dataflow,DC:DF_OBS(1.0.0),I,{member},{provider},country/KEN,USD,GrantEquivalent,"
         f"NotApplicable,OECD_DAC2A,2020,{value(member, provider)},,facet1\r\n"
-        for member in selector_fixture._CUT_FAMILY
+        for member in selector_fixture_fixtures._CUT_FAMILY
         for provider in (party_fixture_fixtures._DAC_TOTAL, party_fixture_fixtures._FRANCE)
     )
 
@@ -2154,7 +2155,7 @@ def _cut_family_body(value) -> str:
 def _flows_value(member: str, provider: str, *, swapped: bool = False) -> int:
     """A value per member and provider whose flows `X` and `Y` trade places when `swapped`, which
     leaves every sum over `flowAxis` as it was."""
-    axis, flow = selector_fixture._CUT_FAMILY[member]
+    axis, flow = selector_fixture_fixtures._CUT_FAMILY[member]
     if swapped:
         flow = {"FlowX": "FlowY", "FlowY": "FlowX"}[flow]
     base = 900 if provider == party_fixture_fixtures._DAC_TOTAL else 100
@@ -2176,11 +2177,11 @@ class _RelinkedRig:
 
 def _relinked_rig() -> _RelinkedRig:
     rig = _cut_family_rig(dac_total_kind="party")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     groupby = {"bundle": False, "groupby": _KEEPS_TEST_AXIS}
     named = party_fixture._mint(rig.client, spec_id=spec_id, sidecar=sidecar, options=groupby)
@@ -2273,11 +2274,11 @@ def test_a_second_head_read_sees_what_another_rebuild_recorded(
     the same head that records its collapse, and a second head read: the second read finds that
     collapse and renders only the summed cut."""
     rig = _cut_family_rig(dac_total_kind="party")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     named = party_fixture._mint(
         rig.client,
@@ -2338,7 +2339,7 @@ def test_a_second_head_read_finds_the_collapse_the_first_read_made(
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     # The head's raw version holds the swapped flows, and nothing is derived from it yet.
     party_fixture._mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
@@ -2386,7 +2387,7 @@ def test_a_rebuild_replaces_the_version_a_head_read_made_from_the_same_head(
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     party_fixture._mint(rig.client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     head = rig.head_store.head_for(spec_id).content_version
@@ -2433,11 +2434,11 @@ def test_a_refresh_lists_the_dataset_versions_once(
     recorded under one rendering at a head another caller's plain mint moved, read from that
     head, and one recorded under two renderings through a rebuild."""
     minting = _cut_family_rig(dac_total_kind="party")
-    spec_id = recompute_identity(selector_fixture._CUT_FAMILY_IDENTITY).spec_id
+    spec_id = recompute_identity(selector_fixture_fixtures._CUT_FAMILY_IDENTITY).spec_id
     sidecar = {
         "schema_version": 1,
         "spec_id": spec_id,
-        "identity": selector_fixture._CUT_FAMILY_IDENTITY,
+        "identity": selector_fixture_fixtures._CUT_FAMILY_IDENTITY,
     }
     summed = party_fixture._mint(
         minting.client,

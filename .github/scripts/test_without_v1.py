@@ -19,6 +19,9 @@ def paths(root: Path) -> list[Path]:
     result = [
         Path(".github/workflows/rehearsal.yml"),
         Path("tests/apis/live_refresh/wire_pairs.json"),
+        Path("scripts/local-stack/seed.py"),
+        Path("scripts/local-stack/smoke.py"),
+        Path("scripts/sentence_panel/run.py"),
         Path("scripts/v1_wire_gate.py"),
         Path("scripts/v1_wire_gate_data"),
         Path("scripts/v1_wire_gate_legs"),

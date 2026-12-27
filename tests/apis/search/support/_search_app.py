@@ -15,55 +15,12 @@ from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
-from search.engine.app import create_app, search_documents
-from search.engine.deps import SEARCH_DEPS_SLOT, search_deps
+from search.engine.app import create_app
 from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-
-
-def set_search_deps(
-    app: FastAPI,
-    *,
-    graph: EngineGraphClient | None = None,
-    resolver: EntityResolver | None = None,
-    admission: Admission | None = None,
-    llm: SupportsLLM | None = None,
-    sdmx: EngineSdmxClient | None = None,
-    materialise_graph: GraphReader | None = None,
-    materialise_sdmx: MaterialiseSdmxClient | None = None,
-    rate_cache: RateTableCache | None = None,
-    skills_index: SharedSkillsIndex | None = None,
-    response_cache: ResponseCache | None = None,
-    options_response_cache: OptionsResponseCache | None = None,
-    population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
-    generation: GenerationProvider | None = None,
-) -> None:
-    if graph is None or resolver is None or llm is None or sdmx is None:
-        return
-    SEARCH_DEPS_SLOT.set(
-        app,
-        search_deps(
-            graph=graph,
-            resolver=resolver,
-            llm=llm,
-            sdmx=sdmx,
-            documents=search_documents(),
-            generation=generation,
-            admission=admission,
-            materialise_graph=materialise_graph,
-            materialise_sdmx=materialise_sdmx,
-            rate_cache=rate_cache,
-            skills_index=skills_index,
-            response_cache=response_cache,
-            options_response_cache=options_response_cache,
-            population_memo=population_memo,
-            place_options_pool=place_options_pool,
-        ),
-    )
+from tests.apis.search.support._search_deps import set_search_deps as set_search_deps
+from tests.apis.search.support._search_deps import with_fake_search_deps as with_fake_search_deps
 
 
 def search_app(
@@ -111,13 +68,5 @@ def search_app(
         population_memo=population_memo,
         place_options_pool=place_options_pool,
         generation=generation,
-    )
-    return app
-
-
-def with_fake_search_deps(app: FastAPI) -> FastAPI:
-    graph = FakeGraph()
-    set_search_deps(
-        app, graph=graph, resolver=make_resolver(graph), llm=FakeLLM(), sdmx=FakeSdmxClient()
     )
     return app

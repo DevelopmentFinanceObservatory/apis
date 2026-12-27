@@ -56,7 +56,6 @@ import math
 import os
 import secrets
 import string
-import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -64,6 +63,7 @@ from typing import Any
 
 import httpx
 import pyarrow.parquet as pq
+from stack_support import SmokeFailure, _psql
 from upstream import Reading, load_fixture, series_key
 
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
@@ -77,10 +77,6 @@ POPULATION_READING = "kenya_population"
 CRS_READING = "crs_germany_to_kenya_by_purpose"
 PURPOSE_COLUMN = "stat_var_crsPurpose"
 COMPOSE_FILE = Path(__file__).with_name("compose.yaml")
-
-
-class SmokeFailure(Exception):
-    pass
 
 
 def _get(client: httpx.Client, path: str) -> httpx.Response:
@@ -548,19 +544,6 @@ def check_ambiguous_label(client: httpx.Client, crs: Mapping[str, object]) -> st
     ]:
         raise SmokeFailure(f"the label 'GBS' answered {problem}")
     return f"ambiguous label: 'GBS' refused breakdown_label_ambiguous with {candidates}"
-
-
-def _psql(sql: str) -> str:
-    """`sql` run as the migrator on the stack's datasets database; its unaligned output."""
-    command = [
-        *("docker", "compose", "-f", str(COMPOSE_FILE), "exec", "-T", "postgres"),
-        *("psql", "-v", "ON_ERROR_STOP=1", "-U", "dfo_local_migrator", "-d", "datasets"),
-        *("-tAc", sql),
-    ]
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
-    if done.returncode != 0:
-        raise SmokeFailure(f"psql answered {done.returncode}: {done.stderr}")
-    return done.stdout.strip()
 
 
 def check_expired_rerender(client: httpx.Client, crs: Mapping[str, object], first: Mapping) -> str:

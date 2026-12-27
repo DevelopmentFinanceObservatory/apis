@@ -308,6 +308,93 @@
 -CMD exec uvicorn --factory dfo_apis.app:create_app --host 0.0.0.0 --port "${PORT}" \
 +CMD exec uvicorn --factory dfo_apis.app:create_v2_app --host 0.0.0.0 --port "${PORT}" \
      --log-config /app/log-config.json
+--- a/contract/registries/invariants.json
++++ b/contract/registries/invariants.json
+@@ -30,5 +30,8 @@
+     "tests": [
+       "tests/apis/search/models/spec/test_spec_id.py::test_reversed_requested_window_raises_identity_error",
+-      "tests/apis/datasets/doors/minting/test_legacy_mint_open_ended_window.py::test_a_new_calendar_year_leaves_an_open_ended_dataset_whose_data_has_ended_unchanged"
++      "tests/apis/datasets/identities/test_adapter.py::test_no_scope_canonicalises_to_unbound_means_everything",
++      "tests/apis/search/test_parsed_pipeline.py::TestTimeTextBinding::test_lead_separator_and_end_grammar",
++      "tests/apis/search/test_read_plan_invariants.py::test_an_open_ended_bulk_read_counts_and_dates_only_the_years_it_reads",
++      "tests/apis/v2/test_versions_live.py::test_a_rebuild_of_the_same_rows_returns_the_same_version"
+     ]
+   },
+@@ -91,5 +94,6 @@
+     "statement": "Derive members from the identity. Reject caller-supplied member lists.",
+     "tests": [
+-      "tests/apis/datasets/test_members_door.py::test_no_input_takes_a_posted_member_list",
++      "tests/apis/v2/test_definition_route_live.py::test_an_invalid_body_answers_request_invalid_and_stores_nothing",
++      "tests/apis/v2/test_record_operations_live.py::test_members_read_search_rows_without_promotion",
+       "tests/apis/search/models/test_dataset_resubmit.py::TestResubmitCandidatesEntry::test_a_candidate_refuses_posted_members"
+     ]
+@@ -286,5 +290,7 @@
+     "statement": "Hold back partial and projected periods by default and identify the affected runs consistently across reads.",
+     "tests": [
+-      "tests/apis/search/test_v1_held_back_agreement.py::test_a_composite_answer_and_its_mint_state_the_same_runs"
++      "tests/apis/search/test_held_back_agreement.py::test_search_and_the_mint_of_one_request_state_the_same_runs",
++      "tests/apis/search/test_held_back_agreement.py::test_a_composite_component_serves_the_partial_year_its_window_opts_in_to",
++      "tests/apis/v2/answer/test_projection.py::test_each_held_back_run_is_stated_by_its_years_kind_and_source"
+     ]
+   },
+@@ -338,5 +344,6 @@
+     "statement": "Use a native facet or a declared conversion recipe for a requested unit.",
+     "tests": [
+-      "tests/apis/datasets/doors/minting/test_definition_door.py::TestConversionRefusalsMapTo422OnRetrieval::test_declared_non_nominal_qualifier_refuses_recipe_not_declared_with_its_cause",
++      "tests/apis/search/test_convertibility.py::test_declared_non_nominal_qualifier_refuses_unsupported_with_cause",
++      "tests/data_tools/materialise/vocabulary/test_member_unit_decision.py::test_no_recipe_declared_refuses_on_the_entry_and_on_a_mint_alike",
+       "tests/data_tools/materialise/facets/test_group_facets.py::test_group_request_prefers_native_currency_candidate_over_a_higher_ranked_alternative"
+     ]
+@@ -346,5 +353,6 @@
+     "statement": "Validate requested currency codes, roles and price bases against the unit vocabulary.",
+     "tests": [
+-      "tests/apis/search/test_v1_problem_details.py::TestResubmitIdentityRefusals::test_unit_request_lowercase_currency_is_request_invalid_400",
++      "tests/apis/v2/test_definition_route_live.py::test_a_unit_the_ai_client_refuses_is_refused_at_the_set",
++      "tests/apis/datasets/identities/test_adapter.py::test_to_materialisation_request_refuses_a_role_shaped_currency_the_shape_lacks",
+       "tests/data_tools/materialise/facets/test_series_breadth.py::test_a_unit_request_ranks_its_currency_candidates_by_the_places_they_cover"
+     ]
+@@ -354,5 +362,6 @@
+     "statement": "A missing exchange rate produces a coverage gap. Record the effect of missing deflators on the served rows.",
+     "tests": [
+-      "tests/apis/datasets/doors/minting/test_definition_door.py::TestConversionRefusalsMapTo422OnRetrieval::test_legacy_native_currency_refuses_rate_coverage_gap_with_its_cause",
++      "tests/data_tools/materialise/conversion/test_convert.py::test_a_currency_with_no_rate_rows_refuses_rate_missing",
++      "tests/data_tools/materialise/conversion/test_conversion_finish.py::test_a_year_missing_its_deflator_is_left_out_and_named_in_the_manifest",
+       "tests/data_tools/materialise/rates/test_rate_tables.py::test_missing_value_cell_is_a_coverage_gap_not_a_validation_failure"
+     ]
+@@ -370,5 +379,5 @@
+     "statement": "Refuse a currency conversion on an incompatible measure.",
+     "tests": [
+-      "tests/apis/datasets/doors/minting/test_definition_door.py::TestConversionRefusalsMapTo422OnRetrieval::test_non_currency_native_unit_refuses_facet_binding_unsupported"
++      "tests/data_tools/materialise/vocabulary/test_member_unit_decision.py::test_unit_only_non_currency_failure_propagates_unchanged"
+     ]
+   },
+@@ -407,5 +416,8 @@
+     "statement": "An empty probe can report an empty result. Check eligibility before storing an empty version.",
+     "tests": [
+-      "tests/apis/datasets/doors/minting/test_definition_door_currency.py::test_an_empty_probe_writes_nothing_until_its_registry_check_completes",
++      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_prewrite_refuses_an_empty_probe_under_withheld_provenances",
++      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_prewrite_whose_withheld_re_read_fails_refuses_and_returns_no_manifest",
++      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_prewrite_serves_an_empty_probe_with_nothing_withheld_as_the_empty_result",
++      "tests/apis/v2/test_versions_live.py::test_a_build_of_a_series_excluded_under_its_provenance_is_refused",
+       "tests/data_tools/materialise/facets/test_group_facets.py::test_members_with_no_bound_entity_and_no_coverage_are_the_empty_result"
+     ]
+@@ -423,5 +435,6 @@
+     "tests": [
+       "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_mint_naming_a_superseded_variable_refuses_excluded_by_registry",
+-      "tests/apis/datasets/versions/manifests/test_legacy_origin_warnings.py::test_the_mint_door_refuses_a_superseded_or_excluded_variable"
++      "tests/data_tools/indexes/origin_catalogue/serving/test_catalogue.py::test_an_excluded_series_is_withheld_under_its_provenance_alone",
++      "tests/apis/v2/test_versions_live.py::test_a_build_of_a_series_excluded_under_its_provenance_is_refused"
+     ]
+   },
+@@ -453,5 +466,7 @@
+     "statement": "Identify the originating data commons for each entity and facet.",
+     "tests": [
+-      "tests/apis/graph/doors/test_variables_door.py::test_each_item_carries_its_label_origins_datasets_and_sources"
++      "tests/data_tools/indexes/series_coverage/test_served_variables.py::test_each_row_carries_its_label_origins_datasets_and_sources",
++      "tests/data_tools/indexes/origin_catalogue/serving/test_catalogue.py::test_provenance_returns_origin_source_and_labels",
++      "tests/apis/v2/test_graph_routes.py::test_graph_details_use_the_place_read_and_refuse_missing_nodes"
+     ]
+   },
 --- a/justfile
 +++ b/justfile
 @@ -186,8 +186,8 @@
@@ -331,6 +418,133 @@
 +        uvicorn --factory dfo_apis.app:create_v2_app --host 127.0.0.1 --port {{PORT}} \
          --log-config log-config.json
 
+--- a/scripts/local-stack/README.md
++++ b/scripts/local-stack/README.md
+@@ -1,10 +1,9 @@
+ # Local stack
+
+-One command runs dfo-apis on your machine with no Google Cloud: Postgres 18 and fake-gcs-server in Docker, both stores migrated, and dfo-apis serving the Datasets and Presentation surfaces on `http://127.0.0.1:58083`. A seed mints five readings through the mint door, and a smoke script checks each one over HTTP.
++One command runs dfo-apis on your machine with no Google Cloud: Postgres 18 and fake-gcs-server in Docker, both stores migrated, and dfo-apis serving the Datasets and Presentation surfaces on `http://127.0.0.1:58083`. A seed registers five fixture definitions through v2, and a smoke script checks the v2 data path over HTTP.
+
+ ```bash
+ just local-stack up      # containers, migrations, release and catalogue, dfo-apis
+-just local-stack seed    # mint the five readings
+-just local-stack smoke   # check them over HTTP
++just local-stack seed    # register the five definitions
+ just local-stack smoke-v2  # check the /v2 data path
+ just local-stack down    # stop dfo-apis, remove the containers and runs/local-stack/
+@@ -15,5 +14,5 @@
+ ## Start
+
+-`up` starts the two containers of `compose.yaml` (project `dfo-local-stack`), creates the buckets `dfo-local-working` and `dfo-local-pinned` on the emulator, and runs `python -m dfo_apis.stores.database.migrate up` and `python -m dfo_apis.presentation.store.migrate up`. It then publishes the graph release and origin catalogue the test suite uses under `runs/local-stack/` (`publish_inputs.py`), with the catalogue's base table naming the fixture's population variable `Total population` where the test sample holds it empty. Last, it starts uvicorn on `local_app:create_app` in the background. It returns once `/api/datasets/healthz` answers 200. The server log is `runs/local-stack/server.log`.
++`up` starts the two containers of `compose.yaml` (project `dfo-local-stack`), creates the buckets `dfo-local-working` and `dfo-local-pinned` on the emulator, and runs `python -m dfo_apis.stores.database.migrate up` and `python -m dfo_apis.presentation.store.migrate up`. It then publishes the graph release and origin catalogue the test suite uses under `runs/local-stack/` (`publish_inputs.py`), with the catalogue's base table naming the fixture's population variable `Total population` where the test sample holds it empty. Last, it starts uvicorn on `local_app:create_app` in the background. It returns once `/v2` answers 200. The server log is `runs/local-stack/server.log`.
+
+ | Service         | Address                  |
+@@ -27,34 +26,11 @@
+ ## Seed
+
+-`seed` posts each reading in `fixtures/readings.json` to `POST /api/datasets`, a reading of one StatVar as a `statvar_set` mint with its scope and the CRS reading as the Spec its identity names, and writes the spec ids and content versions to `runs/local-stack/seeded.json`. Minting is idempotent, so a second `seed` answers the same versions and stores nothing new.
++`seed` registers every reading in `fixtures/readings.json` through `POST /v2/datasets`, using a pinned variable for a single-variable reading and a family definition for the CRS reading. It writes the resulting dataset ids and fixture row counts to `runs/local-stack/seeded.json`. It does not build versions. Repeating it reuses the same definitions.
+
+-| Reading                                                                      | Spec id                                 | Content version                       |
+-| ---------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------- |
+-| ODA from Germany to Kenya, Ghana and Nigeria, 2018 to 2023                   | `spec_7f535e528a2a527aa54b316d4eccbb6e` | `cv_46e66114368dacdffa282c61ee456e0f` |
+-| ODA to Ethiopia from Germany, France, the UK, Japan and the US, 2018 to 2023 | `spec_cb70dde0fb3dc8f98022695a24ccbb77` | `cv_b440fa3d3b8bcaf1641e93bfb26dd79a` |
+-| Kenya population, 2015 to 2024                                               | `spec_429926a07022f78c65e0379e8004ae6d` | `cv_3f610869372f93965119e3c0221847f6` |
+-| Kenya GNI (PPP), 2015 to 2024                                                | `spec_fb3e3180bb4bac8acb968f3b6fccc6dd` | `cv_96556e3d3e312acb219d633392cd1d05` |
+-| CRS grants from Germany to Kenya for purposes 15220 and 72040, as sector budget support and core NGO support, 2020 to 2023 | `spec_c84e9ccbd374842c4f88fdf8216216a2` | `cv_4c2ce22679fa649d83e77b64964a5ff8` |
+-
+-The ODA readings use `Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal` under `provenance/OECDDAC2A` in current US dollars. The Kenya readings use `Count_Person` and `Amount_EconomicActivity_GrossNationalIncome_PurchasingPowerParity` under the World Development Indicators. The CRS reading holds four `Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_*_Nominal` StatVars under `provenance/OECDCreditorReportingSystem`, two purposes (civilian peace-building, 15220, and emergency food assistance, 72040) each as two cooperation modalities. Their rows and arcs come from the recorded code index the stack's release serves (`tests/fixtures/code_index/index.json.gz`), so the purpose decodes to `stat_var_crsPurpose` and a sum keeping it is summable. Each StatVar's arcs are the dev graph's, copied from `tests/fixtures/graph_nodes.json`. The values and facet ids are synthesised at realistic magnitudes, because no recorded fixture holds these series' points. A change to `fixtures/readings.json` changes the content versions above.
+-
+-dfo-apis reads its graph, SDMX endpoint and coverage index from doubles that `upstream.py` builds over the same fixture, and admits every provenance through a fake origin catalogue. The mint and observations doors therefore read the fixture as they would read the live graph. The Presentation surface builds its own graph client over HTTP, so `local_app.py` answers its `/v2/node` reads from the same fixture at `/local-stack/graph`, and a card names the fixture's places, variables and sources. `tests/scripts/test_local_stack_seed.py` mints each reading over in-memory stores in the default suite, so a mint change that breaks the fixture fails there.
+-
+-## Smoke
+-
+-`smoke` checks each seeded reading:
+-
+-- `GET /api/datasets/{spec_id}/versions` lists its content version.
+-- `GET /api/datasets/{spec_id}/{content_version}` answers its manifest with artifacts.
+-- `GET .../observations` answers every fixture series with the fixture's points.
+-- Each artifact's `files/{digest}` link answers 302, and the bytes at the location hash to the digest.
+-
+-It ends with `analysis_step` in `smoke.py`, which divides the German ODA reading by Kenya's population through `POST /api/datasets/analysis`, pairing the recipient with the place. It reads the derived frame's manifest and Parquet file at `/api/datasets/derived/{ops}/{ocv}` and checks the six Kenya rows against the fixture's quotients, and reads the bare derived root under `latest`, which answers the same `ops_` and `ocv_`. It then makes a table card of the frame from the release's minimal table intent, checks that the card's description names the sources the two roots credit and then the roots, in the ref's order, makes a stat card and prints its title, series label and unit, and makes a live share of the card, checks the share's page, embed and data URLs and its `shw_` write token, replaces the share with the token, sends a wrong token for a 403 `write_token_invalid`, deletes the share, and deletes it again with the token for a second 204. Last it imports a share of the card under a fresh id through `PUT /api/presentation/shares/{id}/import`, checks that the live-refresh principal is refused 403 `share_import_not_permitted`, that the import principal gets 201 and then 200 on a re-run, and that the token whose digest the import sent replaces the share.
+-
+-`breakdown_step` then checks the CRS reading's coded, summable purpose axis. An aggregate by recipient reads the root summed over its four StatVars (`stat_vars_summed`) and totals the fixture's points. An aggregate by recipient and `crsPurpose` keeps `stat_var_crsPurpose`, whose cells are code dcids. A filter naming purpose 72040 by its label, its publisher code and its dcid computes one frame. A filter by `GBS`, which two purposes hold, refuses 422 `breakdown_label_ambiguous` with both as candidates. Last, it ages the summed version's artifact locations past retention through `psql` in the Postgres container, posts the aggregate again for a 200, and checks that the version's stored frame was stored again under the next renewal, `<digest>#r1` on a fresh stack.
++The fixture's graph, SDMX observations, and coverage index are local doubles. Its values are synthesised and no production data is read.
+
+ ## Smoke v2
+
+-`smoke-v2` restarts only dfo-apis with `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS`, `DFO_V2_MOUNT_SERVICE`, `DFO_V2_KEEPING`, `DFO_V2_LIVE_SLOT_PASS`, `DFO_V2_DEFINITION_ROWS`, `DFO_V2_MOUNT_COMPONENTS`, `DFO_V2_COMPONENT_WRITES` and `DFO_V2_ANSWER_SHARES` set to `1`, runs `smoke_v2.py`, and restarts dfo-apis with the defaults. `DFO_V2_IDENTITY` stays off in the mixed stack. With any of these on, `local_app.py` mounts `/v2` over the Datasets surface and takes an `InProcessTaskClient` (`in_process_tasks.py`), which runs each enqueued file and pass job in the server's process through the worker's job runners, two seconds after the enqueue.
++`smoke-v2` runs against the v2 groups started by `up`. It checks the public data routes and the independent component and search-share holds. The search share is not a share of the component. This command includes an expiry and a permanent takedown of its disposable local version, so use a fresh local stack for each run.
+
+ The local stack runs no `recover` task, and a read or a join never dispatches a job that has a recorded dispatch again. `InProcessTaskClient` holds its tasks in memory, so a job whose task was waiting out its two seconds when dfo-apis stopped stays queued, and a repeat of its request joins it. A read still recovers a job whose lease lapsed or whose task create failed. To clear a lost task, run `just local-stack down` and `up`, which start from an empty database, and seed again.
+@@ -97,13 +73,5 @@
+ | `DFO_PUBLIC_SITE_URL`                                              | `http://127.0.0.1:3000`                                                                                                                                  |
+
+-A grant goes in the `x-dfo-principal` header. A caller without the pin grant is named from the rightmost `X-Forwarded-For` entry, which Cloud Run appends in production, so a direct local call sends one itself:
+-
+-```bash
+-curl -X POST http://127.0.0.1:58083/api/datasets/$SPEC/$CV/pin \
+-  -H 'content-type: application/json' -H 'X-Forwarded-For: 127.0.0.1' \
+-  -d '{"artifact_digest": "sha256:..."}'
+-```
+-
+-A caller standing in for the website sends `x-dfo-caller-principal: local-caller-principal` and its client in `x-dfo-caller`.
++The refresh grant authenticates the protected search-share operations. A caller standing in for the website sends `x-dfo-caller-principal: local-caller-principal` and its client in `x-dfo-caller`.
+
+ ## Limits
+--- a/scripts/local-stack/stack.sh
++++ b/scripts/local-stack/stack.sh
+@@ -5,8 +5,6 @@
+ #   stack.sh up      start the containers, migrate both stores, publish the release and
+ #                    catalogue, start dfo-apis on 127.0.0.1:58083 and wait until it answers
+-#   stack.sh seed    mint the committed readings into the running stores (idempotent)
+-#   stack.sh smoke   check every seeded reading over HTTP
+-#   stack.sh smoke-v2  restart dfo-apis with /v2 on, check the /v2 data path over HTTP, then
+-#                    restart it with the defaults
++#   stack.sh seed    register the committed readings through /v2 (idempotent)
++#   stack.sh smoke-v2  check the /v2 data path over HTTP
+ #   stack.sh down    stop dfo-apis, remove the containers and everything they held
+ #   stack.sh status  print what is running
+@@ -63,5 +61,5 @@
+
+ start_server() {
+-    local probe="${1:-/api/datasets/healthz}"
++    local probe="${1:-/v2}"
+     if server_running; then
+         echo "dfo-apis already running (pid $(cat "$PID_FILE"))"
+@@ -127,13 +125,5 @@
+
+ smoke_v2() {
+-    local setting status=0
+-    stop_server
+-    for setting in "${V2_SETTINGS[@]}"; do export "$setting=1"; done
+-    start_server /v2
+-    run python scripts/local-stack/smoke_v2.py || status=$?
+-    stop_server
+-    for setting in "${V2_SETTINGS[@]}"; do unset "$setting"; done
+-    start_server
+-    return "$status"
++    run python scripts/local-stack/smoke_v2.py
+ }
+
+@@ -153,11 +143,13 @@
+ }
+
++# The stripped stack serves the v2 groups on every invocation.
++for setting in "${V2_SETTINGS[@]}"; do export "$setting=1"; done
++
+ case "${1:-}" in
+     up) up ;;
+-    seed) run python scripts/local-stack/seed.py ;;
+-    smoke) run python scripts/local-stack/smoke.py ;;
++    seed) run python scripts/local-stack/seed_v2.py ;;
+     smoke-v2) smoke_v2 ;;
+     down) down ;;
+     status) status ;;
+-    *) echo "usage: $0 up|seed|smoke|smoke-v2|down|status" >&2; exit 2 ;;
++    *) echo "usage: $0 up|seed|smoke-v2|down|status" >&2; exit 2 ;;
+ esac
 --- a/src/dfo_apis/app.py
 +++ b/src/dfo_apis/app.py
 @@ -2,5 +2,5 @@
@@ -798,6 +1012,17 @@
 -    OptionsEnvelope,
      OperationResource,
      SpecObservations,
+--- a/tests/apis/app/surfaces/test_surface_conformance.py
++++ b/tests/apis/app/surfaces/test_surface_conformance.py
+@@ -52,8 +52,4 @@
+ def _registered_codes_for(surface: Surface) -> frozenset[str]:
+     """Return the surface catalogue plus its declared shared platform codes."""
+-    if surface.name == "skills":
+-        from dfo_apis.skills.codes import SHARED_PLATFORM_CODES
+-
+-        return frozenset(surface.codes) | SHARED_PLATFORM_CODES
+     declared_shared = _DECLARED_SHARED_PLATFORM_CODES.get(surface.name)
+     if declared_shared is None:
 --- a/tests/apis/app/test_v2_without_v1_doors.py
 +++ b/tests/apis/app/test_v2_without_v1_doors.py
 @@ -71,7 +71,7 @@
@@ -851,6 +1076,21 @@
 +    assert surface.middleware
 
 
+--- a/tests/apis/datasets/support/fixtures.py
++++ b/tests/apis/datasets/support/fixtures.py
+@@ -15,5 +15,4 @@
+ from dfo_data_tools.indexes.binding import release as release_context
+ from tests.apis.datasets._held_io import refuse_held_transactions
+-from tests.apis.datasets._legacy_held_io import watch_legacy_file_sends
+ from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+ from tests.apis.stores.specs.conftest import (  # noqa: F401 -- re-exported for datasets_api tests
+@@ -33,5 +32,5 @@
+     test on any refused one, a refusal the service caught included. The store read's location
+     lookup is the one exemption."""
+-    refused = refuse_held_transactions(monkeypatch, sending=watch_legacy_file_sends(monkeypatch))
++    refused = refuse_held_transactions(monkeypatch)
+     yield refused
+     assert refused == [], (
 --- a/tests/apis/graph/conftest.py
 +++ b/tests/apis/graph/conftest.py
 @@ -289,5 +289,5 @@
@@ -883,6 +1123,51 @@
 +    surface = graph_surface()
      app = create_app([surface])
 
+--- a/tests/apis/presentation/conftest.py
++++ b/tests/apis/presentation/conftest.py
+@@ -12,5 +12,4 @@
+ from fastapi.testclient import TestClient
+
+-from dfo_apis.datasets.admission.class_executor import build_class_executor
+ from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
+ from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool, offered_creates
+@@ -32,5 +31,4 @@
+ )
+ from dfo_data_tools.platform.web.app import create_app
+-from dfo_data_tools.platform.web.doors import DoorContribution
+ from tests.spec_kit_bundle import require_catalogue_dir
+
+@@ -68,30 +66,4 @@
+ def release_registry(release: CatalogueRelease) -> FakeReleaseRegistry:
+     return FakeReleaseRegistry(release=release)
+-
+-
+-@pytest.fixture
+-def doors(release_registry: FakeReleaseRegistry) -> tuple[DoorContribution, ...]:
+-    """The doors whose routes refuse, as `presentation_surface` builds them."""
+-    from dfo_apis.presentation.doors.components import build_components_door
+-    from dfo_apis.presentation.doors.frames import build_frames_door
+-    from dfo_apis.presentation.doors.shares import build_shares_door
+-
+-    reads = build_class_executor(1, "test-frames-bare", surface="presentation")
+-    return (
+-        build_components_door(release_registry=release_registry, bare_reads=reads),
+-        build_frames_door(bare_reads=reads),
+-        build_shares_door(release_registry=release_registry),
+-    )
+-
+-
+-@pytest.fixture
+-def door_refusals(doors: tuple[DoorContribution, ...]) -> list[tuple[str, BaseException]]:
+-    """Each refusal a door declares, with the endpoint whose routes raise it."""
+-    return [
+-        (endpoint, exemplar)
+-        for door in doors
+-        for endpoint, exemplars in door.endpoint_exemplars.items()
+-        for exemplar in exemplars
+-    ]
+
+
 --- a/tests/apis/presentation/store/test_share_import.py
 +++ b/tests/apis/presentation/store/test_share_import.py
 @@ -482,5 +482,5 @@
@@ -901,6 +1186,31 @@
 +    surface = presentation_surface(release_registry=release_registry)
      answered = (
          {
+--- a/tests/apis/search/test_lifecycle.py
++++ b/tests/apis/search/test_lifecycle.py
+@@ -60,5 +60,5 @@
+
+ def _shared_app(**kwargs):
+-    return platform_create_app([search_surface(with_doors=False, **kwargs)])
++    return platform_create_app([search_surface(**kwargs)])
+
+
+--- a/tests/apis/search/test_startup_loads.py
++++ b/tests/apis/search/test_startup_loads.py
+@@ -253,5 +253,5 @@
+
+ def test_cancelling_startup_stops_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
+-    app = _app(with_doors=False)
++    app = _app()
+
+     async def cancelled_start() -> None:
+@@ -299,5 +299,5 @@
+     resolve = AsyncMock()
+     monkeypatch.setattr(app_module, "resolve_async", resolve)
+-    with TestClient(_app(with_doors=False, **options)):
++    with TestClient(_app(**options)):
+         pass
+     resolve.assert_not_awaited()
 --- a/tests/apis/stores/database/test_protections.py
 +++ b/tests/apis/stores/database/test_protections.py
 @@ -42,7 +42,4 @@
@@ -1018,7 +1328,7 @@
  )
 --- a/tests/conformance/test_route_metadata.py
 +++ b/tests/conformance/test_route_metadata.py
-@@ -122,8 +122,5 @@
+@@ -122,9 +122,6 @@
          counts[row["surface"]] = counts.get(row["surface"], 0) + 1
      assert counts == {
 -        "search": 7,
@@ -1029,3 +1339,56 @@
 +        "datasets": 1,
 +        "presentation": 1,
      }
+
+--- a/tests/data_tools/assembler/mint/test_accept_card_descriptions.py
++++ b/tests/data_tools/assembler/mint/test_accept_card_descriptions.py
+@@ -3382,34 +3382,4 @@
+
+
+-class _RecordingEnrichment:
+-    """An enrichment lookup that records the refs the description door reads and answers
+-    none."""
+-
+-    def __init__(self) -> None:
+-        self.refs: list[str] = []
+-
+-    def lookup(self, refs: Sequence[str], *, deadline: float | None = None) -> dict[str, dict]:
+-        self.refs.extend(refs)
+-        return {}
+-
+-
+-def _door_reads(
+-    record: DescriptionRecord, inputs: Sequence[DescriptionRecord], graph: Any
+-) -> set[str]:
+-    """The refs the Datasets description door's label read asks the graph for, for `record`
+-    computed from `inputs`."""
+-    from dfo_apis.datasets.doors.stored import description as door
+-
+-    enrichment = _RecordingEnrichment()
+-    door.todays_vocabulary(
+-        record,
+-        inputs=inputs,
+-        graph=graph,
+-        enrichment=cast("Any", enrichment),
+-        index=get_index(),
+-    )
+-    return set(enrichment.refs)
+-
+-
+ def _summed_refs(description: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+     """Each variable a served sum step names, by ref."""
+@@ -3476,5 +3446,4 @@
+     )
+     shared_reads = graph_named_refs(record, inputs=inputs, index=index, indexed=indexed)
+-    assert shared_reads == _door_reads(record, inputs, graph)
+     assert set(summed) <= shared_reads
+     graph._labels.update(_graph_named(sorted(shared_reads)))
+--- a/tests/platform/test_search_surface.py
++++ b/tests/platform/test_search_surface.py
+@@ -63,5 +63,5 @@
+
+ def _shared_search_surface(**kwargs):
+-    surface = search_surface(with_doors=False, **kwargs)
++    surface = search_surface(**kwargs)
+     assert not surface.router.routes
+     return surface

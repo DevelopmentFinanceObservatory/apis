@@ -14,7 +14,7 @@ just local-stack down    # stop dfo-apis, remove the containers and runs/local-s
 
 ## Start
 
-`up` starts the two containers of `compose.yaml` (project `dfo-local-stack`), creates the buckets `dfo-local-working` and `dfo-local-pinned` on the emulator, and runs `python -m dfo_apis.stores.database.migrate up` and `python -m dfo_apis.presentation.store.migrate up`. It then publishes the graph release and origin catalogue the test suite uses under `runs/local-stack/` (`publish_inputs.py`), with the catalogue's base table naming the fixture's population variable `Total population` where the test sample holds it empty. Last, it starts uvicorn on `local_app:create_app` in the background. It returns once both `/api/datasets/healthz` and `/api/presentation/healthz` answer 200. The server log is `runs/local-stack/server.log`.
+`up` starts the two containers of `compose.yaml` (project `dfo-local-stack`), creates the buckets `dfo-local-working` and `dfo-local-pinned` on the emulator, and runs `python -m dfo_apis.stores.database.migrate up` and `python -m dfo_apis.presentation.store.migrate up`. It then publishes the graph release and origin catalogue the test suite uses under `runs/local-stack/` (`publish_inputs.py`), with the catalogue's base table naming the fixture's population variable `Total population` where the test sample holds it empty. Last, it starts uvicorn on `local_app:create_app` in the background. It returns once `/api/datasets/healthz` answers 200. The server log is `runs/local-stack/server.log`.
 
 | Service         | Address                  |
 | --------------- | ------------------------ |
@@ -55,16 +55,16 @@ It ends with `analysis_step` in `smoke.py`, which divides the German ODA reading
 
 ## Smoke v2
 
-`smoke-v2` restarts only dfo-apis with `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS`, `DFO_V2_MOUNT_SERVICE`, `DFO_V2_KEEPING`, `DFO_V2_LIVE_SLOT_PASS` and `DFO_V2_DEFINITION_ROWS` set to `1`, runs `smoke_v2.py`, and restarts dfo-apis with the defaults. `DFO_V2_IDENTITY` stays off because it needs taxonomy files that do not ship. With any of these on, `local_app.py` mounts `/v2` over the Datasets surface and takes an `InProcessTaskClient` (`in_process_tasks.py`), which runs each enqueued file and pass job in the server's process through the worker's job runners, two seconds after the enqueue.
+`smoke-v2` restarts only dfo-apis with `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS`, `DFO_V2_MOUNT_SERVICE`, `DFO_V2_KEEPING`, `DFO_V2_LIVE_SLOT_PASS`, `DFO_V2_DEFINITION_ROWS`, `DFO_V2_MOUNT_COMPONENTS`, `DFO_V2_COMPONENT_WRITES` and `DFO_V2_ANSWER_SHARES` set to `1`, runs `smoke_v2.py`, and restarts dfo-apis with the defaults. `DFO_V2_IDENTITY` stays off in the mixed stack. With any of these on, `local_app.py` mounts `/v2` over the Datasets surface and takes an `InProcessTaskClient` (`in_process_tasks.py`), which runs each enqueued file and pass job in the server's process through the worker's job runners, two seconds after the enqueue.
 
 The local stack runs no `recover` task, and a read or a join never dispatches a job that has a recorded dispatch again. `InProcessTaskClient` holds its tasks in memory, so a job whose task was waiting out its two seconds when dfo-apis stopped stays queued, and a repeat of its request joins it. A read still recovers a job whose lease lapsed or whose task create failed. To clear a lost task, run `just local-stack down` and `up`, which start from an empty database, and seed again.
 
-The script checks every `/v2` response against `contract/v2/openapi.yaml` and covers these journeys over the seeded readings:
+The script checks every `/v2` and `/internal` response against `contract/v2/openapi.yaml` and covers these journeys over the seeded readings:
 
 - Route 6 answers a base dataset with no `members`.
 - Route 8 with `Prefer: wait` builds a version (201) and answers 200 with the same `cv_` on a repeat, and two concurrent requests share one build job.
 - Routes 10 and 11 serve the version. Parquet and csv redirect and hash to the version's facts, xlsx and bundle answer 503 `file_pending` and then redirect, and the bundle holds `README.md` and `data/codes.csv`.
-- A snapshot share of a card keeps the version: a component hold and no `expires_at`.
+- A native table component and an independent search snapshot each keep the exact version, with a component hold and a share-specific pin. The search share does not contain the component.
 - An expired version answers 410 `version_expired`, and `rebuild=` with its `cv_` stores it again with a later `built_at`.
 - `python -m dfo_apis.maintenance.cli admin takedown` withdraws the kept version. Both routes answer 410 `version_withdrawn`, and every object under it is zero bytes with `dfo-withdrawn` metadata.
 

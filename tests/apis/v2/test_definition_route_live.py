@@ -553,6 +553,14 @@ def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
             "/definition",
         ),
         ({"definition": _V2_DEFINITION, "extra": 1}, "/extra"),
+        (
+            {"definition": _V2_DEFINITION, "resolved_stat_var_dcids": ["OtherVariable"]},
+            "/resolved_stat_var_dcids",
+        ),
+        (
+            {"definition": {**_V2_DEFINITION, "resolved_stat_var_dcids": ["OtherVariable"]}},
+            "/definition",
+        ),
         ([_V2_DEFINITION], ""),
     ],
     ids=[
@@ -565,6 +573,8 @@ def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
         "grammar-invalid-self-hashed",
         "version-1-projection-under-its-id",
         "extra-member",
+        "definition-with-posted-member-list",
+        "posted-member-list-in-definition",
         "not-object",
     ],
 )

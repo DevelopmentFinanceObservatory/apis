@@ -251,6 +251,9 @@ jobs:
           -q -n auto --dist worksteal --shard ${{ matrix.group }}/${{ strategy.job-total }}
           -o faulthandler_timeout=900 -o faulthandler_exit_on_timeout=true
           tests/apis tests/conformance tests/observations
+          tests/data_tools/assembler/mint/test_accept_card_descriptions.py
+          tests/platform/test_search_surface.py tests/eval/test_bank.py
+          tests/scripts/test_local_stack_v2.py tests/scripts/test_replay_v1_v2.py
 
       - name: Run tests
         # -n auto lives here rather than in [tool.pytest.ini_options] addopts

@@ -483,11 +483,12 @@ jobs:
           cp .live_durations deletion.durations
           uv run python .github/scripts/test_without_v1.py -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
             --durations-path=deletion.durations --store-durations --clean-durations \
-            tests/apis/v2 tests/apis/app/test_v2_without_v1_doors.py \
+            tests/apis/v2 tests/apis/retention tests/apis/app/test_v2_without_v1_doors.py \
             tests/apis/maintenance/test_component_takedown_live.py \
             tests/apis/presentation/store/test_share_import.py \
             tests/apis/datasets/doors/computed/test_publish_admission_middleware.py | tee v2.log
-          if grep "^SKIPPED" v2.log; then
+          if grep "^SKIPPED" v2.log \
+            | grep -vE "outside the default run; set DFO_RETENTION_EXHAUSTIVE=1|opens no transaction at step [0-9]+ it can park at before"; then
             echo "v2 tests skipped"
             exit 1
           fi

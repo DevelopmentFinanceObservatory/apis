@@ -16,21 +16,22 @@ tests/apis/app/test_v1_build_codes.py
 tests/apis/contract/test_client_contract.py
 tests/apis/datasets/_executor_doubles.py
 tests/apis/datasets/_legacy_description_doubles.py
+tests/apis/datasets/_legacy_held_io.py
 tests/apis/datasets/admission/test_legacy_background_admission.py
 tests/apis/datasets/admission/test_legacy_ledger.py
 tests/apis/datasets/admission/test_legacy_principal_grants.py
 tests/apis/datasets/admission/test_legacy_principals.py
 tests/apis/datasets/analysis/recipes/test_legacy_replay_verdict.py
-tests/apis/datasets/analysis/runner/test_analysis_rank_partition.py
 tests/apis/datasets/analysis/runner/test_legacy_analysis.py
 tests/apis/datasets/analysis/runner/test_legacy_analysis_leave_out.py
+tests/apis/datasets/analysis/runner/test_legacy_analysis_rank_partition.py
 tests/apis/datasets/analysis/runner/test_legacy_analysis_reporters_summed.py
 tests/apis/datasets/analysis/runner/test_legacy_analysis_root_pins.py
 tests/apis/datasets/analysis/runner/test_legacy_normalise_recipes.py
 tests/apis/datasets/analysis/test_derived.py
 tests/apis/datasets/doors/computed/test_analysis_door.py
 tests/apis/datasets/doors/computed/test_exports.py
-tests/apis/datasets/doors/computed/test_recipe_door.py
+tests/apis/datasets/doors/computed/test_legacy_recipe_door.py
 tests/apis/datasets/doors/computed/test_recipe_format_change.py
 tests/apis/datasets/doors/minting/test_definition_concurrency.py
 tests/apis/datasets/doors/minting/test_definition_door.py
@@ -100,8 +101,6 @@ tests/apis/datasets/serving/reads/test_serve_bounds.py
 tests/apis/datasets/serving/reads/test_serve_groupby_collapse.py
 tests/apis/datasets/serving/reads/test_serve_party_totals.py
 tests/apis/datasets/serving/reads/test_serve_reproducing_call.py
-tests/apis/datasets/test_analysis_answer_format.py
-tests/apis/datasets/test_analysis_breakdown_values.py
 tests/apis/datasets/test_analysis_cut_sums.py
 tests/apis/datasets/test_analysis_selected_codes.py
 tests/apis/datasets/test_bench_datasets_script.py
@@ -116,9 +115,10 @@ tests/apis/datasets/test_download_links.py
 tests/apis/datasets/test_download_signing_failures.py
 tests/apis/datasets/test_enrichment_rotation_reads.py
 tests/apis/datasets/test_fold_reservation.py
-tests/apis/datasets/test_frame_summed_backfill.py
 tests/apis/datasets/test_head_expectation.py
 tests/apis/datasets/test_id_grammar_refusal.py
+tests/apis/datasets/test_legacy_analysis_answer_format.py
+tests/apis/datasets/test_legacy_analysis_breakdown_values.py
 tests/apis/datasets/test_legacy_analysis_roots.py
 tests/apis/datasets/test_legacy_analysis_summed_roots.py
 tests/apis/datasets/test_legacy_enrichment_link_sites.py
@@ -134,7 +134,6 @@ tests/apis/datasets/test_legacy_surface_shutdown.py
 tests/apis/datasets/test_members_door.py
 tests/apis/datasets/test_open_ended_window_currency.py
 tests/apis/datasets/test_options_door.py
-tests/apis/datasets/test_party_kind_backfill.py
 tests/apis/datasets/test_principal_allowlist_separation.py
 tests/apis/datasets/test_process_deps.py
 tests/apis/datasets/test_refusal_wire_equivalence.py
@@ -156,7 +155,7 @@ tests/apis/datasets/versions/manifests/test_manifest_facet_warnings.py
 tests/apis/datasets/versions/storage/test_legacy_enrichment_rotation.py
 tests/apis/datasets/wire/models/test_legacy_warning_destinations.py
 tests/apis/datasets/wire/refusals/test_legacy_graph_deadline_classification.py
-tests/apis/datasets/wire/refusals/test_stored_frame1.py
+tests/apis/datasets/wire/refusals/test_legacy_stored_frame1.py
 tests/apis/datasets/wire/test_legacy_schema.py
 tests/apis/datasets/wire/test_legacy_version_record_writer.py
 tests/apis/datasets/wire/test_version_file_selector.py
@@ -202,6 +201,7 @@ tests/apis/presentation/doors/test_meta_door.py
 tests/apis/presentation/doors/test_release_door.py
 tests/apis/presentation/doors/test_render_door.py
 tests/apis/presentation/doors/test_write_token_door.py
+tests/apis/presentation/frames/test_legacy_frame_mint.py
 tests/apis/presentation/shares/test_share_data_door.py
 tests/apis/presentation/shares/test_share_slot_reads.py
 tests/apis/presentation/shares/test_shares_answer_setting.py
@@ -246,6 +246,7 @@ tests/apis/search/test_v1_membership_authority.py
 tests/apis/search/test_v1_observations_e2e_buffered_sse.py
 tests/apis/search/test_v1_observations_per_pair.py
 tests/apis/search/test_v1_observations_resolved_facets_e2e.py
+tests/apis/search/test_v1_omission_schema.py
 tests/apis/search/test_v1_options_response_cache.py
 tests/apis/search/test_v1_options_route.py
 tests/apis/search/test_v1_options_surface.py
@@ -292,4 +293,8 @@ tests/ci/test_v1_wire_gate.py
 tests/conformance/test_legacy_route_handlers_are_module_level.py
 tests/conformance/test_v1_validator_widths.py
 tests/data_tools/release/serving/test_legacy_unbound_startup.py
+tests/eval/test_v1_bank.py
 tests/observations/test_mint_live_parity.py
+tests/platform/test_v1_search_surface.py
+tests/scripts/test_local_stack_seed.py
+tests/scripts/test_v1_replay_v1_v2.py
