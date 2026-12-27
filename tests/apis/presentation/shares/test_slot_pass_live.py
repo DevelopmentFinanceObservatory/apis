@@ -20,7 +20,7 @@ import pytest
 import dfo_apis.presentation.shares.operations as share_operations
 import dfo_apis.presentation.shares.slot_pass as slot_pass
 from dfo_apis.app import DatasetsLink
-from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
 from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
@@ -32,7 +32,6 @@ from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance import slot_holds, upkeep
 from dfo_apis.maintenance.slot_holds import Reconciled, run_reconcile_slot_holds
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
-from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
 from dfo_apis.presentation.shares.slot_pass import (
     PassDeps,
     PassRun,
@@ -77,14 +76,8 @@ from tests.apis.datasets.serving.builds._support import (
     grant_for,
     publish_registered,
 )
-from tests.apis.presentation.shares.test_share_data_door import (
-    MOVED,
-    STORED,
-    Door,
-    _frame,
-    serve_door,
-    stated,
-)
+from tests.apis.presentation.shares.operation_support import ShareOperations, serving_shares
+from tests.apis.presentation.shares.support import MOVED, STORED, _frame, stated
 from tests.apis.presentation.store.conftest import SqlstateExplodingFakePresentationStore
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -637,8 +630,8 @@ def test_a_rollback_past_1008_waits_for_every_live_pass_job(world, monkeypatch):
     assert _refusals_without_1008() == []
 
 
-# Reads of a live slot, through the shares door over a fake share store, with the slot pass's
-# deps over the dataset store clone.
+# Reads of a live slot over a fake share store, with the slot pass's dependencies over the
+# dataset store clone.
 
 
 @dataclass
@@ -661,16 +654,16 @@ _RECORDED = ("claim_slot_check", "record_slot_check", "record_served", "slot_che
 
 
 @pytest.fixture
-def reads(release_registry: FakeReleaseRegistry, monkeypatch) -> Iterator[Door]:
-    """The shares door with the slot pass's deps over the dataset store clone, and a v2
+def reads(release_registry: FakeReleaseRegistry, monkeypatch) -> Iterator[ShareOperations]:
+    """Share operations with the slot pass's deps over the dataset store clone, and a v2
     version of another dataset in it. The pool has room for a write's slot locks, its keep or
     its fence, a read beside the fence and a racing settle."""
     datasets = ConnectionPool(connect=connect_live, size=4)
     try:
         store = LiveDatasetStore(connections=datasets)
         _insert_version(store, dataset_id="spec_" + "e" * 32, version_id="cv_" + "e" * 32)
-        for door in serve_door(release_registry, cors_origins=()):
-            deps = getattr(door.client.app.state, SHARES_DEPS_SLOT.name)
+        with serving_shares(release_registry) as door:
+            deps = door.deps
             deps.slot_pass = SlotDeps(
                 keeping=KeepingDeps(store=store, copies=cast("NamedCopies", None), objects={}),
                 locks=LiveDatasetStore(connections=datasets),
@@ -698,13 +691,13 @@ def test_a_block_ends_the_pass_and_leaves_each_slot_on_its_version(world: World)
 
 
 def test_a_blocked_dataset_leaves_a_share_s_card_slot_and_rows_as_they_were(reads):
-    store = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name).slot_pass.keeping.store
+    store = reads.deps.slot_pass.keeping.store
     _insert_version(store, dataset_id=_DATASET, version_id=_O)
     share_id = reads.share(reads.card(), latest=True)["id"]
 
     def answers() -> list[tuple[int, dict]]:
         shown = (
-            reads.client.get(f"/api/presentation/shares/{share_id}"),
+            reads.read(share_id),
             reads.slot_card(share_id),
             reads.data(share_id),
         )
@@ -756,10 +749,10 @@ def _insert_version(store: LiveDatasetStore, *, dataset_id: str, version_id: str
         )
 
 
-def _read_calls(door: Door, monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], tuple]:
+def _read_calls(door: ShareOperations, monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], tuple]:
     """A live share's slot data read twice and its card read once, with the calls they made,
     and what the last data read stated."""
-    deps = getattr(door.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = door.deps
     door.newest.asked.clear()
     calls = _Calls()
     for name in _RECORDED:
@@ -778,7 +771,7 @@ def _read_calls(door: Door, monkeypatch: pytest.MonkeyPatch) -> tuple[list[str],
 def test_a_v2_slot_with_the_setting_on_serves_its_stored_check_and_writes_nothing(
     reads, setting, monkeypatch
 ):
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     _insert_version(deps.slot_pass.keeping.store, dataset_id=_DATASET, version_id=_O)
     share = reads.share(reads.card(), latest=True)
     card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
@@ -821,7 +814,7 @@ def test_a_live_slot_the_pass_does_not_keep_reads_as_it_does_with_the_setting_of
     monkeypatch.setenv("DFO_V2_KEEPING", "1")
     baseline = _read_calls(reads, monkeypatch)
     monkeypatch.undo()
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     if v2_frame:
         _insert_version(deps.slot_pass.keeping.store, dataset_id=_DATASET, version_id=_O)
     monkeypatch.setenv("DFO_V2_KEEPING", "1")
@@ -1216,7 +1209,7 @@ def test_reconcile_builds_the_oldest_stale_heads_first_and_dispatches_each_as_it
 
 
 def test_a_share_write_settles_its_slots_holds_while_the_setting_is_on(reads, monkeypatch):
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     store = deps.slot_pass.keeping.store
     _insert_version(store, dataset_id=_DATASET, version_id=_O)
     with store.transaction() as tx:
@@ -1240,10 +1233,7 @@ def test_a_share_write_settles_its_slots_holds_while_the_setting_is_on(reads, mo
     card = deps.share_store.read_share(share_id=kept["id"]).slots[0].card
     check = deps.share_store.slot_check(share_id=kept["id"], slot=1, card=card)
     after_create = holds()
-    deleted = reads.client.delete(
-        f"/api/presentation/shares/{kept['id']}",
-        headers={"x-dfo-write-token": kept["write_token"]},
-    )
+    deleted = reads.delete(kept["id"], token=kept["write_token"])
 
     assert unset["id"] != kept["id"]
     assert after_create == [(f"{kept['id']}:1", _O)]
@@ -1256,7 +1246,7 @@ def test_a_share_write_settles_its_slots_holds_while_the_setting_is_on(reads, mo
 def test_a_share_on_a_card_older_than_the_head_has_its_pass_job_dispatched_by_the_door(
     reads, monkeypatch, dispatch_fails
 ):
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     store = deps.slot_pass.keeping.store
     for version_id in (_O, _A):
         _insert_version(store, dataset_id=_DATASET, version_id=version_id)
@@ -1315,11 +1305,11 @@ def _all_holds(store: LiveDatasetStore) -> list[tuple[str, str, str]]:
 
 
 @pytest.fixture
-def slot_pins(reads: Door, monkeypatch) -> LiveFrameStore:
+def slot_pins(reads: ShareOperations, monkeypatch) -> LiveFrameStore:
     """`reads` with `STORED` the head v2 version of its dataset, `DFO_V2_KEEPING` on, and the
     door's slot pins a live frame store over the clone that records no v1 version, so a slot
     the pass keeps is kept for its holder there."""
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     store = deps.slot_pass.keeping.store
     _insert_version(store, dataset_id=_DATASET, version_id=_O)
     with store.transaction() as tx:
@@ -1343,7 +1333,7 @@ def slot_pins(reads: Door, monkeypatch) -> LiveFrameStore:
 def test_a_live_share_keeps_its_slot_for_the_slot_alone_so_a_component_release_leaves_it_held(
     reads, slot_pins, monkeypatch
 ):
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     store = deps.slot_pass.keeping.store
     monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
     card = reads.card()
@@ -1352,10 +1342,7 @@ def test_a_live_share_keeps_its_slot_for_the_slot_alone_so_a_component_release_l
     created = _all_holds(store)
     slot_pins.release_pin(frame_ref=STORED, component_id=card)
     after_release = _all_holds(store)
-    deleted = reads.client.delete(
-        f"/api/presentation/shares/{share['id']}",
-        headers={"x-dfo-write-token": share["write_token"]},
-    )
+    deleted = reads.delete(share["id"], token=share["write_token"])
 
     assert created == after_release == [("share", f"{share['id']}:1", _O)]
     assert reads.frame_store.pins == ()
@@ -1369,7 +1356,7 @@ def test_a_live_share_keeps_its_slot_for_the_slot_alone_so_a_component_release_l
 def test_a_share_the_pass_does_not_keep_pins_each_card_for_its_component(
     reads, slot_pins, monkeypatch, slot_pass_on, latest
 ):
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     if slot_pass_on:
         monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
     else:
@@ -1383,7 +1370,7 @@ def test_a_share_the_pass_does_not_keep_pins_each_card_for_its_component(
 
 
 def test_a_create_that_does_not_commit_ends_the_holds_it_kept(reads, slot_pins, monkeypatch):
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
     card = reads.card()
 
@@ -1391,19 +1378,15 @@ def test_a_create_that_does_not_commit_ends_the_holds_it_kept(reads, slot_pins, 
         raise RuntimeError("the share write failed")
 
     monkeypatch.setattr(deps.share_store, "create_share", fails)
-    resp = reads.client.post(
-        "/api/presentation/shares",
-        json={"cards": [{"component_id": card, "revision": 1}], "latest": True, "kind": "card"},
-    )
-
-    assert resp.status_code == 500
+    with pytest.raises(RuntimeError, match="the share write failed"):
+        reads.share(card, latest=True)
     assert _all_holds(deps.slot_pass.keeping.store) == []
 
 
 def test_a_minted_id_already_taken_is_minted_again_and_the_taken_share_keeps_its_hold(
     reads, slot_pins, monkeypatch
 ):
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
     card = reads.card()
     taken = reads.share(card, latest=True)["id"]
@@ -1420,16 +1403,12 @@ def test_a_minted_id_already_taken_is_minted_again_and_the_taken_share_keeps_its
 
 
 def test_a_replace_keeps_a_new_slot_for_the_slot_alone(reads, slot_pins, monkeypatch):
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
     first, second = reads.card(), reads.card()
     share = reads.share(first, latest=True)
 
-    resp = reads.client.put(
-        f"/api/presentation/shares/{share['id']}",
-        json={"cards": [{"component_id": c, "revision": 1} for c in (first, second)]},
-        headers={"x-dfo-write-token": share["write_token"]},
-    )
+    resp = reads.replace(share["id"], first, second, token=share["write_token"])
 
     assert resp.status_code == 200, resp.json()
     assert reads.frame_store.pins == ()
@@ -1445,7 +1424,7 @@ def test_a_replace_keeps_an_unchanged_slot_on_the_frame_it_serves_after_its_card
     """A live slot moved from its card's version O to A, and O then expired: a replace that
     keeps the card in that slot and adds a card on a frame the pass does not keep answers 200,
     and the slot keeps A."""
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     store = deps.slot_pass.keeping.store
     monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
     first = reads.card()
@@ -1488,11 +1467,7 @@ def test_a_replace_keeps_an_unchanged_slot_on_the_frame_it_serves_after_its_card
             (_O,),
         )
 
-    resp = reads.client.put(
-        f"/api/presentation/shares/{share['id']}",
-        json={"cards": [{"component_id": c, "revision": 1} for c in (first, second)]},
-        headers={"x-dfo-write-token": share["write_token"]},
-    )
+    resp = reads.replace(share["id"], first, second, token=share["write_token"])
 
     assert resp.status_code == 200, resp.json()
     assert _all_holds(store) == [("share", f"{share['id']}:1", _A)]
@@ -1501,7 +1476,7 @@ def test_a_replace_keeps_an_unchanged_slot_on_the_frame_it_serves_after_its_card
 def test_a_settle_racing_a_create_leaves_the_new_share_its_hold(reads, slot_pins, monkeypatch):
     """A settle of a slot whose share the create has kept for and not yet written, as
     `reconcile-slot-holds` runs it, waits for the write and leaves the slot its hold."""
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
     card = reads.card()
     real = deps.share_store.create_share
@@ -1645,11 +1620,11 @@ def test_a_hold_committed_below_the_batch_after_its_read_is_still_switched(world
     _all_on(world, _A)
 
 
-def _slot_moved_to_a(reads: Door) -> tuple[dict, str, str]:
+def _slot_moved_to_a(reads: ShareOperations) -> tuple[dict, str, str]:
     """A live share on a card over O whose slot the pass moved to A, the dataset's head: the
     slot's check names A and its one hold is on A. Returns the share and its two cards'
     component ids, the second on a frame the pass does not keep."""
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     store = deps.slot_pass.keeping.store
     first = reads.card()
     second = reads.card(
@@ -1690,7 +1665,7 @@ def _slot_moved_to_a(reads: Door) -> tuple[dict, str, str]:
 def test_a_replace_keeps_the_cards_frame_when_the_frame_the_slot_serves_has_expired(
     reads, slot_pins, monkeypatch
 ):
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     store = deps.slot_pass.keeping.store
     monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
     share, first, second = _slot_moved_to_a(reads)
@@ -1702,11 +1677,7 @@ def test_a_replace_keeps_the_cards_frame_when_the_frame_the_slot_serves_has_expi
             (_A,),
         )
 
-    resp = reads.client.put(
-        f"/api/presentation/shares/{share['id']}",
-        json={"cards": [{"component_id": c, "revision": 1} for c in (first, second)]},
-        headers={"x-dfo-write-token": share["write_token"]},
-    )
+    resp = reads.replace(share["id"], first, second, token=share["write_token"])
 
     assert resp.status_code == 200, resp.json()
     held = [hold for hold in _all_holds(store) if hold[1] == f"{share['id']}:1"]
@@ -1721,7 +1692,7 @@ def test_a_replace_keeps_the_frame_a_switch_moved_the_slot_to_before_it_took_the
 ):
     """The slot pass moves the slot from O to A after the replace read the share and before
     it takes the slot's lock: the replace keeps A, the frame the slot then serves."""
-    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    deps = reads.deps
     store = deps.slot_pass.keeping.store
     monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
     first, second = (
@@ -1774,11 +1745,7 @@ def test_a_replace_keeps_the_frame_a_switch_moved_the_slot_to_before_it_took_the
 
     monkeypatch.setattr(share_operations, "lock_slot", switch_then_lock)
 
-    resp = reads.client.put(
-        f"/api/presentation/shares/{share['id']}",
-        json={"cards": [{"component_id": c, "revision": 1} for c in (first, second)]},
-        headers={"x-dfo-write-token": share["write_token"]},
-    )
+    resp = reads.replace(share["id"], first, second, token=share["write_token"])
 
     assert resp.status_code == 200, resp.json()
     assert pinned == [_A]

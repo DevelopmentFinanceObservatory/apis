@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 from fastapi import APIRouter, Response
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
@@ -118,25 +117,4 @@ def test_cache_control_public_response_carries_no_server_timing():
     resp = client.get("/api/t/public")
 
     assert resp.status_code == 200
-    assert SERVER_TIMING_HEADER not in resp.headers
-
-
-@pytest.fixture
-def _static_route_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setenv("DFO_DATASETS_SURFACE", "1")
-    monkeypatch.delenv("DFO_GRAPH_SURFACE", raising=False)
-    monkeypatch.delenv("DFO_PRESENTATION_SURFACE", raising=False)
-    from dfo_apis.app import create_app as create_deployed_app
-    from tests.apis.search.support._search_app import with_fake_search_deps
-
-    return TestClient(with_fake_search_deps(create_deployed_app()), raise_server_exceptions=False)
-
-
-def test_shared_cacheable_static_route_carries_no_server_timing(_static_route_client):
-    resp = _static_route_client.get(
-        "/api/search/json-schema", headers={"accept-encoding": "identity"}
-    )
-
-    assert resp.status_code == 200
-    assert resp.headers.get("cache-control", "").find("public") != -1
     assert SERVER_TIMING_HEADER not in resp.headers

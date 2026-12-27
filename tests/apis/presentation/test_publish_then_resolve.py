@@ -1,6 +1,4 @@
-"""Publishes a frame through the Datasets publish door and resolves cards over it through the
-Presentation write door, both doors mounted on one app over one SQLite-backed store.
-"""
+"""Publish frames through the retained import route, then draw and export their cards."""
 
 from __future__ import annotations
 
@@ -21,12 +19,15 @@ from dfo_apis.datasets.versions.storage.description_store import LiveDescription
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
+from dfo_apis.presentation.wire.reply import serialize_create_reply
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.assembler.catalogue import CatalogueRelease
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
+from dfo_data_tools.assembler.pipeline.export_component import export_component_data
+from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
@@ -64,6 +65,19 @@ _PUBLISH_BODY = {
 class _Deployment:
     client: TestClient
     artifact_store: LiveArtifactStore
+    frame_store: LiveFrameStore
+    revision_store: FakeRevisionStore
+    release_registry: FakeReleaseRegistry
+
+    def create(self, member: str, *, select: dict[str, object]) -> dict[str, object]:
+        reply = write_component(
+            intent={"type": member, "frame_ref": _FRAME_REF, "select": select},
+            frame_store=self.frame_store,
+            revision_store=self.revision_store,
+            release_registry=self.release_registry,
+        )
+        assert reply.revision == 1
+        return serialize_create_reply(reply)
 
     def publish_with_steps(self, body: dict[str, object]) -> None:
         """Publish `body`, whose record the publish door writes to the store the frame store
@@ -107,31 +121,31 @@ def deployment(release: CatalogueRelease) -> Iterator[_Deployment]:
         exception_exemplars=endpoint_exemplars((publish_door,)),
         middleware=publish_door.middleware,
     )
-    presentation = presentation_surface(
-        frame_store=LiveFrameStore(
-            snapshots=snapshot_reader,
-            artifacts=artifact_store,
-            graph=FakeGraphReader(
-                labels={
-                    "USDollar": "US Dollar",
-                    "Count_Person": "Total population",
-                    "Amount_GDP": "Nominal GDP",
-                    "Amount_ODA": "Aid",
-                    "country/ETH": "Ethiopia",
-                }
-            ),
-            reference_writer=FakeReferenceWriter(),
-            allowances=None,
-            description_reader=LiveDescriptionStore(store=store),
+    frame_store = LiveFrameStore(
+        snapshots=snapshot_reader,
+        artifacts=artifact_store,
+        graph=FakeGraphReader(
+            labels={
+                "USDollar": "US Dollar",
+                "Count_Person": "Total population",
+                "Amount_GDP": "Nominal GDP",
+                "Amount_ODA": "Aid",
+                "country/ETH": "Ethiopia",
+            }
         ),
-        revision_store=FakeRevisionStore(),
-        release_registry=FakeReleaseRegistry(release=release),
+        reference_writer=FakeReferenceWriter(),
+        allowances=None,
+        description_reader=LiveDescriptionStore(store=store),
     )
     try:
-        with TestClient(
-            create_app([datasets, presentation]), raise_server_exceptions=False
-        ) as client:
-            yield _Deployment(client=client, artifact_store=artifact_store)
+        with TestClient(create_app([datasets]), raise_server_exceptions=False) as client:
+            yield _Deployment(
+                client=client,
+                artifact_store=artifact_store,
+                frame_store=frame_store,
+                revision_store=FakeRevisionStore(),
+                release_registry=FakeReleaseRegistry(release=release),
+            )
     finally:
         store.close()
 
@@ -155,12 +169,7 @@ def test_a_published_composed_unit_frame_resolves_to_cards_naming_both_sides(
     select = {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"}
     components = {}
     for member in ("stat_card", "table", "line_chart", "bar_chart"):
-        created = deployment.client.post(
-            "/api/presentation/components",
-            json={"intent": {"type": member, "frame_ref": _FRAME_REF, "select": select}},
-        )
-        assert created.status_code == 201, created.text
-        body = created.json()
+        body = deployment.create(member, select=select)
         assert body["fact_summary"]["unit"] == _PAYLOAD_UNIT
         components[member] = body["resolved_payload"]["component"]
 
@@ -216,18 +225,7 @@ def test_a_published_composed_stat_var_names_its_series_on_every_card(deployment
 
     components = {}
     for member in ("line_chart", "stat_card", "table"):
-        created = deployment.client.post(
-            "/api/presentation/components",
-            json={
-                "intent": {
-                    "type": member,
-                    "frame_ref": _FRAME_REF,
-                    "select": {"stat_var": stat_var},
-                }
-            },
-        )
-        assert created.status_code == 201, created.text
-        components[member] = created.json()
+        components[member] = deployment.create(member, select={"stat_var": stat_var})
 
     line_chart = components["line_chart"]["resolved_payload"]["component"]
     assert [series["label"] for series in line_chart["series"]] == [label]
@@ -235,12 +233,16 @@ def test_a_published_composed_stat_var_names_its_series_on_every_card(deployment
     assert components["stat_card"]["resolved_payload"]["component"]["label"] == label
     assert [one["label"] for one in components["line_chart"]["fact_summary"]["series"]] == [label]
     table = components["table"]
-    exported = deployment.client.get(
-        f"/api/presentation/components/{table['component_id']}/revisions/{table['revision']}/data",
-        params={"format": "csv", "bundle": "false"},
+    exported = export_component_data(
+        component_id=table["component_id"],
+        revision=table["revision"],
+        format="csv",
+        bundle=False,
+        revision_store=deployment.revision_store,
+        frame_store=deployment.frame_store,
+        site_url="https://site.example",
     )
-    assert exported.status_code == 200, exported.text
-    rows = list(csv.DictReader(io.StringIO(exported.text)))
+    rows = list(csv.DictReader(io.StringIO(exported.data.decode())))
     assert [row["series"] for row in rows] == [label] * 2
     assert [row["stat_var_label"] for row in rows] == [label] * 2
 
@@ -275,18 +277,7 @@ def test_a_published_share_names_its_series_and_carries_the_percent_unit(
 
     components = {}
     for member in ("line_chart", "stat_card"):
-        created = deployment.client.post(
-            "/api/presentation/components",
-            json={
-                "intent": {
-                    "type": member,
-                    "frame_ref": _FRAME_REF,
-                    "select": {"stat_var": stat_var},
-                }
-            },
-        )
-        assert created.status_code == 201, created.text
-        components[member] = created.json()
+        components[member] = deployment.create(member, select={"stat_var": stat_var})
 
     line_chart = components["line_chart"]["resolved_payload"]["component"]
     assert [series["label"] for series in line_chart["series"]] == [label]
@@ -326,18 +317,9 @@ def test_a_composed_stat_var_beside_a_graph_one_leads_its_series_label(deploymen
 
     components = {}
     for member in ("line_chart", "table"):
-        created = deployment.client.post(
-            "/api/presentation/components",
-            json={
-                "intent": {
-                    "type": member,
-                    "frame_ref": _FRAME_REF,
-                    "select": {"stat_var": ["dcid:Amount_ODA", composed]},
-                }
-            },
-        )
-        assert created.status_code == 201, created.text
-        components[member] = created.json()["resolved_payload"]["component"]
+        components[member] = deployment.create(
+            member, select={"stat_var": ["dcid:Amount_ODA", composed]}
+        )["resolved_payload"]["component"]
 
     line_chart, table = components["line_chart"], components["table"]
     assert [series["label"] for series in line_chart["series"]] == [
@@ -384,8 +366,7 @@ def test_a_frame_whose_unit_ref_spells_a_structured_unit_s_key_is_not_stored(
     assert published.json()["code"] == "request_invalid"
     assert published.json()["pointer"] == "/rows"
 
-    view = deployment.client.get(
-        f"/api/presentation/frames/{_FRAME_REF['spec_id']}/{_FRAME_REF['content_version']}"
-    )
-    assert view.status_code == 404, view.text
+    with pytest.raises(FrameUnavailable) as unavailable:
+        deployment.frame_store.load(frame_ref=FrameRef(**_FRAME_REF))
+    assert unavailable.value.reason == "ops_unsupported"
     assert not deployment.artifact_store._client.buckets

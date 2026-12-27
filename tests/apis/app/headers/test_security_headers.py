@@ -90,19 +90,17 @@ def test_cors_preflight_carries_the_hsts_header():
 
 @pytest.fixture
 def _static_route_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setenv("DFO_DATASETS_SURFACE", "1")
+    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     monkeypatch.delenv("DFO_GRAPH_SURFACE", raising=False)
     monkeypatch.delenv("DFO_PRESENTATION_SURFACE", raising=False)
-    from dfo_apis.app import create_app as create_deployed_app
+    from dfo_apis.app import create_v2_app as create_deployed_app
     from tests.apis.search.support._search_app import with_fake_search_deps
 
     return TestClient(with_fake_search_deps(create_deployed_app()), raise_server_exceptions=False)
 
 
 def test_shared_cacheable_static_route_still_carries_the_hsts_header(_static_route_client):
-    resp = _static_route_client.get(
-        "/api/search/json-schema", headers={"accept-encoding": "identity"}
-    )
+    resp = _static_route_client.get("/v2", headers={"accept-encoding": "identity"})
 
     assert resp.status_code == 200
     assert resp.headers.get("cache-control", "").find("public") != -1

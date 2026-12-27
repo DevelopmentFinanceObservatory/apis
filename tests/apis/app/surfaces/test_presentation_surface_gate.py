@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 import dfo_apis.app as dfo_apis_app
-from dfo_apis.app import create_app, deployed_surfaces
+from dfo_apis.app import deployed_surfaces
 from search.engine.app import search_surface
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
@@ -55,12 +55,3 @@ def test_non_truthy_or_unset_value_omits_the_presentation_surface(
     else:
         monkeypatch.setenv("DFO_PRESENTATION_SURFACE", value)
     assert [s.name for s in deployed_surfaces()] == ["search"]
-
-
-def test_flag_set_mounts_the_healthz_route(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("DFO_PRESENTATION_SURFACE", "1")
-
-    # The factory loads packaged catalogue data without opening the store.
-    app = create_app()
-
-    assert "/api/presentation/healthz" in app.openapi()["paths"]

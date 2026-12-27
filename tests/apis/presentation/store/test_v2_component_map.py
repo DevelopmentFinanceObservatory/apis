@@ -17,7 +17,6 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
-from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.components import mapping, withdraw
 from dfo_apis.presentation.components.component_pass import PassDeps, switch_component
 from dfo_apis.presentation.components.withdraw import withdraw_component
@@ -27,6 +26,7 @@ from dfo_apis.presentation.store import v2_component_reads, v2_components
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
 from dfo_apis.presentation.store.revisions import LivePresentationStore
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareNotFound
+from dfo_apis.presentation.store.store_errors import PresentationStoreUnavailable
 from dfo_apis.presentation.store.v2_component_reads import (
     component_revision,
     sample_components,
@@ -49,10 +49,8 @@ from dfo_data_tools.assembler.core.write_token import (
     mint_write_token,
     write_token_digest,
 )
-from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
-from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.platform.telemetry.job_output import key_digest
-from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.test_component_retention_live import (
     _DATASET,
@@ -64,7 +62,7 @@ from tests.apis.datasets.test_component_retention_live import (
 from tests.apis.maintenance._holder_guide import holder_queries
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
 from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
-from tests.apis.presentation.store.conftest import none_withdrawn
+from tests.apis.presentation.shares.operation_support import serving_shares
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
@@ -160,20 +158,6 @@ def _share(
                 version if card_revision else None,
             ),
         )
-
-
-def _legacy_client(presentation):
-    from tests.apis.presentation.shares.test_shares_door import Allowances
-
-    surface = presentation_surface(
-        frame_store=FakeFrameStore(),
-        revision_store=FakeRevisionStore(),
-        share_store=LiveShareStore(store=presentation),
-        check_frame=none_withdrawn,
-        allowances=Allowances(limit=50),
-        caller_settings=CallerSettings(),
-    )
-    return TestClient(create_app([surface]))
 
 
 def draws_alike(*_, **__):
@@ -1521,9 +1505,8 @@ def test_mapped_withdrawal_closes_original_share_and_slot_reads(
     assert page is not None and slot is not None
     legacy_holder = slot_holder(old_id, 1)
     keeping.keep(store, copies, version_id=_DERIVED, holder=legacy_holder)
-    with _legacy_client(presentation) as v1:
-        v1_path = f"/api/presentation/shares/{old_id}"
-        assert v1.get(v1_path).status_code == 200
+    with serving_shares(share_store=LiveShareStore(store=presentation)) as original:
+        assert original.read(old_id).status_code == 200
         if admin:
             assert withdraw_component(
                 presentation=presentation,
@@ -1542,8 +1525,9 @@ def test_mapped_withdrawal_closes_original_share_and_slot_reads(
             deleted = client.delete(path, headers={**headers, "If-Match": etag})
             assert deleted.status_code == 200, deleted.text
             assert client.delete(path, headers={**headers, "If-Match": etag}).status_code == 200
-        for route in ("", "/slots/1", "/slots/1/data", "/history"):
-            assert v1.get(v1_path + route).status_code == 404, route
+        for read in (original.read, original.slot_card, original.data, original.history):
+            with pytest.raises(ShareNotFound):
+                read(old_id)
     client = _client(presentation)
     assert client.get(f"/v2/components/{slot}").status_code == 410
     alias = client.get(f"/v2/components/{old_id}", follow_redirects=False)
@@ -2154,18 +2138,18 @@ def test_legacy_delete_withdraws_stale_page_and_live_slot_before_the_mapper(
     def interrupt(*args, **kwargs):
         raise RuntimeError("interrupted during tombstone")
 
-    with _legacy_client(presentation) as v1:
-        v1_path = f"/api/presentation/shares/{legacy_id}"
+    with serving_shares(share_store=LiveShareStore(store=presentation)) as original:
         with monkeypatch.context() as patch:
             patch.setattr(v2_components, "_record_legacy_slot_withdrawals", interrupt)
-            refused = v1.delete(v1_path, headers={"x-dfo-write-token": token})
-        assert refused.status_code == 503
-        assert v1.get(v1_path).status_code == 200
+            with pytest.raises(PresentationStoreUnavailable):
+                original.delete(legacy_id, token=token)
+        assert original.read(legacy_id).status_code == 200
         assert client.get(f"/v2/components/{page}").status_code == 200
-        deleted = v1.delete(v1_path, headers={"x-dfo-write-token": token})
+        deleted = original.delete(legacy_id, token=token)
         assert deleted.status_code == 204, deleted.text
-        assert v1.get(v1_path).status_code == 404
-        assert v1.delete(v1_path, headers={"x-dfo-write-token": token}).status_code == 204
+        with pytest.raises(ShareNotFound):
+            original.read(legacy_id)
+        assert original.delete(legacy_id, token=token).status_code == 204
 
     for url in (
         f"/v2/components/{page}",
@@ -2263,15 +2247,11 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
                 lambda *args: None,
             )
             patch.setattr(v2_components, "record_legacy_snapshot_slots", lambda *args: None)
-        with _legacy_client(presentation) as v1:
-            v1_path = f"/api/presentation/shares/{legacy_id}"
-            response = v1.post(
-                v1_path + "/snapshot",
-                headers={"x-dfo-write-token": token, "x-forwarded-for": "203.0.113.42"},
-            )
+        with serving_shares(share_store=LiveShareStore(store=presentation)) as original:
+            response = original.snapshot(legacy_id, token=token)
             assert response.status_code == 200, response.text
             assert response.json()["revision"] == 2 and response.json()["latest"] is False
-            assert v1.get(v1_path).json()["mode"] == "snapshot"
+            assert original.read(legacy_id).json()["mode"] == "snapshot"
         if missed:
             assert _map(presentation, store, copies).deferred == 0
             assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None

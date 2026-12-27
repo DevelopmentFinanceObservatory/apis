@@ -30,8 +30,6 @@ from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.execution.definition import resolve_spec_requests
-from dfo_apis.datasets.execution.definition_inventory import ROUTE_EXCEPTION_EXEMPLARS
-from dfo_apis.datasets.execution.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
@@ -43,6 +41,7 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     legacy_build_definition,
 )
 from dfo_apis.datasets.serving.heads.kinds import spec_id
+from dfo_apis.datasets.serving.heads.kinds.spec_id import WindowOverCap
 from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -63,6 +62,8 @@ from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
 from dfo_apis.search.models.spec.spec_id import mint_identity
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database import definition_rows
@@ -90,7 +91,7 @@ from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS
 from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
@@ -3093,23 +3094,36 @@ def test_a_failed_job_renders_its_problem_from_the_registry(store, tmp_path):
     assert again.json()["id"] != job["id"]
 
 
-def _exemplar(name: str) -> BaseException:
-    exemplars = (*MINT_EXCEPTION_EXEMPLARS, *ROUTE_EXCEPTION_EXEMPLARS["datasets.definition"])
-    return next(exc for exc in exemplars if type(exc).__name__ == name)
-
-
 @pytest.mark.parametrize(
-    ("exemplar", "status", "code", "pointer"),
+    ("exc", "status", "code", "pointer"),
     [
-        ("WindowOverCap", 400, "request_invalid", "/input/scope/window"),
-        ("GraphDeadlineExceededError", 504, "deadline_exceeded", None),
+        pytest.param(
+            WindowOverCap(
+                pointer="/input/scope/window",
+                start_year=1960,
+                end_year=2060,
+                too_long=WindowTooLong(
+                    read=TimeWindow(start_year=1960, end_year=2060),
+                    years=101,
+                    cap=80,
+                    first_year=1960,
+                    last_year=2087,
+                ),
+            ),
+            400,
+            "request_invalid",
+            "/input/scope/window",
+            id="window",
+        ),
+        pytest.param(
+            GraphDeadlineExceededError("deadline"), 504, "deadline_exceeded", None, id="graph"
+        ),
     ],
 )
 def test_a_refused_inline_build_answers_route_8_and_route_12_with_one_problem(
-    store, tmp_path, monkeypatch, exemplar, status, code, pointer
+    store, tmp_path, monkeypatch, exc, status, code, pointer
 ):
     rig = _rig(store, tmp_path)
-    exc = _exemplar(exemplar)
 
     def refuse(**_kwargs):
         raise exc

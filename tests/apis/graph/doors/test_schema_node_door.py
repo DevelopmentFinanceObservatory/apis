@@ -28,7 +28,7 @@ from dfo_data_tools.datacommons.graph.wire.records import (
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from tests.apis.graph.conftest import make_client
+from tests.apis.graph.doors.support import make_client
 from tests.apis.graph.schema.test_node_view import ARCS, BASE, NAMES, PROVENANCES, FakeGraph
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 

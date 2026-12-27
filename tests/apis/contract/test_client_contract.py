@@ -15,8 +15,7 @@ it, and the code registry the app serves:
   route to none in `Surface.registry_endpoints`;
 - every strict required member stays required and admits no null, and every strict enum value
   stays admitted;
-- every `actions.json` code is an active registry code;
-- the role-keys rule's frame party columns are `ROLE_AXES`.
+- expanding the served rendering defaults preserves party cuts.
 
 A synthetic scenario edits a recorded one to test a client's handling of a malformed answer, and
 a `url` exchange fetches from storage, so neither is checked here.
@@ -25,15 +24,13 @@ a `url` exchange fetches from storage, so neither is checked here.
 from __future__ import annotations
 
 import re
-import tomllib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
 import pytest
-from dfo_client_contract import actions, rule, scenarios, strict_fields
+from dfo_client_contract import scenarios, strict_fields
 from dfo_spec_kit.registry import REGISTRY
 from fastapi.routing import APIRoute
 from jsonschema import Draft202012Validator
@@ -47,7 +44,6 @@ import dfo_apis.app as dfo_apis_app
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering
 from dfo_apis.datasets.analysis.runner.requests import _RefRendering
 from dfo_apis.datasets.models.options import MintOptions
-from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from dfo_data_tools.platform.web.app import Surface
 
 # The deployed composition's surface flags, as the capture tool sets them.
@@ -65,7 +61,6 @@ _MESSAGE_LIMIT = 300
 _CONVERTER_SUFFIX_RE = re.compile(r"\{([^:}]+):[^}]+\}")
 
 _RECORDED = [s for s in scenarios() if s["origin"]["kind"] == "recorded"]
-_PYPROJECT = Path(__file__).resolve().parents[3] / "pyproject.toml"
 
 
 @dataclass(frozen=True)
@@ -356,28 +351,3 @@ def test_a_cut_filled_with_schema_defaults_still_validates(
         "_RefRendering": _RefRendering,
     }
     assert models[model].model_validate(filled).without_party_totals is True
-
-
-def test_every_action_names_an_active_registry_code():
-    codes = [row["code"] for row in actions()["codes"]]
-    assert codes
-    assert [code for code in codes if not _is_active(code)] == []
-
-
-def test_spec_kit_dependencies_are_workspace_members():
-    sources = tomllib.loads(_PYPROJECT.read_text())["tool"]["uv"]["sources"]
-    for name in (
-        "dfo-spec-kit",
-        "dfo-spec-kit-client-contract",
-        "dfo-spec-kit-components",
-        "dfo-spec-kit-descriptions",
-        "dfo-spec-kit-frame-grammar",
-        "dfo-spec-kit-provenance-docs",
-    ):
-        assert sources[name] == {"workspace": True}
-
-
-def test_the_role_keys_columns_are_the_role_axes():
-    """The client contract's frame party columns of each role key are the columns `ROLE_AXES`
-    maps to a caller key: the same columns, each under the same key."""
-    assert rule("role-keys")["columns"] == ROLE_AXES

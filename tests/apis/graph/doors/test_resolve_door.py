@@ -30,12 +30,8 @@ from dfo_data_tools.indexes.entity_resolution.types import (
     Resolved,
 )
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
-from tests.apis.graph.conftest import (
-    FakeGraphNodeReader,
-    make_client,
-    make_resolver,
-    send_past_a_full_pool,
-)
+from tests.apis.graph.conftest import FakeGraphNodeReader, make_resolver
+from tests.apis.graph.doors.support import make_client, send_past_a_full_pool
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
 

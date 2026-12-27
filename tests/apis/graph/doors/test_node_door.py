@@ -20,12 +20,8 @@ from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, 
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from tests.apis.graph.conftest import (
-    FakeGraphNodeReader,
-    make_client,
-    send_past_a_full_pool,
-    wait_until,
-)
+from tests.apis.graph.conftest import FakeGraphNodeReader, wait_until
+from tests.apis.graph.doors.support import make_client, send_past_a_full_pool
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

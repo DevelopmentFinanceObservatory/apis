@@ -6,7 +6,7 @@ import pytest
 
 from dfo_apis.datasets.runtime.v2_serving import keeping_enabled
 from dfo_apis.datasets.serving.builds.permanent_bytes import PermanentBytesSettings
-from dfo_apis.presentation.shares.door import answer_shares_enabled
+from dfo_apis.presentation.shares.operations import answer_shares_enabled
 from dfo_apis.search.runtime.response_cache import reduced_cache_layers
 from dfo_apis.stores.database.component_live import ComponentWriteSettings, scheduling_enabled
 from dfo_apis.stores.specs.runtime import IdentitySettings

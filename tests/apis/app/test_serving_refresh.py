@@ -461,7 +461,9 @@ def test_a_sigterm_lets_the_held_call_go_and_a_request_finish(tmp_path, slow_req
     match = re.search(r"^CMD exec uvicorn (.+)$", dockerfile, re.MULTILINE)
     assert match is not None
     command = shlex.split(match[1].replace("${PORT}", str(port)))
-    command[command.index("dfo_apis.app:create_app")] = "held:create_app"
+    factory = command.index("--factory") + 1
+    assert command[factory] in {"dfo_apis.app:create_app", "dfo_apis.app:create_v2_app"}
+    command[factory] = "held:create_app"
     command[command.index("/app/log-config.json")] = str(root / "log-config.json")
     log = tmp_path / "server.log"
     with log.open("w") as output:

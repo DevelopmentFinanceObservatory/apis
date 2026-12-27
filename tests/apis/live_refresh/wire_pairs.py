@@ -48,8 +48,8 @@ from tests.apis.live_refresh.composed_app import (
     ComposedApp,
     compose,
     derived_publish_body,
-    offline_services,
 )
+from tests.apis.offline_services import offline_services
 
 WIRE_PAIRS_PATH = Path(__file__).with_name("wire_pairs.json")
 

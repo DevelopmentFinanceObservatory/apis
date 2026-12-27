@@ -47,7 +47,7 @@ def test_worker_surface_truthy_values(monkeypatch: pytest.MonkeyPatch, value: st
 
 
 def test_api_app_documents_no_internal_routes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With the worker flag unset, Search mounts and OpenAPI lists no internal route."""
+    """The ordinary app exposes its code registry and omits internal routes."""
     from search.engine.app import search_surface
     from tests.apis.search.support._fake_sdmx import FakeSdmxClient
     from tests.fixtures import FakeGraph, FakeLLM
@@ -63,7 +63,7 @@ def test_api_app_documents_no_internal_routes(monkeypatch: pytest.MonkeyPatch) -
 
     paths = _route_paths(app)
     assert not any(path.startswith("/internal/") for path in paths)
-    assert any(path.startswith("/api/search") for path in paths)
+    assert "/codes/{code}" in paths
 
 
 def test_worker_surface_falsy_value_composes_the_ordinary_app(
@@ -85,7 +85,7 @@ def test_worker_surface_falsy_value_composes_the_ordinary_app(
 
     paths = _route_paths(app)
     assert "/internal/datasets/operations/{operation_id}/run" not in paths
-    assert any(path.startswith("/api/search") for path in paths)
+    assert "/codes/{code}" in paths
 
 
 def test_the_worker_registers_and_closes_both_pass_runners(

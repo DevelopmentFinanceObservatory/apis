@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from dfo_apis.presentation.wire.models import (
+from dfo_apis.presentation.doors.models import (
     CapabilitiesResponse,
     ComponentReadResponse,
     ConvertedUnitModel,

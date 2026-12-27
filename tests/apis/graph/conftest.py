@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-import contextvars
-import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Literal
 
-import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.graph.app import graph_surface
-from dfo_apis.graph.operations.schema_search import IndicatorResolver
 from dfo_apis.graph.reader import NodeArcsByDcid
 from dfo_apis.graph.reads.code_lookup import CodeIndexCodes
-from dfo_apis.graph.schema.node_view import NodeViewReader
-from dfo_apis.graph.schema.un_terms import UnTermsReader
+from dfo_apis.graph.reads.deps import GraphDepsCell
+from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 from dfo_data_tools.datacommons.graph.wire.records import (
     ArcSubject,
     ArcSubjectPage,
@@ -29,9 +26,6 @@ from dfo_data_tools.datacommons.graph.wire.records import (
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
-from dfo_data_tools.materialise.facets.facet_profile import ProfileGraphReader
-from dfo_data_tools.materialise.reads.place_scope import AvailabilityReader
-from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.web.app import create_app
 
 
@@ -287,76 +281,43 @@ def _wire_entries(subjects: Iterable[ArcSubject]) -> list[dict]:
     return entries
 
 
-def make_app(
-    *,
-    graph: FakeGraphNodeReader | None = None,
-    resolver: EntityResolver | None = None,
-    node_pool_size: int | None = None,
-    coverage: object | None = None,
-    profile_graph: ProfileGraphReader | None = None,
-    availability: AvailabilityReader | None = None,
-    un_graph: UnTermsReader | None = None,
-    un_generation: GenerationProvider | None = None,
-    view_graph: NodeViewReader | None = None,
-    un_view_graph: NodeViewReader | None = None,
-    indicators: IndicatorResolver | None = None,
-) -> FastAPI:
-    if graph is None:
-        graph = FakeGraphNodeReader()
-    return create_app(
-        [
-            graph_surface(
-                graph=graph,
-                resolver=resolver,
-                node_pool_size=node_pool_size,
-                coverage=coverage,
-                profile_graph=profile_graph,
-                availability=availability,
-                un_graph=un_graph,
-                un_generation=un_generation,
-                view_graph=view_graph,
-                un_view_graph=un_view_graph,
-                indicators=indicators,
-            )
-        ]
-    )
+GRAPH_REFRESH_PRINCIPAL = "graph-fixture-refresh"
+GRAPH_REFRESH_HEADERS = {"x-dfo-principal": GRAPH_REFRESH_PRINCIPAL}
 
 
-def make_client(
-    *,
-    graph: FakeGraphNodeReader | None = None,
-    resolver: EntityResolver | None = None,
-    node_pool_size: int | None = None,
-    coverage: object | None = None,
-    profile_graph: ProfileGraphReader | None = None,
-    availability: AvailabilityReader | None = None,
-    un_graph: UnTermsReader | None = None,
-    un_generation: GenerationProvider | None = None,
-    view_graph: NodeViewReader | None = None,
-    un_view_graph: NodeViewReader | None = None,
-    indicators: IndicatorResolver | None = None,
-) -> TestClient:
-    return TestClient(
-        make_app(
-            graph=graph,
-            resolver=resolver,
-            node_pool_size=node_pool_size,
-            coverage=coverage,
-            profile_graph=profile_graph,
-            availability=availability,
-            un_graph=un_graph,
-            un_generation=un_generation,
-            view_graph=view_graph,
-            un_view_graph=un_view_graph,
-            indicators=indicators,
+def native_graph_app(**surface_options: object) -> FastAPI:
+    """Use the production Graph lifecycle and mount the native routes on its cell."""
+    cell = GraphDepsCell()
+    outer = create_app([graph_surface(with_doors=False, deps_cell=cell, **surface_options)])
+    mount_v2(
+        outer,
+        build_v2_app(
+            [RouteGroup.GRAPH],
+            graph_deps=cell,
+            read_principals=Principals(
+                header="x-dfo-principal", secrets=((GRAPH_REFRESH_PRINCIPAL, Grant.refresh),)
+            ),
         ),
+    )
+    return outer
+
+
+def native_graph_client(**surface_options: object) -> TestClient:
+    """Use a fake reader unless a test has supplied one, with real first-party admission."""
+    surface_options.setdefault("graph", FakeGraphNodeReader())
+    return TestClient(
+        native_graph_app(**surface_options),
+        headers=GRAPH_REFRESH_HEADERS,
         raise_server_exceptions=False,
     )
 
 
-def queued_dcp_reads(client: TestClient) -> int:
-    """Count the reads waiting for a worker in the running surface's DCP-read executor."""
-    return client.app.state.graph_deps.dcp_executor._work_queue.qsize()
+@pytest.fixture
+def mount_native_graph(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Select authenticated Graph reads for tests of the composed factory."""
+    monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
+    monkeypatch.setenv("DFO_V2_MOUNT_GRAPH", "true")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", GRAPH_REFRESH_PRINCIPAL)
 
 
 def wait_until(condition: Callable[[], bool], *, timeout: float = 5.0) -> None:
@@ -364,33 +325,3 @@ def wait_until(condition: Callable[[], bool], *, timeout: float = 5.0) -> None:
     while not condition():
         assert time.monotonic() < deadline, "condition still false after the timeout"
         time.sleep(0.01)
-
-
-def send_past_a_full_pool(
-    client: TestClient,
-    send: Callable[[], httpx.Response],
-    *,
-    entered: threading.Event,
-    release: threading.Event,
-) -> list[httpx.Response]:
-    """Send two concurrent requests through a one-worker pool whose reader blocks on `release`.
-
-    The first request's read takes the worker. Once the second request is queued behind it,
-    or has already answered, release the reader and return both responses in send order.
-    """
-    responses: list[httpx.Response | None] = [None, None]
-
-    def send_into(slot: int) -> None:
-        responses[slot] = send()
-
-    first = threading.Thread(target=contextvars.copy_context().run, args=(send_into, 0))
-    first.start()
-    assert entered.wait(timeout=5.0), "the first request never reached the blocking read"
-    second = threading.Thread(target=contextvars.copy_context().run, args=(send_into, 1))
-    second.start()
-    wait_until(lambda: queued_dcp_reads(client) == 1 or responses[1] is not None)
-    release.set()
-    first.join(timeout=5.0)
-    second.join(timeout=5.0)
-    assert all(response is not None for response in responses), "a request never returned"
-    return [response for response in responses if response is not None]

@@ -23,7 +23,7 @@ from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, In
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from tests.apis.graph.conftest import FakeGraphNodeReader, make_client, wait_until
+from tests.apis.graph.conftest import FakeGraphNodeReader, native_graph_client, wait_until
 from tests.data_tools.materialise._ledger import (
     LEDGER,
     MEMBERS,
@@ -38,7 +38,7 @@ pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
 
 _CRS = "provenance/CRS"
 _DAC = "provenance/DAC1"
-_ROUTE = "/api/graph/schema/usage"
+_ROUTE = "/internal/graph/schema/usage"
 _IDENTITY = {"Accept-Encoding": "identity"}
 
 _STAMP = IndexStamp(
@@ -325,7 +325,9 @@ def test_the_route_labels_each_provenance_from_one_confirmed_node_read() -> None
     provenances = sorted(get_index().variables_by_provenance)
     graph = _LabelledReader(provenances[0])
 
-    with make_client(graph=graph, coverage=_FakeCoverage(_coverage_of("Percent"))) as client:
+    with native_graph_client(
+        graph=graph, coverage=_FakeCoverage(_coverage_of("Percent"))
+    ) as client:
         response = client.get(_ROUTE, headers=_IDENTITY)
 
     assert response.status_code == 200, response.text
@@ -345,58 +347,6 @@ class _FailingReader(FakeGraphNodeReader):
         raise self.error
 
 
-@pytest.mark.parametrize(
-    ("error", "status", "code"),
-    [
-        pytest.param(
-            GraphReadError("unavailable", upstream_status=503),
-            503,
-            "service_unavailable",
-            id="read-error",
-        ),
-        pytest.param(
-            GraphReadError("bad request", upstream_status=400),
-            502,
-            "upstream_error",
-            id="upstream-4xx",
-        ),
-    ],
-)
-def test_a_failed_node_read_answers_the_read_problem_and_is_not_kept(
-    error: GraphReadError, status: int, code: str
-) -> None:
-    graph = _FailingReader(error)
-
-    with make_client(graph=graph, coverage=_FakeCoverage(_coverage_of("CurrencyUSD"))) as client:
-        responses = [client.get(_ROUTE, headers=_IDENTITY) for _ in range(2)]
-
-    for response in responses:
-        assert response.status_code == status, response.text
-        assert response.json()["code"] == code
-        assert response.json()["retryable"] is True
-    assert graph.calls["node_arcs_many"] == 2
-
-
-def test_the_route_answers_from_the_indexes_with_an_etag() -> None:
-    graph = FakeGraphNodeReader()
-    coverage = _FakeCoverage(_coverage_of("CurrencyUSD"))
-
-    with make_client(graph=graph, coverage=coverage) as client:
-        first = client.get(_ROUTE, headers=_IDENTITY)
-        etag = first.headers["ETag"]
-        again = client.get(_ROUTE, headers={**_IDENTITY, "If-None-Match": etag})
-        gzipped = client.get(_ROUTE, headers={"Accept-Encoding": "gzip"})
-
-    assert first.status_code == 200, first.text
-    assert first.headers["Cache-Control"].startswith("public, max-age=")
-    assert again.status_code == 304
-    assert again.headers["ETag"] == etag
-    assert gzipped.headers["Content-Encoding"] == "gzip"
-    assert gzipped.json() == first.json()
-    assert ["CurrencyUSD"] in _units(first)
-    assert graph.calls["node_arcs_many"] == 1
-
-
 def test_the_body_is_built_once_per_coverage_build(monkeypatch: pytest.MonkeyPatch) -> None:
     builds: list[object] = []
     real = schema_door.build_usage
@@ -408,7 +358,7 @@ def test_the_body_is_built_once_per_coverage_build(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(schema_door, "build_usage", counted)
     coverage = _FakeCoverage(_coverage_of("CurrencyUSD"))
 
-    with make_client(coverage=coverage) as client:
+    with native_graph_client(coverage=coverage) as client:
         first = client.get(_ROUTE, headers=_IDENTITY)
         repeat = client.get(_ROUTE, headers=_IDENTITY)
         coverage.build = _coverage_of("CurrencyEUR")
@@ -447,7 +397,7 @@ def test_a_request_refreshes_a_stale_generation_before_it_reads_the_cache(
 
     monkeypatch.setattr(schema_door, "build_usage", counted)
 
-    with make_client(coverage=_FakeCoverage(_coverage_of("CurrencyUSD"))) as client:
+    with native_graph_client(coverage=_FakeCoverage(_coverage_of("CurrencyUSD"))) as client:
         first = client.get(_ROUTE, headers=_IDENTITY)
         generation.pending = "gen-b"
         second = client.get(_ROUTE, headers=_IDENTITY)
@@ -471,7 +421,7 @@ def test_a_miss_builds_the_body_off_the_event_loop(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(schema_door, "build_usage", recorded)
 
-    with make_client(coverage=_FakeCoverage(_coverage_of("CurrencyUSD"))) as client:
+    with native_graph_client(coverage=_FakeCoverage(_coverage_of("CurrencyUSD"))) as client:
         response = client.get(_ROUTE, headers=_IDENTITY)
 
     assert response.status_code == 200, response.text
@@ -493,7 +443,7 @@ def test_concurrent_first_requests_share_one_build(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(schema_door, "build_usage", blocked)
     responses: list[int] = []
 
-    with make_client(coverage=_FakeCoverage(_coverage_of("CurrencyUSD"))) as client:
+    with native_graph_client(coverage=_FakeCoverage(_coverage_of("CurrencyUSD"))) as client:
         cache = client.app.state.graph_deps.dataset_usage
 
         def send() -> None:
@@ -511,33 +461,6 @@ def test_concurrent_first_requests_share_one_build(monkeypatch: pytest.MonkeyPat
 
     assert responses == [200, 200]
     assert len(builds) == 1
-
-
-def test_a_build_slower_than_the_request_answers_503_with_retry_after(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    release = threading.Event()
-    real = schema_door.build_usage
-
-    def blocked(**kwargs):
-        release.wait(timeout=5.0)
-        return real(**kwargs)
-
-    monkeypatch.setattr(schema_door, "build_usage", blocked)
-    monkeypatch.setattr(schema_door, "GRAPH_NODE_TIMEOUT_SECONDS", 0.2)
-
-    with make_client(coverage=_FakeCoverage(_coverage_of("CurrencyUSD"))) as client:
-        pending = client.get(_ROUTE, headers=_IDENTITY)
-        release.set()
-        cache = client.app.state.graph_deps.dataset_usage
-        wait_until(lambda: dict(cache.stats())["entries"] == 1)
-        landed = client.get(_ROUTE, headers=_IDENTITY)
-
-    assert pending.status_code == 503, pending.text
-    assert pending.json()["code"] == "service_unavailable"
-    assert pending.json()["retryable"] is True
-    assert pending.headers["Retry-After"] == "5"
-    assert landed.status_code == 200, landed.text
 
 
 def test_shape_fields_are_five_tuple_fields_and_statvar_row_attributes() -> None:

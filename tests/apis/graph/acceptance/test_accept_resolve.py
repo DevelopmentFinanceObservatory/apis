@@ -14,7 +14,8 @@ import pytest
 import dfo_data_tools.indexes.entity_resolution.resolver as resolver_module
 from dfo_apis.graph.operations.node import NODE_MEMBERSHIP_SLOT
 from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION
-from tests.apis.graph.conftest import FakeGraphNodeReader, make_client, make_resolver
+from tests.apis.graph.conftest import FakeGraphNodeReader, make_resolver
+from tests.apis.graph.doors.support import make_client
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
 

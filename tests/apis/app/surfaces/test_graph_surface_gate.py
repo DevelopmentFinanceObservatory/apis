@@ -11,9 +11,10 @@ import sys
 import pytest
 
 import dfo_apis.app as dfo_apis_app
-from dfo_apis.app import all_surfaces, create_app, deployed_surfaces
+from dfo_apis.app import all_surfaces, deployed_surfaces
 from search.engine.app import search_surface
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.v2.support import WITH_V1
 from tests.fixtures import FakeGraph, FakeLLM
 
 
@@ -83,7 +84,7 @@ def test_all_surfaces_always_includes_graph_regardless_of_the_flag() -> None:
         "datasets",
         "graph",
         "presentation",
-        "skills",
+        *(["skills"] if WITH_V1 else []),
     ]
 
 
@@ -107,28 +108,6 @@ def test_flag_unset_never_imports_graph_api() -> None:
         assert not leaked, f"deployed_surfaces() with the flag unset pulled in: {leaked}"
     finally:
         sys.modules.update(removed)
-
-
-@pytest.mark.parametrize(
-    "path",
-    (
-        pytest.param("/api/graph/healthz", id="healthz"),
-        pytest.param("/api/graph/capabilities", id="capabilities"),
-    ),
-)
-def test_flag_set_mounts_the_graph_route(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
-    monkeypatch.setenv("DFO_GRAPH_SURFACE", "1")
-
-    # The graph client opens during lifespan, after route construction.
-    app = create_app()
-
-    assert path in app.openapi()["paths"]
-
-
-def test_unset_omits_the_graph_capabilities_route():
-    app = create_app()
-
-    assert "/api/graph/capabilities" not in app.openapi()["paths"]
 
 
 @pytest.mark.usefixtures("published_catalogue_uri")

@@ -13,13 +13,8 @@ import dfo_apis.presentation.shares.operations as shares_operations
 from dfo_apis.presentation.reads.newest_frames import NewestPending
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable, ResolvedFrame
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
-from tests.apis.presentation.shares.test_share_data_door import (
-    MOVED,
-    STORED,
-    Door,
-    serve_door,
-    stated,
-)
+from tests.apis.presentation.shares.support import MOVED, STORED, stated
+from tests.apis.presentation.shares.test_share_data_door import Door, serve_door
 
 _OTHER_ORIGIN = {"origin": "https://news.example"}
 

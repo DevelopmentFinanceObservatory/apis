@@ -34,7 +34,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.presentation.frames.pins import PRESENTATION_PIN_REFERENCE_KIND
 from dfo_apis.presentation.reads.newest_frames import FRESHNESS_WINDOW
-from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
+from dfo_apis.presentation.shares.operations import SHARES_DEPS_SLOT
 from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
 from tests.apis.live_refresh.composed_app import (
     DATASET,
@@ -43,11 +43,11 @@ from tests.apis.live_refresh.composed_app import (
     INITIAL_YEARS,
     MEMBER_B,
     RECIPIENTS,
-    STARTUP_ENV,
     ComposedApp,
     compose,
     initial_value,
 )
+from tests.apis.offline_services import STARTUP_ENV
 
 if TYPE_CHECKING:
     # `starlette.testclient` answers with httpx2's responses when httpx2 is installed.

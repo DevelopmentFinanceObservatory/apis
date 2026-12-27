@@ -12,11 +12,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_apis.app as dfo_apis_app
-from dfo_apis.app import all_surfaces, create_app, deployed_surfaces
+from dfo_apis.app import all_surfaces, create_app, create_v2_app, deployed_surfaces
 from dfo_apis.stores.database.capped_place_lists import CappedPlaceLists
 from dfo_data_tools.materialise.reads.place_scope import passed_caps
 from search.engine.app import search_surface
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.v2.support import WITH_V1
 from tests.fixtures import FakeGraph, FakeLLM
 
 _SURFACE_GATE_ENVIRONMENT_VARIABLES = (
@@ -143,7 +144,7 @@ def test_all_surfaces_always_includes_datasets_regardless_of_the_flag(
         "datasets",
         "graph",
         "presentation",
-        "skills",
+        *(["skills"] if WITH_V1 else []),
     ]
 
 
@@ -195,9 +196,10 @@ def test_flag_unset_app_starts_without_dataset_store_runtime_env(
     monkeypatch.delenv("DFO_DATASETS_SURFACE", raising=False)
     monkeypatch.delenv("DATASET_STORE_RUNTIME_DB_USER", raising=False)
 
-    app = create_app()
+    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
+    app = create_v2_app()
     with TestClient(app) as client:
-        resp = client.get("/api/search/healthz")
+        resp = client.get("/v2")
         assert resp.status_code == 200
     unchecked = [m for m in caplog.messages if m.startswith("withdrawn_datasets_unchecked")]
     assert len(unchecked) == 1
@@ -214,15 +216,6 @@ def test_search_shares_the_series_whose_lists_passed_the_cap_where_it_has_a_stor
     with TestClient(create_app()):
         assert isinstance(passed_caps(), CappedPlaceLists)
     assert passed_caps() is None
-
-
-def test_flag_set_mounts_the_register_door_route(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("DFO_DATASETS_SURFACE", "1")
-
-    # The store opens during lifespan, after route construction.
-    app = create_app()
-
-    assert "/api/datasets/register" in app.openapi()["paths"]
 
 
 @pytest.mark.parametrize(

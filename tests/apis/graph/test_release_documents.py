@@ -16,13 +16,12 @@ from dfo_data_tools.datacommons.graph.wire.records import ArcSubject
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from dfo_data_tools.platform.web.app import create_app
-from tests.apis.graph.conftest import FakeUnGraph
-from tests.apis.graph.doors.test_schema_door import _Graph
+from tests.apis.graph.conftest import GRAPH_REFRESH_HEADERS, FakeUnGraph, native_graph_app
+from tests.apis.graph.schema_fixture import SimpleSchemaReader
 from tests.search_catalogue.support import origin_snapshot
 
 
-class _Reader(_Graph):
+class _Reader(SimpleSchemaReader):
     def un_graph(self):
         return FakeUnGraph(
             {
@@ -30,6 +29,9 @@ class _Reader(_Graph):
                 for key in ("Class", "Property")
             }
         )
+
+    def observation_facets_batch(self, *args, **kwargs):
+        raise AssertionError("document requests ask for no observations")
 
     def mixer_graph(self):
         return self
@@ -64,25 +66,28 @@ def test_first_request_reads_published_documents(release) -> None:
     root, _, reader = release
     documents.prepare(root, current_release().loaded)()
     expected = documents._read(root)
-    with TestClient(create_app([surface.graph_surface(warm_before_ready=True)])) as client:
-        assert client.get("/api/graph/schema").json() == expected.model.document.model_dump(
-            mode="json"
-        )
-        assert client.get("/api/graph/schema/terms").json() == expected.model.terms.model_dump(
-            mode="json"
-        )
-        assert client.get("/api/graph/schema/usage").json() == expected.usage.model_dump(
-            mode="json"
-        )
+    with TestClient(native_graph_app(warm_before_ready=True)) as client:
+        assert client.get(
+            "/internal/graph/schema", headers=GRAPH_REFRESH_HEADERS
+        ).json() == expected.model.document.model_dump(mode="json")
+        assert client.get(
+            "/internal/graph/schema/terms", headers=GRAPH_REFRESH_HEADERS
+        ).json() == expected.model.terms.model_dump(mode="json")
+        assert client.get(
+            "/internal/graph/schema/usage", headers=GRAPH_REFRESH_HEADERS
+        ).json() == expected.usage.model_dump(mode="json")
         for name, usage in expected.origins.items():
-            assert client.get(f"/api/graph/schema/usage/{name}").json() == usage.model_dump(
-                mode="json"
-            )
+            assert client.get(
+                f"/internal/graph/schema/usage/{name}", headers=GRAPH_REFRESH_HEADERS
+            ).json() == usage.model_dump(mode="json")
         if expected.un_terms:
             assert client.get(
-                "/api/graph/schema/terms/un_system"
+                "/internal/graph/schema/terms/un_system", headers=GRAPH_REFRESH_HEADERS
             ).json() == expected.un_terms.model_dump(mode="json")
-        assert client.get("/api/graph/variables/table").content == expected.variables
+        deps = getattr(client.app.state, surface.GRAPH_DEPS_SLOT.name)
+        bound = variables.bind_variables(deps.coverage)
+        prebuilt = client.portal.call(variables.variables_of, bound)
+        assert prebuilt.table.identity == expected.variables
         assert sum(reader.calls.values()) == 0
 
 
@@ -91,6 +96,6 @@ def test_stale_mixer_refuses_startup(release) -> None:
     root, generation, _ = release
     documents.prepare(root, current_release().loaded)()
     generation.advance("another-revision")
-    app = create_app([surface.graph_surface(warm_before_ready=True)])
+    app = native_graph_app(warm_before_ready=True)
     with pytest.raises(RuntimeError, match="serving mixer"), TestClient(app):
         pytest.fail("published a stale schema")

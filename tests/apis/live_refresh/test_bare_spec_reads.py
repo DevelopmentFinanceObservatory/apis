@@ -13,10 +13,10 @@ from tests.apis.datasets._frame_doubles import FRAME1_PAST_DECODE_CAP, link_fram
 from tests.apis.live_refresh.composed_app import (
     DATASET,
     FRAME_OPTIONS,
-    STARTUP_ENV,
     ComposedApp,
     compose,
 )
+from tests.apis.offline_services import STARTUP_ENV
 
 # One byte past the default serving frame1 decode cap (`DATASETS_FRAME1_DECODE_MAX_BYTES`).
 _OVERSIZED = FRAME1_PAST_DECODE_CAP

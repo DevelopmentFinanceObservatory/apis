@@ -14,8 +14,11 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import Cata
 from dfo_data_tools.platform.generation.provider import GraphGeneration
 from dfo_data_tools.platform.generation.source import GenerationReadResult
 from tests.apis.app.test_warm_before_ready import skills as skills
+from tests.apis.graph.conftest import GRAPH_REFRESH_HEADERS
 from tests.apis.graph.test_release_documents import release as release
 from tests.data_tools.indexes.origin_catalogue.support import encode_sample
+
+pytestmark = pytest.mark.usefixtures("mount_native_graph")
 
 
 @pytest.fixture
@@ -41,9 +44,11 @@ def test_first_admin_read_can_take_longer_than_a_second(release, monkeypatch):
     monkeypatch.setattr(surface, "acquire_shared_generation", lambda **kwargs: generation)
     warm = AsyncMock()
     monkeypatch.setattr(surface, "_warm", warm)
-    with TestClient(api.create_app()) as client:
+    with TestClient(api.create_v2_app()) as client:
         assert client.get("/readyz").status_code == 200
-        assert client.get("/api/graph/schema").status_code == 200
+        assert (
+            client.get("/internal/graph/schema", headers=GRAPH_REFRESH_HEADERS).status_code == 200
+        )
         warm.assert_not_awaited()
 
 
@@ -56,9 +61,11 @@ def test_unusable_optional_bundle_starts_cold_and_rebuilds(monkeypatch, failure)
         return b"invalid gzip"
 
     monkeypatch.setattr(documents, "read_uri_bytes", read)
-    with TestClient(api.create_app()) as client:
+    with TestClient(api.create_v2_app()) as client:
         assert client.get("/readyz").status_code == 200
-        assert client.get("/api/graph/schema").status_code == 200
+        assert (
+            client.get("/internal/graph/schema", headers=GRAPH_REFRESH_HEADERS).status_code == 200
+        )
 
 
 def test_catalogue_defers_when_no_pointer_or_lease_exists(tmp_path, monkeypatch):
@@ -84,9 +91,11 @@ def test_stalled_document_read_cannot_exhaust_startup_probe(monkeypatch):
 
     monkeypatch.setattr(documents, "load", stalled)
     monkeypatch.setattr(surface, "_DOCUMENT_STARTUP_SECONDS", 0.02)
-    with TestClient(api.create_app()) as client:
+    with TestClient(api.create_v2_app()) as client:
         assert client.get("/readyz").status_code == 200
-        assert client.get("/api/graph/schema").status_code == 200
+        assert (
+            client.get("/internal/graph/schema", headers=GRAPH_REFRESH_HEADERS).status_code == 200
+        )
 
 
 @pytest.mark.usefixtures("deployed", "_register_dfo_graph_pack", "release")
@@ -101,7 +110,7 @@ def test_slow_baseline_and_skills_use_the_same_deadline_as_graph(monkeypatch, sk
     monkeypatch.setattr(api, "time", clock)
     monkeypatch.setattr(search, "time", clock)
     monkeypatch.setattr(surface, "time", clock)
-    app = api.create_app()
+    app = api.create_v2_app()
     clock.elapsed = 135.0
 
     async def skills_timeout(**kwargs):

@@ -96,6 +96,10 @@ def test_every_body_or_parameter_operation_declares_400(app: FastAPI):
 
 
 def test_operation_without_body_or_parameters_declares_no_explicit_400(app: FastAPI):
+    @app.get("/probe")
+    async def probe() -> bool:
+        return True
+
     schema = app.openapi()
     bare_operations = [
         (path, method, operation)

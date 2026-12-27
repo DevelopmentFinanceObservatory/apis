@@ -104,18 +104,6 @@ def test_a_code_in_both_sources_resolves_with_every_field(client: TestClient):
     assert body["mappings"]
 
 
-def test_a_graph_catalogue_code_resolves_with_the_registry_backed_body(client: TestClient):
-    """`node_not_held` is Graph's own catalogue code and also a registry
-    entry, mapped onto `graph.node`."""
-    resp = client.get("/codes/node_not_held")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["classification"] == "refusal"
-    assert body["title"]
-    assert body["detail"]
-    assert body["mappings"]
-
-
 @pytest.mark.parametrize(
     "code", ["this_code_exists_nowhere", "derive_step_invalid"], ids=["unknown", "v2-only"]
 )
