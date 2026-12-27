@@ -4,7 +4,8 @@ publishes it.
 The caller resolves the version of every input (`doors.worker.v2_jobs`) and records them on the
 job. A build then does this, in order:
 
-1. It reads the versions under the calculation and the lines of each input (`stored_inputs`).
+1. It reads the versions under the calculation and the lines of each input (`stored_inputs`), and
+   refuses a step that adds ratios of different wholes (`tree.refuse_added_wholes`).
 2. It computes a derived input again where the build must know what its rows add up
    (`inputs_again`).
 3. It picks the start of each `growth` that states none (`growth_starts`).
@@ -121,6 +122,7 @@ from dfo_apis.datasets.analysis.builds.summed_roots import summed_whole
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     derived_request,
+    refuse_added_wholes,
 )
 from dfo_apis.datasets.analysis.builds.variable_names import (
     CalculationWords,
@@ -232,7 +234,8 @@ def build_derived(
 
     With `stored_fault`, the refusal of a step that `STORED_FAULTS` names, the build gives the
     stored version that `recorded` is of again. Its units are compared by their cells alone, its
-    years of ratios are added, and it has a warning of what is wrong with it.
+    ratios are added, over years and of different wholes, and it has a warning of what is wrong
+    with it.
 
     Raises:
         AnalysisRefused: `stored_fault`, where the build gives another version.
@@ -247,6 +250,8 @@ def build_derived(
     read_at = began_reading_at(services.store, job)
     stored_inputs.read(version.version_id for version in versions.values())
     lines = stored_inputs.lines(versions)
+    if stored_fault is None:
+        refuse_added_wholes(definition, lines=lines)
     source = StoredVersions(
         stored_inputs=stored_inputs,
         reads=services.reads,

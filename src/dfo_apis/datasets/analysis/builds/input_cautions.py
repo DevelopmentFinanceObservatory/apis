@@ -45,9 +45,9 @@ _ADDED_RATIOS = RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
 def certain_fault(under: Iterable[Version], *, wrong_units: bool) -> CertainFault | None:
     """The fault of the first faulty version in `under`, the versions under a calculation
     (`StoredInputs.under`). A version is faulty where it surely counts amounts twice, or is a
-    calculation of amounts in unlike units or of several years of a ratio (`stored_fault`). `None`
-    where none says so. With `wrong_units`, a base version whose figures are not in the unit it asks
-    for is faulty too (`stored_amounts_caution`)."""
+    calculation that adds amounts in unlike units, years of a ratio or ratios of different wholes
+    (`stored_fault`). `None` where none says so. With `wrong_units`, a base version whose figures
+    are not in the unit it asks for is faulty too (`stored_amounts_caution`)."""
     return next(filter(None, (_own_fault(each, wrong_units=wrong_units) for each in under)), None)
 
 

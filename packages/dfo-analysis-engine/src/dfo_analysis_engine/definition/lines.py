@@ -21,7 +21,9 @@ to the total (`Lines.codes`).
 Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
 them, `aggregate` gives its `by`, `share` gives its `by` or none, `compare` gives the columns it
 matches its sides on (`compare_pairs`), and `join` gives its `by`. What the values are follows the
-steps too (`values.result`), as do which keys hold one member and whether each line has one period.
+steps too (`values.result`), as do which keys hold one member, whether each line has one period, and
+by which columns the wholes of ratios differ (`Lines.wholes`). `barred` says what a step does with
+values that may not be used so.
 Each two-sided step names a column its sides call by two names as its `input` does (`pairs_of`). The
 check of a posted step and the build of a stored one read the same lines. A reader that follows
 something else through the steps, such as the unit of the values, keeps it beside the `Lines` of each
@@ -87,7 +89,13 @@ class Lines:
     and not which years the line has. `named` are the party and place columns whose members a
     reader names: a definition lists them, and no more than one question can name
     (`dfo_analysis_engine.run.anchor.MAX_NAMED`). A definition writes a group out as its members, so
-    a longer list is a group, and a group as small as the G7 reads as its members by name."""
+    a longer list is a group, and a group as small as the G7 reads as its members by name.
+
+    `members` has the one member that every row is of, by the party column a definition binds to it
+    or the column a filter cuts to it, and keeps it where a step drops the column. `wholes` has the
+    columns by which the whole of a ratio differs, so that the rows of two members are of two wholes
+    and have no sum: each with the one member whose whole it is, `None` where the rows are of
+    several. It is empty where every ratio is of one whole, and for amounts."""
 
     keys: frozenset[str]
     columns: frozenset[str] = frozenset()
@@ -104,6 +112,8 @@ class Lines:
     broken_down: frozenset[str] = frozenset()
     spans: bool = False
     named: frozenset[str] = frozenset()
+    members: Mapping[str, str] = field(default_factory=dict)
+    wholes: Mapping[str, str | None] = field(default_factory=dict)
 
     @property
     def names(self) -> frozenset[str]:
@@ -125,17 +135,6 @@ class Lines:
         """Whether the rows of this frame that share `keys` have one period. Lines of values made of
         several years may each have a period of their own, as the years of two peaks."""
         return self.one_period and (not self.spans or self.keys <= {*keys})
-
-    def barred(self, step: Mapping[str, Any]) -> frozenset[Use]:
-        """What the canonical `step` over this frame does that its values may not be used for, in
-        every version of the definition. Values that each stand for several years are in one period
-        or in several by the data, so whether a sum of theirs adds years is for the build to say."""
-        if self.values is None:
-            return frozenset()
-        asked = uses(step)
-        if self.one_period or self.spans:
-            asked -= {Use.ADD_YEARS}
-        return frozenset(use for use in asked if not self.values.may(use))
 
     def groups_by(self, word: str) -> bool:
         """Whether an `aggregate` over this frame may name `word`."""
@@ -204,11 +203,14 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
         or years_operation(step) is not None
     )
     source = inputs[step["input"]]
-    lines = _step_lines(step, source, inputs)
+    lines = replace(
+        _step_lines(step, source, inputs), members=_members(step, source, inputs), wholes={}
+    )
     sides = [inputs[step[side]] for side in ("input", "of") if side in step]
     named = source.codes if source.base else frozenset[str]()
     return replace(
         lines,
+        wholes=_wholes(step, lines, source, inputs),
         spans=spans,
         codes=source.codes - lines.names,
         overlapping=source.overlapping - lines.names,
@@ -216,6 +218,128 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
         broken_down=named.union(*(side.broken_down for side in sides)) & lines.names,
         named=_named(step, source, inputs) & lines.names,
     )
+
+
+def barred(step: Mapping[str, Any], side: str, lines: Mapping[str, Lines]) -> frozenset[Use]:
+    """What the canonical `step` does with the values of its `side`, `input` or `of`, that they may
+    not be used for, in every version of the definition. `lines` are those of every input and
+    earlier step by name. Values that each stand for several years are in one period or in several by
+    the data, so whether a sum of theirs adds years is for the build to say."""
+    read = lines[step[side]]
+    found: set[Use] = {Use.ADD_WHOLES} if _adds_wholes(step, side, lines) else set()
+    if read.values is not None:
+        asked = uses(step)
+        if read.one_period or read.spans:
+            asked -= {Use.ADD_YEARS}
+        found |= {use for use in asked if not read.values.may(use)}
+    return frozenset(found)
+
+
+def _adds_wholes(step: Mapping[str, Any], side: str, lines: Mapping[str, Lines]) -> bool:
+    """Whether `step` adds up ratios of its `side` that are of different wholes, or adds such a ratio
+    to one of its other side."""
+    read = lines[step[side]]
+    match step["op"]:
+        case "aggregate" if step["operation"] == "sum":
+            kept = {item for item in by_items(step) if not is_level(item)}
+        case "share":
+            pairs = pairs_of(step.get("by"))
+            kept = {*(pairs if side == "input" else _matched(step, lines).values())}
+        case "compare" if step["operation"] == "sum":
+            source, of = lines[step["input"]], lines[step["of"]]
+            pairs = _matched(step, lines)
+            other = _renamed(of.wholes, pairs)
+            return Values.RELATIVE_CHANGES in (source.values, of.values) or any(
+                None not in (one, other[column]) and one != other[column]
+                for column, one in source.wholes.items()
+                if column in other and column not in pairs
+            )
+        case _:
+            return False
+    several = {column for column, member in read.wholes.items() if member is None}
+    return bool(several - kept - read.held_to_one)
+
+
+def _matched(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> dict[str, str]:
+    """The columns that a two-sided `step` matches its sides on, none for a pooled `share`."""
+    if step["op"] == "compare":
+        return compare_pairs(step, lines)
+    if step["op"] == "share" and step.get("match") != "keyed":
+        return {}
+    return pairs_of(step.get("by"))
+
+
+def _renamed[T](of: Mapping[str, T], pairs: Mapping[str, str]) -> dict[str, T]:
+    """`of`, by the columns of the `of` side of a step, by those of its `input` that `pairs` matches
+    with them."""
+    names = {paired: key for key, paired in pairs.items()}
+    return {names.get(column, column): value for column, value in of.items()}
+
+
+def _members(
+    step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lines]
+) -> Mapping[str, str]:
+    """`Lines.members` of the result of `step` over `source`."""
+    match step["op"]:
+        case "filter":
+            where = step["where"]
+            if where["column"] != PERIOD and len(where.get("in", ())) == 1:
+                return {**source.members, where["column"]: where["in"][0]}
+        case "share" | "compare" | "join":
+            pairs = _matched(step, inputs)
+            of = _renamed(inputs[step["of"]].members, pairs)
+            paired = {column: member for column, member in of.items() if column in pairs}
+            if step["op"] == "share":
+                return {**source.members, **paired}
+            # Both sides are in each row, or have rows of their own.
+            both = {
+                key: one
+                for key, one in source.members.items()
+                if key in pairs or one == of.get(key)
+            }
+            return {**both, **paired}
+    return source.members
+
+
+def _wholes(
+    step: Mapping[str, Any], result: Lines, source: Lines, inputs: Mapping[str, Lines]
+) -> Mapping[str, str | None]:
+    """`Lines.wholes` of the `result` of `step` over `source`."""
+    if result.ordinal:
+        return {}
+
+    def kept(wholes: Mapping[str, str | None]) -> dict[str, str | None]:
+        # A step that takes the mean of several, or one of them, leaves a ratio of no one's whole.
+        return {
+            column: result.members.get(column, member)
+            for column, member in wholes.items()
+            if column in result.names or member is not None
+        }
+
+    match step["op"]:
+        case "growth" if result.values is Values.RELATIVE_CHANGES:
+            return {**dict.fromkeys(source.names), **source.members}
+        case "aggregate" | "filter":
+            return kept(source.wholes)
+        case "share":
+            pairs = _matched(step, inputs)
+            whole = _renamed(inputs[step["of"]].members, pairs)
+            return {
+                **whole,
+                **{key: result.members.get(key) for key in pairs},
+                **kept(source.wholes),
+            }
+        case "compare" | "join":
+            pairs = _matched(step, inputs)
+            one, other = source.wholes, _renamed(inputs[step["of"]].wholes, pairs)
+            return kept(
+                {
+                    column: member
+                    for column, member in {**other, **one}.items()
+                    if column in pairs or member == other.get(column, member)
+                }
+            )
+    return source.wholes
 
 
 def _named(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lines]) -> frozenset[str]:
@@ -410,6 +534,7 @@ __all__ = [
     "VALUE",
     "Kind",
     "Lines",
+    "barred",
     "by_items",
     "by_words",
     "column_word",

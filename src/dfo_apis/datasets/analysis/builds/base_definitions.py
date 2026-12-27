@@ -15,7 +15,7 @@ the statistical variables, which the build keeps as `stat_var_<slot>` columns.""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
@@ -55,10 +55,14 @@ def base_lines(
     *,
     between_parties: Callable[[str], bool],
     name: Callable[[str], str] = str,
+    ratios_by: Collection[str] | None = None,
 ) -> Lines:
     """The lines of a public or legacy base definition, with the deployment's column aliases.
     `between_parties` says whether a statistical variable is observed between parties, so that
-    it has no `place` column (`variables_between_parties`)."""
+    it has no `place` column (`variables_between_parties`). `ratios_by` are the party columns with
+    several members of a version whose rows are ratios, each of the whole of its own party or place
+    (`Lines.wholes`), and `None` where the rows are not known to be ratios. The definition does not
+    say so."""
     legacy = definition.get("identity_version") == SPEC1
     if legacy:
         definition = public_definition(dict(definition))
@@ -77,6 +81,11 @@ def base_lines(
         role_name(role)
         for role, members in definition.get("roles", {}).items()
         if isinstance(members, list) and is_named(members)
+    }
+    members = {
+        word: bound if isinstance(bound, str) else bound[0]
+        for role, bound in definition.get("roles", {}).items()
+        if (word := role_name(role)) in columns
     }
     slots = opened - PARTY_WORDS
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
@@ -114,6 +123,8 @@ def base_lines(
         bound={name(slot): bound for slot, bound in held.items()},
         unstated=unstated,
         named=frozenset(named_lists & PARTY_WORDS),
+        members=members,
+        wholes={} if ratios_by is None else {**dict.fromkeys(ratios_by), **members},
     )
 
 

@@ -4,7 +4,7 @@
 It has what a step needs to know of its input. A key that holds one member is marked on its
 column, and `base` follows from the depth, which is 0 for a base dataset alone. Reading leaves the
 other members of `Lines` at their defaults, since the form does not state them: `slots`,
-`overlapping`, `bound`, `broken_down`, and `named`.
+`overlapping`, `bound`, `broken_down`, `named`, `members`, and `wholes`.
 """
 
 from __future__ import annotations

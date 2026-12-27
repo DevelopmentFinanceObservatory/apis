@@ -229,10 +229,11 @@ pays an organisation, and one of those named next all that the organisation give
 `None` where the amounts name none."""
 
 
-SHARED_AMOUNTS_RULES = 8
+SHARED_AMOUNTS_RULES = 9
 """The version of the rules by which a result is refused, or has a caution, for what its values add
 up: the checks of `run.amounts`, the facts of series, places and parties that they are given, and
-the refusal of amounts in the currencies of several places, or at a place whose series have no one
+the refusal of ratios of different wholes added up (`definition.lines.barred`), of amounts in the
+currencies of several places, or at a place whose series have no one
 base year (`run.checked_calls`), and the caution where that cannot be checked
 (`kernel.compared_units`). Whoever changes a check, or a declared fact such as a row of
 `NESTINGS` in the code index, raises it in the same change where that alters what is refused or

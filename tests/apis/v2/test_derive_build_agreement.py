@@ -23,7 +23,11 @@ from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds.base_definitions import base_lines
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.tree import (
+    InputVersion,
+    derived_request,
+    refuse_added_wholes,
+)
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.execution import step_refusals
 from dfo_apis.datasets.execution.v2_jobs import step_refused_problem
@@ -216,9 +220,9 @@ _SHAPES = [
     ),
     pytest.param(
         [_share("b", operation="share", match="keyed"), {**_over(_total(), "q"), "by": "period"}],
+        "/derive/steps/1/input",
         None,
-        None,
-        id="sum-of-a-share-over-members",
+        id="sum-of-shares-of-each-member",
     ),
     pytest.param(
         [_share("b", match="keyed"), {**_over(_total(), "q"), "by": "period"}],
@@ -238,16 +242,46 @@ _SHAPES = [
         None,
         id="share-in-a-relative-growth",
     ),
-    # Each growth has one row, of the same span, so no line of the total adds two periods.
     pytest.param(
         [
             _change("relative", "t"),
             {**_over(_total(operation="mean"), "c"), "as": "each"},
             {**_over(_total(period="all"), "each"), "by": []},
         ],
-        None,
+        "/derive/steps/2/input",
         None,
         id="sum-of-relative-growths-of-one-span",
+    ),
+    # Each change has one row, of the same span, so no line of the total adds two periods.
+    pytest.param(
+        [
+            _share("t", "t", ["sector", "recipient"], operation="share", match="pooled"),
+            _change("difference", "q"),
+            {**_over(_total(operation="mean"), "c"), "as": "each"},
+            {**_over(_total(period="all"), "each"), "by": []},
+        ],
+        None,
+        None,
+        id="sum-of-changes-in-shares-of-one-span",
+    ),
+    pytest.param(
+        [
+            _change("relative", "a"),
+            {**_change("relative", "b"), "as": "d"},
+            {**_compare("c", "d", operation="sum"), "as": "e"},
+        ],
+        "/derive/steps/2/input",
+        None,
+        id="sum-of-two-relative-growths",
+    ),
+    pytest.param(
+        [
+            _change("relative", "s"),
+            {**_share("c", "c", "sector", operation="share", match="pooled")},
+        ],
+        "/derive/steps/1/input",
+        None,
+        id="pooled-share-of-relative-growths",
     ),
     pytest.param(
         [_positions(), _over(_total(operation="mean"), "r")], None, None, id="mean-of-positions"
@@ -408,6 +442,7 @@ def _build(
     document: dict, lines: dict[str, Lines] = _LINES, frames: dict[str, object] = _FRAMES
 ) -> AnalysisRefused | None:
     try:
+        refuse_added_wholes(document, lines=lines)
         request = derived_request(document, versions=_VERSIONS, lines=lines)
         compute_analysis(request, source=_Asked(frames), memberships=_UNCHECKED)
     except AnalysisRefused as refused:
@@ -1628,6 +1663,106 @@ def test_ratios_of_one_year_add_up_and_those_of_several_have_a_mean(steps):
     assert _build(document, frames=_PARTS) is None
 
 
+_EACH = _share("b", operation="share", match="keyed")
+_BY_YEAR = {**_over(_total(), "q"), "by": "period"}
+
+
+def test_shares_of_different_wholes_are_refused_with_the_share_of_the_totals():
+    problem, document = _route_5([_EACH, _BY_YEAR])
+    refused = _build(document, frames=_PARTS)
+    assert problem is not None and refused is not None
+
+    stored = step_refused_problem(refused, definition=document, lines=_LINES, labels=lambda _: {})
+
+    assert problem.cause == stored["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    assert (problem.detail, problem.next_requests) == (stored["detail"], stored["next"])
+    (request,) = stored["next"]
+    accepted, settled = _route_5(request["body"]["derive"]["steps"])
+    assert accepted is None
+    frame = compute_analysis(
+        derived_request(settled, versions=_VERSIONS, lines=_LINES),
+        source=_Asked(_PARTS),
+        memberships=_UNCHECKED,
+    ).evaluation.frame
+    totals = {row["time_period"]: row["value"] for row in frame.table.to_pylist()}
+    assert totals == pytest.approx({"2019": 5 / 20 * 100, "2020": 100 / 880 * 100})
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        pytest.param([_change("relative", "a"), _over(_BY_YEAR, "c")], id="relative-growths"),
+        pytest.param([_EACH, {**_BY_YEAR, **_KENYA_OUT}], id="members-left-out"),
+        pytest.param([_EACH, _KEPT, _over(_BY_YEAR, "f")], id="through-a-filter"),
+    ],
+)
+def test_ratios_of_different_wholes_are_refused_with_no_request_that_gives_other_rows(steps):
+    problem, _ = _route_5(steps)
+
+    assert problem is not None
+    assert problem.cause == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    assert problem.next_requests is None
+
+
+_PER_CENT = {
+    **_FRAMES,
+    **{
+        _VERSIONS[name].version_id: _measured(
+            f"dcid:{name}",
+            "recipient",
+            [(code, year, 40.0) for code in _RECIPIENTS for year in ("2018", "2019", "2020")],
+            "Percent",
+        )
+        for name in ("a", "b")
+    },
+}
+_IN_KENYA = {"column": "recipient", "in": ["country/KEN"]}
+_KENYA_ONLY = _filter(_IN_KENYA)
+_IN_UGANDA = {**_filter({**_IN_KENYA, "in": ["country/UGA"]}), "as": "u"}
+
+
+@pytest.mark.parametrize(
+    ("steps", "refused"),
+    [
+        pytest.param([_total(by="period")], True, id="sum-over-recipients"),
+        pytest.param([_share("b", operation="share", match="pooled")], True, id="pooled-share"),
+        pytest.param(
+            [
+                _KENYA_ONLY,
+                _IN_UGANDA,
+                {**_total(by="period"), "input": "f", "as": "one"},
+                {**_total(by="period"), "input": "u", "as": "other"},
+                _compare("one", "other", operation="sum"),
+            ],
+            True,
+            id="sum-of-two-recipients",
+        ),
+        pytest.param([_compare("a", "b", operation="sum")], False, id="sum-of-two-variables"),
+        pytest.param([_KENYA_ONLY, _over(_total(by="period"), "f")], False, id="one-recipient"),
+        pytest.param([_compare("a", "b", operation="difference")], False, id="difference"),
+        pytest.param([_rank("latest")], False, id="rank"),
+        *(
+            pytest.param([_total(by="period", operation=operation)], False, id=operation)
+            for operation in ("mean", "max", "min")
+        ),
+    ],
+)
+def test_a_published_ratio_adds_up_within_one_recipient_alone(steps, refused):
+    """The version says that its rows are ratios, so a build alone knows it."""
+    of_ratios = {name: replace(_LINES[name], wholes={"recipient": None}) for name in ("a", "b")}
+    problem, document = _route_5(steps)
+    assert problem is None
+
+    of_unknown = _build(document, frames=_PER_CENT)
+    built = _build(document, lines={**_LINES, **of_ratios}, frames=_PER_CENT)
+
+    assert (built is not None) is refused
+    if built is not None:
+        assert built.code is RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
+        assert "of_several_wholes" in built.refusal.fix
+        assert of_unknown is None or of_unknown.refusal != built.refusal
+
+
 def test_a_source_that_names_no_ratios_adds_the_years_of_a_share():
     added = _values([_PART, _ALL_YEARS], _Frames(_PARTS), None)
 
@@ -1642,7 +1777,6 @@ _AID_LINES = _lines_of(
 )
 _ONE_YEAR = replace(_AID_LINES, one_period=True)
 _RANK = {"by": "value", "order": "desc", "limit": "all"}
-_IN_KENYA = {"column": "recipient", "in": ["country/KEN"]}
 _POSITIONS = {**_RANK, "period": "all", "per_period": True, "output": "position"}
 
 

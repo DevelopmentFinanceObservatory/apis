@@ -1141,6 +1141,20 @@ class Refusal:
         )
 
     @classmethod
+    def ratios_of_several_wholes(cls, *, verb: str) -> Self:
+        """`verb` was asked to add ratios of different wholes, such as the percentages of several
+        places."""
+        return cls(
+            code=RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED,
+            message=(
+                f"{verb} adds ratios of different wholes, and the sum is not the ratio of those "
+                "wholes together. For that ratio, total each of the two amounts it divides first, "
+                "then divide the one total by the other."
+            ),
+            fix={"verb": verb, "of_several_wholes": True},
+        )
+
+    @classmethod
     def filter_predicate_type_mismatch(
         cls, *, column: str, predicate_kind: str, actual_type: str
     ) -> Self:

@@ -66,12 +66,13 @@ STORED_FAULTS: Mapping[str, str] = {
         "Values in different units, such as the currencies of two countries, are put into one figure."
     ),
     RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value: (
-        "Percentages or other ratios of several years are added into one figure."
+        "Percentages or other ratios of several years, or of different wholes such as several places, "
+        "are added into one figure."
     ),
 }
 """The refusals of a step that puts amounts in unlike units into one figure or adds several years of a
-ratio, which the rows of its inputs settle, with what a stored version that has the fault says of
-itself: a warning names no step and no input."""
+ratio or ratios of different wholes, with what a stored version that has the fault says of itself: a
+warning names no step and no input."""
 
 
 REFUSED_REASONS: Mapping[str, str] = {
@@ -82,7 +83,8 @@ REFUSED_REASONS: Mapping[str, str] = {
     RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value: "ratio_added_over_years",
 }
 """The `stale_reason` that a component states while the next version of its dataset stays refused, by
-the `certain_cause` of that refusal. The refusals for unlike units share one."""
+the `certain_cause` of that refusal. The refusals for unlike units share one, and
+`ratio_added_over_years` is of ratios of different wholes too."""
 
 
 def certain_cause(problem: Mapping[str, object]) -> str | None:
