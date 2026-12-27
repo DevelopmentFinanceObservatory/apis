@@ -35,7 +35,12 @@ def assumptions(
         return NA
     at = f"{PartView.path}.assumptions[]"
     items = answer_view.assumptions(part.body, ctx, at=PartView.path) or []
-    got = [{f: read_path(item, f, ctx, at=at) for f in _FIELDS} for item in items]
+    paths = (
+        {"kind": "code", "binding_ref": "about", "text": "detail"}
+        if ctx.api_version == 2
+        else dict.fromkeys(_FIELDS)
+    )
+    got = [{f: read_path(item, paths[f] or f, ctx, at=at) for f in _FIELDS} for item in items]
     want = [
         item.model_dump(include={"kind"} | (item.model_fields_set & set(_FIELDS)))
         for item in expected

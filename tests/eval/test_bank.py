@@ -228,7 +228,8 @@ def test_pilot_replay_requires_opt_in_and_matching_manifest(
         (tmp_path / folder / "data").write_text("test")
     groups = []
 
-    async def run_cases(bank, *, requests, concurrency):
+    async def run_cases(bank, *, requests, concurrency, api_version):
+        assert api_version == 1
         groups.append((bank.recording, list(requests), concurrency))
         return {key: {"answer": {}, "status": 200, "degraded": False} for key in requests}
 

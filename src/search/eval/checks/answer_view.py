@@ -182,6 +182,16 @@ def skills(node: Any, ctx: ScoreContext, *, at: str = "") -> Any:
     return read_path(node, "skills", ctx, at=at)
 
 
+def names(node: Any, ctx: ScoreContext, *, at: str = "") -> Any:
+    """The native names under ``node``."""
+    return read_path(node, "names", ctx, at=at)
+
+
+def refusal_code(node: Any, ctx: ScoreContext, *, at: str = "") -> Any:
+    """The native refusal code under ``node``."""
+    return read_path(node, "refusal.code", ctx, at=at)
+
+
 def sources(node: Any, ctx: ScoreContext, *, at: str = "") -> Any:
     """``sources`` under ``node``."""
     return read_path(node, "sources", ctx, at=at)

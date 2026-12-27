@@ -201,6 +201,51 @@ Authentication failures and rate limits stop recording immediately. To
 allow a slow Gemini response, set `SEARCH_LLM_TIMEOUT_S=240` for the
 recording process. Replay reads the recorded responses locally.
 
+## Native v2 evaluation
+
+The native scorer grounds public nodes, dataset definitions, explicit member
+claims, and complete membership using bounded reads. It counts materialised
+rows when the public definition, membership, and coverage establish an exact
+count. Checks that need omitted fields or unsupported evidence remain
+unverifiable. A catalogue refusal's documented next read can establish its
+scope, and a recognised no-data reason determines its category. Unknown
+reasons and ambiguous evidence remain unverifiable.
+
+### Native answer recordings
+
+Record into a fresh directory. Use the same version for both steps. A replay
+rejects a bank from a different API version. A recording without a version
+belongs to v1.
+
+```sh
+.venv/bin/python -m search.eval.bank_cli record "$bank" --api-version 2
+DFO_V2_ANSWER_MEMO=true .venv/bin/python -m search.eval.bank_cli replay "$bank" --api-version 2
+```
+
+For a pilot, add `--case-id std-01` to the recording and `--pilot` to the
+replay. The memo check compares cold and warm answers and verifies a hit.
+Keep the optional CI bank disabled until a complete native recording has
+passed replay and its archive and digest have been reviewed.
+
+### Paired control
+
+The [control table](../baselines/search-v2-control.tsv) records the request
+hash, HTTP outcome, answer verdict, and parser evidence for each of 561 fixed
+questions. Both versions returned HTTP 200 on 559 questions. The v1 request
+for `cur-crs-france-unit-xdr` returned 501. The v1 run for `nd-07` could
+not be replayed, so the comparison excludes it.
+
+Of 560 scored v2 answers, 240 passed, 76 failed, 220 lacked evidence, and
+24 did not reach the answer check. To isolate gaps in the checks, the control
+used the same v2 answer for both revisions and for confirmation. The gate
+reported 308 unchanged and blocked 252. An unchanged answer can still be wrong.
+The control measures neither model variation nor the cost of a new run.
+
+Of the 146 core questions, 63 were blocked. Parser counts were missing for
+46. Even after setting aside missing parser evidence, 22 still lacked other
+evidence. Keep these cases visible when assessing readiness. The table
+records observations and grants no exceptions.
+
 ## Step 1 measurement window
 
 Use the isolated project's linked dataset after checking the new sink with a known API event. Record start and end timestamps and the exact Cloud Run revision for each traffic sample. Compare the same approved requests in both runs. Run the query once per revision with `MEMO_ENABLED` set to `false` or `true`. Both runs report latency and swaps. The enabled run requires at least one timed hit or miss. A failed stream counts as an error even after HTTP 200. `wall_p95_ms` covers successful resolves and `all_requests_wall_p95_ms` includes failures. Token totals cover reported usage only. Check `missing_input_token_counts` and `uncounted_calls` before comparing arms. Aborted calls may still incur charges. Compare these counts with the client replay log, including errors that never reached Search.

@@ -49,13 +49,17 @@ from search.eval.checks.answers import Answer, answers
 from search.eval.checks.base import (
     NA,
     PASS,
+    READ_ERRORS,
     PartView,
     Result,
     ScoreContext,
     fail,
+    infra_error,
     read_path,
     register_part,
+    unverifiable,
 )
+from search.eval.checks.native import dataset_ids
 
 _FIELDS = ("verb", "over", "target_year")
 _SIDES = frozenset({"origin", "destination"})
@@ -146,12 +150,118 @@ def operations(
     its answers open the expected flow sides."""
     if block.operations is None and block.open_roles is None:
         return NA
+    if ctx.api_version == 2:
+        return _native_operations(block, part, response, ctx)
     if block.operations is not None:
         result = _operations(block.operations, part, response, ctx)
         if result is not PASS:
             return result
     if block.open_roles is not None:
         return _open_roles(block.open_roles, part, ctx)
+    return PASS
+
+
+def _native_operations(
+    block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
+) -> Result:
+    """Score echoed native steps; leave implicit operations without proof visible."""
+    if block.operations is not None:
+        if not ctx.schema.has("parts[].steps"):
+            return unverifiable("native answer schema does not declare steps")
+        steps = part.body.get("steps", [])
+        if not isinstance(steps, list) or not all(isinstance(step, Mapping) for step in steps):
+            return fail("invalid native steps")
+        got = [
+            {"verb": step.get("verb"), "over": step.get("over"), "target_year": step.get("period")}
+            for step in steps
+        ]
+        want = [op.model_dump(include={"verb"} | op.model_fields_set) for op in block.operations]
+        unexpected = [
+            step for step in got if not any(_matches(step, expected) for expected in want)
+        ]
+        if unexpected:
+            return fail(f"unexpected operations: {unexpected}")
+        missing = [
+            expected for expected in want if not any(_matches(step, expected) for step in got)
+        ]
+        if missing and ctx.schema.has("route.mode"):
+            route = response.get("route")
+            if isinstance(route, Mapping) and route.get("mode") == "auto":
+                missing = [
+                    expected
+                    for expected in missing
+                    if expected.get("verb") not in {"growth", "explain", "report"}
+                ]
+            elif (
+                isinstance(route, Mapping)
+                and route.get("mode") == "offer"
+                and any(expected.get("verb") == "growth" for expected in missing)
+            ):
+                result = _native_spans_years(part, ctx)
+                if result is not PASS:
+                    return result
+                missing = [expected for expected in missing if expected.get("verb") != "growth"]
+        if missing:
+            return unverifiable("native answer does not echo every expected operation")
+        if any(expected.get("dimension") is not None for expected in want):
+            return unverifiable("native operation needs an open dimension")
+    if block.open_roles is not None:
+        return _native_open_roles(block.open_roles, part, ctx)
+    return PASS
+
+
+def _native_spans_years(part: PartView, ctx: ScoreContext) -> Result:
+    ids = dataset_ids(part)
+    if ctx.datasets is None or ids is None:
+        return unverifiable("growth: dataset definitions are unavailable or incomplete")
+    try:
+        for dataset_id in ids:
+            dataset = ctx.datasets(dataset_id)
+            definition = dataset.get("definition")
+            if dataset.get("kind") != "base" or not isinstance(definition, Mapping):
+                return unverifiable("growth: base definition is unavailable")
+            window = definition.get("window", {"kind": "all"})
+            if not isinstance(window, Mapping):
+                return unverifiable("growth: invalid window")
+            kind = window.get("kind")
+            if kind == "all":
+                continue
+            if kind == "range":
+                start, end = window.get("from"), window.get("to")
+                if any(value is not None and type(value) is not int for value in (start, end)):
+                    return unverifiable("growth: invalid window bounds")
+                if start is None or end is None or start < end:
+                    continue
+            elif kind != "latest":
+                return unverifiable("growth: unknown window kind")
+            return fail("growth: the offered dataset does not span multiple years")
+    except READ_ERRORS as exc:
+        return infra_error(f"growth: dataset read failed: {exc}")
+    return PASS
+
+
+def _native_open_roles(expected: Sequence[str], part: PartView, ctx: ScoreContext) -> Result:
+    ids = dataset_ids(part)
+    if ctx.datasets is None or ids is None:
+        return unverifiable("open roles: dataset definitions are unavailable or incomplete")
+    mapped = {"provider": "origin", "recipient": "destination"}
+    want = set(expected)
+    try:
+        for dataset_id in ids:
+            dataset = ctx.datasets(dataset_id)
+            definition = dataset.get("definition")
+            if dataset.get("kind") != "base" or not isinstance(definition, Mapping):
+                return unverifiable("open roles: base definition is unavailable")
+            opened = definition.get("open_roles", [])
+            if not isinstance(opened, list) or not all(
+                isinstance(role, str) and role in mapped for role in opened
+            ):
+                return unverifiable("open roles: invalid native roles")
+            got = {mapped[role] for role in opened}
+            if got != want:
+                return fail(f"open_roles: got {sorted(got)}, expected {sorted(want)}")
+    except READ_ERRORS as exc:
+        return infra_error(f"open roles: dataset read failed: {exc}")
     return PASS
 
 

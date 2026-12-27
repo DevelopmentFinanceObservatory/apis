@@ -1,11 +1,11 @@
 """Run eval cases against a Search app over HTTP.
 
-``run_cases`` posts each case's request to ``<url>/api/search/resolve`` once per sample,
+``run_cases`` posts each case once per sample to the selected Search resolve endpoint,
 retries infrastructure failures, app errors and degraded answers, and picks the modal
 sample by a vote over the raw response bodies. The app's request timeout, a 504 with
 problem code ``timeout``, is an infrastructure failure that is not retried: a retry
 waits out the same deadline. ``extend_run`` adds samples to a run and
-votes again. ``fetch_schema`` reads the app's ``GET /api/search/json-schema``.
+votes again. ``fetch_schema`` reads the v1 JSON schema or the v2 OpenAPI document.
 The runner reads responses as plain dicts, so it can score an app built from another
 revision of the response models.
 """
@@ -18,7 +18,7 @@ import time
 from collections import Counter
 from collections.abc import AsyncGenerator, Hashable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx
@@ -32,6 +32,7 @@ from search.eval.dataset import resubmit_identity
 logger = logging.getLogger(__name__)
 
 RESOLVE_PATH = "/api/search/resolve"
+V2_RESOLVE_PATH = "/v2/search/resolve"
 SCHEMA_PATH = "/api/search/json-schema"
 MEMBERS_PATH = "/api/datasets/{spec_id}/members"
 DEGRADED_LEG_HEADER = "X-Search-Degraded-Leg"
@@ -82,6 +83,12 @@ class Sample:
     request_rejected: bool
     attempts: int
     elapsed_s: float
+    parser_calls: int | None = None
+
+
+def native_release_mismatch(sample: Sample, expected: str) -> bool:
+    """Successful native answers must identify the release the scorer is using."""
+    return 200 <= sample.status < 300 and (not expected or sample.body.get("release") != expected)
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,13 +158,18 @@ def build_request(case: Case) -> dict:
     return request.model_dump(mode="json", exclude_unset=True)
 
 
-async def fetch_schema(url: str, *, client: httpx.AsyncClient | None = None) -> dict:
-    """Return the app's schema document from ``GET <url>/api/search/json-schema``.
+async def fetch_schema(
+    url: str, *, client: httpx.AsyncClient | None = None, api_version: int = 1
+) -> dict:
+    """Return the selected API's schema document.
 
     Raises ``httpx.HTTPError`` when the app does not answer with 2xx.
     """
     async with _client_scope(client) as http:
-        response = await http.get(f"{url.rstrip('/')}{SCHEMA_PATH}")
+        if api_version not in (1, 2):
+            raise ValueError(f"unsupported API version: {api_version}")
+        path = "/v2/openapi.json" if api_version == 2 else SCHEMA_PATH
+        response = await http.get(f"{url.rstrip('/')}{path}")
         response.raise_for_status()
         return response.json()
 
@@ -251,10 +263,130 @@ async def run_cases(
     """
     if samples < 1:
         raise ValueError(f"samples must be at least 1, got {samples}")
-    endpoint = f"{url.rstrip('/')}{RESOLVE_PATH}"
     requests = {case.id: build_request(case) for case in cases}
+    return await _run_requests(
+        cases,
+        requests=requests,
+        endpoint=f"{url.rstrip('/')}{RESOLVE_PATH}",
+        samples=samples,
+        concurrency=concurrency,
+        client=client,
+        backoff_s=backoff_s,
+        gate=gate,
+        honour_repeat=honour_repeat,
+    )
+
+
+async def run_v2_cases(
+    cases: Sequence[Case],
+    *,
+    url: str,
+    samples: int,
+    concurrency: int,
+    client: httpx.AsyncClient | None = None,
+    backoff_s: float = 2.0,
+    gate: asyncio.Semaphore | None = None,
+    honour_repeat: bool = True,
+    observer_url: str | None = None,
+    observer_client: httpx.AsyncClient | None = None,
+) -> dict[str, CaseRun]:
+    """Resolve public v2 requests; reject a request v2 cannot state before posting."""
+    from search.eval.v2_requests import route_4_body
+
+    if samples < 1:
+        raise ValueError(f"samples must be at least 1, got {samples}")
+    requests = {}
+    for case in cases:
+        body = route_4_body(build_request(case))
+        if body is None:
+            raise ValueError(f"case {case.id}: v2 needs a dataset edit before resolution")
+        requests[case.id] = body
+    return await _run_requests(
+        cases,
+        requests=requests,
+        endpoint=f"{url.rstrip('/')}{V2_RESOLVE_PATH}",
+        samples=samples,
+        concurrency=concurrency,
+        client=client,
+        backoff_s=backoff_s,
+        gate=gate,
+        honour_repeat=honour_repeat,
+        observer_url=observer_url,
+        observer_client=observer_client,
+    )
+
+
+_OBSERVER_LOCKS: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = {}
+
+
+@dataclass(frozen=True)
+class _ParserObserver:
+    url: str
+    client: httpx.AsyncClient
+    lock: asyncio.Lock
+
+    async def count(self) -> int:
+        try:
+            response = await self.client.get(f"{self.url}/eval/reads")
+            response.raise_for_status()
+            count = response.json()["count"]
+            if type(count) is not int or count < 0:
+                raise ValueError("invalid parser count")
+            return count
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            raise _InfraFailure("parser observation unavailable", retryable=False) from exc
+
+
+@asynccontextmanager
+async def _observer_scope(url: str | None, client: httpx.AsyncClient | None):
+    if url is None:
+        yield None
+        return
+    parsed = httpx.URL(url)
+    if (
+        parsed.scheme != "http"
+        or parsed.host != "127.0.0.1"
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+        or parsed.userinfo
+    ):
+        raise ValueError("parser observer must be a loopback HTTP origin")
+    origin = str(parsed).rstrip("/")
+    loop = asyncio.get_running_loop()
+    existing = _OBSERVER_LOCKS.get(origin)
+    if existing is not None and existing[0] is not loop and existing[0].is_running():
+        raise RuntimeError("parser observer cannot be shared across event loops")
+    if existing is None or existing[0] is not loop:
+        existing = (loop, asyncio.Lock())
+        _OBSERVER_LOCKS[origin] = existing
+    if client is not None:
+        yield _ParserObserver(origin, client, existing[1])
+    else:
+        async with httpx.AsyncClient(timeout=5, trust_env=False) as owned:
+            yield _ParserObserver(origin, owned, existing[1])
+
+
+async def _run_requests(
+    cases: Sequence[Case],
+    *,
+    requests: dict[str, dict],
+    endpoint: str,
+    samples: int,
+    concurrency: int,
+    client: httpx.AsyncClient | None,
+    backoff_s: float,
+    gate: asyncio.Semaphore | None,
+    honour_repeat: bool,
+    observer_url: str | None = None,
+    observer_client: httpx.AsyncClient | None = None,
+) -> dict[str, CaseRun]:
     gate = gate or asyncio.Semaphore(concurrency)
-    async with _client_scope(client) as http, asyncio.TaskGroup() as tasks:
+    async with (
+        _client_scope(client) as http,
+        _observer_scope(observer_url, observer_client) as observer,
+        asyncio.TaskGroup() as tasks,
+    ):
         runs = {
             case.id: tasks.create_task(
                 _run_case(
@@ -265,6 +397,7 @@ async def run_cases(
                     samples=max(samples, case.repeat or 1) if honour_repeat else samples,
                     gate=gate,
                     backoff_s=backoff_s,
+                    observer=observer,
                 )
             )
             for case in cases
@@ -299,10 +432,13 @@ async def _run_case(
     samples: int,
     gate: asyncio.Semaphore,
     backoff_s: float,
+    observer: _ParserObserver | None = None,
 ) -> CaseRun:
     results = await asyncio.gather(
         *(
-            _run_sample(http, endpoint, case_id, request, gate=gate, backoff_s=backoff_s)
+            _run_sample(
+                http, endpoint, case_id, request, gate=gate, backoff_s=backoff_s, observer=observer
+            )
             for _ in range(samples)
         )
     )
@@ -345,6 +481,7 @@ async def _run_sample(
     *,
     gate: asyncio.Semaphore,
     backoff_s: float,
+    observer: _ParserObserver | None = None,
 ) -> Sample | str:
     """Return the sample, or the last infrastructure error once retries run out.
 
@@ -357,8 +494,18 @@ async def _run_sample(
         if attempt > 1:
             await asyncio.sleep(backoff_s)
         try:
-            async with gate:
-                last = await _post(http, endpoint, request, attempts=attempt)
+            if observer is None:
+                async with gate:
+                    last = await _post(http, endpoint, request, attempts=attempt)
+            else:
+                async with observer.lock:
+                    before = await observer.count()
+                    async with gate:
+                        last = await _post(http, endpoint, request, attempts=attempt)
+                    after = await observer.count()
+                    if after < before:
+                        raise _InfraFailure("parser counter moved backwards", retryable=False)
+                    last = replace(last, parser_calls=after - before if attempt == 1 else None)
         except _InfraFailure as exc:
             last = str(exc)
             if not exc.retryable:
@@ -440,6 +587,12 @@ def _first_modal(values: Sequence[Hashable]) -> int:
 
 
 def _answer_key(body: Mapping) -> tuple:
+    if body.get("kind") is None and isinstance(body.get("status"), str):
+        return (
+            body["status"],
+            _get(body, "refusal", "code"),
+            tuple(_v2_part_key(part) for part in _items(body.get("parts"))),
+        )
     if body.get("kind") != "resolution":
         return (
             body.get("kind"),
@@ -448,6 +601,34 @@ def _answer_key(body: Mapping) -> tuple:
             body.get("code"),
         )
     return tuple(_part_key(part) for part in _items(body.get("parts")))
+
+
+def _v2_part_key(part: Mapping) -> tuple:
+    """The versioned answer's dataset, members, named entities and computation."""
+    status = part.get("status")
+    candidates = _sorted(
+        _get(candidate, "dataset", "id") for candidate in _items(part.get("candidates"))
+    )
+    names = _sorted(
+        (name.get("kind"), name.get("node"), name.get("origin"))
+        for name in _items(part.get("names"))
+        if name.get("kind") in {"provider", "recipient", "place"} and name.get("node")
+    )
+    steps = tuple(
+        (step.get("verb"), step.get("over"), step.get("period"))
+        for step in _items(part.get("steps"))
+    )
+    return (
+        status,
+        _get(part, "dataset", "id"),
+        candidates,
+        part.get("candidates_total"),
+        _get(part, "members", "served"),
+        _get(part, "members", "digest"),
+        _get(part, "refusal", "code"),
+        names,
+        steps,
+    )
 
 
 def _part_key(part: Mapping) -> tuple:

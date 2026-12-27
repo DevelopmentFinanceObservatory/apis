@@ -82,7 +82,6 @@ from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Never, override
 from unittest.mock import patch
 
@@ -102,6 +101,14 @@ from dfo_apis.search.runtime.clients.spend import unmetered  # noqa: E402
 from dfo_apis.v2.answer.served_warnings import DROPPED  # noqa: E402
 from scripts import consumer_equality as eq  # noqa: E402
 from search.eval.bank import CASE_SECONDS, Bank, BankError, canonical  # noqa: E402
+from search.eval.native_replay import (  # noqa: E402
+    _CASE,
+    HEADERS,
+    _V2Case,
+    native_app,
+    replay_case,
+)
+from search.eval.v2_requests import route_4_body  # noqa: E402
 
 Verdict = str
 """`identical`, `approved`, `unapproved`, `unreplayable` or `blocked`."""
@@ -1856,56 +1863,6 @@ def _leaves(value: object, path: str = "") -> Generator[tuple[str, object]]:
         yield path, value
 
 
-_ENTRY_MEMBERS = frozenset({"entry_kind", "variable_text", "identity"})
-"""The members of an identity entry that state the definition alone: a resubmit setting any
-other member asks a change of it."""
-
-
-def unchanged_base(request: Mapping[str, Any]) -> str | None:
-    """The dataset id a dataset resubmit `request` posts back unchanged, else `None`: one
-    identity entry with no member set besides its identity and text echo, so the definition
-    route 4 describes for a `base` body is the one v1 resolves again. Any other resubmit is a
-    change, which route 5 answers."""
-    from dfo_apis.search.models.request import ResolveRequest, ResubmitIdentityEntry
-    from dfo_apis.search.models.spec.spec_id import identity_spec_id
-
-    v1 = ResolveRequest.model_validate(request)
-    if v1.input.kind != "dataset_resubmit" or len(v1.input.entries) != 1:
-        return None
-    (entry,) = v1.input.entries
-    if not isinstance(entry, ResubmitIdentityEntry):
-        return None
-    for name, info in ResubmitIdentityEntry.model_fields.items():
-        if name not in _ENTRY_MEMBERS and getattr(entry, name) != info.get_default(
-            call_default_factory=True
-        ):
-            return None
-    return identity_spec_id(entry.identity)
-
-
-def route_4_body(request: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The route 4 body that asks what the v1 `request` asks: `{"base"}` for a resubmit
-    posted back unchanged (`unchanged_base`), `None` for any other resubmit, else the body
-    that states the request (`request_map.ask_body`, with `route` and `skip_cache`).
-
-    Raises:
-        NotAskable: no route 4 body states the request.
-    """
-    from dfo_apis.search.models.request import RawTextInput, ResolveRequest
-    from dfo_apis.v2.answer.request_map import ask_body
-
-    v1 = ResolveRequest.model_validate(request)
-    if v1.input.kind == "dataset_resubmit":
-        base = unchanged_base(request)
-        return None if base is None else {"base": base}
-    body = ask_body(v1.input)
-    if isinstance(v1.input, RawTextInput) and v1.input.studio_routing:
-        body["route"] = True
-    if v1.response_options is not None and v1.response_options.skip_cache:
-        body["skip_cache"] = True
-    return body
-
-
 def mapping(request: Mapping[str, Any]) -> dict[str, Any]:
     """Whether route 4 asks the engine what the v1 `request` asks: its route 4 body
     (`route_4_body`) mapped through `request_map.to_resolve_request`, compared with the
@@ -1949,8 +1906,6 @@ def mapping(request: Mapping[str, Any]) -> dict[str, Any]:
 
 
 V2_PATH = "/v2/search/resolve"
-_PRINCIPAL_HEADER = "x-dfo-principal"
-_PRINCIPAL = "replay-first-party"
 """The principal the v2 leg posts under, which grants `publish`, so a body with
 `skip_cache` is admitted as v1 admits it."""
 
@@ -2021,22 +1976,6 @@ class CaseBank(Bank):
         super().fail(reason)
 
 
-@dataclass(slots=True)
-class _V2Case:
-    """The doubles route 4 writes to and reads from for one case: the definition rows, the
-    spend ledger, and the dataset store a `base` body's definition is read from, and the
-    re-asks of the case's ambiguous names with v1's answer to each."""
-
-    definitions: Any
-    ledger: Any
-    stored: Any
-    reasks: list[dict[str, Any]] = field(default_factory=list)
-    node_types: dict[str, Sequence[str] | None] = field(default_factory=dict)
-
-
-_CASE: ContextVar[_V2Case | None] = ContextVar("v2_case", default=None)
-
-
 def _uncached_cell() -> Any:
     """A `SearchDepsCell` that keeps the deps it is set without the response cache and part
     memo, so route 4 runs the engine on every case as the v1 leg does."""
@@ -2049,94 +1988,6 @@ def _uncached_cell() -> Any:
             super().set(uncached, request_scope=request_scope)
 
     return UncachedCell()
-
-
-def _v2_app(cell: Any) -> Any:
-    """The `/v2` app with the search group over `cell`, its definition rows, ledger and
-    dataset store the current case's doubles (`_CASE`), and its edit checks over the bound
-    code index and the graph `cell` holds. Every caller's minute bucket is
-    full on each request, since the replay posts faster than any limit."""
-    import itertools
-
-    from dfo_apis.datasets.admission.principals import Grant, Principals
-    from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
-    from dfo_apis.v2.edit_checks import edit_checks
-    from dfo_apis.v2.limits.minute import MinuteBuckets
-    from dfo_apis.v2.mount import RouteGroup, build_v2_app
-    from dfo_data_tools.indexes.code_index.model.shared import get_index
-    from dfo_data_tools.platform.runtime.config import CallerSettings
-
-    def case() -> _V2Case:
-        current = _CASE.get()
-        if current is None:
-            raise RuntimeError("a v2 request outside a replayed case")
-        return current
-
-    def recording_checks():
-        checks = edit_checks(code_index=get_index(), graph=cell.get().graph)
-        observed = case().node_types
-
-        def types(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
-            values = checks.types(dcids)
-            observed.update(values)
-            return values
-
-        return replace(checks, types=types)
-
-    minutes = itertools.count(step=60 * 10**9)
-    services = AnswerServices(
-        callers=AnswerCallers(
-            principals=Principals(header=_PRINCIPAL_HEADER, secrets=((_PRINCIPAL, Grant.publish),)),
-            caller=CallerSettings(),
-        ),
-        ledger=lambda: case().ledger,
-        definitions=lambda: case().definitions,
-        buckets=MinuteBuckets(clock=lambda: next(minutes)),
-    )
-    # The search group reads only the runtime's store.
-    stores: Any = SimpleNamespace(store=_CaseStore(case))
-    return build_v2_app(
-        [RouteGroup.SEARCH],
-        search_deps=cell,
-        search_answers=services,
-        datasets=stores,
-        # Routes 4 and 7 check each edit they offer against the graph the replay pins, the
-        # bank's reader in the cell, so the checks' `typeOf` reads replay from the bank.
-        edit_checks=recording_checks,
-    )
-
-
-class _CaseStore:
-    """The dataset store of the current case (`_CASE`)."""
-
-    def __init__(self, case: Callable[[], _V2Case]) -> None:
-        self._case = case
-
-    def transaction(self, *, deadline: float | None = None) -> Any:
-        return self._case().stored.transaction(deadline=deadline)
-
-
-def _stored(request: Mapping[str, Any]) -> dict[str, Any]:
-    """The stored definition of the dataset a resubmit posts back unchanged, by id: the
-    definition its `base` body names, the identity the resubmit posts."""
-    from dfo_apis.search.models.request import ResubmitIdentityEntry
-    from dfo_apis.stores.specs.reader import StoredDefinition
-
-    base = unchanged_base(request)
-    if base is None:
-        return {}
-    entry = ResubmitIdentityEntry.model_validate(request["input"]["entries"][0])
-    document = entry.identity.model_dump(exclude_none=True)
-    return {
-        base: StoredDefinition(
-            spec_id=base,
-            schema_version=1,
-            identity=document,
-            identity_bytes=json.dumps(document, sort_keys=True).encode(),
-            identity_digest="sha256:replay",
-            identity_version=str(document["identity_version"]),
-        )
-    }
 
 
 @contextmanager
@@ -2178,6 +2029,9 @@ async def replay(
     *,
     observations: bool = True,
     progress: Callable[[str], None] = lambda _: None,
+    both_on_miss: bool = False,
+    actual_store: Any | None = None,
+    on_pair: Callable[[str, Mapping[str, Any]], None] = lambda _id, _row: None,
 ) -> dict[str, dict[str, Any]]:
     """Each case's v1 and v2 HTTP replies, or the reads it missed. With `observations` every
     v1 request asks for observations and option coverage; without, each keeps its recorded
@@ -2206,7 +2060,9 @@ async def replay(
     cell = _uncached_cell()
     with recorded_reasks():
         async with serving_app(
-            bank, deps_cell=cell, mount=lambda app: mount_v2(app, _v2_app(cell))
+            bank,
+            deps_cell=cell,
+            mount=lambda app: mount_v2(app, native_app(cell, actual_store=actual_store)),
         ) as (app, client, deps):
             SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=None, part_memo=None))
             for case_id, request in requests.items():
@@ -2224,22 +2080,38 @@ async def replay(
                         served = await client.post(RESOLVE_PATH, json=body)
                     bank.check()
                     row = {"status": served.status_code, "v1": served.json(), "request": body}
-                    row |= await _v2_leg(bank, client, case_id, request, v1=row["v1"])
+                    row |= await _v2_leg(
+                        bank, client, case_id, request, v1=row["v1"], actual_store=actual_store
+                    )
                 except BankError:
                     if not any(key in bank.misses for key in (case_id, case_id + _V2_LEG)):
                         raise
                 if case_id in bank.misses:
                     row = {"status": "unreplayable"}
-                elif case_id + _V2_LEG in bank.misses:
+                    if both_on_miss:
+                        try:
+                            row |= await _v2_leg(
+                                bank, client, case_id, request, v1={}, actual_store=actual_store
+                            )
+                        except BankError:
+                            if case_id + _V2_LEG not in bank.misses:
+                                raise
+                if case_id + _V2_LEG in bank.misses:
                     row["v2_misses"] = sorted(bank.misses[case_id + _V2_LEG])
+                if hasattr(bank, "parser_calls"):
+                    row["parser_reads"] = {
+                        "v1": bank.parser_calls.get(case_id, 0),
+                        "v2": bank.parser_calls.get(case_id + _V2_LEG, 0),
+                    }
                 out[case_id] = row
+                on_pair(case_id, row)
                 progress(
                     f"[{len(out)}/{len(requests)}] {case_id} {row['status']} "
                     f"{row.get('v2_status', '-')}"
                 )
     for key, missed in bank.misses.items():
         if not key.endswith(_V2_LEG):
-            out[key] = {"status": "unreplayable", "misses": sorted(missed)}
+            out[key].update(status="unreplayable", misses=sorted(missed))
         elif key.removesuffix(_V2_LEG) in out and "v2_misses" not in out[key.removesuffix(_V2_LEG)]:
             out[key.removesuffix(_V2_LEG)]["v2_misses"] = sorted(missed)
     for case_id, row in out.items():
@@ -2255,13 +2127,12 @@ async def _v2_leg(
     request: Mapping[str, Any],
     *,
     v1: Mapping[str, Any],
+    actual_store: Any | None = None,
 ) -> dict[str, Any]:
     """Post the case's route 4 body, if it has one, under fresh doubles, and on a `200`
     read route 7's pages for the option menus of `v1`, the v1 answer
     (`_route_7_pages`)."""
     from dfo_apis.v2.answer.request_map import NotAskable
-    from tests.apis.v2.answer.doubles import Definitions, Ledger
-    from tests.apis.v2.options_support import StoredDatasets
 
     try:
         body = route_4_body(request)
@@ -2269,32 +2140,31 @@ async def _v2_leg(
         return {}
     if body is None:
         return {}
-    case = _V2Case(
-        definitions=Definitions(), ledger=Ledger(), stored=StoredDatasets(_stored(request))
-    )
-    token = _CASE.set(case)
     bank.case = case_id + _V2_LEG
     pages: list[dict[str, Any]] = []
     try:
-        async with asyncio.timeout(CASE_SECONDS):
-            reply = await client.post(
-                V2_PATH,
-                json=body,
-                headers={"accept": "application/json", _PRINCIPAL_HEADER: _PRINCIPAL},
-            )
-            if reply.status_code == 200:
-                # Route 7 reads the definition rows route 4 wrote from the dataset store.
-                case.stored.rows.update(case.definitions.rows)
-                pages = await _route_7_pages(client, v1, reply.json(), case=case)
+        with replay_case(request) as case:
+            async with asyncio.timeout(CASE_SECONDS):
+                reply = await client.post(
+                    V2_PATH,
+                    json=body,
+                    headers=HEADERS,
+                )
+                if reply.status_code == 200:
+                    # Route 7 reads the definition rows route 4 wrote from the dataset store.
+                    if actual_store is None:
+                        case.stored.rows.update(case.definitions.rows)
+                    pages = await _route_7_pages(
+                        client, v1, reply.json(), case=case, actual_store=actual_store
+                    )
     finally:
-        _CASE.reset(token)
         bank.case = case_id
     bank.check()
     out: dict[str, Any] = {
         "v2_request": body,
         "v2_status": reply.status_code,
-        "v2_written": sorted(case.definitions.written),
-        "v2_reserved": case.ledger.reserved,
+        "v2_written": sorted(case.definitions.written) if actual_store is None else None,
+        "v2_reserved": case.ledger.reserved if actual_store is None else None,
         "reasks": case.reasks,
     }
     if reply.status_code == 200:
@@ -2331,6 +2201,7 @@ async def _route_7_pages(
     v2: Mapping[str, Any],
     *,
     case: _V2Case | None = None,
+    actual_store: Any | None = None,
 ) -> list[dict[str, Any]]:
     """Route 7's answer to each read that judges the option menus of the v1 answer `v1`
     against the v2 answer `v2` (`project_consumer_fixtures.route_7_calls`), on the same app:
@@ -2341,7 +2212,7 @@ async def _route_7_pages(
     raises."""
     from scripts import project_consumer_fixtures as fixtures
 
-    headers = {"accept": "application/json", _PRINCIPAL_HEADER: _PRINCIPAL}
+    headers = HEADERS
     pages: list[dict[str, Any]] = []
     for call in fixtures.route_7_calls(v1, v2):
         params = {"axis": call.role, "page_size": ROUTE_7_PAGE_SIZE}
@@ -2351,7 +2222,14 @@ async def _route_7_pages(
         # The actions apply to the stored dataset, even if v1 selected different members.
         if case is not None and call.role in {"provider", "recipient", "place", "currency"}:
             case.node_types.clear()
-            if call.dataset in case.definitions.rows:
+            if actual_store is not None:
+                from dfo_apis.stores.database.definition_rows import read_definition_row
+
+                with actual_store.transaction() as tx:
+                    row = read_definition_row(tx, call.dataset)
+                if row is not None:
+                    page["definition"] = row.definition
+            elif call.dataset in case.definitions.rows:
                 page["definition"] = case.definitions.rows[call.dataset]["definition"]
         items: list[Any] = []
         partial = False

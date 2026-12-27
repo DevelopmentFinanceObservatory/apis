@@ -169,6 +169,12 @@ class WireSchema:
         """Parse the JSON body ``GET /api/search/json-schema`` returns."""
         return cls(response=document["response"])
 
+    @classmethod
+    def from_openapi(cls, document: Mapping[str, Any]) -> WireSchema:
+        """Read the native Answer schema and its references from the served OpenAPI."""
+        schemas = document["components"]["schemas"]
+        return cls(response={**schemas["Answer"], "$defs": schemas})
+
     def has(self, path: str) -> bool:
         """Whether some branch of the response schema declares ``path``."""
         if path not in self._known:
@@ -195,11 +201,12 @@ class WireSchema:
         if not isinstance(node, Mapping):
             return []
         if "$ref" in node:
-            name = node["$ref"].removeprefix("#/$defs/")
+            name = node["$ref"].removeprefix("#/$defs/").removeprefix("#/components/schemas/")
             return self._branches(self.response["$defs"][name])
         arms = [arm for key in ("anyOf", "oneOf", "allOf") for arm in node.get(key, ())]
         if arms:
-            return [branch for arm in arms for branch in self._branches(arm)]
+            local = [node] if node.get("properties") or node.get("additionalProperties") else []
+            return local + [branch for arm in arms for branch in self._branches(arm)]
         return [node]
 
     def _property(self, node: Any, name: str) -> list[Any]:
@@ -226,9 +233,10 @@ class MembersReader(Protocol):
 
 
 class MembersRefused(Exception):
-    """The members door refused a Spec's definition itself: the app answered with a Spec its
-    Datasets door will not mint. A check scores it as a failure of the answer, naming the
-    problem ``code`` and ``detail``."""
+    """The members reader refused a definition, with its machine-readable code and detail.
+
+    Checks interpret the refusal according to the reader's version and contract.
+    """
 
     def __init__(self, *, code: str, detail: str) -> None:
         super().__init__(f"the members door refuses the definition: {code}: {detail}")
@@ -243,7 +251,19 @@ class ScoreContext:
     graph: GraphClient | None = None
     sdmx: EngineSdmxClient | None = None
     coverage: ServedCoverage | None = None
+    catalogue: Any | None = None
     side: Literal["head", "base"] = "head"
+    api_version: Literal[1, 2] = 1
+    guide_index_complete: bool = False
+    """The native app loaded a complete guide index for this run."""
+    datasets: Callable[[str], Mapping[str, Any]] | None = None
+    """The native public dataset reader, scoped to one case."""
+    parser_calls: int | None = None
+    """Observed parser calls attributable to this native request, or unknown."""
+    parser_observer: str | None = None
+    source_url: str | None = None
+    records_principal: str = field(default="", repr=False)
+
     members: MembersReader | None = None
     """The responding app's members door (``runner.members_door_reader``): the wire states
     how many StatVars a Spec serves, and the door names them (``served_stat_vars``). None
@@ -252,6 +272,19 @@ class ScoreContext:
     """``(agreeing, completed)`` for the run of samples the scored sample belongs to: the
     size of its modal answer group (``runner.modal_sample``) and how many of its samples
     completed. None when the sample is scored alone."""
+
+    def for_case(self) -> ScoreContext:
+        """Give one case fresh deduplicated native resource readers."""
+        if self.api_version != 2 or self.source_url is None:
+            return self
+        from search.eval.v2_datasets import dataset_reader
+        from search.eval.v2_members import members_reader
+
+        return replace(
+            self,
+            datasets=dataset_reader(self.source_url),
+            members=members_reader(self.source_url, principal=self.records_principal),
+        )
 
 
 class SpecRead(Protocol):
@@ -416,7 +449,7 @@ def register_part(
 
 def response_parts(response: Mapping[str, Any], ctx: ScoreContext) -> list[PartView]:
     """A resolution's parts. A catalogue or declined answer has none."""
-    if read_path(response, "kind", ctx) != "resolution":
+    if answer_kind(response, ctx) != "resolution":
         return []
     parts = read_path(response, "parts", ctx) or []
     return [
@@ -435,7 +468,19 @@ def problem_code(response: Mapping[str, Any]) -> str | None:
 
 def answer_kind(response: Mapping[str, Any], ctx: ScoreContext) -> object:
     """The root ``kind``, or ``problem`` for a problem document (``problem_code``)."""
-    return "problem" if problem_code(response) is not None else read_path(response, "kind", ctx)
+    if problem_code(response) is not None:
+        return "problem"
+    if ctx.api_version == 2:
+        status = read_path(response, "status", ctx)
+        if status == "declined":
+            refusal = response.get("refusal")
+            return (
+                "catalogue"
+                if isinstance(refusal, Mapping) and refusal.get("code") == "catalogue_question"
+                else "declined"
+            )
+        return "resolution" if isinstance(status, str) else None
+    return read_path(response, "kind", ctx)
 
 
 @dataclass(frozen=True)

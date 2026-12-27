@@ -1,6 +1,11 @@
 """``materialisation``: check each definite part's stated coverage against the data.
 
-Reads, on each definite part's spec (``parts[].spec``):
+Native answers expose download rows, served membership, and entity axes. Compare them
+to the named dataset under the release the answer states. For a composite's upper bound,
+count independently proved annual cells under the definition's component reads and period
+rules, with zero fills only where units and templates are known. Missing evidence stays visible.
+
+The rollback check reads, on each definite part's spec (``parts[].spec``):
 
 - ``resolved.coverage.{kind, has_data, dimensions[].{label, count}, observation_count,
   window.{start_year, end_year}}`` and ``resolved.coverage_stamp``.
@@ -59,6 +64,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast, get_args
 
+from dfo_spec_kit.identity import IdentityError
+
 from dfo_apis.search.families.identity_edit import population_members
 from dfo_apis.search.models.parts.warning_codes import (
     CURRENCY_UNMAPPED_OMITTED,
@@ -72,7 +79,8 @@ from dfo_apis.search.retrieval.materialise.role_scope import (
     facet_from_coverage,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from dfo_data_tools.indexes.binding.release import ReleaseNotBound
+from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release_or_none
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
@@ -119,6 +127,8 @@ from search.eval.checks.base import (
     unreached,
     unverifiable,
 )
+from search.eval.checks.native import dataset_ids
+from search.eval.checks.native_composite import CompositeUnproven, composite_row_count
 from search.eval.checks.specs import SpecView
 
 _FACET_AXIS_FIELDS = {
@@ -349,6 +359,9 @@ def _reachable_totals(
 
 def _nearest_total(totals: int, count: int) -> int:
     """The total in the non-empty bitset `totals` nearest to `count`, the smaller on a tie."""
+    # Bound the mask by the observations, independent of the wire count.
+    if count >= totals.bit_length():
+        return totals.bit_length() - 1
     below = (totals & ((1 << (count + 1)) - 1)).bit_length() - 1
     above_bits = totals >> count
     above = count + (above_bits & -above_bits).bit_length() - 1 if above_bits else -1
@@ -359,9 +372,20 @@ def _nearest_total(totals: int, count: int) -> int:
     return above
 
 
-def _count_result(totals: int, expected_count: int) -> Result:
-    """Score `expected_count` against the reachable total in `totals` nearest to it, within
-    5 per cent."""
+def _count_result(totals: int, expected_count: int, *, upper_bound: bool) -> Result:
+    """Check a stated ceiling against every possible total, or an exact count within 5%."""
+    if upper_bound:
+        largest = totals.bit_length() - 1
+        smallest = (totals & -totals).bit_length() - 1
+        if largest <= 0 or smallest > expected_count:
+            return fail(
+                f"no positive total within upper bound {expected_count}: {smallest}..{largest}"
+            )
+        if smallest == 0 or largest > expected_count:
+            return unverifiable(
+                f"materialisation: ambiguous totals {smallest}..{largest} for upper bound {expected_count}"
+            )
+        return Result(Verdict.PASS, f"maximum={largest}, upper bound={expected_count}")
     observed = _nearest_total(totals, expected_count)
     reachable = totals.bit_count()
     nearest = f", nearest of {reachable} reachable totals" if reachable > 1 else ""
@@ -658,30 +682,7 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
             if role != "observationAbout":
                 coverage_role = COVERAGE_ROLE_FOR_AXIS[role]
                 bound[coverage_role] = bound.get(coverage_role, frozenset()) | {ref}
-        totals = 1
-        for read in reads:
-            read_bound = {**bound, **read.within}
-            facets_by_series = _role_series_facets(read.stat_vars, read_bound, snapshot)
-            # The rows a conversion leaves out of the election make the answer unchecked above.
-            elected = (
-                snapshot.index.elected_family_year(
-                    selections=[SeriesSelection(variables=read.stat_vars, bound=read_bound)],
-                    admits=_stated_admits(read.stated, snapshot, dataset_of),
-                )
-                if latest
-                else None
-            )
-            # Without rows for the bound tuples, the only reachable total is zero.
-            served_totals = _reachable_totals(
-                facets_by_series,
-                read.stated,
-                window=read.window,
-                latest=latest,
-                elected=elected,
-                dataset_of=dataset_of,
-            )
-            totals = _add_totals(totals, served_totals or 1)
-        return _count_result(totals, expected_count)
+        return _role_count(reads, bound, snapshot, expected_count, latest, dataset_of, ctx)
 
     places = _served_places(spec, ctx, preview_complete=not warning_codes & _PARTIAL_PREVIEW_CODES)
     if places is None:
@@ -691,12 +692,75 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
         )
     if not places:
         return _unchecked("no_places", "the answer names no entity, series place or scope member")
+    return _place_count(reads, stat_vars, places, expected_count, latest, dataset_of, ctx)
+
+
+def _role_count(
+    reads: list[_CountedRead],
+    bound: BoundRoles,
+    snapshot: CoverageSnapshot,
+    expected_count: int,
+    latest: bool,
+    dataset_of: _DatasetOf,
+    ctx: ScoreContext,
+    *,
+    upper_bound: bool = False,
+) -> Result:
+    totals = 1
+    for read in reads:
+        read_bound = {**bound, **read.within}
+        facets_by_series = _role_series_facets(read.stat_vars, read_bound, snapshot)
+        # The rows a conversion leaves out of the election make the answer unchecked above.
+        elected = (
+            snapshot.index.elected_family_year(
+                selections=[SeriesSelection(variables=read.stat_vars, bound=read_bound)],
+                admits=_stated_admits(read.stated, snapshot, dataset_of),
+            )
+            if latest
+            else None
+        )
+        # Without rows for the bound tuples, the only reachable total is zero.
+        served_totals = _reachable_totals(
+            facets_by_series,
+            read.stated,
+            window=read.window,
+            latest=latest,
+            elected=elected,
+            dataset_of=dataset_of,
+        )
+        if ctx.api_version == 2 and served_totals is None:
+            return unverifiable("materialisation: no coverage for the named roles")
+        totals = _add_totals(totals, served_totals or 1)
+    return _count_result(totals, expected_count, upper_bound=upper_bound)
+
+
+# Bound the number of observation series requested by one recorded answer.
+_MAX_PLACE_SERIES = 4096
+
+
+def _place_count(
+    reads: list[_CountedRead],
+    stat_vars: list[str],
+    places: list[str],
+    expected_count: int,
+    latest: bool,
+    dataset_of: _DatasetOf,
+    ctx: ScoreContext,
+    *,
+    upper_bound: bool = False,
+) -> Result:
     if ctx.graph is None:
         return infra_error("materialisation needs a graph client")
+    if ctx.api_version == 2 and len(stat_vars) * len(places) > _MAX_PLACE_SERIES:
+        return unverifiable("materialisation: too many place and variable pairs")
     try:
         by_sv = ctx.graph.observation_facets_batch(stat_vars, places, needs_dates=True)
     except READ_ERRORS as exc:
         return infra_error(f"graph observation_facets_batch: {type(exc).__name__}: {exc}")
+    if ctx.api_version == 2 and any(
+        not by_sv.get(sv, {}).get(place) for sv in stat_vars for place in places
+    ):
+        return unverifiable("materialisation: incomplete observation facets")
     totals: int | None = None
     for read in reads:
         served_totals = _reachable_totals(
@@ -710,13 +774,202 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
         if served_totals is not None:
             totals = served_totals if totals is None else _add_totals(totals, served_totals)
     if totals is None:
+        if ctx.api_version == 2:
+            return unverifiable("materialisation: no observation facets for the named places")
         return _unchecked("no_records", f"the graph holds no facet at {len(places)} place(s)")
-    return _count_result(totals, expected_count)
+    return _count_result(totals, expected_count, upper_bound=upper_bound)
+
+
+def _native_count(part: PartView, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
+    """Check only the coverage stated by Search and the dataset it names."""
+    coverage = part.body.get("coverage")
+    ids = dataset_ids(part)
+    if not isinstance(coverage, Mapping) or not ids or len(ids) != 1:
+        return unverifiable("materialisation: no dataset or coverage")
+    release = bound_release_or_none()
+    if release is None or not release.release_id or response.get("release") != release.release_id:
+        return unverifiable("materialisation: answer and evaluator need the same release")
+    if ctx.datasets is None or ctx.members is None:
+        return infra_error("materialisation needs dataset and records readers")
+    (key,) = ids
+    try:
+        dataset = ctx.datasets(key)
+        definition = dataset.get("definition")
+        if dataset.get("kind") != "base" or not isinstance(definition, Mapping):
+            return unverifiable("materialisation: missing base definition")
+        variables = ctx.members(key, definition)
+    except MembersRefused as exc:
+        return unverifiable(f"materialisation: {exc.code}")
+    except READ_ERRORS as exc:
+        return infra_error(f"materialisation: {type(exc).__name__}: {exc}")
+    members = part.body.get("members")
+    if not isinstance(members, Mapping) or type(members.get("served")) is not int:
+        return unverifiable("materialisation: no served member count")
+    if not variables or members["served"] != len(variables):
+        return fail("materialisation: served StatVars disagree with recorded membership")
+    rows = coverage.get("rows")
+    if type(coverage.get("rows_exact")) is not bool or type(rows) is not int:
+        return unverifiable("materialisation: unknown download count")
+    if not coverage["rows_exact"] and coverage.get("kind") != "exact":
+        return unverifiable("materialisation: no series evidence for the download bound")
+    if rows <= 0:
+        return fail("materialisation: definite part has no rows")
+    if coverage.get("kind") == "breadth":
+        axes = part.body.get("entity_axes", [])
+        dimensions = [coverage.get("series"), *(axis.get("members") for axis in axes)]
+        if any(type(n) is not int for n in dimensions):
+            return unverifiable("materialisation: unknown breadth dimension")
+        return PASS if min(dimensions) > 0 else fail("materialisation: empty breadth dimension")
+    if coverage.get("kind") != "exact":
+        return unverifiable("materialisation: no exact or breadth coverage")
+    # A member departure describes what was lost in words. It does not identify
+    # every series still contributing to the download.
+    if any(d.get("code") == "member_unavailable" for d in part.body.get("departures", [])):
+        return unverifiable("materialisation: partial series allocation")
+    facets = definition.get("facets")
+    if (
+        isinstance(facets, Mapping)
+        and isinstance(provenance := facets.get("provenance"), str)
+        and provenance in DECLARED_COMPOSITES
+    ):
+        return _native_composite(definition, variables, coverage, ctx, release.release_id)
+    return _native_exact(definition, variables, coverage, ctx, release.release_id)
+
+
+def _native_composite(
+    definition: Mapping[str, Any],
+    variables: list[str],
+    coverage: Mapping[str, Any],
+    ctx: ScoreContext,
+    release: str,
+) -> Result:
+    if coverage["rows_exact"]:
+        return unverifiable("materialisation: composite counts are stated as upper bounds")
+    if ctx.coverage is None:
+        return infra_error("materialisation needs the coverage snapshot")
+    try:
+        snapshot = ctx.coverage.snapshot()
+        if snapshot.stamp != release:
+            return unverifiable("materialisation: coverage stamp differs from the answer release")
+        count = composite_row_count(definition, variables, snapshot.index)
+    except (CompositeUnproven, CompositeNotServable, IdentityError, CatalogueNotBound) as exc:
+        return unverifiable(f"materialisation: {exc}")
+    except READ_ERRORS as exc:
+        return infra_error(f"materialisation: {type(exc).__name__}: {exc}")
+    claimed = coverage["rows"]
+    detail = f"composite annual rows={count}, upper bound={claimed}"
+    return Result(Verdict.PASS, detail) if 0 < count <= claimed else fail(detail)
+
+
+def _native_exact(
+    definition: Mapping[str, Any],
+    variables: list[str],
+    coverage: Mapping[str, Any],
+    ctx: ScoreContext,
+    release: str,
+) -> Result:
+    """Count complete named places or flow roles against the same oracle as a v1 count."""
+    roles = definition.get("roles", {})
+    if (
+        not isinstance(roles, Mapping)
+        or not roles
+        or not set(roles) <= {"provider", "recipient", "place"}
+    ):
+        return unverifiable("materialisation: no explicit role bindings")
+    if any(
+        not isinstance(refs, list)
+        or not refs
+        or not all(isinstance(ref, str) and ref for ref in refs)
+        or len(refs) != len(set(refs))
+        for refs in roles.values()
+    ):
+        return unverifiable("materialisation: invalid role bindings")
+    facets = definition.get("facets", {})
+    if not isinstance(facets, Mapping) or not all(
+        isinstance(value, str) and value for value in facets.values()
+    ):
+        return unverifiable("materialisation: facet selection is not a single binding")
+    if definition.get("unit"):
+        return unverifiable("materialisation: composite or converted rows need their allocation")
+    # This is the stored definition, after canonicalisation. Only an explicit
+    # cut removes totals from the unbound side (stores.specs.definition_plan).
+    if (
+        "place" not in roles
+        and len(roles) < 2
+        and definition.get("party_totals") not in (None, "kept")
+    ):
+        return unverifiable("materialisation: retained party totals are unknown")
+    requested = definition.get("window", {})
+    if not isinstance(requested, Mapping) or requested.get("kind", "all") not in (
+        "all",
+        "range",
+        "latest",
+    ):
+        return unverifiable("materialisation: unsupported requested window")
+    start, end = coverage.get("from"), coverage.get("to")
+    if type(start) is not int or type(end) is not int or start > end:
+        return unverifiable("materialisation: no complete coverage window")
+    try:
+        include = _held_kinds(requested.get("include"))
+    except _UnknownInclude as exc:
+        return unverifiable(str(exc))
+    window = TimeWindow(start_year=start, end_year=end, include=include)
+    stated = {
+        axis: (facets.get(key), False)
+        for axis, key in (
+            ("provenance", "provenance"),
+            ("unit", "unit"),
+            ("measurementMethod", "measurement_method"),
+        )
+    }
+    read = _CountedRead(variables, stated, window)
+    latest = requested.get("kind") == "latest"
+    if latest and any(not run.get("served") for run in coverage.get("held_back_runs", [])):
+        return unverifiable("materialisation: latest election excludes held-back periods")
+    dataset_of = get_index().dataset_of
+    if "place" in roles:
+        if len(roles) != 1 or definition.get("open_roles"):
+            return unverifiable("materialisation: the full set of places is unknown")
+        return _place_count(
+            [read],
+            variables,
+            roles["place"],
+            coverage["rows"],
+            latest,
+            dataset_of,
+            ctx,
+            upper_bound=not coverage["rows_exact"],
+        )
+    if ctx.coverage is None:
+        return infra_error("materialisation needs the coverage snapshot")
+    try:
+        snapshot = ctx.coverage.snapshot()
+    except READ_ERRORS as exc:
+        return infra_error(f"coverage snapshot: {type(exc).__name__}: {exc}")
+    if snapshot.stamp != release:
+        return unverifiable("materialisation: coverage stamp differs from the answer release")
+    bound: dict[CoverageRole, frozenset[str]] = {}
+    if "provider" in roles:
+        bound["donor"] = frozenset(roles["provider"])
+    if "recipient" in roles:
+        bound["recipient"] = frozenset(roles["recipient"])
+    return _role_count(
+        [read],
+        bound,
+        snapshot,
+        coverage["rows"],
+        latest,
+        dataset_of,
+        ctx,
+        upper_bound=not coverage["rows_exact"],
+    )
 
 
 def _part(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
+    if ctx.api_version == 2:
+        return _native_count(part, response, ctx)
     spec = SpecView(
         f"{PartView.path}.spec",
         f"/parts/{part.index}/spec",

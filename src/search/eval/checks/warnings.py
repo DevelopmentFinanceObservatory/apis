@@ -41,7 +41,12 @@ def warnings(
         return unverifiable("warnings are unconfirmed")
     part_at = f"{PartView.path}.warnings[]"
     codes = _codes(answer_view.warnings(part.body, ctx, at=PartView.path), part_at, ctx)
-    codes |= _codes(answer_view.diagnostics_warnings(response, ctx), "diagnostics.warnings[]", ctx)
+    if ctx.api_version == 2:
+        codes |= _codes(answer_view.warnings(response, ctx), "warnings[]", ctx)
+    else:
+        codes |= _codes(
+            answer_view.diagnostics_warnings(response, ctx), "diagnostics.warnings[]", ctx
+        )
     problems = []
     if missing := sorted(set(map(str, required or ())) - codes):
         problems.append(f"warnings missing {missing}")

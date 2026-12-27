@@ -16,20 +16,24 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from search.eval.cases import ExpectedEntity, StatusExpect
 from search.eval.checks.answers import Answer, over_answers
 from search.eval.checks.base import (
     NA,
     PASS,
+    READ_ERRORS,
     PartView,
     Result,
     ScoreContext,
     all_of,
     fail,
+    infra_error,
     register_part,
     unconfirmed,
     unverifiable,
 )
+from search.eval.checks.native import dataset_ids
 
 
 def _same_label(a: object, b: str) -> bool:
@@ -96,6 +100,105 @@ def entities(
     expected = block.entities
     if expected is None:
         return NA
+    if ctx.api_version == 2:
+        return _native_entities(expected, part, ctx)
     return over_answers(
         part, ctx, lambda answer: match_entities(expected, answer, ctx), reading=False
     )
+
+
+def _native_entities(expected: list[ExpectedEntity], part: PartView, ctx: ScoreContext) -> Result:
+    if any(unconfirmed(entity.dcid, entity.role) for entity in expected):
+        return unverifiable("entities are unconfirmed")
+    ids = dataset_ids(part)
+    if ctx.datasets is None or ids is None:
+        return unverifiable("entities: dataset definitions are unavailable or incomplete")
+    role_of = {"observationAbout": "place", "origin": "provider", "destination": "recipient"}
+    groups = [entity for entity in expected if entity.expands]
+    group_roles = {role_of[str(entity.role)] for entity in groups}
+    want = {
+        (str(entity.dcid), role_of[str(entity.role)]) for entity in expected if not entity.expands
+    }
+    results = []
+    try:
+        for dataset_id in ids:
+            dataset = ctx.datasets(dataset_id)
+            definition = dataset.get("definition")
+            if dataset.get("kind") != "base" or not isinstance(definition, Mapping):
+                results.append(unverifiable("entities: base definition is unavailable"))
+                continue
+            roles = definition.get("roles", {})
+            if not isinstance(roles, Mapping) or any(
+                not isinstance(values, list) or not all(isinstance(value, str) for value in values)
+                for values in roles.values()
+            ):
+                results.append(unverifiable("entities: invalid roles"))
+                continue
+            got = {
+                (dcid, role)
+                for role, dcids in roles.items()
+                if role not in group_roles
+                for dcid in dcids
+            }
+            checks = [
+                PASS
+                if got == want
+                else fail(f"entities: extra {sorted(got - want)}, missing {sorted(want - got)}")
+            ]
+            for entity in groups:
+                bound = roles.get(role_of[str(entity.role)], [])
+                if entity.or_total is not None and bound == [entity.or_total]:
+                    checks.append(PASS)
+                elif entity.dcid is not None or entity.group_id is not None:
+                    group = entity.group_id or entity.dcid
+                    names = part.body.get("names")
+                    matched = isinstance(names, list) and any(
+                        isinstance(name, Mapping)
+                        and name.get("kind") == role_of[str(entity.role)]
+                        and name.get("member_of") == group
+                        and name.get("node") in bound
+                        for name in names
+                    )
+                    checks.append(
+                        PASS
+                        if matched
+                        else unverifiable("entities: group membership is not evidenced")
+                    )
+                else:
+                    names = part.body.get("names")
+                    policy = shared_membership_policy()
+                    group_refs = (
+                        {
+                            name["node"]
+                            for name in names
+                            if isinstance(name, Mapping)
+                            and name.get("kind") == role_of[str(entity.role)]
+                            and isinstance(name.get("node"), str)
+                            and policy.kind_of(name["node"]) is not None
+                            and _same_label(policy.get(name["node"]).label, str(entity.label))
+                        }
+                        if isinstance(names, list)
+                        else set()
+                    )
+                    matched = (
+                        isinstance(names, list)
+                        and len(group_refs) == 1
+                        and any(
+                            isinstance(name, Mapping)
+                            and name.get("kind") == role_of[str(entity.role)]
+                            and name.get("member_of") in group_refs
+                            and name.get("node") in bound
+                            for name in names
+                        )
+                    )
+                    checks.append(
+                        PASS
+                        if matched
+                        else unverifiable(
+                            "entities: group expansion is not stated by the definition"
+                        )
+                    )
+            results.append(all_of(checks))
+    except READ_ERRORS as exc:
+        return infra_error(f"entities: dataset read failed: {exc}")
+    return all_of(results)
