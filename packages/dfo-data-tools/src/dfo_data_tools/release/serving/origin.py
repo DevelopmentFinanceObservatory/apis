@@ -46,6 +46,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.families import (
     summarise_table,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
+from dfo_data_tools.indexes.series_coverage.kernels.key_codes import dense_keys
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.release.format import LoadedRelease
 from dfo_data_tools.release.parts.dfo import ReleaseGraphReader
@@ -150,26 +151,18 @@ def origin_view(*, series: pa.Table, edges: pa.Table, nodes: pa.Table) -> Releas
     ]
     held = np.isin(subjects.codes, variables)
 
-    by_variable: dict[str, dict[str, list[str]]] = {}
-    for subject, predicate, target in zip(
-        subjects.codes[held].tolist(),
-        predicates.codes[held].tolist(),
-        objects.codes[held].tolist(),
-        strict=True,
-    ):
-        by_variable.setdefault(subjects.values[subject], {}).setdefault(
-            predicates.values[predicate], []
-        ).append(objects.values[target])
+    # Each edge once, however many provenances assert it, in subject, predicate and object order.
+    _, asserted = dense_keys(
+        [column.codes[held] for column in (subjects, predicates, objects)],
+        [len(column.values) for column in (subjects, predicates, objects)],
+    )
     named = pa.array([objects.values[code] for code in np.unique(objects.codes[held])], pa.string())
     targets = _target_nodes(nodes, named)
 
-    builder = ArcTablesBuilder()
     try:
-        for variable in sorted(by_variable):
-            builder.add("dfo", variable, spanner_wire_arcs(by_variable.pop(variable), targets))
+        table = _arc_table(asserted, subjects, predicates, objects, targets)
     except ValueError as exc:
         raise ViewRefused(f"the origin view does not build: {exc}") from exc
-    table = builder.table("dfo")
     # The walk reads only families whose every member is a DFO variable, so the reader has
     # their edges and the nodes those edges join.
     ends = pa.concat_arrays(
@@ -185,10 +178,45 @@ def origin_view(*, series: pa.Table, edges: pa.Table, nodes: pa.Table) -> Releas
     return ReleaseOrigin(arcs=table, families=summarise_table(table), reader=reader)
 
 
+def _arc_table(
+    asserted: np.ndarray,
+    subjects: _Column,
+    predicates: _Column,
+    objects: _Column,
+    targets: Mapping[str, SpannerNode],
+) -> dict[str, tuple[UnArc, ...]]:
+    """The arc rows of each subject of `asserted`, the distinct (subject, predicate, object)
+    codes in order, as `ArcTablesBuilder.add` gives them for the subject's `->*` answer.
+    Variables share (predicate, object) pairs, so each distinct pair's row is built once.
+    Raises `ArcTablesError` for a target `spanner_wire_arcs` refuses."""
+    pair_of_row, pairs = dense_keys(
+        [asserted[:, 1], asserted[:, 2]], [len(predicates.values), len(objects.values)]
+    )
+    builder = ArcTablesBuilder()
+    arcs: list[UnArc] = []
+    for predicate, target in pairs.tolist():
+        node = objects.values[target]
+        wire = spanner_wire_arcs({predicates.values[predicate]: [node]}, targets)
+        builder.add("dfo", node, wire)
+        arcs.extend(builder.table("dfo")[node])
+
+    # A subject has one row for each predicate and target `dcid` or `value`, the first in
+    # object order: two literal nodes can have one value.
+    targeted: dict[tuple[str, str | None], int] = {}
+    target_of_pair = [
+        targeted.setdefault((arc.property, arc.dcid or arc.value), pair)
+        for pair, arc in enumerate(arcs)
+    ]
+    rows: dict[int, dict[int, UnArc]] = {}
+    for subject, pair in zip(asserted[:, 0].tolist(), pair_of_row.tolist(), strict=True):
+        rows.setdefault(subject, {}).setdefault(target_of_pair[pair], arcs[pair])
+    return {subjects.values[subject]: tuple(held.values()) for subject, held in rows.items()}
+
+
 @dataclass(frozen=True)
 class _Column:
-    """An `edges` column as each row's code into `values`, its distinct values, so a value
-    is decoded once however many rows have it."""
+    """An `edges` column as each row's code into `values`, its distinct values in sorted
+    order, so a value is decoded once however many rows have it and codes order as values."""
 
     codes: np.ndarray
     values: list[str]
@@ -200,9 +228,11 @@ class _Column:
             "pa.DictionaryArray",
             array if pa.types.is_dictionary(array.type) else array.dictionary_encode(),
         )
+        ordered = encoded.dictionary.take(pc.array_sort_indices(encoded.dictionary))
+        rank = pc.index_in(encoded.dictionary, value_set=ordered).to_numpy()
         return _Column(
-            codes=encoded.indices.to_numpy(zero_copy_only=False),
-            values=cast("list[str]", encoded.dictionary.to_pylist()),
+            codes=rank[encoded.indices.to_numpy(zero_copy_only=False)],
+            values=cast("list[str]", ordered.to_pylist()),
         )
 
     def code(self, value: str) -> int:

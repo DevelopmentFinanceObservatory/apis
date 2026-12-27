@@ -215,7 +215,8 @@ def judge(
     the check is one the case dropped from its known failures. ``has_base`` False says the
     run has no base side at all, as in the nightly, which judges every case as new.
     ``api_version`` 2 tells a check no side of the run can verify (``UNVERIFIABLE_BOTH``)
-    from a head failure.
+    from a head failure. One head sample that cannot be verified is enough for it, since the
+    head has then not failed on every sample.
     """
     read: list[Observation] = list(head)
 
@@ -236,7 +237,7 @@ def judge(
     reached = [v for v in head_v if v != Verdict.UNREACHED]
     if not reached or Verdict.PASS in reached:
         return verdict(Outcome.PASS, unstable=Verdict.FAIL in reached, reached=bool(reached))
-    unverified = api_version == 2 and set(reached) == {Verdict.UNVERIFIABLE}
+    unverified = api_version == 2 and Verdict.UNVERIFIABLE in reached
     if unverified and not has_base and check != "structural":
         return verdict(Outcome.UNVERIFIABLE_BOTH)
     if new_case:

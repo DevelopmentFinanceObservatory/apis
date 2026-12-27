@@ -250,6 +250,30 @@ def test_a_sample_failing_three_times_marks_the_case_infra(failure, error):
     assert len(script.posted) == 3
 
 
+def test_a_rate_limit_is_waited_out_without_using_a_retry(monkeypatch):
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(runner.asyncio, "sleep", sleep)
+
+    def limited(seconds):
+        body = {"code": "rate_limited"}
+        return httpx.Response(429, json=body, headers={"Retry-After": seconds})
+
+    script = _Script(*[limited("7")] * 4, httpx.Response(200, json=_definite()))
+    run = _run([_case()], script)["case-1"]
+    assert waits == [7.0] * 4
+    assert run.modal is not None
+    assert (run.modal.status, run.modal.attempts) == (200, 1)
+
+    waits.clear()
+    script = _Script(limited("86400"))
+    run = _run([_case()], script)["case-1"]
+    assert (waits, run.infra_error, run.samples) == ([], "HTTP 429", ())
+
+
 def test_the_apps_own_request_timeout_is_infra_and_is_not_retried():
     script = _Script(
         httpx.Response(504, json={"code": "timeout", "status": 504}),
@@ -817,6 +841,42 @@ def test_v2_modal_vote_distinguishes_candidate_sets_refusals_and_steps():
     assert modal_sample([_sample(first), _sample(second)]) == (0, 1)
 
 
+@pytest.mark.parametrize(
+    ("setting", "tier"),
+    [("DATASETS_FIRST_PARTY_PRINCIPAL", "first-party"), ("RECORDS_PRINCIPAL", "anonymous")],
+)
+def test_the_app_under_measure_counts_the_question_at_the_credentials_rate(
+    setting, tier, monkeypatch
+):
+    """The credential the gate gives its apps is one they read as a first-party caller's."""
+    from starlette.requests import Request
+
+    from dfo_apis.v2.answer.route import AnswerCallers
+
+    monkeypatch.setenv(setting, "test-credential")
+    callers = AnswerCallers.from_env()
+    tiers = []
+
+    async def handler(request):
+        scope = {"type": "http", "headers": request.headers.raw, "client": ("127.0.0.1", 1)}
+        tiers.append(callers.caller_of(Request(scope)).tier.value)
+        return httpx.Response(200, json=_v2_answer())
+
+    async def exercise():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await runner.run_v2_cases(
+                [_case()],
+                url="http://app",
+                samples=1,
+                concurrency=1,
+                principal="test-credential",
+                client=client,
+            )
+
+    asyncio.run(exercise())
+    assert tiers == [tier]
+
+
 def test_v2_runner_posts_the_public_question_and_reads_its_actual_answer():
     seen = []
 
@@ -827,11 +887,17 @@ def test_v2_runner_posts_the_public_question_and_reads_its_actual_answer():
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await runner.run_v2_cases(
-                [_case()], url="http://app", samples=1, concurrency=1, client=client
+                [_case()],
+                url="http://app",
+                samples=1,
+                concurrency=1,
+                principal="test-first-party",
+                client=client,
             )
 
     runs = asyncio.run(exercise())
     assert [str(request.url) for request in seen] == ["http://app/v2/search/resolve"]
+    assert seen[0].headers["x-dfo-principal"] == "test-first-party"
     assert json.loads(seen[0].content) == {"question": "population of Kenya"}
     assert runs["case-1"].modal.body == _v2_answer()
 
@@ -847,7 +913,11 @@ def test_v2_runner_rejects_an_unrepresentable_edit_before_any_post(monkeypatch):
             transport=httpx.MockTransport(lambda _: pytest.fail("posted"))
         ) as client:
             return await runner.run_v2_cases(
-                [_case()], url="http://app", samples=1, concurrency=1, client=client
+                [_case()],
+                url="http://app",
+                samples=1,
+                concurrency=1,
+                client=client,
             )
 
     with pytest.raises(ValueError, match=r"case case-1.*dataset edit"):
@@ -867,7 +937,11 @@ def test_v2_runner_posts_parsed_fields_without_changing_their_meaning():
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await runner.run_v2_cases(
-                [case], url="http://app", samples=1, concurrency=1, client=client
+                [case],
+                url="http://app",
+                samples=1,
+                concurrency=1,
+                client=client,
             )
 
     asyncio.run(exercise())

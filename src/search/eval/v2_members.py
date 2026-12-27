@@ -9,6 +9,7 @@ import httpx
 
 from search.eval.apis_auth import apis_auth
 from search.eval.checks.base import MembersReader, MembersRefused
+from search.eval.runner import EVAL_HEADERS, PRINCIPAL_HEADER
 
 
 def members_reader(
@@ -25,14 +26,12 @@ def members_reader(
             if client is None:
                 response = httpx.get(
                     path,
-                    headers={"x-dfo-principal": principal, "User-Agent": "dfo-search-eval"},
+                    headers={PRINCIPAL_HEADER: principal, **EVAL_HEADERS},
                     auth=apis_auth(),
                     timeout=90,
                 )
             else:
-                response = client.get(
-                    path, headers={"x-dfo-principal": principal, "User-Agent": "dfo-search-eval"}
-                )
+                response = client.get(path, headers={PRINCIPAL_HEADER: principal, **EVAL_HEADERS})
             if response.status_code == 422:
                 try:
                     problem = response.json()

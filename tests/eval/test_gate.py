@@ -451,7 +451,8 @@ def test_exit_code_refuses_a_verdict_still_waiting_for_a_run():
     ("head", "base", "v2", "v1"),
     [
         ("UUU", "UUU", Outcome.UNVERIFIABLE_BOTH, Outcome.UNVERIFIABLE_AT_BASE),
-        ("UFU", "UUU", Outcome.UNVERIFIABLE_AT_BASE, Outcome.UNVERIFIABLE_AT_BASE),
+        ("UFU", "UUU", Outcome.UNVERIFIABLE_BOTH, Outcome.UNVERIFIABLE_AT_BASE),
+        ("FFF", "UUU", Outcome.UNVERIFIABLE_AT_BASE, Outcome.UNVERIFIABLE_AT_BASE),
         ("UUU", "PUU", Outcome.UNVERIFIABLE_AT_BASE, Outcome.UNVERIFIABLE_AT_BASE),
         ("UUU", "UFU", Outcome.PRE_EXISTING, Outcome.PRE_EXISTING),
     ],

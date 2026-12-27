@@ -205,8 +205,8 @@ def keys_in(keys: pa.Table, among: pa.Table) -> np.ndarray:
         among_codes.append(np.maximum(_codes_in(among[column], values), 0))
         widths.append(len(values))
     if fits(widths):
-        packed = _pack(key_codes, widths)
-        found = np.isin(packed, _pack(among_codes, widths))
+        packed = pack(key_codes, widths)
+        found = np.isin(packed, pack(among_codes, widths))
     else:
         stacked = np.ascontiguousarray(np.stack(key_codes, axis=1))
         rows = np.ascontiguousarray(np.stack(among_codes, axis=1))
@@ -273,14 +273,14 @@ def series_key_table(rows: pa.Table, series: np.ndarray) -> pa.Table:
 
 
 def fits(widths: Sequence[int]) -> bool:
-    """Whether codes below `widths` pack into one non-negative int64 (`_pack`)."""
+    """Whether codes below `widths` pack into one non-negative int64 (`pack`)."""
     product = 1
     for width in widths:
         product *= max(width, 1)
     return product < 2**62
 
 
-def _pack(columns: Sequence[np.ndarray], widths: Sequence[int]) -> np.ndarray:
+def pack(columns: Sequence[np.ndarray], widths: Sequence[int]) -> np.ndarray:
     """One int64 per row of `columns`, codes each below its width, ordered as the rows sort
     lexicographically (`fits`)."""
     keys = np.zeros(columns[0].shape[0], dtype=np.int64)
@@ -300,7 +300,7 @@ def dense_keys(
     if not fits(widths):
         rows, inverse = np.unique(np.stack(columns, axis=1), axis=0, return_inverse=True)
         return inverse.reshape(-1), rows
-    distinct, inverse = np.unique(_pack(columns, widths), return_inverse=True)
+    distinct, inverse = np.unique(pack(columns, widths), return_inverse=True)
     rows = np.empty((distinct.shape[0], len(columns)), dtype=np.int64)
     rest = distinct
     for position in range(len(columns) - 1, -1, -1):

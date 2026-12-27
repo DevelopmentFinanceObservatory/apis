@@ -577,6 +577,7 @@ jobs:
           export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
           export DFO_V2_IDENTITY=true
           export RECORDS_PRINCIPAL=eval-records-ci-only
+          export DATASETS_FIRST_PARTY_PRINCIPAL=eval-first-party-ci-only
           export HEAD_PARSER_OBSERVER_URL="http://127.0.0.1:$HEAD_PARSER_PORT"
           export BASE_PARSER_OBSERVER_URL="http://127.0.0.1:$BASE_PARSER_PORT"
           DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \
@@ -601,8 +602,7 @@ jobs:
           # would leave every members read a 404.
           wait_for_app() {
             for _ in $(seq 1 120); do
-              if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2" &&
-                curl -fsS -o /dev/null "http://127.0.0.1:$1/readyz"; then
+              if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2"; then
                 # The read control uses head's evaluator against either app.
                 GRAPH_RELEASE_URI="$3" EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
                   uv run python "$driver_dir/eval_v2_app.py" --check-reads --port "$1"

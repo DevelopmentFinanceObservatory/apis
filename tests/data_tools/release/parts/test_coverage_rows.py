@@ -10,14 +10,18 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import random
+from datetime import date
 from typing import cast
 
 import pyarrow as pa
 import pytest
 
-from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.series_coverage.kernels import key_codes
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from dfo_data_tools.release.format import conform_part
+from dfo_data_tools.release.parts import coverage
 from dfo_data_tools.release.parts.coverage import HORIZON, coverage_rows, role_map, withheld_rows
 from dfo_data_tools.release.parts.platform import PlatformRefusal
 from dfo_data_tools.release.serving.views import coverage_index
@@ -68,6 +72,81 @@ def test_coverage_rows_read_series_split_into_files_with_their_own_dictionaries(
     assert first != second
 
     assert coverage_rows(files, roles).equals(coverage_rows(parts.series, roles))
+
+
+@pytest.mark.parametrize("packed", [True, False], ids=["one-integer", "past-one-integer"])
+def test_coverage_rows_come_sorted_by_key_whatever_order_the_series_has(
+    monkeypatch: pytest.MonkeyPatch, packed: bool
+) -> None:
+    """Shuffled rows in three files, each dictionary with an entry no row has, sort by the key
+    as strings do, and rows with one key keep the order the files have them in, whether or not the key's codes
+    fit one integer."""
+    if not packed:
+        for module in (coverage, key_codes):
+            monkeypatch.setattr(module, "fits", lambda widths: False)
+    roles = {
+        "Lone": RoleNames(donor=None, recipient="r"),
+        "Pair": RoleNames(donor="d", recipient="r"),
+        "Origin": RoleNames(donor="d", recipient=None),
+    }
+    places = ["country/KEN", "country/CIV", "dc/\u00e9", "Earth"]
+    keys = [
+        (variable, facet, place, "country/GHA" if variable == "Pair" else None)
+        for variable in roles
+        for facet in ("10", "9", "f")
+        for place in places
+    ] * 2
+    random.Random(4).shuffle(keys)
+    rows = [(*key, count) for count, key in enumerate(keys, start=1)]
+    size = len(rows) // 3
+    series = pa.concat_tables(
+        [_series(rows[start : start + size]) for start in range(0, len(rows), size)]
+    )
+
+    table = coverage_rows(series, roles)
+
+    def expected(row: tuple) -> tuple:
+        variable, facet, entity1, entity2, count = row
+        donor = entity1 if roles[variable].donor else ABSENT_ENTITY
+        return (
+            variable,
+            facet,
+            donor,
+            entity2 or (ABSENT_ENTITY if roles[variable].donor else entity1),
+            count,
+        )
+
+    # Rows are numbered in file order, so the count breaks a tie as a stable sort does.
+    assert list(
+        zip(*(table[name].to_pylist() for name in HORIZON.schema.names[:5]), strict=True)
+    ) == (sorted(expected(row) for row in rows))
+
+
+def _series(rows: list[tuple]) -> pa.Table:
+    """`rows` of (variable, facet, entity1, entity2, count) as one `series` file whose
+    dictionaries each hold an entry no row has."""
+    columns = list(zip(*rows, strict=True))
+
+    def key(values: tuple) -> pa.DictionaryArray:
+        return cast(
+            "pa.DictionaryArray", pa.array(["unused", *values], pa.string()).dictionary_encode()
+        ).slice(1)
+
+    return pa.table(
+        {
+            **{
+                name: key(column)
+                for name, column in zip(
+                    ("variable_measured", "facet_id", "entity1", "entity2"), columns, strict=False
+                )
+            },
+            "observation_count": pa.array(columns[4], pa.uint32()),
+            "earliest_date": pa.array([date(2001, 1, 1)] * len(rows)),
+            "latest_date": pa.array([date(2003, 1, 1)] * len(rows)),
+            "period_mask_0": pa.array([1] * len(rows), pa.int64()),
+            "period_mask_1": pa.array([0] * len(rows), pa.int64()),
+        }
+    )
 
 
 @pytest.mark.parametrize(

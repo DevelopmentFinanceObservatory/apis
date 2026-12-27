@@ -185,7 +185,7 @@ dev:
         export RESOLVEKIT_CACHE_DIR="{{justfile_directory()}}/runs/dev_resolvekit"
         mkdir -p "$RESOLVEKIT_CACHE_DIR"
     fi
-    echo "Search API (reload) → http://localhost:{{PORT}}/readyz"
+    echo "Search API (reload) → http://localhost:{{PORT}}/v2"
     echo "  graph: {{SEARCH_GRAPH_BASE}}"
     uv run {{SYNC_ARGS}} \
         uvicorn --factory dfo_apis.app:create_v2_app --reload --host 127.0.0.1 --port {{PORT}} \
@@ -431,7 +431,7 @@ eval-app PORT:
         export RESOLVEKIT_CACHE_DIR="{{justfile_directory()}}/runs/dev_resolvekit"
         mkdir -p "$RESOLVEKIT_CACHE_DIR"
     fi
-    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/readyz"
+    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/v2"
     uv run {{SYNC_ARGS}} \
         uvicorn --factory dfo_apis.app:create_v2_app --host 127.0.0.1 --port {{PORT}} \
         --log-config log-config.json

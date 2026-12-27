@@ -22,6 +22,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from dfo_data_tools.indexes.code_index.views.donor_classes import OfficialExclusions, excluded_rows
+from dfo_data_tools.indexes.series_coverage.kernels.key_codes import dense_keys, fits, pack
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
     DONOR_COLUMN,
@@ -249,7 +250,11 @@ def _sorted_rows(chunks: list[pa.Table]) -> pa.Table:
         rank = pc.index_in(encoded.dictionary, value_set=ordered).fill_null(0).to_numpy()
         ranks[name] = rank[encoded.indices.to_numpy()]
         columns[name] = ordered
-    order = cast("pa.Int64Array", pa.array(np.lexsort([ranks[n] for n in reversed(_KEY_COLUMNS)])))
+    # One integer per row, ordered as the key, sorts in a fraction of a sort by four columns.
+    codes = [ranks[name] for name in _KEY_COLUMNS]
+    widths = [len(columns[name]) for name in _KEY_COLUMNS]
+    keys = pack(codes, widths) if fits(widths) else dense_keys(codes, widths)[0]
+    order = cast("pa.Int64Array", pa.array(np.argsort(keys, kind="stable")))
     arrays = []
     for field in schema:
         if field.name in columns:
