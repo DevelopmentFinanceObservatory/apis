@@ -7,6 +7,8 @@ Each test pairs a `gs://` condition with the assertion `test_uri.py` makes for i
 
 from __future__ import annotations
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -22,7 +24,12 @@ from dfo_data_tools.platform.publication.uri import (
     write_uri_bytes,
     write_uri_bytes_if_unchanged,
 )
-from tests.data_tools.platform.publication.support import BUCKET, FakeBlob, FakeStorageClient
+from tests.data_tools.platform.publication.support import (
+    BUCKET,
+    FakeBlob,
+    FakeStorageClient,
+    StoredObject,
+)
 
 
 def _uri(*parts: str) -> str:
@@ -196,7 +203,7 @@ def test_list_uri_object_times_reads_every_object_under_the_prefix_only(gs_bucke
     assert listed["versions/b1/a.txt"][1] == found[1]
 
 
-def test_download_uri_to_path_streams_the_object_and_refuses_a_missing_one(gs_bucket, tmp_path):
+def test_download_uri_to_path_writes_the_object_and_refuses_a_missing_one(gs_bucket, tmp_path):
     write_uri_bytes(_uri("parts", "a.arrow"), b"part")
 
     download_uri_to_path(_uri("parts", "a.arrow"), tmp_path / "local")
@@ -204,6 +211,36 @@ def test_download_uri_to_path_streams_the_object_and_refuses_a_missing_one(gs_bu
     assert (tmp_path / "local").read_bytes() == b"part"
     with pytest.raises(FileNotFoundError):
         download_uri_to_path(_uri("parts", "gone"), tmp_path / "local")
+
+
+# --- the shared client -------------------------------------------------------
+
+
+def test_concurrent_calls_build_one_client(gs_bucket, monkeypatch, tmp_path):
+    """The build sleeps, so without the lock every first call would build its own client."""
+    from google.cloud import storage
+
+    build = storage.Client
+    built = []
+
+    def slow_build():
+        time.sleep(0.05)
+        built.append(build())
+        return built[-1]
+
+    monkeypatch.setattr(storage, "Client", slow_build)
+    gs_bucket["a"] = StoredObject(b"a", 1, datetime.now(UTC))
+
+    with ThreadPoolExecutor(8) as pool:
+        reads = [pool.submit(read_uri_bytes, _uri("a")) for _ in range(4)]
+        downloads = [
+            pool.submit(download_uri_to_path, _uri("a"), tmp_path / str(n)) for n in range(4)
+        ]
+    assert [read.result() for read in reads] == [b"a"] * 4
+    assert [download.result() for download in downloads] == [None] * 4
+    write_uri_bytes(_uri("b"), b"b")
+
+    assert len(built) == 1
 
 
 # --- delete_uri_prefix -------------------------------------------------------

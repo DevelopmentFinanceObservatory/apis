@@ -132,6 +132,7 @@ from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
 from dfo_data_tools.platform.memo import memo_enabled
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
+from dfo_data_tools.platform.runtime.heap import collection_paused
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.web.app import Surface
@@ -792,6 +793,7 @@ def _require_jev_key() -> None:
         raise RuntimeError(f"SEARCH_BINDER={config.binder} needs TYPESAFE_API_KEY; it is unset")
 
 
+@collection_paused()
 def _load_catalogue_and_release() -> tuple[CatalogueService, ReleaseService]:
     """The origin catalogue and graph release services, the release loading on a daemon thread
     under the caller's context while the catalogue loads on this one, since each first load
@@ -800,7 +802,10 @@ def _load_catalogue_and_release() -> tuple[CatalogueService, ReleaseService]:
     A failing or interrupted catalogue load raises at once and abandons the release load, which process
     exit does not wait for. When an abandoned load finishes, it gives back the release service
     it acquired, or logs its error as `search_startup_stage_failed`. A failing release
-    load raises its error once the catalogue has loaded and gives back the catalogue service."""
+    load raises its error once the catalogue has loaded and gives back the catalogue service.
+
+    The garbage collector is off until this returns or raises (`collection_paused`), so an
+    abandoned release load goes on with it on."""
     release: Future[ReleaseService] = Future()
     context = contextvars.copy_context()
 

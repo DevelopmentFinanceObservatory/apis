@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import requests
 from google.api_core.exceptions import NotFound, PreconditionFailed
 
 BUCKET = "test-artifact-bucket"
@@ -105,7 +106,7 @@ class FakeBlob:
     def time_created(self) -> datetime:
         return self._objects[self.name].time_created
 
-    def download_as_bytes(self) -> bytes:
+    def download_as_bytes(self, *, single_shot_download: bool = False) -> bytes:
         try:
             stored = self._objects[self.name]
         except KeyError:
@@ -113,7 +114,7 @@ class FakeBlob:
         self.generation = stored.generation
         return stored.data
 
-    def download_to_filename(self, filename: str) -> None:
+    def download_to_filename(self, filename: str, *, single_shot_download: bool = False) -> None:
         Path(filename).write_bytes(self.download_as_bytes())
 
     def upload_from_string(self, data: bytes, if_generation_match: int | None = None) -> None:
@@ -145,6 +146,7 @@ class _FakeBucket:
 class FakeStorageClient:
     def __init__(self, buckets: dict[str, dict[str, StoredObject]]) -> None:
         self._buckets = buckets
+        self._http = requests.Session()
 
     def bucket(self, name: str) -> _FakeBucket:
         return _FakeBucket(self._buckets.setdefault(name, {}))
