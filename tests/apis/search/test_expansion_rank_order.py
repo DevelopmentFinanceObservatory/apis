@@ -467,7 +467,9 @@ class TestMenuSeatsWholeRoots:
                     s for s in shapes if given is None or s.shape_id != excluded_shape
                 ],
             )
-            monkeypatch.setattr(phase_rank_bind, "with_idle_exclusions", lambda given, _: given)
+            monkeypatch.setattr(
+                phase_rank_bind, "with_idle_exclusions", lambda given, _, *, left_out: given
+            )
 
         # Ten leaves where the exclusion takes one, so nine are left and still seat nothing.
         leaves = 10 if scenario == "excluded-leaf" else 9
@@ -616,7 +618,9 @@ class TestMenuSeatsWholeRoots:
             "_dataset_candidates",
             lambda found, given: [s for s in found if given is None or s.shape_id not in excluded],
         )
-        monkeypatch.setattr(phase_rank_bind, "with_idle_exclusions", lambda given, _: given)
+        monkeypatch.setattr(
+            phase_rank_bind, "with_idle_exclusions", lambda given, _, *, left_out: given
+        )
 
         state, result, _sent = self._pruned(list(shapes), scope)
 

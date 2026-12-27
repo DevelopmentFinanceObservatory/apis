@@ -1513,7 +1513,9 @@ async def _prune_and_rank(
     released once it seats a menu."""
     # A shape below the score floor ranks nothing, so leaving it out removes nothing.
     state.scope = with_idle_exclusions(
-        state.scope, [s for s in state.shapes_found if _clears_floor(s)]
+        state.scope,
+        [s for s in state.shapes_found if _clears_floor(s)],
+        left_out=frozenset() if state.source_code is None else state.source_code.left_out,
     )
     _log_pool_origins(state.shapes_found)
     only_excludes = state.scope is not None and not state.scope.named

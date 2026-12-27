@@ -64,6 +64,8 @@ from dfo_apis.search.reading.matches.measure_verdict import (
 from dfo_apis.search.reading.matches.qualifier_match import declared_measures_named, holds_words
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.facts.words import FUNCTION_WORDS, content_words
+from dfo_apis.search.runtime.config import settings
+from dfo_data_tools.description.words.world_bank import writes_world_bank_code
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 
@@ -285,7 +287,14 @@ def reading_inputs(
 def spec_closest_match_fact(
     spec: Spec, *, variable_text: str, measure_noun: str
 ) -> DepartureFact | None:
-    """`closest_match_fact` for the reading `spec` answers with, on its `reading_inputs`."""
+    """`closest_match_fact` for the reading `spec` answers with, on its `reading_inputs`, or
+    `None` when a word of `variable_text` is the World Bank code of its measured property and
+    search reads those codes (`SearchSettings.world_bank_series_codes`)."""
+    measured = _ref(spec.resolved.shape.measured_property) or ""
+    if settings().world_bank_series_codes and any(
+        writes_world_bank_code(measured, word) for word in variable_text.split()
+    ):
+        return None
     evidence, bound_codes, series_codes = reading_inputs(spec, measure_noun=measure_noun)
     return closest_match_fact(
         variable_text=variable_text,
