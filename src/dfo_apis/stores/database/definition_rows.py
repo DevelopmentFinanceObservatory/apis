@@ -40,6 +40,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping
@@ -47,6 +48,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, cast
 
+from dfo_apis.stores.database.errors import DeadlinePassed
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -81,22 +83,21 @@ def _lock_ids(tx: Transaction, dataset_ids: Collection[str]) -> None:
         )
 
 
-class DeadlinePassed(TimeoutError):
-    """The deadline passed before a statement started or while it ran, so it gave no rows."""
-
-
 def bound_statement(tx: Transaction, deadline: float | None) -> None:
     """Set the transaction's `statement_timeout` to the time `deadline`, a `time.monotonic`
-    instant, leaves. No deadline sets nothing.
+    instant, leaves, rounded up to a millisecond. So the server cancels no statement before
+    `deadline`, and `LiveDatasetStore.transaction` reads the cancellation as the deadline's. No
+    deadline sets nothing.
 
     Raises:
         DeadlinePassed: `deadline` has passed.
     """
     if deadline is None:
         return
-    remaining_ms = int((deadline - time.monotonic()) * 1000)
-    if remaining_ms <= 0:
-        raise DeadlinePassed
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise DeadlinePassed("the deadline passed before the statement")
+    remaining_ms = math.ceil(left * 1000)
     tx.execute("SELECT set_config('statement_timeout', %s, true)", (f"{remaining_ms}ms",))
 
 
@@ -130,7 +131,7 @@ def write_definition_rows(
     time it leaves (`bound_statement`).
 
     Raises:
-        DeadlinePassed: `deadline` has passed, and nothing is written.
+        DeadlinePassed: `deadline` passed before the statement, and nothing is written.
     """
     if not rows:
         return

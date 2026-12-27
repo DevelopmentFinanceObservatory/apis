@@ -11,9 +11,11 @@ Schema-qualify every dataset table as `datasets.<table>`.
 transactions, and so how many pool borrows, that request made.
 
 A transaction given a `deadline` waits for a pooled connection at most as long as the deadline
-leaves. One whose deadline has passed raises `PoolTimeoutError` without waiting, so no borrow
-keeps the caller's worker thread past its cut. A transaction given no deadline waits the
-configured borrow timeout, whatever request deadline is bound.
+leaves, and one whose deadline has passed does not wait, so no borrow keeps the caller's worker
+thread past its cut. Whatever wait the deadline ends, for a connection, a dial or a statement,
+the transaction raises `DeadlinePassed`. The configured borrow timeout raises plain
+`PoolTimeoutError`. A transaction given no deadline waits that timeout, whatever request deadline
+is bound.
 """
 
 from __future__ import annotations
@@ -25,14 +27,18 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Protocol
 
 from dfo_apis.stores.database.bounds import BORROW_TIMEOUT_SECONDS, TransactionBounds
-from dfo_apis.stores.database.connection import bound_socket_io
+from dfo_apis.stores.database.connection import bound_socket_io, store_is_unavailable
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import (
     DatasetStoreConnectionError,
     DatasetStoreError,
+    DeadlinePassed,
     PoolTimeoutError,
 )
 from dfo_data_tools.platform.telemetry.timings import count
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
+
+_QUERY_CANCELED = "57014"
 
 
 class Transaction(Protocol):
@@ -119,7 +125,7 @@ class _BoundTransaction(_LiveTransaction):
     def bound(self) -> None:
         left = self._deadline - time.monotonic()
         if left <= 0:
-            raise PoolTimeoutError("the deadline passed inside the transaction")
+            raise DeadlinePassed("the deadline passed inside the transaction")
         bound_socket_io(self._conn, timeout=left)
 
     def execute(self, sql: str, params: Sequence[object] = ()) -> None:
@@ -170,7 +176,9 @@ class LiveDatasetStore:
         may or may not have been stored.
 
         Raises:
-            PoolTimeoutError: no connection freed up in time, or `deadline` has passed.
+            PoolTimeoutError: no connection freed up within the configured timeout.
+            DeadlinePassed: `deadline` passed before a connection was ready, or ended a wait
+                for one or for a statement.
         """
         if getattr(self._local, "in_transaction", False):
             # Fail before a nested borrow self-deadlocks into an opaque pool timeout.
@@ -185,7 +193,7 @@ class LiveDatasetStore:
         if deadline is not None:
             left = deadline - time.monotonic()
             if left <= 0:
-                raise PoolTimeoutError("the deadline passed before the borrow")
+                raise DeadlinePassed("the deadline passed before the borrow")
             borrow_timeout = min(borrow_timeout, left)
         self._local.in_transaction = True
         count("db_transactions")
@@ -221,5 +229,25 @@ class LiveDatasetStore:
                         if commit_guard is None:
                             raise
                         raise DatasetStoreConnectionError("commit outcome unknown") from exc
+        except DeadlinePassed:
+            raise
+        except Exception as exc:
+            # Outside the borrow, so the pool has judged the connection by the driver's error.
+            if deadline is None or not _cut_at(deadline, exc, bound_io=bound_io):
+                raise
+            raise DeadlinePassed("the deadline ended a wait on the store") from exc
         finally:
             self._local.in_transaction = False
+
+
+def _cut_at(deadline: float, exc: Exception, *, bound_io: bool) -> bool:
+    """Whether `exc`, which a transaction given `deadline` raised, is a wait that the deadline
+    ended: for a connection, for a statement the server cancelled, or with `bound_io` for any
+    answer of the store, since each of its waits ends at the deadline."""
+    if time.monotonic() < deadline:
+        return False
+    return (
+        isinstance(exc, PoolTimeoutError)
+        or extract_sqlstate(exc) == _QUERY_CANCELED
+        or (bound_io and store_is_unavailable(exc))
+    )

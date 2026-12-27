@@ -8,7 +8,11 @@ import time
 
 import pytest
 
-from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
+from dfo_apis.stores.database.errors import (
+    DatasetStoreConnectionError,
+    DeadlinePassed,
+    PoolTimeoutError,
+)
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 
@@ -335,7 +339,7 @@ def test_a_slow_ping_past_the_deadline_closes_its_own_connection_alone():
     pool._idle.queue.sort(key=lambda entry: isinstance(entry[0], SlowConn))
     time.sleep(0.001)
 
-    with pytest.raises(PoolTimeoutError), pool.borrow(deadline=time.monotonic() + 0.02):
+    with pytest.raises(DeadlinePassed), pool.borrow(deadline=time.monotonic() + 0.02):
         pass
 
     assert [conn.closed for conn in conns] == [False] * 4 + [True]
@@ -347,7 +351,7 @@ def test_a_slow_ping_past_the_deadline_closes_its_own_connection_alone():
 
 def test_a_borrow_whose_deadline_passes_before_the_dial_opens_nothing():
     pool = ConnectionPool(connect=make_factory(), size=1)
-    with pytest.raises(PoolTimeoutError), pool.borrow(deadline=time.monotonic() - 1):
+    with pytest.raises(DeadlinePassed), pool.borrow(deadline=time.monotonic() - 1):
         pass
 
 

@@ -17,8 +17,8 @@ records, that is 12 x 5 (apis) + 10 x 4 (datasets worker) + 5 x 5 (website)
 pool size raises the left side, and `max_connections` moves with it.
 
 Borrowing waits 30 seconds by default, then raises `PoolTimeoutError`, which doors answer as a
-retryable 503. Connections idle over 300 seconds
-are reopened. Those idle over 60 seconds receive a `SELECT 1` check.
+retryable 503. A borrow whose `deadline` passes first raises `DeadlinePassed`. Connections idle
+over 300 seconds are reopened. Those idle over 60 seconds receive a `SELECT 1` check.
 
 A borrow records its slot wait as the `db_pool_wait` phase, a new connection's
 dial (including the Cloud SQL Connector dial) as `db_connect`, and the idle
@@ -37,7 +37,7 @@ from contextlib import contextmanager, suppress
 from dfo_apis.stores.database.bounds import CONNECT_TIMEOUT_SECONDS
 from dfo_apis.stores.database.connection import bound_socket_io, default_is_broken
 from dfo_apis.stores.database.dbapi import DBAPIConnection
-from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.errors import DeadlinePassed, PoolTimeoutError
 from dfo_data_tools.platform.telemetry.timings import phase
 
 
@@ -76,7 +76,12 @@ class ConnectionPool:
         self, *, timeout: float | None = 30.0, deadline: float | None = None
     ) -> Generator[DBAPIConnection, None, None]:
         """`timeout` bounds slot wait. Dialling and query I/O use the connection timeout, or what
-        `deadline`, a `time.monotonic` instant, leaves of it when it starts."""
+        `deadline`, a `time.monotonic` instant, leaves of it when it starts.
+
+        Raises:
+            PoolTimeoutError: no connection freed up within `timeout`.
+            DeadlinePassed: `deadline` passed before the connection was ready.
+        """
         with phase("db_pool_wait"):
             acquired = self._semaphore.acquire(timeout=timeout)
         if not acquired:
@@ -126,7 +131,7 @@ class ConnectionPool:
     def _left(self, deadline: float) -> float:
         left = deadline - time.monotonic()
         if left <= 0:
-            raise PoolTimeoutError("the deadline passed before the connection was ready")
+            raise DeadlinePassed("the deadline passed before the connection was ready")
         return min(left, self.connect_timeout)
 
     def _take_or_create(self, deadline: float | None) -> DBAPIConnection:

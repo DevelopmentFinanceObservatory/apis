@@ -53,7 +53,7 @@ export INCIDENT="$HOME/takedown-$(date +%Y%m%d-%H%M)"
 mkdir -p "$INCIDENT" && echo "API ${API_URL:?} incident folder $INCIDENT"
 ```
 
-Then paste these functions, which the steps below use. `datasets-maintenance` runs a command in the job, prints its output and exit code, and saves the output in the incident folder. It uses the takedown job. A command in this guide that starts with `JOB=` uses the maintenance job for that one run. Commands that a run prints can be pasted as they are.
+Then paste these functions, which the steps below use. `datasets-maintenance` runs a command in the job, prints its output and exit code, and saves the output in the incident folder. It uses the takedown job. A command in this guide that starts with `JOB=` uses the maintenance job for that one run. `rows` prints the rows of a version, and sends your identity token to the API alone: the storage host that has the file gets the request without it. Commands that a run prints can be pasted as they are.
 
 ```sh
 api() {
@@ -130,10 +130,17 @@ print(found[0]) if found else sys.exit("the API has no setting " + sys.argv[1])'
 }
 
 rows() {
+  local address from reply="$INCIDENT/reply.txt"
   case "$1" in
-    *@*) api "/api/datasets/${1%@*}/${1#*@}/file?format=csv&bundle=false" ;;
-    *) api "/v/$1/data" ;;
+    *@*) address="$API_URL/api/datasets/${1%@*}/${1#*@}/file?format=csv&bundle=false" ;;
+    *) address="$API_URL/v/$1/data" ;;
   esac
+  while [ "${address#"$API_URL"/}" != "$address" ]; do
+    from=$address
+    address=$(curl -sS -o "$reply" -w '%{redirect_url}' \
+      -H "X-Serverless-Authorization: Bearer $(gcloud auth print-identity-token)" "$from") || return 1
+  done
+  if [ -n "$address" ]; then curl -sS "$address"; else cat "$reply"; fi
 }
 
 show() {
