@@ -34,7 +34,7 @@ from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.v2_versions import Lineage, Naming, Version
-from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.inputs import resolved_inputs
@@ -205,7 +205,7 @@ class StoredInputs:
         (`additive_across_entities`): percentages, rates, means, or a variable with a denominator.
 
         A ratio between two parties is of the whole of one of them, the side that its datasets
-        declare (`DatasetDeclaration.ratio_base_axis`). Where they declare none, it can be of the
+        declare (`DatasetDeclaration.ratio_base_axis`), those of its components for a composite. Where they declare none, it can be of the
         whole of any party that `lines` name."""
         if self.code_index is None:
             return {}
@@ -243,7 +243,7 @@ class StoredInputs:
         }
         declared = [
             self.code_index.datasets.get(self.code_index.dataset_of(ref))
-            for ref in provenance_refs_of(facets)
+            for ref in source_refs_of(trace)
         ]
         axes = {None if dataset is None else dataset.ratio_base_axis for dataset in declared}
         axis = axes.pop() if len(axes) == 1 else None
