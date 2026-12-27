@@ -12,8 +12,9 @@ stores' runtime settings in the environment:
 `release` publishes the graph release the tree's test support builds; the rehearsal builds it
 once, with the previous tree, and every smoke serves it.
 
-`smoke` answers the v1 smoke: the fixed requests in `REQUESTS` through the deployed app with
-its lifespan entered, and one worker operation through the worker app's run route. It first
+`smoke` serves the historical requests in `REQUESTS` on images that still contain those
+routes. A stripped image serves native service health, the retained share importer, and the
+private share reader. Both use the deployed surfaces' lifespans and the worker app's run route. It first
 claims and finishes every operation another tree left pending in `<state.json>` and reads
 every share another tree wrote there, then writes its own share, finishes an operation of its
 own, leaves one more pending for the next tree, and records both in `<state.json>`. It prints
@@ -37,6 +38,8 @@ import json
 import os
 import sys
 from collections.abc import Iterator
+from datetime import UTC, datetime
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +55,7 @@ SHARE_BODY = {
     "latest": False,
     "cards": [],
     "title": "Rollback rehearsal",
-    "payload": {"query": "rollback rehearsal"},
+    "payload": {"query": "rollback rehearsal", "parts": []},
 }
 REQUESTS = (
     ("GET", "/api/datasets/healthz", 200),
@@ -61,6 +64,49 @@ REQUESTS = (
     ("GET", "/api/presentation/capabilities", 200),
 )
 """Requests answered from settings and code alone, with the status each tree must give."""
+
+_PUBLIC_SHARE = "/api/presentation/shares"
+_SHARE_IMPORT = _PUBLIC_SHARE + "/{share_id}/import"
+_PRIVATE_SHARE = "/internal/presentation/shares"
+_IMPORT_PRINCIPAL = "rehearsal-share-import"
+_READ_PRINCIPAL = "rehearsal-share-read"
+_LEGACY_ROUTES_MODULE = "dfo_apis.datasets.doors.meta"
+
+
+def is_stripped_image() -> bool:
+    """Select the smoke from the image's modules, before any HTTP request."""
+    return find_spec(_LEGACY_ROUTES_MODULE) is None
+
+
+def _check_stripped_surfaces(surfaces: list[Any]) -> None:
+    routes = {
+        (method, route.path)
+        for surface in surfaces
+        for route in surface.router.routes
+        for method in getattr(route, "methods", ())
+    }
+    retained = {("POST", "/api/datasets/frames/publish"), ("PUT", _SHARE_IMPORT)}
+    retired = {(method, path) for method, path, _ in REQUESTS} | {("POST", _PUBLIC_SHARE)}
+    present = retired & routes
+    present.update(
+        (method, path)
+        for method, path in routes
+        if path.startswith("/api/datasets/operations")
+        or (path.startswith(_PUBLIC_SHARE + "/") and path != _SHARE_IMPORT)
+    )
+    if retained - routes or present:
+        raise SystemExit(
+            f"stripped surfaces lack {sorted(retained - routes)} or still mount {sorted(present)}"
+        )
+
+
+def _response_object(response: Any) -> dict[str, Any]:
+    """A positive smoke can only be proved by an object of the expected wire shape."""
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
 
 
 @contextlib.contextmanager
@@ -178,7 +224,7 @@ def offline_task_queue() -> None:
     deps.build_live_task_client = lambda **_: RecordedTasks()  # type: ignore[assignment]
 
 
-def deployed_client() -> Any:
+def deployed_client(*, stripped: bool = False) -> Any:
     """The deployed app's Datasets and Presentation surfaces, composed as `create_app` composes
     them. Search is left out: its lifespan warms the resolver and the model client, which
     reach the graph and Gemini."""
@@ -190,14 +236,37 @@ def deployed_client() -> Any:
 
     offline_task_queue()
     settings = DatasetsBuildSettings.from_env()
-    surfaces = [
-        surface
-        for surface in deployed_surfaces(datasets_settings=settings)
-        if surface.name in SURFACES
-    ]
+    link = None
+    if stripped:
+        from dfo_apis.app import datasets_link
+
+        settings = settings.model_copy(
+            update={
+                "presentation_share_import_principal": _IMPORT_PRINCIPAL,
+                "live_refresh_principal": _READ_PRINCIPAL,
+            }
+        )
+        link = datasets_link()
+        enabled = deployed_surfaces(datasets_settings=settings, datasets=link)
+    else:
+        enabled = deployed_surfaces(datasets_settings=settings)
+    surfaces = [surface for surface in enabled if surface.name in SURFACES]
     if sorted(surface.name for surface in surfaces) != sorted(SURFACES):
         raise SystemExit(f"the app mounts {[s.name for s in surfaces]}, not {SURFACES}")
+    if stripped:
+        _check_stripped_surfaces(surfaces)
     app = create_app(surfaces, caller_settings=settings.caller, title="DFO APIs", version="1.0")
+    if link is not None:
+        from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
+
+        # Mount only reader groups. These settings never enable v2 data writes.
+        mount_v2(
+            app,
+            build_v2_app(
+                (RouteGroup.SERVICE, RouteGroup.COMPONENTS),
+                datasets_deps=link.cell,
+            ),
+        )
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -205,6 +274,7 @@ def smoke(state_path: Path, tree: str) -> int:
     leaked = sorted(name for name in os.environ if name.startswith("DFO_V2"))
     if leaked:
         raise SystemExit(f"v2 settings reached the smoke: {leaked}")
+    stripped = is_stripped_image()
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
     state.setdefault("shares", [])
     state.setdefault("pending", [])
@@ -250,36 +320,100 @@ def smoke(state_path: Path, tree: str) -> int:
             state["pending"].append({"id": handoff, "from": tree})
             state["operations"] += [own, handoff]
 
-        with deployed_client() as client:
-            for method, path, expected in REQUESTS:
-                answered(method, path, client.request(method, path).status_code, expected)
-            for operation_id in state["operations"]:
-                # The poll reads the row and answers a sweep's id as unknown, since no
-                # caller submits one.
-                path = f"/api/datasets/operations/{operation_id}"
-                polled = client.get(path)
-                answered("GET", path, polled.status_code, 404)
-                if polled.status_code == 404 and polled.json().get("code") == "operation_not_found":
-                    counts["operations_polled"] += 1
-                else:
-                    failures.append(f"GET {path} answered {polled.text[:200]}")
-            created = client.post(
-                "/api/presentation/shares", json=SHARE_BODY, headers={"X-Forwarded-For": CLIENT}
-            )
-            answered("POST", "/api/presentation/shares", created.status_code, 201)
-            if created.status_code == 201:
-                share_id = created.json()["id"]
-                state["shares"].append({"id": share_id, "from": tree})
-                counts["shares_written"] += 1
+        with deployed_client(stripped=stripped) as client:
+            if stripped:
+                from dfo_apis.presentation.store.ids import mint_share_id
+                from dfo_data_tools.indexes.binding.release import current_release
+
+                for method, path, _ in REQUESTS:
+                    answered(method, path, client.request(method, path).status_code, 404)
+                service = client.get("/v2")
+                answered("GET", "/v2", service.status_code, 200)
+                release = current_release().release_id
+                if service.status_code == 200 and (
+                    not release or _response_object(service).get("release") != release
+                ):
+                    failures.append("GET /v2 did not name the rehearsal release")
+
+                for operation_id in state["operations"]:
+                    row = store.get(operation_id)
+                    expected = "pending" if operation_id == handoff else "done"
+                    if row is not None and row.id == operation_id and row.state == expected:
+                        counts["operations_polled"] += 1
+                    else:
+                        observed = row.state if row is not None else "missing"
+                        failures.append(
+                            f"operation {operation_id} is {observed}, expected {expected}"
+                        )
+
+                share_id = mint_share_id()
+                path = _SHARE_IMPORT.format(share_id=share_id)
+                created = client.put(
+                    path,
+                    headers={"X-DFO-Principal": _IMPORT_PRINCIPAL},
+                    json={
+                        "kind": SHARE_BODY["kind"],
+                        "mode": "snapshot",
+                        "owner": None,
+                        "created_at": datetime.now(UTC).isoformat(),
+                        "title": SHARE_BODY["title"],
+                        "slots": [],
+                        "payload": SHARE_BODY["payload"],
+                        "write_token_sha256": None,
+                    },
+                )
+                answered("PUT", path, created.status_code, 201)
+                if created.status_code == 201:
+                    if _response_object(created) == {"id": share_id, "imported": True}:
+                        state["shares"].append({"id": share_id, "from": tree})
+                        counts["shares_written"] += 1
+                    else:
+                        failures.append(f"PUT {path} did not confirm the requested share import")
+            else:
+                for method, path, expected in REQUESTS:
+                    answered(method, path, client.request(method, path).status_code, expected)
+                for operation_id in state["operations"]:
+                    # A sweep has a stored row, but no public caller can submit one.
+                    path = f"/api/datasets/operations/{operation_id}"
+                    polled = client.get(path)
+                    answered("GET", path, polled.status_code, 404)
+                    if (
+                        polled.status_code == 404
+                        and polled.json().get("code") == "operation_not_found"
+                    ):
+                        counts["operations_polled"] += 1
+                    else:
+                        failures.append(f"GET {path} answered {polled.text[:200]}")
+                created = client.post(
+                    _PUBLIC_SHARE, json=SHARE_BODY, headers={"X-Forwarded-For": CLIENT}
+                )
+                answered("POST", _PUBLIC_SHARE, created.status_code, 201)
+                if created.status_code == 201:
+                    share_id = created.json()["id"]
+                    state["shares"].append({"id": share_id, "from": tree})
+                    counts["shares_written"] += 1
             for share in state["shares"]:
-                path = f"/api/presentation/shares/{share['id']}"
-                read = client.get(path)
+                if stripped:
+                    path = f"{_PRIVATE_SHARE}/{share['id']}"
+                    read = client.get(path, headers={"X-DFO-Principal": _READ_PRINCIPAL})
+                else:
+                    path = f"{_PUBLIC_SHARE}/{share['id']}"
+                    read = client.get(path)
                 answered("GET", path, read.status_code, 200)
-                if read.status_code == 200 and read.json().get("payload") == SHARE_BODY["payload"]:
+                if read.status_code != 200:
+                    continue
+                body = _response_object(read) if stripped else read.json()
+                if body.get("payload") != SHARE_BODY["payload"]:
+                    failures.append(f"share {share['id']} read back another payload")
+                elif stripped and (body.get("id"), body.get("kind"), body.get("mode")) != (
+                    share["id"],
+                    "search",
+                    "snapshot",
+                ):
+                    failures.append(f"share {share['id']} read back another identity, kind or mode")
+                else:
                     counts["shares_read"] += 1
                     counts["shares_of_other_trees"] += share["from"] != tree
-                elif read.status_code == 200:
-                    failures.append(f"share {share['id']} read back another payload")
 
     state_path.write_text(json.dumps(state, indent=1))
     print(json.dumps({"tree": tree, "counts": counts, "failures": failures}))
