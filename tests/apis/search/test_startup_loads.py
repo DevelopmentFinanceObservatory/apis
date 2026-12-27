@@ -226,6 +226,37 @@ def test_a_failed_release_load_gives_back_the_catalogue_lease(
     assert len(built) == 2
 
 
+@pytest.mark.parametrize("failing", [None, "catalogue", "release"])
+def test_the_collector_is_off_only_while_the_loads_run(
+    monkeypatch: pytest.MonkeyPatch, failing: str | None
+) -> None:
+    """A failed catalogue load abandons the release load, which goes on with the collector on."""
+    returned = threading.Event()
+    seen: dict[str, bool] = {}
+
+    def load(stage: str) -> object:
+        if failing == "catalogue" and stage == "release":
+            assert returned.wait(timeout=5)
+        seen[stage] = gc.isenabled()
+        if stage == failing:
+            raise FileNotFoundError(stage)
+        return object()
+
+    monkeypatch.setattr(app_module, "get_catalogue_service", lambda: load("catalogue"))
+    monkeypatch.setattr(app_module, "get_release_service", lambda: load("release"))
+    monkeypatch.setattr(app_module, "release_catalogue_service", lambda _service: None)
+    monkeypatch.setattr(app_module, "release_release_service", lambda _service: None)
+    assert gc.isenabled()
+
+    with pytest.raises(FileNotFoundError) if failing else nullcontext():
+        app_module._load_catalogue_and_release()
+    assert gc.isenabled()
+    returned.set()
+    _join_release_load()
+
+    assert seen == {"catalogue": False, "release": failing == "catalogue"}
+
+
 def _app(*, graph_answered: bool = True, first_search: bool = True, **options: object) -> FastAPI:
     """Search alone, with the conversion catalogue a startup that `graph_answered` loads."""
     conversions = ConversionCatalogueService()
