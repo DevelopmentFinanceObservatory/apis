@@ -101,6 +101,7 @@ from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.description.records.steps import Unit
 from dfo_data_tools.description.text.blocks import Words, shared_unit
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_digest
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
@@ -116,7 +117,7 @@ from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.unit_cells import unit_key_text
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from dfo_data_tools.materialise.reads.provenance_doc import listed_names, read_source_citations
+from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
@@ -199,7 +200,8 @@ def read_entity_fields(
 ) -> EntityFields:
     """The graph fields (`label`, `iso3` and the rest `EnrichmentLookup` reads) of `refs`, in
     one batched read bounded by `deadline`, with the publisher's name of a series the graph
-    misnames (`with_publisher_names`) and the name a citation gives a source (`listed_names`).
+    misnames (`with_publisher_names`), and the declared name of a composite source, which has no
+    node in the graph.
 
     Raises:
         GraphReadError: the read failed, one past its byte cap included, so the build's attempt
@@ -212,10 +214,12 @@ def read_entity_fields(
         fields = with_publisher_names(enrichment.lookup(requested, deadline=deadline))
     except GraphCapExceededError as exc:
         raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
-    sources = listed_names(requested, catalogue=current_catalogue())
+    declared = {
+        ref: DECLARED_COMPOSITES[ref].label for ref in requested if ref in DECLARED_COMPOSITES
+    }
     return {
         **fields,
-        **{ref: {**fields.get(ref, {}), "label": name} for ref, name in sources.items()},
+        **{ref: {**fields.get(ref, {}), "label": name} for ref, name in declared.items()},
     }
 
 

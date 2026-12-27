@@ -117,7 +117,7 @@ marked `documentation_read_failed`.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, Protocol
 
@@ -909,18 +909,6 @@ def unnamed_provenances(dcids: Sequence[str], *, catalogue: Catalogue) -> list[s
     ]
 
 
-def listed_names(dcids: Iterable[str], *, catalogue: Catalogue) -> dict[str, str]:
-    """The name of each of `dcids` that is a declared composite, its declared label, or that
-    `catalogue` lists, its row's name. Any other dcid is absent."""
-    names: dict[str, str] = {}
-    for dcid in dcids:
-        if (composite := DECLARED_COMPOSITES.get(dcid)) is not None:
-            names[dcid] = composite.label
-        elif (row := catalogue.provenance(dcid)) is not None:
-            names[dcid] = row.name
-    return names
-
-
 def provenance_names(
     graph: ProvenanceNameReader,
     dcids: Sequence[str],
@@ -935,8 +923,7 @@ def provenance_names(
     `WHO_GHO`.
 
     A declared composite, which neither the catalogue nor the graph has, takes its declared
-    label, and a provenance `catalogue` lists takes its row's name, each with no read
-    (`listed_names`). Every
+    label, and a provenance `catalogue` lists takes its row's name, each with no read. Every
     other (`unnamed_provenances`, or `unlisted` when the caller has them) is read in one
     `node_arc_targets_many` of
     `PROVENANCE_NAME_PROPERTIES`, bounded by `deadline`. A node typed Dataset is named by its
@@ -952,7 +939,12 @@ def provenance_names(
     """
     if unlisted is None:
         unlisted = unnamed_provenances(dcids, catalogue=catalogue)
-    names = listed_names(dcids, catalogue=catalogue)
+    names: dict[str, str] = {}
+    for dcid in dict.fromkeys(dcids):
+        if (composite := DECLARED_COMPOSITES.get(dcid)) is not None:
+            names[dcid] = composite.label
+        elif (row := catalogue.provenance(dcid)) is not None:
+            names[dcid] = row.name
     if not unlisted:
         return names, None
     try:
