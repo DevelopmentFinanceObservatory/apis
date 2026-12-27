@@ -445,3 +445,19 @@ def test_exit_code(outcomes, code):
 def test_exit_code_refuses_a_verdict_still_waiting_for_a_run():
     with pytest.raises(ValueError, match="needs_base"):
         exit_code([Outcome.NEEDS_BASE])
+
+
+@pytest.mark.parametrize(
+    ("head", "base", "v2", "v1"),
+    [
+        ("UUU", "UUU", Outcome.UNVERIFIABLE_BOTH, Outcome.UNVERIFIABLE_AT_BASE),
+        ("UFU", "UUU", Outcome.UNVERIFIABLE_AT_BASE, Outcome.UNVERIFIABLE_AT_BASE),
+        ("UUU", "PUU", Outcome.UNVERIFIABLE_AT_BASE, Outcome.UNVERIFIABLE_AT_BASE),
+        ("UUU", "UFU", Outcome.PRE_EXISTING, Outcome.PRE_EXISTING),
+    ],
+)
+def test_a_check_neither_side_can_verify_is_no_v2_regression(head, base, v2, v1):
+    sides = {"check": "measure", "head": obs(head), "base": obs(base)}
+    assert judge(**sides, api_version=2).outcome == v2
+    assert judge(**sides).outcome == v1
+    assert exit_code([Outcome.UNVERIFIABLE_BOTH]) == 0

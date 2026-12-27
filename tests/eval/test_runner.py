@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import Counter
 
 import httpx
 import pytest
@@ -515,6 +516,103 @@ def test_fetch_schema_returns_the_app_document():
     assert asyncio.run(go()) == document
 
 
+def test_fetch_native_schema_uses_public_openapi():
+    document = {"components": {"schemas": {"Answer": {"type": "object"}}}}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == "http://app/v2/openapi.json"
+        return httpx.Response(200, json=document)
+
+    async def go() -> dict:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await fetch_schema("http://app/", client=client, api_version=2)
+
+    assert asyncio.run(go()) == document
+
+
+def _observed(answer, *cases: str, forwards: bool = True) -> tuple[dict, int]:
+    """The v2 runs of `cases` on an app that parses each post once, and the most posts it
+    had in flight. `answer` gives the status and body of the nth post, and an app that does
+    not forward the request id leaves its parser calls unattributed."""
+    calls: Counter[str | None] = Counter()
+    posts = in_flight = most = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal posts, in_flight, most
+        path = request.url.path
+        if path.startswith("/eval/reads/"):
+            count = calls[path.removeprefix("/eval/reads/")]
+            return httpx.Response(200, json={"count": count, "unattributed": calls[None]})
+        posts, in_flight = posts + 1, in_flight + 1
+        most, post = max(most, in_flight), posts
+        await asyncio.sleep(0.01)
+        calls[request.headers["x-eval-request"] if forwards else None] += 1
+        in_flight -= 1
+        status, body = answer(post)
+        return httpx.Response(status, json=body)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await runner.run_v2_cases(
+                [_case(case) for case in cases],
+                url="http://app",
+                samples=1,
+                concurrency=len(cases),
+                client=client,
+                backoff_s=0,
+                observer_url="http://127.0.0.1:1234",
+                observer_client=client,
+            )
+
+    return asyncio.run(go()), most
+
+
+_V2_BODY = {"status": "definite", "parts": [{"status": "definite"}]}
+
+
+def test_native_runner_counts_parser_calls_of_posts_in_flight_together():
+    runs, most = _observed(lambda _post: (200, _V2_BODY), "one", "two")
+    assert most == 2
+    assert [run.samples[0].parser_calls for run in runs.values()] == [1, 1]
+
+
+def test_native_runner_keeps_the_parser_count_of_a_retried_sample():
+    runs, _ = _observed(lambda post: (500 if post == 1 else 200, _V2_BODY), "one")
+    (sample,) = runs["one"].samples
+    assert (sample.attempts, sample.parser_calls) == (2, 1)
+
+
+def test_native_runner_has_no_count_when_the_app_sends_no_request_id():
+    runs, _ = _observed(lambda _post: (200, _V2_BODY), "one", forwards=False)
+    assert runs["one"].samples[0].parser_calls is None
+
+
+def test_a_partial_native_part_is_degraded_and_retried_with_its_cause(caplog):
+    partial = {"status": "definite", "parts": [{"status": "definite", "partial": True}]}
+    runs, _ = _observed(lambda post: (200, partial if post == 1 else _V2_BODY), "one")
+    (sample,) = runs["one"].samples
+    assert (sample.attempts, sample.degraded) == (2, False)
+    assert "partial answer in parts [0]" in caplog.text
+    runs, _ = _observed(lambda _post: (200, partial), "one")
+    assert runs["one"].samples[0].degraded
+
+
+def test_native_runner_never_observes_a_nonloopback_service():
+    from search.eval import runner
+
+    async def go():
+        with pytest.raises(ValueError, match="loopback"):
+            await runner.run_v2_cases(
+                [_case()],
+                url="http://app",
+                samples=1,
+                concurrency=1,
+                observer_url="http://example.test",
+            )
+
+    asyncio.run(go())
+
+
 def test_fetch_schema_raises_when_the_app_fails():
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(503)
@@ -649,3 +747,128 @@ def test_a_refused_definition_raises_its_problem_once_per_spec(status: int, prob
             )
 
     assert len(posts) == 1
+
+
+def _v2_answer(dataset="spec_a", *, count=1, digest="sha256:a", entity="country/KEN"):
+    return {
+        "status": "definite",
+        "parts": [
+            {
+                "index": 0,
+                "status": "definite",
+                "dataset": {"id": dataset, "href": "/v2/datasets/" + dataset},
+                "members": {"count": count, "served": count, "digest": digest},
+                "names": [
+                    {"kind": "recipient", "node": entity, "label": "Kenya", "origin": "asked"}
+                ],
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        _v2_answer("spec_b"),
+        _v2_answer(count=2),
+        _v2_answer(digest="sha256:b"),
+        _v2_answer(entity="country/UGA"),
+    ],
+)
+def test_v2_modal_vote_distinguishes_the_actual_answer(other):
+    assert modal_sample([_sample(_v2_answer()), _sample(other)]) == (0, 1)
+
+
+def test_v2_modal_vote_keeps_equal_answers_together():
+    assert modal_sample([_sample(_v2_answer()), _sample(_v2_answer())]) == (0, 2)
+
+
+def test_v2_modal_vote_distinguishes_candidate_sets_refusals_and_steps():
+    candidates = {
+        "status": "candidates",
+        "parts": [
+            {
+                "status": "candidates",
+                "candidates": [{"dataset": {"id": "spec_a"}}],
+                "candidates_total": 1,
+            }
+        ],
+    }
+    other = {
+        "status": "candidates",
+        "parts": [
+            {
+                "status": "candidates",
+                "candidates": [{"dataset": {"id": "spec_b"}}],
+                "candidates_total": 1,
+            }
+        ],
+    }
+    assert modal_sample([_sample(candidates), _sample(other)]) == (0, 1)
+    first = {"status": "no_data", "parts": [{"status": "no_data", "refusal": {"code": "no_data"}}]}
+    second = {
+        "status": "no_data",
+        "parts": [{"status": "no_data", "refusal": {"code": "source_unavailable"}}],
+    }
+    assert modal_sample([_sample(first), _sample(second)]) == (0, 1)
+    first, second = _v2_answer(), _v2_answer()
+    first["parts"][0]["steps"] = [{"verb": "rank", "over": "place", "phrase": "top"}]
+    second["parts"][0]["steps"] = [{"verb": "rank", "over": "year", "phrase": "top"}]
+    assert modal_sample([_sample(first), _sample(second)]) == (0, 1)
+
+
+def test_v2_runner_posts_the_public_question_and_reads_its_actual_answer():
+    seen = []
+
+    async def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=_v2_answer())
+
+    async def exercise():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await runner.run_v2_cases(
+                [_case()], url="http://app", samples=1, concurrency=1, client=client
+            )
+
+    runs = asyncio.run(exercise())
+    assert [str(request.url) for request in seen] == ["http://app/v2/search/resolve"]
+    assert json.loads(seen[0].content) == {"question": "population of Kenya"}
+    assert runs["case-1"].modal.body == _v2_answer()
+
+
+def test_v2_runner_rejects_an_unrepresentable_edit_before_any_post(monkeypatch):
+    def cannot_state(_request):
+        return None
+
+    monkeypatch.setattr("search.eval.v2_requests.route_4_body", cannot_state)
+
+    async def exercise():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: pytest.fail("posted"))
+        ) as client:
+            return await runner.run_v2_cases(
+                [_case()], url="http://app", samples=1, concurrency=1, client=client
+            )
+
+    with pytest.raises(ValueError, match=r"case case-1.*dataset edit"):
+        asyncio.run(exercise())
+
+
+def test_v2_runner_posts_parsed_fields_without_changing_their_meaning():
+    seen = []
+    case = _case(
+        door="parsed", parsed=[{"variable_text": "population", "entities": [{"text": "Kenya"}]}]
+    )
+
+    async def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json=_v2_answer())
+
+    async def exercise():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await runner.run_v2_cases(
+                [case], url="http://app", samples=1, concurrency=1, client=client
+            )
+
+    asyncio.run(exercise())
+    assert seen == [{"parts": [{"text": "population", "entities": [{"text": "Kenya"}]}]}]

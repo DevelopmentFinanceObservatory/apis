@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from dfo_apis.datasets.execution.deps import DepsCell
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.datasets.serving.operations.jobs import Job
+    from dfo_apis.datasets.serving.operations.task_client import TaskClient
     from dfo_apis.graph.reads.deps import GraphDepsCell
 
 logger = logging.getLogger(__name__)
@@ -153,11 +154,13 @@ def datasets_link() -> DatasetsLink:
 class _Shared:
     """What the gated surfaces of one app share: Search's rate cache, and the `DatasetsLink`
     when the Datasets surface mounts. `datasets_settings` is the Datasets surface's settings
-    when the app reads them first, `None` to have the surface read them."""
+    when the app reads them first, `None` to have the surface read them. `task_client` is the
+    Datasets surface's, `None` to have the surface build the live one."""
 
     rate_cache: RateTableCache
     datasets: DatasetsLink | None
     datasets_settings: DatasetsBuildSettings | None = None
+    task_client: TaskClient | None = None
     graph_cold_on_missing: bool = False
     warm_deadline: float | None = None
     warm_before_ready: bool = False
@@ -177,6 +180,7 @@ def _datasets_factory(shared: _Shared) -> Surface:
         rate_cache=shared.rate_cache,
         deps_cell=link.cell,
         running_analyses=link.running_analyses,
+        task_client=shared.task_client,
     )
 
 
@@ -309,10 +313,12 @@ def deployed_surfaces(
     datasets: DatasetsLink | None = None,
     search_deps: SearchDepsCell | None = None,
     graph_deps: GraphDepsCell | None = None,
+    task_client: TaskClient | None = None,
 ) -> list[Surface]:
     """Return enabled surfaces in mount order for `create_app()` to compose. The Datasets
     surface runs under `datasets_settings`, read from the environment when omitted, and shares
-    `datasets`, a new link when omitted. The Search surface's lifespan fills `search_deps`."""
+    `datasets`, a new link when omitted. The Search surface's lifespan fills `search_deps`.
+    `task_client` replaces the Datasets surface's live one."""
     rate_cache = RateTableCache()
     flags = _SurfaceFlags()
     # Reserve the last minute of the startup probe for provisioning and required surfaces.
@@ -321,6 +327,7 @@ def deployed_surfaces(
         rate_cache=rate_cache,
         datasets=(datasets or datasets_link()) if flags.datasets_surface else None,
         datasets_settings=datasets_settings,
+        task_client=task_client,
         warm_before_ready=flags.warm_before_ready,
         graph_cold_on_missing=flags.graph_cold_on_missing,
         warm_deadline=deadline,
@@ -404,12 +411,13 @@ def _install_readiness(app: FastAPI) -> None:
         return Response(status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
-def create_v2_app() -> FastAPI:
-    """Zero-argument server factory for an image built without the public v1 packages."""
-    return create_app(with_doors=False)
+def create_v2_app(*, task_client: TaskClient | None = None) -> FastAPI:
+    """Zero-argument server factory for an image built without the public v1 packages.
+    `task_client` is `create_app`'s."""
+    return create_app(with_doors=False, task_client=task_client)
 
 
-def create_app(*, with_doors: bool = True) -> FastAPI:
+def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None) -> FastAPI:
     """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
     `POST /internal/datasets/operations/{operation_id}/run` and its Presentation pass runners
     for v1 slots and v2 components. Enabled API surfaces
@@ -417,7 +425,9 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
     `GET /internal/refresh` (`install_serving_refresh`). When Datasets mounts,
     the platform names each request's delivery identity under the caller settings the Datasets
     surface resolves callers under, read once. The service app refuses to build with a
-    setting that does nothing (`dfo_apis.v2.runtime.refuse_idle_settings`).
+    setting that does nothing (`dfo_apis.v2.runtime.refuse_idle_settings`). `task_client`
+    replaces the live one the Datasets surface creates tasks with, and that surface then sweeps
+    no move facts at startup.
 
     Logs `apis_startup_begin` as the process starts building the app and `apis_app_built`
     with the build's duration. The surfaces' startup loads take most of that time.
@@ -515,6 +525,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
                 datasets=link,
                 search_deps=search_deps,
                 graph_deps=graph_deps,
+                task_client=task_client,
             ),
             caller_settings=settings.caller if settings is not None else None,
             # One `DFO_CORS_ORIGINS` allowlist applies to every mounted surface.

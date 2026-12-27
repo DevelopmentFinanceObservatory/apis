@@ -30,8 +30,7 @@ index of the graph release at ``GRAPH_RELEASE_URI``, and fail when it is unset.
 ``python -m search.eval.reader_bank serve --port N --misses PATH`` checks coverage first and
 refuses to start on any gap, unless ``--allow-gaps`` is given. It then answers
 ``POST /parse`` from the bank, with no parser service and no network, for the configured
-parser model, and ``GET /health`` as the service does. ``uvicorn --factory
-search.eval.reader_bank:replay_app`` serves the app with the fallback's Gemini reads
+parser model, and ``GET /health`` as the service does. The gate starts each app with its fallback reads
 answered from the bank at ``READER_BANK_STORE``. A miss in either answers as the live
 reader fails (503, or a failed Gemini call) and appends ``{"stage", "query", "year",
 "model"}`` to its misses file (``--misses``, ``READER_BANK_MISSES``), so the caller fails
@@ -69,7 +68,7 @@ type Stage = Literal["parser", "fallback"]
 
 STAGES: tuple[Stage, ...] = ("parser", "fallback")
 DEFAULT_STORE = DEFAULT_CORPUS_DIR / "readers.jsonl"
-# The environment `replay_app` reads its bank and misses file from.
+# Each replay process reads its bank and misses file from the environment.
 STORE_ENV = "READER_BANK_STORE"
 MISSES_ENV = "READER_BANK_MISSES"
 

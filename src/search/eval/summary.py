@@ -59,9 +59,11 @@ def paired_markdown(report: Report) -> str:
     tally = Counter(e["verdict"] for _, _, e in checks)
 
     lines = [
-        "## Search eval gate" + _shard_suffix(report),
+        "## Search eval gate" + _version_suffix(report) + _shard_suffix(report),
         "",
-        _result_line(report["exit_code"], blocking, infra, inconclusive),
+        _result_line(
+            report["exit_code"], blocking, infra, inconclusive, subject=_version_suffix(report)
+        ),
         "",
     ]
     lines.append(
@@ -90,6 +92,7 @@ def paired_markdown(report: Report) -> str:
         "Base inconclusive",
         [f"`{c}` {n}: a base pass was degraded" for c, n in inconclusive],
     )
+    lines += _section("Cases unverifiable on both sides", _unverifiable_both(cases))
     lines += _section(
         "Wrong answers at base",
         [
@@ -169,7 +172,7 @@ def single_markdown(report: Report) -> str:
     infra = [(c, n, e) for c, n, e in checks if e["verdict"] == "infra"]
     known = sum(1 for _, _, e in checks if e["verdict"] == "known_failure")
     lines = [
-        "## Search eval" + _shard_suffix(report),
+        "## Search eval" + _version_suffix(report) + _shard_suffix(report),
         "",
         f"{report['url']}: {len(cases)} cases, {report['samples']} samples each. "
         f"{len(failing)} unmarked failing checks, {known} known failures, "
@@ -191,6 +194,21 @@ def single_markdown(report: Report) -> str:
         )
     lines += _section("Degraded samples", list(_degraded(cases)))
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _version_suffix(report: Report) -> str:
+    """The API version the run scored, where the report states one."""
+    version = report.get("api_version")
+    return f" of API v{version}" if version else ""
+
+
+def _unverifiable_both(cases: Mapping[str, Any]) -> list[str]:
+    """One item per case with a check neither side could verify, naming the checks."""
+    return [
+        f"`{c}` {', '.join(n for n, _ in found)}: {_cell(_detail(found[0][1]))}"
+        for c, case in cases.items()
+        if (found := _checks_with(case, {Outcome.UNVERIFIABLE_BOTH}))
+    ]
 
 
 def _shard_suffix(report: Report) -> str:
@@ -230,19 +248,21 @@ def _checks(cases: Mapping[str, Any]) -> Iterator[tuple[str, str, Mapping[str, A
             yield case_id, name, entry
 
 
-def _result_line(code: int, blocking: Sequence, infra: Sequence, inconclusive: Sequence) -> str:
+def _result_line(
+    code: int, blocking: Sequence, infra: Sequence, inconclusive: Sequence, *, subject: str
+) -> str:
     """The summary's first line: findings to review (exit 1), not judged (exit 3) or clean
-    (exit 0). Exit 0 and 1 block no merge. Exit 3 fails the `Eval gate` check."""
+    (exit 0), each naming the ``subject`` the run scored. Exit 0 and 1 block no merge. Exit 3 fails the `Eval gate` check."""
     if code == 1:
-        return f"**To review:** {_count(len(blocking), 'finding')} (exit 1)."
+        return f"**To review:** {_count(len(blocking), 'finding')}{subject} (exit 1)."
     if code == 3:
         why = []
         if infra or not inconclusive:
             why.append(f"{_count(len(infra), 'check')} hit infrastructure failures")
         if inconclusive:
             why.append(f"{_count(len(inconclusive), 'check')} had a degraded base pass")
-        return f"**Not judged:** {'; '.join(why)} (exit 3)."
-    return "**Passed:** nothing to review (exit 0)."
+        return f"**Not judged:** {'; '.join(why)}{subject} (exit 3)."
+    return f"**Passed:** nothing to review{subject} (exit 0)."
 
 
 def _count(n: int, noun: str) -> str:
@@ -587,7 +607,7 @@ def _render(view: _View, *, fold: bool) -> str:
     """Everything above the footer. ``fold`` drops the bodies of the collapsed lists."""
     report = view.report
     lines = [f"{MARKER_PREFIX} head={view.head_sha} -->"]
-    lines += [f"## Search eval: {_headline(view)}", ""]
+    lines += [f"## Search eval{_version_suffix(report or {})}: {_headline(view)}", ""]
     lines += _shard_problems(view.reasons, view.shard_not_judged)
     if report is None or view.delta is None:
         lines += [
@@ -653,6 +673,7 @@ def _render(view: _View, *, fold: bool) -> str:
         for c, case in cases.items()
         if case.get("improvement_lost") and not _checks_with(case, NOT_JUDGED)
     ]
+    unverifiable = _unverifiable_both(cases)
     lines += _findings_table(
         (
             ("⚠️ Regressed", len(by_movement["regressed"]), _MEANING["regressed"]),
@@ -663,6 +684,11 @@ def _render(view: _View, *, fold: bool) -> str:
             ("✅ Fixed known failures", len(fixed), _MEANING["fixed"]),
             ("Unstable", len(by_movement["unstable"]), _MEANING["unstable"]),
             ("Not judged", len(not_judged), _MEANING["not_judged"]),
+            *(
+                [("Unverifiable on both sides", len(unverifiable), _MEANING["unverifiable_both"])]
+                if report.get("api_version") == 2
+                else []
+            ),
         )
     )
     lines += _regressions(cases, by_movement["regressed"])
@@ -694,6 +720,7 @@ def _render(view: _View, *, fold: bool) -> str:
         note=f", {_count(timeouts, 'timeout')} in the run",
         bodies=not fold,
     )
+    lines += _fold("Unverifiable on both sides", unverifiable, bodies=not fold)
     changes = report["case_set"]
     lines += _fold(
         "Corpus changes",
@@ -876,6 +903,8 @@ _MEANING = {
     "improved": "Fails on base, passes on every PR sample, and a repeat agrees",
     "fixed": "A check listed as a known failure now passes: remove it from the list",
     "unstable": "Results differ between samples, so no direction is claimed",
+    "unverifiable_both": "The eval could not verify a check on base or on this PR, so it says "
+    "nothing about the change",
     "not_judged": "Lost to a timeout, a failed graph read or a base-side failure",
 }
 

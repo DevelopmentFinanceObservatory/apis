@@ -26,7 +26,7 @@ from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, current_release
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.web.app import COMMIT_HEADER
 from search.eval.cases import load_case_files
-from search.eval.checks import ScoreContext, WireSchema
+from search.eval.checks import CHECKS, Result, ScoreContext, Verdict, WireSchema
 from search.eval.corpus_dataset import SUITE, case_inputs
 from search.eval.run_record import record_manifest, run_record
 from search.eval.runner import CaseRun, Sample
@@ -336,6 +336,38 @@ def test_nightly_reports_a_post_lost_to_infrastructure(tmp_path, monkeypatch, ct
     assert result.fault == FaultClass.INFRA
 
 
+@pytest.mark.parametrize(
+    ("api_version", "check", "result", "code"),
+    [
+        (2, "measure", Result(Verdict.UNVERIFIABLE, "why"), 0),
+        (1, "measure", Result(Verdict.UNVERIFIABLE, "why"), 1),
+        (2, "structural", Result(Verdict.UNVERIFIABLE, "why"), 1),
+        (2, "measure", Result(Verdict.FAIL, "why"), 1),
+        (2, "measure", Result(Verdict.UNVERIFIABLE, "why", infra=True), 3),
+    ],
+    ids=["v2", "v1", "structural", "failure", "failed-read"],
+)
+def test_only_a_v2_nightly_passes_a_check_it_cannot_verify(
+    tmp_path, api_version, check, result, code
+):
+    ((case,),) = _write(tmp_path / "corpus", {"eth": ETHIOPIA}).values()
+    sample = Sample({}, 200, False, False, 1, 0.1)
+    state = m.NightlyCase(
+        case,
+        "eth",
+        run=CaseRun(case.id, {}, (sample,), sample, 1, None),
+        results=dict.fromkeys([*CHECKS, "answer"], Result(Verdict.PASS)) | {check: result},
+        api_version=api_version,
+    )
+
+    markdown = m.nightly_markdown([state], experiment=None, record=None, api_version=api_version)
+
+    assert m.nightly_exit_code([state]) == code
+    listed = f"### Unverifiable checks\n\n- `eth` (eth) `{check}`: why" in markdown
+    assert listed is (code == 0)
+    assert ("1 checks unverifiable" in markdown) is (code == 0)
+
+
 SLOW = """
 - id: slow
   query: health ODA to Ethiopia
@@ -461,6 +493,18 @@ def test_the_schema_read_names_the_apps_commit(monkeypatch, headers, revision):
     assert m._schema("http://app") == ({}, revision)
 
 
+def test_native_nightly_reads_public_openapi(monkeypatch):
+    paths = []
+
+    def get(url, **_):
+        paths.append(url)
+        return _schema_response(200, url, {COMMIT_HEADER: "abc123"})
+
+    monkeypatch.setattr(m.httpx, "get", get)
+    assert m._schema("http://app", api_version=2) == ({}, "abc123")
+    assert paths == ["http://app/v2/openapi.json"]
+
+
 @pytest.mark.parametrize(
     "get",
     [_refused, lambda url, **_: _schema_response(503, url)],
@@ -476,7 +520,7 @@ def test_a_schema_that_does_not_load_exits_3(tmp_path, monkeypatch, get):
     monkeypatch.setattr(m.httpx, "get", get)
     monkeypatch.setattr(m, "get_release_service", _no_release_service)
 
-    assert m.main([f"--corpus-dir={corpus}", "--nightly=http://app"]) == 3
+    assert m.main([f"--corpus-dir={corpus}", "--api-version=1", "--nightly=http://app"]) == 3
 
 
 @contextmanager
@@ -524,7 +568,7 @@ def test_the_nightly_runs_under_the_release_main_opened(
 
     monkeypatch.setattr(m, "nightly", spy_nightly)
 
-    assert m.main([f"--corpus-dir={corpus}", "--nightly=http://app"]) == code
+    assert m.main([f"--corpus-dir={corpus}", "--api-version=1", "--nightly=http://app"]) == code
     if code == 0:
         assert [release.service for release in bound] == [release_service.get_release_service()]
 
@@ -569,7 +613,7 @@ def test_a_task_or_check_that_raises_exits_2(
     _write(corpus, {"main": corpus_text})
     _stub_nightly(monkeypatch, run_cases=run_cases, graph=graph, push_run=lambda **_: "exp")
 
-    assert m.main([f"--corpus-dir={corpus}", "--nightly=http://app"]) == 2
+    assert m.main([f"--corpus-dir={corpus}", "--api-version=1", "--nightly=http://app"]) == 2
     err = capsys.readouterr().err
     # The first crash stops the run and is raised with its own traceback, once.
     assert err.count("Traceback (most recent call last)") == 1
@@ -595,6 +639,7 @@ def test_main_writes_the_record_and_pushes_it_onto_the_synced_items(tmp_path, mo
     code = m.main(
         [
             f"--corpus-dir={corpus}",
+            "--api-version=1",
             "--nightly=http://app",
             f"--records={records}",
             "--run-id=r1",
@@ -642,7 +687,13 @@ def test_a_core_run_scores_the_core_cases_and_syncs_every_case(tmp_path, monkeyp
     records = tmp_path / "records"
 
     code = m.main(
-        [f"--corpus-dir={corpus}", "--nightly=http://app", f"--records={records}", "--tier=core"]
+        [
+            f"--corpus-dir={corpus}",
+            "--api-version=1",
+            "--nightly=http://app",
+            f"--records={records}",
+            "--tier=core",
+        ]
     )
 
     assert code == 0
@@ -703,7 +754,7 @@ def test_a_nightly_without_a_project_id_exits_2_before_any_case_runs(tmp_path, m
     _stub_nightly(monkeypatch, run_cases=run_cases, graph=AllExist(), push_run=lambda **_: "exp")
     monkeypatch.delenv("LANGFUSE_PROJECT_ID")
 
-    assert m.main([f"--corpus-dir={corpus}", "--nightly=http://app"]) == 2
+    assert m.main([f"--corpus-dir={corpus}", "--api-version=1", "--nightly=http://app"]) == 2
     assert posted == []
 
 
@@ -736,7 +787,12 @@ def test_a_push_langfuse_did_not_show_is_infrastructure(
 
     _stub_nightly(monkeypatch, run_cases=_ethiopia_run_cases, graph=AllExist(), push_run=push_run)
 
-    argv = [f"--corpus-dir={corpus}", "--nightly=http://app", f"--records={records}"]
+    argv = [
+        f"--corpus-dir={corpus}",
+        "--api-version=1",
+        "--nightly=http://app",
+        f"--records={records}",
+    ]
     assert m.main([*argv, f"--summary={summary}"]) == code
     assert "the push did not complete" in summary.read_text()
     (written,) = (records / SUITE).iterdir()
@@ -753,7 +809,17 @@ def test_another_push_error_exits_2_after_writing_the_summary(tmp_path, monkeypa
 
     _stub_nightly(monkeypatch, run_cases=_ethiopia_run_cases, graph=AllExist(), push_run=push_run)
 
-    assert m.main([f"--corpus-dir={corpus}", "--nightly=http://app", f"--summary={summary}"]) == 2
+    assert (
+        m.main(
+            [
+                f"--corpus-dir={corpus}",
+                "--api-version=1",
+                "--nightly=http://app",
+                f"--summary={summary}",
+            ]
+        )
+        == 2
+    )
     text = summary.read_text()
     assert "ValueError: revision holds a comma" in text
     assert "`ken` (main) `entities`" in text
@@ -786,7 +852,14 @@ def test_a_run_id_a_directory_cannot_take_stops_the_nightly_before_it_starts(tmp
     _write(corpus, {"main": ETHIOPIA})
 
     with pytest.raises(SystemExit) as raised:
-        m.main([f"--corpus-dir={corpus}", "--nightly=http://app", "--run-id=night 1"])
+        m.main(
+            [
+                f"--corpus-dir={corpus}",
+                "--api-version=1",
+                "--nightly=http://app",
+                "--run-id=night 1",
+            ]
+        )
 
     assert raised.value.code == 2
 
@@ -825,7 +898,12 @@ def test_a_langfuse_down_at_the_start_still_runs_and_records_the_nightly(
     monkeypatch.setattr(m, "_connect", real_connect)
     monkeypatch.setattr(m, "connect", connect)
 
-    argv = [f"--corpus-dir={corpus}", "--nightly=http://app", f"--records={records}"]
+    argv = [
+        f"--corpus-dir={corpus}",
+        "--api-version=1",
+        "--nightly=http://app",
+        f"--records={records}",
+    ]
     assert m.main([*argv, f"--summary={summary}"]) == code
     assert "Langfuse did not answer at the start" in summary.read_text()
     (written,) = (records / SUITE).iterdir()
@@ -855,7 +933,12 @@ def test_a_langfuse_failure_during_the_sync_still_records_the_nightly(
         raise ApiError(status_code=status, body="sync refused")
 
     monkeypatch.setattr(fake, "create_dataset", failing)
-    argv = [f"--corpus-dir={corpus}", "--nightly=http://app", f"--records={records}"]
+    argv = [
+        f"--corpus-dir={corpus}",
+        "--api-version=1",
+        "--nightly=http://app",
+        f"--records={records}",
+    ]
 
     assert m.main([*argv, f"--summary={summary}"]) == code
     # Whoever is at fault, the cases run and the record and summary are written.
@@ -882,7 +965,7 @@ def test_a_push_that_did_not_complete_raises_its_own_annotation(
     else:
         monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
 
-    assert m.main([f"--corpus-dir={corpus}", "--nightly=http://app"]) == 1
+    assert m.main([f"--corpus-dir={corpus}", "--api-version=1", "--nightly=http://app"]) == 1
     warned = "::warning::The nightly Langfuse push did not complete" in capsys.readouterr().out
     assert warned is (actions == "true")
 
@@ -900,7 +983,14 @@ def test_a_nightly_case_that_fails_its_answer_stays_scored_beside_a_lost_read(
         monkeypatch, run_cases=_ethiopia_run_cases, graph=DownGraph(), push_run=lambda **_: "exp"
     )
 
-    m.main([f"--corpus-dir={corpus}", "--nightly=http://app", f"--records={records}"])
+    m.main(
+        [
+            f"--corpus-dir={corpus}",
+            "--api-version=1",
+            "--nightly=http://app",
+            f"--records={records}",
+        ]
+    )
 
     (run_dir,) = (records / SUITE).iterdir()
     faults = {r.case_id: r.fault for r in read_run(run_dir).results}
@@ -914,7 +1004,7 @@ def test_keys_langfuse_refuses_stop_the_nightly_before_it_starts(tmp_path, monke
     monkeypatch.setattr(m, "connect", _refused)
     monkeypatch.setattr(m, "_schema", lambda url: pytest.fail("the nightly ran past the check"))
 
-    assert m.main([f"--corpus-dir={corpus}", "--nightly=http://app"]) == 2
+    assert m.main([f"--corpus-dir={corpus}", "--api-version=1", "--nightly=http://app"]) == 2
 
 
 @pytest.mark.parametrize(
@@ -934,7 +1024,15 @@ def test_a_push_error_is_infrastructure_only_when_langfuse_is_at_fault(
     _stub_nightly(monkeypatch, run_cases=_ethiopia_run_cases, graph=AllExist(), push_run=push_run)
 
     assert (
-        m.main([f"--corpus-dir={corpus}", "--nightly=http://app", f"--summary={summary}"]) == code
+        m.main(
+            [
+                f"--corpus-dir={corpus}",
+                "--api-version=1",
+                "--nightly=http://app",
+                f"--summary={summary}",
+            ]
+        )
+        == code
     )
     assert "the push did not complete" in summary.read_text()
 
@@ -952,3 +1050,123 @@ def test_a_plain_sync_whose_langfuse_does_not_answer_is_infrastructure(
     monkeypatch.setattr(m, "connect", connect)
 
     assert m.main([f"--corpus-dir={corpus}"]) == code
+
+
+@pytest.mark.parametrize("release", [None, "", "different"])
+def test_a_native_sample_from_an_unknown_or_different_release_is_not_scored(release):
+    sample = Sample({"release": release}, 200, False, False, 1, 0.1)
+    with pytest.raises(m._InfraError, match="release"):
+        m._check_native_samples([sample], "expected")
+    m._check_native_samples([Sample({}, 422, False, False, 1, 0.1)], "expected")
+
+
+def test_the_native_nightly_checks_the_served_release_and_required_operations(monkeypatch):
+    schema = {"paths": {"/v2/search/resolve": {"post": {}}, "/v2/datasets/{id}": {"get": {}}}}
+    seen = []
+
+    def get(url, **_):
+        seen.append(url)
+        return httpx.Response(200, json={"release": "r1"}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(m.httpx, "get", get)
+    monkeypatch.setenv("RECORDS_PRINCIPAL", "test-only")
+    m._check_native_target("http://app", schema, "r1")
+    assert seen == ["http://app/v2"]
+    with pytest.raises(m._InfraError, match="release"):
+        m._check_native_target("http://app", schema, "r2")
+    with pytest.raises(m._InfraError, match="POST /v2/search/resolve"):
+        m._check_native_target("http://app", {"paths": {}}, "r1")
+    monkeypatch.delenv("RECORDS_PRINCIPAL")
+    with pytest.raises(m._InfraError, match="RECORDS_PRINCIPAL"):
+        m._check_native_target("http://app", schema, "r1")
+    assert seen == ["http://app/v2", "http://app/v2"]
+
+
+@pytest.mark.parametrize(
+    ("api_version", "member_status", "members", "code", "failure"),
+    [
+        (2, 200, [{"ref": "statVar/control"}], 0, ""),
+        (2, 404, [], 3, "404"),
+        (2, 200, [], 3, "has no members"),
+        (1, 200, [], 0, ""),
+    ],
+    ids=["registered", "unknown", "empty", "legacy"],
+)
+def test_nightly_checks_selected_native_resubmits_before_sync_and_scoring(
+    tmp_path, monkeypatch, capsys, api_version, member_status, members, code, failure
+):
+    from search.eval.v2_requests import unchanged_base
+
+    corpus = tmp_path / "corpus"
+    core = RESUBMIT.replace("  door:", "  tier: core\n  door:")
+    full = (
+        RESUBMIT.replace("resubmit\n", "full-resubmit\n", 1)
+        .replace("Kenya", "Ethiopia")
+        .replace("country/KEN", "country/ETH")
+    )
+    holdout = (
+        core.replace("resubmit\n", "holdout-resubmit\n", 1)
+        .replace("  tier: core", "  tier: core\n  slice: holdout")
+        .replace("Kenya", "Norway")
+        .replace("country/KEN", "country/NOR")
+    )
+    by_file = _write(corpus, {"main": core + full + holdout + ETHIOPIA})
+    selected = by_file["main"][0]
+    dataset = unchanged_base(m.build_request(selected))
+    assert dataset is not None
+    release = current_release()
+    prefix = "http://app"
+    schema = {"paths": {"/v2/search/resolve": {"post": {}}, "/v2/datasets/{id}": {"get": {}}}}
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append(url)
+        status = 200
+        if url == prefix + m.SCHEMA_PATH or url == prefix + "/v2/openapi.json":
+            body = schema
+        elif url == prefix + "/v2":
+            body = {"release": release.release_id}
+        else:
+            assert url == f"{prefix}/internal/datasets/records/{dataset}/members"
+            assert kwargs["headers"]["x-dfo-principal"] == "test-only"
+            status = member_status
+            body = {"members": members, "served_count": len(members)}
+        return httpx.Response(status, json=body, request=httpx.Request("GET", url))
+
+    def run_nightly(*args, **kwargs):
+        calls.append("score")
+        return _empty_run()
+
+    monkeypatch.setenv("RECORDS_PRINCIPAL", "test-only")
+    monkeypatch.setattr(m.httpx, "get", get)
+    monkeypatch.setattr(m, "_open_release", lambda: release)
+    monkeypatch.setattr(m, "_connect", lambda project: FakeLangfuse())
+    monkeypatch.setattr(m, "_sync", lambda *_: calls.append("sync"))
+    monkeypatch.setattr(m, "_run_nightly", run_nightly)
+    monkeypatch.setattr(m, "push_nightly", lambda *_, **__: "experiment")
+
+    assert (
+        m.main(
+            [
+                f"--corpus-dir={corpus}",
+                f"--nightly={prefix}",
+                "--tier=core",
+                f"--api-version={api_version}",
+            ]
+        )
+        == code
+    )
+    expected = [prefix + m.SCHEMA_PATH]
+    if api_version == 2:
+        expected = [
+            prefix + "/v2/openapi.json",
+            prefix + "/v2",
+            f"{prefix}/internal/datasets/records/{dataset}/members",
+        ]
+    if not failure:
+        expected += ["sync", "score"]
+    else:
+        diagnostic = capsys.readouterr().err
+        assert selected.id in diagnostic
+        assert failure in diagnostic
+    assert calls == expected

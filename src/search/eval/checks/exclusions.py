@@ -34,6 +34,16 @@ _PARAMS = ("organisations", "roles", "evidence")
 
 def _left_out(part: PartView, ctx: ScoreContext) -> set[str]:
     """The references the part leaves out."""
+    if ctx.api_version == 2:
+        names = answer_view.names(part.body, ctx, at=PartView.path) or []
+        return {
+            name["node"]
+            for name in names
+            if isinstance(name, Mapping)
+            and name.get("kind") == "source"
+            and name.get("origin") == "excluded"
+            and isinstance(name.get("node"), str)
+        }
     asked = answer_view.asked(part.body, ctx, at=PartView.path) or {}
     datasets = set(answer_view.excluded_datasets(asked, ctx, at=f"{PartView.path}.asked") or [])
     restatement = answer_view.restatement(part.body, ctx, at=PartView.path) or {}
