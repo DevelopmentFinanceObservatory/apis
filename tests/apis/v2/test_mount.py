@@ -63,7 +63,6 @@ def composed(monkeypatch: pytest.MonkeyPatch):
     def _fake_search_surface(**kwargs: object):
         graph = FakeGraph()
         return search_surface(
-            with_doors=WITH_V1,
             graph=graph,
             resolver=make_resolver(graph),
             llm=FakeLLM(),
@@ -77,7 +76,7 @@ def composed(monkeypatch: pytest.MonkeyPatch):
     for name in (*_SETTINGS, "DFO_WORKER_SURFACE", "DFO_WARM_BEFORE_READY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
-    return lambda: dfo_apis_app.create_app(with_doors=WITH_V1)
+    return lambda: dfo_apis_app.create_app()
 
 
 def _checked_by_fake_graph(monkeypatch: pytest.MonkeyPatch) -> None:

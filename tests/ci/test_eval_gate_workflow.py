@@ -54,11 +54,9 @@ def test_a_push_to_a_main_pr_starts_the_gate_and_a_label_does_not():
     assert pr_input["required"] is True and pr_input["type"] == "number"
 
 
-def test_runs_for_one_pr_share_one_group_on_either_trigger_and_a_native_run_has_its_own():
+def test_runs_for_one_pr_share_one_group_on_either_trigger():
     assert _WORKFLOW["env"]["PR_NUMBER"] == f"${{{{ {_PR_NUMBER} }}}}"
-    assert _WORKFLOW["concurrency"]["group"] == (
-        f"eval-gate-${{{{ inputs.native_v2 && 'v2-' || '' }}}}${{{{ {_PR_NUMBER} }}}}"
-    )
+    assert _WORKFLOW["concurrency"]["group"] == f"eval-gate-${{{{ {_PR_NUMBER} }}}}"
     assert _WORKFLOW["concurrency"]["cancel-in-progress"] is True
     assert "github.event.pull_request.number" not in yaml.safe_dump(_WORKFLOW["jobs"])
 
@@ -249,7 +247,7 @@ def test_each_side_has_its_own_resolvekit_cache_with_no_fallback_key():
     assert len({spec["key"] for spec in caches.values()}) == 2
     run = next(step["run"] for step in _steps("run") if step.get("id") == "eval")
     launches = re.findall(r'RESOLVEKIT_CACHE_DIR="(\$\w+)"', run)
-    assert launches == ["$HEAD_RESOLVEKIT_DIR", "$BASE_RESOLVEKIT_DIR"] * 2
+    assert launches == ["$HEAD_RESOLVEKIT_DIR", "$BASE_RESOLVEKIT_DIR"]
 
 
 def test_each_side_checks_and_replays_its_readings_under_its_own_release():
@@ -277,14 +275,14 @@ def test_each_side_serves_datasets_from_a_database_its_own_tree_migrated():
     assert step["env"]["DFO_DATASETS_SURFACE"] == "1"
     assert "postgres" in _WORKFLOW["jobs"]["run"]["services"]
     assert migrated == ["datasets_head", "datasets_base"]
-    assert served == ["datasets_head", "datasets_base"] * 2
+    assert served == ["datasets_head", "datasets_base"]
     assert run.index('cd "$BASE_DIR" && migrate datasets_base') > 0
-    assert "/api/datasets/healthz" in run.split("wait_for_app() {")[1].split("\n}")[0]
+    assert "/api/" not in run
 
 
-def test_native_gate_is_opt_in_and_observes_each_local_parser():
-    native = _TRIGGERS["workflow_dispatch"]["inputs"]["native_v2"]
-    assert native["default"] is False
+def test_native_gate_observes_each_local_parser():
+    assert "native_v2" not in _TRIGGERS["workflow_dispatch"]["inputs"]
+    assert _WORKFLOW["env"]["EVAL_API_VERSION"] == "2"
     step = next(step for step in _steps("run") if step.get("id") == "eval")
     run = step["run"]
     assert '"$driver_dir/eval_v2_app.py" --port "$HEAD_PORT"' in run
@@ -383,20 +381,18 @@ def test_each_shard_runs_its_own_slice_and_uploads_its_code_under_its_index():
     assert upload["if"] == "always()"
     # A re-run of a failed shard uploads the same name again in the same run.
     assert upload["with"]["overwrite"] is True
-    # A reader bank that does not cover the base app, a base tree that cannot replay its
-    # fallback, no deployed build, base migrations that did not apply, a base parser
-    # replay or app that did not serve, a reading the base app asked for that the bank
-    # lacks, a failed parser counter control, resubmits that did not register in the base
+    # A reader bank that does not cover the base app, no deployed build, base migrations
+    # that did not apply, a base parser replay or app that did not serve, a reading the
+    # base app asked for that the bank lacks, a failed parser counter control, resubmits that did not register in the base
     # database, and the driver's own code (0 or 1, and 3).
-    assert eval_step["run"].count('> "$out/code"') == 12
+    assert eval_step["run"].count('> "$out/code"') == 10
     assert "GITHUB_OUTPUT" not in eval_step["run"]
 
 
 def test_the_verdict_job_keeps_its_name_and_waits_for_every_job():
     verdict = _WORKFLOW["jobs"]["verdict"]
 
-    # A native run must not report the v1 check, even as a skipped one.
-    assert verdict["name"] == "${{ inputs.native_v2 && 'Eval gate (v2)' || 'Eval gate' }}"
+    assert verdict["name"] == "Eval gate"
     assert set(verdict["needs"]) == {"changes", "run"}
     # Not always(): a run a newer one cancelled leaves no failed check behind.
     assert _clauses(verdict["if"]) == {"!cancelled()", _NOT_DRAFT, _NOT_FORK}
@@ -479,14 +475,12 @@ def test_each_shard_that_could_not_judge_names_its_reason():
         "crash",  # staging failed otherwise
         "head_crash",  # the reader bank does not cover the head app's readings
         "infra",  # the reader bank does not cover the base app's readings
-        "infra",  # the base tree cannot replay its fallback
         "head_crash",  # head migrations
         "infra",  # base migrations
         "head_crash",  # resubmits did not register in the head database
         "infra",  # resubmits did not register in the base database
         "head_crash",  # head parser replay did not serve
         "infra",  # base parser replay did not serve
-        "infra",  # the base tree cannot replay its parser
         "infra",  # a parser control or its counter failed
         "head_crash",  # head app did not serve
         "infra",  # base app did not serve
@@ -537,7 +531,6 @@ def test_the_comment_job_writes_comments_and_runs_no_pr_code():
     assert set(comment["needs"]) == {"changes", "report", "verdict"}
     assert _clauses(comment["if"]) == {
         "!cancelled()",
-        "!inputs.native_v2",
         _NOT_JUDGED,
         _NOT_DRAFT,
         _NOT_FORK,
@@ -713,9 +706,7 @@ def test_only_a_run_that_judged_records_its_judgement(tmp_path, codes, code):
     assert lines == ([] if code is None else [f"code={code}"])
     on_judged = "steps.combine.outputs.code == '0' || steps.combine.outputs.code == '1'"
     assert write["if"] == upload["if"] == on_judged
-    assert _WORKFLOW["env"]["JUDGED_RECORD"] == (
-        "${{ inputs.native_v2 && 'eval-judged-v2' || 'eval-judged' }}"
-    )
+    assert _WORKFLOW["env"]["JUDGED_RECORD"] == "eval-judged"
     assert upload["with"]["name"] == (
         "${{ env.JUDGED_RECORD }}-${{ env.EVAL_SCOPE }}-"
         "${{ github.event.pull_request.head.sha || github.sha }}-"
@@ -934,7 +925,9 @@ def test_resubmits_that_do_not_register_state_whose_fault_it_is(
 
 def test_native_read_proof_uses_head_driver_and_each_apps_release(tmp_path):
     run = next(step["run"] for step in _steps("run") if step.get("id") == "eval")
-    launch_and_check = run[run.index("base_app=") : run.index('case "$EVAL_SCOPE" in')]
+    launch_and_check = run[
+        run.index("export DFO_V2_MOUNT_SERVICE") : run.index('case "$EVAL_SCOPE" in')
+    ]
     head, base = tmp_path / "head", tmp_path / "base"
     for tree in (head, base):
         (tree / "src").mkdir(parents=True)
@@ -996,8 +989,6 @@ with Path(os.environ["TEST_CALLS"]).open("a") as calls:
 out="$PWD"
 driver_dir="$PWD/scripts"
 store=reader-bank.jsonl
-base_replay=1
-base_parser_url="http://127.0.0.1:$BASE_PARSER_PORT"
 head_parser_pid=
 base_parser_pid=
 curl() { [[ "$4" = */v2 || "$4" = */readyz ]]; }

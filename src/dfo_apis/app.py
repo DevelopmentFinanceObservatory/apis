@@ -1,13 +1,13 @@
 """Compose the API surfaces onto `dfo_data_tools.platform`.
 
 Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
-`DFO_PRESENTATION_SURFACE`, and `DFO_SKILLS_SURFACE` gate the other surfaces.
+and `DFO_PRESENTATION_SURFACE` gate the other surfaces.
 `DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS` and `DFO_V2_MOUNT_SEARCH` mount one `/v2` route group apiece (`dfo_apis.v2`). With all four off, `/v2` is not served. The
 search group reads the `SearchDeps` the Search surface's lifespan sets in a `SearchDepsCell`.
 `build_presentation_surface` builds the Presentation surface for any app that composes it.
 Datasets requires `DATASET_STORE_RUNTIME_DB_USER` and Graph requires
 `GRAPH_DCP_BASE_URL`. Presentation requires its runtime database user and
-the datasets runtime user. Skills uses Search's shared graph index.
+the datasets runtime user.
 Gated packages load only when their flags enable them, keeping optional dependencies such
 as the Datasets `pg8000` driver out of engine-only installs.
 
@@ -33,7 +33,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Response
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -73,7 +73,6 @@ class _SurfaceFlags(BaseSettings):
     datasets_surface: bool = False
     graph_surface: bool = False
     presentation_surface: bool = False
-    skills_surface: bool = False
     worker_surface: bool = False
     graph_cold_on_missing: bool = False
     warm_cold_fallback: bool = False
@@ -91,7 +90,6 @@ class _SurfaceFlags(BaseSettings):
         "datasets_surface",
         "graph_surface",
         "presentation_surface",
-        "skills_surface",
         "worker_surface",
         "graph_cold_on_missing",
         "warm_cold_fallback",
@@ -165,8 +163,6 @@ class _Shared:
     warm_deadline: float | None = None
     warm_before_ready: bool = False
     graph_deps: GraphDepsCell | None = None
-    with_doors: bool = True
-    stored_shares: bool = False
 
 
 def _datasets_factory(shared: _Shared) -> Surface:
@@ -175,7 +171,6 @@ def _datasets_factory(shared: _Shared) -> Surface:
     link = shared.datasets
     assert link is not None  # `datasets` is set whenever the Datasets surface mounts
     return datasets_surface(
-        with_doors=shared.with_doors,
         settings=shared.datasets_settings,
         rate_cache=shared.rate_cache,
         deps_cell=link.cell,
@@ -188,7 +183,6 @@ def _graph_factory(shared: _Shared) -> Surface:
     from dfo_apis.graph.app import graph_surface
 
     return graph_surface(
-        with_doors=shared.with_doors,
         warm_before_ready=shared.warm_before_ready,
         cold_on_mixer_mismatch=shared.warm_before_ready,
         cold_on_missing=shared.graph_cold_on_missing,
@@ -200,8 +194,6 @@ def _graph_factory(shared: _Shared) -> Surface:
 def build_presentation_surface(
     rate_cache: RateTableCache,
     *,
-    with_doors: bool = True,
-    stored_shares: bool = False,
     datasets: DatasetsLink | None = None,
     settings: DatasetsBuildSettings | None = None,
 ) -> Surface:
@@ -221,7 +213,7 @@ def build_presentation_surface(
     from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 
     newest = None
-    if (with_doors or stored_shares) and datasets is not None:
+    if datasets is not None:
         from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
 
         assert datasets.running_analyses is not None
@@ -236,8 +228,6 @@ def build_presentation_surface(
     # same settings, whether or not the Datasets surface is mounted.
     settings = settings or DatasetsBuildSettings.from_env()
     return presentation_surface(
-        stored_shares=stored_shares,
-        with_doors=with_doors,
         live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
         principals=Principals.resolve(settings=settings),
         newest_frames=newest,
@@ -248,17 +238,9 @@ def build_presentation_surface(
 def _presentation_factory(shared: _Shared) -> Surface:
     return build_presentation_surface(
         shared.rate_cache,
-        stored_shares=shared.stored_shares,
         datasets=shared.datasets,
         settings=shared.datasets_settings,
-        with_doors=shared.with_doors,
     )
-
-
-def _skills_factory() -> Surface:
-    from dfo_apis.skills.app import skills_surface
-
-    return skills_surface()
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,13 +284,11 @@ def all_surfaces() -> list[Surface]:
     return [
         search_surface(rate_cache=rate_cache),
         *(gated.factory(shared) for gated in _GATED_SURFACES),
-        _skills_factory(),
     ]
 
 
 def deployed_surfaces(
     *,
-    with_doors: bool = True,
     datasets_settings: DatasetsBuildSettings | None = None,
     datasets: DatasetsLink | None = None,
     search_deps: SearchDepsCell | None = None,
@@ -332,41 +312,22 @@ def deployed_surfaces(
         graph_cold_on_missing=flags.graph_cold_on_missing,
         warm_deadline=deadline,
         graph_deps=graph_deps,
-        stored_shares=flags.v2_mount_components,
-        with_doors=with_doors,
     )
     surfaces = [
         search_surface(
-            with_doors=with_doors,
             rate_cache=rate_cache,
             warm_before_ready=flags.warm_before_ready,
             warm_deadline=deadline,
             # Cloud Run sets `K_SERVICE` on every service. Local runs, the gates and Cloud Run
             # jobs have none, so they ask no search of their own.
             first_search=bool(os.environ.get("K_SERVICE")),
-            stated_scope_admits=(
-                _publish_admits(datasets_settings) if flags.v2_mount_search else None
-            ),
             deps_cell=search_deps,
         )
     ]
     surfaces.extend(
         gated.factory(shared) for gated in _GATED_SURFACES if getattr(flags, gated.flag)
     )
-    # Search owns the guide index. The separate Skills router serves only v1.
-    if with_doors and flags.skills_surface:
-        surfaces.append(_skills_factory())
     return [_timed(surface) for surface in surfaces] if flags.startup_timings else surfaces
-
-
-def _publish_admits(settings: DatasetsBuildSettings | None) -> Callable[[Request], bool]:
-    """Whether a request has the Datasets principal that grants `publish`, the one `ai`
-    sends, read from `settings` or the environment."""
-    from dfo_apis.datasets.admission.principals import Grant, Principals
-    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-
-    principals = Principals.resolve(settings=settings or DatasetsBuildSettings.from_env())
-    return lambda request: Grant.publish in principals.parse(request).grants
 
 
 def _timed(surface: Surface) -> Surface:
@@ -414,10 +375,10 @@ def _install_readiness(app: FastAPI) -> None:
 def create_v2_app(*, task_client: TaskClient | None = None) -> FastAPI:
     """Zero-argument server factory for an image built without the public v1 packages.
     `task_client` is `create_app`'s."""
-    return create_app(with_doors=False, task_client=task_client)
+    return create_app(task_client=task_client)
 
 
-def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None) -> FastAPI:
+def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
     """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
     `POST /internal/datasets/operations/{operation_id}/run` and its Presentation pass runners
     for v1 slots and v2 components. Enabled API surfaces
@@ -520,7 +481,6 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
             v2_headers = (*v2_headers, "ETag", "Location")
         app = platform_create_app(
             deployed_surfaces(
-                with_doors=with_doors,
                 datasets_settings=settings,
                 datasets=link,
                 search_deps=search_deps,

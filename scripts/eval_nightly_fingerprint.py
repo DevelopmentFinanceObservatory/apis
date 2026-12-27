@@ -158,7 +158,7 @@ def fingerprint(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("url", help="the deployed apis service's origin")
-    parser.add_argument("--api-version", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--api-version", type=int, choices=(1, 2), default=2)
     args = parser.parse_args(argv)
     readings = fingerprint(
         args.url,

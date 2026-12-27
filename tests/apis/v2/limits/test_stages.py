@@ -263,8 +263,6 @@ _ANSWER_TREES = ("search/", "dfo_apis/search/", "dfo_apis/v2/answer/")
 # Sites in those trees that send no model call of a route 4 answer, each with why. A new site
 # fails until it is an `ANSWER_PATHS` row or listed here.
 _OFF_THE_ANSWER = {
-    # The v1 resolve door, which serves no route 4 answer.
-    ("search.engine.v1.routes:_resolve", "resolve_async"): 1,
     # Startup's own search, once per server start on Cloud Run. It answers no caller, so there
     # is no one to reserve spend for, and it runs unmetered.
     ("search.engine.app:_run_first_search", "resolve_async"): 1,

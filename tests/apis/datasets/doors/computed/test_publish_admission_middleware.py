@@ -130,11 +130,10 @@ def test_publish_registers_its_refusals_independently_of_the_other_doors() -> No
     check_endpoint_exemplars((door,), classify)
 
 
-def test_datasets_surface_without_legacy_doors_does_not_mount_publish() -> None:
-    surface = datasets_surface(with_doors=False)
-
-    assert surface.router.routes == []
-    assert surface.middleware == ()
+def test_datasets_surface_registers_only_the_granted_publisher() -> None:
+    surface = datasets_surface()
+    assert [route.path for route in surface.router.routes] == [_PUBLISH_ROUTE]
+    assert surface.middleware
 
 
 def test_oversized_content_length_with_malformed_json_refuses_before_decode() -> None:

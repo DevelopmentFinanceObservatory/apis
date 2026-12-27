@@ -4,10 +4,8 @@
 #
 #   stack.sh up      start the containers, migrate both stores, publish the release and
 #                    catalogue, start dfo-apis on 127.0.0.1:58083 and wait until it answers
-#   stack.sh seed    mint the committed readings into the running stores (idempotent)
-#   stack.sh smoke   check every seeded reading over HTTP
-#   stack.sh smoke-v2  restart dfo-apis with /v2 on, check the /v2 data path over HTTP, then
-#                    restart it with the defaults
+#   stack.sh seed    register the committed readings through /v2 (idempotent)
+#   stack.sh smoke-v2  check the /v2 data path over HTTP
 #   stack.sh down    stop dfo-apis, remove the containers and everything they held
 #   stack.sh status  print what is running
 set -euo pipefail
@@ -62,7 +60,7 @@ wait_for_gcs() {
 }
 
 start_server() {
-    local probe="${1:-/api/datasets/healthz}"
+    local probe="${1:-/v2}"
     if server_running; then
         echo "dfo-apis already running (pid $(cat "$PID_FILE"))"
         return 0
@@ -118,23 +116,15 @@ up() {
     start_server
 }
 
-# The mixed stack keeps DFO_V2_IDENTITY off when enabling the v2 smoke settings.
 V2_SETTINGS=(
+    DFO_V2_IDENTITY
     DFO_V2_MOUNT_DATASETS DFO_V2_MOUNT_JOBS DFO_V2_MOUNT_SERVICE
     DFO_V2_KEEPING DFO_V2_LIVE_SLOT_PASS DFO_V2_DEFINITION_ROWS
     DFO_V2_MOUNT_COMPONENTS DFO_V2_COMPONENT_WRITES DFO_V2_ANSWER_SHARES
 )
 
 smoke_v2() {
-    local setting status=0
-    stop_server
-    for setting in "${V2_SETTINGS[@]}"; do export "$setting=1"; done
-    start_server /v2
-    run python scripts/local-stack/smoke_v2.py || status=$?
-    stop_server
-    for setting in "${V2_SETTINGS[@]}"; do unset "$setting"; done
-    start_server
-    return "$status"
+    run python scripts/local-stack/smoke_v2.py
 }
 
 down() {
@@ -152,12 +142,14 @@ status() {
     fi
 }
 
+# The stripped stack serves the v2 groups on every invocation.
+for setting in "${V2_SETTINGS[@]}"; do export "$setting=1"; done
+
 case "${1:-}" in
     up) up ;;
-    seed) run python scripts/local-stack/seed.py ;;
-    smoke) run python scripts/local-stack/smoke.py ;;
+    seed) run python scripts/local-stack/seed_v2.py ;;
     smoke-v2) smoke_v2 ;;
     down) down ;;
     status) status ;;
-    *) echo "usage: $0 up|seed|smoke|smoke-v2|down|status" >&2; exit 2 ;;
+    *) echo "usage: $0 up|seed|smoke-v2|down|status" >&2; exit 2 ;;
 esac

@@ -799,7 +799,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--api-version",
         type=int,
         choices=(1, 2),
-        default=1,
+        default=2,
         help="Search API version for the nightly",
     )
     parser.add_argument("--summary", type=Path, help="write the nightly Markdown summary here")

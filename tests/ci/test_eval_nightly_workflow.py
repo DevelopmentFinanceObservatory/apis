@@ -40,15 +40,12 @@ def test_the_nightly_writes_its_record_and_names_its_langfuse_project():
     assert run["env"]["LANGFUSE_PROJECT_ID"] == "${{ vars.LANGFUSE_PROJECT_ID }}"
 
 
-def test_native_nightly_is_opt_in_and_requires_the_records_credential():
-    native = _WORKFLOW[True]["workflow_dispatch"]["inputs"]["native_v2"]
-    assert native["default"] is False
+def test_native_nightly_requires_the_records_credential():
+    assert "native_v2" not in _WORKFLOW[True]["workflow_dispatch"]["inputs"]
     run = _step("Run the nightly eval")
-    assert run["env"]["RECORDS_PRINCIPAL"] == (
-        "${{ env.EVAL_API_VERSION == '2' && secrets.RECORDS_PRINCIPAL || '' }}"
-    )
+    assert run["env"]["RECORDS_PRINCIPAL"] == "${{ secrets.RECORDS_PRINCIPAL }}"
     job = _WORKFLOW["jobs"]["nightly"]
-    assert job["env"]["EVAL_API_VERSION"] == "${{ inputs.native_v2 && '2' || '1' }}"
+    assert job["env"]["EVAL_API_VERSION"] == "2"
     assert '--api-version "$EVAL_API_VERSION"' in _step("anything changed")["run"]
     assert '--api-version "$EVAL_API_VERSION"' in run["run"]
 
@@ -694,9 +691,7 @@ def test_the_eval_and_its_trend_take_the_tier_the_run_picked():
     # One trend history per tier: the two take different cases.
     restore, save = _step("Restore recent nightly verdicts"), _step("Save recent nightly verdicts")
     prefix = f"nightly-trend-{tier}-${{{{ env.NIGHTLY_TREND_FORMAT }}}}-"
-    assert _WORKFLOW["jobs"]["nightly"]["env"]["NIGHTLY_TREND_FORMAT"] == (
-        "${{ inputs.native_v2 && 'native-v2' || 'v1' }}"
-    )
+    assert _WORKFLOW["jobs"]["nightly"]["env"]["NIGHTLY_TREND_FORMAT"] == "native-v2"
     assert restore["with"]["restore-keys"] == prefix
     assert save["with"]["key"] == restore["with"]["key"]
     assert save["with"]["key"].startswith(prefix)
@@ -725,9 +720,7 @@ def test_only_legacy_can_skip_with_the_last_judged_catalogue(
 def test_native_fingerprints_and_weekly_full_dates_do_not_share_the_legacy_cache():
     prefix = "${{ env.NIGHTLY_FINGERPRINT_PREFIX }}"
     job = _WORKFLOW["jobs"]["nightly"]
-    assert job["env"]["NIGHTLY_FINGERPRINT_PREFIX"] == (
-        "${{ inputs.native_v2 && 'nightly-fingerprint-native-v2-' || 'nightly-fingerprint-v2-' }}"
-    )
+    assert job["env"]["NIGHTLY_FINGERPRINT_PREFIX"] == "nightly-fingerprint-native-v2-"
     restore = _step("Restore the last judged fingerprint")["with"]
     save = _step("Save the fingerprint")["with"]
     assert restore["restore-keys"] == prefix

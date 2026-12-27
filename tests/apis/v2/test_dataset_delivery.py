@@ -40,7 +40,7 @@ _HEADERS = {
 }
 
 
-def _mounted_app(monkeypatch, *, with_doors: bool, admission: str):
+def _mounted_app(monkeypatch, *, admission: str):
     for flag in (
         "DFO_WORKER_SURFACE",
         "DFO_WARM_BEFORE_READY",
@@ -169,13 +169,12 @@ def _mounted_app(monkeypatch, *, with_doors: bool, admission: str):
     monkeypatch.setattr(datasets, "later_files", lambda tx, version: {})
     monkeypatch.setattr(datasets, "read_traces", lambda tx, version: {})
     monkeypatch.setattr(datasets, "_frame_view", lambda runtime, version, **_: {})
-    return entrypoint.create_app(with_doors=with_doors), reads, fail_file
+    return entrypoint.create_app(), reads, fail_file
 
 
-@pytest.mark.parametrize("with_doors", (True, False), ids=("combined", "v2-only"))
 @pytest.mark.parametrize("admission", ("modules", "classes"))
-def test_public_delivery_counts_and_caller(monkeypatch, caplog, with_doors, admission):
-    app, reads, fail_file = _mounted_app(monkeypatch, with_doors=with_doors, admission=admission)
+def test_public_delivery_counts_and_caller(monkeypatch, caplog, admission):
+    app, reads, fail_file = _mounted_app(monkeypatch, admission=admission)
     caplog.set_level("INFO", logger=logger.name)
     definition = f"/v2/datasets/{_DATASET}"
     version = f"{definition}/versions/{_CV}"

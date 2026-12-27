@@ -11,7 +11,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.class_executor import build_class_executor
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool, offered_creates
 from dfo_apis.datasets.serving.reads.move_facts_refill import REFILL_OFFER_JOIN_SECONDS
@@ -31,7 +30,6 @@ from dfo_data_tools.assembler.testing.frames import (
     malaria_ethiopia_rows,
 )
 from dfo_data_tools.platform.web.app import create_app
-from dfo_data_tools.platform.web.doors import DoorContribution
 from tests.spec_kit_bundle import require_catalogue_dir
 
 
@@ -67,32 +65,6 @@ def revision_store() -> FakeRevisionStore:
 @pytest.fixture
 def release_registry(release: CatalogueRelease) -> FakeReleaseRegistry:
     return FakeReleaseRegistry(release=release)
-
-
-@pytest.fixture
-def doors(release_registry: FakeReleaseRegistry) -> tuple[DoorContribution, ...]:
-    """The doors whose routes refuse, as `presentation_surface` builds them."""
-    from dfo_apis.presentation.doors.components import build_components_door
-    from dfo_apis.presentation.doors.frames import build_frames_door
-    from dfo_apis.presentation.doors.shares import build_shares_door
-
-    reads = build_class_executor(1, "test-frames-bare", surface="presentation")
-    return (
-        build_components_door(release_registry=release_registry, bare_reads=reads),
-        build_frames_door(bare_reads=reads),
-        build_shares_door(release_registry=release_registry),
-    )
-
-
-@pytest.fixture
-def door_refusals(doors: tuple[DoorContribution, ...]) -> list[tuple[str, BaseException]]:
-    """Each refusal a door declares, with the endpoint whose routes raise it."""
-    return [
-        (endpoint, exemplar)
-        for door in doors
-        for endpoint, exemplars in door.endpoint_exemplars.items()
-        for exemplar in exemplars
-    ]
 
 
 @pytest.fixture

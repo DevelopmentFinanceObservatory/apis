@@ -51,10 +51,6 @@ _DECLARED_SHARED_PLATFORM_CODES: dict[str, frozenset[str]] = {
 
 def _registered_codes_for(surface: Surface) -> frozenset[str]:
     """Return the surface catalogue plus its declared shared platform codes."""
-    if surface.name == "skills":
-        from dfo_apis.skills.codes import SHARED_PLATFORM_CODES
-
-        return frozenset(surface.codes) | SHARED_PLATFORM_CODES
     declared_shared = _DECLARED_SHARED_PLATFORM_CODES.get(surface.name)
     if declared_shared is None:
         return frozenset(_REGISTRY)

@@ -73,15 +73,6 @@ RUN /app/.venv/bin/python scripts/warm_resolvekit_cache.py
 RUN rm -rf /opt/uv-python/*/lib/python3*/site-packages/pip \
     /opt/uv-python/*/lib/python3*/site-packages/pip-*.dist-info
 
-# Only the isolated rehearsal job builds this target. The serving image
-# below copies from build, so it never installs the test dependencies.
-FROM build AS rehearsal
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --extra engine --extra datasets --extra graph --extra eval --no-default-groups --group test
-ENV RESOLVEKIT_OFFLINE=1
-CMD ["/app/.venv/bin/python", "-m", "pytest", "-q", "-s", "tests/apis/e2e/test_v2_rehearsal.py"]
-
-# Runtime stage: the interpreter, the venv, and the warmed resolvekit cache.
 FROM --platform=linux/amd64 debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 
 # ca-certificates is required: every outbound call (the Data Commons graph, the
@@ -131,5 +122,5 @@ EXPOSE 8080
 # no supervisor. exec keeps it as PID 1 so SIGTERM reaches it for graceful drain.
 # The log config writes every log line as JSON for Cloud Logging
 # (dfo_data_tools.platform.telemetry.cloud_logging).
-CMD exec uvicorn --factory dfo_apis.app:create_app --host 0.0.0.0 --port "${PORT}" \
+CMD exec uvicorn --factory dfo_apis.app:create_v2_app --host 0.0.0.0 --port "${PORT}" \
     --log-config /app/log-config.json

@@ -35,12 +35,6 @@ name: Eval nightly
 # from the service is a crash (2), which fails the job. An eval the service
 # refuses measures nothing.
 #
-# A scheduled v1 core run skips unless the data the service serves has changed
-# since the last judged run of either tier. The fingerprint compares the served
-# release and catalogue from /api/graph/capabilities. If it cannot pin one ID,
-# it carries forward the last judged ID or uses the pointer for the first run.
-# Code changes are judged by the weekly full run and by the eval gate.
-#
 # Native v2 samples the served release from /v2 and needs proof of the served
 # origin catalogue to skip. The service document currently omits that build.
 # Each mode restores its own fingerprint and date of its last judged full run.
@@ -62,10 +56,6 @@ on:
         type: choice
         options: [full, core]
         default: full
-      native_v2:
-        description: Score /v2/search/resolve instead of /api/search/resolve
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -91,10 +81,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      EVAL_API_VERSION: ${{ inputs.native_v2 && '2' || '1' }}
-      # Keep the existing v1 restore prefix, which versions the fingerprint format.
-      NIGHTLY_FINGERPRINT_PREFIX: ${{ inputs.native_v2 && 'nightly-fingerprint-native-v2-' || 'nightly-fingerprint-v2-' }}
-      NIGHTLY_TREND_FORMAT: ${{ inputs.native_v2 && 'native-v2' || 'v1' }}
+      EVAL_API_VERSION: "2"
+      NIGHTLY_FINGERPRINT_PREFIX: nightly-fingerprint-native-v2-
+      NIGHTLY_TREND_FORMAT: native-v2
     permissions:
       contents: read
       id-token: write
@@ -273,8 +262,7 @@ jobs:
         id: eval
         if: ${{ steps.decide.outputs.skip != 'true' }}
         env:
-          # Only a v2 run reads dataset members as this principal.
-          RECORDS_PRINCIPAL: ${{ env.EVAL_API_VERSION == '2' && secrets.RECORDS_PRINCIPAL || '' }}
+          RECORDS_PRINCIPAL: ${{ secrets.RECORDS_PRINCIPAL }}
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}

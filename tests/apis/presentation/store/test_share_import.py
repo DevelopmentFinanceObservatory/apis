@@ -481,7 +481,7 @@ def test_the_standalone_import_route_keeps_owned_shares(release_registry):
             header="x-dfo-principal", secrets=(("importer", Grant.share_import),)
         ),
     )
-    surface = presentation_surface(with_doors=False, release_registry=release_registry)
+    surface = presentation_surface(release_registry=release_registry)
     classify = combine_classifiers(door.classify, surface.classify)
     check_endpoint_exemplars((door,), classify)
     surface = replace(

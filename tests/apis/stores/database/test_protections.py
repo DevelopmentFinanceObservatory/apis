@@ -41,9 +41,6 @@ _BY_MIGRATION = {
     "datasets/analysis/builds/version_descriptions.py": {"get_descriptions", "withdrawals_of"},
     "datasets/execution/verify.py": {"get_withdrawal", "withdrawals_of"},
     "datasets/analysis/roots/recorded.py": {"read_version_state"},
-    "datasets/doors/minting/heads.py": {"read_stored_heads"},
-    "datasets/doors/stored/description.py": {"get_withdrawal"},
-    "datasets/doors/stored/versions.py": {"read_version_state"},
     "datasets/execution/v2_jobs.py": {"get_withdrawal", "has_version"},
     "datasets/render/retention.py": {"read_version_state"},
     "datasets/serving/builds/admission.py": {
@@ -107,7 +104,6 @@ _BY_MIGRATION = {
         "subject_active",
     },
     "presentation/reads/retention.py": {"get_withdrawal"},
-    "presentation/doors/shares.py": {"delete_share"},
     "presentation/shares/operations.py": {"delete_share", "snapshot_share"},
     "presentation/shares/search_parts.py": {"get_withdrawal"},
     "presentation/shares/slot_pass.py": {"withdrawals_of"},
@@ -143,7 +139,6 @@ without the module makes the same read in another one (`admission.py` and `stale
 _BY_STATEMENT = {
     "dataset_blocks_in_api": {
         "datasets/analysis/published.py": {"record_version"},
-        "datasets/doors/stored/observations.py": {"record_version"},
         "datasets/runtime/delivery.py": {"record_version"},
         "datasets/serving/builds/takedown.py": {"v2_pairs"},
         "datasets/serving/reads/serve.py": {"record_version"},
@@ -164,7 +159,6 @@ _BY_STATEMENT = {
     },
     "withdrawn_inputs_at_computed_addresses": {
         "datasets/analysis/published.py": {"read_version_state"},
-        "datasets/doors/computed/export_files.py": {"read_version_state"},
     },
     "withdrawn_versions_in_components": {
         "presentation/reads/withdrawn.py": {"withdrawn_frame"},

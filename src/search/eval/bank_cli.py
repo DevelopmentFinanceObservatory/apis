@@ -519,7 +519,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["record", "replay"])
     parser.add_argument("staged", type=Path)
-    parser.add_argument("--api-version", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--api-version", type=int, choices=(1, 2), default=2)
     parser.add_argument(
         "--case-id",
         action="append",

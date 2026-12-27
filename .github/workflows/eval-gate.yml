@@ -79,15 +79,9 @@ name: Eval gate
 # changes job looks for one through the GitHub API: a core run accepts a core
 # or full record, a full run only a full one. When it finds one, the run and
 # report jobs skip, the verdict passes with a notice naming the earlier run,
-# and the PR comment is left as it is. A native v2 run names its record
-# `eval-judged-v2-...` and reads only those. A dispatch with `force` set runs the
+# and the PR comment is left as it is. A dispatch with `force` set runs the
 # eval anyway: `gh workflow run eval-gate.yml --ref <head branch> -f pr=<n>
 # -f force=true`.
-#
-# A dispatch with `native_v2` set scores /v2/search/resolve. It runs beside a v1
-# run for the same PR, reports the check `Eval gate (v2)`, writes its report to
-# the run summary and posts no PR comment, so `Eval gate` and the comment stay
-# the v1 run's.
 
 on:
   pull_request:
@@ -121,20 +115,14 @@ on:
         required: false
         default: false
         type: boolean
-      native_v2:
-        description: Score /v2/search/resolve instead of /api/search/resolve
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
 
-# One group per PR and API version across both triggers, so a newer eval cancels
-# an older one of its version.
+# One group per PR across both triggers, so a newer eval cancels an older one.
 # The expression is PR_NUMBER's, since workflow concurrency cannot read env.
 concurrency:
-  group: eval-gate-${{ inputs.native_v2 && 'v2-' || '' }}${{ github.event.pull_request.number || inputs.pr }}
+  group: eval-gate-${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 env:
@@ -142,8 +130,8 @@ env:
   PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
   # The cases to run: core on a pull_request event, the dispatch's choice otherwise.
   EVAL_SCOPE: ${{ inputs.scope || 'core' }}
-  EVAL_API_VERSION: ${{ inputs.native_v2 && '2' || '1' }}
-  JUDGED_RECORD: ${{ inputs.native_v2 && 'eval-judged-v2' || 'eval-judged' }}
+  EVAL_API_VERSION: "2"
+  JUDGED_RECORD: eval-judged
   UV_SYNC_ARGS: --frozen --extra eval --extra api --extra engine --extra datasets --extra graph
   UV_NO_SYNC: "1"
   # Both apps bind on Gemini: CI holds no TypeSafe key, and the recorded bind fixtures are
@@ -468,9 +456,7 @@ jobs:
           # posts to both apps, on each tree's parser model and fallback. A
           # head gap is the PR's to record; a base gap leaves nothing to
           # compare with. Each check judges a reading against its own tree's
-          # release, so both follow the staging. A base tree without the
-          # fallback replay (reader_bank.replay_app) cannot replay its reads,
-          # and one without reader_bank.py reads raw_text as it always did.
+          # release, so both follow the staging.
           store="$PWD/corpus/readers.jsonl"
           queries="$out/raw-text-queries.jsonl"
           driver_dir="$PWD/scripts"
@@ -480,18 +466,9 @@ jobs:
             echo head_crash > "$out/reason"
             exit 1
           fi
-          base_replay=""
-          if grep -qs "def replay_app" "$BASE_DIR/src/search/eval/reader_bank.py"; then
-            base_replay=1
-            if ! (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
-              uv run python -m search.eval.reader_bank --store "$store" coverage --queries "$queries"); then
-              echo "::error::corpus/readers.jsonl lacks readings the base app will ask for, on the base tree's parser model. Record them with the base tree's configuration and commit corpus/readers.jsonl."
-              echo 3 > "$out/code"
-              echo infra > "$out/reason"
-              exit 0
-            fi
-          elif [ -f "$BASE_DIR/src/search/eval/reader_bank.py" ]; then
-            echo "::error::The base tree's reader_bank.py has no replay_app, so its fallback would read live Gemini."
+          if ! (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+            uv run python -m search.eval.reader_bank --store "$store" coverage --queries "$queries"); then
+            echo "::error::corpus/readers.jsonl lacks readings the base app will ask for, on the base tree's parser model. Record them with the base tree's configuration and commit corpus/readers.jsonl."
             echo 3 > "$out/code"
             echo infra > "$out/reason"
             exit 0
@@ -528,24 +505,22 @@ jobs:
             echo infra > "$out/reason"
             exit 0
           fi
-          if [ "$EVAL_API_VERSION" = 2 ]; then
-            # Head's code registers the datasets the corpus posts back, in each
-            # database.
-            seed() {
-              DATASET_STORE_DATABASE="$1" DFO_V2_IDENTITY=true \
-                uv run python scripts/stage_eval_resubmits.py
-            }
-            if ! seed datasets_head; then
-              echo "::error::The corpus resubmits did not register in the head database."
-              echo head_crash > "$out/reason"
-              exit 1
-            fi
-            if ! seed datasets_base; then
-              echo "::error::The corpus resubmits did not register in the base database."
-              echo 3 > "$out/code"
-              echo infra > "$out/reason"
-              exit 0
-            fi
+          # Head's code registers the datasets the corpus posts back, in each
+          # database.
+          seed() {
+            DATASET_STORE_DATABASE="$1" DFO_V2_IDENTITY=true \
+              uv run python scripts/stage_eval_resubmits.py
+          }
+          if ! seed datasets_head; then
+            echo "::error::The corpus resubmits did not register in the head database."
+            echo head_crash > "$out/reason"
+            exit 1
+          fi
+          if ! seed datasets_base; then
+            echo "::error::The corpus resubmits did not register in the base database."
+            echo 3 > "$out/code"
+            echo infra > "$out/reason"
+            exit 0
           fi
 
           # Each app reads raw_text through the parser, replayed from head's
@@ -556,14 +531,9 @@ jobs:
           # tree's parser model and fallback, refuses to start on a gap, and
           # appends every reading the bank lacks to <side>-reader-misses.jsonl.
           replay() {
-            if [ "$EVAL_API_VERSION" = 2 ]; then
-              EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
-                exec uv run python "$driver_dir/eval_reader_server.py" --store "$store" \
-                serve --port "$1" --misses "$out/$2-reader-misses.jsonl" --queries "$queries"
-            else
-              exec uv run python -m search.eval.reader_bank --store "$store" \
-                serve --port "$1" --misses "$out/$2-reader-misses.jsonl" --queries "$queries"
-            fi
+            EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+              exec uv run python "$driver_dir/eval_reader_server.py" --store "$store" \
+              serve --port "$1" --misses "$out/$2-reader-misses.jsonl" --queries "$queries"
           }
           wait_for_replay() {
             for _ in $(seq 1 60); do
@@ -580,109 +550,63 @@ jobs:
           }
           (replay "$HEAD_PARSER_PORT" head) > "$out/head-parser.log" 2>&1 &
           head_parser_pid=$!
-          base_parser_pid=""
-          base_parser_url=""
-          if [ -n "$base_replay" ]; then
-            (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
-              replay "$BASE_PARSER_PORT" base) > "$out/base-parser.log" 2>&1 &
-            base_parser_pid=$!
-            base_parser_url="http://127.0.0.1:$BASE_PARSER_PORT"
-          fi
-          trap 'kill "$head_parser_pid" $base_parser_pid 2>/dev/null || true' EXIT
+          (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+            replay "$BASE_PARSER_PORT" base) > "$out/base-parser.log" 2>&1 &
+          base_parser_pid=$!
+          trap 'kill "$head_parser_pid" "$base_parser_pid" 2>/dev/null || true' EXIT
           if ! wait_for_replay "$HEAD_PARSER_PORT" "$head_parser_pid" "$out/head-parser.log"; then
             echo "::error::The head tree's parser replay did not serve /health."
             echo head_crash > "$out/reason"
             exit 1
           fi
-          if [ -n "$base_parser_pid" ] &&
-            ! wait_for_replay "$BASE_PARSER_PORT" "$base_parser_pid" "$out/base-parser.log"; then
+          if ! wait_for_replay "$BASE_PARSER_PORT" "$base_parser_pid" "$out/base-parser.log"; then
             echo "::error::The base tree's parser replay did not serve /health."
             echo 3 > "$out/code"
             echo infra > "$out/reason"
             exit 0
           fi
-          if [ "$EVAL_API_VERSION" = 2 ]; then
-            if [ -z "$base_parser_pid" ]; then
-              echo "::error::The base checkout cannot replay its parser reads."
+          for port in "$HEAD_PARSER_PORT" "$BASE_PARSER_PORT"; do
+            if ! uv run python "$driver_dir/eval_reader_control.py" --store "$store" --port "$port"; then
+              echo "::error::A parser replay or its read counter failed its control."
               echo 3 > "$out/code"
               echo infra > "$out/reason"
               exit 0
             fi
-            for port in "$HEAD_PARSER_PORT" "$BASE_PARSER_PORT"; do
-              if ! uv run python "$driver_dir/eval_reader_control.py" --store "$store" --port "$port"; then
-                echo "::error::A parser replay or its read counter failed its control."
-                echo 3 > "$out/code"
-                echo infra > "$out/reason"
-                exit 0
-              fi
-            done
-          fi
+          done
 
-          base_app=dfo_apis.app:create_app
-          if [ -n "$base_replay" ]; then
-            base_app=search.eval.reader_bank:replay_app
-          fi
-          head_app=search.eval.reader_bank:replay_app
-          if [ "$EVAL_API_VERSION" = 2 ]; then
-            export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
-            export DFO_V2_IDENTITY=true
-            export RECORDS_PRINCIPAL=eval-records-ci-only
-            export HEAD_PARSER_OBSERVER_URL="http://127.0.0.1:$HEAD_PARSER_PORT"
-            export BASE_PARSER_OBSERVER_URL="http://127.0.0.1:$BASE_PARSER_PORT"
-          fi
-          if [ "$EVAL_API_VERSION" = 2 ]; then
-            DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \
-              SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$HEAD_PARSER_PORT" \
-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/head-reader-misses.jsonl" \
-              EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
-              uv run python "$driver_dir/eval_v2_app.py" --port "$HEAD_PORT" \
-              > "$out/head-app.log" 2>&1 &
-            head_pid=$!
-            (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
-              GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
-              SEARCH_PARSER_SERVICE_URL="$base_parser_url" \
-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/base-reader-misses.jsonl" \
-              RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" \
-              EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
-              exec uv run python "$driver_dir/eval_v2_app.py" --port "$BASE_PORT") \
-              > "$out/base-app.log" 2>&1 &
-            base_pid=$!
-          else
-            DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \
-              SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$HEAD_PARSER_PORT" \
-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/head-reader-misses.jsonl" \
-              uv run uvicorn --factory \
-              "$head_app" --host 127.0.0.1 --port "$HEAD_PORT" \
-              > "$out/head-app.log" 2>&1 &
-            head_pid=$!
-            (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
-              GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
-              SEARCH_PARSER_SERVICE_URL="$base_parser_url" \
-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/base-reader-misses.jsonl" \
-              RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" exec uv run uvicorn \
-              --factory "$base_app" --host 127.0.0.1 --port "$BASE_PORT") \
-              > "$out/base-app.log" 2>&1 &
-            base_pid=$!
-          fi
-          trap 'kill "$head_pid" "$base_pid" "$head_parser_pid" $base_parser_pid 2>/dev/null || true' EXIT
+          export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
+          export DFO_V2_IDENTITY=true
+          export RECORDS_PRINCIPAL=eval-records-ci-only
+          export HEAD_PARSER_OBSERVER_URL="http://127.0.0.1:$HEAD_PARSER_PORT"
+          export BASE_PARSER_OBSERVER_URL="http://127.0.0.1:$BASE_PARSER_PORT"
+          DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \
+            SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$HEAD_PARSER_PORT" \
+            READER_BANK_STORE="$store" READER_BANK_MISSES="$out/head-reader-misses.jsonl" \
+            EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+            uv run python "$driver_dir/eval_v2_app.py" --port "$HEAD_PORT" \
+            > "$out/head-app.log" 2>&1 &
+          head_pid=$!
+          (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
+            GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+            SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$BASE_PARSER_PORT" \
+            READER_BANK_STORE="$store" READER_BANK_MISSES="$out/base-reader-misses.jsonl" \
+            RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" \
+            EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+            exec uv run python "$driver_dir/eval_v2_app.py" --port "$BASE_PORT") \
+            > "$out/base-app.log" 2>&1 &
+          base_pid=$!
+          trap 'kill "$head_pid" "$base_pid" "$head_parser_pid" "$base_parser_pid" 2>/dev/null || true' EXIT
 
           # Both surfaces must serve: a Datasets surface that did not mount
           # would leave every members read a 404.
           wait_for_app() {
             for _ in $(seq 1 120); do
-              if [ "$EVAL_API_VERSION" = 2 ]; then
-                if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2" &&
-                  curl -fsS -o /dev/null "http://127.0.0.1:$1/readyz"; then
-                  # The read control uses head's evaluator against either app.
-                  GRAPH_RELEASE_URI="$3" EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
-                    uv run python "$driver_dir/eval_v2_app.py" --check-reads --port "$1"
-                  return $?
-                fi
-              else
-                if curl -fsS -o /dev/null "http://127.0.0.1:$1/api/search/capabilities" &&
-                  curl -fsS -o /dev/null "http://127.0.0.1:$1/api/datasets/healthz"; then
-                  return 0
-                fi
+              if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2" &&
+                curl -fsS -o /dev/null "http://127.0.0.1:$1/readyz"; then
+                # The read control uses head's evaluator against either app.
+                GRAPH_RELEASE_URI="$3" EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+                  uv run python "$driver_dir/eval_v2_app.py" --check-reads --port "$1"
+                return $?
               fi
               if ! kill -0 "$2" 2>/dev/null; then
                 break
@@ -856,7 +780,7 @@ jobs:
           overwrite: true
 
   verdict:
-    name: ${{ inputs.native_v2 && 'Eval gate (v2)' || 'Eval gate' }}
+    name: Eval gate
     needs: [changes, run]
     # !cancelled(), as in the report job: a cancelled, superseded run leaves no
     # failed check behind.
@@ -983,10 +907,9 @@ jobs:
     needs: [changes, report, verdict]
     # !cancelled(), as in the report job: a cancelled run leaves the comment to
     # the newer run that cancelled it. A run that found an earlier judgement
-    # leaves that run's comment in place, and so does a native v2 run.
+    # leaves that run's comment in place.
     if: >-
       !cancelled() &&
-      !inputs.native_v2 &&
       needs.changes.outputs.judged != 'true' &&
       github.event.pull_request.draft != true &&
       github.event.pull_request.head.repo.fork != true

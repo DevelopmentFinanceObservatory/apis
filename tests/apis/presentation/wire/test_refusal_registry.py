@@ -272,7 +272,7 @@ def test_every_code_the_surface_answers_states_a_mode_of_its_own(
     """Each code a Presentation refusal can carry is named by `retry_mode`'s tables: the codes
     the registry maps on a presentation endpoint, the surface's own catalogue, the shares
     door's codes, and the platform's default refusals. None falls to a default."""
-    surface = presentation_surface(with_doors=False, release_registry=release_registry)
+    surface = presentation_surface(release_registry=release_registry)
     answered = (
         {
             code

@@ -70,19 +70,19 @@ _RELEASE = "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
 
 def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "false")
-    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
+    for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
-    surfaces = entry.deployed_surfaces(with_doors=False)
+    surfaces = entry.deployed_surfaces()
     assert {surface.name for surface in surfaces} == {
         "search",
         "datasets",
         "graph",
         "presentation",
     }
+    routes = {route.path for surface in surfaces for route in surface.router.routes}
+    assert routes == {"/api/datasets/frames/publish", "/api/presentation/shares/{share_id}/import"}
     for surface in surfaces:
         assert surface.capability_version
-        assert not surface.router.routes
-        assert not surface.registry_endpoints
         assert not surface.public_paths
 
 
@@ -168,7 +168,7 @@ def _install_surfaces(
     serve_catalogue(origin_snapshot(tmp_path))
     for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
         monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
-    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
+    for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
     monkeypatch.setenv("DFO_WORKER_SURFACE", "false")
@@ -476,7 +476,7 @@ def test_v2_composition_with_the_listed_packages_unavailable(tmp_path, monkeypat
     build_session_release(release)
     monkeypatch.setenv("ORIGIN_CATALOGUE_URI", catalogue)
     monkeypatch.setenv("GRAPH_RELEASE_URI", release)
-    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
+    for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
     for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
         monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")

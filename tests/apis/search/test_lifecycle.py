@@ -59,7 +59,7 @@ _DEFAULT_SDMX = FakeSdmxClient()
 
 
 def _shared_app(**kwargs):
-    return platform_create_app([search_surface(with_doors=False, **kwargs)])
+    return platform_create_app([search_surface(**kwargs)])
 
 
 class TestLiveGraphClientToken:

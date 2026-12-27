@@ -283,7 +283,7 @@ def _first_search_lines(caplog: pytest.LogCaptureFixture) -> list[tuple[int, str
 
 
 def test_cancelling_startup_stops_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _app(with_doors=False)
+    app = _app()
 
     async def cancelled_start() -> None:
         asking = asyncio.Event()
@@ -329,6 +329,6 @@ def test_the_first_search_ends_at_the_startup_deadline(
 def test_startup_asks_no_search(monkeypatch: pytest.MonkeyPatch, options: dict) -> None:
     resolve = AsyncMock()
     monkeypatch.setattr(app_module, "resolve_async", resolve)
-    with TestClient(_app(with_doors=False, **options)):
+    with TestClient(_app(**options)):
         pass
     resolve.assert_not_awaited()

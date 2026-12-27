@@ -185,10 +185,10 @@ dev:
         export RESOLVEKIT_CACHE_DIR="{{justfile_directory()}}/runs/dev_resolvekit"
         mkdir -p "$RESOLVEKIT_CACHE_DIR"
     fi
-    echo "Search API (reload) → http://localhost:{{PORT}}/api/search/healthz"
+    echo "Search API (reload) → http://localhost:{{PORT}}/readyz"
     echo "  graph: {{SEARCH_GRAPH_BASE}}"
     uv run {{SYNC_ARGS}} \
-        uvicorn --factory dfo_apis.app:create_app --reload --host 127.0.0.1 --port {{PORT}} \
+        uvicorn --factory dfo_apis.app:create_v2_app --reload --host 127.0.0.1 --port {{PORT}} \
         --log-config log-config.json
 
 # ── Quality ──────────────────────────────────────────
@@ -392,9 +392,6 @@ corpus-schema:
 # Trim a sentence panel run (a directory of raw-*.jsonl) into tests/fixtures/sentence_panel
 sentence-golden RUN:
     uv run {{SYNC_ARGS}} python scripts/sentence_golden.py {{RUN}}
-# Send the sentence panel to the deployed resolver and write raw and digest files (live, ~5 min; pass slice names such as `crs ids`)
-sentence-panel *ARGS:
-    uv run {{SYNC_ARGS}} python scripts/sentence_panel/run.py {{ARGS}}
 
 # Needs LANGFUSE_PROJECT_ID, the project the keys must name, and writes only changed items.
 # Pass --nightly URL [--summary FILE] [--records DIR] to also run the nightly on the app at URL and
@@ -434,9 +431,9 @@ eval-app PORT:
         export RESOLVEKIT_CACHE_DIR="{{justfile_directory()}}/runs/dev_resolvekit"
         mkdir -p "$RESOLVEKIT_CACHE_DIR"
     fi
-    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/api/search/healthz"
+    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/readyz"
     uv run {{SYNC_ARGS}} \
-        uvicorn --factory dfo_apis.app:create_app --host 127.0.0.1 --port {{PORT}} \
+        uvicorn --factory dfo_apis.app:create_v2_app --host 127.0.0.1 --port {{PORT}} \
         --log-config log-config.json
 
 # Needs GEMINI_API_KEY, SEARCH_GRAPH_BASE, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI in the

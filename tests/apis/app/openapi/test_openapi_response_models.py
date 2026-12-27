@@ -20,7 +20,6 @@ from pydantic import BaseModel
 
 from dfo_apis.app import all_surfaces
 from dfo_apis.datasets.models.manifest import Manifest
-from dfo_apis.datasets.wire.models.manifest import OptionsEnvelope
 from dfo_apis.datasets.wire.schema import OperationResource
 from dfo_apis.search.models.spec.observations import SpecObservations
 from dfo_data_tools.platform.web.app import Surface, create_app
@@ -229,7 +228,6 @@ def _admits_none(annotation: object) -> bool:
 # The datasets bodies the doors dump with `exclude_none`.
 _EXCLUDE_NONE_DATASETS_MODELS: tuple[type[BaseModel], ...] = (
     Manifest,
-    OptionsEnvelope,
     OperationResource,
     SpecObservations,
 )

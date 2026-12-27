@@ -288,7 +288,7 @@ GRAPH_REFRESH_HEADERS = {"x-dfo-principal": GRAPH_REFRESH_PRINCIPAL}
 def native_graph_app(**surface_options: object) -> FastAPI:
     """Use the production Graph lifecycle and mount the native routes on its cell."""
     cell = GraphDepsCell()
-    outer = create_app([graph_surface(with_doors=False, deps_cell=cell, **surface_options)])
+    outer = create_app([graph_surface(deps_cell=cell, **surface_options)])
     mount_v2(
         outer,
         build_v2_app(

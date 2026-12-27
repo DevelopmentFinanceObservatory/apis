@@ -62,7 +62,7 @@ def _foreign_surface() -> Surface:
 
 
 def _shared_search_surface(**kwargs):
-    surface = search_surface(with_doors=False, **kwargs)
+    surface = search_surface(**kwargs)
     assert not surface.router.routes
     return surface
 

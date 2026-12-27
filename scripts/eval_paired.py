@@ -1469,7 +1469,7 @@ def _parser() -> argparse.ArgumentParser:
         "--api-version",
         type=int,
         choices=(1, 2),
-        default=1,
+        default=2,
         help="Search API version for both sides",
     )
     parser.add_argument("--samples", type=int, default=3, help="samples per case (default 3)")

@@ -42,7 +42,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import sys
 from collections.abc import Collection, Iterable, Mapping
 from contextlib import AbstractContextManager, suppress
@@ -59,8 +58,6 @@ from search.eval.bank import Bank, BankError, canonical
 from search.eval.cases import DEFAULT_CORPUS_DIR
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
-
     from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
     from dfo_apis.search.runtime.clients.parser_fallback import FallbackRead
 
@@ -401,17 +398,6 @@ def fallback_reads(store: Path, *, misses: Path) -> AbstractContextManager[objec
 
     print(f"replaying {len(samples)} fallback samples", flush=True)
     return patch.object(parser_read, "read_with_gemini", read)
-
-
-def replay_app() -> FastAPI:
-    """The apis app (`dfo_apis.app.create_app`) with the parser fallback replayed from the
-    bank at ``READER_BANK_STORE`` for the life of the process, appending misses to
-    ``READER_BANK_MISSES`` (`fallback_reads`). For ``uvicorn --factory``."""
-    from dfo_apis.app import create_app
-
-    store, misses = Path(os.environ[STORE_ENV]), Path(os.environ[MISSES_ENV])
-    fallback_reads(store, misses=misses).__enter__()
-    return create_app()
 
 
 def _check(store: Path, *, queries: list[str], year: int) -> list[str]:

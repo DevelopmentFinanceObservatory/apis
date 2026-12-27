@@ -3381,36 +3381,6 @@ def _with_open_values(record: DescriptionRecord) -> DescriptionRecord:
     )
 
 
-class _RecordingEnrichment:
-    """An enrichment lookup that records the refs the description door reads and answers
-    none."""
-
-    def __init__(self) -> None:
-        self.refs: list[str] = []
-
-    def lookup(self, refs: Sequence[str], *, deadline: float | None = None) -> dict[str, dict]:
-        self.refs.extend(refs)
-        return {}
-
-
-def _door_reads(
-    record: DescriptionRecord, inputs: Sequence[DescriptionRecord], graph: Any
-) -> set[str]:
-    """The refs the Datasets description door's label read asks the graph for, for `record`
-    computed from `inputs`."""
-    from dfo_apis.datasets.doors.stored import description as door
-
-    enrichment = _RecordingEnrichment()
-    door.todays_vocabulary(
-        record,
-        inputs=inputs,
-        graph=graph,
-        enrichment=cast("Any", enrichment),
-        index=get_index(),
-    )
-    return set(enrichment.refs)
-
-
 def _summed_refs(description: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """Each variable a served sum step names, by ref."""
     return {
@@ -3475,7 +3445,6 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
         catalogue_build=None,
     )
     shared_reads = graph_named_refs(record, inputs=inputs, index=index, indexed=indexed)
-    assert shared_reads == _door_reads(record, inputs, graph)
     assert set(summed) <= shared_reads
     graph._labels.update(_graph_named(sorted(shared_reads)))
     graph.node_arcs_many_requests.clear()

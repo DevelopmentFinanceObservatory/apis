@@ -208,7 +208,6 @@ def graph_client(
     outer = create_app(
         [
             graph_surface(
-                with_doors=WITH_V1,
                 graph=graph,
                 deps_cell=cell,
                 read_observations=observation_years,

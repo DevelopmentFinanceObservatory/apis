@@ -34,7 +34,7 @@ def test_graph_surface_constructs_under_an_empty_environment(monkeypatch: pytest
     for var in _GRAPH_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
 
-    surface = graph_surface(with_doors=False, graph=FakeGraphNodeReader())
+    surface = graph_surface(graph=FakeGraphNodeReader())
 
     assert surface.name == "graph"
     assert surface.prefix == "/api/graph"
@@ -66,7 +66,7 @@ def test_lifespan_closes_owned_reader_when_dcp_executor_construction_fails(
     monkeypatch.setattr(app_module, "build_graph_client", _SpyGraphClient)
     monkeypatch.setattr(app_module, "acquire_shared", _spy_acquire_shared)
 
-    surface = graph_surface(with_doors=False, node_pool_size=0)
+    surface = graph_surface(node_pool_size=0)
     app = create_app([surface])
 
     with pytest.raises(ValueError), TestClient(app, raise_server_exceptions=True):
@@ -110,7 +110,7 @@ def test_lifespan_shuts_down_dcp_executor_and_closes_reader_when_resolver_acquis
     monkeypatch.setattr(app_module, "acquire_shared", _raising_acquire_shared)
     monkeypatch.setattr(app_module, "DcpReadExecutor", _SpyThreadPoolExecutor)
 
-    surface = graph_surface(with_doors=False)
+    surface = graph_surface()
     app = create_app([surface])
 
     with (

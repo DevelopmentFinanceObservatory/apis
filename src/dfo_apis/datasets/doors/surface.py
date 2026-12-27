@@ -56,7 +56,6 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.move_facts_sweep import follow_stamp_moves
 from dfo_apis.datasets.serving.operations.store import (
     OperationStore,
-    classify_operation_store_exception,
 )
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreates
@@ -77,7 +76,6 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.service import (
     CatalogueService,
     get_catalogue_service,
@@ -87,7 +85,6 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import (
-    DoorContribution,
     check_endpoint_exemplars,
     combine_classifiers,
     endpoint_exemplars,
@@ -98,7 +95,6 @@ from dfo_data_tools.release.serving.service import ReleaseService, get_release_s
 
 def datasets_surface(
     *,
-    with_doors: bool = True,
     settings: DatasetsBuildSettings | None = None,
     registry: SpecRegistry | None = None,
     spec_reader: SpecReader | None = None,
@@ -138,19 +134,12 @@ def datasets_surface(
     builds and drains. `now` is the clock every door reads.
 
     A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads
-    `get_index()`, which can change between requests. When `with_doors` is enabled, construction
-    reads the index under the served release and fails if that release lacks one. With
-    `with_doors=False`, the Datasets lifespan still publishes the dependencies for v2 callers.
+    `get_index()`, which can change between requests.
     `coverage` defaults to the
     bound release's coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`).
     `rate_cache` defaults to a separate cache. Pass Search's when composing both.
 
-    `pin_allowed_principals` and `publish_allowed_principals` set separate allowlists,
-    defaulting to `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` and `DATASETS_FIRST_PARTY_PRINCIPAL`.
-    Pinning has no delete route, so publish permission grants no pin permission. The exports
-    door reads the pin allowlist as the pin door does: its holders spend the daily pin budget
-    alone. The recipe door admits the publish allowlist. The frame refresh door admits
-    `settings.live_refresh_principal` alone.
+    The publish allowlist defaults to `DATASETS_FIRST_PARTY_PRINCIPAL`.
 
     Each request binds `catalogue`'s loaded snapshot. It defaults to the process-wide service,
     so a missing or unloadable `ORIGIN_CATALOGUE_URI` fails startup. Without an injected `graph`,
@@ -178,23 +167,13 @@ def datasets_surface(
     _catalogue = catalogue if catalogue is not None else get_catalogue_service()
     _release = release if release is not None else get_release_service()
     cell = deps_cell if deps_cell is not None else DepsCell()
-    doors: tuple[DoorContribution, ...] = ()
-    if with_doors:
-        from dfo_apis.datasets.doors.v1.routes import datasets_doors
+    from dfo_apis.datasets.doors.computed.publish import build_publish_door
 
-        # The doors read the code index as they are built, so they are built under the release a
-        # request would bind, and keep none of what they read.
-        with bound_served_release(_release):
-            if code_index is None:
-                get_index()
-            doors = datasets_doors(
-                deps=cell,
-                settings=_settings,
-                code_index=code_index,
-                running_analyses=running_analyses,
-                pin_allowed_principals=pin_allowed_principals,
-                publish_allowed_principals=publish_allowed_principals,
-            )
+    doors = (
+        build_publish_door(
+            deps=cell, settings=_settings, allowed_principals=publish_allowed_principals
+        ),
+    )
     overrides = DepsOverrides(
         coverage=coverage if coverage is not None else get_coverage_service(),
         rate_cache=rate_cache if rate_cache is not None else RateTableCache(),
@@ -220,22 +199,13 @@ def datasets_surface(
         now=now,
     )
 
-    # Store classifiers cover errors shared across doors. Grammar refusals fall through to the
-    # platform's `StarletteHTTPException` handling.
     classify = combine_classifiers(
         *(door.classify for door in doors),
         classify_store_exception,
-        classify_operation_store_exception,
     )
     check_endpoint_exemplars(doors, classify)
 
     router = flatten(doors)
-
-    # Append grammar refusals after real routes. The converter excludes valid ids.
-    if with_doors:
-        from dfo_apis.datasets.doors.routing import build_id_grammar_refusal_router
-
-        router.routes.extend(build_id_grammar_refusal_router().routes)
 
     @contextmanager
     def request_scope() -> Generator[None]:

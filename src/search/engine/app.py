@@ -39,7 +39,7 @@ from contextlib import (
     contextmanager,
 )
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, FastAPI
 from fastapi.exceptions import RequestValidationError
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
@@ -137,7 +137,6 @@ from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
-from dfo_data_tools.platform.web.doors import path_registry_endpoints
 from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 from dfo_data_tools.release.serving.service import (
@@ -943,7 +942,6 @@ async def _run_first_search(
 
 def search_surface(
     *,
-    with_doors: bool = True,
     warm_before_ready: bool = False,
     warm_deadline: float | None = None,
     first_search: bool = False,
@@ -963,14 +961,9 @@ def search_surface(
     place_options_pool: PlaceOptionsPool | None = None,
     generation: GenerationProvider | None = None,
     conversion_catalogue: ConversionCatalogueService | None = None,
-    stated_scope_admits: Callable[[Request], bool] | None = None,
     deps_cell: SearchDepsCell | None = None,
 ) -> Surface:
     """Build Search's `Surface` and a lifespan that publishes `SearchDeps`.
-
-    `stated_scope_admits` registers the first-party stated-scope read at
-    `STATED_SCOPE_FIRST_PARTY_PATH` and says which callers may use it. Without it the path
-    does not exist. Only the legacy router serves this path.
 
     With `first_search`, the lifespan resolves one fixed question before the app serves
     (`_run_first_search`), unless the graph did not answer at startup.
@@ -1068,10 +1061,6 @@ def search_surface(
                     await drain_resolve_traces()
 
     router = APIRouter()
-    if with_doors:
-        from search.engine.v1.routes import add_routes
-
-        add_routes(router, stated_scope_admits=stated_scope_admits)
 
     return Surface(
         name="search",
@@ -1115,16 +1104,7 @@ def search_surface(
             FamilyUnplaced("exemplar read of two families"),
         ),
         lifespan=lifespan,
-        registry_endpoints=path_registry_endpoints(
-            router,
-            {
-                "/api/search/resolve": "search.resolve",
-                "/api/search/options": "search.options",
-                "/api/search/catalogue": "search.catalogue",
-            },
-        )
-        if with_doors
-        else {},
+        registry_endpoints={},
         request_scope=api_request_scope,
     )
 
