@@ -267,6 +267,51 @@ def test_the_build_fetches_the_public_spec_kit_without_a_credential():
     assert "secrets" not in _step("image").get("env", {})
 
 
+@pytest.mark.parametrize(
+    ("uri", "copied"),
+    [
+        ("", ""),
+        ("gs://lists/v1", "storage cp --recursive gs://lists/v1/* {directory}/"),
+        ("gs://lists/v1/", "storage cp --recursive gs://lists/v1/* {directory}/"),
+    ],
+)
+def test_the_image_takes_the_measure_list_the_environment_names(
+    tmp_path: Path, uri: str, copied: str
+):
+    """The step hands the build a directory outside the checkout: the list's files, or none."""
+    step = _step("measure_list")
+    assert step["env"] == {"MEASURE_LIST_URI": "${{ vars.MEASURE_LIST_URI }}"}
+    calls, output = tmp_path / "calls", tmp_path / "output"
+    calls.touch()
+    gcloud = tmp_path / "bin" / "gcloud"
+    gcloud.parent.mkdir()
+    gcloud.write_text(f'#!/bin/sh\necho "$@" >> {calls}\n')
+    gcloud.chmod(0o755)
+    subprocess.run(
+        ["bash", "-c", step["run"]],
+        check=True,
+        env={
+            "PATH": f"{gcloud.parent}:/usr/bin:/bin",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+            "MEASURE_LIST_URI": uri,
+        },
+    )
+    directory = tmp_path / "measure-list"
+    assert directory.is_dir()
+    assert calls.read_text().strip() == copied.format(directory=directory)
+    assert output.read_text() == f"directory={directory}\n"
+
+    build = _step("build")
+    assert build["with"]["build-contexts"] == (
+        "measure-list=${{ steps.measure_list.outputs.directory }}"
+    )
+    assert _steps().index(step) < _steps().index(build)
+    dockerfile = (_WORKFLOWS.parents[1] / "Dockerfile").read_text()
+    assert "FROM scratch AS measure-list\n" in dockerfile
+    assert "COPY --from=measure-list / /app/measure-list/\n" in dockerfile
+
+
 def test_search_catalogue_builds_on_the_new_image_before_traffic_moves():
     """The build key includes the image's commit and a format bump starts an empty format
     root, so the deploy runs the job once on the new image and waits for it, after the
@@ -903,7 +948,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 31
+    assert len(later) == 32
     for step in later:
         if step.get("name") not in (
             "Follow the latest revision after a failure",

@@ -34,6 +34,7 @@ from dfo_apis.search.reading.matches.surface_resolution import resolve_names
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.measure_list.match import MeasureLookup
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
 from dfo_apis.search.runtime.budgets.deadline import (
     await_bounded,
@@ -154,7 +155,7 @@ class FanOutDeps:
     """The clients and caches every leg of a request reads through: the graph, entity
     resolver and admission, the model client and binder, the SDMX client, the request's
     coverage snapshot, and the optional materialisation readers, rate tables, population
-    memo and place-options pool (`EngineOptions`)."""
+    memo, place-options pool and measure lookup (`EngineOptions`)."""
 
     graph: EngineGraphClient
     resolver: EntityResolver
@@ -168,6 +169,7 @@ class FanOutDeps:
     rate_cache: RateTableCache | None = None
     population_memo: OptionsPopulationMemo | None = None
     place_options_pool: PlaceOptionsPool | None = None
+    measure_lookup: MeasureLookup | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -380,6 +382,7 @@ async def _stream_one_variable(
                 rate_cache=deps.rate_cache,
                 population_memo=deps.population_memo,
                 place_options_pool=deps.place_options_pool,
+                measure_lookup=deps.measure_lookup,
             ),
         )
 

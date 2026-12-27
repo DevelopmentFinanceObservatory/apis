@@ -40,6 +40,7 @@ from contextlib import (
     asynccontextmanager,
     contextmanager,
 )
+from pathlib import Path
 from typing import Annotated, NamedTuple, TypedDict
 
 from fastapi import APIRouter, Body, FastAPI, Query, Request
@@ -84,6 +85,7 @@ from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxClient
 from dfo_apis.search.retrieval.clients.sdmx_cache import CachingSdmxClient
+from dfo_apis.search.retrieval.measure_list.match import MeasureLookup
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,
     ConversionCatalogueService,
@@ -540,6 +542,7 @@ class _PipelineDeps(TypedDict):
     shared_skills_index: SharedSkillsIndex | None
     response_cache: ResponseCache | None
     part_memo: PartMemo | None
+    measure_lookup: MeasureLookup | None
     generation: GenerationProvider
 
 
@@ -609,6 +612,7 @@ async def resolve(
         "shared_skills_index": deps.skills_index,
         "response_cache": None if uncached else deps.response_cache,
         "part_memo": None if uncached else deps.part_memo,
+        "measure_lookup": deps.measure_lookup,
         "generation": deps.generation,
     }
 
@@ -980,6 +984,7 @@ async def _open_search_deps(
     catalogue: CatalogueService,
     release: ReleaseService,
     conversion_catalogue: ConversionCatalogueService | None,
+    measure_lookup: MeasureLookup | None = None,
     warm_before_ready: bool = False,
 ) -> SearchDeps:
     """Build missing dependencies and return the bundle. The `owned` stack closes clients in
@@ -1244,6 +1249,10 @@ async def _open_search_deps(
     if conversion_loading is not None:
         await _wait_for_conversion_catalogue(conversion_loading)
 
+    measure_list_dir = settings().measure_list_dir
+    if measure_lookup is None and measure_list_dir is not None:
+        measure_lookup = await asyncio.to_thread(_load_measure_lookup, measure_list_dir)
+
     return search_deps(
         graph=graph,
         resolver=resolver,
@@ -1264,7 +1273,24 @@ async def _open_search_deps(
         place_options_pool=place_options_pool,
         search_catalogue=search_catalogue,
         variable_breadth=variable_breadth,
+        measure_lookup=measure_lookup,
     )
+
+
+def _load_measure_lookup(directory: Path) -> MeasureLookup:
+    """The measure list in `directory`. A list that cannot be read raises, which fails
+    start-up. The loader's module is imported here because it needs packages that a service
+    with no measure list does not load."""
+    from dfo_apis.search.retrieval.measure_list.lookup import load_measure_list
+
+    started = time.monotonic()
+    lookup = load_measure_list(directory)
+    logger.info(
+        "measure list loaded from %s in %d ms",
+        directory,
+        round((time.monotonic() - started) * 1000),
+    )
+    return lookup
 
 
 def _note_breadth_fallback() -> None:
@@ -1489,6 +1515,7 @@ def search_surface(
     place_options_pool: PlaceOptionsPool | None = None,
     generation: GenerationProvider | None = None,
     conversion_catalogue: ConversionCatalogueService | None = None,
+    measure_lookup: MeasureLookup | None = None,
 ) -> Surface:
     """Build Search's `Surface` and a lifespan that publishes `SearchDeps`.
 
@@ -1498,7 +1525,8 @@ def search_surface(
     concurrent apps need separate injected generation providers. Each request binds the origin
     catalogue's and the conversion catalogue's loaded snapshots for its whole run, and the
     release service's served release. An injected `conversion_catalogue` is served as loaded.
-    without one the lifespan loads a new one.
+    without one the lifespan loads a new one. Without a `measure_lookup` the lifespan loads the
+    measure list `Settings.measure_list_dir` names, and none when it is unset.
 
     Raises:
         RuntimeError: `Settings.binder` sends calls to Jev and ``TYPESAFE_API_KEY`` is
@@ -1546,6 +1574,7 @@ def search_surface(
                     catalogue=catalogue,
                     release=release,
                     conversion_catalogue=conversions if owns_conversion else None,
+                    measure_lookup=measure_lookup,
                 )
                 if warm_before_ready and deps.skills_index is not None:
                     await _warm_skills(deps.skills_index, deadline=warm_deadline)

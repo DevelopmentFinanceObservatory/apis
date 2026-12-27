@@ -1026,7 +1026,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     # Only a part whose recall leads with a house default dataset's shape can run again
     # (`_house_picks`), and the phase leaves the recalled shapes as they are, so only such
     # a part keeps the state the first run starts from.
-    saved = _saved(state) if _house_picks(state) else None
+    saved = await state.off_loop(_saved, state) if _house_picks(state) else None
     held = _HeldEvents(state)
     first = DegradedReads()
     try:
@@ -1256,6 +1256,7 @@ _COPIED_FIELDS = frozenset(
         "variable_matched_qualifier_phrases",
         "scope",
         "source_code",
+        "measure_members",
         "code_pinned",
         "scope_removed_readings",
         "scope_settled",
@@ -1538,7 +1539,7 @@ async def _prune_and_rank(
     # A code of the query naming some of a place's words ("unspecified" in "developing
     # countries unspecified"), or all of a provider's ("from EU institutions"), is the
     # place's word (`place_spans`).
-    sources = _part_sources(state, candidates, query_text=query_text)
+    sources = await state.off_loop(_part_sources, state, candidates, query_text=query_text)
     _write_variable_spans(state, sources)
     # Retrieval score bounds the menu and orders it. The model chooses among the seated
     # menu.
@@ -1561,7 +1562,7 @@ async def _prune_and_rank(
     state.role_bearing_outranks = _role_bearing_outranks(
         [s for s in floored if named_class is None or shape_measure_class(s) in (None, named_class)]
     )
-    judged = judge_measure_and_roles(state, floored)
+    judged = await state.off_loop(judge_measure_and_roles, state, floored)
     admissible = [i.shape for i in judged if i.admissible]
     # The kinds of the denominators the shapes divide by class each one's form, and the
     # quantity read lists them by name to read the form and base the phrase states.
@@ -1597,7 +1598,8 @@ async def _prune_and_rank(
         )
         for shape in admissible
     }
-    judged = judge_pinned_parts(
+    judged = await state.off_loop(
+        judge_pinned_parts,
         state,
         judged,
         state.pinned_part_matches,
@@ -6462,8 +6464,8 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     state.bind_menu_size = len(menu)
     await read_held_families([*menu, *state.basis_siblings])
     series = series_at_places(state) if names_a_place(state) else None
-    per_shape = _read_bind_menu(state, menu, series=series)
-    candidate_menus = [_candidate_menus(state, shape) for shape in menu]
+    per_shape = await state.off_loop(_read_bind_menu, state, menu, series=series)
+    candidate_menus = [await state.off_loop(_candidate_menus, state, shape) for shape in menu]
     admitted_qualifiers = [matches for matches, _ties, _unheld in per_shape]
     admitted_ties = [ties for _matches, ties, _unheld in per_shape]
     withheld_measure_axes = frozenset(
@@ -6506,7 +6508,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         withheld_measure_axes=withheld_measure_axes,
         dropped_qualifier_phrases=tuple(state.dropped_qualifier_phrases),
         candidate_menus=candidate_menus if any(candidate_menus) else (),
-        nominated_words=[_nominated_words(state, shape) for shape in menu],
+        nominated_words=[await state.off_loop(_nominated_words, state, shape) for shape in menu],
         frame=state.frame,
         refused=state.interpretations.refused_on_pinned,
         availability=availability,

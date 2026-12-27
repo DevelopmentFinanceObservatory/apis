@@ -128,6 +128,7 @@ def scope_document(
     un_system_enabled: bool,
     bundle: bool = False,
     studio_routing: bool = False,
+    measure_list: str | None = None,
 ) -> dict:
     """Build shared key material from caller-supplied values.
 
@@ -150,9 +151,11 @@ def scope_document(
     buffered request's entry is not. Without trailing events both transports answer the
     same response and share one entry. `studio_routing` is whether the request routes to
     Studio (`studio_routing.routes`), so a routed answer is never served to a request that
-    did not ask for routing.
+    did not ask for routing. `measure_list` is the measure list the service answers refused
+    parts from (`SearchSettings.measure_list_dir`), and joins the document only when there is
+    one.
     """
-    return {
+    document = {
         "schema_version": schema_version,
         "response_options": _resolved_options(options, max_candidates=max_candidates),
         "seam_default": seam_default,
@@ -173,6 +176,9 @@ def scope_document(
         "bundle": bundle,
         "studio_routing": studio_routing,
     }
+    if measure_list is not None:
+        document["measure_list"] = measure_list
+    return document
 
 
 def _digest(prefix: str, document: dict) -> str:

@@ -470,7 +470,7 @@ def late_departures(
     Rebuild the part's list with `assemble.definite_departures`, using its heading,
     operations and warnings, facts raised with part, envelope or unapplied qualifier
     warnings, and facts without warnings (`RegionResult.inferred_facts`,
-    `unpublished_whole_facts`). Folded parts retain their folded context.
+    `unpublished_whole_facts`, `read_by_meaning`). Folded parts retain their folded context.
     Add the streamed observations to the Spec so `modelled_values` can see projections
     and modelled data. Merge UN-refused places into the part's `entity_unavailable` facts,
     one per role (`un_system.refused_places_fact`). The client replaces the list."""
@@ -517,6 +517,7 @@ def late_departures(
             *source.representative.unpublished_whole_facts.get(spec.spec_id, ()),
         )
     )
+    read_as = () if source.region.read_by_meaning is None else (source.region.read_by_meaning,)
     read = (
         spec
         if observed is None
@@ -527,7 +528,7 @@ def late_departures(
     learned = definite_departures(
         read,
         variable_text=part.variable_text,
-        raised=[*raised, *unwarned, *refused],
+        raised=[*raised, *read_as, *unwarned, *refused],
         operations=part.operations,
         entity_words=entity_words,
         members_in_words=source.region.members_in_words,

@@ -50,6 +50,7 @@ from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxClient
+from dfo_apis.search.retrieval.measure_list.match import MeasureLookup
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
@@ -498,6 +499,7 @@ async def resolve_events(
     shared_skills_index: SkillsIndexSource | None = None,
     response_cache: ResponseCache | None = None,
     part_memo: PartMemo | None = None,
+    measure_lookup: MeasureLookup | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     budget: RequestBudget | None = None,
     record: ResolveRecord | None = None,
@@ -612,6 +614,7 @@ async def resolve_events(
                     shared_skills_index=shared_skills_index,
                     response_cache=response_cache,
                     part_memo=part_memo,
+                    measure_lookup=measure_lookup,
                     generation=generation,
                     coverage_snapshot=coverage,
                     warn_index_drift=checks.warn_index_drift,
@@ -745,6 +748,7 @@ async def _resolve_pipeline_events(
     shared_skills_index: SkillsIndexSource | None = None,
     response_cache: ResponseCache | None,
     part_memo: PartMemo | None = None,
+    measure_lookup: MeasureLookup | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     coverage_snapshot: CoverageSnapshot,
     warn_index_drift: bool,
@@ -862,6 +866,7 @@ async def _resolve_pipeline_events(
         coverage=coverage_snapshot,
         binder=binder,
         studio_routing=studio_routing,
+        measure_lookup=measure_lookup,
     )
 
     if inp.kind == "dataset_resubmit":
@@ -1016,6 +1021,7 @@ async def resolve_async(
     shared_skills_index: SkillsIndexSource | None = None,
     response_cache: ResponseCache | None = None,
     part_memo: PartMemo | None = None,
+    measure_lookup: MeasureLookup | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     budget: RequestBudget | None = None,
     record: ResolveRecord | None = None,
@@ -1049,6 +1055,7 @@ async def resolve_async(
         shared_skills_index=shared_skills_index,
         response_cache=response_cache,
         part_memo=part_memo,
+        measure_lookup=measure_lookup,
         generation=generation,
         binder=binder,
         budget=budget,

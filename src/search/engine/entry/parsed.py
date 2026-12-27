@@ -1281,6 +1281,7 @@ async def _answer(
         rate_cache=rate_cache,
         population_memo=population_memo,
         place_options_pool=place_options_pool,
+        measure_lookup=params.measure_lookup,
     )
     if len(legs) == 1:
         out = _FanOutResult()

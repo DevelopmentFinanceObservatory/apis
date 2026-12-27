@@ -204,13 +204,17 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     (`fanout._stream_one_variable`), which records whether the words name a measure it
     rests on (`elected_measure_unnamed`).
     """
-    state.pre_election = snapshot = state.fork()
+    state.pre_election = snapshot = await state.off_loop(state.fork)
     await read_held_families(state.capped_shapes)
     _elect(state)
-    settled = settle_shape(
-        snapshot, state.shape_draft, state.bind_result.bindings, _place_binder(snapshot)
+    settled = await state.off_loop(
+        settle_shape,
+        snapshot,
+        state.shape_draft,
+        state.bind_result.bindings,
+        _place_binder(snapshot),
     )
-    refused = _install(state, settled)
+    refused = await state.off_loop(_install, state, settled)
     state.settled_measure_unnamed = (
         state.sources_alone is not None and not _words_name_the_election(state)
     )
@@ -1850,6 +1854,13 @@ def _install_repaired(state: ResolveState, repair: _RepairedBindings) -> RegionR
     return None
 
 
+_WORDS_READ_LOST = "stated words read"
+_WORDS_UNRATED = "stated words unrated"
+UNJUDGED_WORDS_READS = frozenset({_WORDS_READ_LOST, _WORDS_UNRATED})
+"""The degraded reads (`note_degraded_read`) that leave a word of the variable unjudged, which
+the coverage rule then reads as stated."""
+
+
 async def judge_coverage(state: ResolveState) -> None:
     """Judge stated-word coverage on the elected shape over the final bindings, once per
     pass, before its answer is first judged. That is once the read serves members, or on a
@@ -1879,12 +1890,16 @@ async def judge_coverage(state: ResolveState) -> None:
         return
     state.coverage_judged = True
     await _rate_unread_words(state)
-    record_reading(state, _resolve_query_qualifiers(state))
+    record_reading(state, await state.off_loop(_resolve_query_qualifiers, state))
     withheld = _withheld_qualifiers(state)
     log_mode = settings().qualifier_coverage == "log"
     recorded = (*state.query_qualifiers, *withheld)
     coverage = _coverage_reading(state, _coverage_terms(state)) if log_mode else None
-    values = value_requirements(state, (*recorded, *(coverage.records if coverage else ())))
+    values = await state.off_loop(
+        value_requirements,
+        state,
+        (*recorded, *(coverage.records if coverage else ())),
+    )
     if coverage is not None:
         unmet = judge_value_requirements(values, state.shape_draft, state.bindings, state)
         state.would_refuse = (
@@ -1994,11 +2009,11 @@ async def _rated_words(state: ResolveState, answer: ResolveState) -> dict[str, f
     then reads the named members' words (`phase_rank_bind._member_measure_words`). If the
     read serves exactly the member the shape's label names under the final bindings,
     omit its name from the binder request (`_serves_the_labelled_series`)."""
-    words = _unrated_words(answer)
+    words = await state.off_loop(_unrated_words, answer)
     if not words:
         return {}
     shape = answer.shape_draft
-    served_names = served_member_names(answer)
+    served_names = await state.off_loop(served_member_names, answer)
     names = list(served_names.values())
     named = [name for name in names if name is not None]
     served = (
@@ -2030,12 +2045,12 @@ async def _rated_words(state: ResolveState, answer: ResolveState) -> dict[str, f
         ratings, usage = await state.binder.rate_words_stated(request, llm=state.llm)
     except LLMInfraError:
         logger.warning("stated words read failed; each word reads as stated", exc_info=True)
-        note_degraded_read("stated words read")
+        note_degraded_read(_WORDS_READ_LOST)
         return {}
     rated = {word: ratings[word] for word in words if word in ratings}
     state.var_usage = sum_usage(state.var_usage, usage)
     if len(rated) < len(words):
-        note_degraded_read("stated words unrated")
+        note_degraded_read(_WORDS_UNRATED)
     return rated
 
 

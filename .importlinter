@@ -791,7 +791,7 @@ layers =
     download
     units
     graph_reads | plans
-    clients
+    clients | measure_list
 
 [importlinter:contract:search-retrieval-clients-layers]
 name = Search retrieval.clients: graph_client, materialise_bridge, sdmx_cache on top, graph, materialise_sdmx_cache, sdmx at the bottom

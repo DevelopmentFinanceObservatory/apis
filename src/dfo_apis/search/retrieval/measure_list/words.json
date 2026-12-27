@@ -1,0 +1,119 @@
+{
+  "aid_properties": [
+    "crsPurpose",
+    "dac1AidType",
+    "dac2aAidType",
+    "climatePolicyObjective",
+    "crsCooperationModality",
+    "idsCreditorType"
+  ],
+  "groups": {
+    "female": ["female", "females", "woman", "women", "girl", "girls", "mother", "mothers"],
+    "male": ["male", "males", "man", "men", "boy", "boys", "father", "fathers"],
+    "rural": ["rural", "countryside", "village", "villages"],
+    "urban": ["urban", "city", "cities", "town", "towns"],
+    "youth": ["youth", "youths", "young", "teenager", "teenagers", "adolescent", "adolescents"],
+    "elderly": ["elderly", "old", "older", "oldest"]
+  },
+  "opposite_groups": {
+    "female": "male",
+    "male": "female",
+    "rural": "urban",
+    "urban": "rural",
+    "youth": "elderly",
+    "elderly": "youth"
+  },
+  "life_stages": {
+    "child": ["child", "children", "kid", "kids"],
+    "infant": ["infant", "infants", "baby", "babies", "newborn", "newborns"],
+    "adult": ["adult", "adults"]
+  },
+  "balances": {
+    "net": ["net"],
+    "gross": ["gross"]
+  },
+  "money_forms": {
+    "commitment": ["commitment", "commitments", "committed"],
+    "disbursement": ["disbursement", "disbursements", "disbursed"],
+    "grant": ["grant", "grants"],
+    "loan": ["loan", "loans", "lending", "lent", "credit", "credits"],
+    "equity": ["equity"]
+  },
+  "number_words": {
+    "zero": 0,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "twenties": 20,
+    "thirties": 30,
+    "forties": 40,
+    "fifties": 50,
+    "sixties": 60,
+    "seventies": 70,
+    "eighties": 80,
+    "nineties": 90
+  },
+  "number_scales": {
+    "hundred": 100,
+    "thousand": 1000,
+    "million": 1000000
+  },
+  "each_person_words": [
+    "aged",
+    "capita",
+    "head",
+    "inhabitant",
+    "inhabitants",
+    "people",
+    "person",
+    "persons",
+    "population"
+  ],
+  "share_words": [
+    "share",
+    "percentage",
+    "proportion",
+    "fraction"
+  ],
+  "short_forms": {
+    "gross domestic product": "gdp",
+    "gross national income": "gni"
+  },
+  "whole_population_words": [
+    "both",
+    "sexes",
+    "total",
+    "ages",
+    "age",
+    "years",
+    "year",
+    "people",
+    "person",
+    "persons",
+    "population",
+    "of",
+    "the"
+  ]
+}

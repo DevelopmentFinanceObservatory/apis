@@ -97,6 +97,16 @@ engine = [
     # shared, spec-conformant implementation of the identity specification.
     "dfo-spec-kit",
 ]
+# dfo_apis.search.retrieval.measure_list, which the engine loads when it is given a measure
+# list. Every import of these packages sits in a function that runs when a list is loaded.
+measure-list = [
+    "dfo-apis[engine]",
+    # Held to one minor: a list stores its model weights as this minor packs them in memory,
+    # and another minor would pack them again into memory of its own.
+    "onnxruntime>=1.32.0,<1.33",
+    "sentencepiece>=0.2.1",
+    "simsimd>=6.5.12,<7",
+]
 datasets = [
     # datasets_api mounts a FastAPI door and imports dfo_data_tools.platform.web.app
     # unconditionally at module top level.
@@ -177,6 +187,8 @@ test = [
     "dfo-spec-kit-client-contract",
     # packages/dfo-analysis-engine/tests import the package.
     "dfo-analysis-engine",
+    # tests/apis/search/retrieval/measure_list scores a small list, which needs no model.
+    "simsimd>=6.5.12,<7",
 ]
 
 [build-system]
@@ -461,6 +473,10 @@ include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/s
 # Resolve imports against the project venv (python 3.12 + engine extras) rather
 # than whatever interpreter ty itself is running under.
 python = ".venv"
+
+[tool.ty.analysis]
+# The `measure-list` extra, which the type check job does not install.
+allowed-unresolved-imports = ["onnxruntime.**", "sentencepiece.**", "simsimd.**"]
 
 [tool.codespell]
 # caf/nam/som/tha/fro are ISO 3166 country codes, zar is an ISO 4217 currency

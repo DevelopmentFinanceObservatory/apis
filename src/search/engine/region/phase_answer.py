@@ -578,7 +578,8 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     try:
         if unservable := code_unit_unservable(state, mat_result.read_plan):
             raise unservable
-        _filtered = filter_answer(
+        _filtered = await state.off_loop(
+            filter_answer,
             mat_result,
             _admission,
             date_request=state.date_request,
@@ -734,7 +735,8 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     state.shape_model = shape_model
 
     # Build from resolved member facts, which can include index-sourced statistical variables.
-    stat_vars = build_stat_vars(
+    stat_vars = await state.off_loop(
+        build_stat_vars,
         sv_refs,
         state.shape_draft.shape_id,
         slots,

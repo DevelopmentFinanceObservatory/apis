@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import sys
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import search.engine.app as app_module
+from dfo_apis.search.runtime.config import SearchSettings
 from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.platform.generation.fake import FakeGeneration
+from search.engine import response_cache_flow
 from search.engine.deps import SEARCH_DEPS_SLOT
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -193,3 +198,113 @@ def test_startup_failure_releases_what_was_built_in_order(monkeypatch):
 
     assert events == _RELEASE_ORDER
     assert generation.registered_names() == ()
+
+
+def _with_measure_loader(monkeypatch: pytest.MonkeyPatch, load) -> None:
+    module = ModuleType("lookup")
+    module.load_measure_list = load  # ty: ignore[unresolved-attribute]
+    monkeypatch.setitem(sys.modules, "dfo_apis.search.retrieval.measure_list.lookup", module)
+
+
+def _measure_app() -> FastAPI:
+    return app_module.create_app(
+        graph=FakeGraph(),
+        resolver=make_resolver(FakeGraph()),
+        llm=FakeLLM(),
+        sdmx=FakeSdmxClient(),
+        skills_index=SimpleNamespace(index=None),  # type: ignore[arg-type]  # holds no skill
+        generation=FakeGeneration(),
+    )
+
+
+def _published_measure_lookup() -> object:
+    app = _measure_app()
+    with TestClient(app):
+        return getattr(app.state, SEARCH_DEPS_SLOT.name).measure_lookup
+
+
+@pytest.mark.parametrize("directory", [None, Path("/measures")], ids=["unset", "set"])
+def test_the_lifespan_loads_the_measure_list_only_where_the_setting_names_one(
+    monkeypatch, search_settings, directory: Path | None
+):
+    loads: list[Path] = []
+    lookup = object()
+
+    def load(path: Path) -> object:
+        loads.append(path)
+        return lookup
+
+    _with_measure_loader(monkeypatch, load)
+    search_settings(measure_list_dir=directory)
+
+    published = _published_measure_lookup()
+
+    assert loads == ([] if directory is None else [directory])
+    assert published is (None if directory is None else lookup)
+
+
+def test_an_unreadable_measure_list_fails_startup(monkeypatch, search_settings):
+    def load(path: Path) -> object:
+        raise FileNotFoundError(path)
+
+    _with_measure_loader(monkeypatch, load)
+    search_settings(measure_list_dir=Path("/absent"))
+
+    with pytest.raises(FileNotFoundError):
+        _published_measure_lookup()
+
+
+def test_an_empty_measure_list_directory_reads_as_unset(monkeypatch):
+    monkeypatch.setenv("SEARCH_MEASURE_LIST_DIR", "")
+
+    assert SearchSettings().measure_list_dir is None
+
+
+@pytest.mark.parametrize(
+    ("posted", "keyed"),
+    [
+        ({"kind": "parsed", "parts": [{"variable_text": "grown-ups able to read"}]}, True),
+        (
+            {
+                "kind": "dataset_resubmit",
+                "entries": [
+                    {"entry_kind": "parsed", "part": {"variable_text": "grown-ups able to read"}}
+                ],
+            },
+            False,
+        ),
+    ],
+    ids=["parsed", "resubmit"],
+)
+def test_a_request_is_read_and_cached_with_the_measure_list(
+    monkeypatch, search_settings, posted: dict, keyed: bool
+):
+    """The route passes the loaded list to the resolve, through either door. A parsed
+    request's cache key names it, and no cache stores a resubmit."""
+    asked: list[str] = []
+    scopes: list[dict] = []
+
+    def lookup(phrase: str, *, places) -> tuple[()]:
+        asked.append(phrase)
+        return ()
+
+    document = response_cache_flow.scope_document
+
+    def recording(**values) -> dict:
+        scopes.append(document(**values))
+        return scopes[-1]
+
+    _with_measure_loader(monkeypatch, lambda path: lookup)
+    monkeypatch.setattr(response_cache_flow, "scope_document", recording)
+    search_settings(measure_list_dir=Path("/measures"))
+    app = _measure_app()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/search/resolve",
+            json={"input": posted},
+        )
+
+    assert response.status_code == 200
+    assert asked == ["grown-ups able to read"]
+    assert [scope["measure_list"] for scope in scopes] == (["/measures"] if keyed else [])

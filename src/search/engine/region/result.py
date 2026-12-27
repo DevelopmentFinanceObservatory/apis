@@ -333,6 +333,10 @@ class RegionResult:
     # a place named without one on, the one direction that contains data
     # (`departures.direction_inferred`).
     inferred_facts: tuple[DepartureFact, ...] = ()
+    # The `closest_match` fact of an answer whose measure words were looked up in the measure
+    # list (`read_by_meaning.read_as_fact`): the request's words and the measure read for them.
+    # `None` on every other result. No warning discloses it.
+    read_by_meaning: DepartureFact | None = None
     # The `whole_total_unpublished` and `official_donors_read` facts of each Spec, by
     # `spec_id`: the whole populations a text names whose side the Spec's dataset reads as
     # unnamed (`whole_totals.whole_total_unpublished_facts`), and the provider side its dataset

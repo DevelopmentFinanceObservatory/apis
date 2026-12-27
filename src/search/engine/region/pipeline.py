@@ -57,6 +57,7 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDir
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, late_families_of
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.measure_list.match import MeasureLookup, MeasureMatch
 from dfo_apis.search.retrieval.units.departures import (
     dataset_defaulted,
     measure_shown_instead,
@@ -64,15 +65,20 @@ from dfo_apis.search.retrieval.units.departures import (
     warning_key,
 )
 from dfo_apis.search.runtime.budgets.concurrency import continuation_semaphore
-from dfo_apis.search.runtime.budgets.deadline import cancel_trailing_tasks
+from dfo_apis.search.runtime.budgets.deadline import (
+    cancel_trailing_tasks,
+    gather_cancelling_siblings,
+)
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
 from dfo_apis.search.runtime.clients.llm_clients import (
     SupportsLLM,
     recording_llm_usage,
     sum_usage,
 )
+from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,
+    attach,
     carry,
     note_degraded_read,
     note_lost_read,
@@ -97,6 +103,7 @@ from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
+    UnUnserved,
     current_catalogue,
     note_un_unserved,
     recording_un_blocked_places,
@@ -166,6 +173,18 @@ from search.engine.region.place_roles import (
     group_request_names,
     stated_party_words,
     undirected_set,
+)
+from search.engine.region.read_by_meaning import (
+    differs_in_negation,
+    lookup_phrase,
+    lookup_skip,
+    match_text,
+    merged_readings,
+    place_dcids,
+    read_as_fact,
+    refused_variables,
+    stating_no_total,
+    unfit_answer,
 )
 from search.engine.region.reading import noting_refusals_once
 from search.engine.region.related_read import cancel_related_reads, settle_related_reads
@@ -415,17 +434,22 @@ async def resolve_variable(
         timing: dict[str, int],
         party_words_off: bool,
         scope: SourceScope | None = source_scope,
+        match: MeasureMatch | None = None,
     ) -> ResolveState:
         """A resolution of the part in `pool`. `scope` is the part's source scope, unless a
-        pass reads it under another."""
+        pass reads it under another. A `match` stands in for the part's measure: its name
+        and the request's words that narrow it (`match_text`) for the variable and recall
+        texts, and its members for recall's candidates."""
+        text = None if match is None else match_text(match)
         return ResolveState(
             sources_alone=sources_alone,
             posted_quantity=posted_quantity,
             party_words_off=party_words_off,
-            variable=variable,
+            variable=text or variable,
             entities=entities,
             date_request=date_request,
-            detect_query=detect_query,
+            detect_query=text or detect_query,
+            measure_members=None if match is None else match.dcids,
             role_query=role_query,
             entity_roles=entity_roles or {},
             member_entities=member_entities,
@@ -484,16 +508,34 @@ async def resolve_variable(
             scope_selection=(scope_intake or ScopeIntake()).state(),
         )
 
+    async def on_match(
+        match: MeasureMatch, bound: float | None
+    ) -> tuple[RegionResult, ResolveState]:
+        """The part resolved on `match`, under its own places, roles, dates, unit and sources."""
+        state = new_state(
+            pool=match.pool,
+            emit=None,
+            deadline=bound,
+            timing={},
+            party_words_off=True,
+            match=match,
+        )
+        with scoped_reads(None if source_scope is None else source_scope.provenances):
+            await _phase_recall(state)
+        return _excluded_from_the_place(await _run_phases(state), state), state
+
     async def attempt(
         *,
         party_words_off: bool,
+        by_meaning: bool,
         sink: EventSink | None,
         carried: DegradedReads | None = None,
         carried_consulted: bool = False,
     ) -> tuple[RegionResult, DegradedReads]:
         """One resolution of the part and its record, read with or without the words that
-        name a party. `carried` is the record of an abandoned resolution, passed into this
-        one with its consulted scopes when `carried_consulted` (`degraded_reads.carry`)."""
+        name a party. `by_meaning` lets a refusal be read by meaning. `carried` is the record
+        of an abandoned resolution, passed into this one with its consulted scopes when
+        `carried_consulted` (`degraded_reads.carry`)."""
         state = new_state(
             pool="ours",
             emit=sink,
@@ -560,6 +602,15 @@ async def resolve_variable(
                                     scope=scope,
                                 ),
                                 started=default_pass,
+                            )
+                        if by_meaning and _options.measure_lookup is not None:
+                            enter_phase("read_by_meaning")
+                            result = await _read_by_meaning(
+                                result,
+                                first=state,
+                                deadline=_options.deadline,
+                                lookup=_options.measure_lookup,
+                                on_match=on_match,
                             )
                     finally:
                         if state.un_leg is not None:
@@ -637,7 +688,7 @@ async def resolve_variable(
         )
         named = stated_party_words(probe)
         if not named:
-            result, _lost = await attempt(party_words_off=True, sink=emit)
+            result, _lost = await attempt(party_words_off=True, by_meaning=True, sink=emit)
             return result
         held: list[Event] = []
 
@@ -647,7 +698,7 @@ async def resolve_variable(
         with recording_llm_usage() as spent:
             try:
                 first, carried = await attempt(
-                    party_words_off=False, sink=None if emit is None else hold
+                    party_words_off=False, by_meaning=False, sink=None if emit is None else hold
                 )
             except PartyReadingWithdrawn as withdrawn:
                 carried, no_data = withdrawn.lost, False
@@ -659,8 +710,14 @@ async def resolve_variable(
                             await emit(event)
                     return first
                 no_data = first.status == "no_data"
+        # A match's name states no party, so an answer by meaning would drop the one the
+        # question names.
         result, _lost = await attempt(
-            party_words_off=True, sink=emit, carried=carried, carried_consulted=no_data
+            party_words_off=True,
+            by_meaning=False,
+            sink=emit,
+            carried=carried,
+            carried_consulted=no_data,
         )
         usage = functools.reduce(sum_usage, spent.calls, result.llm_usage)
         return dataclasses.replace(result, llm_usage=usage)
@@ -1333,6 +1390,198 @@ def _log_default_after_others(
     logger.log(
         logging.DEBUG if outcome in _SKIPPED_BEFORE_LATE_WINDOW else logging.INFO,
         "default_after_others part=%d status=%s/%s outcome=%s ms=%d",
+        first.variable_index,
+        result.status,
+        result.no_data_reason,
+        outcome,
+        ms,
+    )
+
+
+@dataclasses.dataclass(frozen=True)
+class _MatchRead:
+    """One match's pass: its answer, `None` when it failed, why the answer does not stand
+    (`None` when it does), and the reads it made."""
+
+    match: MeasureMatch
+    region: RegionResult | None
+    kept: str | None
+    reads: DegradedReads
+    unserved: UnUnserved
+
+
+async def _read_by_meaning(
+    result: RegionResult,
+    *,
+    first: ResolveState,
+    deadline: float | None,
+    lookup: MeasureLookup,
+    on_match: Callable[[MeasureMatch, float | None], Awaitable[tuple[RegionResult, ResolveState]]],
+) -> RegionResult:
+    """`result`, the answer that stands after every other pass, or for a refusal of the part's
+    measure words the part's answer on the measures those words mean.
+
+    `lookup` reads the part's measure words (`lookup_phrase`) in the measure list, on a worker
+    thread. Each match that does not mean their opposite (`differs_in_negation`), and whose
+    pool the part's sources allow, resolves the part again (`on_match`), side by side. The
+    matches' answers that stand (`unfit_answer`) become one (`merged_readings`), which states
+    the request's words and the measures read for them (`RegionResult.read_by_meaning`). When
+    none stands, `result` does. `lookup_skip` gives the parts that are not looked up.
+
+    The pass ends `_UN_PASS_RESERVE_S` before `deadline`. A lookup or a match that runs out of
+    time, or for which none is left, notes a cut read, so no cache stores the refusal, and a
+    match that does is logged with the number of its variables. An upstream failure marks the
+    part degraded, a refusal of the whole request leaves the match out, and any other failure
+    is a defect, logged, that leaves it out and marks the part degraded too. A dropped answer
+    hands on its lost reads as cut. Whichever answer stands includes the model usage of every
+    pass and, for matches read side by side, the longest time of each step."""
+    skip = lookup_skip(result, first)
+    if skip is not None:
+        logger.debug("read_by_meaning part=%d outcome=skipped:%s", first.variable_index, skip)
+        return result
+    phrase = lookup_phrase(first)
+    bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
+    if bound is not None and time.monotonic() >= bound:
+        _log_read_by_meaning(first, result, outcome="skipped:deadline", ms=0)
+        note_lost_read("read-by-meaning pass", TimeoutError("no time left for the pass"), cut=True)
+        return result
+    t0 = now_ms()
+    try:
+        async with asyncio.timeout(None if bound is None else bound - time.monotonic()):
+            found = await asyncio.to_thread(lookup, phrase, places=place_dcids(first))
+    except TimeoutError as exc:
+        note_lost_read("measure list lookup", exc, cut=True)
+        _log_read_by_meaning(first, result, outcome="cut", ms=now_ms() - t0)
+        return result
+    except Exception:
+        note_degraded_read("measure list lookup")
+        logger.exception("the measure list lookup of part %d failed", first.variable_index)
+        return result
+    timing = {**result.timing_by_step, "measure_lookup": now_ms() - t0}
+    matches = [
+        match
+        for match in found
+        if not differs_in_negation(phrase, match.name)
+        and (match.pool == "ours" or allows_un_system(first.scope))
+    ]
+    if not matches:
+        outcome = "no_match" if not found else "matches_left_out"
+        _log_read_by_meaning(first, result, outcome=outcome, ms=now_ms() - t0)
+        return dataclasses.replace(result, timing_by_step=timing)
+
+    refused = refused_variables(result, first)
+    reads = await gather_cancelling_siblings(
+        _read_on_match(match, first=first, bound=bound, on_match=on_match, refused=refused)
+        for match in matches
+    )
+    standing: list[tuple[MeasureMatch, RegionResult]] = []
+    dropped: list[RegionResult] = []
+    for read in reads:
+        if read.region is not None and read.kept is None:
+            standing.append((read.match, read.region))
+            attach(read.reads)
+            note_un_unserved(read.unserved)
+            continue
+        carry(DegradedReads(cut=[*read.reads.reads, *read.reads.cut]))
+        if read.region is not None:
+            dropped.append(read.region)
+    ran = [read.region for read in reads if read.region is not None]
+    for step in dict.fromkeys(step for region in ran for step in region.timing_by_step):
+        longest = max(region.timing_by_step.get(step, 0) for region in ran)
+        timing[step] = timing.get(step, 0) + longest
+    usage = functools.reduce(sum_usage, (region.llm_usage for region in ran), result.llm_usage)
+    _log_read_by_meaning(
+        first,
+        result,
+        outcome=",".join(read.kept or "answered" for read in reads),
+        ms=now_ms() - t0,
+    )
+    if not standing:
+        await cancel_trailing_tasks(dropped)
+        return dataclasses.replace(result, timing_by_step=timing, llm_usage=usage)
+    answers = [region for _match, region in standing]
+    chosen, names = merged_readings(
+        standing, asked=first.variable, max_candidates=max(2, settings().max_candidates)
+    )
+    await cancel_trailing_tasks(
+        [result, *dropped, *(region for region in answers if region is not chosen)]
+    )
+    unavailable = tuple(
+        warning
+        for warning in result.warnings
+        if warning.code == UN_SYSTEM_UNAVAILABLE and warning not in chosen.warnings
+    )
+    return dataclasses.replace(
+        chosen,
+        variable_text=first.variable,
+        read_by_meaning=read_as_fact(first.variable, names),
+        # `read_by_meaning` states the measure shown. The answer's own departure on it, of a
+        # series with no total, compares it to the match's name.
+        departure_facts={
+            key: fact
+            for key, fact in chosen.departure_facts.items()
+            if fact.code != "closest_match"
+        },
+        warnings=(*chosen.warnings, *unavailable),
+        # The match's words are not the request's, so the part records what the request named.
+        named_measure=result.named_measure,
+        timing_by_step=timing,
+        llm_usage=usage,
+    )
+
+
+async def _read_on_match(
+    match: MeasureMatch,
+    *,
+    first: ResolveState,
+    bound: float | None,
+    on_match: Callable[[MeasureMatch, float | None], Awaitable[tuple[RegionResult, ResolveState]]],
+    refused: Sequence[frozenset[str]],
+) -> _MatchRead:
+    """The part resolved on `match` until `bound`, with its reads recorded apart. A failure
+    is noted here and gives no answer. Cancellation propagates."""
+    reads = DegradedReads()
+    region: RegionResult | None = None
+    with recording_un_blocked_places() as un_blocked:
+        try:
+            with recording_degraded_reads(into=reads):
+                async with asyncio.timeout(None if bound is None else bound - time.monotonic()):
+                    region, state = await on_match(match, bound)
+            kept = unfit_answer(region, state, match, refused=refused, reads=reads.reads)
+            if kept is None:
+                region = stating_no_total(region, state)
+        except Exception as exc:
+            kept = f"error:{type(exc).__name__}"
+            if isinstance(exc, _UPSTREAM_FAILURES):
+                out_of_time = bound is not None and time.monotonic() >= bound
+                note_lost_read("read-by-meaning pass", exc, cut=out_of_time or graph_read_cut(exc))
+                if out_of_time:
+                    kept = "out_of_time"
+                    logger.warning(
+                        "the read-by-meaning pass of part %d on %r (%d variables) ran out of time",
+                        first.variable_index,
+                        match.name,
+                        len(match.dcids),
+                    )
+            elif not isinstance(exc, _REQUEST_REFUSALS):
+                note_degraded_read("read-by-meaning pass")
+                logger.exception(
+                    "the read-by-meaning pass of part %d on %r failed",
+                    first.variable_index,
+                    match.name,
+                )
+    return _MatchRead(
+        match=match, region=region, kept=kept, reads=reads, unserved=un_blocked.snapshot()
+    )
+
+
+def _log_read_by_meaning(
+    first: ResolveState, result: RegionResult, *, outcome: str, ms: int
+) -> None:
+    """One line per part looked up: the refusal standing before the pass, what each match's
+    answer came to, and the pass's time."""
+    logger.info(
+        "read_by_meaning part=%d status=%s/%s outcome=%s ms=%d",
         first.variable_index,
         result.status,
         result.no_data_reason,

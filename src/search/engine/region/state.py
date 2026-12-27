@@ -211,6 +211,7 @@ from search.engine.region.whole_totals import whole_total_warnings
 if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
     from dfo_apis.search.reading.matches.exclusion_admission import LeftOut
+    from dfo_apis.search.retrieval.measure_list.match import MeasureLookup
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.options.population_memo import OptionsPopulationMemo
@@ -333,6 +334,9 @@ class EngineOptions:
     population_memo: OptionsPopulationMemo | None = None
     # Request-scoped pool passed with `population_memo`. `None` skips place-option tasks.
     place_options_pool: PlaceOptionsPool | None = None
+    # Looks up a refused part's measure words in the measure list (`pipeline._read_by_meaning`).
+    # `None` runs no such pass.
+    measure_lookup: MeasureLookup | None = None
     # Monotonic deadline for graph and SDMX reads. `None` means unbounded.
     deadline: float | None = None
     # Years a resubmit's preview reads rows in, with members elected under the identity's
@@ -1400,6 +1404,10 @@ class ResolveState:
     # reads in place of the embedding resolve (`interpret.recall`), or `None` when the part
     # names no code.
     source_code: SeriesCodeMembers | None = None
+    # The statistical variables of the measure-list match this pass resolves
+    # (`pipeline._read_by_meaning`), which recall reads in place of either resolver, or `None`
+    # on every other pass. The pass starts no UN leg, since the match states its pool.
+    measure_members: tuple[str, ...] | None = None
     # Whether the part skips the stated quantity read and may bind on its publisher code alone,
     # decided once before the quantity read (`phase_rank_bind._pins_on_code`): its variable
     # text writes only the code, one shape is admissible and it drops no qualifier phrase.
@@ -1906,6 +1914,16 @@ class ResolveState:
         stale = [self.slot_defaults.pop(prop) for prop in properties if prop in self.slot_defaults]
         dropped = {id(warning) for default in stale for warning in default.warnings}
         self.warnings[:] = [warning for warning in self.warnings if id(warning) not in dropped]
+
+    async def off_loop[**P, T](self, fn: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+        """`fn(*args, **kwargs)`, on a worker thread for a pass on a measure-list match
+        (`measure_members`), whose shape can have thousands of members, so other requests go
+        on while it runs. Any other pass calls it in place. The thread has a copy of the
+        caller's context variables, so `fn` must set none its caller reads. Only the pass
+        writes its state, and it waits for `fn`."""
+        if self.measure_members is None:
+            return fn(*args, **kwargs)
+        return await asyncio.to_thread(fn, *args, **kwargs)
 
     def fork(self) -> ResolveState:
         """A copy of the part that shares nothing a stage mutates with it, so a phase run on

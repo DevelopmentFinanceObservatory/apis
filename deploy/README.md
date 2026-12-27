@@ -41,6 +41,7 @@ Related guides:
 - [deploy/graph.md](graph.md) covers Graph API surface mounting, DCP authentication, and ResolveKit SQLite cache composition.
 - [deploy/graph-release.md](graph-release.md) covers the graph release every serving process serves from: its layout, the builder job, its deploy check, and the rollback floor.
 - [deploy/origin-catalogue.md](origin-catalogue.md) covers the origin catalogue: its layout, the job that builds it, its refusals, and the deploy-order dependency the services have on it.
+- [deploy/measure-list.md](measure-list.md) covers the measure list: how its files reach the image, and how to turn it on and off.
 - [deploy/search-catalogue.md](search-catalogue.md) covers the search catalogue: its layout, the job that builds and checks it, its events, and how `GET /api/search/catalogue` reads it.
 
 ## Continuous Deployment (`deploy.yml`)
@@ -383,6 +384,7 @@ Configuration values map to GitHub Environment secrets and variables:
 | `JOB_ORIGIN_CATALOGUE_CANDIDATE` | Environment | Variable | Unscheduled Cloud Run Job with the origin catalogue job's template, environment, service account and task timeout, which the deploy points at the new image to verify and build the catalogue before traffic moves. | `just handoff apis` in infra |
 | `JOB_SEARCH_CATALOGUE`           | Environment | Variable | Cloud Run Job that builds the search catalogue (`dfo-dev-search-catalogue` in dev).                                                                                                                                 | `just handoff apis` in infra |
 | `JOB_GRAPH_RELEASE`              | Environment | Variable | Cloud Run Job that builds and publishes the graph release (`dfo-dev-graph-release` in dev).                                                                                                                         | `just handoff apis` in infra |
+| `MEASURE_LIST_URI`               | Environment | Variable | Optional. Cloud Storage directory of the measure list the build copies into the image ([deploy/measure-list.md](measure-list.md)). Unset, the image carries none.                                                   |
 
 Every environment variable lives in both the `dev` and `production` GitHub Environments under the same name. In infra, `just handoff apis` sets every environment variable and secret on `dev`, and `just ENV=dfo-prod handoff apis` sets them on `production`.
 
