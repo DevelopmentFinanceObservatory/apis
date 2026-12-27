@@ -105,7 +105,8 @@ Scoring reads the graph, SDMX and the graph release's coverage view
 (``search.eval.live_clients``), so the environment needs the same graph settings and
 ``GRAPH_RELEASE_URI`` as the apps. ``--api-version 2`` also needs ``RECORDS_PRINCIPAL`` to
 read a dataset's members and, in paired mode, ``BASE_GRAPH_RELEASE_URI``, the release base's
-answers are scored under. Version 1 scores both sides under ``GRAPH_RELEASE_URI``.
+answers are scored under. ``DATASETS_FIRST_PARTY_PRINCIPAL``, the apps' own setting, goes with
+every v2 question, which they answer at a guest's rate without it. Version 1 scores both sides under ``GRAPH_RELEASE_URI``.
 ``just eval-paired`` and ``just eval-run`` wrap the two modes.
 """
 
@@ -238,6 +239,7 @@ class Reads:
     coverage: ServedCoverage | None = None
     api_version: Literal[1, 2] = 1
     records_principal: str = field(default="", repr=False)
+    first_party_principal: str = field(default="", repr=False)
     head_parser_observer: str | None = None
     base_parser_observer: str | None = None
 
@@ -265,6 +267,7 @@ class Reads:
             else self.base_parser_observer,
             source_url=url if self.api_version == 2 else None,
             records_principal=self.records_principal,
+            first_party_principal=self.first_party_principal,
             members=members_door_reader(url) if self.api_version == 1 else None,
         )
 
@@ -274,7 +277,9 @@ def _runner_for(ctx: ScoreContext) -> Any:
 
 
 def _runner_options(ctx: ScoreContext) -> dict[str, Any]:
-    return {"observer_url": ctx.parser_observer} if ctx.api_version == 2 else {}
+    if ctx.api_version == 1:
+        return {}
+    return {"observer_url": ctx.parser_observer, "principal": ctx.first_party_principal}
 
 
 @dataclass(frozen=True)
@@ -784,9 +789,8 @@ async def run_paired(
         base_url=base_url,
         concurrency=concurrency,
         client=client,
-        api_version=reads.api_version,
-        head_observer=head_ctx.parser_observer,
-        base_observer=base_ctx.parser_observer,
+        head_ctx=head_ctx,
+        base_ctx=base_ctx,
     )
     _score_round(to_confirm, head_confirm, "confirm_head", head_ctx, workers=concurrency)
     with _release_scope(reads.base_release):
@@ -1010,24 +1014,21 @@ async def _confirm_round(
     base_url: str,
     concurrency: int,
     client: httpx.AsyncClient,
-    api_version: Literal[1, 2] = 1,
-    head_observer: str | None = None,
-    base_observer: str | None = None,
+    head_ctx: ScoreContext,
+    base_ctx: ScoreContext,
 ) -> tuple[dict[str, CaseRun], dict[str, CaseRun]]:
     """One head sample and then one base sample per case, cases in parallel."""
     gate = asyncio.Semaphore(concurrency)
 
-    async def one(case: Case, url: str, observer: str | None) -> dict[str, CaseRun]:
-        if api_version == 2:
-            return await run_v2_cases(
-                [case], url=url, samples=1, concurrency=1, client=client, observer_url=observer
-            )
-        return await run_cases([case], url=url, samples=1, concurrency=1, client=client)
+    async def one(case: Case, url: str, ctx: ScoreContext) -> dict[str, CaseRun]:
+        return await _runner_for(ctx)(
+            [case], url=url, samples=1, concurrency=1, client=client, **_runner_options(ctx)
+        )
 
     async def pair(case: Case) -> tuple[CaseRun, CaseRun]:
         async with gate:
-            head = await one(case, head_url, head_observer)
-            base = await one(case, base_url, base_observer)
+            head = await one(case, head_url, head_ctx)
+            base = await one(case, base_url, base_ctx)
         return head[case.id], base[case.id]
 
     async with asyncio.TaskGroup() as tasks:
@@ -1700,6 +1701,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 coverage=clients.coverage,
                 api_version=args.api_version,
                 records_principal=os.environ.get("RECORDS_PRINCIPAL", ""),
+                first_party_principal=os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL", ""),
                 head_parser_observer=os.environ.get("HEAD_PARSER_OBSERVER_URL") or None,
                 base_parser_observer=os.environ.get("BASE_PARSER_OBSERVER_URL") or None,
             )
