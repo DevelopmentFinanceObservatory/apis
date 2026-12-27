@@ -202,7 +202,8 @@ class ConversionRecord:
     deflator tables were admitted under different dates, so the next head recheck rebuilds.
     `projected_count` counts rows priced from at least one projected term. Sorted examples are
     capped at `MAX_NAMED_ENTITIES`. Fallback pairs are per entity, and projected keys are
-    `currency@year` or `entity@year`. Markers use keys because frame sorting changes row
+    `currency@year` or `entity@year`. `projected_years` has every year of those rows, in order.
+    Markers use keys because frame sorting changes row
     positions. `native_currency` is the `Currency<ISO>` rate key the rows convert from.
     `native_unit_ref` is the member's native facet unit, which can be a twin of that key
     (`USDollar` for `CurrencyUSD`). Manifest provenance identifies this ref. `omitted_entities`
@@ -229,6 +230,7 @@ class ConversionRecord:
     omitted_entities: tuple[str, ...] = ()
     deflator_omitted: tuple[tuple[str, tuple[int, ...]], ...] = ()
     rate_omitted: tuple[RateOmission, ...] = ()
+    projected_years: tuple[int, ...] = ()
 
 
 def _joined_rate_omissions(parts: Iterable[RateOmission]) -> tuple[RateOmission, ...]:
@@ -280,6 +282,7 @@ def _marked_record(
         fallback_examples=tuple(sorted({pair for _row, pair in fallback})[:MAX_NAMED_ENTITIES]),
         projected_count=len({row for row, _key in projected}),
         projected_examples=tuple(sorted({key for _row, key in projected})[:MAX_NAMED_ENTITIES]),
+        projected_years=tuple(sorted({int(key.rpartition("@")[2]) for _row, key in projected})),
     )
 
 
@@ -345,6 +348,9 @@ def merged_record(records: Sequence[ConversionRecord]) -> ConversionRecord | Non
             sorted({example for record in records for example in record.projected_examples})[
                 :MAX_NAMED_ENTITIES
             ]
+        ),
+        projected_years=tuple(
+            sorted({year for record in records for year in record.projected_years})
         ),
         omitted_entities=tuple(
             sorted({entity for record in records for entity in record.omitted_entities})

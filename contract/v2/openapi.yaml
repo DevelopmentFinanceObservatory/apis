@@ -93,7 +93,7 @@ x-warning-codes:
   catalogue_index_drift: { severity: warn }
   currency_unmapped_omitted: { severity: warn, optional-params: [count, entities, entity_labels] }
   deflator_missing_omitted: { severity: warn, optional-params: [count, entities, entity_labels, entity_years] }
-  deflator_projected: { severity: warn, optional-params: [count, examples] }
+  deflator_projected: { severity: warn, optional-params: [count, examples, years], x-years: "On a version, the years of the figures converted with a projected exchange rate or price deflator, in order. A calculation states only the years it reads of its inputs, without count and examples. Absent on an answer." }
   denominator_unverified: { severity: warn }
   direction_discarded: { severity: warn }
   elected_shape_no_data: { severity: warn, optional-params: [no_data, elected] }
@@ -126,6 +126,7 @@ x-warning-codes:
   withheld_by_registry: { severity: warn }
   coverage_below_scope: { severity: warn, optional-params: [reasons, places, combinations, count, codes, code_count], x-reasons: "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. codes_without_data where a calculation adds up the codes of a definition and the source has no figure of some of them for some parties, and does not say whether that means zero. figures_known_wrong where figures of some places were left out because they are known to differ from their publisher's own. Absent on an answer, and on a version kept from a saved /api dataset, whose record does not say. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.", x-places: "With places_without_data, the first five of the places the definition names that the source has no data for. With figures_known_wrong, the first five of the places whose figures were left out in one or more years, each with those years in years. A calculation states only the years it reads of an input that is a dataset. With codes_without_data, the first five of the places or parties that lack a code in one or more years.", x-combinations: "With codes_without_data, in place of places where the rows have several members of more than one role, the first five combinations of members that lack a code in one or more years.", x-count: "With places_without_data or figures_known_wrong, how many such places there are. With codes_without_data, how many places or combinations lack a code.", x-codes: "With codes_without_data, the first five of the codes that some parties have no figure of, those that lack the most first.", x-code_count: "With codes_without_data, how many such codes there are." }
   figures_differ_from_source: { severity: warn, params: [places, count], x-places: "The first 20 places with figures that are served and known to differ from their publisher's own by more than 3%, each with those years in years. A calculation states only the years it reads of an input that is a dataset.", x-count: "How many such places there are." }
+  years_not_final: { severity: warn, optional-params: [partial_years, projected_years], x-partial_years: "On a version, the years of its rows that a source has reported only in part, in order. A calculation states only the years it reads of its inputs. At least one of partial_years and projected_years is present.", x-projected_years: "The years of its rows that a source projects, in order." }
   empty_result: { severity: warn }
   enrichment_unavailable: { severity: info }
   facet_default_selected: { severity: warn }
@@ -5473,6 +5474,22 @@ components:
                     maxItems: 20
                     items: { $ref: "#/components/schemas/PlaceWithYears" }
                   count: { type: integer, minimum: 1 }
+        - if:
+            properties:
+              code:
+                enum: [years_not_final]
+            required: [code]
+          then:
+            required: [params]
+            properties:
+              params:
+                type: object
+                anyOf:
+                  - required: [partial_years]
+                  - required: [projected_years]
+                properties:
+                  partial_years: { type: array, minItems: 1, items: { type: integer } }
+                  projected_years: { type: array, minItems: 1, items: { type: integer } }
         - if:
             properties:
               code:

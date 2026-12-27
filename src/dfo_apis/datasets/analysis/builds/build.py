@@ -723,8 +723,12 @@ class DerivedBuild:
         )
 
     def _years_read(self, computed: Computed[FrameFacts]) -> dict[str, frozenset[int]]:
-        """The years that the steps read of each input version."""
-        years = dict.fromkeys(self.input_ids, frozenset[int]())
+        """The years that the steps read of each input version, every year of one whose rows do not
+        tell the years they come from (`_mixes_years`)."""
+        years = {
+            each: ALL_YEARS if self._mixes_years(each) else frozenset[int]()
+            for each in self.input_ids
+        }
         for root, read in years_read(computed.evaluation.tree)[1].items():
             years[computed.roots[root].dataset.content_version] |= read
         return years
@@ -733,7 +737,12 @@ class DerivedBuild:
         """Whether the input version, or a calculation it is made from, takes several years together
         or chooses between them, so that its rows do not tell every year they come from."""
         return self.stored_inputs.has_step(
-            version_id, lambda step: step["op"] == "growth" or adds_years(step)
+            version_id,
+            lambda step: (
+                step["op"] == "growth"
+                or adds_years(step)
+                or (step["op"] == "rank" and not step.get("per_period"))
+            ),
         )
 
     def _checked(
@@ -758,10 +767,7 @@ class DerivedBuild:
             ),
             before_the_euro=last_years_before(
                 evaluation,
-                inputs=[
-                    (version(each), ALL_YEARS if self._mixes_years(each) else years[each])
-                    for each in self.input_ids
-                ],
+                inputs=[(version(each), years[each]) for each in self.input_ids],
             ),
             cuts=[
                 TotalsLeftOut(name, run.cuts[version_id])

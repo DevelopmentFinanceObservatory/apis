@@ -91,6 +91,7 @@ WARNING_DESTINATIONS: Mapping[str, WarningRoute] = {
     "unit_not_as_stated": WarningRoute("warning", "warnings"),
     "currency_not_yet_shared": WarningRoute("warning", "warnings"),
     "figures_differ_from_source": WarningRoute("warning", "warnings"),
+    "years_not_final": WarningRoute("warning", "warnings"),
     "observation_attributes_in_notes": WarningRoute("warning", "warnings"),
     "members_deduplicated": WarningRoute("retired", None),
 }

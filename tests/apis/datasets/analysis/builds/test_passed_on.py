@@ -11,6 +11,10 @@ from dfo_analysis_engine.definition.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
 from dfo_apis.datasets.serving.builds.wrong_figures import wrong_figures_cautions
+from dfo_apis.datasets.serving.builds.years_not_final import (
+    not_final_caution,
+    projected_prices_caution,
+)
 from dfo_apis.datasets.wire.warnings import reporters_summed_message
 from tests.apis.datasets.analysis.builds._inputs import passed_warnings
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
@@ -421,3 +425,47 @@ def test_a_caution_of_shared_amounts_is_stated_once_and_without_the_names_an_inp
     assert len(_passed({"a": [inner]}, _rank(), own=(of_another,))) == 1
     [warning] = _passed({"a": [inner]}, _rank())
     assert (warning["inputs"], warning["params"]) == (["a"], {"members": members})
+
+
+_PROJECTED = {"kind": "projected", "served": True, "start_year": 2024, "end_year": 2026}
+_PARTIAL = {"kind": "partial", "served": True, "start_year": 2023, "end_year": 2023}
+
+
+@pytest.mark.parametrize(
+    ("caution", "read"),
+    [
+        (
+            not_final_caution([_PARTIAL, _PROJECTED], first=2020, last=2026),
+            {"projected_years": [2024, 2025]},
+        ),
+        (
+            projected_prices_caution(
+                {"conversion": [{"projected": {"count": 9, "examples": ["country/KEN@2024"]}}]},
+                years={2023, 2024, 2025, 2026},
+            ),
+            {"years": [2024, 2025]},
+        ),
+    ],
+    ids=["years", "prices"],
+)
+def test_a_calculation_passes_on_the_figures_not_final_of_the_years_it_reads(caution, read):
+    [some] = _passed({"a": [caution]}, _total(), years={2022, 2024, 2025})
+
+    assert (some["code"], some["params"], some["inputs"]) == (caution["code"], read, ["a"])
+    assert "2024, 2025" in some["detail"] and "2026" not in some["detail"]
+    assert _passed({"a": [caution]}, _total(), years={2020, 2022}) == []
+
+    # A calculation over that one states the same, for the years it reads in turn.
+    [again] = _passed({"a": [some]}, _rank(), years={2024})
+
+    assert again["params"] == {name: [2024] for name in read}
+    assert "2024" in again["detail"] and "2025" not in again["detail"]
+    assert _passed({"a": [some]}, _rank(), years={2022}) == []
+
+
+def test_a_caution_of_projected_prices_that_states_no_years_is_passed_on():
+    kept = {"code": "deflator_projected", "severity": "warn", "detail": "A projected rate."}
+
+    [warning] = _passed({"a": [kept]}, _total(), years={2020})
+
+    assert warning["code"] == "deflator_projected" and "params" not in warning

@@ -29,6 +29,7 @@ from urllib.parse import quote
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis import contract
+from dfo_apis.datasets.serving.builds.years_not_final import run_entry, stated_run
 from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
     EXCHANGE_RATE_DIRECTION,
@@ -1299,10 +1300,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     window = (download or {}).get("window") or cov.get("window") or {}
     dates = {} if _unsettled(res) else sv.get("data_date_range") or {}
     runs = cov.get("held_back") or []
-    held = [
-        f"{_span(h['start_year'], h['end_year'])} ({h['kind']}{', served' if h.get('served') else ''})"
-        for h in runs
-    ]
+    held = [stated_run(run) for run in runs]
     if missing := head.get("missing_year"):
         span = _span(missing["start_year"], missing["end_year"])
         held.append(f"{span} (latest year of {missing['series']} series)")
@@ -1315,16 +1313,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
             "to": _year(window.get("end_year") or dates.get("end")),
             **_counts(res),
             "held_back": held,
-            "held_back_runs": [
-                {
-                    "start_year": h["start_year"],
-                    "end_year": h["end_year"],
-                    "partial": h["kind"] == "partial",
-                    "served": h["served"],
-                    "source": h["source"],
-                }
-                for h in runs
-            ],
+            "held_back_runs": [run_entry(run) for run in runs],
             "gaps_known": years.get("gaps_known"),
             "years_with_data": {} if _unsettled(res) else _years_with_data(years),
         }

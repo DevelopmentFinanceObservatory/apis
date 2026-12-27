@@ -66,6 +66,7 @@ from dfo_apis.datasets.serving.builds.native_units import (
 )
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
 from dfo_apis.datasets.serving.builds.publisher_names import PublisherNames, with_publisher_names
+from dfo_apis.datasets.serving.builds.years_not_final import run_entry, stated_run
 from dfo_apis.datasets.serving.reads.other_amounts import names_read
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     ServeDeps,
@@ -674,8 +675,9 @@ def coverage_facts(
 ) -> dict[str, object]:
     """The version's `coverage`. `places` counts the first role on no origin axis, so a
     flow's recipients and a subject's places, and is absent where the rows have no such role,
-    as those of providers alone. `held_back` names each run of partial or
-    projected years the frame leaves out. `gaps_known` says the catalogue judged the rows."""
+    as those of providers alone. `held_back` names each run of partial or projected years, served or
+    left out, and `held_back_runs` has the same runs. `gaps_known` says the catalogue judged the
+    rows."""
     coverage = manifest.coverage
     places = next(
         (
@@ -685,13 +687,7 @@ def coverage_facts(
         ),
         None,
     )
-    held_back = [
-        f"{run.start_year} ({run.kind})"
-        if run.start_year == run.end_year
-        else f"{run.start_year}-{run.end_year} ({run.kind})"
-        for run in coverage.held_back or ()
-        if not run.served
-    ]
+    runs = [run.model_dump(mode="json") for run in coverage.held_back or ()]
     facts: dict[str, object] = {} if places is None else {"places": places}
     facts |= {
         "from": _year(span[0]) if span else None,
@@ -699,8 +695,9 @@ def coverage_facts(
         "series": series,
         "rows": coverage.rows,
     }
-    if held_back:
-        facts["held_back"] = held_back
+    if runs:
+        facts["held_back"] = [stated_run(run) for run in runs]
+        facts["held_back_runs"] = [run_entry(run) for run in runs]
     facts["gaps_known"] = judged
     return facts
 
