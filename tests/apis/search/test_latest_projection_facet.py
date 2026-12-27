@@ -14,7 +14,6 @@ import asyncio
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.request import (
     ParsedEntity,
@@ -45,11 +44,9 @@ from tests.apis.search.support._harness import (
     csv_header,
     csv_row,
     facet_from_fixture,
-    parse_sse,
 )
-from tests.apis.search.support._search_app import search_app
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, _load_json
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -204,40 +201,6 @@ def test_buffered_latest_serves_the_recorded_point_and_names_its_year():
     assert when_slot.binding.value.time_window == served_year
 
 
-def test_sse_response_event_names_the_recorded_year_before_the_points_arrive():
-    """The `response` event ships before the observation read, and already names 2024; the
-    trailing `observations` event then delivers the 2024 point."""
-    graph, materialise_graph, materialise_sdmx = _clients()
-    app = search_app(
-        graph=graph,
-        resolver=make_resolver(graph),
-        llm=FakeLLM(),
-        sdmx=FakeSdmxClient(),
-        materialise_graph=materialise_graph,
-        materialise_sdmx=materialise_sdmx,
-    )
-    response = TestClient(app, raise_server_exceptions=False).post(
-        "/api/search/resolve",
-        json=_latest_request("Kenya").model_dump(mode="json", exclude_none=True),
-        headers={"Accept": "text/event-stream"},
-    )
-    assert response.status_code == 200
-    frames = parse_sse(response.text)
-    events = [event for event, _ in frames]
-
-    part = frames[events.index("response")][1]["response"]["parts"][0]
-    resolved = part["spec"]["resolved"]
-    served_year = {"start_year": 2024, "end_year": 2024}
-    assert resolved["coverage"]["window"] == served_year
-    when_slot = next(slot for slot in resolved["slots"] if slot["key"]["axis"] == "when")
-    assert when_slot["binding"]["value"]["time_window"] == served_year
-    assert "in 2024" in resolved["rendered_sentence"]
-    assert "2032" not in resolved["rendered_sentence"]
-
-    trailing = frames[events.index("observations")][1]["observations"]
-    assert [[p["date"] for p in s["points"]] for s in trailing["series"]] == [["2024"]]
-
-
 def test_latest_across_places_serves_the_variables_latest_period():
     """Ethiopia's latest recorded point is 2019 and Kenya's 2024, so the variable's latest
     period is 2024 and Kenya alone serves it. Coverage names 2024, and the sentence names it
@@ -261,41 +224,3 @@ def test_latest_across_places_serves_the_variables_latest_period():
 
 
 # The door parses no open-start phrasing; `test_read_plan_invariants` covers one.
-@pytest.mark.parametrize(
-    "time_text", ["latest", "2015 to 2020", "since 2018", "2026 to 2030", None]
-)
-def test_a_streamed_answer_counts_the_points_its_trailing_event_serves(time_text):
-    """Coverage ships in the `response` event before the preview runs; the trailing
-    `observations` event then serves exactly the points it counted, over the span it
-    states. A dateless answer states no span."""
-    graph, materialise_graph, materialise_sdmx = _clients()
-    app = search_app(
-        graph=graph,
-        resolver=make_resolver(graph),
-        llm=FakeLLM(),
-        sdmx=FakeSdmxClient(),
-        materialise_graph=materialise_graph,
-        materialise_sdmx=materialise_sdmx,
-    )
-    request = _latest_request("Kenya", "Ethiopia", time_text=time_text)
-    response = TestClient(app, raise_server_exceptions=False).post(
-        "/api/search/resolve",
-        json=request.model_dump(mode="json", exclude_none=True),
-        headers={"Accept": "text/event-stream"},
-    )
-    assert response.status_code == 200
-    frames = parse_sse(response.text)
-    events = [event for event, _ in frames]
-    coverage = frames[events.index("response")][1]["response"]["parts"][0]["spec"]["resolved"][
-        "coverage"
-    ]
-    trailing = frames[events.index("observations")][1]["observations"]
-    years = [int(p["date"][:4]) for s in trailing["series"] for p in s["points"]]
-
-    assert coverage["observation_count"] == len(years)
-    assert years, trailing
-    if time_text is None:
-        assert "window" not in coverage
-    else:
-        assert coverage["window"]["start_year"] <= min(years)
-        assert coverage["window"]["end_year"] == max(years)

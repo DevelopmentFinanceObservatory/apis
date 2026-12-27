@@ -19,7 +19,6 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.families.shape import ShapeDraft
@@ -80,7 +79,6 @@ from tests.apis.search.support._builders import (
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, member_walk_reader, offline_resolve
-from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_place_scope_default import (
     DETECT_QUERY,
     EARTH_CHILDREN,
@@ -113,7 +111,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     restrictive_catalogue,
 )
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -565,50 +563,6 @@ def test_a_resubmit_whose_walk_settles_does_not_warn():
     assert settled.status == "definite"
     assert not settled.degraded
     assert MEMBERSHIP_UNVERIFIED not in _codes(settled)
-
-
-@pytest.mark.parametrize(
-    ("walk", "status", "code"),
-    [
-        ("timeout", 504, "timeout"),
-        ("graph_failure", 503, "service_unavailable"),
-        ("rereadable_undismissed", 503, "service_unavailable"),
-    ],
-)
-def test_a_resubmit_whose_walk_fails_answers_a_retryable_problem(walk, status, code):
-    """Over HTTP, the walk's failure reaches the client as a retryable problem, never as a
-    no-data part a cache could keep."""
-    identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
-    graph = FakeGraph(nodes={**PLACES, **DEBT_NODES}, detect={}, resolve={})
-    client = TestClient(
-        search_app(
-            graph=graph,
-            resolver=make_resolver(graph),
-            llm=FakeLLM(),
-            sdmx=FakeSdmxClient(observations={}, availability={}),
-            materialise_graph=UNSETTLED_WALKS[walk](),
-        ),
-        raise_server_exceptions=False,
-    )
-
-    resp = client.post(
-        "/api/search/resolve",
-        json={
-            "input": {
-                "kind": "dataset_resubmit",
-                "entries": [
-                    {
-                        "entry_kind": "identity",
-                        "variable_text": "external debt stocks",
-                        "identity": identity.model_dump(mode="json"),
-                    }
-                ],
-            }
-        },
-    )
-
-    body = resp.json()
-    assert (resp.status_code, body["code"], body["retryable"]) == (status, code, True)
 
 
 class _FullReadEnumerator:

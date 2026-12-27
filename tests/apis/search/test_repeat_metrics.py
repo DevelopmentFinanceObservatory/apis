@@ -2,7 +2,8 @@ import logging
 
 import pytest
 
-from tests.apis.search.test_app import _stalled_pipeline, make_client
+from tests.apis.search.test_app import _stalled_pipeline
+from tests.apis.search.test_v1_app import make_client
 
 
 @pytest.mark.parametrize("transport", ["sse", "buffered", "sse_timeout"])

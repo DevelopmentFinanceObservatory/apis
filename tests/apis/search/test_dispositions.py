@@ -13,7 +13,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from dfo_apis.search.models.request import (
@@ -47,9 +46,7 @@ from dfo_data_tools.indexes.entity_resolution.types import Resolution as EntityR
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.engine.core import SkillsIndexSource, resolve_async, resolve_events
 from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import EMPTY_SDMX, make_request, parse_sse
-from tests.apis.search.support._search_app import search_app
+from tests.apis.search.support._harness import EMPTY_SDMX, make_request
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -276,29 +273,6 @@ def test_a_question_naming_a_place_reads_the_graph_only_through_the_resolver(
     assert response.scope.place == expected_place
     assert graph.reads == expected_reads
     assert llm.schemas == ["Target"]
-
-
-def test_the_sse_wire_carries_step_response_done_and_nothing_else():
-    llm = ReadingOnlyLLM(reading("catalogue", entities=["Kenya"]))
-    client = TestClient(
-        search_app(graph=FakeGraph(), resolver=StubResolver(), llm=llm, sdmx=FakeSdmxClient()),
-        raise_server_exceptions=True,
-    )
-
-    resp = client.post(
-        "/api/search/resolve",
-        json={"input": {"kind": "raw_text", "query": "What can I find on Kenya?"}},
-        headers={"Accept": "text/event-stream"},
-    )
-
-    assert resp.status_code == 200
-    frames = parse_sse(resp.text)
-    assert [name for name, _ in frames] == ["step", "response", "done"]
-    assert frames[0][1]["step"] == "extract"
-    body = frames[1][1]["response"]
-    assert body["kind"] == "catalogue"
-    assert body["scope"] == {"place": {"ref": "country/KEN", "label": "Kenya"}}
-    assert "parts" not in body
 
 
 # ---------------------------------------------------------------------------

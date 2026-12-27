@@ -30,7 +30,7 @@ from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.app import create_app, search_surface
+from search.engine.app import search_surface
 from tests._json_fields import json_fields
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -73,18 +73,6 @@ def test_search_surface_accepts_materialise_graph_and_sdmx_injection():
         materialise_sdmx=sdmx_double(),
     )
     assert surface is not None
-
-
-def test_create_app_accepts_materialise_graph_and_sdmx_injection():
-    """Same construction/injection check, one layer up at create_app()."""
-    app = create_app(
-        graph=FakeGraph(),
-        llm=FakeLLM(),
-        sdmx=FakeSdmxClient(),
-        materialise_graph=FakeGraphReader(),
-        materialise_sdmx=sdmx_double(),
-    )
-    assert app is not None
 
 
 def test_per_pair_request_construction_standard_shape():

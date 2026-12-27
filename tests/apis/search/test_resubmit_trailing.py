@@ -12,7 +12,6 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.request import (
     DatasetResubmitInput,
@@ -42,8 +41,7 @@ from tests.apis.search.support._harness import (
     walk_options,
     with_member_arcs,
 )
-from tests.apis.search.support._search_app import search_app
-from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, _load_json
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -268,41 +266,6 @@ def test_resolve_resubmit_default_stream_slot_options_false_matches_prior_behavi
 # ---------------------------------------------------------------------------
 # no_data short-circuit: response + done only, on both transports
 # ---------------------------------------------------------------------------
-
-
-def test_no_data_resubmit_sse_emits_response_and_done_only():
-    app = search_app(
-        graph=FakeGraph(),
-        resolver=make_resolver(FakeGraph()),
-        llm=FakeLLM(),
-        sdmx=FakeSdmxClient(),
-        materialise_graph=member_walk_reader(FakeGraph()),
-    )
-    client = TestClient(app, raise_server_exceptions=False)
-    payload = _no_data_resubmit_payload()
-    resp = client.post(
-        "/api/search/resolve",
-        json={
-            "input": {
-                "kind": "dataset_resubmit",
-                "entries": [
-                    {
-                        "entry_kind": "identity",
-                        "variable_text": "a resubmitted identity",
-                        "identity": payload.identity.model_dump(mode="json"),
-                    }
-                ],
-            },
-            "response_options": {"include_option_coverage": True},
-        },
-        headers={"Accept": "text/event-stream"},
-    )
-    assert resp.status_code == 200
-    event_types = [ev for ev, _ in _parse_sse(resp.text)]
-    assert event_types == ["response", "done"]
-
-    response_payload = next(data for ev, data in _parse_sse(resp.text) if ev == "response")
-    assert response_payload["response"]["status"] == "no_data"
 
 
 def test_no_data_resubmit_buffered_yields_no_data():

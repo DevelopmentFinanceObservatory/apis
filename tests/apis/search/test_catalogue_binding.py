@@ -14,30 +14,17 @@ import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
-from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
-from search.engine.app import create_app
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._options_fixtures import (
-    KENYA_DCID,
-    options_request,
-    place_graph,
-    place_materialise_graph,
-)
-from tests.apis.search.support._reading import READ_WITH_GEMINI, fallback_read, target
-from tests.apis.search.test_place_options_trailing import (
-    fertility_kenya_materialise_with_population,
-)
+from tests.apis.search.support._reading import fallback_read, target
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
 )
-from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
+from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -101,116 +88,6 @@ def _assert_every_read_saw_the_request_catalogue(reads: list[_Read]) -> None:
     assert reads, "the request made no graph read, so the binding went untested"
     unbound = [read for read in reads if read.build_id != _REQUEST_BUILD]
     assert unbound == [], f"reads that missed the request's catalogue: {unbound}"
-
-
-def _search_app(reads: list[_Read]) -> object:
-    materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
-    graph = FakeGraph()
-    return create_app(
-        graph=_CatalogueReadingGraph(graph, reads),  # ty: ignore[invalid-argument-type]
-        resolver=make_resolver(graph),
-        llm=FakeLLM(),
-        sdmx=FakeSdmxClient(),
-        materialise_graph=_CatalogueReadingGraph(materialise_graph, reads),  # ty: ignore[invalid-argument-type]
-        materialise_sdmx=materialise_sdmx,
-    )
-
-
-@pytest.mark.usefixtures(
-    "_held_families_read_off_the_loop",
-    "_label_reads_inline",
-    "_pin_extract_date",
-    "_related_reads_inline",
-    "_reset_trace_id",
-    "request_catalogue",
-)
-def test_a_place_less_search_reads_the_request_catalogue() -> None:
-    """A place-less search's graph reads run under the request's catalogue."""
-    reads: list[_Read] = []
-    with (
-        TestClient(_search_app(reads), raise_server_exceptions=True) as client,  # ty: ignore[invalid-argument-type]
-        patch(READ_WITH_GEMINI, _place_less_read),
-    ):
-        response = client.post(
-            "/api/search/resolve",
-            json={
-                "input": {"kind": "raw_text", "query": "fertility rate"},
-                "response_options": {"include_observations": True},
-            },
-        )
-
-    assert response.status_code == 200, response.text
-    warnings = [w["code"] for w in response.json()["parts"][0]["warnings"]]
-    assert "place_scope_defaulted" in warnings
-    _assert_every_read_saw_the_request_catalogue(reads)
-
-
-@pytest.mark.usefixtures(
-    "_held_families_read_off_the_loop",
-    "_label_reads_inline",
-    "_pin_extract_date",
-    "_related_reads_inline",
-    "_reset_trace_id",
-    "request_catalogue",
-)
-def test_a_streamed_search_reads_the_request_catalogue_on_its_pool_threads() -> None:
-    """Place options and the observation preview fan out to their own pools."""
-    reads: list[_Read] = []
-    with (
-        TestClient(_search_app(reads), raise_server_exceptions=True) as client,  # ty: ignore[invalid-argument-type]
-        patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
-    ):
-        response = client.post(
-            "/api/search/resolve",
-            json={
-                "input": {"kind": "raw_text", "query": "fertility rate in Kenya"},
-                "response_options": {
-                    "include_observations": True,
-                    "include_option_coverage": True,
-                },
-            },
-            headers={"Accept": "text/event-stream"},
-        )
-
-    assert response.status_code == 200, response.text
-    assert "event: place_options" in response.text
-    _assert_every_read_saw_the_request_catalogue(reads)
-    pool_threads = {
-        read.thread.rsplit("_", 1)[0]
-        for read in reads
-        if read.thread.startswith(_POOL_THREAD_PREFIXES)
-    }
-    assert {"obs-preview", "search-place-options"} <= pool_threads, sorted(
-        {read.thread for read in reads}
-    )
-
-
-@pytest.mark.usefixtures(
-    "_held_families_read_off_the_loop",
-    "_label_reads_inline",
-    "_pin_extract_date",
-    "_related_reads_inline",
-    "_reset_trace_id",
-    "request_catalogue",
-)
-def test_an_options_request_reads_the_request_catalogue_on_every_path() -> None:
-    reads: list[_Read] = []
-    graph = place_graph()
-    app = create_app(
-        graph=_CatalogueReadingGraph(graph, reads),  # ty: ignore[invalid-argument-type]
-        resolver=make_resolver(graph),
-        llm=FakeLLM(),
-        sdmx=FakeSdmxClient(observations={}),
-        materialise_graph=_CatalogueReadingGraph(place_materialise_graph(), reads),  # ty: ignore[invalid-argument-type]
-    )
-    body = options_request(
-        entities={"observationAbout": [KENYA_DCID]}, include_coverage=True
-    ).model_dump(by_alias=True, mode="json")
-    with TestClient(app, raise_server_exceptions=True) as client:
-        response = client.post("/api/search/options", json=body)
-
-    assert response.status_code == 200, response.text
-    _assert_every_read_saw_the_request_catalogue(reads)
 
 
 def test_the_recording_proxy_reports_a_read_with_no_catalogue_bound() -> None:

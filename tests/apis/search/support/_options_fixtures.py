@@ -10,8 +10,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 from dfo_apis.search.models.options import (
     OptionsFor,
     OptionsRequest,
@@ -26,10 +24,8 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._search_app import search_app
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph
 
 LIFE_EXPECTANCY_SHAPE = IdentityShapeSchema(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"
@@ -203,21 +199,3 @@ def pin_arm_options_request() -> OptionsRequest:
         requested_window=IdentityWindowAll(),
     )
     return OptionsRequest(identity=identity, **{"for": OptionsFor(role="observationAbout")})
-
-
-def options_client(
-    *,
-    sdmx: FakeSdmxClient | None = None,
-    materialise_graph: FakeGraphReader | None = None,
-) -> TestClient:
-    graph = place_graph()
-    app = search_app(
-        graph=graph,
-        resolver=make_resolver(graph),
-        llm=FakeLLM(),
-        sdmx=sdmx if sdmx is not None else FakeSdmxClient(observations={}),
-        materialise_graph=(
-            materialise_graph if materialise_graph is not None else place_materialise_graph()
-        ),
-    )
-    return TestClient(app, raise_server_exceptions=False)

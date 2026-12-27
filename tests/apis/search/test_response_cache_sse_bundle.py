@@ -21,10 +21,8 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any, NoReturn
-from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.parts.envelope import (
     Warning,
@@ -46,8 +44,6 @@ from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import enrichment, response_cache_flow
-from search.engine.app import create_app
-from search.engine.deps import SEARCH_DEPS_SLOT
 from search.engine.events import DoneEvent, Event, ResponseEvent
 from search.engine.options import surface
 from search.engine.options.options_response_cache import OptionsResponseCache
@@ -71,7 +67,7 @@ from tests.apis.search.test_place_options_trailing import (
     fertility_kenya_materialise_with_population,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, PinnedDatetime, make_resolver
+from tests.fixtures import PINNED_DATE, FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -988,37 +984,3 @@ def _sse_frames(text: str) -> list[dict]:
         {"kind": kind, **json.loads(data)}
         for kind, data in re.findall(r"^event: (\w+)\ndata: (.*)$", text, re.MULTILINE)
     ]
-
-
-def test_the_sse_route_serves_an_identical_request_from_the_cache() -> None:
-    materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
-    graph = FakeGraph()
-    app = create_app(
-        graph=graph,
-        resolver=make_resolver(graph),
-        llm=FakeLLM(),
-        sdmx=FakeSdmxClient(),
-        materialise_graph=materialise_graph,
-        materialise_sdmx=materialise_sdmx,
-    )
-    body = {
-        "schema_version": 1,
-        "input": {"kind": "raw_text", "query": _QUERY},
-        "response_options": _SUBMIT_OPTIONS,
-    }
-    with (
-        TestClient(app, raise_server_exceptions=False) as client,
-        patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
-    ):
-        cache = getattr(app.state, SEARCH_DEPS_SLOT.name).response_cache
-        runs = []
-        for _ in range(2):
-            resp = client.post(
-                "/api/search/resolve", json=body, headers={"Accept": "text/event-stream"}
-            )
-            assert resp.status_code == 200
-            runs.append(_sse_frames(resp.text))
-    first, second = (r[[f["kind"] for f in r].index("response") :] for r in runs)
-    assert "place_options" in [f["kind"] for f in first]
-    assert cache.stats().hits == 1
-    assert _replays(first, second)
