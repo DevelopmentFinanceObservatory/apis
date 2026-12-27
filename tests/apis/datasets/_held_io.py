@@ -1,7 +1,7 @@
 """A guard that refuses a database transaction opened while the context holds a ledger
 reservation (`pricing`, rules 2 and 3), or bytes a reservation handed over to a send that are
-not yet given back, in the context that handed them or in the task sending them
-(`doors.derived._HeldFileResponse.stream_response`, rule 7): every record read and write of
+not yet given back, in the context that handed them or in the task sending them (rule 7).
+Every record read and write of
 the stores the tests build goes through `FakeVersionRecordDatasetStore.transaction`, an
 inventory write included, so an artifact write under a reservation that is not deferred to the
 slot's end refuses too. The artifact
@@ -15,11 +15,9 @@ import traceback
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
-from starlette.types import Send
 
 from dfo_apis.datasets.admission import ledger
 from dfo_apis.datasets.admission.ledger import HandedBytes, Reservation, holding
@@ -43,22 +41,21 @@ _STORE_READ = ("inventory.py", "get_location")
 # own record of hand-overs, so a value a context keeps from an earlier test counts for nothing.
 _handed_here: ContextVar[HandedBytes | None] = ContextVar("held_io_handed", default=None)
 
-# The bytes the task's send holds (`HeldFileResponse.stream_response`) while it runs.
-_sending: ContextVar[HandedBytes | None] = ContextVar("held_io_sending", default=None)
-
 
 def _live(handed: HandedBytes) -> bool:
     """Whether `handed` is not yet given back: its give-back, a finalizer, is still alive."""
     return bool(getattr(handed._give_back, "alive", False))
 
 
-def _holding_handed(handed: list[HandedBytes]) -> bool:
+def _holding_handed(
+    handed: list[HandedBytes], *, sending: ContextVar[HandedBytes | None] | None
+) -> bool:
     """Whether the caller holds bytes of `handed`, the test's hand-overs, not yet given back:
     the context handed them over, or the caller is the task sending them. Other work, on a
     worker thread or on any event loop, holds none of them."""
     return any(
         held is not None and any(held is bytes_ for bytes_ in handed) and _live(held)
-        for held in (_handed_here.get(), _sending.get())
+        for held in (_handed_here.get(), sending.get() if sending is not None else None)
     )
 
 
@@ -76,7 +73,9 @@ def _opened_by(frames: list[traceback.FrameSummary]) -> str:
     )
 
 
-def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def refuse_held_transactions(
+    monkeypatch: pytest.MonkeyPatch, *, sending: ContextVar[HandedBytes | None] | None = None
+) -> list[str]:
     """Make a transaction opened while the context holds a ledger reservation, or bytes a
     reservation handed over in the test that are not yet given back (`_holding_handed`), raise
     `HeldTransactionRefused`, and return where each refused one was opened. The test's record
@@ -111,7 +110,7 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         store_read = bool(frames) and (Path(frames[-1].filename).name, frames[-1].name) == (
             _STORE_READ
         )
-        if (holding() or _holding_handed(handed)) and not store_read:
+        if (holding() or _holding_handed(handed, sending=sending)) and not store_read:
             opened = _opened_by(frames)
             refused.append(opened)
             raise HeldTransactionRefused(opened)
@@ -123,24 +122,4 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(FakeVersionRecordDatasetStore, "transaction", refusing)
     monkeypatch.setattr(Reservation, "hand_over", handing_over)
     monkeypatch.setattr(HandedBytes, "__call__", giving_back)
-    _watch_legacy_file_sends(monkeypatch)
     return refused
-
-
-def _watch_legacy_file_sends(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The legacy streaming response has its own sending task."""
-    if find_spec("dfo_apis.datasets.doors.computed.derived") is None:
-        return
-
-    from dfo_apis.datasets.doors.computed.derived import HeldFileResponse
-
-    stream_response = HeldFileResponse.stream_response
-
-    async def sending(self: HeldFileResponse, send: Send) -> None:
-        token = _sending.set(self._release)
-        try:
-            await stream_response(self, send)
-        finally:
-            _sending.reset(token)
-
-    monkeypatch.setattr(HeldFileResponse, "stream_response", sending)

@@ -3462,9 +3462,22 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
             malaria_frame(frame_ref=held)
         )
     graph = test_frame_store.documenting_graph()
-    door_reads = _door_reads(record, list(reader.inputs.values()), graph)
-    assert set(summed) <= door_reads
-    graph._labels.update(_graph_named(sorted(door_reads)))
+    from dfo_apis.datasets.versions.manifests.description_steps import graph_named_refs
+
+    inputs = list(reader.inputs.values())
+    index = get_index()
+    indexed = build_vocabulary(
+        index=index,
+        measure_index=get_measure_index(),
+        labels={},
+        sources={},
+        graph_generation=None,
+        catalogue_build=None,
+    )
+    shared_reads = graph_named_refs(record, inputs=inputs, index=index, indexed=indexed)
+    assert shared_reads == _door_reads(record, inputs, graph)
+    assert set(summed) <= shared_reads
+    graph._labels.update(_graph_named(sorted(shared_reads)))
     graph.node_arcs_many_requests.clear()
     frame_store = test_frame_store.build_store(
         snapshots=snapshots, artifacts=artifacts, graph=graph, description_reader=reader
@@ -3490,7 +3503,7 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
         if properties == ("name",)
         for dcid in dcids
     }
-    assert store_reads & door_reads == door_reads - set(_OPEN_VALUES)
+    assert store_reads & shared_reads == shared_reads - set(_OPEN_VALUES)
     served = _summed_refs(description)
     assert {ref: one["label"] for ref, one in served.items()} == _graph_named(summed)
     assert not any("at_mint" in one for one in served.values())

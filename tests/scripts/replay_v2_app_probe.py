@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 
-# Imported here, before a caller patches `search.engine.app.create_app` with `offline_app`,
-# so `search_app` builds Search's own app.
-from tests.apis.search.support._search_app import search_app
+from fastapi import FastAPI
+
+from tests.apis.search.support._search_deps import set_search_deps
 
 PROBE_REQUEST = {
     "input": {"kind": "raw_text", "query": "GDP India"},
@@ -46,7 +46,9 @@ def offline_app(*, llm: Any, generation: Any, rate_cache: Any, deps_cell: Any = 
     )
     skills.ready = AsyncMock(return_value=skills.index)
     skills.wait_for_first_build_attempt = AsyncMock()
-    application = search_app(
+    application = FastAPI()
+    set_search_deps(
+        application,
         graph=graph,
         resolver=make_resolver(graph),
         sdmx=FakeSdmxClient(),

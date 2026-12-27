@@ -11,13 +11,11 @@ import pytest
 
 from dfo_apis.maintenance import descriptions, frame_facts_backfills
 from dfo_apis.maintenance.frame_facts_backfills import run_backfill_frame_summed
-from tests.apis.datasets.wire.test_version_file_selector import (
-    _CUT_FAMILY_IDENTITY,
+from tests.apis.datasets._cut_family_doubles import (
     _cut_family_code_index,
-    _cut_with_groupby,
     _drop_base_frame,
     _frame_summed,
-    _mint,
+    recorded_cut_family,
 )
 
 _OUTPUT = {"format": "parquet", "bundle": False}
@@ -38,11 +36,10 @@ def _recorded_without_frame_summed(
 ) -> tuple[Any, Any, dict[str, Any]]:
     """The version and artifact stores of a cut minted with a groupby by `by`, and the cut,
     its `frame_summed` cleared."""
-    _, _, version_store, artifact_store, cut, _ = _cut_with_groupby(
-        by, flow_summable=flow_summable, output=_OUTPUT
-    )
-    _clear(version_store, cut, "frame_summed")
-    return version_store, artifact_store, cut
+    family = recorded_cut_family(flow_summable=flow_summable)
+    cut = family.mint_cut(by, output=_OUTPUT)
+    _clear(family.version_store, cut, "frame_summed")
+    return family.version_store, family.artifact_store, cut
 
 
 def _summed(version_store, cut: dict[str, Any]) -> bool | None:
@@ -223,9 +220,9 @@ def test_a_cut_whose_base_frame_bytes_are_gone_stays_null(capsys):
 def test_a_recorded_frame_summed_is_left_as_it_is(capsys):
     """A row holding `frame_summed`, here the opposite of what its frame holds, is neither
     read nor overwritten."""
-    _, _, version_store, artifact_store, cut, _ = _cut_with_groupby(
-        ["recipient", "testAxis"], flow_summable=True, output=_OUTPUT
-    )
+    family = recorded_cut_family(flow_summable=True)
+    version_store, artifact_store = family.version_store, family.artifact_store
+    cut = family.mint_cut(["recipient", "testAxis"], output=_OUTPUT)
     with version_store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.version_record SET frame_summed = %s WHERE content_version = %s",
@@ -270,20 +267,10 @@ def test_a_value_set_after_the_row_was_read_is_not_overwritten(
 
 def test_a_run_reads_every_page(monkeypatch: pytest.MonkeyPatch, capsys):
     """Two cuts, each a collapse of its own, read one row a page: both are set."""
-    client, _, version_store, artifact_store, first, _ = _cut_with_groupby(
-        ["recipient", "testAxis"], flow_summable=True, output=_OUTPUT
-    )
-    spec_id = first["definition"]["spec_id"]
-    second = _mint(
-        client,
-        spec_id=spec_id,
-        sidecar={"schema_version": 1, "spec_id": spec_id, "identity": _CUT_FAMILY_IDENTITY},
-        options={
-            **_OUTPUT,
-            "without_party_totals": True,
-            "groupby": {"by": ["recipient"], "op": "sum"},
-        },
-    )
+    family = recorded_cut_family(flow_summable=True)
+    version_store, artifact_store = family.version_store, family.artifact_store
+    first = family.mint_cut(["recipient", "testAxis"], output=_OUTPUT)
+    second = family.mint_cut(["recipient"], output=_OUTPUT)
     assert second["content_version"] != first["content_version"]
     _clear(version_store, first, "frame_summed")
     _clear(version_store, second, "frame_summed")

@@ -46,6 +46,7 @@ from dfo_apis.app import build_presentation_surface, datasets_link, v2_route_gro
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.serving.operations.task_client import NullTaskClient
 from dfo_apis.stores.artifacts.signing import STORAGE_EMULATOR_ENV, emulator_media_path
+from dfo_apis.stores.database.component_live import ComponentWriteSettings
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -90,6 +91,9 @@ def create_app() -> FastAPI:
         v2 = build_v2_app(
             [RouteGroup(group) for group in groups],
             datasets_deps=datasets.cell,
+            component_writes=(
+                ComponentWriteSettings().v2_component_writes if "components" in groups else False
+            ),
             allowed_origins=parse_cors_origins(),
         )
         mount_v2(app, v2)

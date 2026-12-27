@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import cast
 
 import httpx
 import pyarrow as pa
 from dfo_frame_grammar import Frame, canonical_frame_bytes, canonical_frame_schema, unit_cell_array
-from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.identities.adapter import build_identity_document
+from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.render.render_and_store import render_and_store_canonical_frame
 from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
@@ -20,6 +23,7 @@ from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef
@@ -30,14 +34,14 @@ from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     read_canonical_frame,
 )
-from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._app_factories import mint_deps
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore as _MintFakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
-from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader, version_body
+from tests.apis.datasets._snapshot_doubles import offline_version_pair, version_body
 from tests.apis.datasets._version_facts import facts_from_body
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
+from tests.apis.maintenance.recorded_versions import mint_record
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -65,22 +69,16 @@ _FACET = Facet(
     latest_date="2020",
 )
 
-_BODY = {
-    "schema_version": 1,
-    "input": {
-        "kind": "statvar_set",
-        "statvars": [_STAT_VAR_REF],
-        "scope": {
-            "entities": {"recipient": ["country/KEN"]},
-            "facets": {
-                "provenance": {"ref": "OECD_DAC2A"},
-                "measurementMethod": {"ref": "GrantEquivalent"},
-                "unit": {"ref": "USD"},
-            },
+_SCOPE = Scope.model_validate(
+    {
+        "entities": {"recipient": ["country/KEN"]},
+        "facets": {
+            "provenance": {"ref": "OECD_DAC2A"},
+            "measurementMethod": {"ref": "GrantEquivalent"},
+            "unit": {"ref": "USD"},
         },
-    },
-    "options": {"bundle": False},
-}
+    }
+)
 
 
 class _ArtifactStore(_MintFakeArtifactStore):
@@ -182,20 +180,30 @@ def _sdmx_transport() -> httpx.MockTransport:
     )
 
 
-def _mint_client(
-    *, version_store: FakeVersionRecordDatasetStore, artifact_store: _ArtifactStore
-) -> TestClient:
+def _mint(*, version_store, artifact_store):
     spec_store = FakeDatasetStore()
-    return make_client(
+    graph = _graph()
+    identity = build_identity_document(
+        resolve_shape(_STAT_VAR_REF, graph=graph), scope=_SCOPE, graph=graph
+    )
+    spec_id = recompute_identity(identity).spec_id
+    deps = mint_deps(
         registry=LiveSpecRegistry(store=spec_store),
         spec_reader=LiveSpecReader(store=spec_store),
-        graph=_graph(),
+        graph=graph,
         sdmx=SdmxClient(base_url=_BASE_URL, transport=_sdmx_transport()),
         artifact_store=artifact_store,
-        version_writer=LiveVersionRecordWriter(store=version_store, now=lambda: _NOW),
-        snapshot_reader=FakeSnapshotReader(),
-        reference_writer=FakeArtifactReferenceWriter(),
         coverage=_coverage(),
+    )
+    pair = offline_version_pair(
+        version_writer=LiveVersionRecordWriter(store=version_store, now=lambda: _NOW),
+        snapshot_reader=None,
+    )
+    return mint_record(
+        replace(deps, **pair),
+        spec_id=spec_id,
+        sidecar={"schema_version": 1, "spec_id": spec_id, "identity": identity},
+        options={"bundle": False},
     )
 
 
@@ -232,14 +240,14 @@ def _frame_store(
 
 
 def test_a_real_mint_canonical_frame_loads_through_the_real_frame_store():
+    check_minted_frame(_mint)
+
+
+def check_minted_frame(mint):
     version_store = FakeVersionRecordDatasetStore()
     try:
         artifact_store = _ArtifactStore()
-        client = _mint_client(version_store=version_store, artifact_store=artifact_store)
-
-        resp = client.post("/api/datasets", json=_BODY)
-        assert resp.status_code == 200, resp.text
-        manifest = resp.json()
+        manifest = mint(version_store=version_store, artifact_store=artifact_store)
         spec_id = manifest["definition"]["spec_id"]
         content_version = manifest["content_version"]
 

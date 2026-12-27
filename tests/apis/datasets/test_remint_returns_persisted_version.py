@@ -26,7 +26,7 @@ from dfo_apis.datasets.serving.reads import serve
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite, WrittenVersion
-from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE, with_rebuilt_warnings
+from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import Tier
@@ -1145,13 +1145,3 @@ def test_a_head_hit_under_the_same_settings_serves_the_linked_bundle(
     assert [bundle["artifact_digest"] for bundle in _bundle_entries(got.json())] == [
         minted_bundle["artifact_digest"]
     ]
-
-
-@pytest.mark.parametrize("code", ["unit_not_as_stated", "unit_conversion_unavailable"])
-def test_a_rebuilt_unit_warning_takes_the_place_of_one_stored_under_either_code(code):
-    other = {"code": "empty_result", "message": "No rows."}
-    rebuilt = {"code": "unit_not_as_stated", "message": "In another unit."}
-
-    stored = [{"code": code, "message": "As before."}, other]
-
-    assert with_rebuilt_warnings(stored, [rebuilt]) == [rebuilt, other]

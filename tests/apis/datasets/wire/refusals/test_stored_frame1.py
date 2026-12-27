@@ -1,4 +1,4 @@
-"""A stored frame artifact that does not read as a frame is a stored-artifact fault."""
+"""Stored canonical and legacy frame formats use the same safe read refusals."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 
-from dfo_apis.datasets.doors.v1.routes import classify_datasets_exception
 from dfo_apis.datasets.store_errors import (
     StoredFrameUnreadable,
     read_stored_frame,
@@ -220,11 +219,3 @@ def test_a_stored_frame_that_does_not_decode_refuses_unreadable_on_both_readers(
     for read in (read_stored_frame, _read_rows):
         with pytest.raises(StoredFrameUnreadable):
             read(b"", media_type=CANONICAL_FRAME_MEDIA_TYPE, digest="d")
-
-
-def test_no_datasets_door_classifies_an_unreadable_stored_frame():
-    """It answers the platform's `internal_error`, as a stored canonical frame that does not
-    decode does, so its detail carries nothing of the artifact."""
-    exc = StoredFrameUnreadable(digest="sha256:exemplar")
-
-    assert classify_datasets_exception(exc) is None

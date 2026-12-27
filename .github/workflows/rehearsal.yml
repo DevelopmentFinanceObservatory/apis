@@ -1,4 +1,4 @@
-name: Rehearse v2
+name: Rehearse the v1 rollback journey on v2
 
 on:
   push:

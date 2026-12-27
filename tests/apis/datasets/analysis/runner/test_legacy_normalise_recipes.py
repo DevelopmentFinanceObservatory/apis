@@ -14,12 +14,12 @@ from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _inner_anchored,
     _routed_after,
 )
+from tests.apis.datasets.doors.computed.test_legacy_recipe_door import _Deps as _DoorDeps
 from tests.apis.datasets.doors.computed.test_recipe_door import _AUTH_HEADERS as _DOOR_HEADERS
 from tests.apis.datasets.doors.computed.test_recipe_door import (
     _CONTENT_VERSION as _DOOR_CONTENT_VERSION,
 )
 from tests.apis.datasets.doors.computed.test_recipe_door import _SPEC_ID as _DOOR_SPEC_ID
-from tests.apis.datasets.doors.computed.test_recipe_door import _Deps as _DoorDeps
 
 
 @pytest.mark.parametrize("fence", [False, True])

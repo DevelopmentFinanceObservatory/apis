@@ -118,10 +118,11 @@ up() {
     start_server
 }
 
-# Every /v2 setting except DFO_V2_IDENTITY, which needs taxonomy files that do not ship.
+# The mixed stack keeps DFO_V2_IDENTITY off when enabling the v2 smoke settings.
 V2_SETTINGS=(
     DFO_V2_MOUNT_DATASETS DFO_V2_MOUNT_JOBS DFO_V2_MOUNT_SERVICE
     DFO_V2_KEEPING DFO_V2_LIVE_SLOT_PASS DFO_V2_DEFINITION_ROWS
+    DFO_V2_MOUNT_COMPONENTS DFO_V2_COMPONENT_WRITES DFO_V2_ANSWER_SHARES
 )
 
 smoke_v2() {

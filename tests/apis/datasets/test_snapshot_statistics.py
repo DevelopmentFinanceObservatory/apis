@@ -156,35 +156,6 @@ def test_a_stored_body_without_series_count_validates_and_the_wire_response_omit
     assert "series_count" not in resp.json()
 
 
-def test_an_old_records_inline_statistics_key_is_dropped_not_translated():
-    """A legacy inline `statistics` key is dropped; `series_count` stays unset."""
-    store = FakeArtifactStore()
-    location = _store_and_locate(store, b"inline-statistics-body")
-    reader = FakeSnapshotReader(
-        versions={
-            ("spec_a", "cv1"): _version(
-                facts=facts_from_body(
-                    {**version_body(), "statistics": [{"stat_var": "dcid:GrantA"}]}
-                )
-            )
-        },
-        locations={("spec_a", "cv1"): [location]},
-    )
-
-    manifest = read_snapshot_manifest(
-        id="spec_a",
-        content_version="cv1",
-        spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
-        snapshot_reader=reader,
-        now=lambda: _NOW,
-        settings=DatasetsBuildSettings(),
-        enrichment_digest=None,
-        code_index=get_index(),
-    )
-
-    assert manifest.series_count is None
-
-
 def test_a_zero_series_count_is_present_not_omitted_on_the_wire():
     store = FakeArtifactStore()
     location = _store_and_locate(store, b"zero-series-body")

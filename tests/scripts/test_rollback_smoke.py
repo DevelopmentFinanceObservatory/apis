@@ -1,0 +1,205 @@
+"""The rollback smoke crosses image boundaries through compatible rows and mounted routes."""
+
+from __future__ import annotations
+
+import json
+from contextlib import nullcontext
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
+
+from dfo_apis.v2.components import _withhold_search_parts
+from dfo_apis.v2.problems import install_problem_handlers
+from dfo_data_tools.indexes.binding.release import current_release
+from scripts.rollback_rehearsal_data import agent
+
+
+class OperationStore:
+    def __init__(self) -> None:
+        self.rows: dict[str, SimpleNamespace] = {}
+
+    def create(self, operation_id: str) -> str:
+        self.rows[operation_id] = SimpleNamespace(id=operation_id, state="pending")
+        return operation_id
+
+    def get(self, operation_id: str) -> SimpleNamespace | None:
+        return self.rows.get(operation_id)
+
+
+@pytest.fixture
+def rehearsal(monkeypatch, tmp_path):
+    operations = OperationStore()
+    shares: dict[str, dict] = {}
+    worker_runs: list[str] = []
+    native_health = True
+
+    def run_worker(_client, store, operation_id):
+        row = store.get(operation_id)
+        assert row is not None and row.state == "pending"
+        row.state = "done"
+        worker_runs.append(operation_id)
+        return {"id": operation_id, "status": 200, "state": "done"}
+
+    def deployed(*, stripped):
+        app = FastAPI()
+        if stripped:
+            install_problem_handlers(app)
+            if native_health:
+
+                @app.get("/v2")
+                async def health():
+                    return {"release": current_release().release_id}
+
+            @app.put(agent._SHARE_IMPORT, status_code=201)
+            async def imported(share_id: str, request: Request):
+                assert request.headers["x-dfo-principal"] == agent._IMPORT_PRINCIPAL
+                body = await request.json()
+                assert body["slots"] == []
+                assert body["write_token_sha256"] is None
+                assert body["owner"] is None
+                shares[share_id] = {
+                    "id": share_id,
+                    "kind": body["kind"],
+                    "mode": body["mode"],
+                    "payload": body["payload"],
+                }
+                return {"id": share_id, "imported": True}
+
+            @app.get(agent._PRIVATE_SHARE + "/{share_id}")
+            async def native_read(share_id: str, request: Request):
+                assert request.headers["x-dfo-principal"] == agent._READ_PRINCIPAL
+                document = dict(shares[share_id])
+                _withhold_search_parts(document, withdrawn=lambda _refs: set())
+                return document
+        else:
+
+            async def historical_health():
+                return {"ok": True}
+
+            for _method, path, _status in agent.REQUESTS:
+                app.add_api_route(path, historical_health, methods=["GET"])
+
+            @app.get("/api/datasets/operations/{operation_id}")
+            async def operation(operation_id: str):
+                assert operations.get(operation_id) is not None
+                return JSONResponse({"code": "operation_not_found"}, status_code=404)
+
+            @app.post(agent._PUBLIC_SHARE, status_code=201)
+            async def historical_write(request: Request):
+                assert request.headers["x-forwarded-for"] == agent.CLIENT
+                body = await request.json()
+                assert body == agent.SHARE_BODY
+                share_id = f"old{len(shares):05d}"
+                shares[share_id] = {
+                    "id": share_id,
+                    "kind": "search",
+                    "mode": "snapshot",
+                    "payload": body["payload"],
+                }
+                return {"id": share_id}
+
+            @app.get(agent._PUBLIC_SHARE + "/{share_id}")
+            async def historical_read(share_id: str):
+                return {"payload": shares[share_id]["payload"]}
+
+        return TestClient(app)
+
+    monkeypatch.setattr(agent, "bound_inputs", nullcontext)
+    monkeypatch.setattr(agent, "operation_store", lambda: operations)
+    monkeypatch.setattr(agent, "worker_client", lambda _store: nullcontext())
+    monkeypatch.setattr(agent, "run_operation", run_worker)
+    monkeypatch.setattr(agent, "create_sweep", lambda store, stamp: store.create(stamp))
+    monkeypatch.setattr(agent, "deployed_client", deployed)
+    monkeypatch.setattr("dfo_apis.presentation.store.ids.mint_share_id", lambda: "native01")
+
+    def smoke(tree, *, health=True):
+        nonlocal native_health
+        native_health = health
+        monkeypatch.setattr(
+            agent, "find_spec", lambda _module: None if tree == "head" else object()
+        )
+        return agent.smoke(tmp_path / "state.json", tree)
+
+    return smoke, operations, shares, worker_runs
+
+
+def test_stripped_and_historical_rounds_share_rows_both_ways(rehearsal, capsys):
+    smoke, operations, shares, worker_runs = rehearsal
+
+    assert smoke("previous") == 0
+    historical = json.loads(capsys.readouterr().out)
+    assert historical["counts"] == {
+        "requests": 9,
+        "operations_finished": 1,
+        "operations_of_other_trees": 0,
+        "operations_polled": 2,
+        "shares_written": 1,
+        "shares_read": 1,
+        "shares_of_other_trees": 0,
+    }
+
+    assert smoke("head") == 0
+    native = json.loads(capsys.readouterr().out)
+    assert native["counts"]["operations_of_other_trees"] == 1
+    assert native["counts"]["operations_polled"] == 4
+    assert native["counts"]["shares_of_other_trees"] == 1
+
+    assert smoke("previous") == 0
+    rollback = json.loads(capsys.readouterr().out)
+    assert rollback["counts"]["operations_of_other_trees"] == 1
+    assert rollback["counts"]["shares_of_other_trees"] == 1
+    assert shares["native01"]["payload"] == agent.SHARE_BODY["payload"]
+    assert operations.rows["rehearsal-head-2-handoff"].state == "done"
+    assert worker_runs.count("rehearsal-head-2-handoff") == 1
+
+
+def test_stripped_health_route_must_answer_even_when_share_routes_work(rehearsal, capsys):
+    smoke, _, _, _ = rehearsal
+    assert smoke("head", health=False) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["counts"]["shares_read"] == 1
+    assert result["failures"] == ["GET /v2 answered 404, expected 200"]
+
+
+def test_stripped_surface_requires_the_real_importer_and_refuses_legacy_health():
+    app = FastAPI()
+    app.add_api_route("/api/datasets/frames/publish", lambda: None, methods=["POST"])
+    app.add_api_route(agent._SHARE_IMPORT, lambda: None, methods=["PUT"])
+    surfaces = [SimpleNamespace(router=app.router)]
+    agent._check_stripped_surfaces(surfaces)
+
+    app.add_api_route("/api/datasets/healthz", lambda: None, methods=["GET"])
+    with pytest.raises(SystemExit, match=r"still mount.*healthz"):
+        agent._check_stripped_surfaces(surfaces)
+
+    with pytest.raises(SystemExit, match=r"lack.*shares"):
+        agent._check_stripped_surfaces([])
+
+
+def test_stripped_smoke_fails_on_a_missing_historical_operation_row(rehearsal, capsys):
+    smoke, operations, _, _ = rehearsal
+    assert smoke("previous") == 0
+    capsys.readouterr()
+    del operations.rows["rehearsal-previous-1-own"]
+
+    assert smoke("head") == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["counts"]["operations_of_other_trees"] == 1
+    assert result["failures"] == ["operation rehearsal-previous-1-own is missing, expected done"]
+
+
+def test_stripped_smoke_fails_on_a_historical_payload_without_saved_parts(rehearsal, capsys):
+    smoke, _, shares, _ = rehearsal
+    assert smoke("previous") == 0
+    capsys.readouterr()
+    shares["old00000"]["payload"] = {"query": "rollback rehearsal"}
+
+    assert smoke("head") == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["counts"]["shares_read"] == 1
+    assert result["failures"] == [
+        "GET /internal/presentation/shares/old00000 answered 404, expected 200"
+    ]
