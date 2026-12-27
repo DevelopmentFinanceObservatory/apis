@@ -13,7 +13,12 @@ from dfo_apis.datasets.analysis.builds import stored_inputs
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion
 from dfo_apis.datasets.analysis.runner.requests import AnalysisTooLarge
-from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES, DAC1, DAC2A
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    COMPOSITES,
+    DAC1,
+    DAC2A,
+    DAC2A_BILATERAL,
+)
 from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
@@ -140,6 +145,7 @@ def test_a_lineage_budget_refuses_before_reading_the_level(store):
         (_CRS, "USD", _PER_HEAD, 2, {"provider": "country/FRA", "recipient": None}),
         (DAC2A, "USD", _PER_HEAD, 2, {"recipient": None}),
         (DAC2A, "USD", _PER_HEAD, 1, {}),
+        (DAC2A_BILATERAL, "USD", _PER_HEAD, 2, {"recipient": None}),
         (DAC1, "USD", _PER_HEAD, 2, {"provider": "country/FRA"}),
         (DAC2A, "USD", {"stat_type": "measuredValue"}, 2, {}),
         (DAC2A, None, {}, 2, {}),
@@ -151,6 +157,7 @@ def test_a_lineage_budget_refuses_before_reading_the_level(store):
         "denominator-of-no-declared-side",
         "per-head-of-the-recipient",
         "per-head-of-one-recipient",
+        "per-head-through-a-composite",
         "per-head-of-the-provider",
         "amount",
         "unknown",
@@ -172,6 +179,12 @@ def test_the_lines_of_a_version_say_by_which_parties_its_ratios_differ(
                 "facets": [
                     {"axis": "unit", "ref": unit},
                     {"axis": "provenance", "ref": dataset},
+                ],
+                "components": [
+                    {"role": part.role, "provenance": part.dataset}
+                    for composite in COMPOSITES
+                    if composite.provenance == dataset
+                    for part in composite.components
                 ],
             },
             "output_profile": {
