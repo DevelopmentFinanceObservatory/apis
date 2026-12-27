@@ -50,6 +50,8 @@ from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow, WholeMarker
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
@@ -360,6 +362,13 @@ class TestBuildFields:
         assert fields[gdp]["label"] == "GDP (constant 2015 US$)"
         # `/api` reads the same cache.
         assert enrichment.lookup([gdp])[gdp]["label"] == "GDP (constant 2010 US$)"
+
+    def test_a_composite_source_which_the_graph_lacks_has_its_declared_name(self):
+        graph = _NamesGraph({}, {})
+
+        fields = read_build_fields(EnrichmentLookup(graph), [DAC2A_BILATERAL], deadline=None)  # ty: ignore[invalid-argument-type]
+
+        assert fields[DAC2A_BILATERAL]["label"] == DECLARED_COMPOSITES[DAC2A_BILATERAL].label
 
     def test_a_graph_that_names_every_node_is_read_once(self):
         graph = _NamesGraph({"country/KEN": ("Kenya",)}, GraphReadError("unread"))
