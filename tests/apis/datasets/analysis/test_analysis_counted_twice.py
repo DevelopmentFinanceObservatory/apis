@@ -1856,3 +1856,75 @@ def test_a_figure_with_what_its_donor_pays_the_eu_institutions_beside_their_own(
 
     assert (found and found.funded) == funded
     assert not funded or (found.donors, found.refs) == ((donor, _EU_DONOR), ())
+
+
+_FCDO, _UNDER_FCDO, _DEFRA = "ForeignCommonwealthAndDevelopmentOffice", "UnderTheFCDO", "DEFRA"
+_IATI_DATA = "dataset/InternationalAidTransparencyInitiative"
+_CRS_DATA = "provenance/OECDCreditorReportingSystem"
+
+
+@pytest.fixture
+def with_agencies(every_series, monkeypatch) -> CodeIndex:
+    """The index with two ministries under the United Kingdom, and an agency under one of them."""
+    office = every_series.parties[_FCDO]
+    parents = {_FCDO: _UK, _DEFRA: _UK, _UNDER_FCDO: _FCDO}
+    under = {
+        ref: dataclasses.replace(office, dcid=ref, parent=parent) for ref, parent in parents.items()
+    }
+    monkeypatch.setattr(every_series, "parties", {**every_series.parties, **under})
+    return every_series
+
+
+@pytest.mark.parametrize("theirs", [_HEALTH, _GROSS_ODA], ids=["one-series", "a-wider-series"])
+@pytest.mark.parametrize(
+    ("one", "other", "warned"),
+    [
+        ((_FCDO, _IATI_DATA), (_UK, _CRS_DATA), True),
+        ((_UNDER_FCDO, _IATI_DATA), (_UK, _CRS_DATA), True),
+        ((_UNDER_FCDO, _IATI_DATA), (_FCDO, _CRS_DATA), True),
+        ((_FCDO, _IATI_DATA), (_DAC, _CRS_DATA), True),
+        ((_UNDER_FCDO, _IATI_DATA), (_DAC, _CRS_DATA), True),
+        ((_FCDO, _IATI_DATA), (_UK, None), True),
+        ((_UNDER_FCDO, _IATI_DATA), (_FCDO, _IATI_DATA), False),
+        ((_FRANCE, _CRS_DATA), (_GERMANY, _CRS_DATA), False),
+        ((_FCDO, _IATI_DATA), (_FRANCE, _CRS_DATA), False),
+        ((_FCDO, _IATI_DATA), (_DEFRA, _CRS_DATA), False),
+    ],
+    ids=[
+        "its-country",
+        "its-country-two-levels-up",
+        "the-agency-above",
+        "a-total-with-its-country",
+        "a-total-with-its-country-two-levels-up",
+        "a-dataset-not-named",
+        "the-agency-above-in-one-dataset",
+        "two-countries",
+        "another-country",
+        "another-agency-of-its-country",
+    ],
+)
+def test_an_agency_beside_what_it_is_a_part_of_may_be_counted_twice(
+    one, other, warned, theirs, with_agencies
+):
+    rows = pa.array([0], pa.int32())
+    parts = []
+    for series, (donor, source_data) in ((_HEALTH, one), (theirs, other)):
+        cells = {
+            "stat_var": f"dcid:{series}",
+            "time_period": "2021",
+            "financingProvider": donor,
+            "financingRecipient": _KENYA,
+            "provenance": source_data,
+        }
+        source = pa.table({name: pa.array([cell], pa.string()) for name, cell in cells.items()})
+        parts.append(CountedRows(source=source, rows=rows, values=rows, sides=rows))
+    added, known = Amounts(parts=tuple(parts)), _knowing_series(with_agencies)
+
+    checked = amounts.counted_twice(added, memberships=known)
+    found = checked.found
+
+    assert checked.cut is None
+    assert (found and set(found.refs)) == ({one[0], other[0]} if warned else None)
+    assert found is None or (found.certain, found.member) == (False, None)
+    unrelated = dataclasses.replace(known, series=None)
+    assert amounts.counted_twice(added, memberships=unrelated) == Checked()

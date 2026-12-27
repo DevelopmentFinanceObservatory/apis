@@ -17,7 +17,7 @@ import pyarrow as pa
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 
-from dfo_analysis_engine.kernel.party_totals import PartyCells, PartyMembers
+from dfo_analysis_engine.kernel.party_totals import PartOf, PartyCells, PartyMembers
 
 
 @dataclass(frozen=True, slots=True)
@@ -532,7 +532,8 @@ class SeriesFacts:
     `gives_bilaterally` the donors for which a fact of bilateral aid refuses
     (`SeriesRelated.bilateral`). `funds` tells the donors that pay for what another gives, and
     `counts_payment` the amounts that surely have the payment and what is made of it.
-    `at_one_date` tells the variables whose years do not add up.
+    `at_one_date` tells the variables whose years do not add up. `part_of` tells the parties that a
+    party is a part of, as an agency is of its country.
 
     None has a default, since a check without one of them would find less and say nothing of it."""
 
@@ -544,6 +545,7 @@ class SeriesFacts:
     funds: Funds
     counts_payment: CountsPayment
     at_one_date: HeldAtOneDate
+    part_of: PartOf
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -553,8 +555,9 @@ class Memberships:
     `party`, what two of them share in a period (`shared_in`) and what others leave of it
     (`left_over`, whose reads for many members `ahead` makes as one), which parties `may_meet`, and
     the `variables` a root's `stat_var` cell adds up. `series` is what is known of those variables.
-    With `None`, two amounts of different ones share nothing, the years of each add up, and no share
-    is compared with its whole. Two places or parties refuse a share only where each is `single`.
+    With `None`, two amounts of different ones share nothing, nor do those of an agency and its
+    country, the years of each add up, and no share is compared with its whole. Two places or
+    parties refuse a share only where each is `single`.
     `inside` tells the parties of a total whose members are not declared.
     `failed` is called where a check cannot be made. `spent` says that the time of the check, which
     starts when it is first asked, is over. `stored` gives what the values of a root add up.
