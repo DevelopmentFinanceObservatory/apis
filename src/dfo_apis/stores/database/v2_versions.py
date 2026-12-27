@@ -1094,12 +1094,6 @@ def mark_stale_where_latest(tx: Transaction, version_ids: Sequence[str]) -> list
     return dataset_ids
 
 
-def withdrawn_version_ids(tx: Transaction) -> list[str]:
-    """The `cv_` of every withdrawal, sorted. A withdrawal outlives its version row."""
-    rows = tx.fetch_all("SELECT version_id FROM datasets.withdrawal ORDER BY version_id")
-    return [cast(str, row["version_id"]) for row in rows]
-
-
 def _clean_latest(column: str) -> str:
     """A SQL condition true when the dataset whose id is in `column` has a current version that
     is not withdrawn."""
@@ -1933,18 +1927,6 @@ HELD_OR_KEPT = (
 """SQL over `datasets.v2_version v`: the version has a `kept_at` or any `hold` row, live or
 released. A released hold stays as a row, so once a version has had a hold this stays true, and
 a holder may have stored the version's id."""
-
-
-def held_or_kept_versions(tx: Transaction, *, limit: int) -> tuple[int, list[str]]:
-    """How many versions have a `kept_at` or any `hold` row (`HELD_OR_KEPT`), and the first
-    `limit` of their ids in id order."""
-    rows = tx.fetch_all(
-        "SELECT v.id, count(*) OVER () AS total FROM datasets.v2_version v "
-        f"WHERE {HELD_OR_KEPT} ORDER BY v.id LIMIT %s",
-        (limit,),
-    )
-    total = cast(int, rows[0]["total"]) if rows else 0
-    return total, [cast(str, row["id"]) for row in rows]
 
 
 def kept_checks(tx: Transaction, *, rules: int) -> list[str]:

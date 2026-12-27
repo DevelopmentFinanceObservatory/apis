@@ -52,7 +52,6 @@ from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.caller import current_delivery_identity
 
 if TYPE_CHECKING:
-    from dfo_apis.datasets.analysis.derived import DerivedFile
     from dfo_apis.datasets.models.manifest import Manifest
     from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation, StoredVersion
 
@@ -262,16 +261,16 @@ def record_derived_manifest(*, spec_id: str, content_version: str) -> None:
 
 
 @_never_raises
-def record_derived_file(*, spec_id: str, content_version: str, file: DerivedFile) -> None:
-    """Record the derived frame `spec_id` (an `ops_` id) at `content_version`, served whole as
-    `file`. `rows_available` is the file's data rows, the rows it serves."""
+def record_derived_file(*, spec_id: str, content_version: str, rows: int) -> None:
+    """Record the derived frame `spec_id` (an `ops_` id) at `content_version`, served whole.
+    `rows_available` is the file's data rows, the rows it serves."""
     delivery = _current.get()
     if delivery is None:
         return
     delivery.spec_id = spec_id
     delivery.content_version = content_version
-    delivery.rows_available = file.rows
-    delivery.rows_served = file.rows
+    delivery.rows_available = rows
+    delivery.rows_served = rows
 
 
 @_never_raises

@@ -98,8 +98,8 @@ from dfo_data_tools.description.records.steps import (
     VersionRef,
 )
 
-_OPS_SPEC_ID_PATTERN = r"^ops_[0-9a-f]{6,64}$"
-_OCV_CONTENT_VERSION_PATTERN = r"^ocv_[0-9a-f]{6,64}$"
+OPS_SPEC_ID_PATTERN = r"^ops_[0-9a-f]{6,64}$"
+OCV_CONTENT_VERSION_PATTERN = r"^ocv_[0-9a-f]{6,64}$"
 _INPUT_CONTENT_VERSION_PATTERN = r"^(?:cv_[0-9a-f]{32}|ocv_[0-9a-f]{6,64})$"
 
 MAX_INPUT_CONTENT_VERSIONS = 256
@@ -109,8 +109,6 @@ MAX_UNIT_ENTRIES = 4
 MAX_COMPOSED_UNIT_ENTRIES = 2
 MAX_UNIT_STAT_VAR_CHARS = 200
 CATALOGUE_UNIT_BASE_YEARS = range(1900, 2101)
-OpsSpecId = Annotated[str, Field(pattern=_OPS_SPEC_ID_PATTERN)]
-OcvContentVersion = Annotated[str, Field(pattern=_OCV_CONTENT_VERSION_PATTERN)]
 
 _COMPOSED_UNIT_KEYS = frozenset({"numerator", "denominator"})
 _STAT_VAR_PART_KEY = "stat_var"
@@ -426,11 +424,11 @@ class PublishFrameRequest(BaseModel):
     )
 
     spec_id: str = Field(
-        pattern=_OPS_SPEC_ID_PATTERN,
+        pattern=OPS_SPEC_ID_PATTERN,
         description="the derived frame's own op-spec hash id, ops_-prefixed",
     )
     content_version: str = Field(
-        pattern=_OCV_CONTENT_VERSION_PATTERN,
+        pattern=OCV_CONTENT_VERSION_PATTERN,
         description="the derived frame's own toolkit content version, ocv_-prefixed",
     )
     role_keys: list[Annotated[str, Field(max_length=MAX_CELL_CHARS)]] = Field(

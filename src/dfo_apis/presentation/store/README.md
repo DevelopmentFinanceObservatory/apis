@@ -139,7 +139,7 @@ Write operations follow a set sequence:
 - `delete_share(share_id)` sets `deleted_at`.
 - `read_share(share_id)` returns the `ShareRecord` at its latest revision, with its slots and stored token digest.
 
-A share id with no row, or a taken-down one, raises `ShareNotFound` from every method. `dfo_apis.presentation.shares.door` compares the presented token with `ShareRecord.write_token_sha256`. Driver failures become `PresentationStoreUnavailable`.
+A share id with no row, or a taken-down one, raises `ShareNotFound` from every method. `dfo_apis.presentation.doors.shares` compares the presented token with `ShareRecord.write_token_sha256`. Driver failures become `PresentationStoreUnavailable`.
 
 ### Frame store operations
 

@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
+from dfo_analysis_engine.spec.recipe import pair
 from dfo_apis.datasets.admission.admission import (
     bound_release_served,
     keying_holds_no_bytes,
@@ -44,10 +45,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootRenderingUnreadable,
     SeveralMembers,
 )
-from dfo_apis.datasets.analysis.runner.verification import (
-    AnchorRequest,
-    parsed_populations,
-)
+from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
+from dfo_apis.datasets.analysis.runner.verification import Verification
 from dfo_apis.datasets.doors.computed.analysis import (
     ANALYSIS_PATH,
     ANCHOR_PATH,
@@ -64,7 +63,6 @@ from dfo_apis.datasets.doors.computed.analysis import (
     CallerShares,
     Keyed,
     Reservations,
-    RunningAnalyses,
     SettlePlaces,
     admit_verify,
     analysis_bounds,
@@ -84,6 +82,10 @@ from dfo_apis.datasets.doors.computed.analysis import (
     refused_response,
     unsettled_pending,
     wants_summary,
+)
+from dfo_apis.datasets.doors.computed.anchor import (
+    AnchorRequest,
+    parsed_populations,
 )
 from dfo_apis.datasets.doors.examples import ANALYSIS_BODY, ANCHOR_BODY
 from dfo_apis.datasets.doors.headers import NO_STORE_HEADERS
@@ -113,6 +115,39 @@ __all__ = [
 ]
 
 
+def _verification_body(verification: Verification) -> dict[str, Any]:
+    """The 200 body of `POST /api/datasets/analysis` with `verify` set
+    (`doors.analysis.AnalysisVerified`)."""
+    return {
+        "status": "verified",
+        "outcome": verification.outcome,
+        "frame": None if verification.frame is None else pair(verification.frame),
+        "frame_content_version": verification.frame_content_version,
+        "output_digest": verification.output_digest,
+        "stored": None if verification.stored is None else pair(verification.stored),
+        "stored_frame_content_version": verification.stored_frame_content_version,
+        "stored_output_digest": verification.stored_output_digest,
+        "stored_execution_identity": verification.stored_execution_identity,
+        "execution_identity": verification.execution_identity,
+        "refusal_code": verification.refusal_code,
+        "refusal_reason": verification.refusal_reason,
+        "unavailable_roots": [
+            {
+                "spec_id": root.spec_id,
+                "content_version": root.content_version,
+                "code": root.code,
+                "reason": root.reason,
+                **({} if root.fix is None else {"fix": dict(root.fix)}),
+            }
+            for root in verification.unavailable_roots
+        ],
+        "unproven_roots": [
+            {"spec_id": spec_id, "content_version": content_version}
+            for spec_id, content_version in verification.unproven_roots
+        ],
+    }
+
+
 def verify_job(
     *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
 ) -> dict[str, Any]:
@@ -121,7 +156,7 @@ def verify_job(
         verification = verify_request(deps=deps, current=current, body=body, trace_id=trace_id)
     except MintBackpressure:
         raise AnalysisBackpressure() from None
-    return AnalysisVerified.model_validate(verification.body()).model_dump(mode="json")
+    return AnalysisVerified.model_validate(_verification_body(verification)).model_dump(mode="json")
 
 
 def key_job(

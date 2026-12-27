@@ -1,6 +1,6 @@
 """The newest frame a live share slot's card can draw, asked of the Datasets surface in process.
 
-A live slot's data read (`dfo_apis.presentation.shares.door`) asks `NewestFrames.newest` for the
+A live slot's data read (`dfo_apis.presentation.doors.shares`) asks `NewestFrames.newest` for the
 frame of the newest data in place of the frame its card revision is stored on, once the slot's
 last check is due (`dfo_apis.presentation.shares.slots`):
 

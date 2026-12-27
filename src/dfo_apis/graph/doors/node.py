@@ -10,6 +10,7 @@ from fastapi import APIRouter, Body, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from dfo_apis.graph.config import GRAPH_NODE_TIMEOUT_SECONDS
+from dfo_apis.graph.doors import routing
 from dfo_apis.graph.doors.context import request_runtime
 from dfo_apis.graph.nodes.node_models import (
     NodeResponse,
@@ -28,7 +29,6 @@ from dfo_apis.graph.operations.resolve import ResolveFailure, resolve_failure
 from dfo_apis.graph.reads.deps import (
     GraphDepsDep,
 )
-from dfo_apis.graph.wire import routing
 from dfo_apis.graph.wire.openapi_examples import AS_OF, NODE_DCID, NODES_BODY
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index

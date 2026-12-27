@@ -14,8 +14,8 @@ from typing import cast
 from fastapi import APIRouter, FastAPI
 from fastapi.responses import JSONResponse
 
+from dfo_apis.presentation.doors.models import ReleaseDocumentResponse
 from dfo_apis.presentation.reads.release import release_document
-from dfo_apis.presentation.wire.models import ReleaseDocumentResponse
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import ReleaseRegistry
 from dfo_data_tools.platform.web.doors import DoorContribution

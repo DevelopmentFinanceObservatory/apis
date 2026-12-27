@@ -78,6 +78,11 @@ from dfo_apis.presentation.doors.component_data import (
     add_component_data_route,
     classify_component_data_exception,
 )
+from dfo_apis.presentation.doors.models import (
+    ComponentReadResponse,
+    CreateReplyResponse,
+    WriteReplyResponse,
+)
 from dfo_apis.presentation.doors.render import (
     RENDER_EXCEPTION_EXEMPLARS,
     RENDER_EXCEPTION_TYPES,
@@ -113,11 +118,6 @@ from dfo_apis.presentation.wire.drawing_refusal import (
     classify_components_exception as classify_components_exception,
 )
 from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER as WRITE_TOKEN_HEADER
-from dfo_apis.presentation.wire.models import (
-    ComponentReadResponse,
-    CreateReplyResponse,
-    WriteReplyResponse,
-)
 from dfo_apis.presentation.wire.openapi_examples import (
     CREATE_COMPONENT_BODY,
     REVISE_COMPONENT_BODY,

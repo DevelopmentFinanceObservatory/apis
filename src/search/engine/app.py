@@ -29,7 +29,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping
+from collections.abc import AsyncGenerator, Callable, Generator, Mapping
 from concurrent.futures import Future
 from contextlib import (
     AbstractContextManager,
@@ -38,12 +38,9 @@ from contextlib import (
     asynccontextmanager,
     contextmanager,
 )
-from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
-from fastapi.routing import APIRoute
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
@@ -54,10 +51,6 @@ from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-)
-from dfo_apis.search.models.stated_scope import (
-    StatedScopeRequest,
-    StatedScopeResponse,
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
@@ -86,7 +79,6 @@ from dfo_apis.search.runtime.errors import (
 from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
-from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -181,7 +173,6 @@ from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
-from search.engine.stated_scopes import read_scopes
 from search.engine.withheld_figures import WithdrawnReader
 
 logger = logging.getLogger(__name__)
@@ -219,40 +210,6 @@ def search_documents() -> SearchDocuments:
     capabilities(get_index())
     return SearchDocuments(
         schema=freeze_public_json(schema_payload(), max_age=300), capabilities=capabilities
-    )
-
-
-STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
-
-
-def _stated_scope_route_class(admits: Callable[[Request], bool]) -> type[APIRoute]:
-    """A route class that answers a caller `admits` refuses with the `/v2` `forbidden`
-    problem, before FastAPI reads the body."""
-
-    class _FirstPartyRoute(APIRoute):
-        def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-            handler = super().get_route_handler()
-
-            async def check_then_handle(request: Request) -> Response:
-                if not admits(request):
-                    return problem_response(
-                        "forbidden", detail="This caller may not use this operation."
-                    )
-                return await handler(request)
-
-            return check_then_handle
-
-    return _FirstPartyRoute
-
-
-def read_stated_scopes_first_party(
-    body: StatedScopeRequest,
-) -> JSONResponse:
-    """`read_stated_scopes` for a first-party caller, with the same readings
-    answered `no-store`. The route admits only the callers `search_surface`'s `stated_scope_admits` accepts."""
-    return JSONResponse(
-        read_scopes(body).model_dump(mode="json"),
-        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -1008,7 +965,7 @@ def search_surface(
 
     `stated_scope_admits` registers the first-party stated-scope read at
     `STATED_SCOPE_FIRST_PARTY_PATH` and says which callers may use it. Without it the path
-    does not exist. This route can run with the legacy doors disabled.
+    does not exist. Only the legacy router serves this path.
 
     With `first_search`, the lifespan resolves one fixed question before the app serves
     (`_run_first_search`), unless the graph did not answer at startup.
@@ -1109,17 +1066,7 @@ def search_surface(
     if with_doors:
         from search.engine.v1.routes import add_routes
 
-        add_routes(router)
-
-    if stated_scope_admits is not None:
-        router.add_api_route(
-            STATED_SCOPE_FIRST_PARTY_PATH,
-            read_stated_scopes_first_party,
-            methods=["POST"],
-            response_model=StatedScopeResponse,
-            include_in_schema=False,
-            route_class_override=_stated_scope_route_class(stated_scope_admits),
-        )
+        add_routes(router, stated_scope_admits=stated_scope_admits)
 
     return Surface(
         name="search",

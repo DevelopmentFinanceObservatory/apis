@@ -219,7 +219,7 @@ def _as_of(value: str | None) -> date | None:
 
 
 def _node_id(value: str, parameter: str) -> None:
-    if len(value) > routing.DCID_MAX_LENGTH or not re.fullmatch(routing.DcidConvertor.regex, value):
+    if len(value) > routing.DCID_MAX_LENGTH or not re.fullmatch(routing.DCID_PATTERN, value):
         raise _invalid(
             parameter, f"Use a graph id of at most {routing.DCID_MAX_LENGTH} characters."
         )

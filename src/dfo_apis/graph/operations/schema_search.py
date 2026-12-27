@@ -2,7 +2,7 @@
 
 The legs run at once, each until `SCHEMA_SEARCH_LEG_SECONDS` from the request's start:
 
-- `dcid`: a query in dcid syntax (`dfo_apis.graph.wire.routing.DcidConvertor.regex`) is read as a whole
+- `dcid`: a query in dcid syntax (`dfo_apis.graph.wire.routing.DCID_PATTERN`) is read as a whole
   dcid from the node view's readers, as `GET /api/graph/schema/node/{dcid}` reads it: a UN
   id from the UN deployment, any other from the mixer and, when the mixer does not have it,
   from the UN deployment. The UN deployment is read only with `un=1` and the UN origin served.
@@ -81,7 +81,7 @@ from dfo_apis.graph.schema.schema_models import (
     SchemaSearchHit,
     SearchSource,
 )
-from dfo_apis.graph.wire.routing import DcidConvertor
+from dfo_apis.graph.wire.routing import DCID_PATTERN
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
@@ -133,7 +133,7 @@ _STATVAR = "StatisticalVariable"
 _HIT_PROPERTIES = ("name", "typeOf")
 _TYPE_OF = "typeOf"
 _RATE_LIMITED = 429
-_DCID = re.compile(DcidConvertor.regex)
+_DCID = re.compile(DCID_PATTERN)
 
 # The failures a leg meets in normal running, logged without a traceback. Anything else is a
 # fault in this code or a malformed answer, logged with one.

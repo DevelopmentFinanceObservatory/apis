@@ -438,15 +438,6 @@ def facet_admitted(
     return all(af.predicate(stub) for af in facet_filter.values())
 
 
-def facet_candidate_filter(
-    facet_filter: Mapping[str, FacetAxisFilter] | None,
-) -> Callable[[Facet], bool] | None:
-    """`facet_admitted` as a materialise `candidate_filter`, or None with no filter."""
-    if not facet_filter:
-        return None
-    return lambda facet: facet_admitted(facet_filter, facet)
-
-
 def narrow_facets_to_filter(
     facets: list[Facet], facet_filter: Mapping[str, FacetAxisFilter] | None
 ) -> list[Facet]:

@@ -830,10 +830,6 @@ def party_lookup(index: CodeIndex) -> tuple[TokenLookup[str], int]:
     return cached
 
 
-def row_key(row: MatchableRow) -> list[str]:
-    return [row_system(row), row.dcid]
-
-
 # Words that leave a slot noun meaning the slot itself: "the flows", "flows of aid".
 _SLOT_NOUN_FILLER_WORDS = frozenset({"a", "an", "the", "of"})
 

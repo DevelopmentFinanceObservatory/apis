@@ -30,7 +30,7 @@ grows with the request's select, window or intent, so a changed request fits.
 `CODE_RETRY_MODE` mirrors the release manifest. Each problem body states the mode for its
 occurrence as `retry_mode` (`dfo_apis.presentation.wire.refusals.retry_mode`).
 
-The shares door (`dfo_apis.presentation.shares.door`) serves `SHARE_CODE_CATALOGUE` beside these:
+The shares door (`dfo_apis.presentation.doors.shares`) serves `SHARE_CODE_CATALOGUE` beside these:
 `write_token_required`, `write_token_invalid` and `share_import_not_permitted` at 403,
 `share_not_replaceable`, `share_id_taken` and `version_required` at 409, `payload_too_large` at 413, and on a slot read
 naming a frame `frame_not_served` at 404, which also answers a read naming a card removed from the slot, and `frame_expired` at 410, none retryable. A card create or revise and a share create refuse

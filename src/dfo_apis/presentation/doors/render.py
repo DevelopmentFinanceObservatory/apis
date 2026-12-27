@@ -81,9 +81,9 @@ from dfo_apis.datasets.doors.minting.refresh import (
 )
 from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
 from dfo_apis.presentation.doors.component_data import COMPONENT_DATA_MEDIA_TYPES
+from dfo_apis.presentation.doors.models import ComponentReadResponse
 from dfo_apis.presentation.reads.retention import stated_retention
 from dfo_apis.presentation.wire.codes import replay_retryable, retryable_for
-from dfo_apis.presentation.wire.models import ComponentReadResponse
 from dfo_apis.presentation.wire.openapi_examples import (
     BUNDLE,
     CONTENT_VERSION,

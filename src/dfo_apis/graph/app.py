@@ -69,10 +69,6 @@ from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import FastAPI
 
-from dfo_apis.graph.capability.codes import GRAPH_CODE_CATALOGUE
-from dfo_apis.graph.capability.health import build_health_door
-from dfo_apis.graph.capability.json_schema import build_json_schema_door
-from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
 from dfo_apis.graph.config import (
     GRAPH_NODE_POOL_SIZE,
     GRAPH_NODE_TIMEOUT_SECONDS,
@@ -188,6 +184,8 @@ from dfo_data_tools.platform.generation.shared import release_shared as release_
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
+from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
+from dfo_data_tools.platform.wire.codes import CodeCatalogue
 from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
 from dfo_data_tools.release.format import Manifest
 from dfo_data_tools.release.serving.service import Release, ReleaseService, get_release_service
@@ -255,7 +253,7 @@ def graph_surface(
     deps_cell: GraphDepsCell | None = None,
     read_observations: ObservationRead | None = None,
 ) -> Surface:
-    """Build the Graph surface.
+    """Build the Graph surface. `with_doors=False` keeps the lifecycle for the native routes.
 
     With warm startup, the deployed app sets `cold_on_mixer_mismatch` so a revision
     change or unknown token defers warming without loading stale documents. Standalone
@@ -287,7 +285,13 @@ def graph_surface(
     release = get_release_service()
     resolved_coverage = coverage if coverage is not None else get_coverage_service()
     doors: tuple[DoorContribution, ...] = ()
+    codes: CodeCatalogue = {}
+    capability_version = PLATFORM_CAPABILITY_VERSION
     if with_doors:
+        from dfo_apis.graph.capability.codes import GRAPH_CODE_CATALOGUE
+        from dfo_apis.graph.capability.health import build_health_door
+        from dfo_apis.graph.capability.json_schema import build_json_schema_door
+        from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
         from dfo_apis.graph.doors.members import build_members_door
         from dfo_apis.graph.doors.node import build_node_door
         from dfo_apis.graph.doors.resolve import build_resolve_door
@@ -296,6 +300,8 @@ def graph_surface(
         from dfo_apis.graph.doors.sources import build_sources_door
         from dfo_apis.graph.doors.variables import build_variables_door
 
+        codes = GRAPH_CODE_CATALOGUE
+        capability_version = GRAPH_CAPABILITY_VERSION
         # Distinct literal prefixes keep documentation and node routes disjoint. The members
         # route goes ahead of the node route, whose dcid convertor accepts slashes and would
         # take `<dcid>/members` as one dcid. The health and node doors read the code index as
@@ -824,8 +830,8 @@ def graph_surface(
         description="Resolve names to graph nodes and read nodes, members, sources and documentation.",
         prefix="/api/graph",
         router=router,
-        capability_version=GRAPH_CAPABILITY_VERSION,
-        codes=GRAPH_CODE_CATALOGUE,
+        capability_version=capability_version,
+        codes=codes,
         classify=classify_by_door(doors, _classify_runtime_exception),
         exception_types=(
             GraphDepsNotSet,

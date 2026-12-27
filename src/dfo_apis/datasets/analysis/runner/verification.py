@@ -3,45 +3,32 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 import rfc8785
 from dfo_frame_grammar import Frame
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, JsonValue, Tag, ValidationError
 
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
-from dfo_analysis_engine.run.calls import admit
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_analysis_engine.spec.op_spec import Populations
-from dfo_analysis_engine.spec.recipe import pair
-from dfo_analysis_engine.spec.rolling import canonical_populations
 from dfo_apis.datasets.admission import pricing
-from dfo_apis.datasets.admission.ledger import ByteLedger, CapacityOverCeiling
+from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
 from dfo_apis.datasets.admission.pricing import Price
-from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
 from dfo_apis.datasets.analysis.runner.computing import (
     DEFAULT_BOUNDS,
     ComputedFacts,
     Permit,
     evaluated_frames,
-    locate_roots,
     marked,
     merge_key,
     merged_roots,
     planned_request,
-    read_roots,
     resolve,
-    resolve_roots,
     root_reads,
-    run_price,
     tree_steps,
 )
 from dfo_apis.datasets.analysis.runner.covering import with_left_out
 from dfo_apis.datasets.analysis.runner.planning import (
-    POPULATIONS,
     PlannedRoot,
     evaluation_recipe_hashes,
     roots_under,
@@ -54,7 +41,6 @@ from dfo_apis.datasets.analysis.runner.recording import (
     held_file,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
-    DEFAULT_MAX_NODES,
     ROOT_UNAVAILABLE,
     AnalysisBounds,
     AnalysisRequest,
@@ -62,14 +48,11 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisTooLarge,
     DerivedRoot,
     FrameUnavailable,
-    Latest,
     LocatedRoot,
     RenderNeeded,
     ResolvedRoot,
     RootSource,
-    SpecRoot,
     StatVarsNeeded,
-    node_kind,
     pin_fix,
 )
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
@@ -77,12 +60,9 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
 __all__ = [
     "UNPRICED",
-    "AnchorRequest",
     "UnavailableRoot",
     "Verification",
     "VerificationCharge",
-    "parsed_populations",
-    "run_anchor",
     "verify_analysis",
 ]
 
@@ -161,38 +141,6 @@ class Verification:
     refusal_reason: str | None
     unavailable_roots: tuple[UnavailableRoot, ...]
     unproven_roots: tuple[tuple[str, str], ...]
-
-    def body(self) -> dict[str, Any]:
-        """The 200 body of `POST /api/datasets/analysis` with `verify` set
-        (`doors.analysis.AnalysisVerified`)."""
-        return {
-            "status": "verified",
-            "outcome": self.outcome,
-            "frame": None if self.frame is None else pair(self.frame),
-            "frame_content_version": self.frame_content_version,
-            "output_digest": self.output_digest,
-            "stored": None if self.stored is None else pair(self.stored),
-            "stored_frame_content_version": self.stored_frame_content_version,
-            "stored_output_digest": self.stored_output_digest,
-            "stored_execution_identity": self.stored_execution_identity,
-            "execution_identity": self.execution_identity,
-            "refusal_code": self.refusal_code,
-            "refusal_reason": self.refusal_reason,
-            "unavailable_roots": [
-                {
-                    "spec_id": root.spec_id,
-                    "content_version": root.content_version,
-                    "code": root.code,
-                    "reason": root.reason,
-                    **({} if root.fix is None else {"fix": dict(root.fix)}),
-                }
-                for root in self.unavailable_roots
-            ],
-            "unproven_roots": [
-                {"spec_id": spec_id, "content_version": content_version}
-                for spec_id, content_version in self.unproven_roots
-            ],
-        }
 
 
 class Unavailable:
@@ -882,90 +830,4 @@ def verified(
         refusal_reason=None,
         unavailable_roots=(),
         unproven_roots=unproven,
-    )
-
-
-class AnchorRequest(BaseModel):
-    """`POST /api/datasets/analysis/anchor`: the roots and populations a latest period is
-    taken over."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    roots: list[
-        Annotated[
-            Annotated[SpecRoot, Tag("spec")] | Annotated[DatasetRoot, Tag("dataset")],
-            Discriminator(node_kind),
-        ]
-    ] = Field(min_length=1, max_length=DEFAULT_MAX_NODES)
-    populations: list[dict[str, JsonValue]] = Field(min_length=1)
-    latest: Latest = Field(
-        default=False,
-        description='as the analysis request\'s: false, true or "stored"',
-    )
-
-
-def parsed_populations(request: AnchorRequest) -> Populations:
-    """The populations `request`'s rolling step counts over, parsed. A door parses them before
-    it resolves any root (`run_anchor` parses them again), so a request they refuse reads no
-    head and settles none.
-
-    Raises:
-        AnalysisRefused: `op_spec_invalid`, for populations that do not parse.
-    """
-    try:
-        return POPULATIONS.validate_python(canonical_populations(request.populations))
-    except (ValidationError, ValueError, KeyError, TypeError) as exc:
-        raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail=f"populations: {exc}")) from exc
-
-
-def run_anchor(
-    request: AnchorRequest,
-    *,
-    source: RootSource,
-    bounds: AnalysisBounds = DEFAULT_BOUNDS,
-    permit: Permit = nullcontext,
-    ledger: ByteLedger | None = None,
-    trace_id: str | None = None,
-) -> tuple[ResolvedPeriods, list[ResolvedRoot]]:
-    """The latest period of `request`'s roots over its populations, storing nothing. The roots
-    are read under the root-row bound a run reads its roots under (`bounds.max_root_rows`),
-    and under `permit` of what their reads have (`run_price` of a tree of no verb), refused
-    past the cap of the caller's class on `ledger`.
-
-    Raises:
-        AnalysisRefused: `rolling_anchor_unresolved`, `rolling_grain_unsupported`, or
-            `op_spec_invalid` for populations that do not parse.
-        AnalysisPending: A root is still building.
-        AnalysisTooLarge: The roots have more than `bounds.max_root_rows` rows.
-    """
-    parsed = parsed_populations(request)
-    resolved = resolve_roots(
-        [PlannedRoot(root=root) for root in request.roots],
-        source=source,
-        latest=request.latest,
-        trace_id=trace_id,
-    )
-    located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
-    with permit(run_price({}, located, bounds=bounds, ledger=ledger)):
-        anchor = _anchor_over(parsed, resolved, located, source=source, cap=bounds.max_root_rows)
-    return anchor, resolved
-
-
-def _anchor_over(
-    populations: Populations,
-    resolved: Sequence[ResolvedRoot],
-    located: Sequence[LocatedRoot],
-    *,
-    source: RootSource,
-    cap: int,
-) -> ResolvedPeriods:
-    """The latest period of `populations` over the frames of `located`, read here under the
-    caller's reservation, so they are freed when this returns, before it is given back."""
-    frames = read_roots(located, source=source, cap=cap)
-    return latest_period(
-        populations,
-        [
-            (root.frame.spec_id, admit(frame, content_version=root.frame.content_version))
-            for root, frame in zip(resolved, frames, strict=True)
-        ],
     )

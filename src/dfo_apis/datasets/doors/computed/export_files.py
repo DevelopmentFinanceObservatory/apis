@@ -110,16 +110,16 @@ from dfo_apis.datasets.admission.retention_admission import (
     PinUnitHeld,
     PreparingCopy,
 )
-from dfo_apis.datasets.analysis.derived import (
-    DerivedFile,
-    full_recipe_citation,
-    stored_recipe_roots,
-)
+from dfo_apis.datasets.analysis.derived import stored_recipe_roots
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.roots.source import newest_spec_version
 from dfo_apis.datasets.analysis.runner.requests import AnalysisPending
 from dfo_apis.datasets.doors.computed.derived import derived_file
+from dfo_apis.datasets.doors.computed.derived_reads import (
+    DerivedFile,
+    full_recipe_citation,
+)
 from dfo_apis.datasets.doors.stored.files import (
     artifact_file_name,
     listed_file_location,

@@ -118,12 +118,6 @@ def continuation_semaphore() -> asyncio.Semaphore:
     return scope.continuation_permits
 
 
-def bounded_thread_permits() -> threading.BoundedSemaphore:
-    """Return the current request's limit on reads its worker threads run at once
-    (`RequestScope.thread_permits`)."""
-    return current_scope().thread_permits
-
-
 def create_owned_task[T](coro: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
     """Schedule and register a coroutine for a helper to return.
 

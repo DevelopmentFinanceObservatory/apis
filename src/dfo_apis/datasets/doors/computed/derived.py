@@ -74,7 +74,15 @@ from dfo_apis.datasets.admission import (
 )
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import HandedBytes, hand_over_held
-from dfo_apis.datasets.analysis.derived import (
+from dfo_apis.datasets.analysis.derived import recipe_citation
+from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
+from dfo_apis.datasets.analysis.recipes.store import RecipeReader, StoredRecipeInvalid
+from dfo_apis.datasets.analysis.runner.computing import derived_facts_stamp
+from dfo_apis.datasets.analysis.runner.requests import overlapping_reporters
+from dfo_apis.datasets.doors import (
+    routing,  # noqa: F401
+)
+from dfo_apis.datasets.doors.computed.derived_reads import (
     DerivedFile,
     DerivedFrameSource,
     DerivedReads,
@@ -82,16 +90,8 @@ from dfo_apis.datasets.analysis.derived import (
     locate_derived_frame,
     manifest_body,
     read_derived_manifest,
-    recipe_citation,
     render_derived_file,
     restore_frame_file,
-)
-from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
-from dfo_apis.datasets.analysis.recipes.store import RecipeReader, StoredRecipeInvalid
-from dfo_apis.datasets.analysis.runner.computing import derived_facts_stamp
-from dfo_apis.datasets.analysis.runner.requests import overlapping_reporters
-from dfo_apis.datasets.doors import (
-    routing,  # noqa: F401
 )
 from dfo_apis.datasets.doors.examples import (
     DerivedContentVersionPath,
@@ -716,7 +716,7 @@ class _DerivedRoutes:
                 refuse=DerivedBackpressure,
             )
             try:
-                record_derived_file(spec_id=id, content_version=content_version, file=rendered)
+                record_derived_file(spec_id=id, content_version=content_version, rows=rendered.rows)
             except BaseException:
                 release()
                 raise

@@ -15,7 +15,7 @@ or `cps_` id grants read of a draft, and the write token its create returned gra
 doors do not take any session. The two render routes of `dfo_apis.presentation.doors.render` admit the
 live-refresh principal the composition passes in, and refuse every caller when it passes none.
 A card create or revise names its caller for the card limit, and the share routes
-(`dfo_apis.presentation.shares.door`) for the share limit. A replace or delete of a share takes
+(`dfo_apis.presentation.shares.operations`) for the share limit. A replace or delete of a share takes
 its write token. The share import route admits the principal the composition's `principals`
 grants `share_import`, and refuses every caller when it passes none.
 
@@ -199,7 +199,7 @@ def presentation_surface(
             answer_shares=answer_shares,
         )
         if with_doors:
-            from dfo_apis.presentation.shares.door import share_routes
+            from dfo_apis.presentation.doors.shares import share_routes
 
             doors = (
                 *doors,

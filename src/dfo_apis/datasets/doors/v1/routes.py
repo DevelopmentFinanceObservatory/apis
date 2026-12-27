@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
 from dfo_apis.datasets.doors.computed.analysis import (
-    RunningAnalyses,
     classify_analysis_exception,
 )
 from dfo_apis.datasets.doors.computed.analysis_routes import (
