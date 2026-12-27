@@ -873,7 +873,7 @@ def test_a_recipient_s_code_is_refused_beside_another_party(
     [
         ("aid for education", "54 countries in Africa", True),
         ("aid for health", "every country in Africa", True),
-        # Not the members of Africa.
+        # Not the members of Africa, so the part refuses the words.
         ("aid for health", "10 countries in Africa", False),
         ("aid for health", "every landlocked country in Africa", False),
     ],
@@ -891,7 +891,9 @@ def test_words_that_ask_for_each_member_are_no_words_of_the_measure(
     }
     response, _ = _resolve_query(monkeypatch, f"{measure} from Germany to {words}", reply)
     (part,) = response.parts
-    assert part.variable_text == (measure if read else f"{measure} {words}")
+    assert part.variable_text == measure
+    refused = part.no_data.entity_terms if part.status == "no_data" else []
+    assert refused == ([] if read else [words])
 
 
 def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) -> None:
