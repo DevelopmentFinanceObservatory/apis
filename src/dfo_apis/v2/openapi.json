@@ -360,8 +360,10 @@
    "severity": "warn",
    "optional-params": [
     "count",
-    "examples"
-   ]
+    "examples",
+    "years"
+   ],
+   "x-years": "On a version, the years of the figures converted with a projected exchange rate or price deflator, in order. A calculation states only the years it reads of its inputs, without count and examples. Absent on an answer."
   },
   "denominator_unverified": {
    "severity": "warn"
@@ -530,6 +532,15 @@
    ],
    "x-places": "The first 20 places with figures that are served and known to differ from their publisher's own by more than 3%, each with those years in years. A calculation states only the years it reads of an input that is a dataset.",
    "x-count": "How many such places there are."
+  },
+  "years_not_final": {
+   "severity": "warn",
+   "optional-params": [
+    "partial_years",
+    "projected_years"
+   ],
+   "x-partial_years": "On a version, the years of its rows that a source has reported only in part, in order. A calculation states only the years it reads of its inputs. At least one of partial_years and projected_years is present.",
+   "x-projected_years": "The years of its rows that a source projects, in order."
   },
   "empty_result": {
    "severity": "warn"
@@ -12621,6 +12632,58 @@
        "properties": {
         "code": {
          "enum": [
+          "years_not_final"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "anyOf": [
+          {
+           "required": [
+            "partial_years"
+           ]
+          },
+          {
+           "required": [
+            "projected_years"
+           ]
+          }
+         ],
+         "properties": {
+          "partial_years": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "integer"
+           }
+          },
+          "projected_years": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "integer"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
           "combinations_missing"
          ]
         }
@@ -14400,7 +14463,7 @@
       "description": "Whether each line has one period in every version of the dataset, by its definition, as with a window of the latest year or of one year, a filter to one year, and a growth, rank or aggregate that leaves one row for a line's years. Where spans is true, the periods of two lines can differ, such as the years of their highest values. Where false, a version can hold several periods."
      },
      "values": {
-      "description": "What the values are, which says what a step may do with them. Every step may filter, join, subtract, or take the mean, the highest or the lowest of any of them. figures: amounts and counts, which a step may also add up, divide, rank, and take a relative change of. A percentage that a publisher states without a denominator reads as figures too, and a build refuses to add up its years. shares: parts of a whole, in per cent of it. A step may add them up over members within a year, and not over years. rates: one measure per another, such as aid per person, which a step may rank and take a relative change of, and not add up or divide. relative_changes: changes in proportion to the first value, which a step may do the same with, and add up over members. positions: places in a ranking, and position_changes: differences of such places, which a step may not add up, divide, rank or take a relative change of. A step that uses values as they may not be answers 422 derive_step_invalid when it is posted. A value that the client does not know reads as values that no step can add up. Absent where the definition does not say, because its shape names a variable alone or has a denominator, which a rate and a percentage both have, or because it joins values of two kinds.",
+      "description": "What the values are, which says what a step may do with them. Every step may filter, join, subtract, or take the mean, the highest or the lowest of any of them. figures: amounts and counts, which a step may also add up, divide, rank, and take a relative change of. A percentage that a publisher states without a denominator reads as figures too, and a build refuses to add it up over years, places, providers or recipients, since each has a whole of its own. Two percentages of one place may be added. shares: parts of a whole, in per cent of it. A step may add up shares of one whole over members within a year, such as each provider's share of the total, and not over years. It may not add up shares of different wholes, such as aid as a share of the GDP of each recipient, which a share step with match keyed gives over each column of its by. rates: one measure per another, such as aid per person, which a step may rank and take a relative change of, and not add up or divide. relative_changes: changes in proportion to the first value, each of a whole of its own, which a step may do the same with. positions: places in a ranking, and position_changes: differences of such places, which a step may not add up, divide, rank or take a relative change of. A step that uses values as they may not be answers 422 derive_step_invalid when it is posted. A value that the client does not know reads as values that no step can add up. Absent where the definition does not say, because its shape names a variable alone or has a denominator, which a rate and a percentage both have, or because it joins values of two kinds.",
       "anyOf": [
        {
         "type": "string",
@@ -20393,7 +20456,7 @@
        },
        "stale_reason": {
         "type": "string",
-        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), divides by a total that does not include the part (share_part_outside), puts amounts in different units, or in a unit the data does not state, into one figure (unlike_units), or adds several years of a percentage or another ratio (ratio_added_over_years). The value is for the first cause of that refusal where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (POST /v2/datasets/{id}/versions) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
+        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), divides by a total that does not include the part (share_part_outside), puts amounts in different units, or in a unit the data does not state, into one figure (unlike_units), or adds up percentages or other ratios of several years, or of different wholes such as several places (ratio_added_over_years). The value is for the first cause of that refusal where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (POST /v2/datasets/{id}/versions) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
         "enum": [
          "series_counted_twice",
          "stock_added_over_years",
