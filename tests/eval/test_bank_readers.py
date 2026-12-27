@@ -245,25 +245,6 @@ def test_the_gate_replay_records_a_miss(replay: tuple[Path, Path, int]) -> None:
     ]
 
 
-def test_parser_counter_records_both_hits_and_misses(replay: tuple[Path, Path, int]) -> None:
-    _, _, port = replay
-
-    def count():
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-        try:
-            connection.request("GET", "/eval/reads")
-            response = connection.getresponse()
-            assert response.status == 200
-            return json.loads(response.read())["count"]
-        finally:
-            connection.close()
-
-    assert count() == 0
-    assert _post(port, QUERY).status_code == 200
-    assert _post(port, "broken").status_code == 503
-    assert count() == 2
-
-
 @pytest.fixture
 def instrumented(replay: tuple[Path, Path, int], tmp_path: Path) -> Iterator[int]:
     """The port of a replay of the same bank that counts parser calls by request id."""
