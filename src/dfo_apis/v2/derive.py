@@ -56,8 +56,7 @@ in this order:
      adds ratios of different wholes (`lines.Lines.wholes`), such as shares that are each of an
      amount of their own or relative changes, with cause `composed_unit_sum_unsupported`, and a
      `share` that divides a quotient or a relative change, or divides by one, with cause
-     `quotient_of_side_unit_unsupported`. Where the definition says how, `next` divides the totals of
-     the ratios of different wholes. Whether a percentage that a dataset publishes is added over
+     `quotient_of_side_unit_unsupported`. Whether a percentage that a dataset publishes is added over
      years, places or parties, and whether values that each stand for several years are added over
      years, the build tells from the versions it reads.
    - a `rank` whose `partition_by` names a column its input lacks: cause `role_ambiguous`. One
@@ -142,11 +141,9 @@ from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, Sto
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, StepRefused, check_steps
 from dfo_apis.datasets.execution.step_refusals import (
     ratio_detail,
-    ratio_of_members,
     ratio_wholes_detail,
     ratio_years_detail,
 )
-from dfo_apis.datasets.serving.operations.jobs import DERIVE_STEPS_MAX
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import (
@@ -802,22 +799,17 @@ def _check_ratios(
             if Use.DIVIDE in barred
             else RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED
         )
-        settled = None
         if Use.ADD_YEARS in barred:
             detail = ratio_years_detail(step["as"], definition, at_one_date=at_one_date())
         elif barred == {Use.ADD_WHOLES}:
             detail = ratio_wholes_detail(step["as"], definition)
-            settled = ratio_of_members(definition, step["as"], most_steps=DERIVE_STEPS_MAX)
         else:
             detail = ratio_detail(code, step)
         raise ProblemError(
             "derive_step_invalid",
             cause=code.value,
-            detail=detail if settled is None else f"{detail} The request in next divides the sums.",
+            detail=detail,
             pointer=f"{at}/{side}",
-            next_requests=None
-            if settled is None
-            else [next_request("POST", "/v2/datasets", body={"derive": settled})],
         )
 
 

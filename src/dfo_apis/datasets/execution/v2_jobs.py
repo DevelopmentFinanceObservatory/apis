@@ -1980,11 +1980,11 @@ def step_refused_problem(
     code as its cause, or as the v2 code of a size ceiling. Its detail is in the words of
     `definition`, the `lines` of its inputs and the `labels` of what it names
     (`step_refusals.step_refusal_detail`), with the inputs whose amounts are `at_one_date`. Where
-    the definition says how to divide the totals of ratios that a step adds over years or of
-    different wholes, `next` stores the definition that does (`step_refusals.ratio_of_totals`). A
-    step whose period ends before it starts (`PeriodReversed`) is stored as the v2 problem
-    it answers, with a cause of its own and the step and its years as `params`. A sum that leaves
-    out every member (`none_left`) has the code of a step that reads no rows. A build meets no other invalid argument."""
+    the definition says how to divide the totals of a ratio whose years a step adds, `next` stores
+    the definition that does (`step_refusals.ratio_of_totals`). A step whose period ends before it
+    starts (`PeriodReversed`) is stored as the v2 problem it answers, with a cause of its own and
+    the step and its years as `params`. A sum that leaves out every member (`none_left`) has the
+    code of a step that reads no rows. A build meets no other invalid argument."""
     ceiling = refused.code is RefusalCode.FRAME_TOO_LARGE
     settled = ratio_of_totals(
         refused,

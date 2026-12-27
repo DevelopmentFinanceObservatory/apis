@@ -91,10 +91,10 @@ class Lines:
     (`dfo_analysis_engine.run.anchor.MAX_NAMED`). A definition writes a group out as its members, so
     a longer list is a group, and a group as small as the G7 reads as its members by name.
 
-    `members` has the one member that every row is of, by the party column a definition binds to it
-    or the column a filter cuts to it, and keeps it where a step drops the column. `wholes` has the
-    columns by which the whole of a ratio differs, so that the rows of two members are of two wholes
-    and have no sum: each with the one member whose whole it is, `None` where the rows are of
+    `members` has the one member that every row is of, by the party column or slot a definition binds
+    to it or the column a filter cuts to it, and keeps it where a step drops the column. `wholes` has
+    the columns by which the whole of a ratio differs, so that the rows of two members are of two
+    wholes and have no sum: each with the one member whose whole it is, `None` where the rows are of
     several. It is empty where every ratio is of one whole, and for amounts."""
 
     keys: frozenset[str]
@@ -252,7 +252,7 @@ def _adds_wholes(step: Mapping[str, Any], side: str, lines: Mapping[str, Lines])
             return Values.RELATIVE_CHANGES in (source.values, of.values) or any(
                 None not in (one, other[column]) and one != other[column]
                 for column, one in source.wholes.items()
-                if column in other and column not in pairs
+                if column in other
             )
         case _:
             return False
@@ -285,6 +285,10 @@ def _members(
             where = step["where"]
             if where["column"] != PERIOD and len(where.get("in", ())) == 1:
                 return {**source.members, where["column"]: where["in"][0]}
+        case "aggregate" if source.base:
+            # Rows by a slot bound to one code are of that code and of those below it.
+            broken_down = source.codes & {*by_words(step)}
+            return {key: one for key, one in source.members.items() if key not in broken_down}
         case "share" | "compare" | "join":
             pairs = _matched(step, inputs)
             of = _renamed(inputs[step["of"]].members, pairs)
@@ -310,8 +314,9 @@ def _wholes(
 
     def kept(wholes: Mapping[str, str | None]) -> dict[str, str | None]:
         # A step that takes the mean of several, or one of them, leaves a ratio of no one's whole.
+        # Ratios each of the whole of its own member are of one whole where the rows are of one.
         return {
-            column: result.members.get(column, member)
+            column: result.members.get(column) if member is None else member
             for column, member in wholes.items()
             if column in result.names or member is not None
         }

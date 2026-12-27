@@ -5225,7 +5225,7 @@ components:
           description: 'One item per run of years: "2024 (projected)" for a run left out, "2025 (partial, served)" for a run the read drew, and "1992 to 2023 (latest year of 675 series)" for the series whose own latest year falls before the year a latest answer heads with.'
         held_back_runs:
           type: array
-          description: The runs of years held_back states in words, one per run, in the same order. The phrase for the series whose own latest year falls before a latest answer's year is no run and has no entry.
+          description: The runs of years held_back states in words, one per run, in the same order. The phrase for the series whose own latest year falls before a latest answer's year is no run and has no entry. A version stored without this member states nothing about its years, which can include partial or projected ones.
           items:
             type: object
             required: [start_year, end_year, partial, served, source]

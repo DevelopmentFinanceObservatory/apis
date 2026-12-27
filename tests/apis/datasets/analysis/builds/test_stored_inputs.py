@@ -13,11 +13,14 @@ from dfo_apis.datasets.analysis.builds import stored_inputs
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion
 from dfo_apis.datasets.analysis.runner.requests import AnalysisTooLarge
-from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES, DAC1, DAC2A
 from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _SPLICED = next(each for each in COMPOSITES if each.kind == "spliced")
+_CRS = "provenance/OECDCreditorReportingSystem"
+_MEAN = {"stat_type": "meanValue"}
+_PER_HEAD = {"stat_type": "measuredValue", "measurement_denominator": "dcid:Count_Person"}
 _STEP = {"as": "k", "op": "rank", "input": "a", "by": "value"}
 _BASE = {
     "identity_version": 2,
@@ -129,24 +132,32 @@ def test_a_lineage_budget_refuses_before_reading_the_level(store):
 
 
 @pytest.mark.parametrize(
-    ("unit", "stated", "recipients", "wholes"),
+    ("dataset", "unit", "stated", "recipients", "wholes"),
     [
-        ("Percent", {}, 2, {"provider": "country/FRA", "recipient": None}),
-        ("Percent", {}, 1, {"provider": "country/FRA"}),
-        ("USD", {"stat_type": "meanValue"}, 2, {"provider": "country/FRA", "recipient": None}),
-        (
-            "USD",
-            {"stat_type": "measuredValue", "measurement_denominator": "dcid:Count_Person"},
-            2,
-            {"provider": "country/FRA", "recipient": None},
-        ),
-        ("USD", {"stat_type": "measuredValue"}, 2, {}),
-        (None, {}, 2, {}),
+        (DAC2A, "Percent", {}, 2, {"provider": "country/FRA", "recipient": None}),
+        (DAC2A, "Percent", {}, 1, {"provider": "country/FRA"}),
+        (DAC2A, "USD", _MEAN, 2, {"provider": "country/FRA", "recipient": None}),
+        (_CRS, "USD", _PER_HEAD, 2, {"provider": "country/FRA", "recipient": None}),
+        (DAC2A, "USD", _PER_HEAD, 2, {"recipient": None}),
+        (DAC2A, "USD", _PER_HEAD, 1, {}),
+        (DAC1, "USD", _PER_HEAD, 2, {"provider": "country/FRA"}),
+        (DAC2A, "USD", {"stat_type": "measuredValue"}, 2, {}),
+        (DAC2A, None, {}, 2, {}),
     ],
-    ids=["percentage", "of-one-recipient", "mean", "denominator", "amount", "unknown"],
+    ids=[
+        "percentage",
+        "of-one-recipient",
+        "mean",
+        "denominator-of-no-declared-side",
+        "per-head-of-the-recipient",
+        "per-head-of-one-recipient",
+        "per-head-of-the-provider",
+        "amount",
+        "unknown",
+    ],
 )
 def test_the_lines_of_a_version_say_by_which_parties_its_ratios_differ(
-    store, monkeypatch, unit, stated, recipients, wholes
+    store, monkeypatch, dataset, unit, stated, recipients, wholes
 ):
     definition = {**_BASE, "roles": {"provider": ["country/FRA"]}, "open_roles": ["recipient"]}
     version = SimpleNamespace(
@@ -158,7 +169,10 @@ def test_the_lines_of_a_version_say_by_which_parties_its_ratios_differ(
             "definition": {"identity": {}},
             "trace": {
                 "resolved_stat_vars": [{"ref": "dcid:Amount_Unlisted", **stated}],
-                "facets": [{"axis": "unit", "ref": unit}],
+                "facets": [
+                    {"axis": "unit", "ref": unit},
+                    {"axis": "provenance", "ref": dataset},
+                ],
             },
             "output_profile": {
                 "columns": [

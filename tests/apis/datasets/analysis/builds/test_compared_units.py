@@ -2235,7 +2235,7 @@ def test_euro_amounts_from_before_a_place_had_the_euro_are_counted_with_a_cautio
     both = (_GREECE, _GERMANY)
     found = _euros(monkeypatch, *steps, places=(both, both), years=("1985", "2000", "2005"))
 
-    assert last_years_before(found, inputs=[]) == until
+    assert last_years_before(found, inputs=[], held={}) == until
 
 
 _PEAK = {
@@ -2283,7 +2283,7 @@ def test_the_caution_of_early_euros_stays_where_their_years_reach_the_result(
     above = [{**step, "input": "by_year"} if step["input"] == "a" else step for step in steps]
     found = _euros(monkeypatch, summed, *above, places=(both, both), years=years)
 
-    assert (_GREECE in last_years_before(found, inputs=[])) is stated
+    assert (_GREECE in last_years_before(found, inputs=[], held={})) is stated
 
 
 def test_only_the_euros_of_the_outlook_have_the_caution(monkeypatch):
@@ -2293,7 +2293,8 @@ def test_only_the_euros_of_the_outlook_have_the_caution(monkeypatch):
     others = {"origin": "dc/base/Other"}
 
     def until(**changed):
-        return last_years_before(_euros(monkeypatch, _TOTALS[0], **at, **changed), inputs=[])
+        found = _euros(monkeypatch, _TOTALS[0], **at, **changed)
+        return last_years_before(found, inputs=[], held={})
 
     assert until(unit=asked) == {_GERMANY: 1998, _GREECE: 2000}
     assert until(**dollars) == until(**others) == {}
@@ -2317,7 +2318,7 @@ def test_a_calculation_has_one_caution_with_the_places_of_its_inputs(monkeypatch
     # An input states only places with an early year among those read of it.
     read = frozenset({2000, 2020})
     inputs = [(stored({_GREECE: 2000}), read), (stored({_GERMANY: 1998}), read)]
-    assert last_years_before(found, inputs=inputs) == {_GREECE: 2000, _CROATIA: 2022}
+    assert last_years_before(found, inputs=inputs, held={}) == {_GREECE: 2000, _CROATIA: 2022}
     caution = said({_GERMANY: 1998, _GREECE: 2000})
     assert "Germany (until 1998) and Greece (until 2000)" in str(caution["detail"])
     many = said({f"country/{each}": 2000 for each in "ABCDEFG"}, {})

@@ -509,8 +509,9 @@ class DerivedBuild:
         made = self._identified(evaluation)
         if isinstance(made, _Withdrawn):
             return made
-        years = self._years_read(computed)
-        checked = self._checked(evaluation, made, absent=absent, years=years)
+        root_years = self._root_years(computed)
+        years = self._years_read(computed, held=root_years)
+        checked = self._checked(evaluation, made, absent=absent, years=years, root_years=root_years)
         found = findings_of_run(
             evaluation,
             checked,
@@ -722,14 +723,29 @@ class DerivedBuild:
             continuing=self.stored_inputs.continuations(self.inputs.values()),
         )
 
-    def _years_read(self, computed: Computed[FrameFacts]) -> dict[str, frozenset[int]]:
+    def _root_years(self, computed: Computed[FrameFacts]) -> dict[int, frozenset[int]]:
+        """The years from the first to the last that the rows of each root name, by its index in the
+        tree. A root whose version records none, or whose rows do not each name a year
+        (`_mixes_years`), has no entry."""
+        held = {}
+        for index, root in enumerate(computed.roots):
+            version_id = root.dataset.content_version
+            span = v2_versions.covered_years(self.source.version(version_id).facts.get("coverage"))
+            if span is not None and not self._mixes_years(version_id):
+                held[index] = frozenset(range(span[0], span[1] + 1))
+        return held
+
+    def _years_read(
+        self, computed: Computed[FrameFacts], *, held: Mapping[int, frozenset[int]]
+    ) -> dict[str, frozenset[int]]:
         """The years that the steps read of each input version, every year of one whose rows do not
-        tell the years they come from (`_mixes_years`)."""
+        tell the years they come from (`_mixes_years`). `held` are those of each root
+        (`_root_years`)."""
         years = {
             each: ALL_YEARS if self._mixes_years(each) else frozenset[int]()
             for each in self.input_ids
         }
-        for root, read in years_read(computed.evaluation.tree)[1].items():
+        for root, read in years_read(computed.evaluation.tree, held=held)[1].items():
             years[computed.roots[root].dataset.content_version] |= read
         return years
 
@@ -752,6 +768,7 @@ class DerivedBuild:
         *,
         absent: AbsentCodes,
         years: Mapping[str, frozenset[int]],
+        root_years: Mapping[int, frozenset[int]],
     ) -> Checked:
         """What the checks beside the evaluation found."""
         run, version = self.source.run, self.source.version
@@ -768,6 +785,7 @@ class DerivedBuild:
             before_the_euro=last_years_before(
                 evaluation,
                 inputs=[(version(each), years[each]) for each in self.input_ids],
+                held=root_years,
             ),
             cuts=[
                 TotalsLeftOut(name, run.cuts[version_id])

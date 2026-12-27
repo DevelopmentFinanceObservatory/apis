@@ -1557,23 +1557,27 @@ def test_a_ratio_added_over_years_is_refused_with_the_ratio_of_the_totals(steps,
 
 
 @pytest.mark.parametrize(
-    "between",
+    "steps",
     [
         pytest.param(
-            {**_over(_rank("all"), "q"), "per_period": True, "limit": 2}, id="through-a-rank"
+            [
+                {**_over(_rank("all"), "q"), "per_period": True, "limit": 2},
+                _over(_ALL_YEARS, "r"),
+            ],
+            id="through-a-rank",
         ),
         pytest.param(
-            {
-                **_filter({"column": "value", "comparison": ">", "value": 1}),
-                "input": "q",
-                "as": "r",
-            },
+            [
+                _over(_filter({"column": "value", "comparison": ">", "value": 1}), "q"),
+                _over(_ALL_YEARS, "f"),
+            ],
             id="through-a-filter-on-the-ratio",
         ),
+        pytest.param([{**_ALL_YEARS, **_KENYA_OUT}], id="members-left-out"),
     ],
 )
-def test_a_ratio_chosen_among_others_is_refused_with_no_request(between):
-    problem = _refused_sum([_PART, between, _over(_ALL_YEARS, "r")])
+def test_a_ratio_chosen_among_others_is_refused_with_no_request(steps):
+    problem = _refused_sum([_PART, *steps])
 
     assert problem["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
     assert "next" not in problem
@@ -1667,41 +1671,143 @@ _EACH = _share("b", operation="share", match="keyed")
 _BY_YEAR = {**_over(_total(), "q"), "by": "period"}
 
 
-def test_shares_of_different_wholes_are_refused_with_the_share_of_the_totals():
-    problem, document = _route_5([_EACH, _BY_YEAR])
-    refused = _build(document, frames=_PARTS)
-    assert problem is not None and refused is not None
-
-    stored = step_refused_problem(refused, definition=document, lines=_LINES, labels=lambda _: {})
-
-    assert problem.cause == stored["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
-    assert (problem.detail, problem.next_requests) == (stored["detail"], stored["next"])
-    (request,) = stored["next"]
-    accepted, settled = _route_5(request["body"]["derive"]["steps"])
-    assert accepted is None
-    frame = compute_analysis(
-        derived_request(settled, versions=_VERSIONS, lines=_LINES),
-        source=_Asked(_PARTS),
-        memberships=_UNCHECKED,
-    ).evaluation.frame
-    totals = {row["time_period"]: row["value"] for row in frame.table.to_pylist()}
-    assert totals == pytest.approx({"2019": 5 / 20 * 100, "2020": 100 / 880 * 100})
-
-
 @pytest.mark.parametrize(
     "steps",
     [
         pytest.param([_change("relative", "a"), _over(_BY_YEAR, "c")], id="relative-growths"),
+        pytest.param([_EACH, _BY_YEAR], id="keyed-share"),
         pytest.param([_EACH, {**_BY_YEAR, **_KENYA_OUT}], id="members-left-out"),
         pytest.param([_EACH, _KEPT, _over(_BY_YEAR, "f")], id="through-a-filter"),
     ],
 )
 def test_ratios_of_different_wholes_are_refused_with_no_request_that_gives_other_rows(steps):
-    problem, _ = _route_5(steps)
+    """A keyed share leaves out a recipient that one side lacks, and a total of each side has it."""
+    problem, document = _route_5(steps)
+    refused = _build(document)
+    assert problem is not None and refused is not None
+
+    stored = step_refused_problem(refused, definition=document, lines=_LINES, labels=lambda _: {})
+
+    assert problem.cause == stored["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    assert problem.detail == stored["detail"]
+    assert problem.next_requests is None and "next" not in stored
+
+
+def _each_added(first: list[dict], second: list[dict], *, since: str | None) -> list[dict]:
+    """The sum of the last of `first` and of `second` by year, each cut to some years before or after
+    its own sum, as `since` says."""
+    steps = [*first, *second]
+    sides = []
+    for source in (first[-1]["as"], second[-1]["as"]):
+        years, total = f"{source}_years", f"{source}_total"
+        if since == "before":
+            steps.append({**_kept_years(source), "as": years})
+            source = years
+        steps.append({**_over(_total(by="period"), source), "as": total})
+        if since == "after":
+            steps.append({**_kept_years(total), "as": years})
+            total = years
+        sides.append(total)
+    return [*steps, _compare(*sides, operation="sum")]
+
+
+def _part(name: str, source: str, of: str, member: str | None = None) -> list[dict]:
+    """The share `name` of `source`, or of its recipient `member`, in all of `of`."""
+    kept = {**_filter({"column": "recipient", "in": [member]}), "as": f"{name}_of"}
+    share = {**_share(of, source, operation="share", match="pooled"), "as": name}
+    return [share] if member is None else [_over(kept, source), _over(share, kept["as"])]
+
+
+def _aid_for(purpose: object, **stated: object) -> Lines:
+    slots = {} if purpose is None else {"crsPurpose": purpose}
+    shape = {**_COMMITMENTS["shape"], "slots": slots}
+    window = {"kind": "all"}
+    return _lines_of({"identity_version": 2, "window": window, "shape": shape, **stated})
+
+
+_ONE_WHOLE_EACH = {
+    **_LINES,
+    "g": replace(_LINES["g"], members={"recipient": "africa"}),
+    "k": replace(_LINES["k"], members={"recipient": "asia"}),
+}
+_HEALTH, _EDUCATION = "CRSPurposeCode12220", "CRSPurposeCode11220"
+_OF_PURPOSES = {
+    **_LINES,
+    "a": _aid_for(_HEALTH, open_roles=["recipient"]),
+    "b": _aid_for({"exact": _EDUCATION}, open_roles=["recipient"]),
+    "g": _aid_for(_HEALTH),
+    "k": _aid_for({"set": [_EDUCATION]}),
+    "h": _aid_for(None),
+}
+
+
+@pytest.mark.parametrize("since", [None, "before", "after"])
+@pytest.mark.parametrize(
+    ("first", "second", "lines", "refused"),
+    [
+        pytest.param(
+            _part("x", "a", "g", "country/KEN"),
+            _part("y", "a", "g", "country/UGA"),
+            _ONE_WHOLE_EACH,
+            False,
+            id="two-recipients-in-africa",
+        ),
+        pytest.param(
+            _part("x", "a", "g", "country/KEN"),
+            _part("y", "a", "k", "country/KEN"),
+            _ONE_WHOLE_EACH,
+            True,
+            id="one-recipient-in-africa-and-in-asia",
+        ),
+        pytest.param(
+            _part("x", "a", "g"),
+            _part("y", "b", "k"),
+            _OF_PURPOSES,
+            True,
+            id="health-in-health-and-education-in-education",
+        ),
+        pytest.param(
+            _part("x", "a", "h"),
+            _part("y", "b", "h"),
+            _OF_PURPOSES,
+            False,
+            id="health-and-education-in-all-aid",
+        ),
+    ],
+)
+def test_shares_add_up_where_they_are_of_one_whole_whatever_is_cut(
+    first, second, lines, refused, since
+):
+    problem, document = _route_5(_each_added(first, second, since=since), lines)
+
+    assert (problem is not None) is refused
+    if problem is not None:
+        assert problem.cause == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    if lines is _ONE_WHOLE_EACH:
+        assert (_build(document, lines) is not None) is refused
+
+
+def test_shares_of_one_recipient_in_two_wholes_are_not_matched_and_added():
+    parts = [*_part("x", "a", "g", "country/KEN"), *_part("y", "a", "k", "country/KEN")]
+    problem, _ = _route_5([*parts, _compare("x", "y", operation="sum")], _ONE_WHOLE_EACH)
 
     assert problem is not None
     assert problem.cause == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
-    assert problem.next_requests is None
+
+
+def test_shares_of_each_purpose_in_its_own_whole_do_not_add_up():
+    """A sum of health aid by the purposes under it has a row for each, and no one purpose."""
+    lines = {**_LINES, "a": _aid_for(_HEALTH), "b": _aid_for(_HEALTH)}
+    by_purpose = [
+        {**_total(by="crsPurpose"), "as": name, "input": name.removeprefix("each_")}
+        for name in ("each_a", "each_b")
+    ]
+    share = _share("each_b", "each_a", "crsPurpose", operation="share", match="keyed")
+
+    problem, _ = _route_5([*by_purpose, share, _BY_YEAR], lines)
+
+    assert problem is not None
+    assert problem.pointer == "/derive/steps/3/input"
 
 
 _PER_CENT = {

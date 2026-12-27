@@ -15,7 +15,7 @@ the statistical variables, which the build keeps as `stat_var_<slot>` columns.""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
@@ -55,14 +55,11 @@ def base_lines(
     *,
     between_parties: Callable[[str], bool],
     name: Callable[[str], str] = str,
-    ratios_by: Collection[str] | None = None,
 ) -> Lines:
     """The lines of a public or legacy base definition, with the deployment's column aliases.
     `between_parties` says whether a statistical variable is observed between parties, so that
-    it has no `place` column (`variables_between_parties`). `ratios_by` are the party columns with
-    several members of a version whose rows are ratios, each of the whole of its own party or place
-    (`Lines.wholes`), and `None` where the rows are not known to be ratios. The definition does not
-    say so."""
+    it has no `place` column (`variables_between_parties`). The definition does not say whether its
+    rows are ratios, so `Lines.wholes` is empty (`stored_inputs.StoredInputs.lines`)."""
     legacy = definition.get("identity_version") == SPEC1
     if legacy:
         definition = public_definition(dict(definition))
@@ -89,8 +86,11 @@ def base_lines(
     }
     slots = opened - PARTY_WORDS
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
-        if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
-            slots.add(name(slot))
+        match binding:
+            case {"set": [_, _, *_]}:
+                slots.add(name(slot))
+            case (str() as one) | {"exact": str() as one} | {"set": [str() as one]}:
+                members[name(slot)] = one
     every_place = holds_every_place(definition, between_parties=between_parties)
     if every_place:
         keys.add("place")
@@ -124,7 +124,6 @@ def base_lines(
         unstated=unstated,
         named=frozenset(named_lists & PARTY_WORDS),
         members=members,
-        wholes={} if ratios_by is None else {**dict.fromkeys(ratios_by), **members},
     )
 
 

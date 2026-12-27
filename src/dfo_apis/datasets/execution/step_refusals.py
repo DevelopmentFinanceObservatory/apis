@@ -263,33 +263,18 @@ def ratio_of_totals(
     at_one_date: Collection[str],
     most_steps: int,
 ) -> dict[str, Any] | None:
-    """The `inputs` and `steps` that settle the `refused` sum of several years of a ratio, or of
-    ratios of different wholes, in `definition` (`divided_totals`), or `None` for any other
-    refusal, where the definition does not say how, and where the years of a side that reads an
-    input `at_one_date` would be added."""
-    periods = refused.refusal.fix.get("periods", ())
-    of_wholes = "of_several_wholes" in refused.refusal.fix
-    if refused.code is not RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED or not (periods or of_wholes):
+    """The `inputs` and `steps` that settle the `refused` sum of several years of a ratio in
+    `definition` (`divided_totals`), or `None` for any other refusal, where the definition does not
+    say how, and where a side reads an input `at_one_date`, whose years do not add up."""
+    periods = refused.refusal.fix.get("periods")
+    if refused.code is not RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED or not periods:
         return None
     if refused.path is None or (step := step_at(definition, refused.path)) is None:
         return None
-    if of_wholes:
-        return ratio_of_members(definition, step["as"], most_steps=most_steps)
     sides = ratio_sides(definition, step["as"])
     if sides is None or inputs_read(definition, sides) & {*at_one_date}:
         return None
     return divided_totals(definition, step["as"], periods=periods, most_steps=most_steps)
-
-
-def ratio_of_members(
-    definition: Mapping[str, Any], name: str, *, most_steps: int
-) -> dict[str, Any] | None:
-    """The `inputs` and `steps` of `definition` with the step `name`, which adds ratios of different
-    wholes, giving the ratio of their totals (`divided_totals`), `None` where the definition does
-    not say how."""
-    if next(step["op"] for step in definition["steps"] if step["as"] == name) != "aggregate":
-        return None
-    return divided_totals(definition, name, periods=(), most_steps=most_steps)
 
 
 def levels_mixed_detail(
@@ -456,7 +441,10 @@ def ratio_wholes_detail(name: str, definition: Mapping[str, Any]) -> str:
         return f"{why} Set the step's operation to difference to compare the two."
     sides = ratio_sides(definition, name) if step["op"] == "aggregate" else None
     two = "the two amounts that the ratio divides" if sides is None else " and ".join(sides)
-    edit = f"{why} Add up {two} over the same members first, then divide the sums with a share step"
+    edit = (
+        f"{why} Add up {two} first, over the members that have both, then divide the sums with a "
+        "share step"
+    )
     if step["op"] == "aggregate":
         return f"{edit}, or set the step's operation to mean, max or min."
     return f"{edit}."
@@ -996,7 +984,6 @@ __all__ = [
     "Labels",
     "levels_mixed_detail",
     "ratio_detail",
-    "ratio_of_members",
     "ratio_of_totals",
     "ratio_wholes_detail",
     "ratio_years_detail",

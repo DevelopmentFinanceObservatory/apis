@@ -1,10 +1,9 @@
-"""The ratio of two totals, in place of a sum of the ratios of several years or members.
+"""The ratio of two totals over several years, in place of a sum of the ratio of each year.
 
-A step that adds the years of a ratio (`dfo_analysis_engine.run.policy.Policy`), or ratios of
-different wholes (`dfo_analysis_engine.definition.lines.Lines.wholes`), gives no ratio. The ratio of
-them together divides the total of one side by the total of the other. Where the definition has
-the `share` step that made the ratio, `ratio_sides` names its two sides and `divided_totals` writes
-the definition that divides their totals.
+A step that adds the years of a ratio gives no ratio (`dfo_analysis_engine.run.policy.Policy`).
+The ratio of the years together divides the total of one side by the total of the other. Where the
+definition has the `share` step that made the ratio, `ratio_sides` names its two sides and
+`divided_totals` writes the definition that divides their totals.
 """
 
 from __future__ import annotations
@@ -40,25 +39,21 @@ def divided_totals(
     definition: Mapping[str, Any], name: str, *, periods: Sequence[str], most_steps: int
 ) -> dict[str, Any] | None:
     """The `inputs` and `steps` of `definition` with the step `name`, which adds the ratios of
-    `periods`, giving the ratio of the totals of the same periods. A `rank` ranks by that ratio. With
-    no `periods` the step adds the ratios of several members, and gives the ratio of their totals.
+    `periods`, giving the ratio of the totals of the same periods. A `rank` ranks by that ratio.
 
     `None` where the definition does not say how: no `share` step made the ratios, a filter on
     anything but the period or a rank chose among them, the step leaves members out, it adds the
-    years of the ratios of several members that are each divided by an amount of their own, or the
-    result has more than `most_steps` steps. With no `periods`, also where a filter is between the
-    two steps, or the step adds years, since the share may have matched only some of them."""
+    ratios of several members that are each divided by an amount of their own, or the result has
+    more than `most_steps` steps."""
     steps = {step["as"]: step for step in definition["steps"]}
     step = steps[name]
     share = _share_under(definition, name, whole=True)
     if share is None or step.get("leave_out"):
         return None
-    if not periods and (PERIOD in step or step["input"] != share["as"]):
-        return None
     pairs = pairs_of(share.get("by"))
     keyed = share.get("match") == "keyed"
     words = [*pairs] if step["op"] == "rank" else by_words(step)
-    if not {*words} <= pairs.keys() or (periods and keyed and {*words} != pairs.keys()):
+    if not {*words} <= pairs.keys() or (keyed and {*words} != pairs.keys()):
         return None
     kept = {word: pairs[word] for word in words}
 
@@ -74,28 +69,26 @@ def divided_totals(
     made: list[dict[str, Any]] = []
     totals: dict[str, str] = {}
     for side, by in (("input", [*kept]), ("of", [*kept.values()] if keyed else [])):
-        read = share[side]
-        if periods:
-            years = named(f"{side}_years")
-            where = {"column": PERIOD, "in": [*periods]}
-            made.append({"as": years, "op": "filter", "input": read, "where": where})
-            # The share added the same rows with no floor on how many there are.
-            stated: dict[str, Any] = {PERIOD: "all", "allow_sparse": True}
-            read = years
-        else:
-            stated = {"allow_sparse": True} if step.get("allow_sparse") else {}
-            by = by or [PERIOD]
-        totals[side] = named(f"{side}_total")
-        made.append(
+        years, total = named(f"{side}_years"), named(f"{side}_total")
+        made += [
             {
-                "as": totals[side],
+                "as": years,
+                "op": "filter",
+                "input": share[side],
+                "where": {"column": PERIOD, "in": [*periods]},
+            },
+            {
+                "as": total,
                 "op": "aggregate",
-                "input": read,
+                "input": years,
                 "by": by,
                 "operation": "sum",
-                **stated,
-            }
-        )
+                PERIOD: "all",
+                # The share added the same rows with no floor on how many there are.
+                "allow_sparse": True,
+            },
+        ]
+        totals[side] = total
     ratio = {"as": name, "op": "share", **totals, "operation": share["operation"]}
     if kept:
         renamed = any(word != other for word, other in kept.items())
