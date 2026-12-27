@@ -25,6 +25,7 @@ from dfo_analysis_engine.kernel.memberships import (
     CountedRows,
     CountedTwice,
     Cut,
+    Divisors,
     Memberships,
     PartOfNoWhole,
     PassesOn,
@@ -1395,9 +1396,12 @@ def test_a_share_of_money_given_to_an_organisation_is_not_refused(part, whole, r
     assert found.certain is refused
 
 
-type _Boxes = dict[str, list[tuple[tuple[object, ...], int, str, str, str]]]
-"""What the value of each period adds up: the sides of the differences it is on, a sign, a series, a
-place and a year each."""
+type _Counted = Sequence[tuple[tuple[object, ...], int, str, str, str]]
+"""What a value adds up: the sides of the differences it is on, a sign, a series, a place and a year
+each."""
+
+type _Boxes = dict[str, _Counted]
+"""What the value of each period adds up."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -2438,29 +2442,239 @@ def test_each_donor_as_a_share_of_a_group_refuses_nothing():
     assert (found.certain, found.refs) == (False, (_BANK, _DAC))
 
 
+def _by_year(data: Any) -> dict[str, Any]:
+    by = ["time_period", _BY_GENDER]
+    return _step("aggregate", data, aggregation="sum", group_by=by)
+
+
+def _changed(data: Any, start: str, end: str) -> dict[str, Any]:
+    window = {"window_start": start, "window_end": end}
+    return _step("growth", data, **window, change="absolute", entity_by=[_BY_GENDER])
+
+
+def _share_by_gender(part: Any, whole: Any) -> dict[str, Any]:
+    return _step("share_of", part, whole, numerator_by=[_BY_GENDER])
+
+
+def _amounts_of(*cells: tuple[str, str, str]) -> Frame:
+    """An amount for each series, place and period."""
+    return _frame(
+        [
+            {
+                "stat_var": f"dcid:{series}",
+                "observationAbout": place,
+                _BY_GENDER: "Female",
+                "time_period": period,
+                "value": float(at * at + 1),
+            }
+            for at, (series, place, period) in enumerate(cells)
+        ]
+    )
+
+
+def _aid_in(*held: tuple[str, str], years: Sequence[str] = ("2019", "2021")) -> Frame:
+    return _amounts_of(*((*each, year) for year in years for each in held))
+
+
+def _only_by_year(place: str, *, series: str = "Total") -> dict[str, Any]:
+    kept = _kept(_ROOT, "stat_var", f"dcid:{series}")
+    return _by_year(_kept(kept, "observationAbout", place))
+
+
+_KENYA_2021, _KENYA_2019 = ("Total", _K, "2021"), ("Total", _K, "2019")
+_OF_NIGERIA = [("Total", _N, year) for year in ("2019", "2021")]
+_TWO_CHANGES = _share_by_gender(
+    _changed(_by_year(_ROOT), "2019", "2021"), _changed(_by_year(_SECOND), "2019", "2021")
+)
+
+
+@pytest.mark.parametrize(
+    ("part", "whole", "fault", "lacking"),
+    [
+        (_aid_in(("Total", _K)), _aid_in(("Total", _K), ("Total", _N)), None, None),
+        (_aid_in(("Total", _K)), _aid_in(("Total", _N)), _OUTSIDE, None),
+        (
+            _aid_in(("Total", _K), ("Total", _N)),
+            _aid_in(("Total", _K)),
+            _PARTLY,
+            (_N, "2021"),
+        ),
+        (
+            _aid_in(("Total", _K)),
+            _amounts_of(_KENYA_2021, *_OF_NIGERIA),
+            _PARTLY,
+            (_K, "2019"),
+        ),
+        (
+            _aid_in(("Total", _K)),
+            _amounts_of(_KENYA_2019, *_OF_NIGERIA),
+            _OUTSIDE,
+            None,
+        ),
+        (_aid_in(("Survey", _K)), _aid_in(("Total", _K)), _UNKNOWN, None),
+    ],
+    ids=[
+        "in-both-years",
+        "in-neither-year",
+        "one-place-of-two",
+        "not-in-the-first-year",
+        "not-in-the-last-year",
+        "of-a-series-not-known",
+    ],
+)
+def test_a_share_of_a_change_is_asked_for_each_of_its_years(part, whole, fault, lacking):
+    known = {**_SINGLE, "relate": _related}
+    found = _run(_TWO_CHANGES, part, whole, **known).part_of_no_whole.found
+
+    assert (found and found.fault) == fault
+    assert ((*found.refs, found.period) if found and found.lacking else None) == lacking
+
+
+@pytest.mark.parametrize(
+    "whole", [_only_by_year(_A), _only_by_year(_W)], ids=["its-total", "the-world"]
+)
+@pytest.mark.parametrize("member", [("Total", _K), ("Health", _A)], ids=["a-place", "a-series"])
+@pytest.mark.parametrize("first", ["less", "change"])
+def test_a_total_less_a_member_changes_within_the_change_of_the_total(whole, member, first):
+    def change(tree: Any) -> dict[str, Any]:
+        return _changed(tree, "2019", "2021")
+
+    total, less = _only_by_year(_A), _only_by_year(member[1], series=member[0])
+    part = (
+        change(_step("compare", less, total, on=[_BY_GENDER]))
+        if first == "less"
+        else _step("compare", change(less), change(total), on=[_BY_GENDER])
+    )
+    data = _aid_in(*((series, place) for series in ("Total", "Health") for place in (_W, _A, _K)))
+    found = _run(_share_by_gender(part, change(whole)), data, **_SINGLE, relate=_related)
+
+    assert found.part_of_no_whole == Checked()
+
+
+def _change_between(
+    place: str, start: str | None, end: str, *, first: str = "Total"
+) -> tuple[CountedRows, ...]:
+    """The amount of `end` less that of `start`, of the series `first`."""
+    row = pa.array([0], pa.int32())
+    return tuple(
+        CountedRows(
+            source=pa.table(
+                {
+                    "stat_var": [f"dcid:{series}"],
+                    "observationAbout": [place],
+                    "time_period": [period],
+                }
+            ),
+            rows=row,
+            values=row,
+            sides=row,
+            taken=taken,
+        )
+        for series, period, taken in (("Total", end, False), (first, start, True))
+        if period is not None
+    )
+
+
+@pytest.mark.parametrize(
+    ("start", "taken", "first", "fault"),
+    [
+        ("2019", "2019", "Total", None),
+        ("2019/2020", "2019/2020", "Total", None),
+        ("2019", "2018/2019", "Total", _UNKNOWN),
+        ("2019", "2019/2021", "Total", _UNKNOWN),
+        ("2019/2021", "2019/2021", "Total", _UNKNOWN),
+        ("2019", None, "Total", None),
+        ("2019", "2019", "Survey", _UNKNOWN),
+    ],
+    ids=[
+        "a-year",
+        "a-span",
+        "a-longer-start",
+        "to-the-end",
+        "both-to-the-end",
+        "no-start",
+        "a-start-not-known",
+    ],
+)
+def test_what_a_whole_takes_away_is_of_a_part_where_their_periods_meet(start, taken, first, fault):
+    row = pa.array([0], pa.int32())
+    part = _change_between(_K, start, "2021", first=first)
+    whole = Divisors(
+        parts=_change_between(_W, taken, "2021"),
+        sums=row,
+        values=row,
+        counted=part,
+        quotients=row,
+        whole=True,
+    )
+    amounts = Amounts(parts=part, divisors=(whole,))
+    found = part_of_no_whole(amounts, memberships=_knowing(**_SINGLE, relate=_related)).found
+
+    assert (found and found.fault) == fault
+
+
+_IN_A_WHOLE = [
+    (("Total", _K), ("Total", _W)),
+    (("Health", _K), ("Total", _K)),
+    (("Health", _K), ("Total", _W)),
+]
+
+
+@pytest.mark.parametrize(("part", "whole"), _IN_A_WHOLE, ids=["place", "series", "both"])
+@pytest.mark.parametrize(
+    "tree", [_TWO_CHANGES, _share_by_gender(_by_year(_ROOT), _by_year(_SECOND))]
+)
+def test_a_share_of_a_total_needs_no_two_amounts_compared(part, whole, tree, monkeypatch):
+    monkeypatch.setattr(shared_amounts, "_MOST_STEPS", 0)
+    checked = _run(tree, _aid_in(part), _aid_in(whole), **_SINGLE, relate=_related)
+
+    assert checked.part_of_no_whole == Checked()
+
+
+@pytest.mark.parametrize(("part", "whole"), _IN_A_WHOLE, ids=["place", "series", "both"])
+@pytest.mark.parametrize(("steps", "cut"), [(1000, None), (0, Cut.LASTING)])
+def test_a_part_that_too_many_totals_have_is_compared_in_pairs(
+    part, whole, steps, cut, monkeypatch
+):
+    monkeypatch.setattr(shared_amounts, "_MOST_WIDENED", 0)
+    monkeypatch.setattr(shared_amounts, "_MOST_STEPS", steps)
+    known = {**_SINGLE, "relate": _related}
+    checked = _run(_TWO_CHANGES, _aid_in(part), _aid_in(whole), unmade=True, **known)
+
+    assert checked.part_of_no_whole == Checked(cut=cut)
+
+
 def _atoms_of(boxes: Sequence[tuple[Any, ...]]) -> set[Hashable]:
     return {
-        (atom, country)
-        for name, place, _ in boxes
+        (atom, country, period)
+        for name, place, period in boxes
         for atom in _ATOMS[name]
         for country in _inside(place)
     }
 
 
-def _wrong_share(part: _Tree, whole: _Tree, checked: Checked[PartOfNoWhole]) -> str | None:
-    """What is wrong with `checked` by the parts of every series in every country."""
+def _wrong_share(
+    part: Mapping[str, _Counted], whole: Mapping[str, _Counted], checked: Checked[PartOfNoWhole]
+) -> str | None:
+    """What is wrong with `checked` by the parts of every series in every country and year, given
+    what each value of the two adds and takes away. What a value adds back of an amount it takes away
+    is of neither in a year that the whole only takes away."""
     refusable = set()
     sound = True
-    for year in part.boxes:
-        counted, held, taken = (
+    for value in part:
+        counted, less, held, taken = (
             [tuple(box) for box, count in counts.items() for _ in range(sign * count)]
-            for sign, counts in (
-                (sign, _settled_boxes(tree.boxes[year]))
-                for sign, tree in ((1, part), (1, whole), (-1, whole))
-            )
+            for counts in (_settled_boxes(part[value]), _settled_boxes(whole[value]))
+            for sign in (1, -1)
         )
-        mine, theirs = _atoms_of(counted), _atoms_of(held)
-        sound = sound and mine <= theirs - _atoms_of(taken)
+        mine, theirs, away = _atoms_of(counted), _atoms_of(held), _atoms_of(taken)
+        gone = {year for *_, year in away} - {year for *_, year in theirs}
+        mine -= {atom for atom in mine & _atoms_of(less) if atom[-1] in gone}
+        sound = sound and mine <= theirs - away
+        if held and taken:
+            years = {year for *_, year in mine}
+            starts = _atoms_of([box for box in less if box[-1] not in years])
+            sound = sound and starts <= away - theirs
         if not mine & theirs:
             refusable.add(_OUTSIDE)
         if theirs < mine:
@@ -2470,14 +2684,23 @@ def _wrong_share(part: _Tree, whole: _Tree, checked: Checked[PartOfNoWhole]) -> 
     return "refused without cause" if found.certain and found.fault not in refusable else None
 
 
-def _settled_boxes(boxes: Sequence[tuple[Any, ...]]) -> Counter[tuple[Any, ...]]:
+def _settled_boxes(boxes: _Counted) -> Counter[tuple[Any, ...]]:
     counts: Counter[tuple[Any, ...]] = Counter()
     for _, sign, *box in boxes:
         counts[tuple(box)] += sign
     return counts
 
 
-def _random_share_faults(*, seed: int, trees: int) -> tuple[list[str], Counter[str]]:
+def _change_of(tree: _Tree) -> _Tree:
+    """What `tree` has in the last year less what it has in the first."""
+    start, end = _YEAR_PAIR
+    less = [(on, -sign, *box) for on, sign, *box in tree.boxes[start]]
+    return _Tree(_changed(tree.recipe, start, end), {"": [*tree.boxes[end], *less]})
+
+
+def _random_share_faults(
+    *, seed: int, trees: int, of_changes: bool
+) -> tuple[list[str], Counter[str]]:
     rng, world = random.Random(seed), _WORLDS["places"]
     data = world.data(_YEAR_PAIR)
     faults: list[str] = []
@@ -2485,7 +2708,9 @@ def _random_share_faults(*, seed: int, trees: int) -> tuple[list[str], Counter[s
     for _ in range(trees):
         series = rng.sample(world.series, rng.choice((1, 2, 3)))
         part, whole = (_random_tree(rng, world, series, rng.choice((1, 1, 2, 3))) for _ in "ab")
-        tree = _step("share_of", part.recipe, whole.recipe, numerator_by=[_BY_GENDER])
+        if of_changes:
+            part, whole = _change_of(part), _change_of(whole)
+        tree = _share_by_gender(part.recipe, whole.recipe)
         try:
             found = _run(
                 tree, data, **_SINGLE, relate=_related, failed=_fails, unmade=True
@@ -2494,16 +2719,24 @@ def _random_share_faults(*, seed: int, trees: int) -> tuple[list[str], Counter[s
             # A whole that adds up to zero.
             continue
         seen[found.found.fault if found.found else found.cut or "sound"] += 1
-        if (wrong := _wrong_share(part, whole, found)) is not None:
+        if (wrong := _wrong_share(part.boxes, whole.boxes, found)) is not None:
             faults.append(f"{wrong}: {part.boxes} of {whole.boxes} gave {found}")
     return faults, seen
 
 
-def test_random_shares_are_refused_only_where_a_count_of_every_atom_is():
-    faults, seen = _random_share_faults(seed=11, trees=80)
+@pytest.mark.parametrize(
+    ("of_changes", "seen"),
+    [
+        (False, {"sound", Cut.LASTING, *ShareFault}),
+        (True, {"sound", _OUTSIDE, _PARTLY, _UNKNOWN}),
+    ],
+    ids=["amounts", "changes"],
+)
+def test_random_shares_are_refused_only_where_a_count_of_every_atom_is(of_changes, seen):
+    faults, ends = _random_share_faults(seed=11, trees=80, of_changes=of_changes)
 
     assert faults == []
-    assert seen.keys() == {"sound", Cut.LASTING, *ShareFault}
+    assert ends.keys() == seen
 
 
 def _broken_down(series: str, axis: str | None) -> Frame:

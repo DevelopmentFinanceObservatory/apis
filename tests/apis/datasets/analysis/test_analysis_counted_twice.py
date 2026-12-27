@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import random
+import re
+from collections.abc import Iterable
 from datetime import timedelta
 from itertools import product
 from types import SimpleNamespace
@@ -16,8 +19,10 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.kernel.memberships import (
     Amounts,
+    Checked,
     CountedRows,
     CountedTwice,
+    Divisors,
     Memberships,
     PlaceOverlap,
     ShareFault,
@@ -1548,19 +1553,20 @@ def _side(side: _Side, *, role: str) -> Feed:
     )
 
 
-def _fault_of(part: _Side, whole: _Side, *, index: CodeIndex, role: str) -> ShareFault | None:
-    memberships = dataclasses.replace(
-        counted_twice.run_memberships(
-            codes=index,
-            reads=counted_twice.OverlapReads(enrichment=_reads()),
-            roots=[],
-            frames={},
-        ),
-        series=counted_twice.series_facts(index, unlisted={}),
+def _knowing_series(index: CodeIndex) -> Memberships:
+    known = counted_twice.run_memberships(
+        codes=index,
+        reads=counted_twice.OverlapReads(enrichment=_reads()),
+        roots=[],
+        frames={},
     )
+    return dataclasses.replace(known, series=counted_twice.series_facts(index, unlisted={}))
+
+
+def _fault_of(part: _Side, whole: _Side, *, index: CodeIndex, role: str) -> ShareFault | None:
     divisor = dataclasses.replace(_side(whole, role=role), whole=True)
     counted = fed(pa.table({"time_period": ["2021"]}), [_side(part, role=role)], divisor=divisor)
-    found = amounts.part_of_no_whole(counted, memberships=memberships)
+    found = amounts.part_of_no_whole(counted, memberships=_knowing_series(index))
     assert found.found is not None or found.cut is None
     return found.found and found.found.fault
 
@@ -1647,6 +1653,165 @@ def test_a_share_of_the_world_is_sound(place, whole, fault, series, every_series
     assert _fault_of(*sides, index=every_series, role="observationAbout") == fault
 
 
+type _Given = tuple[str, str, str, str]
+"""A series, a donor, a recipient and a year."""
+
+_FROM, _TO = "2024", "2025"
+_DONORS = (
+    _US,
+    *(
+        f"country/{code}"
+        for code in ["GBR", "FRA", "DEU", "JPN", "CAN", "ITA", "ESP", "NLD", "BEL", "SWE"]
+    ),
+)
+_RECIPIENTS = (
+    _KENYA,
+    *(f"country/{code}" for code in ["NGA", "ETH", "TZA", "UGA", "GHA", "SEN", "MLI"]),
+)
+
+
+@pytest.fixture(scope="module")
+def sectors(every_series: CodeIndex) -> list[str]:
+    """Aid by purpose and type of finance, many of whose series may share amounts."""
+    names = sorted(
+        row.dcid
+        for row in every_series.statvars
+        if re.fullmatch(
+            r"Amount_\w*Gross_Disb\w*CRSTypeOfFlow10_CRSTypeOfFinance\w*PurposeCode1[23]\d*_Nominal",
+            row.dcid,
+        )
+        and "IATI" not in row.dcid
+    )
+    return random.Random(3).sample(names, 60)
+
+
+def _cells(
+    series: Iterable[str], donors: Iterable[str], recipients: Iterable[str], *, some: float = 1
+) -> list[_Given]:
+    chosen = random.Random(1)
+    each = product(series, donors, recipients, (_FROM, _TO))
+    return [cell for cell in each if chosen.random() < some]
+
+
+def _share_of(part: list[_Given], whole: list[_Given], *, of_changes: bool) -> Amounts:
+    """The share of the first in the second, in the last year or in the change to it."""
+
+    def counted(cells: list[_Given]) -> tuple[CountedRows, ...]:
+        names = ("stat_var", "financingProvider", "financingRecipient", "time_period")
+        columns = zip(*((f"dcid:{series}", *rest) for series, *rest in cells), strict=True)
+        source = pa.table(dict(zip(names, map(list, columns), strict=True)))
+        sides = []
+        for year in (_TO, _FROM) if of_changes else (_TO,):
+            rows = pa.array([at for at, cell in enumerate(cells) if cell[-1] == year], pa.int32())
+            value = pa.array([0] * len(rows), pa.int32())
+            sides.append(
+                CountedRows(
+                    source=source,
+                    rows=rows,
+                    values=value,
+                    sides=value,
+                    in_part=of_changes,
+                    taken=year == _FROM,
+                )
+            )
+        return tuple(sides)
+
+    one, ours = pa.array([0], pa.int32()), counted(part)
+    divisors = Divisors(
+        parts=counted(whole), sums=one, values=one, counted=ours, quotients=one, whole=True
+    )
+    return Amounts(parts=ours, divisors=(divisors,))
+
+
+@pytest.mark.parametrize("of_changes", [False, True], ids=["amounts", "changes"])
+@pytest.mark.parametrize(
+    "kept",
+    [
+        lambda cell, series: cell[1] == _US,
+        lambda cell, series: cell[2] == _KENYA,
+        lambda cell, series: cell[0] in series[:3],
+    ],
+    ids=["a-donor", "a-recipient", "sectors"],
+)
+def test_a_share_of_aid_by_sector_is_known_to_be_one(kept, of_changes, sectors, every_series):
+    whole = _cells(sectors, _DONORS, _RECIPIENTS, some=0.5)
+    part = [cell for cell in whole if kept(cell, sectors)]
+    share = _share_of(part, whole, of_changes=of_changes)
+
+    assert amounts.part_of_no_whole(share, memberships=_knowing_series(every_series)) == Checked()
+
+
+@pytest.mark.parametrize("recipient", [_DEVELOPING, _KENYA])
+@pytest.mark.parametrize(
+    ("donors", "less", "whole"),
+    [((_DAC,), _US, _DAC), ((_DAC,), _US, _OFFICIAL), (_DONORS, _US, _DAC)],
+    ids=["a-donor", "of-another-group", "of-those-added"],
+)
+def test_the_change_of_a_total_less_a_donor_is_in_that_of_the_total(
+    donors, less, whole, recipient, sectors, every_series
+):
+    every = _share_of(
+        _cells(sectors, donors, (recipient,)),
+        _cells(sectors, (whole,), (recipient,)),
+        of_changes=True,
+    )
+    alone = _cells(sectors, (less,), (recipient,))
+    away = _share_of(alone, alone, of_changes=True)
+    left = (
+        *(every.parts or ()),
+        *(dataclasses.replace(each, taken=not each.taken) for each in away.parts or ()),
+    )
+    divisors = tuple(dataclasses.replace(each, counted=left) for each in every.divisors)
+    share = dataclasses.replace(every, parts=left, divisors=divisors)
+
+    assert amounts.part_of_no_whole(share, memberships=_knowing_series(every_series)) == Checked()
+
+
+@pytest.mark.parametrize(
+    ("without", "fault", "lacking"),
+    [
+        (lambda cell: cell[1] == _US, ShareFault.OUTSIDE, None),
+        (lambda cell: cell[2] == _KENYA, ShareFault.PARTLY, (_KENYA, _TO)),
+        (lambda cell: cell[1] == _US and cell[3] == _FROM, ShareFault.PARTLY, (_US, _FROM)),
+    ],
+    ids=["the-donor", "a-recipient", "the-donor-in-the-first-year"],
+)
+def test_a_share_of_a_change_that_lacks_some_of_its_part_says_so(
+    without, fault, lacking, sectors, every_series
+):
+    every = _cells(sectors[:4], _DONORS[:3], _RECIPIENTS[:3])
+    part = [cell for cell in every if cell[1] == _US]
+    whole = [cell for cell in every if not without(cell)]
+    share = _share_of(part, whole, of_changes=True)
+    found = amounts.part_of_no_whole(share, memberships=_knowing_series(every_series)).found
+
+    assert found is not None and found.fault == fault
+    assert ((*found.refs, found.period) if found.lacking else None) == lacking
+
+
+@pytest.mark.parametrize("of_changes", [False, True], ids=["amounts", "changes"])
+@pytest.mark.parametrize(
+    ("part", "whole", "fault"),
+    [
+        ((_DONORS, (_AFRICA,)), (_DONORS, (_DEVELOPING,)), None),
+        ((_DONORS, _RECIPIENTS), (_DONORS, (_DEVELOPING,)), None),
+        (((_US,), _RECIPIENTS), ((_DAC,), _RECIPIENTS), None),
+        (((_US,), _RECIPIENTS), ((_DAC,), (_DEVELOPING,)), None),
+        (((_SAUDI,), (_KENYA,)), ((_DAC,), (_KENYA,)), ShareFault.NOT_KNOWN),
+    ],
+    ids=["a-region", "countries", "a-donor", "a-donor-to-countries", "a-donor-not-in-it"],
+)
+def test_a_share_of_the_total_of_a_group_is_known_where_the_group_has_it(
+    part, whole, fault, of_changes, sectors, every_series
+):
+    series = sectors if fault is None else sectors[:1]
+    share = _share_of(*(_cells(series, *side) for side in (part, whole)), of_changes=of_changes)
+    checked = amounts.part_of_no_whole(share, memberships=_knowing_series(every_series))
+
+    assert checked.cut is None
+    assert (checked.found and checked.found.fault) == fault
+
+
 _EU_DONOR, _EU_MEMBERS = "EuropeanUnionInstitutions", "DACEUMembers"
 _DAC1_MULTILATERAL = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType2000_Nominal"
 _DAC1_BILATERAL = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType1015_Nominal"
@@ -1685,15 +1850,7 @@ def test_a_figure_with_what_its_donor_pays_the_eu_institutions_beside_their_own(
         cells |= {} if to is None else {"financingRecipient": to}
         source = pa.table({name: [cell] for name, cell in cells.items()})
         parts.append(CountedRows(source=source, rows=rows, values=rows, sides=rows))
-    known = counted_twice.run_memberships(
-        codes=every_series,
-        reads=counted_twice.OverlapReads(enrichment=_reads()),
-        roots=[],
-        frames={},
-    )
-    memberships = dataclasses.replace(
-        known, series=counted_twice.series_facts(every_series, unlisted={})
-    )
+    memberships = _knowing_series(every_series)
 
     found = amounts.counted_twice(Amounts(parts=tuple(parts)), memberships=memberships).found
 
