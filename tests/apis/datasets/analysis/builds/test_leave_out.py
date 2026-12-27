@@ -337,20 +337,21 @@ def test_a_change_states_the_members_of_one_year_by_the_step_of_the_totals():
     assert one_year_facts(plain, definition, versions={"a": _A}) is None
 
 
-def _over_version(flows: list[_Row], listed: dict, *steps: dict, changed: bool = False) -> Any:
+def _over_version(
+    flows: list[_Row], listed: dict, *steps: dict, changed: bool = False, strict: bool = False
+) -> Any:
     """The evaluation of `steps` over the version that `listed` gives of `flows`, as a derived build
-    reads it. `changed` has other rules make the version, so that it cannot be computed again."""
+    reads it, or, `strict`, as a replay that proves stored rows does. `changed` has other rules make
+    the version, so that it cannot be computed again."""
     built, read, below = _run(flows, listed)
     calculated = InputVersion(dataset_id="spec_" + "f" * 32, version_id=_version_id(built, read))
     build = BuildFacts(left_out=read.left_out)
-    if changed:
-        build = build.model_copy(update={"rules": build.rules - 1})
     held: Any = flow_source(_PROVIDER, flows)
     row = SimpleNamespace(
         dataset_id=calculated.dataset_id,
         version_id=calculated.version_id,
         inputs={"a": _A.version_id},
-        facts=facts_of(build=build),
+        facts=facts_of(build=build, rules=build.rules - changed),
         resolved_periods=None,
         manifest=None,
     )
@@ -360,6 +361,7 @@ def _over_version(flows: list[_Row], listed: dict, *steps: dict, changed: bool =
     held.calculation = lambda _: (below, _LINES)
     held.stored_inputs = inputs_of(held)
     held.stored_inputs.definitions[calculated.dataset_id] = below
+    held.stored_inputs.definitions[_A.dataset_id] = {"stat_vars": []}
     held.groupby_index = _TWO_BODIES
     definition = canonical_definition(
         {
@@ -369,6 +371,8 @@ def _over_version(flows: list[_Row], listed: dict, *steps: dict, changed: bool =
         }
     )
     reading = held.reading(definition)
+    if strict:
+        reading = replace(reading, strict_replay=True, recorded_left_out=())
     for name in ("version", "stored_frame", "calculation"):
         setattr(reading, name, getattr(held, name))
     versions = {"a": calculated}
@@ -380,6 +384,16 @@ def _over_version(flows: list[_Row], listed: dict, *steps: dict, changed: bool =
         source=reading,
         memberships=reading.memberships,
     ).evaluation
+
+
+def test_a_strict_replay_of_a_filter_does_not_compute_its_list_again():
+    listed = {**_without("country/DEU"), "by": ["period", "provider"]}
+    where = {"column": "provider", "in": ["country/FRA"]}
+    france = {"as": "f", "op": "filter", "input": "a", "where": where}
+
+    replayed = _over_version(_TOTAL_ALONE_IN_2025, listed, france, changed=True, strict=True)
+
+    assert _values(replayed) == {"2024": 4.0}
 
 
 @pytest.mark.parametrize("changed", [False, True], ids=["computed-again", "by-what-it-recorded"])

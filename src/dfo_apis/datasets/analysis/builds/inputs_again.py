@@ -119,7 +119,10 @@ def _read_left_out(
     bounds: AnalysisBounds,
 ) -> None:
     """Keep the members left out of each of `versions` that a sum left any out of. One that no run
-    has computed again is computed as `_read_sums` does."""
+    has computed again is computed as `_read_sums` does. A strict replay proves the rows of a
+    version alone and judges none of its steps, so it needs none."""
+    if source.strict_replay:
+        return
     inputs = source.stored_inputs
     for version_id in sorted({version.version_id for version in versions.values()}):
         version = source.version(version_id)
@@ -169,6 +172,7 @@ def _read_sums(
         named = {"": InputVersion(dataset_id=version.dataset_id, version_id=version_id)}
         _read_again(apart, named, summed={version_id}, permit=permit, ledger=ledger, bounds=bounds)
         source.shared.sums[version_id] = apart.shared.sums.get(version_id)
+        source.shared.left_out[version_id] = apart.shared.left_out.get(version_id)
 
 
 def _read_amounts(
