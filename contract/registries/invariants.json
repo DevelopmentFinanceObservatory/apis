@@ -29,7 +29,7 @@
     "statement": "Omitting time requests all years. Keep an open range open in the identity even when a read ends earlier.",
     "tests": [
       "tests/apis/search/models/spec/test_spec_id.py::test_reversed_requested_window_raises_identity_error",
-      "tests/apis/datasets/doors/minting/test_mint_open_ended_window.py::test_a_new_calendar_year_leaves_an_open_ended_dataset_whose_data_has_ended_unchanged"
+      "tests/apis/datasets/doors/minting/test_legacy_mint_open_ended_window.py::test_a_new_calendar_year_leaves_an_open_ended_dataset_whose_data_has_ended_unchanged"
     ]
   },
   {
@@ -285,7 +285,7 @@
     "id": "I-37",
     "statement": "Hold back partial and projected periods by default and identify the affected runs consistently across reads.",
     "tests": [
-      "tests/apis/search/test_held_back_agreement.py::test_a_composite_answer_and_its_mint_state_the_same_runs"
+      "tests/apis/search/test_v1_held_back_agreement.py::test_a_composite_answer_and_its_mint_state_the_same_runs"
     ]
   },
   {
@@ -345,7 +345,7 @@
     "id": "I-45",
     "statement": "Validate requested currency codes, roles and price bases against the unit vocabulary.",
     "tests": [
-      "tests/apis/search/test_problem_details.py::TestResubmitIdentityRefusals::test_unit_request_lowercase_currency_is_request_invalid_400",
+      "tests/apis/search/test_v1_problem_details.py::TestResubmitIdentityRefusals::test_unit_request_lowercase_currency_is_request_invalid_400",
       "tests/data_tools/materialise/facets/test_series_breadth.py::test_a_unit_request_ranks_its_currency_candidates_by_the_places_they_cover"
     ]
   },
@@ -422,7 +422,7 @@
     "statement": "Exclude superseded and duplicate series under the registry rules.",
     "tests": [
       "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_mint_naming_a_superseded_variable_refuses_excluded_by_registry",
-      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_the_mint_door_refuses_a_superseded_or_excluded_variable"
+      "tests/apis/datasets/versions/manifests/test_legacy_origin_warnings.py::test_the_mint_door_refuses_a_superseded_or_excluded_variable"
     ]
   },
   {
@@ -494,7 +494,7 @@
     "statement": "A problem uses a stable registered code and an action. Retired codes remain reserved.",
     "tests": [
       "tests/apis/v2/answer/test_projection.py::test_a_declined_answer_carries_the_registry_action_of_its_reason",
-      "tests/apis/contract/test_client_contract.py::test_every_action_names_an_active_registry_code"
+      "tests/apis/contract/test_shared_contract.py::test_every_action_names_an_active_registry_code"
     ]
   },
   {
