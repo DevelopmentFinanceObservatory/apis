@@ -38,7 +38,7 @@ from dfo_apis.presentation.store.v2_component_reads import component_revision
 from dfo_apis.presentation.store.v2_components import Owner, fence_subject
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import same_data, takedown_causes, v2_versions
-from dfo_apis.stores.database.definition_rows import DeadlinePassed
+from dfo_apis.stores.database.errors import DeadlinePassed
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_apis.v2.component_edits import merged_state
 from dfo_apis.v2.component_render import LegacyFrames

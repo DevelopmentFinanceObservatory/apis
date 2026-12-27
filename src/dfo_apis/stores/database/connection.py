@@ -23,6 +23,7 @@ from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import (
     DatasetStoreConfigError,
     DatasetStoreConnectionError,
+    DeadlinePassed,
     PoolTimeoutError,
 )
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
@@ -43,8 +44,11 @@ class _Connector(Protocol):
 def default_is_broken(exc: BaseException) -> bool:
     """Treat transport, OS, and store-connection errors as broken.
 
-    Other errors preserve the connection.
+    Other errors preserve the connection, `DeadlinePassed` among them: it is raised between
+    statements, and is an `OSError` only as every `TimeoutError` is.
     """
+    if isinstance(exc, DeadlinePassed):
+        return False
     return isinstance(exc, (pg8000.exceptions.InterfaceError, OSError, DatasetStoreConnectionError))
 
 

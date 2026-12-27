@@ -1704,10 +1704,14 @@ def test_each_definition_row_write_runs_under_the_time_the_deadline_leaves(monke
     assert all(0 < timeout <= 10_000 for timeout in definitions.timeouts)
 
 
-def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut(monkeypatch):
+@pytest.mark.parametrize("timer_late_s", [0.0, 3.0], ids=["timer-at-the-cut", "thread-first"])
+def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut(
+    monkeypatch, timer_late_s
+):
     """With the pool's one connection borrowed elsewhere, the quarantine read's borrow waits
     no longer than the hard deadline, well inside the store's 30 s borrow timeout, so the
-    answer's worker thread ends and its permit is given back at the cut. The loop's default
+    answer's worker thread ends and its permit is given back at the cut. The answer is the same
+    when the thread's refusal reaches the loop before the answer's own timer. The loop's default
     executor is the platform's, as the app's lifespan installs it."""
     from dfo_apis.stores.database.pool import ConnectionPool
     from dfo_apis.stores.database.store import LiveDatasetStore
@@ -1718,6 +1722,10 @@ def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut
     pool = ConnectionPool(connect=RecordingConnection, size=1)
     store = LiveDatasetStore(connections=pool, borrow_timeout=30.0)
     services = _services(store, Ledger())  # type: ignore[arg-type]
+    timeout = asyncio.timeout
+    monkeypatch.setattr(
+        asyncio, "timeout", lambda delay: timeout(None if delay is None else delay + timer_late_s)
+    )
 
     async def run() -> tuple[Reply, float]:
         asyncio.get_running_loop().set_default_executor(

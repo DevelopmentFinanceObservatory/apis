@@ -24,6 +24,16 @@ class PoolTimeoutError(DatasetStoreError):
     """
 
 
+class DeadlinePassed(PoolTimeoutError, TimeoutError):
+    """The caller's deadline ended a transaction (`LiveDatasetStore.transaction`): it passed
+    before a connection was ready or a statement started, or it cut a statement short.
+
+    It is a `PoolTimeoutError`, so a caller that answers a retryable 503 for a store that gave no
+    connection in time answers one here, and a `TimeoutError`, so it reads as the caller's own
+    timer does when both end at one instant.
+    """
+
+
 STORE_FAILURES: tuple[type[Exception], ...] = (
     DatasetStoreError,
     pg8000.exceptions.Error,

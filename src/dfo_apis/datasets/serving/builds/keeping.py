@@ -368,7 +368,7 @@ def keep(
     kept.
 
     Every connection borrow of the keep ends by `deadline`, a `time.monotonic` instant, when
-    one is given. A copy cut there raises `PoolTimeoutError` and leaves the `hold` row for the
+    one is given. A copy cut there raises `DeadlinePassed` and leaves the `hold` row for the
     `recover` task.
 
     Raises:

@@ -14,7 +14,8 @@ part that names one with a refusal (`base.withhold_quarantined`) before any even
 `write_named` writes the rows in one statement, and both run their connection borrow and their
 statements under the time the answer's hard deadline leaves (`definition_rows.bound_statement`,
 `LiveDatasetStore.transaction`), so neither keeps the answer's permit past it. A store fault
-answers `503 upstream_unavailable`. A route that later needs a registry row promotes the
+answers `503 upstream_unavailable`, and a read or write that the deadline ends raises
+`DeadlinePassed`, which the route answers as it does its own timer. A route that later needs a registry row promotes the
 definition row (`builds.stored_dataset`), which recomputes the identity and applies the
 quarantine.
 """
@@ -29,11 +30,11 @@ from typing import Any
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 
 from dfo_apis.stores.database.definition_rows import (
-    DeadlinePassed,
     DefinitionRow,
     bound_statement,
     write_definition_rows,
 )
+from dfo_apis.stores.database.errors import DeadlinePassed
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.reader import StoredDefinition, refused_ids
 from dfo_apis.v2.edits import named_public
@@ -143,7 +144,7 @@ def quarantined_named(store: DatasetStore, node: object) -> set[str]:
 
     Raises:
         ProblemError: `upstream_unavailable` when the quarantine cannot be read.
-        DeadlinePassed: the bound request deadline passed before the read started.
+        DeadlinePassed: the bound request deadline passed before the read ended.
     """
     ids = sorted(named_ids(node))
     if not ids:
@@ -172,7 +173,7 @@ def write_named(
 
     Raises:
         ProblemError: `upstream_unavailable` when the rows cannot be written.
-        DeadlinePassed: `deadline` passed before the write started.
+        DeadlinePassed: `deadline` passed before the write ended, and nothing is written.
     """
     if not rows:
         return
