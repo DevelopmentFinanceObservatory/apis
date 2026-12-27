@@ -12105,7 +12105,7 @@
      },
      "held_back_runs": {
       "type": "array",
-      "description": "The runs of years held_back states in words, one per run, in the same order. The phrase for the series whose own latest year falls before a latest answer's year is no run and has no entry.",
+      "description": "The runs of years held_back states in words, one per run, in the same order. The phrase for the series whose own latest year falls before a latest answer's year is no run and has no entry. A version stored without this member states nothing about its years, which can include partial or projected ones.",
       "items": {
        "type": "object",
        "required": [
