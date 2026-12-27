@@ -357,13 +357,14 @@ def test_a_statement_timeout_refuses_the_model_call_with_model_unavailable(ledge
     assert _count(store, _ANONYMOUS.key) == 1
 
 
-def test_a_reservation_queued_behind_another_waits_for_its_lock(ledger, store):
+@pytest.mark.parametrize("held_for", [0.2, 0.8], ids=["one-wait", "two-waits"])
+def test_a_reservation_queued_behind_another_waits_for_its_lock(ledger, store, held_for):
     ledger.reserve(_SIGNED_IN, 1_000, now=_NOON)
     held = _hold(
         "SELECT 1 FROM datasets.daily_count WHERE caller_key = 'tier:other' FOR UPDATE", ()
     )
-    # The other reservation holds the row for 200 ms, past the statement's own 50 ms.
-    release = threading.Timer(0.2, held.rollback)
+    # The other reservation holds the row past the statement's own 50 ms, or past one lock wait.
+    release = threading.Timer(held_for, held.rollback)
     release.start()
     try:
         ledger.reserve(_SIGNED_IN, 1_000, now=_NOON)

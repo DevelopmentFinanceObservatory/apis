@@ -84,6 +84,7 @@ def test_class_wait_saturation_is_retryable_and_the_legacy_wait_counter_remains_
 
 def test_class_lifespan_seats_requests_and_returns_retry_after_without_running_the_job(monkeypatch):
     monkeypatch.setenv("DFO_ADMISSION", "classes")
+    monkeypatch.setattr("dfo_apis.v2.work.PAGE_WAIT_SECONDS", 0.0)
     app = FastAPI()
     install_problem_handlers(app)
     install_class_admission(app)
@@ -113,6 +114,27 @@ def test_class_lifespan_seats_requests_and_returns_retry_after_without_running_t
                 assert refused.headers["retry-after"] == "1"
             assert client.get("/page").status_code == 200
         assert app.state.class_admission is None
+
+
+def test_a_page_read_waits_for_a_seat_that_comes_free():
+    admission = ClassAdmission(build_class_executors(AdmissionSettings(admission="classes")))
+
+    async def read_while_full() -> str:
+        with using_classes(admission), ExitStack() as held:
+            for _ in range(8):
+                seat = admission.take(WorkClass.page, Tier.ANONYMOUS)
+                assert seat is not None
+                held.callback(seat.release)
+            waiting = asyncio.create_task(blocking(lambda: "read"))
+            await asyncio.sleep(0.05)
+            assert not waiting.done()
+            held.close()
+            return await waiting
+
+    try:
+        assert asyncio.run(read_while_full()) == "read"
+    finally:
+        asyncio.run(admission.close())
 
 
 def test_a_failed_startup_drains_every_class_and_raises_its_own_error(monkeypatch):

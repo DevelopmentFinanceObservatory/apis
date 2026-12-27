@@ -14,6 +14,11 @@ from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import OpenWaits
 
+PAGE_WAIT_SECONDS = 5.0
+"""The longest a page read waits for a seat before it is refused, as long as a build waits for its
+own. A page read ends in well under a second, so a burst, such as the requests an instance is
+given while it starts, is served in turn."""
+
 
 def class_full(work: WorkClass) -> ProblemError:
     """The retryable problem when this instance has no more seats in a class."""
@@ -28,12 +33,14 @@ async def blocking[T](
     tier: Tier | None = None,
     **kwargs,
 ) -> T:
-    """Run blocking work in the enabled class's executor or the shared module-mode pool."""
+    """Run blocking work in the enabled class's executor or the shared module-mode pool. A page
+    read waits up to `PAGE_WAIT_SECONDS` for a seat."""
     if (admission := current_classes()) is None:
         return await asyncio.to_thread(job, *args, **kwargs)
     return await admission.executors[work].run(
         partial(job, *args, **kwargs),
         refuse=lambda: class_full(work),
+        wait_seconds=PAGE_WAIT_SECONDS if work is WorkClass.page else 0.0,
         caller=class_for_work(work, tier),
     )
 
