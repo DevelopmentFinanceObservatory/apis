@@ -80,6 +80,7 @@ from dfo_analysis_engine.verbs.compare import (
     held_entities,
     slice_pair,
 )
+from dfo_analysis_engine.verbs.side_read import SideRead
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -139,6 +140,7 @@ class SumOfResult:
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
 
 
 def run_sum_of(
@@ -252,6 +254,18 @@ def run_sum_of(
         reporters_summed=reporters_of(members),
         summed_reporters=summed_sets_of(members),
         reporter_cells=reporter_cells,
+        reads=(
+            SideRead(
+                slot="frame_ref",
+                rows=left_matched,
+                names={},
+            ),
+            SideRead(
+                slot="right_frame_ref",
+                rows=right_matched,
+                names={},
+            ),
+        ),
     )
 
 

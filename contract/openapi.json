@@ -19851,9 +19851,16 @@
             "title": "Window End"
           },
           "end_is_latest": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "End Is Latest",
-            "description": "whether `window_end` is the newest year the sources of `roots` report for the variables read, whatever years were asked for, so a missing figure may be one not yet published. A year reported in part counts and a projected one does not. False when a later year is reported, and when the newest year is not known"
+            "description": "whether `window_end` is the newest year the sources of `roots` report for the variables read, whatever years were asked for, so a missing figure may be one not yet published. A year reported in part counts and a projected one does not. False when a later year is reported, and when the newest year is not known. Absent when a step between a root and the change left out some of the root's variables, since the later year may be theirs"
           },
           "role": {
             "type": "string",
@@ -19906,7 +19913,6 @@
           "roots",
           "window_start",
           "window_end",
-          "end_is_latest",
           "role",
           "groups_compared",
           "unit",

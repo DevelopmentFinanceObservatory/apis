@@ -3381,6 +3381,37 @@ def test_load_names_who_is_left_out_in_every_name_built_from_a_sum(
     assert len(label) <= LABEL_MAX
 
 
+@pytest.mark.parametrize("two_inputs", [True, False], ids=["a-sum-of-two", "a-change"])
+def test_load_says_who_a_later_sum_leaves_out_of_a_variable_a_step_made(two_inputs: bool):
+    """The sum keeps the variable the step before it made. A step of two inputs reads no one
+    flow family, so its members have no side."""
+    made = (
+        {"op": "sum", "inputs": {"left": "s1", "right": "s2"}}
+        if two_inputs
+        else {"op": "growth", "input": "s1"}
+    )
+    store, frame_ref, _, reader = computed_frame_store(
+        rows=[["dcid:ops_a", "country/ETH", "2015", 1.0, None, None]],
+        steps=[
+            {"id": "s1", "op": "retrieve", "input": _version_input("Gross ODA", "1")},
+            {"id": "s2", "op": "retrieve", "input": _version_input("Gross grants", "2")},
+            {"id": "s3", "stat_var": "ops_a", **made},
+            _sum_without("s4", "s3", "country/USA"),
+        ],
+        graph_labels={"country/USA": "United States"},
+    )
+    _read_from(
+        reader,
+        _input_record(_AID_VERSION, variable="Unnamed", recipient="country/ETH", family="aid"),
+    )
+
+    assert store.load(frame_ref=frame_ref).labels["dcid:ops_a"] == (
+        "Gross ODA plus gross grants excluding United States"
+        if two_inputs
+        else f"Change in gross ODA {_US_OUT}"
+    )
+
+
 def test_load_names_a_comparison_of_one_variable_by_the_entities_its_sides_hold():
     """A compare frame holds no entity column, so the label read takes the entities from the
     step's sides, and the variable reads in the order compare subtracts."""

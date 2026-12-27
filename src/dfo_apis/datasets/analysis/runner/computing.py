@@ -721,6 +721,9 @@ def _evaluated_tree[Known](
             frame=frame,
             carried=root.carried if root.carried is not None else CarriedFacts(),
             read=RootRead(**root.version()),
+            left_out={}
+            if rules is None
+            else rules.root_left_out(root.frame.content_version, frame),
         )
         for index, (root, frame) in enumerate(zip(ordered, frames, strict=True))
     }

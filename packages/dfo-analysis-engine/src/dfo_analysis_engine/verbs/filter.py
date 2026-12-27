@@ -106,6 +106,7 @@ from dfo_analysis_engine.kernel.common import (
     role_columns,
     smallest_distinct,
 )
+from dfo_analysis_engine.verbs.side_read import SideRead, same_names
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, levels_of
 from dfo_analysis_engine.vocabulary.time_grain import is_interval
 
@@ -258,6 +259,7 @@ class FilterResult:
     keys_of_unknown_level: tuple[KeyPairs, ...] = field(
         default=(), repr=False, metadata={NOT_A_FACT: True}
     )
+    reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
 
 
 def _predicate_columns(predicates: Sequence[Predicate]) -> tuple[str, ...]:
@@ -589,4 +591,5 @@ def run_filter(
         unmatched_breakdown_values=unmatched,
         reporter_cells=reporter_cells,
         keys_of_unknown_level=_keys_of_unknown_level(table, predicates),
+        reads=(SideRead(slot="frame_ref", rows=output_frame.table, names=same_names(roles)),),
     )

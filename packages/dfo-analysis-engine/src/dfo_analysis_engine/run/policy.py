@@ -86,7 +86,8 @@ class Policy[Known]:
     where it is unknown, as it is under a policy without it (`one_year.change_of`).
     `core_contributors`, given the same indices, gives of the members an `aggregate` left out
     those whose core contributions stay in the figures of the multilaterals it still adds, which its
-    step states (`evaluate.EvaluatedStep.core_contributors`). `None` states none.
+    step states (`evaluate.EvaluatedStep.core_contributors`), as does that of a later call that
+    drops the column (`evaluate.EvaluatedStep.left_out_before`). `None` states none.
     `root_sums`, given the content version of a root, gives the rows of the sums its values are, its
     own sum's first, empty where it is no sum or they are not known. A change over that root then
     states its one-year members too. `None` reads no root as a sum. With `states_sums` the evaluation

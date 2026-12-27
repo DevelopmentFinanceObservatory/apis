@@ -23,9 +23,7 @@ from typing import Any, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import Frame
-from dfo_frame_grammar.grammar import (
-    UnitCell,
-)
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, UnitCell
 
 from dfo_analysis_engine.definition import lines as line_rules
 from dfo_analysis_engine.definition.lines import Lines
@@ -34,11 +32,12 @@ from dfo_analysis_engine.kernel.compared_units import ComparedUnit
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto
+from dfo_analysis_engine.run.calls import LeftOutNames
 from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.run.one_year import SummedRows
 from dfo_analysis_engine.run.policy import CoreContributors
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_analysis_engine.verbs.leave_out import Covered, Covers, LeavingOut
+from dfo_analysis_engine.verbs.leave_out import Covered, Covers, LeavingOut, LeftOutMember
 from dfo_analysis_engine.vocabulary.place_type import (
     PLACE_ROLE,
     TYPED_ROLES,
@@ -109,6 +108,7 @@ from dfo_apis.datasets.analysis.runner.covering import (
     core_contributors,
     left_out_covers,
 )
+from dfo_apis.datasets.analysis.runner.planning import column_for
 from dfo_apis.datasets.analysis.runner.requests import (
     STAT_VAR_WORD,
     DatasetRoot,
@@ -135,6 +135,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.stored_facts import (
     LeftOutFacts,
     YearsReported,
+    build_facts,
 )
 from dfo_apis.stores.database.v2_versions import (
     Version,
@@ -688,6 +689,47 @@ class StoredVersions:
         """The rows of the sums that the version `content_version` is, where `inputs_again` computed
         them. A root summed as it is read has a pair of its own, and none."""
         return self.shared.sums.get(content_version) or ()
+
+    def root_left_out(self, content_version: str, frame: Frame) -> LeftOutNames:
+        """The members that the sums behind the version that the root of `content_version` reads as
+        `frame` left out (`Shared.left_out`). A root summed as it is read names no variable of the
+        version, so it left out what any of them did.
+
+        Where the version could not be computed again, they are those it and the versions under it
+        recorded, of every variable, each in its own column of `frame`. That may name one that a
+        step under it had judged, or a column of another side. So a step can be refused that need
+        not be, and no figure is given that may include a member."""
+        version_id = self.run.version_of(content_version)
+        if version_id not in self.shared.left_out:
+            return {}
+        variables = distinct_cells(frame.table, STAT_VAR_WORD)
+        if (known := self.shared.left_out[version_id]) is not None:
+            if content_version == version_id or not known:
+                return known
+            return dict.fromkeys(variables, frozenset().union(*known.values()))
+        periods = tuple(sorted(distinct_cells(frame.table, TIME_PERIOD_COLUMN)))
+        members = {
+            LeftOutMember(
+                column=column,
+                member=facts.member,
+                covered=tuple(sorted({facts.member, *facts.refs})),
+                refs=tuple(sorted({facts.member, *facts.refs})),
+                periods=periods,
+                summed_periods=periods,
+                group=facts.group,
+                unstated=facts.unstated,
+                at=column if facts.listed and column in frame.columns else "",
+            )
+            for version in self.stored_inputs.under(version_id)
+            for facts in build_facts(version.facts).left_out
+            for column in (column_for(facts.column, frame.columns, parameter="leave_out"),)
+        }
+        return dict.fromkeys(variables, frozenset(members))
+
+    @property
+    def replays(self) -> bool:
+        """Whether the run repeats a version."""
+        return self.recorded_left_out is not None
 
     def recorded_covers(
         self, read: Sequence[ResolvedRoot], *, grouped: Collection[str]

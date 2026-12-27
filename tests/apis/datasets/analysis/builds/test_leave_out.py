@@ -337,6 +337,92 @@ def test_a_change_states_the_members_of_one_year_by_the_step_of_the_totals():
     assert one_year_facts(plain, definition, versions={"a": _A}) is None
 
 
+def _over_version(
+    flows: list[_Row], listed: dict, *steps: dict, changed: bool = False, strict: bool = False
+) -> Any:
+    """The evaluation of `steps` over the version that `listed` gives of `flows`, as a derived build
+    reads it, or, `strict`, as a replay that proves stored rows does. `changed` has other rules make
+    the version, so that it cannot be computed again."""
+    built, read, below = _run(flows, listed)
+    calculated = InputVersion(dataset_id="spec_" + "f" * 32, version_id=_version_id(built, read))
+    build = BuildFacts(left_out=read.left_out)
+    held: Any = flow_source(_PROVIDER, flows)
+    row = SimpleNamespace(
+        dataset_id=calculated.dataset_id,
+        version_id=calculated.version_id,
+        inputs={"a": _A.version_id},
+        facts=facts_of(build=build, rules=build.rules - changed),
+        resolved_periods=None,
+        manifest=None,
+    )
+
+    class Listed(type(held)):
+        """The source with the version of the list, which each copy of it holds too."""
+
+        def version(self, version_id: str) -> Any:
+            return row if version_id == calculated.version_id else super().version(version_id)
+
+        def stored_frame(self, version: Any) -> Any:
+            return built.frame if version is row else super().stored_frame(version)
+
+        def calculation(self, version: Any) -> Any:
+            return below, _LINES
+
+    held.__class__ = Listed
+    held.stored_inputs = inputs_of(held)
+    held.stored_inputs.definitions[calculated.dataset_id] = below
+    held.stored_inputs.definitions[_A.dataset_id] = {"stat_vars": []}
+    held.groupby_index = _TWO_BODIES
+    definition = canonical_definition(
+        {
+            "identity_version": 2,
+            "inputs": {"a": calculated.dataset_id},
+            "steps": [*steps],
+        }
+    )
+    reading = held.reading(definition)
+    if strict:
+        reading = replace(reading, strict_replay=True, recorded_left_out=())
+    versions = {"a": calculated}
+    read_inputs_again(reading, definition, versions)
+    return compute_analysis(
+        derived_request(
+            definition, versions=versions, lines={"a": Lines(keys=frozenset({"provider"}))}
+        ),
+        source=reading,
+        memberships=reading.memberships,
+    ).evaluation
+
+
+def test_a_strict_replay_of_a_filter_does_not_compute_its_list_again():
+    listed = {**_without("country/DEU"), "by": ["period", "provider"]}
+    where = {"column": "provider", "in": ["country/FRA"]}
+    france = {"as": "f", "op": "filter", "input": "a", "where": where}
+
+    replayed = _over_version(_TOTAL_ALONE_IN_2025, listed, france, changed=True, strict=True)
+
+    assert _values(replayed) == {"2024": 4.0}
+
+
+@pytest.mark.parametrize("changed", [False, True], ids=["computed-again", "by-what-it-recorded"])
+def test_a_sum_over_a_stored_list_is_judged_by_who_the_list_leaves_out(changed):
+    """The total of 2025 includes Germany, which the rows of the list do not say went."""
+    listed = {**_without("country/DEU"), "by": ["period", "provider"]}
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _over_version(_TOTAL_ALONE_IN_2025, listed, _sum(), changed=changed)
+
+    assert refused.value.code is RefusalCode.LEFT_OUT_MEMBER_HELD
+    assert refused.value.refusal.fix["member"] == "country/DEU"
+    kept = _over_version(_TOTAL_ALONE_IN_2025, listed, _sum("provider"), changed=changed)
+    assert kept.frame.table.num_rows == 3
+    apart = [row for row in _TOTAL_ALONE_IN_2025 if row[0] != "DACCountriesTotal"]
+    summed = _over_version(apart, listed, _sum(), changed=changed)
+    assert _values(summed) == {"2024": 4.0}
+    [(before, _)] = summed.steps[-1].left_out_before
+    assert [one.member for one in before.members] == ["country/DEU"]
+
+
 _DAC_AND_ITS_TOTAL: list[_Row] = [
     ("country/DEU", "2023", 6.0),
     ("DACCountriesTotal", "2023", 6.0),

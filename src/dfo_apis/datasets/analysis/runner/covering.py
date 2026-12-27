@@ -8,17 +8,18 @@ own bodies, and its own total too on a column the sum groups by, where no total 
 
 What a name covers is part of the op-spec (`LeaveOut.covered`), so a changed membership or code
 index gives a request another id. `with_left_out` fills it before the request key is taken. A
-step takes it from the code index. A stored recipe's step keeps the coverage it holds while its
-roots are read at the versions the recipe names, and takes it from the code index once one of
-them moves, since a body that joined a member since would otherwise stay in the sum. Under
-`rolling: "tree"` it takes it from the code index whatever its roots' versions
-(`planning._follow_tree`). The recipe's
-normal form leaves coverage out (`dfo_analysis_engine.spec.recipe`), so a card stored on the
-recipe is drawn on either frame.
+step takes it from the code index. A stored recipe keeps the coverage it holds while all its
+roots are read at the versions it names. Once one of them moves, every sum of the recipe takes
+its coverage from the code index, since a body that joined a member since would otherwise stay
+in the sum, or go from one side of a comparison alone. Under `rolling: "tree"` it takes it from
+the code index whatever its roots' versions (`planning._follow_tree`). The three keys of a
+calculation differ in whether they name coverage (`dfo_analysis_engine.spec.recipe`): the normal
+form leaves it out, so a card stored on the recipe is drawn on either frame.
 
 A build of a derived version takes the coverage from its source's rules (`SourceRules`), which
-keep it for the version's facts. A rebuild takes what the version recorded, and each step is marked
-`REPLAYED`.
+keep it for the version's facts. A rebuild takes what the version recorded, and every step of it is
+marked `REPLAYED`, as a sum over an input that lists the members beside one left out was judged
+when the version was first built.
 """
 
 from __future__ import annotations
@@ -26,13 +27,21 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import asdict
 from functools import cache
 from typing import Any
 
 from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_analysis_engine.run.evaluate import REPLAYED, data_roots
 from dfo_analysis_engine.run.policy import CoreContributors
-from dfo_analysis_engine.verbs.leave_out import Covered, Covers, LeavingOut, with_coverage
+from dfo_analysis_engine.spec.recipe import left_out_coverage
+from dfo_analysis_engine.verbs.leave_out import (
+    Covered,
+    Covers,
+    LeavingOut,
+    judged_cells,
+    with_coverage,
+)
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
 from dfo_apis.datasets.analysis.runner.planning import PlannedRoot, leave_out_entries
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -185,36 +194,46 @@ def with_left_out(
 ) -> dict[str, Any]:
     """The working tree `working` over `resolved`, each `leave_out` entry given its coverage by
     `source_covers`, or as the version that the `rules` rebuild recorded it. The `rules` keep what
-    each entry was given. A stored op-spec that states it keeps it and is marked `REPLAYED` while
-    its data's roots are all outside `moved`, the indices of roots read at another version than the
-    recipe names (`moved_roots`). Otherwise the stored coverage is dropped and filled again. A tree
-    with no `leave_out` is unchanged. With no code index an entry to fill has no coverage, which the
+    each entry was given, and a rebuild has every step marked `REPLAYED`. Each stored recipe in the
+    tree is decided whole. It keeps the coverage it states, each sum
+    that leaves members out and each op-spec above one marked `REPLAYED`, while its roots are all
+    outside `moved`, the indices of roots read at another version than the recipe names
+    (`moved_roots`). Once one of them moves, or where the recipe follows the request's tree
+    (`planning._follow_tree`), all its coverage is dropped and filled again. Any other tree with
+    no `leave_out` is unchanged. With no code index an entry to fill has no coverage, which the
     engine refuses."""
     for_roots = source_covers(codes, rules, resolved)
 
-    def filled(node: dict[str, Any]) -> dict[str, Any]:
-        if "root" in node:
+    replays = rules is not None and rules.replays
+
+    def filled(node: dict[str, Any], *, kept: bool | None = None) -> dict[str, Any]:
+        """`node` with its coverage. `kept` is whether the stored recipe around it keeps its
+        own, `None` outside one."""
+        if "root" in node or not (replays or _leaves_out(node)):
             return node
-        node = {**node, "inputs": {slot: filled(child) for slot, child in node["inputs"].items()}}
         step = node.get("step")
-        parameters = node["op_spec"]["parameters"] if step is None else step.arguments
+        if kept is None and step is None:
+            kept = data_roots(node).isdisjoint(moved) and None not in left_out_coverage(node)
+        inputs = {slot: filled(child, kept=kept) for slot, child in node["inputs"].items()}
+        node = {**node, "inputs": inputs}
+        if kept or replays:
+            node[REPLAYED] = True
+        if kept:
+            return node
+        parameters = _parameters(node)
         entries = leave_out_entries(parameters)
         if not entries or len(entries) != len(parameters["leave_out"]):
             return node
+        # A request states no coverage (`planning`), so what is dropped is a stored op-spec's.
+        entries = [
+            {name: value for name, value in entry.items() if name != "covered"} for entry in entries
+        ]
         roots = data_roots(node)
-        if step is None and all("covered" in entry for entry in entries):
-            if not roots.intersection(moved):
-                return {**node, REPLAYED: True}
-            entries = [
-                {name: value for name, value in entry.items() if name != "covered"}
-                for entry in entries
-            ]
         read = [resolved[root] for root in sorted(roots)]
         grouped = _grouped(entries, parameters.get("group_by"))
         recorded = None if rules is None else rules.recorded_covers(read, grouped=grouped)
         if recorded is not None:
             entries = with_coverage(entries, recorded, grouped=grouped)
-            node[REPLAYED] = True
         elif for_roots is not None:
             entries = with_coverage(entries, for_roots(roots), grouped=grouped)
         if rules is not None:
@@ -225,6 +244,20 @@ def with_left_out(
         return {**node, "step": step.model_copy(update={"arguments": parameters})}
 
     return filled(working)
+
+
+def _parameters(node: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The parameters of the derived working node `node`, a request's step or a stored
+    op-spec."""
+    step = node.get("step")
+    return node["op_spec"]["parameters"] if step is None else step.arguments
+
+
+def _leaves_out(node: Mapping[str, Any]) -> bool:
+    """Whether a sum at or under the working node `node` leaves members out."""
+    return "root" not in node and (
+        bool(leave_out_entries(_parameters(node))) or any(map(_leaves_out, node["inputs"].values()))
+    )
 
 
 def _grouped(entries: Sequence[Mapping[str, Any]], group_by: object) -> set[str]:
@@ -260,42 +293,45 @@ def moved_roots(planned: Sequence[PlannedRoot], resolved: Sequence[ResolvedRoot]
 def holders_digest(
     working: Mapping[str, Any], resolved: Sequence[ResolvedRoot], *, codes: CodeIndex | None
 ) -> str | None:
-    """The sha256 of what may hold each member the tree `working` leaves out, and of the class
-    of each party it covers, and whether the index lists it, `None` where no node is checked for
-    them. All decide refusals alone, so the op-spec leaves them out (`Covered`) and the request
-    key has them (`answers.request_key`)."""
+    """The sha256 of what `codes` says of each cell the engine judges for a member the tree
+    `working` leaves out (`judged_cells`), at the sum that leaves it out and at every node above,
+    which may pool a column that sum lists. `None` where no node is checked. What may hold a cell,
+    its class and whether the index lists it decide refusals alone, so the op-spec leaves them out
+    (`Covered`) and the request key has them (`answers.request_key`)."""
     for_roots = left_out_covers(codes, resolved)
     if for_roots is None:
         return None
-    held: list[object] = []
+    judged: list[object] = []
 
-    def walk(node: Mapping[str, Any]) -> None:
+    def walk(node: Mapping[str, Any]) -> list[tuple[str, str, frozenset[str]]]:
+        """Record what `node` is checked for, and return each member left out at or under it:
+        its column, its name and the cells the op-spec says it covers."""
         if "root" in node:
-            return
-        for _, child in sorted(node["inputs"].items()):
-            walk(child)
-        step = node.get("step")
-        entries = leave_out_entries(
-            node["op_spec"]["parameters"] if step is None else step.arguments
-        )
-        if not entries or node.get(REPLAYED):
-            return
-        covers = for_roots(data_roots(node))
-        for entry in entries:
-            column, values = entry.get("column"), entry.get("values")
-            if not isinstance(column, str) or not isinstance(values, list):
-                continue
-            for value in values:
-                if isinstance(value, str):
-                    covered = covers(column, value)
-                    classes = sorted(covered.classes.items())
-                    unlisted = ["unlisted"] if covered.unlisted else []
-                    held.append([column, value, sorted(covered.held_by), classes, *unlisted])
+            return []
+        below = [one for _, child in sorted(node["inputs"].items()) for one in walk(child)]
+        own = [
+            (column, value, frozenset(covered[value]["refs"]))
+            for entry in leave_out_entries(_parameters(node))
+            if isinstance(column := entry.get("column"), str)
+            and isinstance(covered := entry.get("covered"), dict)
+            for value in entry["values"]
+        ]
+        left_out = [*own, *below]
+        if left_out and not node.get(REPLAYED):
+            covers = for_roots(data_roots(node))
+            judged.extend(
+                [column, cell, asdict(held)]
+                for column, member, covered in left_out
+                for cell, held in judged_cells(column, member, covered, covers)
+            )
+        return left_out
 
     walk(working)
-    if not held:
+    if not judged:
         return None
-    return hashlib.sha256(json.dumps(held, separators=(",", ":")).encode()).hexdigest()
+    # `sorted` gives each set of cells one order.
+    text = json.dumps(judged, default=sorted, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def _datasets_read(roots: Sequence[ResolvedRoot]) -> frozenset[str] | None:

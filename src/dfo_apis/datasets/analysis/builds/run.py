@@ -16,6 +16,7 @@ from typing import Any
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.kernel.memberships import Amounts
+from dfo_analysis_engine.run.calls import LeftOutNames
 from dfo_analysis_engine.run.one_year import SummedRows
 from dfo_apis.datasets.analysis.builds.absent_codes import (
     ComputedTree,
@@ -44,6 +45,8 @@ class ComputedAgain:
     cuts: Mapping[str, TotalsCut] = field(default_factory=dict)
     # The rows of the sums it is, where they were asked for (`StoredVersions.states_sums`).
     sums: tuple[SummedRows, ...] = ()
+    # The members the sums behind each of its variables left out (`Evaluation.left_out`).
+    left_out: LeftOutNames = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -66,6 +69,9 @@ class Shared:
     computed_again: dict[str, ComputedAgain | None] = field(default_factory=dict)
     # The rows of the sums that each derived input a change reads is, `None` where they are not known.
     sums: dict[str, tuple[SummedRows, ...] | None] = field(default_factory=dict)
+    # The members the sums behind each derived input left out, by its variables, `None` where one
+    # that leaves members out could not be computed again.
+    left_out: dict[str, LeftOutNames | None] = field(default_factory=dict)
     # The rows of each measure of each base version read with its codes apart, by the name of their
     # sum. They are kept where the steps add the codes, which `added_codes` checks.
     code_rows: dict[str, dict[str, CodeRows]] = field(default_factory=dict)
