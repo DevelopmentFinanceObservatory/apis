@@ -14,7 +14,8 @@ applies to it. Registering one also registers a case check that runs it over eve
 
 ``expected_parts`` pairs each expected part with the response in one pass, and every check
 reads the pairing from it. A definite part of an expectation that accepts candidates and
-no definite answer pairs with the candidate set (``status_block``). A part whose status
+no definite answer pairs with the candidate set (``status_block``). A native part that asks
+which entity a name means pairs with a refusal for ``entity_ambiguous`` (``_block``). A part whose status
 the expectation does not accept pairs with no block, and so does an expected part the response did not return: one past the last part
 returned, or any part of an answer whose kind the case does not accept. No check scores an
 unpaired part. A check reads UNREACHED for it when an applicable expectation block for that
@@ -37,6 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
 import httpx
 
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.stores.specs.definition import ROLES
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError
 from search.eval.cases import (
@@ -45,6 +47,7 @@ from search.eval.cases import (
     CheckName,
     Expect,
     Gl,
+    NoDataExpect,
     PartExpect,
     StatusExpect,
     StatusKey,
@@ -169,6 +172,12 @@ class WireSchema:
         """Parse the JSON body ``GET /api/search/json-schema`` returns."""
         return cls(response=document["response"])
 
+    @classmethod
+    def from_openapi(cls, document: Mapping[str, Any]) -> WireSchema:
+        """Read the native Answer schema and its references from the served OpenAPI."""
+        schemas = document["components"]["schemas"]
+        return cls(response={**schemas["Answer"], "$defs": schemas})
+
     def has(self, path: str) -> bool:
         """Whether some branch of the response schema declares ``path``."""
         if path not in self._known:
@@ -195,11 +204,12 @@ class WireSchema:
         if not isinstance(node, Mapping):
             return []
         if "$ref" in node:
-            name = node["$ref"].removeprefix("#/$defs/")
+            name = node["$ref"].removeprefix("#/$defs/").removeprefix("#/components/schemas/")
             return self._branches(self.response["$defs"][name])
         arms = [arm for key in ("anyOf", "oneOf", "allOf") for arm in node.get(key, ())]
         if arms:
-            return [branch for arm in arms for branch in self._branches(arm)]
+            local = [node] if node.get("properties") or node.get("additionalProperties") else []
+            return local + [branch for arm in arms for branch in self._branches(arm)]
         return [node]
 
     def _property(self, node: Any, name: str) -> list[Any]:
@@ -226,9 +236,10 @@ class MembersReader(Protocol):
 
 
 class MembersRefused(Exception):
-    """The members door refused a Spec's definition itself: the app answered with a Spec its
-    Datasets door will not mint. A check scores it as a failure of the answer, naming the
-    problem ``code`` and ``detail``."""
+    """The members reader refused a definition, with its machine-readable code and detail.
+
+    Checks interpret the refusal according to the reader's version and contract.
+    """
 
     def __init__(self, *, code: str, detail: str) -> None:
         super().__init__(f"the members door refuses the definition: {code}: {detail}")
@@ -243,7 +254,22 @@ class ScoreContext:
     graph: GraphClient | None = None
     sdmx: EngineSdmxClient | None = None
     coverage: ServedCoverage | None = None
+    catalogue: Any | None = None
     side: Literal["head", "base"] = "head"
+    api_version: Literal[1, 2] = 1
+    guide_index_complete: bool | None = None
+    """Whether the native app proved a complete guide index for this run. None when the run
+    has no such proof by design, as against a deployed app."""
+    datasets: Callable[[str], Mapping[str, Any]] | None = None
+    """The native public dataset reader, scoped to one case."""
+    parser_calls: int | None = None
+    """Observed parser calls attributable to this native request, or unknown."""
+    parser_observer: str | None = None
+    """The parser server that counts each request's calls. None when the run has none by
+    design, as against a deployed app, whose parser the eval cannot reach."""
+    source_url: str | None = None
+    records_principal: str = field(default="", repr=False)
+
     members: MembersReader | None = None
     """The responding app's members door (``runner.members_door_reader``): the wire states
     how many StatVars a Spec serves, and the door names them (``served_stat_vars``). None
@@ -252,6 +278,19 @@ class ScoreContext:
     """``(agreeing, completed)`` for the run of samples the scored sample belongs to: the
     size of its modal answer group (``runner.modal_sample``) and how many of its samples
     completed. None when the sample is scored alone."""
+
+    def for_case(self) -> ScoreContext:
+        """Give one case fresh deduplicated native resource readers."""
+        if self.api_version != 2 or self.source_url is None:
+            return self
+        from search.eval.v2_datasets import dataset_reader
+        from search.eval.v2_members import members_reader
+
+        return replace(
+            self,
+            datasets=dataset_reader(self.source_url),
+            members=members_reader(self.source_url, principal=self.records_principal),
+        )
 
 
 class SpecRead(Protocol):
@@ -416,7 +455,7 @@ def register_part(
 
 def response_parts(response: Mapping[str, Any], ctx: ScoreContext) -> list[PartView]:
     """A resolution's parts. A catalogue or declined answer has none."""
-    if read_path(response, "kind", ctx) != "resolution":
+    if answer_kind(response, ctx) != "resolution":
         return []
     parts = read_path(response, "parts", ctx) or []
     return [
@@ -435,7 +474,19 @@ def problem_code(response: Mapping[str, Any]) -> str | None:
 
 def answer_kind(response: Mapping[str, Any], ctx: ScoreContext) -> object:
     """The root ``kind``, or ``problem`` for a problem document (``problem_code``)."""
-    return "problem" if problem_code(response) is not None else read_path(response, "kind", ctx)
+    if problem_code(response) is not None:
+        return "problem"
+    if ctx.api_version == 2:
+        status = read_path(response, "status", ctx)
+        if status == "declined":
+            refusal = response.get("refusal")
+            return (
+                "catalogue"
+                if isinstance(refusal, Mapping) and refusal.get("code") == "catalogue_question"
+                else "declined"
+            )
+        return "resolution" if isinstance(status, str) else None
+    return read_path(response, "kind", ctx)
 
 
 @dataclass(frozen=True)
@@ -472,20 +523,68 @@ def expected_parts(
     parts = response_parts(response, ctx)
     if expect.parts is None:
         status = read_path(response, "status", ctx)
-        block = status_block(expect, status)
-        missed = "" if block is not None else f"status: got {status!r}"
-        return [ExpectedPart(expect, part.index, part, block, missed) for part in parts]
+        blocks = [_block(expect, status, part, ctx) for part in parts]
+        return [
+            ExpectedPart(
+                expect, part.index, part, block, "" if block else f"status: got {status!r}"
+            )
+            for part, block in zip(parts, blocks, strict=True)
+        ]
     return [
-        _at_position(e, i, parts[i] if i < len(parts) else None) for i, e in enumerate(expect.parts)
+        _at_position(e, i, parts[i] if i < len(parts) else None, ctx)
+        for i, e in enumerate(expect.parts)
     ]
 
 
-def _at_position(expectation: PartExpect, index: int, part: PartView | None) -> ExpectedPart:
+def _at_position(
+    expectation: PartExpect, index: int, part: PartView | None, ctx: ScoreContext
+) -> ExpectedPart:
     if part is None:
         return ExpectedPart(expectation, index, None, None, f"parts[{index}]: not returned")
-    block = status_block(expectation, part.status)
+    block = _block(expectation, part.status, part, ctx)
     missed = "" if block is not None else f"parts[{index}] status: got {part.status!r}"
     return ExpectedPart(expectation, index, part, block, missed)
+
+
+def asks_which_entity(part: PartView, ctx: ScoreContext) -> bool:
+    """Whether a native part refuses to choose between the entities one asked name matches.
+
+    v1 refuses such a name as no data for ``entity_ambiguous``. v2 states it as a candidates
+    part whose every reading is there because the name is ambiguous, and which binds the
+    asked name to no node. An ambiguous sector is another reason, and its name is a slot's.
+    """
+    if ctx.api_version != 2 or part.status != "candidates":
+        return False
+    candidates, names = part.body.get("candidates"), part.body.get("names")
+    if not isinstance(candidates, list) or not candidates or not isinstance(names, list):
+        return False
+    total = part.body.get("candidates_total")
+    return (
+        type(total) is int
+        and total > 1
+        and all(isinstance(c, Mapping) and c.get("reason") == "name_ambiguous" for c in candidates)
+        and any(
+            isinstance(name, Mapping)
+            and name.get("kind") in ROLES.values()
+            and name.get("origin") == "asked"
+            and name.get("node") is None
+            for name in names
+        )
+    )
+
+
+def _block(
+    expectation: Expect | PartExpect, status: object, part: PartView, ctx: ScoreContext
+) -> StatusExpect | None:
+    """``status_block``, and the ``no_data`` block that accepts ``entity_ambiguous`` for a part
+    that asks which entity a name means."""
+    block = status_block(expectation, status)
+    if block is not None or status != part.status or not asks_which_entity(part, ctx):
+        return block
+    refusal = expectation.for_status("no_data")
+    reason = refusal.reason if isinstance(refusal, NoDataExpect) else None
+    accepted = reason if isinstance(reason, list) else [reason]
+    return refusal if "entity_ambiguous" in accepted else None
 
 
 def part_pairs(expected: Iterable[ExpectedPart]) -> list[tuple[StatusExpect, PartView]]:

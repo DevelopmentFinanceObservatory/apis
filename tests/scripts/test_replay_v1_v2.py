@@ -20,7 +20,6 @@ from scripts.replay_v1_v2 import (
     CHECKS,
     KEY_RELATIONS,
     Entry,
-    _CaseStore,
     bound_requests,
     differences,
     failures,
@@ -36,6 +35,7 @@ from scripts.replay_v1_v2 import (
 )
 from scripts.replay_v1_v2 import _route_7_pages as route_7_pages
 from search.eval.bank import BankError
+from search.eval.native_replay import _CaseStore
 
 _ENTRY = Entry(
     id="example",

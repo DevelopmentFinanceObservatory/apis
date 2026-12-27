@@ -74,8 +74,7 @@ async def _probe() -> dict[str, Any]:
     from dfo_apis.v2 import edit_checks as checks_module
     from dfo_apis.v2.mount import mount_v2
     from scripts import replay_v1_v2 as replay
-    from tests.apis.v2.answer.doubles import Definitions, Ledger
-    from tests.apis.v2.options_support import StoredDatasets
+    from search.eval.native_replay import HEADERS, native_app, replay_case
     from tests.fixtures import FakeLLM
 
     graphs: list[Any] = []
@@ -89,24 +88,16 @@ async def _probe() -> dict[str, Any]:
     cell = replay._uncached_cell()
     with patch.object(checks_module, "edit_checks", spied):
         app = offline_app(llm=FakeLLM(), generation=None, rate_cache=None, deps_cell=cell)
-        mount_v2(app, replay._v2_app(cell))
-        token = replay._CASE.set(
-            replay._V2Case(definitions=Definitions(), ledger=Ledger(), stored=StoredDatasets({}))
-        )
-        try:
+        mount_v2(app, native_app(cell))
+        with replay_case(PROBE_REQUEST):
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://replay"
             ) as client:
                 reply = await client.post(
                     replay.V2_PATH,
                     json=body,
-                    headers={
-                        "accept": "application/json",
-                        replay._PRINCIPAL_HEADER: replay._PRINCIPAL,
-                    },
+                    headers=HEADERS,
                 )
-        finally:
-            replay._CASE.reset(token)
     engine = cell.get().graph
     return {
         "status": reply.status_code,

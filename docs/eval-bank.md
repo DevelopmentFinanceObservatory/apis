@@ -201,6 +201,65 @@ Authentication failures and rate limits stop recording immediately. To
 allow a slow Gemini response, set `SEARCH_LLM_TIMEOUT_S=240` for the
 recording process. Replay reads the recorded responses locally.
 
+## Native v2 evaluation
+
+The native scorer grounds public nodes, dataset definitions, explicit member
+claims, and complete membership using bounded reads. It counts materialised
+rows when the public definition, membership, and coverage establish an exact
+count. Checks that need omitted fields or unsupported evidence remain
+unverifiable. A catalogue refusal's documented next read can establish its
+scope, and a recognised no-data reason determines its category. Unknown
+reasons and ambiguous evidence remain unverifiable.
+
+### Paired and nightly runs
+
+The paired driver accepts `--api-version 2` to score native Search answers. The
+manually dispatched gate and nightly workflows expose the same choice through
+`native_v2`; their default is v1. A native gate run reports the check
+`Eval gate (v2)` and writes its report to the run summary, so `Eval gate` and the
+pull request comment always carry the v1 result. The native paired replay requires a
+complete guide index on each app and checks that its digest stays unchanged.
+It also uses a local reader-bank observer to count parser reads and a dedicated
+`RECORDS_PRINCIPAL` to read complete dataset membership. A missing proof,
+incomplete membership, or missing parser observation remains visible as an
+infrastructure failure or an unverifiable check. A check that neither side of a paired
+v2 run can verify does not fail the run, and nor does one the v2 nightly cannot verify,
+except `structural`. Both reports count and name these checks.
+
+Each replay uses its own checkout's parser and fallback. The head's local driver
+counts calls around that parser by the `x-eval-request` id of each post, which the
+replay app forwards. Every attempt has its own id, so a retried sample keeps the count
+of the attempt it scores. It also verifies the imported checkout, and checks a
+recorded read and its counter before evaluation starts.
+
+The paired launcher injects a task client that rejects enqueues and lookups.
+This also prevents the Datasets startup sweep. Both sides use temporary
+databases. The driver seeds the unchanged resubmits before starting either
+server. The deployed nightly performs read-only membership checks for those
+in its selected tier before syncing or making any model requests. An absent
+or empty record stops the run and identifies the case.
+
+The deployed nightly does not expose the local replay's guide and parser proofs,
+so those assertions cannot be established there.
+The native nightly runs when it cannot identify the served data build; it does
+not use an uncertain fingerprint to skip evaluation.
+
+### Native answer recordings
+
+Record into a fresh directory. Use the same version for both steps. A replay
+rejects a bank from a different API version. A recording without a version
+belongs to v1.
+
+```sh
+.venv/bin/python -m search.eval.bank_cli record "$bank" --api-version 2
+DFO_V2_ANSWER_MEMO=true .venv/bin/python -m search.eval.bank_cli replay "$bank" --api-version 2
+```
+
+For a pilot, add `--case-id std-01` to the recording and `--pilot` to the
+replay. The memo check compares cold and warm answers and verifies a hit.
+Keep the optional CI bank disabled until a complete native recording has
+passed replay and its archive and digest have been reviewed.
+
 ## Step 1 measurement window
 
 Use the isolated project's linked dataset after checking the new sink with a known API event. Record start and end timestamps and the exact Cloud Run revision for each traffic sample. Compare the same approved requests in both runs. Run the query once per revision with `MEMO_ENABLED` set to `false` or `true`. Both runs report latency and swaps. The enabled run requires at least one timed hit or miss. A failed stream counts as an error even after HTTP 200. `wall_p95_ms` covers successful resolves and `all_requests_wall_p95_ms` includes failures. Token totals cover reported usage only. Check `missing_input_token_counts` and `uncounted_calls` before comparing arms. Aborted calls may still incur charges. Compare these counts with the client replay log, including errors that never reached Search.

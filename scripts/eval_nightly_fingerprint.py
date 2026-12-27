@@ -5,24 +5,20 @@ judged nightly saved, and skips a scheduled run when nothing has changed. It pri
 JSON object:
 
 - ``deployed``: the commit the service at ``URL`` runs, from the ``x-dfo-commit`` header
-  on ``GET /api/search/capabilities``. The request carries the eval reader's Cloud Run ID
-  token (``search.eval.apis_auth``).
+  on ``GET /api/search/capabilities`` (v1) or ``GET /v2``. The request carries the eval
+  reader's Cloud Run ID token (``search.eval.apis_auth``).
 - ``release``: the release id of the graph release pointer at ``GRAPH_RELEASE_URI``, for the
   release format this tree reads.
 - ``catalogue``: the build id of the origin catalogue pointer under ``ORIGIN_CATALOGUE_URI``,
   for the catalogue root this tree reads.
-- ``served_release`` and ``served_catalogue``: every distinct graph release id and origin
-  catalogue build id the service at ``URL`` answered with, from ``data_builds`` on
-  ``GET /api/graph/capabilities``, read ``SERVED_READS`` times. Each instance swaps to a new
-  pointer only after a request reaches it, and the reads sample whichever instances answer,
-  so more than one id means instances disagree. A failed read leaves the others, but a
-  failure to mint the ID token ends the reading. The workflow compares and saves the served
-  ids, so a build counts as judged only once the service serves it.
+- ``served_release`` and ``served_catalogue``: distinct graph release and origin catalogue
+  build IDs from ``data_builds`` on ``GET /api/graph/capabilities`` (v1). In v2,
+  ``GET /v2`` reports the served graph release and leaves the served catalogue unknown.
+  The probe samples ``SERVED_READS`` times. A failed read leaves the others.
 
-A reading it cannot take is ``null``. A null commit counts as a change, so the run goes
-ahead. The workflow compares the served ids, not the pointers; where it cannot pin a served id
-it carries the last judged one forward, or takes the pointer's when none was saved. The script
-exits 0 either way.
+A reading it cannot take is ``null``. The v1 skip can carry forward the last judged build
+when a served ID is unknown. A v2 run needs proof of the served origin catalogue to skip.
+The script exits 0 even when it cannot read the fingerprint.
 
 Usage:
     uv run python -m scripts.eval_nightly_fingerprint https://dfo-dev-apis.example.run.app
@@ -54,13 +50,16 @@ _UNKNOWN_COMMIT = "unknown"
 SERVED_READS = 3
 
 
-def deployed_commit(url: str, *, client: httpx.Client | None = None) -> str | None:
+def deployed_commit(
+    url: str, *, api_version: int = 1, client: httpx.Client | None = None
+) -> str | None:
     """The commit the service at ``url`` reports in ``x-dfo-commit``, or None when it
     reports none or ``unknown``."""
     owned = client is None
     client = client or httpx.Client(auth=apis_auth(), timeout=30)
+    path = "/v2" if api_version == 2 else "/api/search/capabilities"
     try:
-        response = client.get(f"{url.rstrip('/')}/api/search/capabilities")
+        response = client.get(f"{url.rstrip('/')}{path}", follow_redirects=False)
         response.raise_for_status()
     finally:
         if owned:
@@ -69,24 +68,31 @@ def deployed_commit(url: str, *, client: httpx.Client | None = None) -> str | No
     return commit if commit and commit != _UNKNOWN_COMMIT else None
 
 
-def served_builds(url: str, *, client: httpx.Client | None = None) -> dict[str, list[str]]:
-    """Every distinct graph release id and origin catalogue build id ``SERVED_READS`` reads of
-    ``GET /api/graph/capabilities`` on the service at ``url`` answered with, in first-seen
-    order. A null id is left out, so an empty list means no read reported one."""
+def served_builds(
+    url: str, *, api_version: int = 1, client: httpx.Client | None = None
+) -> dict[str, list[str]]:
+    """The distinct served build IDs, in first-seen order."""
     owned = client is None
     client = client or httpx.Client(auth=apis_auth(), timeout=30)
     served: dict[str, list[str]] = {"release": [], "catalogue": []}
-    fields = {"release": "coverage_index", "catalogue": "origin_catalogue"}
+    path = "/v2" if api_version == 2 else "/api/graph/capabilities"
     failures: list[Exception] = []
     try:
         for _ in range(SERVED_READS):
             # One failed read leaves the others; only when every read fails is the
             # reading lost.
             try:
-                response = client.get(f"{url.rstrip('/')}/api/graph/capabilities")
+                response = client.get(f"{url.rstrip('/')}{path}", follow_redirects=False)
                 response.raise_for_status()
-                builds = response.json().get("data_builds") or {}
-                values = {key: builds.get(field) for key, field in fields.items()}
+                document = response.json()
+                if api_version == 2:
+                    values = {"release": document.get("release")}
+                else:
+                    builds = document.get("data_builds") or {}
+                    values = {
+                        "release": builds.get("coverage_index"),
+                        "catalogue": builds.get("origin_catalogue"),
+                    }
             except (httpx.HTTPError, ValueError, AttributeError) as exc:
                 failures.append(exc)
                 print(
@@ -129,12 +135,14 @@ def _reading[T](name: str, read: Callable[[], T | None]) -> T | None:
 
 
 def fingerprint(
-    url: str, *, release_uri: str, catalogue_uri: str
+    url: str, *, release_uri: str, catalogue_uri: str, api_version: int = 1
 ) -> dict[str, str | list[str] | None]:
     """Every reading the nightly's skip compares; see the module docstring."""
-    served = _reading("served builds", lambda: served_builds(url)) or {}
+    served = _reading("served builds", lambda: served_builds(url, api_version=api_version)) or {}
     return {
-        "deployed": _reading("deployed commit", lambda: deployed_commit(url)),
+        "deployed": _reading(
+            "deployed commit", lambda: deployed_commit(url, api_version=api_version)
+        ),
         "served_release": served.get("release"),
         "served_catalogue": served.get("catalogue"),
         "release": _reading(
@@ -150,9 +158,11 @@ def fingerprint(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("url", help="the deployed apis service's origin")
+    parser.add_argument("--api-version", type=int, choices=(1, 2), default=1)
     args = parser.parse_args(argv)
     readings = fingerprint(
         args.url,
+        api_version=args.api_version,
         release_uri=os.environ.get(RELEASE_ENV, ""),
         catalogue_uri=os.environ.get(CATALOGUE_ENV, ""),
     )

@@ -194,15 +194,27 @@ def replay(tmp_path: Path) -> Iterator[tuple[Path, Path, int]]:
         server.server_close()
 
 
-def _post(port: int, query: str) -> httpx.Response:
+def _post(port: int, query: str, *, request_id: str | None = None) -> httpx.Response:
     """POST /parse to the replay on the loopback, outside the suite's httpx guard, and
     hand back what the parser client would read."""
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         body = json.dumps({"query": query, "year": 2026})
-        connection.request("POST", "/parse", body, {"content-type": "application/json"})
+        headers = {"content-type": "application/json"}
+        if request_id is not None:
+            headers["x-eval-request"] = request_id
+        connection.request("POST", "/parse", body, headers)
         response = connection.getresponse()
         return httpx.Response(response.status, content=response.read())
+    finally:
+        connection.close()
+
+
+def _reads(port: int, request_id: str) -> dict[str, int]:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        connection.request("GET", f"/eval/reads/{request_id}")
+        return json.loads(connection.getresponse().read())
     finally:
         connection.close()
 
@@ -231,6 +243,159 @@ def test_the_gate_replay_records_a_miss(replay: tuple[Path, Path, int]) -> None:
     assert [json.loads(line) for line in misses.read_text().splitlines()] == [
         {"stage": "parser", "query": "broken", "year": 2026, "model": MODEL}
     ]
+
+
+@pytest.fixture
+def instrumented(replay: tuple[Path, Path, int], tmp_path: Path) -> Iterator[int]:
+    """The port of a replay of the same bank that counts parser calls by request id."""
+    from scripts.eval_reader_server import instrument
+
+    server = instrument(replay_server(replay[0], port=0, misses=tmp_path / "instrumented-misses"))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_address[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_head_instrumentation_counts_the_actual_revision_parser(replay, instrumented, monkeypatch):
+    from types import SimpleNamespace
+
+    from scripts import eval_reader_control
+
+    port = instrumented
+    monkeypatch.setattr(
+        eval_reader_control,
+        "datetime",
+        SimpleNamespace(now=lambda _: SimpleNamespace(year=2026)),
+    )
+    eval_reader_control.control(replay[0], port)
+    assert _reads(port, "one") == {"count": 0, "unattributed": 0}
+    assert _post(port, QUERY, request_id="one").status_code == 200
+    assert _post(port, "broken", request_id="one").status_code == 503
+    assert _post(port, QUERY).status_code == 200
+    assert _reads(port, "one") == {"count": 2, "unattributed": 1}
+    assert _reads(port, "two") == {"count": 0, "unattributed": 1}
+
+
+def test_each_attempt_counts_its_own_parser_calls_across_concurrent_posts(
+    instrumented, monkeypatch
+):
+    """The runner's id travels through the app and its parser client to the replay. The nth
+    post parses n times, the first two run together, and the first is retried."""
+    from starlette.applications import Starlette
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    from scripts.eval_v2_app import forward_request_ids
+    from search.eval.cases import validate_case
+    from search.eval.runner import V2_RESOLVE_PATH, run_v2_cases
+
+    asked: list[str] = []
+    both_waiting = asyncio.Event()
+
+    async def relay(request: httpx.Request) -> httpx.Response:
+        """Carry a call to the replay on the loopback, outside the suite's httpx guard."""
+
+        def send() -> httpx.Response:
+            connection = http.client.HTTPConnection("127.0.0.1", instrumented, timeout=10)
+            try:
+                headers = dict(request.headers)
+                connection.request(request.method, request.url.path, request.content, headers)
+                response = connection.getresponse()
+                return httpx.Response(response.status, content=response.read())
+            finally:
+                connection.close()
+
+        return await asyncio.to_thread(send)
+
+    async def resolve(request):
+        asked.append(request.headers["x-eval-request"])
+        post = len(asked)
+        if post == 2:
+            both_waiting.set()
+        await asyncio.wait_for(both_waiting.wait(), timeout=10)
+        for _ in range(post):
+            await parser_service.parse(QUERY, year=2026)
+        body = {"status": "definite", "parts": [{"status": "definite"}]}
+        return JSONResponse(body, status_code=500 if post == 1 else 200)
+
+    app = Starlette(routes=[Route(V2_RESOLVE_PATH, resolve, methods=["POST"])])
+    parser_client = httpx.AsyncClient(transport=httpx.MockTransport(relay))
+    monkeypatch.setattr(parser_service, "_client", lambda: parser_client)
+    forward_request_ids(app)
+    raw = {"query": QUERY, "why": "A question.", "expect": {"definite": {}}}
+    cases = [validate_case({"id": name, **raw}, families={}) for name in ("one", "two")]
+
+    async def run():
+        async with (
+            parser_client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client,
+            httpx.AsyncClient(transport=httpx.MockTransport(relay)) as observer,
+        ):
+            return await run_v2_cases(
+                cases,
+                url="http://app",
+                samples=1,
+                concurrency=2,
+                client=client,
+                backoff_s=0,
+                observer_url=f"http://127.0.0.1:{instrumented}",
+                observer_client=observer,
+            )
+
+    runs = asyncio.run(run())
+    scored = sorted((r.samples[0].attempts, r.samples[0].parser_calls) for r in runs.values())
+    assert scored == [(1, 2), (2, 3)]
+    assert [_reads(instrumented, sent) for sent in asked] == [
+        {"count": n, "unattributed": 0} for n in (1, 2, 3)
+    ]
+
+
+def test_v2_eval_guide_proof_requires_a_complete_loaded_index():
+    from dataclasses import dataclass
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+
+    from scripts.eval_v2_app import install_guide_proof
+    from search.engine.deps import SEARCH_DEPS_SLOT
+
+    @dataclass
+    class Index:
+        failed_reads: int
+        may_omit_published_skills: bool = False
+
+    class IndexService:
+        index = Index(failed_reads=0)
+
+        async def ready(self, *, timeout_s):
+            return self.index
+
+    service = IndexService()
+    app = FastAPI()
+    SEARCH_DEPS_SLOT.set(app, SimpleNamespace(skills_index=service))
+    install_guide_proof(app)
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://eval"
+        ) as client:
+            good = await client.get("/internal/eval/guide-index")
+            service.index = Index(failed_reads=1)
+            bad = await client.get("/internal/eval/guide-index")
+            service.index = Index(failed_reads=0, may_omit_published_skills=True)
+            incomplete = await client.get("/internal/eval/guide-index")
+            return good, bad, incomplete
+
+    good, bad, incomplete = asyncio.run(run())
+    assert good.status_code == 200 and good.json()["complete"] is True
+    assert len(good.json()["digest"]) == 64
+    assert bad.status_code == 503
+    assert incomplete.status_code == 503
 
 
 # A part with no measure is a target the contract refuses, so the app reads its query

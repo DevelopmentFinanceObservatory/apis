@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from search.eval.cases import Case
 from search.eval.checks import answer_view
@@ -29,6 +30,7 @@ from search.eval.checks.base import (
     problem_code,
     register,
     response_parts,
+    unverifiable,
 )
 
 
@@ -60,7 +62,38 @@ def disposition(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> R
             return fail(f"problem code: got {code!r}, expected {expect.problem.code!r}")
         return PASS
     if "scope_place" in expect.model_fields_set:
-        place = answer_view.scope_place_ref(response, ctx)
+        if ctx.api_version == 2:
+            if kind != "catalogue":
+                return unverifiable("scope place is not stated by the public refusal")
+            refusal = response.get("refusal")
+            steps = refusal.get("next") if isinstance(refusal, Mapping) else None
+            if not isinstance(steps, list) or len(steps) != 1 or not isinstance(steps[0], Mapping):
+                return unverifiable("catalogue scope read is missing or ambiguous")
+            step = steps[0]
+            href = step.get("href")
+            if step.get("method") != "GET" or not isinstance(href, str):
+                return unverifiable("catalogue scope read is invalid")
+            try:
+                url = urlsplit(href)
+                query = parse_qs(url.query, keep_blank_values=True, strict_parsing=True)
+            except ValueError:
+                return unverifiable("catalogue scope read is invalid")
+            if url.scheme or url.netloc or url.fragment:
+                return unverifiable("catalogue scope read is invalid")
+            if url.path == "/v2/graph/node" and query == {"kind": ["source"]}:
+                place = None
+            elif (
+                url.path == "/v2/graph/node/members"
+                and set(query) == {"id", "relation"}
+                and query["relation"] == ["variable"]
+                and len(query["id"]) == 1
+                and query["id"][0]
+            ):
+                place = query["id"][0]
+            else:
+                return unverifiable("catalogue scope read is invalid")
+        else:
+            place = answer_view.scope_place_ref(response, ctx)
         if place != expect.scope_place:
             return fail(f"scope place: got {place!r}, expected {expect.scope_place!r}")
     return PASS
