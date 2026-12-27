@@ -40,20 +40,15 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._single_statvar_doubles import _CSV_BODY, _coverage_service
+from tests.apis.datasets._statvar_feed import _FACET, _STAT_VAR, _STAT_VAR_REF
 from tests.apis.datasets._version_record_store import (
     TEST_BASIS,
     FakeVersionRecordDatasetStore,
     materialisation_record,
 )
-from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
-    _CSV_BODY,
-    _FACET,
-    _STAT_VAR,
-    _STAT_VAR_REF,
-    _coverage_service,
-)
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _SPEC_ID = "spec_materialisation_record"
 _REFRESH_DATE = "2026-10-07"

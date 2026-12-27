@@ -61,30 +61,26 @@ from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from tests.apis.datasets import _groupby_doubles as collapse_fixture_fixtures
+from tests.apis.datasets import _party_totals_doubles as party_fixture_fixtures
 from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._definition_feed import _CSV_HEADER, _RECIPIENT, _STAT_VAR, _STAT_VAR_REF
 from tests.apis.datasets._frame_doubles import link_frame1_only
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
+from tests.apis.datasets._rendering_store_doubles import _FakeHeadStore, _RenderableArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.doors.minting.test_definition_concurrency import _SETTINGS_ENV
-from tests.apis.datasets.doors.minting.test_definition_door import (
-    _CSV_HEADER,
-    _RECIPIENT,
-    _STAT_VAR,
-    _STAT_VAR_REF,
-    _mint_one_spec,
-)
+from tests.apis.datasets.doors.minting.test_definition_door import _mint_one_spec
 from tests.apis.datasets.doors.minting.test_definition_door_currency import (
     _FACET,
     _FACET_CHANGED,
     _PAST_INTERVAL,
     _PAST_MAX_AGE,
     _CoverageFromFacets,
-    _FakeHeadStore,
     _mutable_graph,
-    _RenderableArtifactStore,
     _row,
 )
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as collapse_fixture
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_fixture
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
@@ -495,7 +491,7 @@ class _CollapseRig:
     def move_data(self) -> None:
         """Change the rows a rebuild fetches and age the head past its maximum age, which
         forces the rebuild under this fixture's static coverage."""
-        self.rig.body["text"] = collapse_fixture._CSV_BODY.replace(",1000,", ",3000,")
+        self.rig.body["text"] = collapse_fixture_fixtures._CSV_BODY.replace(",1000,", ",3000,")
         self.rig.head_store.age_head(self.spec_id, age=_PAST_MAX_AGE)
 
     def version_rows(self) -> dict[str, str | None]:
@@ -521,18 +517,20 @@ class _CollapseRig:
 def _family_rig(*, body: str, code_index: CodeIndex | None = None) -> _Rig:
     """A rig over the two-member family dataset, serving `body` as its observations."""
     return _rig(
-        graph=collapse_fixture._graph(),
-        coverage=collapse_fixture._coverage_service(),
+        graph=collapse_fixture_fixtures._graph(),
+        coverage=collapse_fixture_fixtures._coverage_service(),
         body=body,
-        code_index=code_index if code_index is not None else collapse_fixture._code_index(),
+        code_index=code_index
+        if code_index is not None
+        else collapse_fixture_fixtures._code_index(),
     )
 
 
 def _collapse_rig() -> _CollapseRig:
     """A rig holding a two-member dataset minted with a groupby that sums both members, so the
     collapse has its own content version and the head holds the raw one."""
-    rig = _family_rig(body=collapse_fixture._CSV_BODY)
-    spec_id, sidecar = collapse_fixture._spec_id_and_sidecar()
+    rig = _family_rig(body=collapse_fixture_fixtures._CSV_BODY)
+    spec_id, sidecar = collapse_fixture_fixtures._spec_id_and_sidecar()
     minted = collapse_fixture._mint(
         rig.client,
         spec_id=spec_id,
@@ -575,10 +573,12 @@ def test_a_collapse_another_caller_recorded_from_the_head_is_answered_without_a_
     mint recorded from the current head, read from the stored versions with no render."""
     collapsed = _collapse_rig()
     collapsed.rig.body["text"] = (
-        collapse_fixture._CSV_HEADER + _MEMBER_A_ROW.replace(",1000,", ",3000,") + _MEMBER_B_ROW
+        collapse_fixture_fixtures._CSV_HEADER
+        + _MEMBER_A_ROW.replace(",1000,", ",3000,")
+        + _MEMBER_B_ROW
     )
     collapsed.rig.head_store.age_head(collapsed.spec_id, age=_PAST_MAX_AGE)
-    spec_id, sidecar = collapse_fixture._spec_id_and_sidecar()
+    spec_id, sidecar = collapse_fixture_fixtures._spec_id_and_sidecar()
     recorded = collapse_fixture._mint(
         collapsed.rig.client,
         spec_id=spec_id,
@@ -687,7 +687,7 @@ def test_a_collapsed_frame_with_no_file_recording_its_groupby_refuses():
     collapsed = _collapse_rig()
     # The versions route reads the groupby the refresh resolves.
     # Both frames hold a party role, so each lists the serving index's digest.
-    digest = collapse_fixture._code_index().enrichment_digest
+    digest = collapse_fixture_fixtures._code_index().enrichment_digest
     assert collapsed.rig.listed_versions(collapsed.spec_id) == {
         collapsed.collapsed_content_version: {
             "content_version": collapsed.collapsed_content_version,
@@ -737,10 +737,10 @@ def test_a_rebuild_moves_a_cut_frame_to_the_cut_of_the_new_head():
     """A frame minted without its party totals refreshes to the cut of the current data, which
     the refresh mints with the option again and records under the new head."""
     rig = _rig(
-        graph=party_fixture._graph(),
-        coverage=party_fixture._coverage_service(),
-        body=party_fixture._CSV_BODY,
-        code_index=party_fixture._code_index(),
+        graph=party_fixture_fixtures._graph(),
+        coverage=party_fixture_fixtures._coverage_service(),
+        body=party_fixture_fixtures._CSV_BODY,
+        code_index=party_fixture_fixtures._code_index(),
     )
     spec_id, sidecar = party_fixture._spec_id_and_sidecar()
     minted = party_fixture._mint(rig.client, spec_id=spec_id, sidecar=sidecar, options=_CUT_FRAME)
@@ -750,7 +750,7 @@ def test_a_rebuild_moves_a_cut_frame_to_the_cut_of_the_new_head():
     current = rig.refresh(spec_id=spec_id, content_version=minted["content_version"])
     assert current.json()["status"] == "current", current.text
 
-    rig.body["text"] = party_fixture._CSV_BODY.replace(",100,", ",300,")
+    rig.body["text"] = party_fixture_fixtures._CSV_BODY.replace(",100,", ",300,")
     rig.head_store.age_head(spec_id, age=_PAST_MAX_AGE)
     moved = rig.refresh(spec_id=spec_id, content_version=minted["content_version"])
 
@@ -774,7 +774,7 @@ def _totals_alone_rig(*, code_index: CodeIndex, stores_of: _Rig | None = None) -
     """A rig over the party-totals dataset whose DAC total stands alone in 2021, under
     `dfo_data_tools.indexes.code_index`."""
     return _rig(
-        graph=party_fixture._graph(),
+        graph=party_fixture_fixtures._graph(),
         coverage=selector_fixture._totals_alone_coverage(),
         body=selector_fixture._TOTALS_ALONE_CSV,
         code_index=code_index,
@@ -787,7 +787,7 @@ def test_a_recorded_cut_whose_frame_expired_re_renders_to_its_own_version():
     answering `current` once its own frame expires under an index that marks that total whole:
     the refresh replays the cut its trace records on the head's frame, where a fresh cut now
     keeps the DAC total in 2021."""
-    minting = _totals_alone_rig(code_index=party_fixture._code_index())
+    minting = _totals_alone_rig(code_index=party_fixture_fixtures._code_index())
     spec_id, sidecar = party_fixture._spec_id_and_sidecar()
     cut = party_fixture._mint(minting.client, spec_id=spec_id, sidecar=sidecar, options=_CUT_FRAME)
     assert cut["coverage"]["rows"] == 1
@@ -813,8 +813,8 @@ def test_a_recorded_cut_whose_frame_expired_re_renders_to_its_own_version():
 
 # --- A sum that left the frame unchanged shares the raw version ---
 
-_MEMBER_A_ROW, _MEMBER_B_ROW = collapse_fixture._CSV_BODY.removeprefix(
-    collapse_fixture._CSV_HEADER
+_MEMBER_A_ROW, _MEMBER_B_ROW = collapse_fixture_fixtures._CSV_BODY.removeprefix(
+    collapse_fixture_fixtures._CSV_HEADER
 ).splitlines(keepends=True)
 _PLAIN_MINT = {"bundle": False}
 _SUMMED_MINT = {"bundle": False, "groupby": _GROUPBY}
@@ -823,7 +823,7 @@ _SUMMED_MINT = {"bundle": False, "groupby": _GROUPBY}
 def _absent_reads_zero_code_index() -> CodeIndex:
     """The family's code index with its dataset declared to read a missing observation as
     zero, so a sum over the family is allowed while one member has no rows."""
-    base = collapse_fixture._code_index()
+    base = collapse_fixture_fixtures._code_index()
     return CodeIndex(
         stamp=base.stamp,
         declarations=base.declarations.values(),
@@ -831,7 +831,7 @@ def _absent_reads_zero_code_index() -> CodeIndex:
         statvars=base.statvars,
         datasets=(
             DatasetDeclaration(
-                id=collapse_fixture._PROVENANCE,
+                id=collapse_fixture_fixtures._PROVENANCE,
                 label="OECD DAC2a",
                 description="Aid disbursements by recipient.",
                 opt_in=False,
@@ -848,10 +848,10 @@ def _one_contributor_rig(*mints: dict) -> _CollapseRig:
     of `mints`. A groupby sum leaves that frame unchanged, so every mint is linked under the
     head's raw version, which the rig names as both of its versions."""
     rig = _family_rig(
-        body=collapse_fixture._CSV_HEADER + _MEMBER_A_ROW,
+        body=collapse_fixture_fixtures._CSV_HEADER + _MEMBER_A_ROW,
         code_index=_absent_reads_zero_code_index(),
     )
-    spec_id, sidecar = collapse_fixture._spec_id_and_sidecar()
+    spec_id, sidecar = collapse_fixture_fixtures._spec_id_and_sidecar()
     versions = {
         collapse_fixture._mint(rig.client, spec_id=spec_id, sidecar=sidecar, options=options)[
             "content_version"
@@ -870,7 +870,7 @@ def _one_contributor_rig(*mints: dict) -> _CollapseRig:
 
 def _move_to(shared: _CollapseRig, *rows: str) -> None:
     """Serve `rows` as the dataset's observations and force the next refresh to rebuild."""
-    shared.rig.body["text"] = collapse_fixture._CSV_HEADER + "".join(rows)
+    shared.rig.body["text"] = collapse_fixture_fixtures._CSV_HEADER + "".join(rows)
     shared.rig.head_store.age_head(shared.spec_id, age=_PAST_MAX_AGE)
 
 
@@ -1131,7 +1131,7 @@ def test_a_servable_head_that_cannot_make_the_groupby_of_a_plain_frame_refuses_a
     cannot make the groupby."""
     shared = _one_contributor_rig(_PLAIN_MINT, _SUMMED_MINT)
     _move_to(shared, _MEMBER_A_ROW.replace(",1000,", ",3000,"))
-    spec_id, sidecar = collapse_fixture._spec_id_and_sidecar()
+    spec_id, sidecar = collapse_fixture_fixtures._spec_id_and_sidecar()
     collapse_fixture._mint(shared.rig.client, spec_id=spec_id, sidecar=sidecar, options=_PLAIN_MINT)
     assert shared.rig.head_store.head_for(spec_id).content_version != shared.base_content_version
     real = refresh_module.rendering_frame
@@ -1184,7 +1184,7 @@ def test_renderings_that_agree_on_a_frame_the_rebuild_did_not_serve_refuse(
     refuses `rendering_not_recorded`."""
     shared = _one_contributor_rig(_CUT_MINT, _CUT_SUMMED_MINT)
     # The head is fresh, so the rebuild runs only because the head read finds nothing.
-    shared.rig.body["text"] = collapse_fixture._CSV_HEADER + _MEMBER_A_ROW.replace(
+    shared.rig.body["text"] = collapse_fixture_fixtures._CSV_HEADER + _MEMBER_A_ROW.replace(
         ",1000,", ",3000,"
     )
     real = refresh_module.agreed_frame
@@ -1220,7 +1220,9 @@ def _cut_family_index(*, dac_total_kind: str) -> CodeIndex:
         codes=index.codes,
         statvars=index.statvars,
         parties=[
-            replace(row, kind=dac_total_kind) if row.dcid == party_fixture._DAC_TOTAL else row
+            replace(row, kind=dac_total_kind)
+            if row.dcid == party_fixture_fixtures._DAC_TOTAL
+            else row
             for row in index.parties.values()
         ],
     )
@@ -1468,7 +1470,9 @@ def _bodies_a_and_b() -> tuple[str, str]:
     """The cut family's observations at head A, and at head B, where the DAC total has no rows."""
     body_a = _cut_family_body(_flows_value)
     header, *rows = body_a.splitlines(keepends=True)
-    body_b = header + "".join(row for row in rows if f",{party_fixture._DAC_TOTAL}," not in row)
+    body_b = header + "".join(
+        row for row in rows if f",{party_fixture_fixtures._DAC_TOTAL}," not in row
+    )
     return body_a, body_b
 
 
@@ -2143,7 +2147,7 @@ def _cut_family_body(value) -> str:
         f"dataflow,DC:DF_OBS(1.0.0),I,{member},{provider},country/KEN,USD,GrantEquivalent,"
         f"NotApplicable,OECD_DAC2A,2020,{value(member, provider)},,facet1\r\n"
         for member in selector_fixture._CUT_FAMILY
-        for provider in (party_fixture._DAC_TOTAL, party_fixture._FRANCE)
+        for provider in (party_fixture_fixtures._DAC_TOTAL, party_fixture_fixtures._FRANCE)
     )
 
 
@@ -2153,7 +2157,7 @@ def _flows_value(member: str, provider: str, *, swapped: bool = False) -> int:
     axis, flow = selector_fixture._CUT_FAMILY[member]
     if swapped:
         flow = {"FlowX": "FlowY", "FlowY": "FlowX"}[flow]
-    base = 900 if provider == party_fixture._DAC_TOTAL else 100
+    base = 900 if provider == party_fixture_fixtures._DAC_TOTAL else 100
     return base + {"TestAxisA": 10, "TestAxisB": 20}[axis] + {"FlowX": 1, "FlowY": 5}[flow]
 
 
@@ -2493,7 +2497,7 @@ def test_a_refresh_under_the_recorded_rendering_ignores_a_file_linked_later(
         snapshot_reader=reader,
     )
     assert not recorded.ambiguous
-    _, sidecar = collapse_fixture._spec_id_and_sidecar()
+    _, sidecar = collapse_fixture_fixtures._spec_id_and_sidecar()
     linked = collapse_fixture._mint(
         shared.rig.client, spec_id=shared.spec_id, sidecar=sidecar, options=_PLAIN_MINT
     )

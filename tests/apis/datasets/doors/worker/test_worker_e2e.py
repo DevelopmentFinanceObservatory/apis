@@ -39,26 +39,26 @@ from dfo_data_tools.materialise.vocabulary import window as window_module
 from dfo_data_tools.release.serving.service import ReleaseService
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._deps_doubles import ledger_of
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._materialise_doubles import (
+    _PermitLog,
+    _SwapBeforePermit,
+    _swapping_release,
+)
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
+from tests.apis.datasets._single_statvar_doubles import (
+    _CSV_BODY,
+    _HAPPY_PATH_BODY,
+    _coverage_service,
+    _graph,
+)
 from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     block_dataset,
     lift_blocks,
     take_down,
 )
-from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
-    _CSV_BODY,
-    _HAPPY_PATH_BODY,
-    _coverage_service,
-    _graph,
-)
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_materialise_semaphore import (
-    _PermitLog,
-    _SwapBeforePermit,
-    _swapping_release,
-)
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.apis.search.support._fake_coverage import FakeCoverageService
 
 _BASE_URL = "https://datacommons.one.org/core/api"

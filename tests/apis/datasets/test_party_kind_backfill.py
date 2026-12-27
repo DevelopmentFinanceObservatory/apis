@@ -21,6 +21,7 @@ from dfo_apis.maintenance import (
 from dfo_apis.maintenance.frame_facts_backfills import run_backfill_party_kind_coverage
 from dfo_apis.maintenance.recipes import restore
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from tests.apis.datasets import _party_totals_doubles as party_totals_fixtures
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_totals
 from tests.apis.datasets.wire.test_version_file_selector import (
@@ -36,7 +37,7 @@ def _france_differs_by_dataset() -> CodeIndex:
     """The party-totals fixture index with France a total in another dataset that publishes
     it as a provider, so its kind read for no dataset is none, while each row of the frame,
     all of OECD DAC2a, reads it as a party."""
-    index = party_totals._code_index()
+    index = party_totals_fixtures._code_index()
     return CodeIndex(
         stamp=index.stamp,
         declarations=(),
@@ -48,7 +49,7 @@ def _france_differs_by_dataset() -> CodeIndex:
                 published=(*row.published, (_OTHER_DATASET, "origin")),
                 dataset_kinds=((_OTHER_DATASET, "total"),),
             )
-            if row.dcid == party_totals._FRANCE
+            if row.dcid == party_totals_fixtures._FRANCE
             else row
             for row in index.parties.values()
         ],
@@ -78,7 +79,7 @@ def _counted_under_the_earlier_rule(version_store, manifest: dict[str, Any]) -> 
         if entry["column"] == "provider" and entry["field"] == "party_kind"
     ]
     entry["covered"] -= 1
-    entry["missing"] = [[party_totals._FRANCE, ""]]
+    entry["missing"] = [[party_totals_fixtures._FRANCE, ""]]
     with version_store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT immutable_body FROM datasets.version_record WHERE content_version = %s",

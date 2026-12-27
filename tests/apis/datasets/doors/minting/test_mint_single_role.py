@@ -13,8 +13,8 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 # Mirrors LifeExpectancy_Person, which has neither role nor constraint arcs.

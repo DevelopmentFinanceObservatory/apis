@@ -15,19 +15,20 @@ import traceback
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
 from starlette.types import Send
 
+from dfo_apis.datasets.admission import ledger
 from dfo_apis.datasets.admission.ledger import HandedBytes, Reservation, holding
-from dfo_apis.datasets.doors.computed.derived import HeldFileResponse
 from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     _VersionRecordFakeTransaction,
 )
 
-_SRC = str(Path(__file__).resolve().parents[3] / "src")
+_SRC = Path(ledger.__file__).resolve().parents[3]
 
 
 class HeldTransactionRefused(AssertionError):
@@ -63,7 +64,9 @@ def _holding_handed(handed: list[HandedBytes]) -> bool:
 
 def _service_frames() -> list[traceback.FrameSummary]:
     """The service's frames on the stack, innermost last."""
-    return [frame for frame in traceback.extract_stack() if frame.filename.startswith(_SRC)]
+    return [
+        frame for frame in traceback.extract_stack() if Path(frame.filename).is_relative_to(_SRC)
+    ]
 
 
 def _opened_by(frames: list[traceback.FrameSummary]) -> str:
@@ -88,7 +91,6 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     handed: list[HandedBytes] = []
     hand_over = Reservation.hand_over
     give_back = HandedBytes.__call__
-    stream_response = HeldFileResponse.stream_response
 
     def handing_over(self: Reservation, owner: object, *, keep: int) -> HandedBytes:
         bytes_ = hand_over(self, owner, keep=keep)
@@ -100,13 +102,6 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         give_back(self)
         if _handed_here.get() is self:
             _handed_here.set(None)
-
-    async def sending(self: HeldFileResponse, send: Send) -> None:
-        token = _sending.set(self._release)
-        try:
-            await stream_response(self, send)
-        finally:
-            _sending.reset(token)
 
     @contextmanager
     def refusing(
@@ -128,5 +123,24 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(FakeVersionRecordDatasetStore, "transaction", refusing)
     monkeypatch.setattr(Reservation, "hand_over", handing_over)
     monkeypatch.setattr(HandedBytes, "__call__", giving_back)
-    monkeypatch.setattr(HeldFileResponse, "stream_response", sending)
+    _watch_legacy_file_sends(monkeypatch)
     return refused
+
+
+def _watch_legacy_file_sends(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The legacy streaming response has its own sending task."""
+    if find_spec("dfo_apis.datasets.doors.computed.derived") is None:
+        return
+
+    from dfo_apis.datasets.doors.computed.derived import HeldFileResponse
+
+    stream_response = HeldFileResponse.stream_response
+
+    async def sending(self: HeldFileResponse, send: Send) -> None:
+        token = _sending.set(self._release)
+        try:
+            await stream_response(self, send)
+        finally:
+            _sending.reset(token)
+
+    monkeypatch.setattr(HeldFileResponse, "stream_response", sending)

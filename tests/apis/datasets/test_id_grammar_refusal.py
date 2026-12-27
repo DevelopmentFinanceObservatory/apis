@@ -11,8 +11,9 @@ import pytest
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.datasets._definition_feed import _graph
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader, FakeSpecReader
-from tests.apis.datasets.doors.minting.test_definition_door import _client, _graph
+from tests.apis.datasets.doors.minting.test_definition_door import _client
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 _MALFORMED_ID = "not_an_id"

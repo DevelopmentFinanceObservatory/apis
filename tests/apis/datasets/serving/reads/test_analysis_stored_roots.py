@@ -71,16 +71,15 @@ from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapsh
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.timings import count
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._operation_fixture import _operation
+from tests.apis.datasets._rendering_store_doubles import _FakeHeadStore
 from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     block_dataset,
 )
 from tests.apis.datasets.doors.minting.test_definition_door import _client
-from tests.apis.datasets.doors.minting.test_definition_door_currency import (
-    _PAST_INTERVAL,
-    _FakeHeadStore,
-)
-from tests.apis.datasets.doors.test_meta_doors import _operation
+from tests.apis.datasets.doors.minting.test_definition_door_currency import _PAST_INTERVAL
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_analysis_cut_sums import (
     _BARE,
@@ -91,8 +90,8 @@ from tests.apis.datasets.test_analysis_cut_sums import (
     _graph,
     _mint,
 )
-from tests.apis.datasets.test_renew_on_read import _INSIDE_THE_MARGIN, _answer_frame, _renewals
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.apis.datasets.test_legacy_renew_on_read import _answer_frame, _renewals
+from tests.apis.datasets.test_renew_on_read import _INSIDE_THE_MARGIN
 
 _PATH = "/api/datasets/analysis"
 _CUT = {"without_party_totals": True}

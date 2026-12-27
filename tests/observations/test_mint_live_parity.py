@@ -58,10 +58,10 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

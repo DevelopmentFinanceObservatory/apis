@@ -32,7 +32,7 @@ from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from tests.apis.datasets.serving.reads.test_serve_bounds import (
+from tests.apis.datasets._bounds_doubles import (
     _BASE_URL,
     _FACET,
     _RECIPIENT,

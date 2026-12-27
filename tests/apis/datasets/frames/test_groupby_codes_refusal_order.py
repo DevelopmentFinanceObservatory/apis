@@ -37,6 +37,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.materialise.output import groupby_codes
+from tests.apis.datasets import _composite_coverage_doubles as coverage_fixtures
 from tests.apis.datasets.frames.test_groupby_codes_differential import Outcome, both
 from tests.apis.datasets.render.test_family_sum_matches_summable import (
     _SECTOR_INDEX_ROWS,
@@ -44,7 +45,6 @@ from tests.apis.datasets.render.test_family_sum_matches_summable import (
     _STRAY,
     _index_with,
 )
-from tests.apis.datasets.runtime import test_composite_download as download
 
 _ROLES = ("financingProvider", "financingRecipient")
 _PARENT = "200"
@@ -594,7 +594,7 @@ def _headline_row(member: str, year: str, value: float) -> dict[str, object]:
         "time_period": year,
         "value": value,
         "unit": _USD,
-        "provenance": download._HEADLINE,
+        "provenance": coverage_fixtures._HEADLINE,
     }
 
 
@@ -665,7 +665,7 @@ def _run_splice(
         index=_index_with(*_SECTOR_INDEX_ROWS, _STRAY),
         resolved=(*_SECTOR_MEMBERS, *(m for fault in faults for m in fault.members)),
         entity_columns=("financingProvider",),
-        provenance_refs=(download._HEADLINE,),
+        provenance_refs=(coverage_fixtures._HEADLINE,),
         slice_rows=2,
         mutate=mutate,
     )

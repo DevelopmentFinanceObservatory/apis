@@ -33,6 +33,7 @@ from tests.apis.datasets._deps_doubles import fake_deps_cell
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._identity_builders import pinned_identity, register_body
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._snapshot_doubles import (
     FakeSnapshotReader,
     FakeSpecReader,
@@ -53,7 +54,7 @@ from tests.apis.datasets.doors.minting.test_mint_primes_head import (
 )
 from tests.apis.datasets.doors.minting.test_mint_primes_head import _graph as _primed_graph
 from tests.apis.datasets.doors.minting.test_mint_primes_head import _spec_sidecar as _primed_sidecar
-from tests.apis.datasets.doors.stored.test_pin_door import _PRINCIPAL, FakeArtifactReferenceWriter
+from tests.apis.datasets.doors.stored.test_pin_door import _PRINCIPAL
 from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)

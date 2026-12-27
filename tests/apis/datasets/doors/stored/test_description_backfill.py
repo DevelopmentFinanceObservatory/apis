@@ -33,7 +33,7 @@ import pytest
 from google.api_core.exceptions import ServiceUnavailable
 
 from dfo_apis.datasets.render.renditions import STATISTICS_MEDIA_TYPE
-from dfo_apis.datasets.versions.manifests.description_record import backfill_record, served_record
+from dfo_apis.datasets.versions.manifests.description_record import served_record
 from dfo_apis.datasets.versions.manifests.origin import (
     un_unavailable_warnings,
     withheld_by_registry_warning,
@@ -63,21 +63,15 @@ from dfo_data_tools.materialise.frames.statistics import (
 )
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
+from tests.apis.datasets import _groupby_doubles as family_fixture_fixtures
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._description_doubles import (
     FAMILY_AXIS,
-    GROUPBY_OPTIONS,
-    datasets_client,
     forget_record,
-    mint_definition,
-    mint_family,
     read_record,
-    version_rows,
 )
 from tests.apis.datasets._version_facts import facts_from_body, golden_cases
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as family_fixture
-from tests.apis.datasets.serving.reads import test_serve_party_totals as party_fixture
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.apis.stores.database._warning_refs import UN_DETAIL, old_withheld
 from tests.data_tools.materialise._canonical_frame import (
@@ -88,7 +82,7 @@ from tests.data_tools.materialise._canonical_frame import (
 
 _BACKFILL_AT = datetime(2026, 10, 20, 6, 0, tzinfo=UTC)
 # The family fixture's definition, whose stored bodies these versions are.
-_SPEC_ID = family_fixture._spec_id_and_sidecar()[0]
+_SPEC_ID = family_fixture_fixtures._spec_id_and_sidecar()[0]
 _STALE_STAMP = {
     "content_hash": "sha256:the-mints-index",
     "exported_at": "2026-09-01T00:00:00Z",
@@ -109,7 +103,7 @@ def _backfill(
     return run_backfill_descriptions(
         store=store,
         artifact_store=artifact_store if artifact_store is not None else FakeArtifactStore(),
-        code_index=family_fixture._code_index(),
+        code_index=family_fixture_fixtures._code_index(),
         now=lambda: _BACKFILL_AT,
     )
 
@@ -140,7 +134,7 @@ def _family_body(
 ) -> dict[str, Any]:
     """A stored body of the family fixture's definition, as a mint of `prepared_at` held it."""
     body = copy.deepcopy(golden_cases()["definition"]["body"])
-    _spec_id, sidecar = family_fixture._spec_id_and_sidecar()
+    _spec_id, sidecar = family_fixture_fixtures._spec_id_and_sidecar()
     body["definition"] = {"identity": sidecar["identity"], "schema_version": 1, "spec_id": _SPEC_ID}
     body["prepared_at"] = prepared_at
     body["series_count"] = 2
@@ -148,8 +142,8 @@ def _family_body(
         entries
         if entries is not None
         else [
-            _entry(family_fixture._MEMBER_A, 3),
-            _entry(family_fixture._MEMBER_B, 0),
+            _entry(family_fixture_fixtures._MEMBER_A, 3),
+            _entry(family_fixture_fixtures._MEMBER_B, 0),
             _entry(_GONE, 2),
         ]
     )
@@ -226,7 +220,9 @@ def test_a_backfilled_record_names_its_basis_and_todays_index() -> None:
 
     assert record.basis == "backfill"
     assert record.index_stamp is not None
-    assert record.index_stamp.content_hash == family_fixture._code_index().stamp.content_hash
+    assert (
+        record.index_stamp.content_hash == family_fixture_fixtures._code_index().stamp.content_hash
+    )
     assert record.evidence.prepared == date(2026, 10, 8)
     assert record.series.series == 2
 
@@ -251,8 +247,8 @@ def test_a_dimension_is_partial_when_a_variable_with_data_left_the_index() -> No
 def test_a_dimension_is_whole_when_only_variables_without_data_left_the_index() -> None:
     body = _family_body(
         entries=[
-            _entry(family_fixture._MEMBER_A, 3),
-            _entry(family_fixture._MEMBER_B, 1),
+            _entry(family_fixture_fixtures._MEMBER_A, 3),
+            _entry(family_fixture_fixtures._MEMBER_B, 1),
             _entry(_GONE, 0),
         ]
     )
@@ -273,7 +269,11 @@ def test_a_body_without_observation_counts_or_a_member_count_keeps_its_populatio
     body = _family_body(
         entries=[
             _entry(stat_var, None)
-            for stat_var in (family_fixture._MEMBER_A, family_fixture._MEMBER_B, _GONE)
+            for stat_var in (
+                family_fixture_fixtures._MEMBER_A,
+                family_fixture_fixtures._MEMBER_B,
+                _GONE,
+            )
         ],
         family_member_count=None,
     )
@@ -477,20 +477,6 @@ def test_a_record_of_a_later_schema_is_neither_queued_nor_replaced(
     ] == [(0, 0)]
 
 
-def test_a_version_holding_a_minted_record_keeps_it() -> None:
-    store = FakeVersionRecordDatasetStore()
-    manifest = mint_definition(datasets_client(store))
-    spec_id, content_version = manifest["definition"]["spec_id"], manifest["content_version"]
-    minted = read_record(store, subject_id=spec_id, content_version=content_version)
-
-    assert _backfill(store) == 0
-
-    kept = read_record(store, subject_id=spec_id, content_version=content_version)
-    assert kept == minted
-    assert kept is not None
-    assert kept.basis == "mint"
-
-
 _PLACES = ("country/KEN", "country/TGO")
 _PERIODS = ("2019", "2020")
 _FACET = {"measurementMethod": "Estimated", "provenance": "dc/base/Fixture", "unit": "USDollar"}
@@ -502,7 +488,7 @@ def _statistics_artifact() -> bytes:
         role_keys=("recipient",),
         rows=[
             {
-                "stat_var": f"dcid:{family_fixture._MEMBER_A}",
+                "stat_var": f"dcid:{family_fixture_fixtures._MEMBER_A}",
                 "recipient": place,
                 "time_period": period,
                 "value": 1.0,
@@ -520,7 +506,7 @@ def _statistics_artifact() -> bytes:
 # The same two series as a body stored before the series statistics artifact held them.
 _INLINE_STATISTICS = [
     {
-        "stat_var": f"dcid:{family_fixture._MEMBER_A}",
+        "stat_var": f"dcid:{family_fixture_fixtures._MEMBER_A}",
         "entities": [{"role": "recipient", "ref": place}],
         "facet": _FACET,
         "observations": 2,
@@ -613,7 +599,7 @@ def test_stored_warning_codes_become_the_steps_and_caveats_they_route_to(
     blocked = UnBlockedPlaces()
     blocked.add(places)
     withheld = withheld_by_registry_warning(
-        family_fixture._MEMBER_A, dict.fromkeys(places, ("dc/withheld",))
+        family_fixture_fixtures._MEMBER_A, dict.fromkeys(places, ("dc/withheld",))
     )
     body = _family_body()
     body["warnings"] = [
@@ -635,7 +621,7 @@ def test_stored_warning_codes_become_the_steps_and_caveats_they_route_to(
     assert [
         (caveat.kind, caveat.series, caveat.entities, caveat.count) for caveat in record.caveats
     ] == [
-        ("coverage_gap", [family_fixture._MEMBER_A], named, count),
+        ("coverage_gap", [family_fixture_fixtures._MEMBER_A], named, count),
         ("coverage_gap", [], named, count),
     ]
     assert record.steps is not None
@@ -643,7 +629,7 @@ def test_stored_warning_codes_become_the_steps_and_caveats_they_route_to(
     assert step.op == "sum_variables"
     assert step.summed is not None
     assert step.summed.count == 3
-    assert [ref.ref for ref in step.summed.variables] == [family_fixture._MEMBER_A, _GONE]
+    assert [ref.ref for ref in step.summed.variables] == [family_fixture_fixtures._MEMBER_A, _GONE]
 
 
 _SUMMED = {
@@ -710,7 +696,7 @@ def test_a_withholding_and_an_unanswered_read_the_trace_records_are_stated_once_
     blocked = UnBlockedPlaces()
     blocked.add(_NAMED_PLACES)
     withheld = withheld_by_registry_warning(
-        family_fixture._MEMBER_A, dict.fromkeys(_NAMED_PLACES, ("dc/withheld",))
+        family_fixture_fixtures._MEMBER_A, dict.fromkeys(_NAMED_PLACES, ("dc/withheld",))
     )
     body = _family_body()
     body["warnings"] = [
@@ -720,7 +706,7 @@ def test_a_withholding_and_an_unanswered_read_the_trace_records_are_stated_once_
     body["trace"]["origin_gaps"] = [
         {
             "code": "withheld_by_registry",
-            "variable": family_fixture._MEMBER_A,
+            "variable": family_fixture_fixtures._MEMBER_A,
             "entities": list(_NAMED_PLACES),
             "provenances": ["dc/withheld"],
         },
@@ -732,7 +718,7 @@ def test_a_withholding_and_an_unanswered_read_the_trace_records_are_stated_once_
     assert [
         (caveat.kind, caveat.series, caveat.entities, caveat.count) for caveat in record.caveats
     ] == [
-        ("coverage_gap", [family_fixture._MEMBER_A], list(_NAMED_PLACES), None),
+        ("coverage_gap", [family_fixture_fixtures._MEMBER_A], list(_NAMED_PLACES), None),
         ("coverage_gap", [], list(_NAMED_PLACES), None),
     ]
 
@@ -751,7 +737,9 @@ def test_a_stored_old_message_leaves_its_caveat_out(
         {
             "code": "withheld_by_registry",
             "severity": "warn",
-            "message": old_withheld(family_fixture._MEMBER_A, {"country/KEN": ("dc/withheld",)}),
+            "message": old_withheld(
+                family_fixture_fixtures._MEMBER_A, {"country/KEN": ("dc/withheld",)}
+            ),
         },
         {
             "code": "un_system_unavailable",
@@ -838,7 +826,7 @@ def _unbackfillable_body(fault: str) -> dict[str, Any]:
     if fault == "ValueError":
         body["series_count"] = None
     else:
-        body["trace"]["resolved_stat_vars"] = [f"dcid:{family_fixture._MEMBER_A}"]
+        body["trace"]["resolved_stat_vars"] = [f"dcid:{family_fixture_fixtures._MEMBER_A}"]
     return body
 
 
@@ -1019,7 +1007,7 @@ def test_a_run_past_its_budget_leaves_the_rest_to_the_next_run(
         run_backfill_descriptions(
             store=store,
             artifact_store=FakeArtifactStore(),
-            code_index=family_fixture._code_index(),
+            code_index=family_fixture_fixtures._code_index(),
             now=lambda: next(ticks),
             budget=timedelta(minutes=45),
         )
@@ -1037,206 +1025,6 @@ def test_a_run_past_its_budget_leaves_the_rest_to_the_next_run(
 
     assert _backfill(store) == 0
     assert read_record(store, subject_id=_SPEC_ID, content_version=older) is not None
-
-
-def test_a_collapse_is_backfilled_from_its_base_versions_record() -> None:
-    """A multi-contributor collapse the new image wrote without a record, whose manifest no
-    longer lists `stat_vars_summed`, gains the sum step the mint gives it from its base's
-    record, backfilled first."""
-    store = FakeVersionRecordDatasetStore()
-    collapsed = mint_family(datasets_client(store, fixture="family"), options=GROUPBY_OPTIONS)
-    spec_id, content_version = collapsed["definition"]["spec_id"], collapsed["content_version"]
-    minted = read_record(store, subject_id=spec_id, content_version=content_version)
-    assert minted is not None
-    assert [step.op for step in minted.steps or []] == ["sum_variables"]
-    assert "stat_vars_summed" not in {warning["code"] for warning in collapsed["warnings"]}
-    for version in version_rows(store, spec_id):
-        forget_record(store, subject_id=spec_id, content_version=version)
-
-    assert _backfill(store) == 0
-    record = read_record(store, subject_id=spec_id, content_version=content_version)
-
-    assert record is not None
-    assert record.basis == "backfill"
-    assert record.steps == minted.steps
-    assert record.variables == minted.variables
-    assert record.variables is not None
-    assert [
-        (dimension.property, dimension.within_set, dimension.values)
-        for dimension in record.variables.dimensions or ()
-    ] == [("testAxis", ["TestAxisA", "TestAxisB"], [])]
-
-
-@pytest.mark.parametrize(
-    ("declared", "warned"),
-    [(family_fixture._TWO_MEMBERS, True), (family_fixture._ONE_MEMBER, False)],
-    ids=["two-reporters", "one-reporter"],
-)
-def test_a_backfilled_collapse_states_the_reporters_summed_caveat_its_mint_states(
-    declared: Any, warned: bool
-) -> None:
-    """A collapse whose manifest warns `reporters_summed` is backfilled with the flag on its
-    sum step and the caveat pointing at it, as its minted record holds them; one whose
-    manifest does not holds neither."""
-    store = FakeVersionRecordDatasetStore()
-    spec_id, sidecar = family_fixture._ledger_spec()
-    summed = family_fixture._mint(
-        family_fixture._ledger_client(declared=declared, version_store=store),
-        spec_id=spec_id,
-        sidecar=sidecar,
-        options={"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
-    )
-    content_version = summed["content_version"]
-    assert ("reporters_summed" in {w["code"] for w in summed["warnings"]}) is warned
-    minted = read_record(store, subject_id=spec_id, content_version=content_version)
-    assert minted is not None
-    for version in version_rows(store, spec_id):
-        forget_record(store, subject_id=spec_id, content_version=version)
-
-    assert (
-        run_backfill_descriptions(
-            store=store,
-            artifact_store=FakeArtifactStore(),
-            code_index=family_fixture._ledger_code_index(declared),
-            now=lambda: _BACKFILL_AT,
-        )
-        == 0
-    )
-    record = read_record(store, subject_id=spec_id, content_version=content_version)
-
-    assert record is not None and record.basis == "backfill"
-    assert record.steps == minted.steps
-    assert record.caveats == minted.caveats
-    (sum_step,) = [step for step in record.known_steps if step.op == "sum_variables"]
-    assert (sum_step.reporters_summed is True) is warned
-    assert [
-        caveat.step for caveat in record.caveats or [] if caveat.kind == "reporters_summed"
-    ] == ([sum_step.id] if warned else [])
-
-
-@pytest.mark.parametrize(
-    ("groupby_recorded", "frame_summed_recorded"),
-    [(False, True), (True, True), (True, False)],
-    ids=["cut", "cut-with-a-groupby", "unrecorded-cut-with-both-files"],
-)
-def test_a_party_totals_cut_is_backfilled_from_its_base_without_a_sum_step(
-    groupby_recorded: bool, frame_summed_recorded: bool
-) -> None:
-    """A cut version sums nothing, so its backfilled record keeps its base's steps, as the
-    record its mint wrote does. Its record says so (`frame_summed`) even when its files record
-    a groupby, as they do when a groupby left the cut frame unchanged. A cut recorded without
-    `frame_summed` that links a file minted with no groupby beside the groupby file holds the
-    cut frame, as the frames that serve it read it (`recorded_rendering.own_frame_mode`)."""
-    client, store, spec_id, sidecar = party_fixture._rig()
-    cut = party_fixture._mint(client, spec_id=spec_id, sidecar=sidecar, options=party_fixture._CUT)
-    content_version = cut["content_version"]
-    (base_version,) = version_rows(store, spec_id) - {content_version}
-    minted = read_record(store, subject_id=spec_id, content_version=content_version)
-    assert minted is not None
-    assert "sum_variables" not in [step.op for step in minted.known_steps]
-    for version in version_rows(store, spec_id):
-        forget_record(store, subject_id=spec_id, content_version=version)
-    if groupby_recorded:
-        with store.transaction() as tx:
-            (cut_file,) = [
-                row
-                for row in tx.fetch_all(
-                    "SELECT rendering_key, rendering FROM datasets.version_artifact "
-                    "WHERE subject_id = %s AND content_version = %s",
-                    (spec_id, content_version),
-                )
-                if row["rendering"].get("without_party_totals") is True
-            ]
-            if not frame_summed_recorded:
-                tx.execute(
-                    "UPDATE datasets.version_record SET frame_summed = NULL "
-                    "WHERE subject_id = %s AND content_version = %s",
-                    (spec_id, content_version),
-                )
-                tx.execute(
-                    "INSERT INTO datasets.version_artifact (subject_id, content_version, "
-                    "artifact_digest, rendering_key, rendering, media_type) "
-                    "SELECT subject_id, content_version, artifact_digest, %s, rendering, "
-                    "media_type FROM datasets.version_artifact "
-                    "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-                    (
-                        "plain-" + cut_file["rendering_key"],
-                        spec_id,
-                        content_version,
-                        cut_file["rendering_key"],
-                    ),
-                )
-            tx.execute(
-                "UPDATE datasets.version_artifact SET rendering = %s "
-                "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-                (
-                    {**cut_file["rendering"], "groupby": {"by": ["provider"], "op": "sum"}},
-                    spec_id,
-                    content_version,
-                    cut_file["rendering_key"],
-                ),
-            )
-
-    assert (
-        run_backfill_descriptions(
-            store=store,
-            artifact_store=FakeArtifactStore(),
-            code_index=party_fixture._code_index(),
-            now=lambda: _BACKFILL_AT,
-        )
-        == 0
-    )
-    record = read_record(store, subject_id=spec_id, content_version=content_version)
-    base = read_record(store, subject_id=spec_id, content_version=base_version)
-
-    assert record is not None and base is not None
-    assert record.basis == "backfill"
-    assert record.known_steps == base.known_steps
-    assert "sum_variables" not in [step.op for step in record.known_steps]
-
-
-def test_a_collapse_whose_base_failed_waits_for_a_run_that_backfills_the_base(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A collapse whose base failed earlier in the run gets no stepless record: it is logged
-    with both content versions and counted as failed, so the next run derives its sum step
-    from the base's record."""
-    store = FakeVersionRecordDatasetStore()
-    collapsed = mint_family(datasets_client(store, fixture="family"), options=GROUPBY_OPTIONS)
-    spec_id, content_version = collapsed["definition"]["spec_id"], collapsed["content_version"]
-    minted = read_record(store, subject_id=spec_id, content_version=content_version)
-    assert minted is not None
-    (base_version,) = version_rows(store, spec_id) - {content_version}
-    for version in version_rows(store, spec_id):
-        forget_record(store, subject_id=spec_id, content_version=version)
-
-    def failing_base(version: Any, **kwargs: Any) -> Any:
-        if version.content_version == base_version:
-            raise ValueError("a defect in the base's body")
-        return backfill_record(version, **kwargs)
-
-    monkeypatch.setattr(descriptions, "backfill_record", failing_base)
-    assert _backfill(store) == 0
-
-    assert read_record(store, subject_id=spec_id, content_version=content_version) is None
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [
-        (line["subject_id"], line["content_version"], line["base_content_version"])
-        for line in lines
-        if line["event"] == "datasets_description_backfill_base_unrecorded"
-    ] == [(spec_id, content_version, base_version)]
-    assert [
-        (line["backfilled"], line["failed"])
-        for line in lines
-        if line["event"] == "datasets_descriptions_backfilled"
-    ] == [(0, 2)]
-
-    monkeypatch.setattr(descriptions, "backfill_record", backfill_record)
-    assert _backfill(store) == 0
-
-    record = read_record(store, subject_id=spec_id, content_version=content_version)
-    assert record is not None
-    assert record.steps == minted.steps
 
 
 @pytest.mark.parametrize(

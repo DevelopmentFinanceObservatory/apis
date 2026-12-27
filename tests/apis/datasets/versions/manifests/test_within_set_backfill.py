@@ -21,6 +21,7 @@ from dfo_apis.datasets.versions.manifests.description_facts import UnrecordedSet
 from dfo_apis.maintenance import descriptions
 from dfo_apis.maintenance.descriptions import run_backfill_within_sets
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, DescriptionRecord
+from tests.apis.datasets import _groupby_doubles as family_fixture
 from tests.apis.datasets._description_doubles import FAMILY_AXIS, read_record
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.doors.stored.test_description_backfill import (
@@ -28,7 +29,6 @@ from tests.apis.datasets.doors.stored.test_description_backfill import (
     _family_body,
     _stored_without_record,
 )
-from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as family_fixture
 
 _SPEC_ID = family_fixture._spec_id_and_sidecar()[0]
 _BEFORE_SETS = "cv_" + "a1" * 16

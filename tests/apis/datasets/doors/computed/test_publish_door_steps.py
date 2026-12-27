@@ -33,9 +33,9 @@ from tests.apis.datasets._description_doubles import (
     NUMERATOR,
     OCV,
     OPS_ID,
-    datasets_client,
     publish,
     publish_body,
+    publish_client,
     quotient_steps,
     read_record,
     served_steps,
@@ -113,7 +113,7 @@ def _refused(response, *, store: FakeVersionRecordDatasetStore) -> dict:
 def test_well_formed_steps_publish(steps: list[dict[str, object]]) -> None:
     store = FakeVersionRecordDatasetStore()
 
-    response = publish(datasets_client(store), publish_body(steps=steps))
+    response = publish(publish_client(store), publish_body(steps=steps))
 
     assert response.status_code == 200, response.text
     record = read_record(store, subject_id=OPS_ID, content_version=OCV)
@@ -260,7 +260,7 @@ def test_malformed_steps_are_refused_with_a_pointer_and_write_nothing(
 ) -> None:
     store = FakeVersionRecordDatasetStore()
 
-    body = _refused(publish(datasets_client(store), publish_body(steps=steps)), store=store)
+    body = _refused(publish(publish_client(store), publish_body(steps=steps)), store=store)
 
     assert body["pointer"] == pointer
 
@@ -278,7 +278,7 @@ def test_a_chained_derivation_publishes_with_its_roots_as_inputs() -> None:
     ]
     body = publish_body(steps=steps) | {"input_content_versions": [filtered, DENOMINATOR[1]]}
 
-    response = publish(datasets_client(store), body)
+    response = publish(publish_client(store), body)
 
     assert response.status_code == 200, response.text
     record = read_record(store, subject_id=OPS_ID, content_version=OCV)
@@ -294,7 +294,7 @@ def test_a_step_list_at_its_count_bound_publishes() -> None:
     store = FakeVersionRecordDatasetStore()
     steps = [*_RETRIEVED, *(_retrieve(f"s{index}") for index in range(MAX_STEPS - 2))]
 
-    response = publish(datasets_client(store), publish_body(steps=steps))
+    response = publish(publish_client(store), publish_body(steps=steps))
 
     assert response.status_code == 200, response.text
 
@@ -303,7 +303,7 @@ def test_a_step_list_past_its_count_bound_is_refused_naming_the_bound() -> None:
     store = FakeVersionRecordDatasetStore()
     steps = [_retrieve(f"s{index}") for index in range(MAX_STEPS + 1)]
 
-    body = _refused(publish(datasets_client(store), publish_body(steps=steps)), store=store)
+    body = _refused(publish(publish_client(store), publish_body(steps=steps)), store=store)
 
     assert body["pointer"] == "/steps"
     assert f"MAX_STEPS={MAX_STEPS}" in body["detail"]
@@ -325,7 +325,7 @@ def test_a_step_list_past_its_byte_bound_is_refused_naming_the_bound() -> None:
         )
     assert len(steps) <= MAX_STEPS, "the byte bound must be reachable inside the count bound"
 
-    body = _refused(publish(datasets_client(store), publish_body(steps=steps)), store=store)
+    body = _refused(publish(publish_client(store), publish_body(steps=steps)), store=store)
 
     assert body["pointer"] == "/steps"
     assert f"MAX_STEPS_BYTES={MAX_STEPS_BYTES}" in body["detail"]
@@ -343,7 +343,7 @@ def test_a_whole_list_rule_other_than_the_byte_bound_is_refused_under_its_own_re
     monkeypatch.setattr(publish_models, "check_steps", too_many)
     store = FakeVersionRecordDatasetStore()
 
-    body = _refused(publish(datasets_client(store), publish_body(steps=_RETRIEVED)), store=store)
+    body = _refused(publish(publish_client(store), publish_body(steps=_RETRIEVED)), store=store)
 
     assert body["pointer"] == "/steps"
     assert "too_many_steps" in body["detail"]
@@ -371,7 +371,7 @@ def test_a_kit_refusal_at_a_step_is_a_pointed_refusal(
     store = FakeVersionRecordDatasetStore()
     steps = [*_RETRIEVED, _rank("financingProvider", counted="financingProvider")]
 
-    body = _refused(publish(datasets_client(store), publish_body(steps=steps)), store=store)
+    body = _refused(publish(publish_client(store), publish_body(steps=steps)), store=store)
 
     assert body["pointer"] == pointer
     if pointer == "/steps":
@@ -397,7 +397,7 @@ def test_a_step_list_is_counted_in_canonical_json_at_the_byte_bound() -> None:
     """Python spells 1e-07 in one byte more than RFC 8785 does, so the list at the bound is
     over it when counted with `json.dumps` and at it when counted as the kit counts."""
     store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store)
+    client = publish_client(store)
     at_bound = _steps_of_canonical_size(MAX_STEPS_BYTES)
     assert len(json.dumps(at_bound, separators=(",", ":")).encode()) > MAX_STEPS_BYTES
 
@@ -426,7 +426,7 @@ def test_a_value_json_cannot_carry_is_refused_as_not_i_json(unwritable: object) 
     # `ensure_ascii` writes the lone surrogate as an escape, since httpx's `json=` cannot encode it.
     content = json.dumps(publish_body(steps=steps))
 
-    response = datasets_client(store).post(
+    response = publish_client(store).post(
         "/api/datasets/frames/publish",
         content=content,
         headers={**AUTH_HEADERS, "content-type": "application/json"},
@@ -465,7 +465,7 @@ def test_a_republish_of_identical_bytes_with_other_step_facts_is_refused(
     changed: list[dict[str, object]], status: int, code: str | None
 ) -> None:
     store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store)
+    client = publish_client(store)
     steps = quotient_steps()
     assert publish(client, publish_body(steps=steps)).status_code == 200
 
@@ -528,7 +528,7 @@ def test_a_republish_may_state_other_notes_and_the_stored_ones_stand(
     """A run's notes come from the wording and the code index of its day. A frame published again
     under others is the same computation. What the caller asked is compared."""
     store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store)
+    client = publish_client(store)
     first = publish(client, publish_body(steps=[*_RETRIEVED, stored]))
     assert first.status_code == 200, first.text
 
@@ -550,7 +550,7 @@ def test_a_publish_writing_a_posted_reporters_summed_is_refused(first: str | Non
     filling a record published without steps, is refused at the flag, and the record is left
     as it was. Its stored frame and frame file stay inventoried, as a refused recipe's do."""
     store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store, with_description_store=True)
+    client = publish_client(store)
     if first == "stepless":
         assert publish(client, publish_body(steps=None)).status_code == 200
     steps = quotient_steps()
@@ -576,7 +576,7 @@ def test_a_republish_posting_reporters_summed_over_recorded_steps_is_accepted() 
     """A pair whose record holds its steps takes no posted step: a republish's flag is
     compared as wording, as the steps a description serves carry it, and accepted."""
     store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store, with_description_store=True)
+    client = publish_client(store)
     steps = quotient_steps()
     assert publish(client, publish_body(steps=steps)).status_code == 200
 
@@ -595,7 +595,7 @@ def test_a_contradicting_republish_is_refused_when_the_record_builder_fails(
     """The step comparison needs no record built, so a builder defect leaves the version's
     stored record to refuse steps that contradict it."""
     store = FakeVersionRecordDatasetStore()
-    client = datasets_client(store)
+    client = publish_client(store)
     steps = quotient_steps()
     assert publish(client, publish_body(steps=steps)).status_code == 200
 

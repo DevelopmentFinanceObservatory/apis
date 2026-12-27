@@ -29,11 +29,11 @@ from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets._version_writer_doubles import RecordingVersionRecordWriter
 from tests.apis.datasets.doors.worker.test_worker_e2e import api_and_worker
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.wire.test_version_record_writer import RecordingVersionRecordWriter
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 

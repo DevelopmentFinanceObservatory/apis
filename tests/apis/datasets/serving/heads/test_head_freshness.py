@@ -94,24 +94,20 @@ from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.release.format import PartRef
 from dfo_data_tools.release.serving.service import Release
 from dfo_data_tools.release.serving.views import CODE_INDEX_PART, DECLARATIONS_PART
+from tests.apis.datasets import _party_totals_doubles as party_totals
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
+from tests.apis.datasets._single_statvar_doubles import _CSV_BODY, _coverage_service
+from tests.apis.datasets._statvar_feed import _FACET, _STAT_VAR
 from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     block_dataset,
     lift_blocks,
     take_down,
 )
-from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
-    _CSV_BODY,
-    _FACET,
-    _STAT_VAR,
-    _coverage_service,
-)
-from tests.apis.datasets.serving.reads import test_serve_party_totals as party_totals
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_materialisation_record import _registered
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.release.support import release_with
 

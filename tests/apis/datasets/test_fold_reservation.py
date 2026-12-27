@@ -26,19 +26,19 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from tests.apis.datasets._deps_doubles import settings_with
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting.test_definition_door import _client
-from tests.apis.datasets.doors.minting.test_definition_door_groupby_collapse import (
-    _hierarchical_code_index,
-    _RenderableArtifactStore,
-)
-from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
+from tests.apis.datasets._groupby_doubles import (
     _coverage_service,
     _graph,
-    _mint,
     _sdmx_transport,
     _spec_id_and_sidecar,
 )
+from tests.apis.datasets._groupby_index_doubles import _hierarchical_code_index
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.datasets.doors.minting.test_definition_door_groupby_collapse import (
+    _RenderableArtifactStore,
+)
+from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import _mint
 
 _BARE = {"format": "parquet", "bundle": False, "layout": "frame"}
 _STAT_VARS_SUM = {"by": ["time_period"], "op": "sum"}

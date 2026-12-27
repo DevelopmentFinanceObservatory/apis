@@ -7,12 +7,8 @@ use the shared `version_store` fixture.
 from __future__ import annotations
 
 from dfo_apis.datasets.doors.headers import NO_STORE_HEADERS
-from tests.apis.datasets.doors.minting.test_definition_door import (
-    _SCOPE,
-    _STAT_VAR_REF,
-    _client,
-    _graph,
-)
+from tests.apis.datasets._definition_feed import _SCOPE, _STAT_VAR_REF, _graph
+from tests.apis.datasets.doors.minting.test_definition_door import _client
 
 
 def test_every_artifact_bearing_route_carries_its_cache_control(version_store):

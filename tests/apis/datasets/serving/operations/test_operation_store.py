@@ -28,7 +28,6 @@ from dfo_apis.datasets.serving.operations.store import (
 )
 from dfo_apis.datasets.serving.operations.task_client import (
     DISPATCH_DEADLINE_SECONDS,
-    FakeTaskClient,
 )
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
@@ -38,7 +37,6 @@ from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, Recorded
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, ProblemSpec
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore, _to_sqlite_paramstyle
 from tests.apis.datasets._version_record_store import TEST_BASIS
-from tests.apis.datasets.doors.test_meta_doors import _poll
 
 _CONFIRMED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 _IDENTITY = {"input": {"spec_id": "spec_abc"}}
@@ -2077,8 +2075,8 @@ def test_each_call_runs_the_statements_it_ran_before_the_clock_moved_into_them(
     clock: str,
 ) -> None:
     """The store's clock is read inside the statements that use it, so a create runs its read,
-    the lock, the read under it, the count and the insert, a join one read, a poll of the young
-    pending row one read with no retry claim, and every other call one statement."""
+    the lock, the read under it, the count and the insert, a join one read, and every other call
+    one statement."""
     recording = _RecordingOperationDatasetStore()
     store = (
         LiveOperationStore(store=recording, now=lambda: _CONFIRMED_AT)
@@ -2108,9 +2106,6 @@ def test_each_call_runs_the_statements_it_ran_before_the_clock_moved_into_them(
     counts = {
         "create": statements(create),
         "join": statements(create),
-        "poll_young_pending": statements(
-            lambda: _poll(store, op_id, FakeTaskClient(), {"t": _CONFIRMED_AT})
-        ),
         "get": statements(lambda: store.get(op_id)),
         "claim_dispatch_retry": statements(
             lambda: store.claim_dispatch_retry(op_id, submission_count=0, retry_after=retry)
@@ -2127,7 +2122,6 @@ def test_each_call_runs_the_statements_it_ran_before_the_clock_moved_into_them(
     assert counts == {
         "create": 5,
         "join": 1,
-        "poll_young_pending": 1,
         "get": 1,
         "claim_dispatch_retry": 1,
         "mark_dispatched": 1,

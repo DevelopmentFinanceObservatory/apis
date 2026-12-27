@@ -26,7 +26,8 @@ from dfo_apis.stores.dataset_records.snapshot import (
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.provenance import partial_period
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
-from tests.apis.datasets._description_doubles import datasets_client, publish
+from tests.apis.datasets._description_doubles import publish, publish_client
+from tests.apis.datasets._rendering_store_doubles import _RenderableArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.doors.computed.test_publish_continuations import (
     _FIRST,
@@ -35,7 +36,6 @@ from tests.apis.datasets.doors.computed.test_publish_continuations import (
     _SOURCE,
     _rows,
 )
-from tests.apis.datasets.doors.minting.test_definition_door_currency import _RenderableArtifactStore
 from tests.data_tools.materialise._ledger import LEDGER
 
 _PARTIAL = "dcid:Amount_Partial"
@@ -121,7 +121,7 @@ def _publish(
 ) -> tuple[FrameLineage, bool]:
     """Publish `rows` as `version` computed from `inputs`, with no recipe. Returns the
     lineage stored and whether a card over the whole frame is partial."""
-    client = datasets_client(
+    client = publish_client(
         store, artifact_store=_RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
     )
     response = publish(

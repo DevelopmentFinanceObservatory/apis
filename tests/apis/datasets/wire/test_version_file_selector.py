@@ -46,6 +46,7 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
     write_frame1,
 )
+from tests.apis.datasets import _party_totals_doubles as party_totals_fixtures
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import closable_ledgers, fake_deps_cell, settings_with
 from tests.apis.datasets._frame_doubles import (
@@ -55,6 +56,14 @@ from tests.apis.datasets._frame_doubles import (
     spy_on_requests,
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._groupby_doubles import (
+    _code_index,
+    _coverage_service,
+    _graph,
+    _sdmx_transport,
+    _spec_id_and_sidecar,
+)
+from tests.apis.datasets._rendering_store_doubles import _FakeHeadStore
 from tests.apis.datasets._snapshot_doubles import (
     _NOW,
     BlockingFakeSpecReader,
@@ -66,21 +75,13 @@ from tests.apis.datasets._snapshot_doubles import (
 )
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.doors.minting.test_definition_door import _client
-from tests.apis.datasets.doors.minting.test_definition_door_currency import _FakeHeadStore
 from tests.apis.datasets.doors.minting.test_definition_door_groupby_collapse import (
     _GROUPBY_OPTIONS,
     _record_excel_overflowing_rows,
     _writer_row_detail,
 )
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_totals
-from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
-    _code_index,
-    _coverage_service,
-    _graph,
-    _mint,
-    _sdmx_transport,
-    _spec_id_and_sidecar,
-)
+from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import _mint
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_download_links import (
     _mint_and_age_every_location,
@@ -548,28 +549,28 @@ class _PartyRig:
 
     def client(self, code_index: CodeIndex):
         return _client(
-            graph=party_totals._graph(),
-            sdmx_transport=party_totals._sdmx_transport(),
+            graph=party_totals_fixtures._graph(),
+            sdmx_transport=party_totals_fixtures._sdmx_transport(),
             store=self.dataset_store,
             version_store=self.version_store,
             head_writer=self.head_store,
             artifact_store=self.artifact_store,
             code_index=code_index,
-            coverage=party_totals._coverage_service(),
+            coverage=party_totals_fixtures._coverage_service(),
         )
 
 
 def _dac_total_read_as_a_party() -> CodeIndex:
     """The party-totals fixture index with the DAC total classified as a party, so a cut leaves
     nothing out."""
-    index = party_totals._code_index()
+    index = party_totals_fixtures._code_index()
     return CodeIndex(
         stamp=index.stamp,
         declarations=(),
         codes=(),
         statvars=index.statvars,
         parties=[
-            replace(row, kind="party") if row.dcid == party_totals._DAC_TOTAL else row
+            replace(row, kind="party") if row.dcid == party_totals_fixtures._DAC_TOTAL else row
             for row in index.parties.values()
         ],
     )
@@ -616,7 +617,7 @@ def _derived_rig(derivation: str):
             {"groupby": {"by": ["recipient", "testAxis"], "op": "sum"}},
         )
     rig = _PartyRig()
-    client = rig.client(party_totals._code_index())
+    client = rig.client(party_totals_fixtures._code_index())
     return (
         client,
         rig.version_store,
@@ -663,7 +664,7 @@ def test_a_cut_version_serves_its_files_after_a_party_classification_changes():
     base frame leaves nothing out, yet the cut version still serves a file of its own rows."""
     rig = _PartyRig()
     cut = _mint(
-        rig.client(party_totals._code_index()),
+        rig.client(party_totals_fixtures._code_index()),
         spec_id=(spec := party_totals._spec_id_and_sidecar())[0],
         sidecar=spec[1],
         options=party_totals._CUT,
@@ -691,14 +692,14 @@ def test_a_cut_version_serves_its_files_after_a_party_classification_changes():
 
 
 # DAC2A lists the DAC total beside France in 2020 and alone in 2021.
-_TOTALS_ALONE_CSV = party_totals._CSV_HEADER + "".join(
-    f"dataflow,DC:DF_OBS(1.0.0),I,{party_totals._MEMBER},{provider},{party_totals._KENYA},USD,"
-    f"GrantEquivalent,NotApplicable,{party_totals._PROVENANCE},{year},{value},,"
-    f"{party_totals._FACET_ID}\r\n"
+_TOTALS_ALONE_CSV = party_totals_fixtures._CSV_HEADER + "".join(
+    f"dataflow,DC:DF_OBS(1.0.0),I,{party_totals_fixtures._MEMBER},{provider},{party_totals_fixtures._KENYA},USD,"
+    f"GrantEquivalent,NotApplicable,{party_totals_fixtures._PROVENANCE},{year},{value},,"
+    f"{party_totals_fixtures._FACET_ID}\r\n"
     for provider, year, value in (
-        (party_totals._DAC_TOTAL, 2020, 900),
-        (party_totals._FRANCE, 2020, 100),
-        (party_totals._DAC_TOTAL, 2021, 950),
+        (party_totals_fixtures._DAC_TOTAL, 2020, 900),
+        (party_totals_fixtures._FRANCE, 2020, 100),
+        (party_totals_fixtures._DAC_TOTAL, 2021, 950),
     )
 )
 
@@ -706,7 +707,7 @@ _TOTALS_ALONE_CSV = party_totals._CSV_HEADER + "".join(
 def _dac_total_whole() -> CodeIndex:
     """The party-totals fixture index with the DAC total a whole total of DAC2A's official
     donors, so a year listing it alone keeps it."""
-    index = party_totals._code_index()
+    index = party_totals_fixtures._code_index()
     return CodeIndex(
         stamp=index.stamp,
         declarations=(),
@@ -715,9 +716,11 @@ def _dac_total_whole() -> CodeIndex:
         parties=[
             replace(
                 row,
-                whole=(WholeMarker(dataset=party_totals._PROVENANCE, covers=("official",)),),
+                whole=(
+                    WholeMarker(dataset=party_totals_fixtures._PROVENANCE, covers=("official",)),
+                ),
             )
-            if row.dcid == party_totals._DAC_TOTAL
+            if row.dcid == party_totals_fixtures._DAC_TOTAL
             else row
             for row in index.parties.values()
         ],
@@ -730,21 +733,23 @@ def _totals_alone_coverage() -> FakeCoverageService:
         build_coverage_index(
             [
                 (
-                    party_totals._MEMBER,
-                    party_totals._FACET_ID,
+                    party_totals_fixtures._MEMBER,
+                    party_totals_fixtures._FACET_ID,
                     provider,
-                    party_totals._KENYA,
+                    party_totals_fixtures._KENYA,
                     years,
                 )
                 for provider, years in (
-                    (party_totals._DAC_TOTAL, [2020, 2021]),
-                    (party_totals._FRANCE, [2020]),
+                    (party_totals_fixtures._DAC_TOTAL, [2020, 2021]),
+                    (party_totals_fixtures._FRANCE, [2020]),
                 )
             ],
-            role_names={party_totals._MEMBER: RoleNames(donor="provider", recipient="recipient")},
+            role_names={
+                party_totals_fixtures._MEMBER: RoleNames(donor="provider", recipient="recipient")
+            },
             facet_metadata={
-                party_totals._FACET_ID: FacetMetadata(
-                    provenance_id=party_totals._PROVENANCE,
+                party_totals_fixtures._FACET_ID: FacetMetadata(
+                    provenance_id=party_totals_fixtures._PROVENANCE,
                     measurement_method="GrantEquivalent",
                     unit="USD",
                 )
@@ -755,7 +760,7 @@ def _totals_alone_coverage() -> FakeCoverageService:
 
 def _totals_alone_client(rig: _PartyRig, code_index: CodeIndex):
     return _client(
-        graph=party_totals._graph(),
+        graph=party_totals_fixtures._graph(),
         sdmx_transport=httpx.MockTransport(
             lambda request: httpx.Response(
                 200,
@@ -788,7 +793,7 @@ def _drop_own_frame(rig: _PartyRig, *, spec_id: str, cut: dict[str, Any]) -> dic
 @pytest.mark.parametrize(
     "code_index",
     [
-        pytest.param(party_totals._code_index, id="same-classification"),
+        pytest.param(party_totals_fixtures._code_index, id="same-classification"),
         pytest.param(_dac_total_read_as_a_party, id="reclassified"),
     ],
 )
@@ -799,7 +804,7 @@ def test_a_cut_version_whose_own_frame_is_gone_replays_its_recorded_cut(code_ind
     rig = _PartyRig()
     spec_id, sidecar = party_totals._spec_id_and_sidecar()
     cut = _mint(
-        rig.client(party_totals._code_index()),
+        rig.client(party_totals_fixtures._code_index()),
         spec_id=spec_id,
         sidecar=sidecar,
         options=party_totals._CUT,
@@ -822,7 +827,7 @@ def test_a_cut_recorded_before_whole_totals_stayed_re_renders_to_its_own_version
     rig = _PartyRig()
     spec_id, sidecar = party_totals._spec_id_and_sidecar()
     cut = _mint(
-        _totals_alone_client(rig, party_totals._code_index()),
+        _totals_alone_client(rig, party_totals_fixtures._code_index()),
         spec_id=spec_id,
         sidecar=sidecar,
         options=party_totals._CUT,
@@ -891,10 +896,13 @@ _CUT_FAMILY_CSV = (
     f"dataflow,DC:DF_OBS(1.0.0),I,{member},{provider},country/KEN,USD,GrantEquivalent,"
     f"NotApplicable,OECD_DAC2A,2020,{value + offset},,facet1\r\n"
     for offset, member in enumerate(_CUT_FAMILY)
-    for provider, value in ((party_totals._DAC_TOTAL, 900), (party_totals._FRANCE, 100))
+    for provider, value in (
+        (party_totals_fixtures._DAC_TOTAL, 900),
+        (party_totals_fixtures._FRANCE, 100),
+    )
 )
 _CUT_FAMILY_IDENTITY = {
-    **party_totals._IDENTITY,
+    **party_totals_fixtures._IDENTITY,
     "slots": [
         {"property": "testAxis", "binding": {"state": "set", "refs": ["TestAxisA", "TestAxisB"]}},
         {"property": "flowAxis", "binding": {"state": "set", "refs": ["FlowX", "FlowY"]}},
@@ -905,7 +913,7 @@ _CUT_FAMILY_IDENTITY = {
 def _cut_family_code_index(*, flow_summable: bool) -> CodeIndex:
     """The party-totals fixture index over `_CUT_FAMILY`'s two code axes, `testAxis` summable
     and `flowAxis` summable with `flow_summable`."""
-    index = party_totals._code_index()
+    index = party_totals_fixtures._code_index()
     return CodeIndex(
         stamp=index.stamp,
         declarations=tuple(
@@ -970,7 +978,7 @@ def _cut_family_coverage() -> FakeCoverageService:
             [
                 (member, "facet1", provider, "country/KEN", [2020])
                 for member in _CUT_FAMILY
-                for provider in (party_totals._DAC_TOTAL, party_totals._FRANCE)
+                for provider in (party_totals_fixtures._DAC_TOTAL, party_totals_fixtures._FRANCE)
             ],
             role_names={
                 member: RoleNames(donor="provider", recipient="recipient") for member in _CUT_FAMILY

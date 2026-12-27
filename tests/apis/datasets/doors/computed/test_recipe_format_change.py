@@ -13,7 +13,8 @@ from dfo_apis.datasets.analysis.roots import frame_refs
 from dfo_apis.datasets.versions.storage import version_store
 from dfo_apis.datasets.wire.records import versions
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.test_analysis_summed_roots import _aggregate, _filter, _post, _rig
+from tests.apis.datasets.test_analysis_summed_roots import _aggregate
+from tests.apis.datasets.test_legacy_analysis_summed_roots import _filter, _post, _rig
 
 _EARLIER_FORMAT = "axis_dcid"
 """The render format frame-layout files were written in before `RENDER_FORMAT`."""

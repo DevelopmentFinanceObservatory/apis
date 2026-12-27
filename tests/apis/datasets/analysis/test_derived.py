@@ -26,13 +26,6 @@ import dfo_apis.datasets.doors.computed.analysis as analysis_door
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import HandedBytes, hand_over_held, holding
-from dfo_apis.datasets.analysis.derived import (
-    DerivedFile,
-    DerivedReads,
-    read_derived_manifest,
-    root_reads,
-    roots_citation,
-)
 from dfo_apis.datasets.analysis.recipes.store import StoredRecipeInvalid
 from dfo_apis.datasets.analysis.runner.answers import run_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
@@ -41,6 +34,12 @@ from dfo_apis.datasets.doors.computed.derived import (
     DerivedManifestRoot,
     HeldFileResponse,
     link_cache_control,
+)
+from dfo_apis.datasets.doors.computed.derived_reads import (
+    DerivedFile,
+    DerivedReads,
+    read_derived_manifest,
+    root_reads,
 )
 from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.render import render_and_store as render_render_and_store
@@ -54,7 +53,7 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
@@ -87,6 +86,7 @@ from tests.apis.datasets._held_io import HeldTransactionRefused, refuse_held_tra
 from tests.apis.datasets._release_doubles import IndexServingRelease, bound_index
 from tests.apis.datasets._render_inputs import SITE
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets.analysis.test_derived_citations import _version, _Versions
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.data_tools.materialise._ledger import LEDGER, MEMBERS, SOLO, ledger_index
 
@@ -813,52 +813,6 @@ def test_an_unknown_frame_refuses_snapshot_not_found(monkeypatch: pytest.MonkeyP
     assert file.json()["code"] == "snapshot_not_found"
 
 
-def _version(
-    subject_id: str,
-    content_version: str,
-    *,
-    citation: dict[str, Any],
-    trace: dict[str, Any] | None = None,
-) -> StoredVersion:
-    return StoredVersion(
-        subject_id=subject_id,
-        subject_kind="spec",
-        content_version=content_version,
-        schema_version=1,
-        facts=ManifestFacts(
-            prepared_at=datetime(2026, 1, 1, tzinfo=UTC),
-            definition={},
-            coverage={},
-            citation=citation,
-            trace=trace or {},
-            warnings=(),
-        ),
-    )
-
-
-class _Versions:
-    """Root versions holding one citation each, and the traces `traces` names."""
-
-    def __init__(
-        self,
-        citations: dict[tuple[str, str], dict[str, Any]],
-        traces: dict[tuple[str, str], dict[str, Any]] | None = None,
-    ) -> None:
-        self.citations = citations
-        self.traces = traces or {}
-
-    def read_version(self, subject_id: str, content_version: str) -> StoredVersion | None:
-        citation = self.citations.get((subject_id, content_version))
-        if citation is None:
-            return None
-        return _version(
-            subject_id,
-            content_version,
-            citation=citation,
-            trace=self.traces.get((subject_id, content_version)),
-        )
-
-
 _CUT_ENTRIES = [
     {
         "role": "financingRecipient",
@@ -975,28 +929,6 @@ def test_the_derived_manifest_alone_names_the_totals_a_root_left_out(
     assert [{**root, "party_totals_left_out": None} for root in roots] == [
         {**root, "party_totals_left_out": None} for root in member["roots"]
     ]
-
-
-def test_the_citation_names_each_roots_sources_once() -> None:
-    crs = {"ref": "dcid:dc/base/OECD_CRS", "label": "OECD CRS"}
-    wdi = {"ref": "dcid:dc/base/WorldBank_WDI", "label": "World Bank WDI"}
-    reader = _Versions(
-        {
-            (AID, AID_V1): {"text": "OECD.", "sources": [crs]},
-            (POPULATION, POPULATION_V1): {"text": "World Bank.", "sources": [wdi, crs]},
-        }
-    )
-    roots = [
-        {"spec_id": AID, "content_version": AID_V1},
-        {"spec_id": POPULATION, "content_version": POPULATION_V1},
-        {"spec_id": "spec_" + "f" * 32, "content_version": "cv_" + "f" * 32},
-    ]
-
-    citation = roots_citation(reader, roots)  # ty: ignore[invalid-argument-type] -- a reader double
-
-    assert citation.text == "OECD.\n\nWorld Bank."
-    assert [source.ref for source in citation.sources] == [crs["ref"], wdi["ref"]]
-    assert json.loads(citation.model_dump_json())["sources"][1]["label"] == "World Bank WDI"
 
 
 def _link(member: dict[str, Any]) -> str:

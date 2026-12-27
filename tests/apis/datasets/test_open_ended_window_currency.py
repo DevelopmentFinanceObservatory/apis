@@ -13,19 +13,19 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.vocabulary import window as window_module
-from tests.apis.datasets.doors.minting.test_definition_door import (
+from tests.apis.datasets._definition_feed import (
     _CSV_HEADER,
     _RECIPIENT,
     _SCOPE,
     _STAT_VAR,
     _STAT_VAR_REF,
 )
+from tests.apis.datasets._rendering_store_doubles import _FakeHeadStore
 from tests.apis.datasets.doors.minting.test_definition_door_currency import (
     _PAST_INTERVAL,
     _client,
     _counting_transport,
     _CoverageFromFacets,
-    _FakeHeadStore,
     _mutable_graph,
     _row,
 )

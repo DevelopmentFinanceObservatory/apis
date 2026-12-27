@@ -20,8 +20,11 @@ from dfo_apis.datasets.doors.computed.publish import (
     publish_body_over_cap,
     publish_decoded_cap,
 )
+from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import classify_operation_store_exception
+from dfo_apis.datasets.store_errors import classify_store_exception
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter
@@ -29,6 +32,8 @@ from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_data_tools.datacommons.sdmx.errors import SdmxTransportError
+from dfo_data_tools.platform.web.doors import check_endpoint_exemplars, combine_classifiers
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
 from dfo_data_tools.platform.wire.problem import Envelope
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
@@ -109,6 +114,27 @@ def _valid_publish_body() -> dict[str, object]:
 def _chunked_body(payload: bytes) -> Iterator[bytes]:
     """Makes httpx send chunked transfer encoding without a `Content-Length` header (#894)."""
     yield payload
+
+
+def test_publish_does_not_classify_upstream_mint_failures() -> None:
+    assert classify_publish_exception(SdmxTransportError("mint SDMX read")) is None
+
+
+def test_publish_registers_its_refusals_independently_of_the_other_doors() -> None:
+    door = build_publish_door(deps=fake_deps_cell(), settings=DatasetsBuildSettings.from_env())
+    classify = combine_classifiers(
+        door.classify, classify_store_exception, classify_operation_store_exception
+    )
+
+    assert door.registry_endpoints == {("POST", _PUBLISH_ROUTE): "datasets.publish"}
+    check_endpoint_exemplars((door,), classify)
+
+
+def test_datasets_surface_without_legacy_doors_does_not_mount_publish() -> None:
+    surface = datasets_surface(with_doors=False)
+
+    assert surface.router.routes == []
+    assert surface.middleware == ()
 
 
 def test_oversized_content_length_with_malformed_json_refuses_before_decode() -> None:

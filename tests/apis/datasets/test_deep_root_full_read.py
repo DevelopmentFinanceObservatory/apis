@@ -20,12 +20,12 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.vocabulary.trace import MULTI_VALUED_SHOWN
+from tests.apis.datasets._definition_feed import _coverage_service
 from tests.apis.datasets._graph_doubles import FirstPageWithholdingGraphReader
 from tests.apis.datasets._identity_builders import described_identity, register_body
+from tests.apis.datasets._rendering_store_doubles import _FakeHeadStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.doors.minting.test_definition_door import _client as _base_client
-from tests.apis.datasets.doors.minting.test_definition_door import _coverage_service
-from tests.apis.datasets.doors.minting.test_definition_door_currency import _FakeHeadStore
 from tests.apis.datasets.doors.worker.test_worker_e2e import api_and_worker
 from tests.apis.datasets.support.fixtures import wire_definition_for
 

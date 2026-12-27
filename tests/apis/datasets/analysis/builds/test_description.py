@@ -46,15 +46,12 @@ from dfo_data_tools.description.text.steps_text import describe_steps
 from dfo_data_tools.description.words.vocabulary import build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets._stored_description_doubles import family_description
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
-from tests.apis.datasets.versions.manifests.test_description_record import (
-    _family_raw,
-    _mint,
-    _vocabulary,
-)
+from tests.apis.datasets.versions.manifests.test_description_record import _vocabulary
 
 _DAY = datetime.date(2026, 12, 25)
 _ROLES = frozenset({"provider", "recipient"})
@@ -93,7 +90,7 @@ _FRAMES = {
 
 
 def _base(version: InputVersion, variable: str) -> StoredDescription:
-    record = _mint(_family_raw())
+    record = family_description()
     assert record.variables is not None
     source = SourceEvidence(
         ref=_CREDITED, name="OECD DAC2A", licence="CC BY 4.0", downloaded=None, pipeline_steps=[]
@@ -339,7 +336,7 @@ def test_a_card_calls_each_dataset_what_the_build_called_it(known):
 
 
 def test_the_short_record_of_a_base_keeps_its_title_and_who_its_figures_are_about():
-    record = _mint(_family_raw())
+    record = family_description()
     assert record.variables is not None
     places = DimensionFacts(
         property="observationAbout",

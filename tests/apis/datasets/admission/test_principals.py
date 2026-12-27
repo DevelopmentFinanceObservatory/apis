@@ -245,11 +245,8 @@ def test_presentation_refresh_uses_the_same_credential_source(verify_accounts):
     assert "no principal header" not in str(refused.value)
 
 
-@pytest.mark.parametrize("source", ["secret", "account"])
-@pytest.mark.parametrize("route", ["refresh", "v2"])
-def test_deployed_composition_distinguishes_certificate_outage_from_rejection(
-    monkeypatch, source, route
-):
+@pytest.fixture
+def deployed_principal_client(monkeypatch, source):
     from dfo_apis.app import create_app as deployed_app
 
     outage = False
@@ -269,29 +266,29 @@ def test_deployed_composition_distinguishes_certificate_outage_from_rejection(
     client = TestClient(deployed_app())
     headers = {SERVICE_TOKEN_HEADER: _TOKEN, _HEADER: _PRINCIPAL}
 
-    def request():
-        if route == "v2":
-            return client.get("/v2", headers=headers)
-        return client.post("/api/datasets/frames/refresh", json={}, headers=headers)
+    def interrupt_verification() -> None:
+        nonlocal outage
+        outage = True
 
-    control = request()
-    if route == "v2":
-        assert control.status_code == 200
-    else:
-        # The refresh credential passes admission and reaches body validation.
-        assert (control.status_code, control.json()["code"]) == (400, "request_invalid")
+    return client, headers, interrupt_verification
 
-    outage = True
-    response = request()
+
+@pytest.mark.parametrize("source", ["secret", "account"])
+def test_deployed_composition_distinguishes_certificate_outage_from_rejection(
+    deployed_principal_client, source
+):
+    client, headers, interrupt_verification = deployed_principal_client
+    control = client.get("/v2", headers=headers)
+    assert control.status_code == 200
+
+    interrupt_verification()
+    response = client.get("/v2", headers=headers)
     if source == "account":
         assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
         assert response.headers["retry-after"] == "1"
         assert response.headers["cache-control"] == "no-store"
         assert response.json()["trace_id"]
-        if route == "v2":
-            assert (response.json()["action"], response.json()["retry_after"]) == ("retry", 1)
-        else:
-            assert response.json()["retryable"] is True
+        assert (response.json()["action"], response.json()["retry_after"]) == ("retry", 1)
     else:
         assert response.status_code == control.status_code
 

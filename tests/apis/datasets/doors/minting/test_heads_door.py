@@ -27,7 +27,6 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
     stored_head_servable,
     stored_head_version,
 )
-from dfo_apis.datasets.serving.heads.kinds.spec_id import served_spec_id
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
@@ -40,20 +39,17 @@ from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
-from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 from dfo_data_tools.materialise.run.dependencies import DONOR_MEMBERSHIP
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from dfo_data_tools.platform.telemetry.timings import count
 from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._canonical_identity_doubles import _identity as _aid_identity
 from tests.apis.datasets._deps_doubles import fake_deps
 from tests.apis.datasets._version_record_store import (
     TEST_BASIS,
     FakeVersionRecordDatasetStore,
     materialisation_record,
-)
-from tests.apis.datasets.doors.minting.test_mint_canonical_identity import (
-    _identity as _aid_identity,
 )
 from tests.apis.datasets.support.fixtures import minimal_identity
 from tests.apis.stores.specs.conftest import shape_for
@@ -645,17 +641,3 @@ def _definition_under(spec_id: str) -> StoredDefinition:
         identity_bytes=recomputed.identity_bytes,
         identity_digest=recomputed.identity_digest,
     )
-
-
-def test_served_spec_id_is_the_canonical_id_a_stored_read_keys_its_head_on() -> None:
-    posted = recompute_identity(_aid_identity(pins_bound=False))
-    canonical = recompute_identity(_aid_identity(pins_bound=True))
-    definition = StoredDefinition(
-        spec_id=posted.spec_id,
-        schema_version=1,
-        identity=_aid_identity(pins_bound=False),
-        identity_bytes=posted.identity_bytes,
-        identity_digest=posted.identity_digest,
-    )
-
-    assert served_spec_id(definition, code_index=get_index()) == canonical.spec_id

@@ -22,16 +22,16 @@ from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from tests.apis.datasets import _party_totals_doubles as party_totals_fixtures
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
 from tests.apis.datasets.doors.minting.test_definition_door import _client
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_totals
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
-from tests.apis.datasets.versions.storage.test_enrichment_rotation import (
+from tests.apis.datasets.versions.storage.test_enrichment_rotation import index_x, index_y
+from tests.apis.datasets.versions.storage.test_legacy_enrichment_rotation import (
     _FRAME_OPTIONS,
     _of_rendering,
     _Rig,
-    index_x,
-    index_y,
 )
 
 # The fixtures imported from `test_enrichment_rotation` are used as test arguments.
@@ -221,27 +221,27 @@ def _cut_rig(version_store):
         inventory=LiveArtifactInventory(store=version_store)
     )
     head_writer = LiveHeadStore(store=version_store)
-    index_x = party_totals._code_index()
+    index_x = party_totals_fixtures._code_index()
     index_y = CodeIndex(
         stamp=index_x.stamp,
         declarations=index_x.declarations.values(),
         codes=index_x.codes,
         statvars=index_x.statvars,
         parties=[
-            replace(party, kind="residual") if party.dcid == party_totals._KENYA else party
+            replace(party, kind="residual") if party.dcid == party_totals_fixtures._KENYA else party
             for party in index_x.parties.values()
         ],
     )
 
     def client(code_index: CodeIndex):
         return _client(
-            graph=party_totals._graph(),
-            sdmx_transport=party_totals._sdmx_transport(),
+            graph=party_totals_fixtures._graph(),
+            sdmx_transport=party_totals_fixtures._sdmx_transport(),
             store=store,
             artifact_store=artifact_store,
             version_store=version_store,
             code_index=code_index,
-            coverage=party_totals._coverage_service(),
+            coverage=party_totals_fixtures._coverage_service(),
             head_writer=head_writer,
         )
 

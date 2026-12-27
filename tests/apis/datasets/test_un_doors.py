@@ -26,10 +26,10 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
 )
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets._un_sidecar import _sidecar as _sidecar
 from tests.apis.datasets.doors.minting.test_mint_unbound_entities import _coverage
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.doors.worker.test_worker_e2e import api_and_worker
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.data_tools.materialise.frames.test_observation_rows import sdmx_never_called

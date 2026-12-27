@@ -27,11 +27,8 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.materialise.output import groupby_codes, reshape
-from tests.apis.datasets._description_doubles import _FakeHeadStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting.test_definition_door import _client
-from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
+from tests.apis.datasets._groupby_doubles import (
     _CSV_BODY,
     _IDENTITY,
     _MEMBER_A,
@@ -39,13 +36,16 @@ from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _MEMBER_B,
     _RECIPIENT,
     _coverage_service,
-    _mint,
     _spec_id_and_sidecar,
 )
-from tests.apis.datasets.test_analysis_summed_roots import (
+from tests.apis.datasets._rendering_store_doubles import _FakeHeadStore
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import _mint
+from tests.apis.datasets.test_analysis_summed_roots import _aggregate
+from tests.apis.datasets.test_legacy_analysis_summed_roots import (
     _BARE,
     _SUMMED,
-    _aggregate,
     _derived_version,
     _post,
     _rig,

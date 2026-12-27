@@ -19,8 +19,9 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.platform.web.doors import DoorContribution, flatten
 from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._definition_feed import _graph
 from tests.apis.datasets._deps_doubles import fake_deps_cell
-from tests.apis.datasets.doors.minting.test_definition_door import _client, _graph, _mint_one_spec
+from tests.apis.datasets.doors.minting.test_definition_door import _client, _mint_one_spec
 from tests.apis.datasets.frames.test_output_options_doors import _body as _options_body
 from tests.apis.datasets.frames.test_output_options_doors import _mint_and_snapshot_client
 from tests.apis.datasets.support.fixtures import FakeDatasetStore

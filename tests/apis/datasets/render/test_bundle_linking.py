@@ -45,7 +45,9 @@ from dfo_data_tools.materialise.reads import provenance_doc
 from dfo_data_tools.materialise.reads.enrichment import PROPERTIES as _LABEL_PROPERTIES
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.provenance_doc import SourceDocumentNotFound
+from tests.apis.datasets import _groupby_doubles as groupby_fixture_fixtures
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
 from tests.apis.datasets.doors.minting.test_definition_door import _client as definition_door_client
 from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as groupby_fixture
 from tests.apis.datasets.test_download_links import _RenewingArtifactStore
@@ -60,7 +62,6 @@ from tests.apis.datasets.test_remint_returns_persisted_version import (
     _graph,
     _snapshot,
 )
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 
 class _FlakyGraph(FakeMintGraphReader):
@@ -643,19 +644,25 @@ def test_a_head_hit_collapse_whose_label_read_failed_lists_the_bundle_a_concurre
     _uncache_labels(monkeypatch)
     graph = _FlakyGraph(
         arcs={
-            groupby_fixture._MEMBER_A: {**groupby_fixture._MEMBER_ARCS, "testAxis": ("TestAxisA",)},
-            groupby_fixture._MEMBER_B: {**groupby_fixture._MEMBER_ARCS, "testAxis": ("TestAxisB",)},
+            groupby_fixture_fixtures._MEMBER_A: {
+                **groupby_fixture_fixtures._MEMBER_ARCS,
+                "testAxis": ("TestAxisA",),
+            },
+            groupby_fixture_fixtures._MEMBER_B: {
+                **groupby_fixture_fixtures._MEMBER_ARCS,
+                "testAxis": ("TestAxisB",),
+            },
         },
-        labels={"OECD_DAC2A": "OECD DAC2a", groupby_fixture._RECIPIENT: "Kenya"},
+        labels={"OECD_DAC2A": "OECD DAC2a", groupby_fixture_fixtures._RECIPIENT: "Kenya"},
     )
     _mark_renders(monkeypatch, graph)
     artifact_store = _ReadableArtifactStore(inventory=LiveArtifactInventory(store=version_store))
     groupby_options = {"bundle": True, "groupby": {"by": ["recipient"], "op": "sum"}}
     rival = artifact_store.put(b"the concurrent head hit's bundle", tier=Tier.working)
-    code_index = groupby_fixture._code_index()
+    code_index = groupby_fixture_fixtures._code_index()
     client = definition_door_client(
         graph=graph,
-        sdmx_transport=groupby_fixture._sdmx_transport(),
+        sdmx_transport=groupby_fixture_fixtures._sdmx_transport(),
         version_store=version_store,
         version_writer=_RivalLinksAfterTheCollapsedInsert(
             LiveVersionRecordWriter(store=version_store),
@@ -671,9 +678,9 @@ def test_a_head_hit_collapse_whose_label_read_failed_lists_the_bundle_a_concurre
         head_writer=LiveHeadStore(store=version_store),
         artifact_store=artifact_store,
         code_index=code_index,
-        coverage=groupby_fixture._coverage_service(),
+        coverage=groupby_fixture_fixtures._coverage_service(),
     )
-    spec_id, sidecar = groupby_fixture._spec_id_and_sidecar()
+    spec_id, sidecar = groupby_fixture_fixtures._spec_id_and_sidecar()
     base = groupby_fixture._mint(
         client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False}
     )
@@ -700,23 +707,29 @@ def test_a_groupby_collapse_whose_label_read_failed_is_linked_incomplete_under_i
     _uncache_labels(monkeypatch)
     graph = _FlakyGraph(
         arcs={
-            groupby_fixture._MEMBER_A: {**groupby_fixture._MEMBER_ARCS, "testAxis": ("TestAxisA",)},
-            groupby_fixture._MEMBER_B: {**groupby_fixture._MEMBER_ARCS, "testAxis": ("TestAxisB",)},
+            groupby_fixture_fixtures._MEMBER_A: {
+                **groupby_fixture_fixtures._MEMBER_ARCS,
+                "testAxis": ("TestAxisA",),
+            },
+            groupby_fixture_fixtures._MEMBER_B: {
+                **groupby_fixture_fixtures._MEMBER_ARCS,
+                "testAxis": ("TestAxisB",),
+            },
         },
-        labels={"OECD_DAC2A": "OECD DAC2a", groupby_fixture._RECIPIENT: "Kenya"},
+        labels={"OECD_DAC2A": "OECD DAC2a", groupby_fixture_fixtures._RECIPIENT: "Kenya"},
     )
     _mark_renders(monkeypatch, graph)
     client = definition_door_client(
         graph=graph,
-        sdmx_transport=groupby_fixture._sdmx_transport(),
+        sdmx_transport=groupby_fixture_fixtures._sdmx_transport(),
         version_store=version_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
         head_writer=LiveHeadStore(store=version_store),
         artifact_store=_ReadableArtifactStore(inventory=LiveArtifactInventory(store=version_store)),
-        code_index=groupby_fixture._code_index(),
-        coverage=groupby_fixture._coverage_service(),
+        code_index=groupby_fixture_fixtures._code_index(),
+        coverage=groupby_fixture_fixtures._coverage_service(),
     )
-    spec_id, sidecar = groupby_fixture._spec_id_and_sidecar()
+    spec_id, sidecar = groupby_fixture_fixtures._spec_id_and_sidecar()
     base = groupby_fixture._mint(
         client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False}
     )

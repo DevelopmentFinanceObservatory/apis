@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from dfo_apis.stores.specs.identity import recompute_identity
 from tests.apis.datasets._identity_builders import pinned_identity, register_body
-from tests.apis.datasets.doors.minting.test_mint_error_classification import (
+from tests.apis.datasets.doors.minting.test_legacy_mint_error_classification import (
     _STAT_VAR,
     _client,
-    _spec_id_body,
 )
+from tests.apis.datasets.doors.minting.test_mint_error_classification import _spec_id_body
 from tests.apis.datasets.support.fixtures import wire_definition_for
 
 _BAD_UNIT_FACET = {

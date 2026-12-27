@@ -46,6 +46,7 @@ from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotRevoked
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from tests.apis.datasets import _party_totals_doubles as party_fixture
 from tests.apis.datasets.serving.builds import test_build_live as builds
 from tests.apis.datasets.serving.builds._support import (
     build_deps,
@@ -86,7 +87,6 @@ from tests.apis.datasets.serving.builds.test_takedown_live import (
     recover,  # noqa: F401 (fixture)
     store,  # noqa: F401 (fixture)
 )
-from tests.apis.datasets.serving.reads import test_serve_party_totals as party_fixture
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)

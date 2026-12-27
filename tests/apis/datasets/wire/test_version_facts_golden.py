@@ -52,6 +52,7 @@ from dfo_data_tools.materialise.conversion.series_conversion import encode_serie
 from dfo_data_tools.release.serving.service import Release
 from tests.apis.datasets._legacy_conversion_trace import MIGRATED_CONVERSION
 from tests.apis.datasets._version_facts import facts_from_body, golden_cases
+from tests.apis.datasets._version_writer_doubles import RecordingVersionRecordWriter
 from tests.apis.datasets.test_manifest_assembly import (
     _PREPARED_AT,
     _SERIES_CONVERSIONS,
@@ -59,7 +60,6 @@ from tests.apis.datasets.test_manifest_assembly import (
     _statistics_fixture_frame,
     _statistics_fixture_result,
 )
-from tests.apis.datasets.wire.test_version_record_writer import RecordingVersionRecordWriter
 
 _CASES = golden_cases()
 _MANIFEST_CASES = [name for name, case in _CASES.items() if "manifest" in case["expected"]]

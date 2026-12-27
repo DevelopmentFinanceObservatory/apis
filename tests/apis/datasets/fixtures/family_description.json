@@ -1,0 +1,117 @@
+{
+  "id": "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+  "content_version": "cv_70f3285ea2e2a5b2188743f92ad61108",
+  "schema_version": 2,
+  "basis": "mint",
+  "index_stamp": {
+    "content_hash": "sha256:fixture",
+    "exported_at": "2026-10-19T00:00:00Z",
+    "graph_endpoint": "https://fixture.example.org"
+  },
+  "variables": {
+    "shape": [
+      {
+        "property": "populationType",
+        "value": "DevelopmentFinance"
+      },
+      {
+        "property": "measuredProperty",
+        "value": "amount"
+      }
+    ],
+    "variable": null,
+    "fixed": [
+      {
+        "property": "recipient",
+        "value": "country/KEN"
+      }
+    ],
+    "dimensions": [
+      {
+        "property": "testAxis",
+        "within": null,
+        "within_set": [
+          "TestAxisA",
+          "TestAxisB"
+        ],
+        "values": [
+          {
+            "value": "TestAxisA",
+            "variables": 1
+          },
+          {
+            "value": "TestAxisB",
+            "variables": 1
+          }
+        ],
+        "undeclared_variables": 0,
+        "partial": false
+      }
+    ],
+    "admitted_at_mint": 2,
+    "admitted_from": "family_member_count",
+    "with_data": 2,
+    "family": null
+  },
+  "computed": null,
+  "series": {
+    "series": 2,
+    "rows": 2,
+    "periods": 1,
+    "span": {
+      "start": "2020",
+      "end": "2020"
+    },
+    "grain": "year",
+    "latest_period": "2020",
+    "series_reaching_latest": 2,
+    "entities_by_role": [
+      {
+        "role": "recipient",
+        "entities": 1
+      }
+    ],
+    "by_source_unit": [
+      {
+        "source": "OECD_DAC2A",
+        "unit": {
+          "ref": "USD"
+        },
+        "series": 2
+      }
+    ],
+    "status": {
+      "estimated": null,
+      "provisional": null
+    }
+  },
+  "steps": [],
+  "caveats": [],
+  "evidence": {
+    "prepared": "2026-12-27",
+    "title": "Amount of development finance to Kenya by test axis",
+    "sources": [
+      {
+        "ref": "OECD_DAC2A",
+        "name": "OECD_DAC2A",
+        "licence": null,
+        "downloaded": null,
+        "pipeline_steps": null
+      }
+    ],
+    "source_release": null,
+    "labels": [],
+    "membership": null,
+    "builds": {
+      "origin_catalogue": "fake-catalogue",
+      "code_index": {
+        "content_hash": "sha256:fixture",
+        "exported_at": "2026-10-19T00:00:00Z",
+        "graph_endpoint": "https://fixture.example.org"
+      },
+      "coverage": "test-coverage-stamp",
+      "method_status": "sha256:ca1cfb96ca54a6400fe5715d555708f44da39ce189eb380fea49884172f1d378"
+    }
+  },
+  "late_fields": []
+}

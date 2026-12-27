@@ -65,7 +65,6 @@ from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.materialise.vocabulary.trace import (
     UNKNOWN_FAMILY,
     StatedFamily,
-    parse_recorded_family,
 )
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
@@ -74,7 +73,14 @@ from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemIssu
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import fake_deps_cell, settings_with
+from tests.apis.datasets._operation_fixture import (
+    _DEFAULT_ESTIMATE,
+    _OP_NOW,
+    _PARQUET_BUNDLE,
+    _operation,
+)
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
 from tests.apis.datasets._snapshot_doubles import (
     FakeSnapshotReader,
     FakeSpecReader,
@@ -84,7 +90,6 @@ from tests.apis.datasets._snapshot_doubles import (
 )
 from tests.apis.datasets._version_facts import facts_from_body
 from tests.apis.datasets._version_record_store import TEST_BASIS
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.doors.worker.test_worker_app import _client as _worker_client
 from tests.apis.datasets.doors.worker.test_worker_app import _run_path, _task_body
 from tests.apis.datasets.serving.heads.test_head_freshness import _redeployed
@@ -99,10 +104,7 @@ _SCOPE_RELEASE = pytest.mark.usefixtures("release_from_request_scope")
 
 
 _CONFIRMED_AT = datetime(2026, 1, 1, tzinfo=UTC)
-_OP_NOW = datetime(2026, 6, 1, tzinfo=UTC)
-_DEFAULT_ESTIMATE = Estimate(rows=1_000_000, requests=40)
 # `bundle` defaults to true, so a plain parquet mint is a bundle.
-_PARQUET_BUNDLE = MintOptions(format="parquet")
 
 
 class _FixedOperationStore:
@@ -153,52 +155,6 @@ class _FixedOperationStore:
 
     def get(self, id: str) -> Operation | None:
         return self._operations.get(id)
-
-
-def _operation(
-    *,
-    id: str = "op_1",
-    state: str,
-    rows_written: int = 0,
-    estimate: Estimate = _DEFAULT_ESTIMATE,
-    subject_id: str | None = None,
-    content_version: str | None = None,
-    refusal_code: str | None = None,
-    retryable: bool | None = None,
-    refusal: ProblemSpec | None = None,
-    created_at: datetime = _OP_NOW,
-    options: MintOptions = _PARQUET_BUNDLE,
-    confirmed_at: datetime | None = None,
-    family: dict[str, object] | None = None,
-    read_at: datetime | None = None,
-) -> Operation:
-    """A row as a store read it at `read_at`, the wall clock when the call runs by default."""
-    return Operation(
-        id=id,
-        request_identity={"input": {"spec_id": "spec_a"}},
-        options=options.model_dump(mode="json"),
-        coverage_stamp="cov_stamp_1",
-        state=state,
-        estimate=estimate,
-        rows_written=rows_written,
-        subject_id=subject_id,
-        content_version=content_version,
-        refusal_code=refusal_code,
-        attempt_count=1,
-        claimed_at=_OP_NOW if state == "running" else None,
-        lease_seconds=1_500 if state == "running" else None,
-        created_at=created_at,
-        updated_at=_OP_NOW,
-        submission_count=0,
-        retryable=retryable,
-        dispatched_at=created_at,
-        submitted_at=created_at,
-        origin_catalogue_build_id="fake-catalogue",
-        refusal=refusal,
-        confirmed_at=confirmed_at,
-        family=parse_recorded_family(family),
-        read_at=read_at if read_at is not None else datetime.now(UTC),
-    )
 
 
 def test_healthz_is_contract_shaped() -> None:

@@ -24,14 +24,14 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._description_doubles import (
     OCV,
     OPS_ID,
-    datasets_client,
     publish,
     publish_body,
+    publish_client,
     read_record,
     version_rows,
 )
+from tests.apis.datasets._rendering_store_doubles import _RenderableArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.minting.test_definition_door_currency import _RenderableArtifactStore
 from tests.apis.datasets.versions.manifests.test_description_record_writers import _summing_steps
 
 
@@ -109,7 +109,7 @@ def test_a_publish_failing_after_its_store_leaves_what_a_retry_settles(
     with its description."""
     store = FakeVersionRecordDatasetStore()
     artifacts = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
-    client = datasets_client(store, artifact_store=artifacts)
+    client = publish_client(store, artifact_store=artifacts)
     body = publish_body(steps=_summing_steps())
     real = getattr(failure.owner, failure.name)
     calls = [0]

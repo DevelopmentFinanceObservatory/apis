@@ -8,18 +8,23 @@ from __future__ import annotations
 import hashlib
 
 import httpx
-import pydantic
 import pytest
 
-from dfo_apis.datasets.models.options import Scope
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
+from tests.apis.datasets._single_statvar_doubles import (
+    _BASE_URL,
+    _HAPPY_PATH_BODY,
+    _coverage_service,
+    _graph,
+    _sdmx_transport,
+)
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets._statvar_feed import (
     _CSV_HEADER as _CSV_HEADER,
@@ -36,79 +41,9 @@ from tests.apis.datasets._statvar_feed import (
 from tests.apis.datasets._statvar_feed import (
     _csv_row as _csv_row,
 )
-from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.materialise._scope_availability import ScopeAvailability, ScopeTransport
-
-_BASE_URL = "https://datacommons.one.org/core/api"
-
-
-_CSV_BODY = (
-    _CSV_HEADER
-    + _csv_row(recipient="country/KEN", year="2015", value="1000")
-    + _csv_row(recipient="country/KEN", year="2016", value="2000")
-)
-
-
-def _graph() -> FakeMintGraphReader:
-    return FakeMintGraphReader(
-        arcs={
-            _STAT_VAR: {
-                "typeOf": ("StatisticalVariable",),
-                "observationProperties": ("recipient",),
-                "measuredProperty": ("amount",),
-            },
-            # Distinguishes `role_incompatible` from `invalid_role_ref`.
-            "provider": {"typeOf": ("Property",)},
-        },
-        facets={(_STAT_VAR, "country/KEN"): [_FACET]},
-        labels={"OECD_DAC2A": "OECD DAC2a", "country/KEN": "Kenya"},
-    )
-
-
-def _sdmx_transport(requests: list[httpx.Request]):
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        return httpx.Response(
-            200,
-            text=_CSV_BODY,
-            headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
-        )
-
-    return httpx.MockTransport(handler)
-
-
-_HAPPY_PATH_BODY = {
-    "schema_version": 1,
-    "input": {
-        "kind": "statvar_set",
-        "statvars": [_STAT_VAR_REF],
-        "scope": {
-            "entities": {"recipient": ["country/KEN"]},
-            "facets": {
-                "provenance": {"ref": "OECD_DAC2A"},
-                "measurementMethod": {"ref": "GrantEquivalent"},
-                "unit": {"ref": "USD"},
-            },
-        },
-    },
-    "options": {"bundle": False},
-}
-
-
-def _coverage_service() -> FakeCoverageService:
-    """Builds `_STAT_VAR` coverage for the 2015 and 2016 CSV rows."""
-    index = build_coverage_index(
-        [(_STAT_VAR, "facet1", ABSENT_ENTITY, "country/KEN", [2015, 2016])],
-        role_names={_STAT_VAR: RoleNames(donor=None, recipient="recipient")},
-        facet_metadata={
-            "facet1": FacetMetadata(
-                provenance_id="OECD_DAC2A", measurement_method="GrantEquivalent", unit="USD"
-            )
-        },
-    )
-    return FakeCoverageService(index)
 
 
 def _client(
@@ -661,19 +596,3 @@ class TestScopeEntitiesRoleRefusals:
         assert len(problem["issues"]) == 1
         assert problem["issues"][0]["pointer"] == "/input/scope/entities/provider"
         assert problem["issues"][0]["member"] == "provider"
-
-
-@pytest.mark.parametrize("char", ["+", ","])
-def test_the_wire_boundary_and_the_sdmx_client_refuse_the_same_reserved_characters(char):
-    """Both the wire model and `SdmxClient.data()` reject `+` and `,` filter values.
-    The test names these characters directly to compare the independent validators.
-    """
-    value = f"country/KEN{char}extra"
-
-    with pytest.raises(SdmxQueryError):
-        SdmxClient(
-            base_url=_BASE_URL, transport=httpx.MockTransport(lambda r: httpx.Response(200))
-        ).data(variables=["Count_Person"], entities={"recipient": [value]})
-
-    with pytest.raises(pydantic.ValidationError):
-        Scope.model_validate({"entities": {"recipient": [value]}})
