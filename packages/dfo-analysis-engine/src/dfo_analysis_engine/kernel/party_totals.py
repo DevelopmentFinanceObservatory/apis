@@ -29,7 +29,7 @@ method or source (`_cells_with_totals`), as `kernel.common.resolve_facets` adds 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
@@ -61,6 +61,10 @@ from dfo_analysis_engine.vocabulary.place_type import (
 type PartyMembers = Callable[[str], frozenset[str] | None]
 """The parties and unallocated residuals inside the total named, as role cells name them, or
 `None` where none are declared."""
+
+type PartOf = Callable[[str], Collection[str]]
+"""The parties that the party named is a part of, at any depth, such as the ministry above an agency
+and its country. Empty for one that is a part of none, and for one of which that is not known."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,17 +132,22 @@ class _Party:
 
 
 def party_overlaps(
-    parties: Mapping[str, PartyCells], *, members: PartyMembers
+    parties: Mapping[str, PartyCells],
+    *,
+    members: PartyMembers,
+    part_of: PartOf = lambda party: (),
 ) -> Iterator[tuple[str, str, str | None]]:
     """Every two of `parties` that may include the same amounts, by the rule a sum over their
     role follows (`_Party.can_overlap`), and a party inside both, `None` where none is known. A
-    party of no known kind may overlap any other."""
+    party of no known kind may overlap any other. A total may also include the amounts of a party
+    that is `part_of` it or of one of its members."""
     held = [_described(ref, cells, members) for ref, cells in sorted(parties.items())]
     # Two parties that are no totals share nothing, so each pair has one of these.
     groups = [one for one in held if one.is_total or parties[one.ref].kind is None]
     met: set[str] = set()
     for one in groups:
         met.add(one.ref)
+        holders = {one.ref, *(one.members or ())}
         for other in held:
             if other.ref in met:
                 continue
@@ -146,6 +155,12 @@ def party_overlaps(
                 yield one.ref, other.ref, None
             elif one.can_overlap(other):
                 yield one.ref, other.ref, one.shared_with(other)
+            elif not (
+                other.is_total
+                or one.apart_by_class(other)
+                or holders.isdisjoint(part_of(other.ref))
+            ):
+                yield one.ref, other.ref, None
 
 
 def totals_over(
@@ -325,6 +340,7 @@ def _together(rows: Sequence[_Party]) -> _Party:
 
 
 __all__ = [
+    "PartOf",
     "PartyCells",
     "PartyMembers",
     "party_overlaps",

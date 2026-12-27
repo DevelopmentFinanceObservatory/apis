@@ -30,6 +30,12 @@ two series. Where the one donor is known to pay for what the other gives (`Serie
 the two series to count it, the finding has no doubt (`CountedTwice.funded`). A donor known to give
 the other nothing is none.
 
+An agency and what it is a part of (`SeriesFacts.part_of`), such as the ministry above it or its
+country, share nothing within one dataset, where each reports payments of its own. Another dataset
+may count the agency's payments as those of its country, so there the two may overlap, and so may
+the agency and a total with its country, in any dataset. No fact says how much they share, so that
+finding is possible at most. Two agencies of one country are apart.
+
 An amount added and the same taken away leave nothing: World less Kenya, plus Kenya, is World. Of
 what else is taken away, only what overlaps both of two amounts can leave the two counted once.
 Where something does, the two are a finding only with a witness: a country or a party that is in
@@ -71,7 +77,7 @@ from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, 
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from functools import cached_property
-from itertools import groupby, product
+from itertools import chain, groupby, product
 from math import prod
 from typing import cast
 
@@ -107,7 +113,7 @@ from dfo_analysis_engine.kernel.memberships import (
     overlap_doubt,
     surer_cut,
 )
-from dfo_analysis_engine.kernel.party_totals import PartyCells, party_overlaps
+from dfo_analysis_engine.kernel.party_totals import PartOf, PartyCells, party_overlaps
 from dfo_analysis_engine.kernel.row_codes import combined, dense, row_numbers, text_codes
 from dfo_analysis_engine.vocabulary.place_type import (
     FLOW_ROLE_COLUMNS,
@@ -1694,7 +1700,15 @@ def _overlaps(
             )
     elif name in PARTY_ROLES:
         parties = _parties(search, name, memberships=memberships)
-        for one, other, shared in party_overlaps(parties, members=memberships.parties):
+        if memberships.series is None:
+            pairs = party_overlaps(parties, members=memberships.parties)
+        else:
+            part_of = memberships.series.part_of
+            pairs = chain(
+                party_overlaps(parties, members=memberships.parties, part_of=part_of),
+                _parts_reported_apart(search, name, parties, part_of=part_of),
+            )
+        for one, other, shared in pairs:
             yield one, other, _Beside(shared, None, overlap_doubt(shared, None))
     elif name == TIME_PERIOD_COLUMN:
         for one, other in _periods_that_meet(values):
@@ -1702,6 +1716,35 @@ def _overlaps(
     else:
         for one, other in _variables_that_meet(values, variables=memberships.variables):
             yield one, other, _Beside()
+
+
+def _parts_reported_apart(
+    search: _Search, role: str, parties: Mapping[str, PartyCells], *, part_of: PartOf
+) -> Iterator[tuple[str, str, None]]:
+    """Every two of `parties`, neither a total, of which one is `part_of` the other, unless all the
+    amounts of both are known to be of one dataset."""
+    datasets = _datasets(search, role)
+    for ref, cells in parties.items():
+        for whole in part_of(ref):
+            if whole not in parties or TOTAL_KIND in (cells.kind, parties[whole].kind):
+                continue
+            held = datasets[ref] | datasets[whole]
+            if None in held or len(held) > 1:
+                yield ref, whole, None
+
+
+def _datasets(search: _Search, role: str) -> dict[str, set[str | None]]:
+    """The datasets that the amounts of each party of `role` are of, `None` among them where an
+    amount names none."""
+    columns = [name for name in (role, PROVENANCE) if name in search.codes.column_names]
+    rows = search.codes.select(columns).group_by(columns).aggregate([])
+    found: dict[str, set[str | None]] = {}
+    for party, *dataset in zip(*(rows.column(name).to_pylist() for name in columns), strict=True):
+        if (ref := search.text(role, party)) is not None:
+            found.setdefault(ref, set()).add(
+                search.text(PROVENANCE, dataset[0]) if dataset else None
+            )
+    return found
 
 
 class _Joined:

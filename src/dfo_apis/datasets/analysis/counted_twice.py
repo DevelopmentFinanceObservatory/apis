@@ -257,6 +257,7 @@ def series_facts(codes: CodeIndex, *, unlisted: Mapping[str, SeriesDefinition]) 
         funds=parties.funds,
         counts_payment=functools.partial(counts_payment, index=codes),
         at_one_date=functools.partial(at_one_date, unlisted=unlisted, index=codes),
+        part_of=codes.party_ancestors,
     )
 
 
