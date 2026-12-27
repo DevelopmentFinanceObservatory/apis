@@ -25,6 +25,7 @@ from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.v2.answer.request_map import ask_body, to_resolve_request
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import (
     Ambiguous,
     Entity,
@@ -46,6 +47,7 @@ from search.engine.region import result
 from search.engine.region.result import RegionResult, with_dropped_open_roles
 from tests.apis.search.support._assemble_fixtures import make_spec
 from tests.apis.search.support._reading import reader_of
+from tests.fixtures import FakeGraph, make_resolver
 
 # The parser service's whole replies, each with the query it read.
 _REPLIES = Path(__file__).parents[2] / "fixtures" / "parser_replies"
@@ -84,7 +86,7 @@ def _request(query: str, part: dict) -> ParsedInput:
     )
 
 
-def _read(request: ParsedInput, resolver: _Resolver) -> list[ParsedPart]:
+def _read(request: ParsedInput, resolver: _Resolver | EntityResolver) -> list[ParsedPart]:
     query = request.raw_query or ""
     return asyncio.run(
         read_parser_parts(
@@ -97,35 +99,103 @@ def _read(request: ParsedInput, resolver: _Resolver) -> list[ParsedPart]:
 
 
 @pytest.mark.parametrize(
-    ("query", "words", "measure"),
+    ("words", "role"),
     [
-        (
-            "Ghana debt service to multilateral creditors",
-            "multilateral creditors",
-            "debt service to multilateral creditors",
-        ),
-        (
-            "Ghana debt service to commercial banks",
-            "commercial banks",
-            "debt service to commercial banks",
-        ),
+        ("multilateral creditors", "origin"),
+        ("commercial banks", "origin"),
+        ("commercial creditors", "origin"),
+        ("bilateral lenders", "origin"),
+        ("private creditors", "origin"),
+        ("creditors", "origin"),
+        ("debtors", "destination"),
+        ("all debtors", "destination"),
     ],
-    ids=["dq-ids-009", "dq-ids-015"],
 )
-def test_a_party_class_with_no_place_stays_in_the_measure(query, words, measure) -> None:
+def test_a_party_class_with_no_place_stays_in_the_measure(words, role) -> None:
+    measure = f"debt service to {words}"
     request = _request(
-        query,
+        f"Ghana {measure}",
         {
             "variable_text": "debt service",
             "entities": [
                 {"text": "Ghana", "role_text": "destination"},
-                {"text": words, "role_text": "origin"},
+                {"text": words, "role_text": role},
             ],
         },
     )
-    (part,) = _read(request, _Resolver({"Ghana": Resolved(_COUNTRY), words: NotFound()}))
+    (part,) = _read(request, make_resolver(FakeGraph()))
     assert part.variable_text == measure
     assert [(e.text, e.role_text) for e in part.entities or ()] == [("Ghana", "destination")]
+
+
+@pytest.mark.parametrize(
+    ("words", "role", "read"),
+    [
+        ("Sub-Saharan African debtors", "debtor", "Sub-Saharan African countries"),
+        ("Latin American borrowers", "destination", "Latin American countries"),
+        ("Asian recipients", "destination", "Asian countries"),
+        ("African debtor countries", "destination", "African countries"),
+        ("every African borrower", "destination", "every African country"),
+        ("borrowers in Africa", "destination", "countries in Africa"),
+        ("European funders", "origin", "European countries"),
+        ("LDC debtors", "destination", "LDC countries"),
+        ("G7 borrowers", "destination", "G7 countries"),
+        ("low-income debtors", "destination", "low-income countries"),
+        ("all low-income debtors", "destination", "all low-income countries"),
+        # The resolver knows these words as written.
+        ("Asian creditors", "origin", None),
+        # A noun of the other side.
+        ("Asian creditors", "destination", None),
+        ("Asian borrowers", "origin", None),
+        # Another word narrows the place.
+        ("low-income African debtors", "destination", None),
+        ("debtors among low-income countries in Africa", "destination", None),
+        ("Japanese multilateral creditors", "origin", None),
+        # One party of a region, or the parties of one country.
+        ("African borrower", "destination", None),
+        ("Kenyan borrowers", "destination", None),
+        ("Japanese lenders", "origin", None),
+        ("Kenyan banks", "destination", None),
+        # Every party of the side.
+        ("official donors", "origin", None),
+        ("recipients", "destination", None),
+    ],
+)
+def test_a_party_class_that_names_a_place_or_a_side_stays_an_entity(words, role, read) -> None:
+    """The words never join the measure. The parties of a region or group on their own side
+    resolve as its countries, in the words the question wrote, and any other class keeps its
+    words alone."""
+    request = _request(
+        f"external debt of {words}",
+        {
+            "variable_text": "external debt",
+            "entities": [{"text": words, "role_text": role, "members": True}],
+        },
+    )
+    (part,) = _read(request, make_resolver(FakeGraph()))
+    assert part.variable_text == "external debt"
+    (entity,) = part.entities or ()
+    assert (entity.text, entity.name) == (words, read)
+    assert (entity.role_text, entity.members) == (role, True)
+
+
+def test_a_region_named_two_ways_in_a_part_is_one_set() -> None:
+    """The recipients read as the countries the part already names, under that row's words, so
+    the part keeps one text for the set and the door takes it."""
+    request = _request(
+        "flows from African countries to African recipients",
+        {
+            "variable_text": "flows",
+            "entities": [
+                {"text": "African countries", "role_text": "origin"},
+                {"text": "African recipients", "role_text": "destination"},
+            ],
+        },
+    )
+    parts = _read(request, make_resolver(FakeGraph()))
+    (read,) = interpret_parts(parts, pointer_prefixes=["/input/parts/0"]).parts
+    roles = read.entity_roles["African countries"]
+    assert [role.axis for role in roles] == ["origin", "destination"]
 
 
 def _entity(text: str, role: str | None = None, *, members: bool = False, **more: object) -> dict:
