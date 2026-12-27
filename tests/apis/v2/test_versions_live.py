@@ -579,6 +579,7 @@ def test_class_mode_builds_in_the_bounded_worker_and_gets_a_class_page(
                 seat = class_admission.take(classes.WorkClass.page, Tier.SIGNED_IN)
                 assert seat is not None
                 held.callback(seat.release)
+            monkeypatch.setattr("dfo_apis.v2.work.PAGE_WAIT_SECONDS", 0.0)
             unavailable = client.get(href)
             assert unavailable.status_code == 503
             assert unavailable.headers["retry-after"] == "1"

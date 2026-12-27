@@ -262,6 +262,7 @@ def test_mounted_component_reads_share_the_class_page_capacity(legacy_card, monk
     from dfo_apis.v2.callers import Tier
 
     monkeypatch.setenv("DFO_ADMISSION", "classes")
+    monkeypatch.setattr("dfo_apis.v2.work.PAGE_WAIT_SECONDS", 0.0)
     with _client(legacy_card) as client:
         path = path.format(component_id=NOTE)
         client.headers.update(_FIRST_PARTY)
