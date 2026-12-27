@@ -300,7 +300,7 @@ def test_native_gate_is_opt_in_and_observes_each_local_parser():
     assert identity < run.index('"$driver_dir/eval_v2_app.py" --port "$HEAD_PORT"')
     assert identity < run.index('"$driver_dir/eval_v2_app.py" --port "$BASE_PORT"')
     start = run[run.index("wait_for_app() {") : run.index("# A head that does not serve")]
-    assert start.index('/readyz"') < start.index('--check-reads --port "$1"')
+    assert start.index('/v2"') < start.index('--check-reads --port "$1"')
 
 
 def test_no_eval_workflow_persists_checkout_credentials():
@@ -1000,7 +1000,7 @@ base_replay=1
 base_parser_url="http://127.0.0.1:$BASE_PARSER_PORT"
 head_parser_pid=
 base_parser_pid=
-curl() { [[ "$4" = */v2 || "$4" = */readyz ]]; }
+curl() { [[ "$4" = */v2 ]]; }
 """
     done = subprocess.run(
         ["bash", "-c", setup + launch_and_check + 'wait "$head_pid"\nwait "$base_pid"\n'],

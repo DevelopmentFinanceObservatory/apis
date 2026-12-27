@@ -431,7 +431,7 @@
          mkdir -p "$RESOLVEKIT_CACHE_DIR"
      fi
 -    echo "Search API (reload) → http://localhost:{{PORT}}/api/search/healthz"
-+    echo "Search API (reload) → http://localhost:{{PORT}}/readyz"
++    echo "Search API (reload) → http://localhost:{{PORT}}/v2"
      echo "  graph: {{SEARCH_GRAPH_BASE}}"
      uv run {{SYNC_ARGS}} \
 -        uvicorn --factory dfo_apis.app:create_app --reload --host 127.0.0.1 --port {{PORT}} \
@@ -450,7 +450,7 @@
          mkdir -p "$RESOLVEKIT_CACHE_DIR"
      fi
 -    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/api/search/healthz"
-+    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/readyz"
++    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/v2"
      uv run {{SYNC_ARGS}} \
 -        uvicorn --factory dfo_apis.app:create_app --host 127.0.0.1 --port {{PORT}} \
 +        uvicorn --factory dfo_apis.app:create_v2_app --host 127.0.0.1 --port {{PORT}} \
@@ -1586,7 +1586,7 @@
            }
            wait_for_replay() {
              for _ in $(seq 1 60); do
-@@ -580,109 +550,63 @@
+@@ -580,108 +550,62 @@
            }
            (replay "$HEAD_PARSER_PORT" head) > "$out/head-parser.log" 2>&1 &
            head_parser_pid=$!
@@ -1712,8 +1712,7 @@
            wait_for_app() {
              for _ in $(seq 1 120); do
 -              if [ "$EVAL_API_VERSION" = 2 ]; then
--                if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2" &&
--                  curl -fsS -o /dev/null "http://127.0.0.1:$1/readyz"; then
+-                if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2"; then
 -                  # The read control uses head's evaluator against either app.
 -                  GRAPH_RELEASE_URI="$3" EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
 -                    uv run python "$driver_dir/eval_v2_app.py" --check-reads --port "$1"
@@ -1724,8 +1723,7 @@
 -                  curl -fsS -o /dev/null "http://127.0.0.1:$1/api/datasets/healthz"; then
 -                  return 0
 -                fi
-+              if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2" &&
-+                curl -fsS -o /dev/null "http://127.0.0.1:$1/readyz"; then
++              if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2"; then
 +                # The read control uses head's evaluator against either app.
 +                GRAPH_RELEASE_URI="$3" EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
 +                  uv run python "$driver_dir/eval_v2_app.py" --check-reads --port "$1"
@@ -2009,7 +2007,7 @@
 -base_parser_url="http://127.0.0.1:$BASE_PARSER_PORT"
  head_parser_pid=
  base_parser_pid=
- curl() { [[ "$4" = */v2 || "$4" = */readyz ]]; }
+ curl() { [[ "$4" = */v2 ]]; }
 --- a/tests/ci/test_eval_nightly_workflow.py
 +++ b/tests/ci/test_eval_nightly_workflow.py
 @@ -40,15 +40,12 @@
