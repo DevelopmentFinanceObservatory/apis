@@ -269,7 +269,7 @@ def test_a_match_has_the_qualifiers_its_own_name_does_not_say(load):
         pytest.param("literacy rats", False, id="another letter in a short word"),
         pytest.param("literacy rates", False, id="a plural"),
         pytest.param("literary rate", False, id="a word the model knows"),
-        pytest.param("litercay raet contrl", False, id="mostly unknown words"),
+        pytest.param("litercay raet conrtol", False, id="mostly unknown words"),
     ],
 )
 def test_a_misspelt_word_is_read_as_a_word_of_the_list(load, phrase, found):
