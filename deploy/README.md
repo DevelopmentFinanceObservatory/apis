@@ -780,6 +780,44 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
 1. Build the root heads of the `ops_` recipes under the serving release.
 1. `admin prove-ops --map` proves the recipes and writes each proven `ops_` id's redirect. It exits 1 while any bare `ops_` id is unproven. A second run writes nothing for an id already mapped.
 
+### Pinned versions
+
+`admin migrate-pins [--dry-run] [--accept-shortfall CODE]... [--accept-blocked DATASET_ID@VERSION_ID=REASON]...` keeps each version that a v1 pin holds as a `/v2` version. A pin is a live reference that the datasets pin route or a Presentation component made. For each pinned version the command writes the Parquet and the CSV of the pinned rows, keeps the version for every holder that made a pin, and records which `/v2` version the old dataset and version ids stand for. `/v2` then answers the old pair with a `308` to that version. The v1 objects and pins stay as they are.
+
+Run it on the image that serves, after `admin load-id-map` and before the first pass of `admin backfill-cited-frames`. It reads both databases, the two datasets buckets and the served graph release, and takes no input file. The first command writes nothing and counts what the second does:
+
+```sh
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --args=admin,migrate-pins,--dry-run
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --args=admin,migrate-pins
+```
+
+Then run the second command again. It writes nothing for a pin it kept before, so `migrated` is 0 and `already_migrated` counts them all. A later run also keeps the pins that v1 made in between, so repeat it once Presentation has stopped writing v1 pins.
+
+The `datasets_pins_migrated` line has `found`, `completed`, `left` and a count for each outcome. Each pin left has a `datasets_pin_unmigrated` line with its `subject_id`, `content_version`, `outcome` and `detail`:
+
+| Outcome | What it means | What to do |
+| --- | --- | --- |
+| `revoked`, `withdrawn`, `holder_gone` | The version was taken down, or nobody holds the pin | Nothing. These do not fail the run |
+| `dataset_unmapped` | The old dataset id has no version 2 dataset | Read why `admin load-id-map` left the id out. If it is to stay behind, accept it |
+| `derived_frame` | The pin is of an analysis, `ops_...`, which `admin prove-ops` maps and this command does not keep | Accept it |
+| `derived_rendering` | The pin is of a grouped version, or of one without party totals. The id map has no place for either | Accept it |
+| `dataset_blocked` | The dataset has or had a [takedown block](takedown.md#import-an-old-table-of-a-blocked-dataset) | Compare the rows with the withdrawn ones, then take the pin with `--accept-blocked`. If it has a withdrawn figure, take its version down with [`admin takedown`](takedown.md), which leaves nothing to keep |
+| `frame1_only` | The pinned bucket has the version in an older format alone | Run `backfill-frame1`, then this command again |
+| `keep_in_flight` | Another run is copying the same version | Run the command again |
+| `objects_missing`, `rows_unproven`, `no_manifest_facts` | The pinned rows are gone, or do not give the old version's id, or have no record of what they are | Stop, and find out what happened to the version. No option accepts these |
+| `mapping_conflict`, `keep_failed`, `error` | The old pair already stands for another version, or the copy or the write failed | Read the line and the traceback above it. A rerun takes the pin again |
+
+`--accept-shortfall` takes `dataset_unmapped`, `derived_frame` and `derived_rendering`, once for each. It accepts every pin under that outcome, so read the lines of the dry run first. It moves nothing: the pinned version stays readable on `/api` alone, until `/api` is removed.
+
+The command exits 0 only when each pin is kept, out of scope or accepted. It also exits 1 in four cases that no option accepts:
+
+- `no_pins`: it read no live pin.
+- `id_map_empty`: a pin is `dataset_unmapped` and the id map is empty, so `admin load-id-map` has not run.
+- `nothing_proven`: it kept no pin, and an accepted outcome covers one.
+- `graph_release_unavailable`: it could not open the served graph release.
+
 ### Definition rows stored in another form
 
 An identity version 2 definition row is stored in another form when its payload canonicalises to its key under the identity rules while its own RFC 8785 bytes hash to another id, for example recipients out of order or a definition in Search's engine form. Any store where identity version 2 was on with route 4 mounted can hold such rows, since route 4 writes the rows an answer names whatever `DFO_V2_DEFINITION_ROWS` says, and a revision of `SERVICE_APIS` whose route 4 writes a row without the canonical check in `naming.Named.put` writes them.
