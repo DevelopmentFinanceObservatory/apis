@@ -91,14 +91,3 @@ uv run contract/tools/validate_unit_vectors.py
 ```
 
 The `test-extras` job in `.github/workflows/ci.yml` runs every `validate_*.py` through `validate_all.sh`, then `check_preview.sh` and `pytest contract/tools/tests`. It runs on every pull request and on every push to `dev` or `v2`, unless the tree already passed. A draft pull request runs no jobs until it is marked ready for review.
-
-## Compare the deployed surfaces
-
-Before promotion, check the candidate against the surface switches on each target service. Filter the service description to those flags before passing it to the checker. A changed set requires a fresh capture and regenerated consumers.
-
-```bash
-set -o pipefail
-gcloud run services describe "$SERVICE_APIS" --region "$REGION" --project "$PROJECT_ID" --format=json |
-  jq '[.spec.template.spec.containers[0].env[] | select(.name | test("^DFO_[A-Z_]+_SURFACE$")) | {key:.name,value:.value}] | from_entries' |
-  python contract/tools/served_openapi.py --check-surfaces
-```

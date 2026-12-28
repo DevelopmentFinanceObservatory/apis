@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from dfo_apis.datasets.serving.operations.jobs import Job
     from dfo_apis.datasets.serving.operations.task_client import TaskClient
     from dfo_apis.graph.reads.deps import GraphDepsCell
+    from dfo_apis.stores.specs.issued import IdentityVersion
 
 logger = logging.getLogger(__name__)
 
@@ -275,6 +276,14 @@ def v2_route_groups() -> tuple[str, ...]:
     return tuple(group for flag, group in _V2_GROUP_FLAGS if getattr(flags, flag))
 
 
+def question_version() -> IdentityVersion:
+    """The identity version new questions are answered at: 2 once `/v2` search is mounted and
+    takes them (`DFO_V2_MOUNT_SEARCH` and `DFO_V2_IDENTITY`), and `spec1` while `/api` does."""
+    from dfo_apis.stores.specs.runtime import opens_new_definitions
+
+    return 2 if "search" in v2_route_groups() and opens_new_definitions() else "spec1"
+
+
 def all_surfaces() -> list[Surface]:
     """Build every surface for platform conformance tests, regardless of deployment flags."""
     # One process-wide RateTableCache, shared by Search and the Datasets
@@ -318,6 +327,7 @@ def deployed_surfaces(
             rate_cache=rate_cache,
             warm_before_ready=flags.warm_before_ready,
             warm_deadline=deadline,
+            first_search_version=question_version(),
             # Cloud Run sets `K_SERVICE` on every service. Local runs, the gates and Cloud Run
             # jobs have none, so they ask no search of their own.
             first_search=bool(os.environ.get("K_SERVICE")),

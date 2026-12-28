@@ -24,6 +24,7 @@ from dfo_apis.search.runtime.errors import (
     LLMOutputRefused,
 )
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_data_tools.platform.telemetry.trace import outbound_trace_headers
 
 if TYPE_CHECKING:
     from google import genai
@@ -118,6 +119,7 @@ class LoopLocalTransport(httpx.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if (call := SENT_CALL.get()) is not None:
             call.sent.attach(request.extensions)
+        request.headers.update(outbound_trace_headers())
         return await self._pool().handle_async_request(request)
 
     async def aclose(self) -> None:

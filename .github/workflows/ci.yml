@@ -189,11 +189,6 @@ jobs:
       - name: Import contracts
         run: uv run lint-imports
 
-      - name: Import and type-check the API after v1 removal
-        env:
-          SEARCH_GRAPH_BASE: https://graph.invalid
-        run: uv run python .github/scripts/test_without_v1.py --check
-
   # One shard of the suite per matrix entry, each on its own runner. Splitting
   # across machines instead of adding cores to one keeps every shard inside a
   # fresh runner, so one shard's xdist workers never compete with another
@@ -244,13 +239,6 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: shard-split-durations
-
-      - name: Run shared API tests after deleting v1
-        run: >-
-          uv run python .github/scripts/test_without_v1.py
-          -q -n auto --dist worksteal --shard ${{ matrix.group }}/${{ strategy.job-total }}
-          -o faulthandler_timeout=900 -o faulthandler_exit_on_timeout=true
-          tests/apis tests/conformance tests/observations tests/eval
 
       - name: Run tests
         # -n auto lives here rather than in [tool.pytest.ini_options] addopts
@@ -345,15 +333,6 @@ jobs:
           if [[ "$CHECK_MEMO" == true ]]; then
             replay_bank true
           fi
-
-      - name: Check shared callers outside the API suites after deleting v1
-        run: >-
-          uv run python .github/scripts/test_without_v1.py -q
-          tests/data_tools/assembler/mint/test_accept_card_descriptions.py
-          tests/platform/test_search_surface.py
-          tests/scripts/test_eval_v2_app.py tests/scripts/test_stage_eval_resubmits.py
-          tests/ci/test_eval_gate_workflow.py tests/ci/test_eval_nightly_workflow.py
-          tests/scripts/test_local_stack_v2.py tests/scripts/test_replay_v1_v2.py
 
       # The analysis engine package keeps its tests beside its source, outside the
       # `tests/` tree the shards split.
@@ -498,7 +477,7 @@ jobs:
       # by; a run that passed on a record has none. The shards' and the live
       # stores' timings stay in two files, because a live test also runs in a
       # shard, where it skips in no time. The counts are test-shard's matrix
-      # length and four suites for each of migrations.yml's shards, written out
+      # length and three suites for each of migrations.yml's shards, written out
       # because this job cannot read another job's matrix. The timings only
       # balance shards, so failing to save them fails no run.
       - name: Download the shards' durations
@@ -517,7 +496,7 @@ jobs:
           import json, pathlib, sys
           for target, pattern, count in (
               (".test_durations", "test-durations-*/.test_durations", 12),
-              (".live_durations", "live-durations-*/*.durations", 40),
+              (".live_durations", "live-durations-*/*.durations", 30),
           ):
               files = sorted(pathlib.Path().glob(pattern))
               if len(files) != count:

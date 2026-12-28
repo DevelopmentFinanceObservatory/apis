@@ -23,6 +23,7 @@ from dfo_data_tools.platform.telemetry.timings import phase
 
 # Also bound time spent waiting for a worker, a connection and the network.
 _REQUEST_SECONDS = 0.1
+_STATEMENT_TIMEOUT = "50ms"
 _cancelled: ContextVar[threading.Event | None] = ContextVar("memo_cancelled", default=None)
 _PURGE_LOCK = 0x44464F4D454D4F  # DFOMEMO
 _GENERATION = "CASE WHEN is_called THEN last_value ELSE 0 END"
@@ -77,7 +78,7 @@ class AnswerMemo:
                 # are visible before a purge commits. A constant-only statement
                 # lets pg8000 take its single-round-trip path for this lock.
                 lock = tx.fetch_one(
-                    "SELECT set_config('statement_timeout', '50ms', true), "
+                    f"SELECT set_config('statement_timeout', '{_STATEMENT_TIMEOUT}', true), "
                     f"pg_try_advisory_xact_lock_shared({_PURGE_LOCK}) AS locked"
                 )
                 if lock is None or not lock["locked"]:

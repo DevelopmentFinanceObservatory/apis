@@ -14,9 +14,12 @@ in two families shares a name with a dataset of each, and those two share none. 
 by itself, and never follow a name to a third definition.
 
 Party totals kept and left out are one content here, since a wrong total can come from a wrong
-figure of either. Two definitions that say the same thing in different ways are two contents: a
-region beside the list of its members, or a unit beside the source's own. Those are found by their
-rows alone (`stores.database.takedown_closure`).
+figure of either. So are a content in two units or at two price bases, since a figure that is wrong
+in the source is wrong in each. The unit a definition states, whether a conversion, a unit of the
+source or none declared, is therefore no part of a name, and a dataset whose conversion alone is
+wrong shares its names with those in the other units. Two definitions that say the same thing in
+different ways are two contents, such as a region beside the list of its members. Those are found by
+their rows alone (`stores.database.takedown_closure`).
 """
 
 from __future__ import annotations
@@ -63,6 +66,11 @@ if TYPE_CHECKING:
     from dfo_apis.stores.database.v2_versions import KnownDataset
 
 logger = logging.getLogger(__name__)
+
+# The protection `verify-compatible` asks an image for before a rollback to it: a name leaves out the
+# unit, so a withheld content stays withheld in each. `dataset_ids` states the weaker one, that
+# contents are compared, which a forward deploy may not drop.
+HONOURS = "withdrawn_contents_in_every_unit"
 
 _CONTENT, _READS = "content_", "reads_"
 
@@ -273,15 +281,16 @@ _NO_SOURCE: frozenset[str] = frozenset()
 
 
 def _hashed(projection: Mapping[str, Any], refs: frozenset[str], *, reads: bool) -> Iterator[str]:
-    """The name of what `projection` says when `refs` are the sources it names, and its twin when
-    the dataset `reads` it."""
+    """The name of what `projection` says when `refs` are the sources it names, whatever its party
+    totals and its unit, and its twin when the dataset `reads` it."""
     stated = {
         key: value
         for key, value in projection.items()
         if key not in ("identity_version", "party_totals", "facets")
     }
-    if facets := {k: v for k, v in projection.get("facets", {}).items() if k != "provenance"}:
-        stated["facets"] = facets
+    facets = projection.get("facets", {})
+    if kept := {k: v for k, v in facets.items() if k not in ("provenance", "unit")}:
+        stated["facets"] = kept
     text = json.dumps([stated, sorted(refs)], sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(text.encode()).hexdigest()[:32]
     yield _CONTENT + digest

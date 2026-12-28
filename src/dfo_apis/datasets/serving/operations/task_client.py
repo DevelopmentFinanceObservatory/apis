@@ -26,6 +26,9 @@ a task found gone never comes back. The `recover` task re-dispatches a job left 
 once its task is gone (`dispatch.recover_jobs`). The lookup needs `cloudtasks.tasks.get` on the
 queue, and a lookup the queue refuses for want of it raises `TaskLookupDenied`.
 
+A task includes the `traceparent` of the request that creates it, so the worker's log lines for
+its run share that request's Cloud Trace ID.
+
 The live client makes one attempt per call: it passes `retry=None` to `get_task` and
 `create_task`, so a call never outlasts the `timeout` its caller gave it, and the caller's next
 run is the retry. A call that runs past its timeout raises `TaskCallTimedOut`, which
@@ -45,6 +48,7 @@ from pydantic_settings import BaseSettings
 
 from dfo_apis.datasets.runtime.config import DatasetsConfigError
 from dfo_data_tools.platform.runtime.config import env_validation_error_message
+from dfo_data_tools.platform.telemetry.trace import outbound_trace_headers
 
 logger = logging.getLogger(__name__)
 
@@ -347,7 +351,7 @@ class LiveTaskClient:
                 "url": _RUN_ROUTE_TEMPLATE.format(
                     worker_url=self._worker_url, operation_id=operation_id
                 ),
-                "headers": {"Content-Type": "application/json"},
+                "headers": {"Content-Type": "application/json", **outbound_trace_headers()},
                 "body": json.dumps(
                     {"operation_id": operation_id, "submission_count": submission_count}
                 ).encode("utf-8"),

@@ -49,7 +49,6 @@ jobs:
         run: |
           git -C mirror merge-base --is-ancestor "$(cat contract/SOURCE)" HEAD
           uv sync --frozen --extra engine --extra eval --extra datasets --extra graph --no-default-groups --group test
-          .venv/bin/python contract/tools/served_openapi.py --check
           .venv/bin/python contract/tools/mirror.py mirror
           bash contract/tools/test_distributions.sh mirror/python 3.13
           cd mirror

@@ -56,17 +56,23 @@ def strong_etag(body: bytes, *, hex_chars: Literal[16, 32, 64] = 64) -> str:
 _ENTITY_TAG = re.compile(r'(?:W/)?"([^"]*)"')
 
 
-def not_modified(request: Request, etag: str) -> bool:
-    """Return whether the request's `If-None-Match` names `etag` or `*`.
+def etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """Return whether an `If-None-Match` value names `etag` or is `*`.
 
     Tags compare weakly under RFC 9110 section 8.8.3.2. A listed entity tag matches when its
     opaque tag, with any `W/` dropped, equals `etag`'s, so `"x"` and `W/"x"` each match either
     form. A bare `*` matches because the response always has a current representation."""
-    if_none_match = ", ".join(request.headers.getlist("if-none-match"))
+    if if_none_match is None:
+        return False
     if "*" in (token.strip() for token in if_none_match.split(",")):
         return True
     opaque = etag.removeprefix("W/").strip('"')
     return opaque in _ENTITY_TAG.findall(if_none_match)
+
+
+def not_modified(request: Request, etag: str) -> bool:
+    """Return `etag_matches` over the request's `If-None-Match` lines, joined."""
+    return etag_matches(", ".join(request.headers.getlist("if-none-match")), etag)
 
 
 def _conditional_response(

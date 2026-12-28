@@ -140,7 +140,10 @@ from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.executor import holding_threads
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from dfo_data_tools.platform.telemetry.cloud_logging import log_event
+from dfo_data_tools.platform.telemetry.cloud_logging import (
+    log_event,
+    withholding_exception_messages,
+)
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.core import (
     RequestBudget,
@@ -682,7 +685,7 @@ class _Run:
         line: contextlib.AbstractAsyncContextManager[None],
     ) -> None:
         # The failure is queued for the response and read by `line`, which records it.
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(Exception), withholding_exception_messages():
             async with line:
                 try:
                     with holding_threads(permit.hold):
@@ -773,6 +776,14 @@ class _Run:
 
 
 # ---------------------------------------------------------------- the route
+
+
+def _line_fields(spend: RequestSpend, record: ResolveRecord) -> dict[str, object]:
+    """What the answer adds to its request's `v2_request` line (`mount.RequestLine`), read when
+    the response ends: its model use, its response cache outcome, and on a stream the milliseconds
+    to its first part. A run whose client has left goes on after the line is written."""
+    sent = next((ms for stage, ms in record.stages if stage == "first_part_sent"), None)
+    return {**spend.log_fields(), "cache": record.cache, "first_part_ms": sent}
 
 
 class OpenStreams:
@@ -1242,6 +1253,7 @@ def answer_router(
                 ledger=ledger, caller=caller, parts=_asked_parts(checked), per_answer=True
             )
             record = ResolveRecord()
+            request.state.answer_fields = functools.partial(_line_fields, spend, record)
             events = bound_events(checked, mapped, spend, record, definitions, user_agent, saved)
             with (
                 admitting_as(answer_seat.caller)

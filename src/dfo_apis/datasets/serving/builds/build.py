@@ -87,6 +87,7 @@ from dfo_apis.datasets.frames.party_totals import (
 from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.datasets.runtime.config import container_memory_limit
+from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
 from dfo_apis.datasets.serving.builds.facts import (
     Described,
@@ -378,14 +379,15 @@ def build_and_publish(
     # Read after the last heartbeat, so a release that flips while it writes reaches the
     # publication's revision comparison.
     served = release.service.snapshot() if release.service is not None else release
-    return publish_version(
-        services.store,
-        job=job,
-        built=built,
-        serving=ServingRelease.of(served),
-        copies=services.copies,
-        lost=lost_files(services.store, services.reads, built.version_id),
-    )
+    with phase("publish"):
+        return publish_version(
+            services.store,
+            job=job,
+            built=built,
+            serving=ServingRelease.of(served),
+            copies=services.copies,
+            lost=lost_files(services.store, services.reads, built.version_id),
+        )
 
 
 def build_charge(
@@ -504,34 +506,36 @@ def _build_version(
         if latest.newer is not None
     }
     lacking = [place for _, _, places in late for place in places]
-    fields = read_build_fields(
-        deps.enrichment,
-        [
-            *frame_refs(result.frame_chunks),
-            *left_out_refs,
-            *unserved_places(result.warnings),
-            *refused,
-            *lacking,
-        ],
-        deadline=deps.deadline,
-    )
+    with phase("labels"):
+        fields = read_build_fields(
+            deps.enrichment,
+            [
+                *frame_refs(result.frame_chunks),
+                *left_out_refs,
+                *unserved_places(result.warnings),
+                *refused,
+                *lacking,
+            ],
+            deadline=deps.deadline,
+        )
     trace = result.trace.to_dict()
     prices = native_prices(
         job.dataset, identity=query.identity, trace=trace, code_index=deps.code_index
     )
     try:
-        files = write_version_files(
-            result.frame_chunks,
-            version_id=version_id,
-            job_id=job.id,
-            attempt=job.attempt_count,
-            objects=services.objects,
-            grant=grant,
-            enrichment=CsvEnrichment(
-                fields=fields, code_index=deps.code_index, price_basis=prices.named_basis()
-            ),
-            progress=progress,
-        )
+        with phase("write_files"):
+            files = write_version_files(
+                result.frame_chunks,
+                version_id=version_id,
+                job_id=job.id,
+                attempt=job.attempt_count,
+                objects=services.objects,
+                grant=grant,
+                enrichment=CsvEnrichment(
+                    fields=fields, code_index=deps.code_index, price_basis=prices.named_basis()
+                ),
+                progress=progress,
+            )
     except ObjectNameTaken:
         if fenced_withdrawal(services.store, version_id, inputs=inputs, build=build) is None:
             raise
@@ -546,15 +550,16 @@ def _build_version(
         progress.raise_if_cancelled()
     dependencies = result.dependencies
     encoded = dependencies.as_json()
-    described = describe_build(
-        materialised,
-        stored=query,
-        requests=requests,
-        deps=serve,
-        coverage_index=snapshot.index,
-        year_members=years,
-        party_totals_left_out=left_out or (),
-    )
+    with phase("describe"):
+        described = describe_build(
+            materialised,
+            stored=query,
+            requests=requests,
+            deps=serve,
+            coverage_index=snapshot.index,
+            year_members=years,
+            party_totals_left_out=left_out or (),
+        )
     if progress is not None:
         progress.raise_if_cancelled()
     figures = result.series_statistics.figures

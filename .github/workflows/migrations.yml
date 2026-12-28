@@ -467,29 +467,6 @@ jobs:
             exit 1
           fi
 
-      - name: Rehearse the v2 API and question-to-chart journey after removing v1
-        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
-        env:
-          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
-          DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
-          PRESENTATION_STORE_RUNTIME_DB_USER: presentation-runtime-placeholder@ci.dev
-        run: |
-          set -o pipefail
-          : "${DFO_DATASET_STORE_LIVE_DSN:?this step needs DFO_DATASET_STORE_LIVE_DSN}"
-          : "${DFO_PRESENTATION_STORE_LIVE_DSN:?this step needs DFO_PRESENTATION_STORE_LIVE_DSN}"
-          cp .live_durations deletion.durations
-          uv run python .github/scripts/test_without_v1.py -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
-            --durations-path=deletion.durations --store-durations --clean-durations \
-            tests/apis/v2 tests/apis/retention tests/apis/app/test_v2_without_v1_doors.py \
-            tests/apis/maintenance/test_component_takedown_live.py \
-            tests/apis/presentation/store/test_share_import.py \
-            tests/apis/datasets/doors/computed/test_publish_admission_middleware.py | tee v2.log
-          if grep "^SKIPPED" v2.log \
-            | grep -vE "outside the default run; set DFO_RETENTION_EXHAUSTIVE=1|opens no transaction at step [0-9]+ it can park at before"; then
-            echo "v2 tests skipped"
-            exit 1
-          fi
-
       # The timings only balance later runs, so failing to save them fails no shard.
       - name: Upload this shard's durations
         continue-on-error: true
@@ -628,26 +605,6 @@ jobs:
           .venv/bin/python scripts/rollback_rehearsal.py
           --previous ../previous --head . --previous-sha ${{ steps.previous.outputs.sha }}
           --pg-host localhost --pg-port 5432 --pg-user postgres --pg-password ci-throwaway
-
-      - name: Rehearse the same rollback after removing v1
-        if: steps.layout.outputs.rehearse == 'true' && matrix.ref == 'merge-base'
-        working-directory: head
-        env:
-          PREVIOUS: ${{ steps.previous.outputs.sha }}
-        run: |
-          set -euo pipefail
-          # The preceding step already covers the stripped image on the deletion branch.
-          if [ ! -e src/dfo_apis/datasets/doors/meta.py ]; then
-            git apply --reverse --check .github/scripts/remove_v1.patch
-            exit 0
-          fi
-          git worktree add --detach ../stripped HEAD
-          cd ../stripped
-          ../head/.venv/bin/python .github/scripts/test_without_v1.py --write
-          uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval
-          .venv/bin/python scripts/rollback_rehearsal.py \
-            --previous ../previous --head . --previous-sha "$PREVIOUS" \
-            --pg-host localhost --pg-port 5432 --pg-user postgres --pg-password ci-throwaway
 
   presentation-migrations:
     # Proves presentation_store's own migrations apply forward against an

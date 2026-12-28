@@ -21,6 +21,10 @@ import json
 import logging
 import os
 import sys
+import traceback
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 
 from dfo_data_tools.platform.telemetry.trace import get_cloud_trace_id
@@ -28,6 +32,40 @@ from dfo_data_tools.platform.telemetry.trace import get_cloud_trace_id
 PROJECT_ENV = "GOOGLE_CLOUD_PROJECT"
 TRACE_FIELD = "logging.googleapis.com/trace"
 JSON_FIELDS_ATTR = "json_fields"
+
+_messages_withheld: ContextVar[bool] = ContextVar("exception_messages_withheld", default=False)
+
+
+@contextmanager
+def withholding_exception_messages() -> Generator[None]:
+    """Log each exception in the block, and in the tasks it starts, by its type and frames.
+    An exception's message can quote the text it failed on: a validation error quotes its
+    input, and a model client's error can quote the prompt."""
+    token = _messages_withheld.set(True)
+    try:
+        yield
+    finally:
+        _messages_withheld.reset(token)
+
+
+def _without_messages(exc: BaseException) -> str:
+    """`exc`'s traceback, with those of its causes and a group's members, naming each
+    exception's type in place of its message."""
+    parts: list[str] = []
+    seen: set[int] = set()
+    waiting: list[BaseException | None] = [exc]
+    while waiting:
+        each = waiting.pop()
+        if each is None or id(each) in seen:
+            continue
+        seen.add(id(each))
+        frames = "".join(traceback.format_tb(each.__traceback__))
+        name = f"{type(each).__module__}.{type(each).__qualname__}"
+        parts.append(f"Traceback (most recent call last):\n{frames}{name}: message withheld")
+        if isinstance(each, BaseExceptionGroup):
+            waiting.extend(each.exceptions)
+        waiting.append(each.__cause__ or (None if each.__suppress_context__ else each.__context__))
+    return "\n\n".join(parts)
 
 
 def log_event(
@@ -50,7 +88,8 @@ class JsonFormatter(logging.Formatter):
     """Format a record as one JSON object, with a traceback folded into `message`.
 
     Cloud Error Reporting reads a stack trace from the `message` field, so the
-    traceback goes there and has no separate field.
+    traceback goes there and has no separate field. Inside `withholding_exception_messages`
+    the traceback has no exception messages.
     """
 
     def __init__(self, *, project: str | None) -> None:
@@ -59,10 +98,14 @@ class JsonFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         message = record.getMessage()
-        if record.exc_info and not record.exc_text:
-            record.exc_text = self.formatException(record.exc_info)
-        if record.exc_text:
-            message = f"{message}\n{record.exc_text}"
+        if _messages_withheld.get():
+            if record.exc_info and record.exc_info[1]:
+                message = f"{message}\n{_without_messages(record.exc_info[1])}"
+        else:
+            if record.exc_info and not record.exc_text:
+                record.exc_text = self.formatException(record.exc_info)
+            if record.exc_text:
+                message = f"{message}\n{record.exc_text}"
         if record.stack_info:
             message = f"{message}\n{self.formatStack(record.stack_info)}"
         entry = {

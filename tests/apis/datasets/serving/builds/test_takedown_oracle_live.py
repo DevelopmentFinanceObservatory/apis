@@ -664,8 +664,8 @@ def _command(lines: list[dict[str, object]]) -> list[str]:
 
 def _printed(lines: list[dict[str, object]]) -> list[str]:
     """What the command for the next run accepts."""
-    words = itertools.pairwise(_command(lines))
-    return [value for word, value in words if word == "--accept-standing"]
+    option = "--accept-standing="
+    return [word.removeprefix(option) for word in _command(lines) if word.startswith(option)]
 
 
 _COMPARE = overlaps.compare

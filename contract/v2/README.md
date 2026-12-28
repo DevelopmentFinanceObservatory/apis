@@ -1,9 +1,7 @@
 # Preview contract and trial
 
-The app still serves v1. Its full schema is in [openapi.json](../openapi.json).
-Run `python contract/tools/served_openapi.py --check` from the repository root
-with the app environment active. The scenario source identifies the original
-recordings. Regenerating the served document leaves those recordings alone.
+[openapi.json](../openapi.json) is the v1 document. The app does not serve it. The
+SDK's contract sync copies it.
 
 [openapi.yaml](openapi.yaml) defines the preview routes, schemas, limits and
 tool descriptions. Run these commands from this directory after an edit.
@@ -26,6 +24,14 @@ generated files.
 `test_trial_conformance.py`, `replay_journeys.py` and `validate_mock.py` start local mocks. The journey replay checks the
 quickstart and journeys (a) through (i), including refused requests.
 The task replay follows scripted calls. It cannot score an agent's answer.
+
+## Breaking changes
+
+`contract/v2/check_breaking.sh <earlier openapi.yaml>` lists the changes that break a client of
+the earlier document, by the rules in `.oasdiff.yaml` and `oasdiff-levels.txt`. It needs Docker.
+The `v2-breaking-changes` workflow runs it on each pull request that changes this directory,
+against the contract on `main`, or on the target branch while `main` has none. A breaking change
+is a warning while the service's stability is `preview`.
 
 ## Blind naming trial
 

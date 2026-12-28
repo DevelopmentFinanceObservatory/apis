@@ -122,16 +122,20 @@ would withdraw, the same counts and lines, and exits as the run would for those 
 
 Every run and dry run also searches for the other stored versions that may hold the same data
 (`dfo_apis.stores.database.same_data`): other versions of the same dataset, versions of any dataset
-with equal rows, versions derived from one of those, and the inputs of the version taken down. It
-names each on a `datasets_takedown_other_version` line, and the shares, live slots and components
+with equal rows, versions derived from one of those, the inputs of the version taken down, and the
+served versions of another dataset that read the same content from the same source, such as the same
+table in another unit. The last are `same_content` in `standing_versions`, and no comparison of rows
+clears one. It names each on a `datasets_takedown_other_version` line, and the shares, live slots and components
 that still draw on it on `datasets_takedown_other_version_draws` lines. It withdraws none of them,
 and one that can hold the figures is in `standing_versions` and gives exit 4 until it is taken down
-or accepted. One with no row for a withdrawn subject (`overlaps.compare`) is counted in
+or accepted. One proved to hold no withdrawn figure (`overlaps.compare`), by its own rows or, for a
+v2 version made of others, by those of every base version under it, is counted in
 `versions_compared_clean` and named in `versions_cleared`. A dry run gives the next command in
 `command`: itself again while `versions_not_reached` is above 0, then the run. The run's own line
 counts them: `other_versions` is 0 when every search ran to its end and found none, and null
 otherwise. `other_versions_unread` and `other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
-search that failed or ran out of time, and the run exits 4. `--search-limit` gives each more.
+search that failed or ran out of time, and the run exits 4. `same_content` fails when the graph
+release cannot be read (`release_unread`). `--search-limit` gives each more.
 `other_versions_cut` is true when more were found than were listed.
 
 A version of another dataset can hold the withdrawn rows beside others, and nothing recorded ties
@@ -549,7 +553,7 @@ withdrawal, for `admin delete-expired-pinned`, deletes the dataset row and versi
 v2 definition unused for 12 months and a day that nothing keeps, with the expired definition
 rows of the memo, and deletes the object name registrations (`datasets.version_write`) of every
 `cv_` with no version row and no withdrawal of it or an input, registered more than the working
-bucket's 30-day lifecycle age (`expiry.WORKING_LIFECYCLE_AGE`) and a run's deadline ago, once the
+bucket's 31-day lifecycle age (`expiry.WORKING_LIFECYCLE_AGE`) and a run's deadline ago, once the
 attempt that registered each name lacks its job's claim. It writes one `datasets_v2_retention` line with the
 marked versions, deleted definitions, deleted versions, deleted definition rows and deleted
 registrations. Last, it reads again up to 100 of the lists of places that passed the cap 30 to
@@ -1216,7 +1220,7 @@ CRC32C is the list's, since the client retries an upload whose first attempt may
 any other exits 2. The summary line, written before the upload, still counts the run. On Cloud
 Run stdout reaches only the logs, so the runbook writes the list to the working bucket the Job
 names in `DATASETS_ARTIFACT_BUCKET_WORKING`, under `maintenance/`: the runtime identity may
-create objects there, the bucket's 30-day age rule removes the list, and the reconciliation
+create objects there, the bucket's 31-day age rule removes the list, and the reconciliation
 sweep lists only `sha256:` names, so the list is never counted as an orphan. It reads the
 runtime database settings of both stores.
 

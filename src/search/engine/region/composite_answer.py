@@ -308,21 +308,6 @@ class ComponentPlans:
     runs: tuple[HeldRun, ...]
 
 
-async def read_composite_continuation(
-    *,
-    served: Sequence[ServedComponent],
-    resolved: ResolvedSpec,
-    reads: ComponentReads,
-    semaphore: asyncio.Semaphore | None,
-) -> bool | None:
-    """Whether the composite whose components are `served` and whose answer states
-    `resolved` serves a continuation in the years they serve (`read_composite_plans`)."""
-    plans = await read_composite_plans(
-        served=served, resolved=resolved, reads=reads, semaphore=semaphore
-    )
-    return plans.continued
-
-
 async def read_composite_plans(
     *,
     served: Sequence[ServedComponent],

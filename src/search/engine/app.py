@@ -63,6 +63,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     bound_conversion_catalogue,
     load_conversion_catalogue,
 )
+from dfo_apis.search.runtime.answer_profile import API, V2, answering
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, build_memo
 from dfo_apis.search.runtime.clients.spend import unmetered
@@ -77,7 +78,7 @@ from dfo_apis.search.runtime.errors import (
     classify_refusal,
 )
 from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
-from dfo_apis.stores.specs.issued import admitting
+from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -890,11 +891,15 @@ async def _run_first_search(
     deps: SearchDeps,
     request_scope: Callable[[], AbstractContextManager[None]],
     *,
+    identity_version: IdentityVersion,
     deadline: float | None,
 ) -> None:
     """Resolve `_FIRST_SEARCH` before the app serves, so the family tables and the member walk
     that a process's first search fills are in memory for the first visitor. The parser and
     Jev clients close a connection idle for 30 s, so a later visitor may dial those again.
+
+    At `identity_version` 2 the run asks what route 4 of `/v2` asks of a question, under its
+    profile. At `spec1` it runs as `/api` does.
 
     The answer is dropped. The run reads and writes no cached response, part memo or LLM memo
     (`pipeline_deps`), stores no definition row, and has no caller, so no allowance is spent.
@@ -910,16 +915,24 @@ async def _run_first_search(
         return
     body = ResolveRequest(
         input=RawTextInput(query=_FIRST_SEARCH),
-        response_options=ResolveOptions(include_observations=True),
+        response_options=ResolveOptions(
+            include_observations=True, include_skills=identity_version == 2
+        ),
     )
+    profile = V2 if identity_version == 2 else API
     failure: BaseException | None = None
     try:
         # The request deadline stops the reads of worker threads the timeout cannot cancel.
-        with admitting("spec1"), request_scope(), request_deadline(limit):
+        with (
+            admitting(identity_version),
+            answering(profile),
+            request_scope(),
+            request_deadline(limit),
+        ):
             async with asyncio.timeout(limit - started):
                 await refresh_generation(deps)
                 await resolve_async(
-                    body, identity_version="spec1", **pipeline_deps(deps, uncached=True)
+                    body, identity_version=identity_version, **pipeline_deps(deps, uncached=True)
                 )
     except asyncio.CancelledError as exc:
         # A shared read whose job was cancelled raises this with startup's task uncancelled.
@@ -945,6 +958,7 @@ def search_surface(
     warm_before_ready: bool = False,
     warm_deadline: float | None = None,
     first_search: bool = False,
+    first_search_version: IdentityVersion = "spec1",
     graph: EngineGraphClient | None = None,
     resolver: EntityResolver | None = None,
     admission: Admission | None = None,
@@ -966,7 +980,8 @@ def search_surface(
     """Build Search's `Surface` and a lifespan that publishes `SearchDeps`.
 
     With `first_search`, the lifespan resolves one fixed question before the app serves
-    (`_run_first_search`), unless the graph did not answer at startup.
+    (`_run_first_search`), unless the graph did not answer at startup. `first_search_version` is
+    the identity version it issues: 2 runs it as `/v2` does, `spec1` as `/api` does.
 
     `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope that every
     Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.
@@ -1051,7 +1066,12 @@ def search_surface(
                     # Without a conversion catalogue the graph did not answer at startup, so
                     # a search would only wait on it.
                     if first_search and conversions.snapshot() is not None:
-                        await _run_first_search(deps, request_scope, deadline=warm_deadline)
+                        await _run_first_search(
+                            deps,
+                            request_scope,
+                            identity_version=first_search_version,
+                            deadline=warm_deadline,
+                        )
                     yield
                 finally:
                     if deps_cell is not None:

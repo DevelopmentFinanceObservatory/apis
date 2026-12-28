@@ -24,7 +24,7 @@ from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.principals import ACCOUNT_LABEL_PATTERN
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
 from dfo_apis.datasets.execution.build_rule import V2_BUILD_RULE
-from dfo_apis.datasets.identities.dataset_ids import dataset_ids
+from dfo_apis.datasets.identities.dataset_ids import dataset_ids, stored_alike
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
 from dfo_apis.datasets.runtime.config import (
@@ -1265,23 +1265,23 @@ type _Option = str | int | Sequence[str] | None
 
 def _command_line(*words: str, **options: _Option) -> str:
     """The `datasets-maintenance` command an operator can paste, without the options that have
-    no value. One with several values is repeated."""
-    flags: list[str] = []
-    given = [
-        (name, value)
+    no value. One with several values is repeated, once for each value.
+
+    The words can be passed to `gcloud run jobs execute --args`, which refuses a word that occurs
+    twice. So an option and its value are one word (`_option`), which also lets a value start with a
+    dash."""
+    flags = [
+        f"--{name.replace('_', '-')}" if value is True else _option(name, value)
         for name, values in options.items()
-        for value in (values if isinstance(values, list | tuple) else [values])
+        for value in (dict.fromkeys(values) if isinstance(values, list | tuple) else [values])
+        if value
     ]
-    for name, value in given:
-        flag = f"--{name.replace('_', '-')}"
-        if value is True:
-            flags.append(flag)
-        elif value and str(value).startswith("-"):
-            # The parser reads a separate word with a leading dash as another option.
-            flags.append(f"{flag}={value}")
-        elif value:
-            flags += [flag, str(value)]
     return shlex.join(["datasets-maintenance", *words, *flags])
+
+
+def _option(name: str, value: object) -> str:
+    """The option `name` with its `value`, as the one word a printed command has for it."""
+    return f"--{name.replace('_', '-')}={value}"
 
 
 _FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -1705,7 +1705,7 @@ def _uncovered_step(spec_id: str, reason: str) -> str:
         "on /v2, read every version that `/v2/datasets/DATASET/versions` lists, and take down each "
         "that has the withdrawn figures. A question with no version yet publishes one when it is "
         "asked for, with those figures while the source has them, so correct the source first or "
-        f"take that version down too. Then accept with `--accept-uncovered {spec_id}`"
+        f"take that version down too. Then accept with `{_option('accept_uncovered', spec_id)}`"
     )
 
 
@@ -1768,7 +1768,7 @@ class _IdsReport:
         if not self.owed:
             return []
         planning = " and ".join(f"`{each}`" for each in self.commands)
-        accepting = " ".join(f"--accept-standing {each}" for each in self.owed)
+        accepting = " ".join(_option("accept_standing", each) for each in self.owed)
         return [
             f"read each version that is not closed: {self.said}. If one has the withdrawn figures, "
             f"{planning} plans the takedown of all of them and blocks their datasets again. Accept "
@@ -1979,45 +1979,54 @@ def _standing_report(
 
     def accept_all(dataset: str, names: Sequence[str]) -> str:
         sharing = sum(standing[name] == "some_rows" for name in names)
+        content = sum(standing[name] == "same_content" for name in names)
         in_doubt = sum(
-            standing[name] != "some_rows" and name in others.other_values for name in names
+            standing[name] not in ("some_rows", "same_content") and name in others.other_values
+            for name in names
         )
         said = [
             f"{count} {what}"
             for count, what in (
-                (len(names) - sharing - in_doubt, "that nobody compared with the withdrawn rows"),
+                (
+                    len(names) - sharing - content - in_doubt,
+                    "that nobody compared with the withdrawn rows",
+                ),
                 (in_doubt, "that a comparison of rows does not settle"),
+                (
+                    content,
+                    "with the same table in another form, such as another unit (`same_content`)",
+                ),
                 (sharing, "with a withdrawn row in them (`some_rows`)"),
             )
             if count
         ]
         return (
-            f"`--accept-standing {dataset}` accepts the {len(names)} versions of it in "
+            f"`{_option('accept_standing', dataset)}` accepts the {len(names)} versions of it in "
             f"`standing_versions` that nobody has accepted: {', '.join(said)}. "
             f"{others_said(names)}The command of this line leaves it out. Read each version, take down any that has the "
             "withdrawn figures with a run of its own, and add the option after that"
         )
 
     def step(name: str) -> str:
-        how = standing[name]
+        how, option = standing[name], _option("accept_standing", name)
         if how == "not_compared:dataset":
             return (
                 f"no row names the dataset of {name}, so look for its /api versions by hand, then "
-                f"accept that with `--accept-standing {name}`"
+                f"accept that with `{option}`"
             )
         if how == "not_searched:digest":
             count = found[name].versions
             whose = name if count == 1 else f"{count} versions of its dataset, {name} among them,"
             return (
                 f"no digest of the rows of {whose} is recorded, so look for other datasets with its "
-                f"figures by hand, then accept that with `--accept-standing {name}`"
+                f"figures by hand, then accept that with `{option}`"
             )
         if how == "not_compared:record":
             return (
                 f"no record has the rows of {name}, so read what shows it, then accept that with "
-                f"`--accept-standing {name}`"
+                f"`{option}`"
             )
-        accept = f", or accept it with `--accept-standing {name}` once you have read it"
+        accept = f", or accept it with `{option}` once you have read it"
         command = next_run.command_for(name)
         if command is None:
             return (
@@ -2026,6 +2035,11 @@ def _standing_report(
             )
         rows = other_values.get(name)
         said = f"{how}, with {rows} {_OTHER_VALUES}" if rows else how
+        if how == "same_content":
+            said = (
+                f"{said}: the same table of the same source under another dataset, such as one in "
+                "another unit, so a figure that is wrong in the source is wrong in it too"
+            )
         return f"take down {name} as well ({said}): `{command}`" + (accept if by_name(name) else "")
 
     return _StandingReport(
@@ -2355,8 +2369,10 @@ class _OthersReport:
             left.append(
                 _NotDone(
                     "a search for other versions was cut short (`other_versions_incomplete`): "
-                    "repeat this command with a longer limit for each search, `--search-limit "
-                    f"SECONDS` ({int(same_data.SEARCH_LIMIT.total_seconds())} when not given)"
+                    "repeat this command, for one that `timed_out` with a longer limit for each "
+                    f"search, `--search-limit=SECONDS` "
+                    f"({int(same_data.SEARCH_LIMIT.total_seconds())} when not given), and for "
+                    "`ReleaseNotBound` once the graph release can be read"
                 )
             )
         return left
@@ -2387,6 +2403,8 @@ def _unread(exc: Exception) -> str:
 _SEARCHED = (
     "versions of the same dataset, with equal rows, or derived from one of those, with their rows "
     "compared",
+    "versions of another dataset that read the same content from the same source, such as the same "
+    "table in another unit",
     "versions that something public shows and that have a variable in common, or that something "
     "already named shows too, with their rows compared",
 )
@@ -2453,10 +2471,10 @@ def _report_other_versions(
     taken_down: set[pinned_map.VersionReference] = {*reached}
     if same.found is not None:
         taken_down |= same.found.taken
-    alone: Set[pinned_map.VersionReference] = frozenset()
+    origins = overlaps.Origins()
     try:
         with store.transaction() as tx:
-            alone = overlaps.standing_alone(tx, to_compare, taken_down)
+            origins = overlaps.trace_origins(tx, to_compare, taken_down)
     except Exception as exc:
         # Without it no version is cleared.
         error = _unread(exc)
@@ -2465,7 +2483,7 @@ def _report_other_versions(
         artifacts,
         withdrawn,
         to_compare,
-        alone=alone,
+        origins=origins,
         accepted={each for each, name in zip(to_compare, names, strict=True) if name in accepted},
     )
     end = len(compared) - len(undrawn)
@@ -2497,6 +2515,15 @@ def _report_other_versions(
         if each[2].candidate not in expired
     ]
     standing, clean = _sharing_rows(results)
+    # Its rows differ by design, so only a withdrawn row in it says more than its content does.
+    of_content = {
+        _name(each, other.dataset): takedown_closure.Standing("same_content", other.dataset)
+        for each, (other, _) in zip(tied, same.others, strict=True)
+        if other.why == "same_content"
+    }
+    sharing = {name: how for name, how in standing.items() if how.relation == "some_rows"}
+    standing = {**standing, **of_content, **sharing}
+    clean -= of_content.keys()
     return _OthersReport(
         {
             **tied_report.fields,
@@ -2515,14 +2542,20 @@ def _report_other_versions(
             for each in results
             if each.result.other_values is not None
         },
-        not_reached=len({each.name for each in results if each.result.reason in overlaps.LIMITS}),
+        not_reached=len(
+            {
+                each.name
+                for each in results
+                if each.result.reason in overlaps.LIMITS and each.name not in of_content
+            }
+        ),
         cut_short=tied_report.cut_short,
     )
 
 
 _NOT_FOUND = (
-    "no run finds a withdrawn figure in another dataset when no share, chart or page uses that "
-    "version"
+    "no run finds a withdrawn figure in a dataset of another content, such as other years or "
+    "places, when no share, chart or page uses that version"
 )
 """The known limit of every run, whatever its exit code."""
 
@@ -2567,6 +2600,14 @@ def _search_result(
                 "not compared"
             )
     return "; ".join([said, *doubts, _NOT_FOUND])
+
+
+def _input_not_cleared(compared: overlaps.Compared) -> dict[str, str] | None:
+    """What a line says of the base version that keeps a version made of others on the list."""
+    if compared.uncleared is None:
+        return None
+    version, reason = compared.uncleared
+    return {"version": version, "reason": reason}
 
 
 def _find_overlaps(
@@ -2636,6 +2677,7 @@ def _report_overlaps(
             other_values_in_it=each.other_values,
             rows=each.rows,
             not_compared=each.reason,
+            input_not_cleared=_input_not_cleared(each),
             command=next_run.command(other.version, other.dataset, v2=other.v2),
             shown_beside=other.held,
             same_variable=other.common,
@@ -2672,6 +2714,7 @@ def _find_same_data(
             version,
             reached,
             linked=dataset_ids,
+            alike=stored_alike,
             api=api,
             limit=None if search_limit is None else timedelta(seconds=search_limit),
         )
@@ -2704,7 +2747,14 @@ def _find_same_data(
         }
 
     rows = [(other, drawn(other)) for other in others]
-    rows.sort(key=lambda row: (not any(row[1].values()), not row[0].same_rows))
+    # No comparison of rows clears a `same_content`, so it takes its turn after those one can.
+    rows.sort(
+        key=lambda row: (
+            not any(row[1].values()),
+            row[0].why == "same_content",
+            not row[0].same_rows,
+        )
+    )
     return _SameData(
         found=data,
         others=rows,
@@ -2746,6 +2796,7 @@ def _report_same_data(
             other_values_in_it=row.other_values,
             rows=row.rows,
             not_compared=row.reason,
+            input_not_cleared=_input_not_cleared(row),
             command=None
             if other.why == "named_by_share"
             else next_run.command(

@@ -29,7 +29,7 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from search.engine.app import search_surface
 from search.engine.assemble import build_unsupported_part
-from search.engine.core import resolve, resolve_async
+from search.engine.core import resolve_async
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.spec_build import build_unsupported_definition
 from tests.apis.search.binding.test_llm_transport import install_scripted_models
@@ -615,34 +615,6 @@ class TestSkillsIndexLifespanOwnership:
             ),
         ):
             pass
-
-
-class TestResolveLoopSafe:
-    """Pins sync `resolve()` both outside and inside an event loop."""
-
-    def _patch_async(self, monkeypatch, sentinel):
-        async def fake_resolve_async(request, *, identity_version):
-            assert identity_version == "spec1"
-            return sentinel
-
-        monkeypatch.setattr("search.engine.core.resolve_async", fake_resolve_async)
-
-    def test_standalone_call(self, monkeypatch):
-        sentinel = object()
-        self._patch_async(monkeypatch, sentinel)
-        req = ResolveRequest(input=RawTextInput(query="x"))
-        assert resolve(req) is sentinel
-
-    def test_call_from_running_loop(self, monkeypatch):
-        sentinel = object()
-        self._patch_async(monkeypatch, sentinel)
-        req = ResolveRequest(input=RawTextInput(query="x"))
-
-        async def driver():
-            # Mimics Langfuse calling the sync task from inside its loop.
-            return resolve(req)
-
-        assert asyncio.run(driver()) is sentinel
 
 
 class TestOfflineContractGuardFires:

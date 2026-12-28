@@ -8,25 +8,17 @@ This repository is under active development. Interfaces, schemas, and data may c
 
 ## Use the API
 
-The API is served from the DFO website. Every route is under `/api/v1`. Requests work without an API key.
+The public API is served from the DFO website under `/v2`. Requests work without an API key. A deployment serves each group of its routes when the matching `DFO_V2_MOUNT_*` setting is on.
 
 ```bash
-curl -fsS https://developmentfinance.org/api/v1/search/healthz
+curl -fsS https://developmentfinance.org/v2/openapi.json
 ```
-
-The [API guide](docs/guide/quickstart.md) walks through a full request: resolve a question, create a dataset, and download the files. [Concepts](docs/guide/concepts.md) explains specs, versions, and the confirmation sentence, and [API conventions](docs/guide/conventions.md) covers URLs, versioning, and errors.
 
 ## What's inside
 
-The service mounts these API surfaces on one shared HTTP platform:
+The service is a FastAPI app in `src/dfo_apis/v2`, mounted on a shared HTTP platform at `/v2`. Its route groups cover the service and OpenAPI documents, datasets, jobs, search, graph, and components. Search, Datasets, Graph, and Presentation run as surfaces behind it. The only routes they serve under `/api` publish a frame and import a share, for first-party callers.
 
-- Search API (`/api/search`) resolves a natural-language request with Gemini against a Data Commons graph and returns a structured data specification.
-- Datasets API (`/api/datasets`) creates dataset definitions, materialises observation tables to files, and tracks versions.
-- Graph API (`/api/graph`) resolves names to graph nodes and describes the data available in the graph.
-- Presentation API (`/api/presentation`) assembles dataset frames into component specifications for rendering.
-- Skills API (`/api/skills`) serves the published skills catalogue.
-
-Each API surface, along with storage and composition, has a package in `src/`. The `packages/dfo-data-tools` workspace package contains the SDMX client, materialisation pipeline, and shared HTTP platform. Routes, response headers, and configuration variables are in the [reference](docs/reference.md). The package layout is in the [maintainer notes](docs/development.md).
+Each surface, along with storage and composition, has a package in `src/`. The `packages/dfo-data-tools` workspace package contains the SDMX client, materialisation pipeline, and shared HTTP platform. Routes, response headers, and configuration variables are in the [reference](docs/reference.md). The package layout is in the [maintainer notes](docs/development.md).
 
 ## Getting started
 
@@ -43,7 +35,7 @@ With access, set `GEMINI_API_KEY` in `.env`. The search binder defaults to Jev, 
 
 ```bash
 just dev
-curl http://localhost:8083/api/search/healthz
+curl http://localhost:8083/v2
 ```
 
 ## Documentation

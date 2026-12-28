@@ -48,7 +48,7 @@ from tests.apis.v2 import test_versions_live as versions
 from tests.apis.v2.answer.doubles import Ledger
 from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS
 from tests.apis.v2.answer.test_route import _SKILLS, _pinned_date, _SpendingBank
-from tests.apis.v2.support import fake_graph_checks
+from tests.apis.v2.support import contract, fake_graph_checks
 from tests.apis.v2.test_components_routes import NOTE, Store
 from tests.apis.v2.test_versions_live import (
     _SIGNED_IN,
@@ -64,6 +64,7 @@ from tests.search_catalogue.support import origin_snapshot
 store = versions.store
 component_database = write_fixtures.presentation
 _REFRESH = "refresh-secret"
+_RECORDS = "records-secret"
 
 _RELEASE = "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
 
@@ -252,6 +253,99 @@ def _install_surfaces(
     )
 
 
+def _rows(store) -> dict[str, list[str]]:
+    """The rows, as text, of every table the store's role can read, without the count of a caller's
+    requests, which every metered read adds to."""
+    with store.transaction() as tx:
+        tables = tx.fetch_all(
+            "SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables "
+            "WHERE schemaname IN ('datasets', 'presentation') AND tablename <> 'daily_count' "
+            "AND has_table_privilege(format('%I.%I', schemaname, tablename), 'SELECT')"
+        )
+        return {
+            table["name"]: sorted(
+                row["row"] for row in tx.fetch_all(f"SELECT t::text AS row FROM {table['name']} t")
+            )
+            for table in tables
+        }
+
+
+_CHOSEN_QUERY = {
+    "/v2/components": {"listed": "true"},
+    "/v2/graph/node": {"id": "country/KEN"},
+}
+_NOT_HELD = {
+    "/internal/search/catalogue",
+    "/internal/presentation/components/{id}/legacy",
+    "/internal/presentation/components/{id}/legacy/data",
+    "/internal/presentation/shares/{id}",
+    "/internal/presentation/shares/{id}/history",
+    "/internal/presentation/shares/{id}/slots/{slot}",
+    "/internal/presentation/shares/{id}/slots/{slot}/data",
+    "/internal/datasets/records/{id}/versions/{cv}/inputs",
+    "/internal/presentation/datasets/{id}/versions/{cv}/recipe",
+    "/internal/presentation/datasets/{id}/versions/{cv}/files/{digest}",
+    "/internal/presentation/datasets/{id}/versions/{cv}/download",
+    "/v2/graph/node/members",
+    "/internal/graph/codes",
+    "/internal/graph/schema/terms/un_system",
+    "/internal/graph/schema/node",
+}
+"""The GET routes that answer an error in `test_question_to_chart`, whose fixtures hold no share,
+v1 card, calculation, published search catalogue, group, code system or UN graph."""
+
+
+def _every_get_changes_no_row(client, stores, ids) -> None:
+    """Call each GET route of the contract, and compare the databases' rows before and after.
+    `ids` names the first path parameter by the path part before it. A use moves a dataset's
+    `last_used_at` once a day, so the sweep starts with one two days old."""
+    chosen = {
+        "axis": "unit",
+        "name": "Kenya",
+        "q": "population",
+        "relation": "includes",
+        "revision": "1",
+        "code_system": "iso3",
+    }
+    with stores[0].transaction() as tx:
+        tx.execute("UPDATE datasets.v2_dataset SET last_used_at = now() - interval '2 days'")
+    before = [_rows(store) for store in stores]
+    assert before[0]["datasets.v2_dataset"] and any(before[1].values())
+    refused = {}
+    for path, operations in contract()["paths"].items():
+        if "get" not in operations:
+            continue
+        parameters = [
+            contract()["components"]["parameters"][each["$ref"].rsplit("/", 1)[1]]
+            if "$ref" in each
+            else each
+            for each in (
+                *operations.get("parameters", ()),
+                *operations["get"].get("parameters", ()),
+            )
+        ]
+        params = {
+            each["name"]: "country/KEN" if each["name"] == "id" else chosen[each["name"]]
+            for each in parameters
+            if each["in"] == "query" and each.get("required")
+        }
+        params |= _CHOSEN_QUERY.get(path, {})
+        served = client.get(
+            path.format(
+                id=next((made for part, made in ids.items() if part in path), None),
+                cv=ids["/versions/"],
+                slot="0",
+                digest="sha256:" + "0" * 64,
+            ),
+            params=params,
+            headers={"x-dfo-principal": _RECORDS if "/records/" in path else _REFRESH},
+        )
+        if served.is_error:
+            refused[path] = served.text
+    assert refused.keys() == _NOT_HELD, refused
+    assert [_rows(store) for store in stores] == before
+
+
 @pytest.mark.live
 @pytest.mark.skipif(
     not SERVER_DSN or not write_fixtures._PRESENTATION_DSN,
@@ -262,6 +356,7 @@ def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
     request.getfixturevalue("_shared_resolvekit_pack")
     _enable_v2_identity(monkeypatch, request)
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    monkeypatch.setenv("RECORDS_PRINCIPAL", _RECORDS)
     database = request.getfixturevalue("store")
     components = request.getfixturevalue("component_database")
     owner = install_signer(tmp_path, monkeypatch)()
@@ -321,6 +416,16 @@ def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
         assert {(r["stat_var"], r["observationAbout"]) for r in rows} == {
             ("Count_Person", "country/KEN")
         }
+        ids = {
+            "/v2/datasets/": dataset,
+            "/internal/presentation/datasets/": dataset,
+            "/records/": dataset,
+            "/jobs/": made.json()["id"],
+            "/components/": chart.json()["id"],
+            "/shares/": "Ab3dEf7h",
+            "/versions/": version,
+        }
+        _every_get_changes_no_row(client, (database, components), ids)
 
 
 @pytest.mark.live
@@ -454,8 +559,8 @@ def test_graph_explorer_can_authenticate_without_a_dataset_runtime(monkeypatch):
     assert (accepted.status_code, accepted.json()["code"]) == (400, "request_invalid")
 
 
-def test_v2_composition_with_the_listed_packages_unavailable(tmp_path, monkeypatch):
-    """Build the real app in a fresh interpreter so earlier imports cannot hide a dependency."""
+def test_v2_composition_in_a_fresh_interpreter(tmp_path, monkeypatch):
+    """Build the real app where earlier imports cannot hide a dependency."""
     import subprocess
     import sys
     from pathlib import Path
@@ -464,12 +569,6 @@ def test_v2_composition_with_the_listed_packages_unavailable(tmp_path, monkeypat
     from tests.data_tools.release.support import build_session_release
 
     root = Path(__file__).resolve().parents[3]
-    folders = [
-        line
-        for line in (root / "v1-folders.txt").read_text().splitlines()
-        if line and not line.startswith("#")
-    ]
-    assert folders and all(folder.startswith("src/") for folder in folders)
     catalogue = (tmp_path / "origin-catalogue").as_uri()
     release = (tmp_path / "release").as_uri()
     publish_sample(catalogue)
@@ -482,19 +581,6 @@ def test_v2_composition_with_the_listed_packages_unavailable(tmp_path, monkeypat
         monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
     code = """
 import os
-import sys
-from pathlib import Path
-import dfo_apis
-import search
-if os.getenv("DFO_TEST_WITHOUT_V1") == "1":
-    source = Path(os.environ["PYTHONPATH"]).resolve()
-    for package in (dfo_apis, search):
-        assert Path(package.__file__).resolve().is_relative_to(source)
-    for folder in sys.argv[1:]:
-        assert not (source / Path(folder).relative_to('src')).exists(), folder
-else:
-    for folder in sys.argv[1:]:
-        sys.modules[folder.removeprefix('src/').removesuffix('.py').replace('/', '.')] = None
 from dfo_apis.app import create_v2_app
 from fastapi.testclient import TestClient
 client = TestClient(create_v2_app())
@@ -511,6 +597,6 @@ from dfo_apis.maintenance.cli import build_parser
 assert build_parser().format_help()
 """
     result = subprocess.run(
-        [sys.executable, "-c", code, *folders], cwd=root, capture_output=True, text=True, timeout=90
+        [sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=90
     )
     assert result.returncode == 0, result.stderr

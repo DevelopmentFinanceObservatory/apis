@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -517,6 +518,28 @@ def test_each_v2_request_writes_one_line_and_mirrors_its_phases(caplog) -> None:
         "spend_in_flight",
     )
     assert second["ledger_ms"] == 2.5
+    assert first["cpu_shared"] is second["cpu_shared"] is False
+    assert "model_calls" not in first
+
+
+@pytest.mark.conformance_exempt("the probe route is test-built", paths=("/v2/probe/slow",))
+def test_requests_that_overlap_say_their_processor_time_is_shared(caplog) -> None:
+    caplog.set_level("INFO", logger="dfo_apis.v2.mount")
+    v2 = _probed()
+
+    async def slow() -> None:
+        await asyncio.sleep(0.05)
+
+    v2.add_api_route("/v2/probe/slow", slow)
+
+    async def both() -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=v2), base_url="http://testserver"
+        ) as client:
+            await asyncio.gather(client.get("/v2/probe/slow"), client.get("/v2/probe/slow"))
+
+    asyncio.run(both())
+    assert [line["cpu_shared"] for line in _lines(caplog)] == [True, True]
 
 
 def test_the_service_app_refuses_to_build_with_a_setting_that_does_nothing(
@@ -716,10 +739,12 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
                 else []
             )
             assert body["examples"] == expected
-        invalid = client.get(
-            path, params={"place": "country/ZZZ"}, headers={"x-dfo-principal": "refresh"}
-        )
-        assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
+        for place in ("country/ZZZ", "geoId/06"):
+            invalid = client.get(
+                path, params={"place": place}, headers={"x-dfo-principal": "refresh"}
+            )
+            assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
+            assert invalid.json()["parameter"] == "place"
 
 
 def test_search_catalogue_without_a_build_refuses(composed, monkeypatch):

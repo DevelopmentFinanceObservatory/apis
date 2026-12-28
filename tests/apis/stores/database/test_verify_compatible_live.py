@@ -473,7 +473,7 @@ _ADDRESSES = "withdrawn_inputs_at_computed_addresses"
 _INPUTS = "withdrawn_components_and_inputs_in_shares"
 _API = "dataset_blocks_in_api"
 _ROWS = "withdrawn_rows_in_api"
-_CONTENTS = "withdrawn_contents"
+_CONTENTS = "withdrawn_contents_in_every_unit"
 _WITHDRAWAL_CODES = {
     "api_row_withdrawals_present": _ROWS,
     "share_withdrawals_present": _SHARES,
@@ -595,6 +595,9 @@ def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours
         for code, protection in codes.items()
     }
     assert ran == _refusal_exit(codes)
+    # An image that compares contents and holds a unit to be part of one is refused as one that does not.
+    units = silent | {"honours": ["withdrawn_contents"]}
+    assert run(units) == (ran, lines)
     named = {line["refused"]: line.pop("datasets") for line in lines if "datasets" in line}
     held = "block" if seed is _block else "withdrawn_latest_version"
     assert {
@@ -613,6 +616,7 @@ def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours
         assert ran == (_refusal_exit(left) if left else 0)
         assert {line["refused"] for line in lines if "refused" in line} == left
     ran, lines = run(silent, "forward")
+    assert run(units, "forward") == (ran, lines)
     for line in lines:
         line.pop("datasets", None)
     assert (ran, {line.pop("warning"): line for line in lines if "warning" in line}) == (0, rows)

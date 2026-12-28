@@ -22,7 +22,7 @@ _WDI, _CENSUS = "dc/base/WorldDevelopmentIndicators", "dc/base/Kenya_Census"
 _BLOCKED, _LIFTED = "cv_" + "a" * 32, "cv_" + "b" * 32
 
 
-def _growth(source: str | None = None) -> bytes:
+def _growth(source: str | None = None, *, unit: Mapping[str, object] | None = None) -> bytes:
     """GDP growth, which several datasets publish and the code index elects none for."""
     query = import_search_query(
         {
@@ -44,6 +44,8 @@ def _growth(source: str | None = None) -> bytes:
         }
     )
     facets = {} if source is None else {"provenance": {"state": "value", "ref": source}}
+    if unit is not None:
+        facets["unit"] = {"state": "value", "request": unit}
     return registry_bytes({**query, "facets": facets})
 
 
@@ -51,6 +53,10 @@ _DEFINITIONS = {
     "plain": _growth(),
     "wdi": _growth(_WDI),
     "census": _growth(_CENSUS),
+    "wdi_current": _growth(_WDI, unit={"currency": "USD", "prices": "current"}),
+    "wdi_constant": _growth(
+        _WDI, unit={"currency": "EUR", "prices": "constant", "base_year": 2022}
+    ),
     "from_wdi": json.dumps({"inputs": {"a": "wdi"}}).encode(),
 }
 
@@ -130,6 +136,10 @@ class _Transaction:
         ("plain", "census", [_WDI], False),
         ("census", "plain", None, False),
         ("from_wdi", "plain", None, True),
+        ("wdi", "wdi_current", None, True),
+        ("plain", "wdi_current", [_WDI], True),
+        ("wdi_constant", "wdi_current", None, True),
+        ("wdi_constant", "census", None, False),
     ],
 )
 def test_a_build_is_refused_by_a_block_on_the_same_content_from_the_same_source(
@@ -165,14 +175,17 @@ def test_the_names_of_a_lifted_block_refuse_no_build(dataset: str, blocked: str)
 @pytest.mark.parametrize(
     ("source", "refused"), [(_WDI, True), (_CENSUS, False)], ids=["same", "other"]
 )
-def test_an_old_frame_of_the_same_content_is_no_import(source: str, refused: bool) -> None:
-    tx = _Transaction(["wdi"], {})
+@pytest.mark.parametrize("blocked", ["wdi", "wdi_constant"])
+def test_an_old_frame_of_the_same_content_is_no_import(
+    blocked: str, source: str, refused: bool
+) -> None:
+    tx = _Transaction([blocked], {})
 
     refusal = import_refusal(tx, "plain", sources=[source])
 
     assert (refusal is not None) is refused
     if refusal is not None:
-        assert refusal.pairs == {("wdi", _BLOCKED)}
+        assert refusal.pairs == {(blocked, _BLOCKED)}
         assert import_refusal(tx, "plain", sources=[source], accepted=refusal.pairs) is None
 
 
