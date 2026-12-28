@@ -31,7 +31,7 @@ grows with the request's select, window or intent, so a changed request fits.
 occurrence as `retry_mode` (`dfo_apis.presentation.wire.refusals.retry_mode`).
 
 The shares door (`dfo_apis.presentation.doors.shares`) serves `SHARE_CODE_CATALOGUE` beside these:
-`write_token_required`, `write_token_invalid` and `share_import_not_permitted` at 403,
+`write_token_required` and `write_token_invalid` at 403,
 `share_not_replaceable`, `share_id_taken` and `version_required` at 409, `payload_too_large` at 413, and on a slot read
 naming a frame `frame_not_served` at 404, which also answers a read naming a card removed from the slot, and `frame_expired` at 410, none retryable. A card create or revise and a share create refuse
 the platform's `allowance_exhausted`, not retryable either, with `Retry-After` naming the reset, and
@@ -140,12 +140,7 @@ SHARE_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     ),
     "share_id_taken": (
         "Share Id Taken",
-        "A share import names an id that holds another share, or holds this share under "
-        "another write token digest.",
-    ),
-    "share_import_not_permitted": (
-        "Share Import Not Permitted",
-        "The share import is restricted to its first-party principal.",
+        "A share create names an id that holds another share.",
     ),
     "frame_not_served": (
         "Frame Not Served",

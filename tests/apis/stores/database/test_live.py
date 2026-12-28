@@ -84,7 +84,6 @@ from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
     enriched_rendering_key,
 )
-from dfo_apis.datasets.wire.models.publish import PostedRecipe
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
     HeadFence,
@@ -1563,7 +1562,7 @@ def _full_size_recipe(replay_key: str) -> dict[str, object]:
     }
     padding = MAX_RECIPE_BYTES - len(json.dumps(recipe, separators=(",", ":")).encode())
     recipe["tree"] = {"pad": "x" * padding}
-    return PostedRecipe.model_validate(recipe).stored_body()
+    return Recipe.model_validate(recipe).stored_body()
 
 
 _SUMMED_WARNING = {"code": "reporters_summed", "severity": "warn", "message": "Summed."}

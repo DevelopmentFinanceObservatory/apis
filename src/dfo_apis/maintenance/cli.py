@@ -921,7 +921,7 @@ or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
 `normal_form_hash` and `replay_key` as the analysis route does, and writes the row with
 `schema_version` 2, all in one Datasets transaction. A row already at 2 is not read. A row it
 cannot bring to that form stays at 1, whole, as does one whose rewritten body would pass
-`publish_models.MAX_RECIPE_BYTES`, the bound every other recipe write keeps (`over_size`). The row's columns have a derived frame's identity:
+`recipe.MAX_RECIPE_BYTES`, the bound every other recipe write keeps (`over_size`). The row's columns have a derived frame's identity:
 the render door compares them (`dfo_apis.presentation.doors.render`), card revisions record no
 derived frame's hash, and a cached analysis answer naming other hashes is a miss that the next
 request computes again (`analysis.stored_answer`). The run writes nothing in the Presentation

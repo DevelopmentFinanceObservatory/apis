@@ -182,8 +182,7 @@ def recipe_roots(deps, frame_ref: FrameRef) -> list[FrameRef]:
     ids alone, so only a pin made before recipes were stored references a derived frame
     with no recipe. A share of it draws the frame's stored rows. The recipe is read again
     after the reference is found, so a recipe written between the two reads names the
-    roots, and one written later (the recipe write route, `dfo_apis.datasets.doors.computed.recipe`)
-    makes the next pin name them.
+    roots, and one written later makes the next pin name them.
 
     Raises:
         FrameUnavailable: `recipe_pending` for a derived frame with no recipe yet, and

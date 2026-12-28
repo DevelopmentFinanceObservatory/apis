@@ -29,7 +29,7 @@ from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from tests.apis.datasets._description_doubles import publish, publish_client
 from tests.apis.datasets._rendering_store_doubles import _RenderableArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.doors.computed.test_publish_continuations import (
+from tests.apis.datasets.analysis.test_published_continuations import (
     _FIRST,
     _ROOT,
     _SECOND,

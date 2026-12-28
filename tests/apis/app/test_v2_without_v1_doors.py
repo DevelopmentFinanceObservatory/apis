@@ -81,7 +81,7 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
         "presentation",
     }
     routes = {route.path for surface in surfaces for route in surface.router.routes}
-    assert routes == {"/api/datasets/frames/publish", "/api/presentation/shares/{share_id}/import"}
+    assert routes == set()
     for surface in surfaces:
         assert surface.capability_version
         assert not surface.public_paths

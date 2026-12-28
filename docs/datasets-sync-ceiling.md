@@ -284,53 +284,19 @@ a fixed number. `dfo_apis.datasets.serving.reads.persisted_responses.raw_fetch_g
 `max(floor, ceil(estimate.rows * 1.5))`, 50% headroom over the estimate to absorb drift between
 the coverage snapshot and the live SDMX read, and not a second admission decision. `floor` covers
 cases where the coverage index has no row for an indicator and where a caller has no estimate.
-It is `dfo_apis.datasets.wire.models.publish.MAX_ROWS` (1,000,000). This value feeds the mid-fetch raw-row
+It is `dfo_apis.datasets.models.recipe.MAX_ROWS` (1,000,000). This value feeds the mid-fetch raw-row
 budget in `generation.py` and the post-fetch `OverCeilingError` from
 `dfo_data_tools.materialise.vocabulary.ceiling.check_ceiling` (problem code `over_ceiling`, 422), as a final backstop when
 the response exceeds the coverage prediction. `dfo_data_tools.materialise.vocabulary.ceiling.DEFAULT_SYNC_CEILING_ROWS`
 (250,000) is the general default in `dfo-data-tools` for callers of `materialise_*` outside
 `datasets_api` that supply no `ceiling`. The Datasets API always supplies a ceiling.
 
-## Publish
+## Computed frames
 
-`POST /frames/publish` has no coverage view to estimate against, so it keeps its fixed,
+A frame the analysis runner computes has no coverage view to estimate against, so it keeps a fixed,
 non-env-tunable row ceiling, `PUBLISH_MAX_ROWS = 250_000`
-(`dfo_apis.datasets.analysis.published.PUBLISH_MAX_ROWS`), enforced by the same `OverCeilingError` the
-mid-fetch backstop raises. The door builds the whole frame in memory before it stores the canonical
-frame, so the ceiling bounds that build. Mints store the canonical frame at every size.
-
-The door accepts a request body with `Content-Encoding: gzip`, `identity`, or none, and refuses any
-other encoding with `request_invalid` (400) before reading the body. Every body must declare its
-`Content-Length`. A publish may decode to `MAX_PUBLISH_BODY_BYTES` (129,065,536 bytes: 512 bytes a
-row at the row ceiling plus the recipe and steps limits), or fewer where its caller class's
-ledger cap cannot contain the charge of that many (`dfo_apis.datasets.doors.computed.publish.publish_decoded_cap`).
-The door decodes, validates and builds the rows a slice of about 4 MiB of JSON at a time
-(`dfo_apis.datasets.doors.computed.publish_body`) and takes `series` statistics a run of `series` at a time, so its peak
-grows with the body's bytes whatever its rows contain. It reserves 128 MiB and six times the decoded
-size (`publish_charge`). On Linux with the image's allocator settings a publish peaked at up to 26.9
-MiB above the idle process at 10,000 rows, 194.9 MiB at 250,000 rows of 73 bytes, and 721.5 MiB at
-240,000 rows of 532 bytes, about six times its 121.8 MiB, the larger of two cases: one row per observation group and groups with 50 periods each. At the defaults `MAX_PUBLISH_BODY_BYTES` is charged 866.5
-MiB, within the 960 MiB outside cap, so it binds for Studio and outside callers. A `Content-Length`
-past the cap refuses `over_ceiling` (422, `ceiling_kind` `publish_body_decoded_bytes`) before the
-body is read, an identity or a gzip body alike, and so does a gzip body that decodes past it, with
-`count` the bytes decoded when the door stopped. The 250,000-row benchmark body is 218 bytes a row,
-54 MB as JSON and 4.7 MB gzipped at level 1.
-
-The door admits each publish in this order: principal, work seat, body read, then one job on the
-seat's thread that measures, reserves, decodes and builds. It checks the principal from the headers,
-so an unauthorized caller gets `publish_not_permitted` (403) without taking a seat or having its
-body read. The seat is one of the work executor's for the request's caller class
-(`dfo_apis.datasets.admission.class_executor.ClassSeats`), taken without waiting: with none free the door answers
-`service_unavailable` (503). A body still arriving 30 seconds after the seat was taken answers the
-same retryable 503, so a slow sender can occupy a seat for at most 30 seconds. On the thread the job
-inflates a gzip body in 1 MiB steps keeping nothing, which gives its true size, reserves
-`publish_charge` of that size on the byte ledger and no more, so a small publish fits beside builds
-that use the full build budget, waiting up to `DATASETS_MATERIALISE_WAIT_SECONDS`, and then
-inflates it again, decodes, validates and builds it a slice at a time inside the reservation. A gzip
-bomb costs one step past the cap. Corrupt, truncated, or multi-member gzip data refuses with
-`request_invalid`. A request cancelled while its job runs leaves the job its seat and its bytes
-until it ends. Cloud Run caps an HTTP/1 request at 32 MiB on the wire, which an identity body
-reaches at about 150,000 `ai` rows.
+(`dfo_apis.datasets.analysis.published.PUBLISH_MAX_ROWS`). A frame past it refuses `over_ceiling`
+(422) before it is digested or stored.
 
 ## Writer memory
 

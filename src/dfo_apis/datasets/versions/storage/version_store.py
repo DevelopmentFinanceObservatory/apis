@@ -950,7 +950,7 @@ def _record_description(
     A version without a record gets the one `record.describer` builds from the version as
     stored, so a write that found the row already there describes the stored facts and frame,
     the frame named by the hash its row records. A version recorded before frame hashes takes
-    the hash on `record`. Only `PublishDescriber` reads that hash, and the publish door matches
+    the hash on `record`. Only `PublishDescriber` reads that hash, and a publish matches
     the stored frame to it before it records (`_recorded_frame_matches`). Every writer since
     records a hash, so a row inserted by a concurrent writer keeps its hash. The describer
     adds late fields to the version record, including one a concurrent writer inserted first.

@@ -175,7 +175,7 @@ Keep the serving apis image, and keep every v2 setting on the apis service, the 
 
 Once an apis image without the v1 routes serves, restore an image that has them first, with its v2 settings on. Confirm the old routes and the stored version and share reads against the restored revision before restoring the assistant, then the website. Check the migration compatibility gate before each image change. A successful health check alone does not establish that the restored reader accepts a saved version.
 
-The worker, maintenance commands, share importer, and frame publisher work without the v1 routes. Verify callers and the rollback window before retiring any of them.
+The worker and maintenance commands work without the v1 routes. Verify callers and the rollback window before retiring either of them.
 
 ### Roll back
 

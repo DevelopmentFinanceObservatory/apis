@@ -122,10 +122,10 @@ A run (`run_analysis`) resolves every root first, so a root still building answe
 `AnalysisPending` with every rebuild it waits on submitted. It then has one ledger reservation
 while it reads the root frames, evaluates the tree (`dfo_analysis_engine.run.evaluate`), takes the
 output digest (`dfo_apis.datasets.analysis.recipes.output_digest`) and stores the frame as its canonical frame and its
-bare frame-layout Parquet file (`doors.publish.store_published_frame`), so every frame it read
+bare frame-layout Parquet file (`published.store_published_frame`), so every frame it read
 or computed is freed before the reservation is given back. With nothing, it then records the
 frame with the step list its description record names (`described_steps`) and its recipe
-through the recipe store (`doors.publish.record_published_frame`), unless the frame file is
+through the recipe store (`published.record_published_frame`), unless the frame file is
 stored and servable already, in which case it writes the recipe alone, and builds its answer
 body (`answer_prepared`). The store keeps the recipe as first written, and the run's `warnings`
 apart from it, under the frame's pair and the run's overlap policy (`overlap_policy_key`,
@@ -182,8 +182,8 @@ Bounds: a tree has at most `max_nodes` nodes after expansion, its root frames at
 `max_root_rows` rows together, and a `join` writes at most `max_join_rows`. Every other verb
 writes no more rows than its `data` side has, so these bound every intermediate frame. The root
 rows are checked against the counts the roots' versions record before any frame is read, and
-against the rows read so far after each read. The computed frame has at most the rows the
-publish door stores (`PUBLISH_MAX_ROWS`), checked as soon as the tree's top step has computed
+against the rows read so far after each read. The computed frame has at most
+`PUBLISH_MAX_ROWS` rows, checked as soon as the tree's top step has computed
 it, before it is digested or stored. Each refuses `over_ceiling`. The door bounds the run's
 time.
 """

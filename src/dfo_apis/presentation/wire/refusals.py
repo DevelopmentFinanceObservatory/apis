@@ -26,7 +26,6 @@ from dfo_data_tools.platform.wire.validation import validation_problem
 
 __all__ = [
     "EXPIRED_FRAME_FIX",
-    "FRAME_UNAVAILABLE_EXEMPLARS",
     "NEWEST_NOT_READY_OUTCOME",
     "NewestNotReady",
     "binding_invalid_spec",
@@ -58,7 +57,6 @@ STATED_MODES: Mapping[str, RetryMode] = MappingProxyType(
         # The create succeeds with every part's version, which a version request gives.
         "version_required": "correct_and_retry",
         "share_id_taken": "do_not_retry",
-        "share_import_not_permitted": "do_not_retry",
         "verify_not_permitted": "do_not_retry",
         # The slot's history lists the frames a read may name, and an expired one never returns.
         "frame_not_served": "do_not_retry",
@@ -168,11 +166,6 @@ _LOGGED_REASONS: frozenset[str] = (
 
 # The code and retryability of a bare `spec_id` whose newest version is not ready.
 NEWEST_NOT_READY_OUTCOME: tuple[str, bool] = ("service_unavailable", True)
-
-# One exemplar of every reason, for each door whose routes load or pin a frame.
-FRAME_UNAVAILABLE_EXEMPLARS: tuple[FrameUnavailable, ...] = tuple(
-    FrameUnavailable(reason=reason, detail="exemplar") for reason in FRAME_UNAVAILABLE_OUTCOME
-)
 
 
 # An expired frame aged out of the working tier. A card made on it draws again from current

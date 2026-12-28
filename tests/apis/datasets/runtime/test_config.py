@@ -16,12 +16,7 @@ from pydantic import ValidationError
 
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, admitting_as
-from dfo_apis.datasets.admission.pricing import class_cap, facts_refill, stored_render_charge
-from dfo_apis.datasets.doors.computed.publish import (
-    MAX_PUBLISH_BODY_BYTES,
-    publish_charge,
-    publish_decoded_cap,
-)
+from dfo_apis.datasets.admission.pricing import facts_refill, stored_render_charge
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.doors.worker.app import build_worker_app
 from dfo_apis.datasets.execution.deps import build_ledger
@@ -466,9 +461,7 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], outcomes: set[str]
 ) -> None:
     """At the bounds the settings load with, each charge is within the cap of every class that
-    asks it: a build and the flat charge for every class, a publish at its class's decoded cap
-    within the cap its price is checked against (`pricing.class_cap`), the outside class's for
-    a background caller, whose reservation declines past its own, a render folding
+    asks it: a build and the flat charge for every class, a render folding
     `groupby_fold_max_rows` rows to one group for Studio and outside callers, and a frame1
     decode at `frame1_decode_max_bytes` within the flat charge. A render of any recorded rows
     up to `async_max_rows` fits, refuses or declines before it asks (`_render_outcomes`).
@@ -482,9 +475,6 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
         cap = ledger.cap(caller)
         assert settings.materialise_build_charge_bytes <= cap, caller
         assert settings.materialise_flat_charge_bytes <= cap, caller
-        decoded_cap = publish_decoded_cap(ledger, caller=caller)
-        assert 0 < decoded_cap <= MAX_PUBLISH_BODY_BYTES, caller
-        assert publish_charge(decoded_cap) <= class_cap(ledger, caller=caller), caller
     fold = stored_render_charge(
         _location(CANONICAL_FRAME_MEDIA_TYPE),
         rows=settings.groupby_fold_max_rows,

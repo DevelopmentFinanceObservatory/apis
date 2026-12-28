@@ -10,7 +10,7 @@ returns a `cmp_` id, and `POST /api/presentation/shares` an eight-character shar
 share is kept as a fixture, so their examples use ids of the right shape made of zeros, which
 every environment answers 404.
 
-`ComponentIdPath`, `RevisionPath` and `ShareIdPath` declare a path parameter with its example,
+`ComponentIdPath` and `RevisionPath` declare a path parameter with its example,
 for the routes that share it.
 """
 
@@ -66,7 +66,6 @@ CREATED_BEFORE = openapi_example("Made before 2027", "2027-01-01T00:00:00Z")
 
 ComponentIdPath = Annotated[str, Path(openapi_examples=COMPONENT_ID)]
 RevisionPath = Annotated[int, Path(ge=1, openapi_examples=REVISION)]
-ShareIdPath = Annotated[str, Path(openapi_examples=SHARE_ID)]
 
 CREATE_COMPONENT_BODY = openapi_example(
     "A line chart of net ODA to Kenya", {"intent": _KENYA_ODA_LINE_CHART}
@@ -83,25 +82,3 @@ CREATE_SHARE_BODY = openapi_example(
     "Share one card live", {"cards": _ONE_CARD, "latest": True, "title": "Net ODA to Kenya"}
 )
 REPLACE_SHARE_BODY = openapi_example("Show one card", {"cards": _ONE_CARD})
-SHARE_IMPORT_BODY = openapi_example(
-    "Import a website user's live card share",
-    {
-        "kind": "card",
-        "mode": "live",
-        "owner": "user_example",
-        "created_at": "2026-09-01T10:00:00Z",
-        "title": "Net ODA to Kenya",
-        "slots": [
-            {
-                "component_id": _UNKNOWN_COMPONENT_ID,
-                "revision": 1,
-                "frame": {
-                    "spec_id": KENYA_ODA_SPEC_ID,
-                    "content_version": KENYA_ODA_CONTENT_VERSION,
-                },
-            }
-        ],
-        "payload": {},
-        "write_token_sha256": "0" * 64,
-    },
-)

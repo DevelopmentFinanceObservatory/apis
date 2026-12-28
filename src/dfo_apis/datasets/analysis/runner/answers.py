@@ -555,7 +555,7 @@ def _stored_run(
 ) -> Evaluated:
     """Read `located`, compute `prepared`'s tree, take its recipe and step list, and store its
     frame at the evaluated pair as its canonical frame and frame file through a deferred view
-    of the artefact store (`doors.publish.store_published_frame`), recording nothing. The
+    of the artefact store (`published.store_published_frame`), recording nothing. The
     caller has the run's reservation, and the frames read and computed live only in this
     call, so what it returns has none of them.
 

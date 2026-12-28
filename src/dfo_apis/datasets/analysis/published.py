@@ -165,8 +165,8 @@ class PublishRecordMissing(Refusal):
         super().__init__(
             f"spec_id {spec_id!r} content_version {content_version!r} rendered and wrote "
             "its canonical frame to the artifact store, but no version row is readable back "
-            "through this door's own snapshot_reader immediately after recording one; this "
-            "publish door was composed with a version_writer that does not share "
+            "through the publisher's own snapshot_reader immediately after recording one; the "
+            "publisher was composed with a version_writer that does not share "
             "snapshot_reader's own store, or that writer's insert silently failed to land -- "
             "retrying will refuse identically under the same wiring"
         )
@@ -374,7 +374,6 @@ def record_published_frame(
     run_warnings: RunWarnings | None = None,
     steps: Sequence[Step] | None = None,
     enrichment: EnrichmentLookup | None = None,
-    refuse_steps: Callable[[], None] | None = None,
 ) -> PublishResult:
     """Record the frame `stored` names and verify the stored version, with no reservation.
 
@@ -408,10 +407,6 @@ def record_published_frame(
     (`RecipeStore.write_recipe`). The check can read records, so it runs here, with
     nothing, and the stored bytes stay unlinked in the working tier.
 
-    `refuse_steps`, when given, runs once the inventory rows are written and the recipe is
-    accepted, and raises to refuse the posted `steps` (the door's `reporters_summed` check), so
-    that refusal leaves the stored objects inventoried too.
-
     `steps` go to the version's description record, written in the version row's transaction
     (`version_descriptions.publish_describer`), `None` when the publish included none. A pair
     already recorded gets its record when it has none, and a record with `steps: null`
@@ -440,8 +435,6 @@ def record_published_frame(
             refused = recipe_store.write_refusal(recipe_record)
         if refused is not None:
             raise refused
-    if refuse_steps is not None:
-        refuse_steps()
 
     with phase("lineage"):
         inputs = lineage_inputs(

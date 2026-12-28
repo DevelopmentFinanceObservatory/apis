@@ -154,8 +154,8 @@ def frame_disposition(
     rule (`dfo_apis.presentation.frames.locate.drawable_frame`), for a dataset and a derived pair alike,
     and is `artifact_missing` when the load's admission check refuses it
     (`dfo_apis.presentation.frames.admission.frame_refusal`) on its recorded size or the rows its version
-    records. A published frame records no rows, and the publish door bounds its rows as the load
-    does.
+    records. A published frame records no rows, and the analysis runner bounds its rows as the
+    load does.
     A pair is derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id, and its
     stored recipe is judged by the runner's rule (`replay_verdict`), which reads any body and
     raises nothing. A recipe the sweep can still settle (`Settleable`) reads `recipe_unmigrated`
@@ -653,7 +653,7 @@ def reference_citers(
     - A slot whose served frame is not the frame its card revision records also cites the
       recorded frame, under the card's `component` holder: a read draws it `stale` when the
       served frame cannot be drawn (`slots._serve_kept`), and the share's write pinned it for
-      the component (`card_pins.pin_card_frames`)."""
+      the component."""
     # The cited-frames gate and backfill read these alone, so their modules load here.
     from dfo_apis.datasets.serving.builds.keeping import Holder
     from dfo_apis.datasets.serving.builds.share_holds import slot_holder, slot_pass_keeps
