@@ -1,16 +1,63 @@
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -339,7 +339,7 @@
-           CHECK_MEMO: ${{ github.base_ref == 'v2' || github.ref == 'refs/heads/v2' }}
+@@ -190,9 +190,4 @@
+         run: uv run lint-imports
+
+-      - name: Import and type-check the API after v1 removal
+-        env:
+-          SEARCH_GRAPH_BASE: https://graph.invalid
+-        run: uv run python .github/scripts/test_without_v1.py --check
+-
+   # One shard of the suite per matrix entry, each on its own runner. Splitting
+   # across machines instead of adding cores to one keeps every shard inside a
+@@ -246,11 +241,4 @@
+           name: shard-split-durations
+
+-      - name: Run shared API tests after deleting v1
+-        run: >-
+-          uv run python .github/scripts/test_without_v1.py
+-          -q -n auto --dist worksteal --shard ${{ matrix.group }}/${{ strategy.job-total }}
+-          -o faulthandler_timeout=900 -o faulthandler_exit_on_timeout=true
+-          tests/apis tests/conformance tests/observations tests/eval
+-
+       - name: Run tests
+         # -n auto lives here rather than in [tool.pytest.ini_options] addopts
+@@ -340,5 +328,5 @@
          run: |
            replay_bank() {
 -            env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" DFO_V2_ANSWER_MEMO="$1" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank"
 +            env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" DFO_V2_ANSWER_MEMO="$1" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank" --api-version 2
            }
            replay_bank false
-           if [[ "$CHECK_MEMO" == true ]]; then
-@@ -822,131 +822,6 @@
-             exit 1
+@@ -347,13 +335,4 @@
+           fi
+
+-      - name: Check shared callers outside the API suites after deleting v1
+-        run: >-
+-          uv run python .github/scripts/test_without_v1.py -q
+-          tests/data_tools/assembler/mint/test_accept_card_descriptions.py
+-          tests/platform/test_search_surface.py
+-          tests/scripts/test_eval_v2_app.py tests/scripts/test_stage_eval_resubmits.py
+-          tests/ci/test_eval_gate_workflow.py tests/ci/test_eval_nightly_workflow.py
+-          tests/scripts/test_local_stack_v2.py tests/scripts/test_replay_v1_v2.py
+-
+       # The analysis engine package keeps its tests beside its source, outside the
+       # `tests/` tree the shards split.
+@@ -499,5 +478,5 @@
+       # stores' timings stay in two files, because a live test also runs in a
+       # shard, where it skips in no time. The counts are test-shard's matrix
+-      # length and four suites for each of migrations.yml's shards, written out
++      # length and three suites for each of migrations.yml's shards, written out
+       # because this job cannot read another job's matrix. The timings only
+       # balance shards, so failing to save them fails no run.
+@@ -518,5 +497,5 @@
+           for target, pattern, count in (
+               (".test_durations", "test-durations-*/.test_durations", 12),
+-              (".live_durations", "live-durations-*/*.durations", 40),
++              (".live_durations", "live-durations-*/*.durations", 30),
+           ):
+               files = sorted(pathlib.Path().glob(pattern))
+@@ -823,129 +802,4 @@
            fi
 
 -  # Answers the v1 wire of the base commit (see "Compute the base commit") and of this tree,
@@ -140,27 +187,21 @@
 -
    # actionlint (with shellcheck over every run block) and zizmor read the
    # files under .github only. The actionlint image is pinned by digest and
-   # zizmor by release, and zizmor runs offline, so the job depends on no
-@@ -990,7 +865,7 @@
-       always() &&
+@@ -991,5 +845,5 @@
        github.event.pull_request.draft != true &&
        (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
 -    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
 +    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
      runs-on: ubuntu-latest
      timeout-minutes: 5
-     steps:
-@@ -1041,7 +916,7 @@
-   # keeps a failed upload from failing a run whose suite passed.
+@@ -1042,5 +896,5 @@
    record-passed-tree:
      continue-on-error: true
 -    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
 +    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
      if: >-
        github.run_attempt == 1 &&
-       (github.event_name == 'push' || github.base_ref == 'dev' || github.base_ref == 'v2') &&
-@@ -1057,8 +932,7 @@
-       needs.graph_only_install.result == 'success' &&
+@@ -1058,6 +912,5 @@
        needs.package-install.result == 'success' &&
        needs.docker.result == 'success' &&
 -      needs.workflow-lint.result == 'success' &&
@@ -168,7 +209,6 @@
 +      needs.workflow-lint.result == 'success'
      runs-on: ubuntu-latest
      timeout-minutes: 5
-     permissions:
 --- a/.github/workflows/migrations.yml
 +++ b/.github/workflows/migrations.yml
 @@ -353,5 +353,4 @@
@@ -189,6 +229,59 @@
 -            tests/apis/maintenance/test_takedown_legacy_routes_live.py \
              tests/apis/presentation/components/test_accounts_live.py \
              tests/apis/presentation/components/test_component_pass_live.py \
+@@ -471,27 +468,4 @@
+           fi
+
+-      - name: Rehearse the v2 API and question-to-chart journey after removing v1
+-        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+-        env:
+-          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
+-          DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
+-          PRESENTATION_STORE_RUNTIME_DB_USER: presentation-runtime-placeholder@ci.dev
+-        run: |
+-          set -o pipefail
+-          : "${DFO_DATASET_STORE_LIVE_DSN:?this step needs DFO_DATASET_STORE_LIVE_DSN}"
+-          : "${DFO_PRESENTATION_STORE_LIVE_DSN:?this step needs DFO_PRESENTATION_STORE_LIVE_DSN}"
+-          cp .live_durations deletion.durations
+-          uv run python .github/scripts/test_without_v1.py -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
+-            --durations-path=deletion.durations --store-durations --clean-durations \
+-            tests/apis/v2 tests/apis/retention tests/apis/app/test_v2_without_v1_doors.py \
+-            tests/apis/maintenance/test_component_takedown_live.py \
+-            tests/apis/presentation/store/test_share_import.py \
+-            tests/apis/datasets/doors/computed/test_publish_admission_middleware.py | tee v2.log
+-          if grep "^SKIPPED" v2.log \
+-            | grep -vE "outside the default run; set DFO_RETENTION_EXHAUSTIVE=1|opens no transaction at step [0-9]+ it can park at before"; then
+-            echo "v2 tests skipped"
+-            exit 1
+-          fi
+-
+       # The timings only balance later runs, so failing to save them fails no shard.
+       - name: Upload this shard's durations
+@@ -633,24 +607,4 @@
+           --pg-host localhost --pg-port 5432 --pg-user postgres --pg-password ci-throwaway
+
+-      - name: Rehearse the same rollback after removing v1
+-        if: steps.layout.outputs.rehearse == 'true' && matrix.ref == 'merge-base'
+-        working-directory: head
+-        env:
+-          PREVIOUS: ${{ steps.previous.outputs.sha }}
+-        run: |
+-          set -euo pipefail
+-          # The preceding step already covers the stripped image on the deletion branch.
+-          if [ ! -e src/dfo_apis/datasets/doors/meta.py ]; then
+-            git apply --reverse --check .github/scripts/remove_v1.patch
+-            exit 0
+-          fi
+-          git worktree add --detach ../stripped HEAD
+-          cd ../stripped
+-          ../head/.venv/bin/python .github/scripts/test_without_v1.py --write
+-          uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval
+-          .venv/bin/python scripts/rollback_rehearsal.py \
+-            --previous ../previous --head . --previous-sha "$PREVIOUS" \
+-            --pg-host localhost --pg-port 5432 --pg-user postgres --pg-password ci-throwaway
+-
+   presentation-migrations:
+     # Proves presentation_store's own migrations apply forward against an
 --- a/.importlinter
 +++ b/.importlinter
 @@ -320,5 +320,5 @@
@@ -1098,13 +1191,48 @@
 +    for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
          monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
      monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
-@@ -477,5 +477,5 @@
+@@ -455,6 +455,6 @@
+
+
+-def test_v2_composition_with_the_listed_packages_unavailable(tmp_path, monkeypatch):
+-    """Build the real app in a fresh interpreter so earlier imports cannot hide a dependency."""
++def test_v2_composition_in_a_fresh_interpreter(tmp_path, monkeypatch):
++    """Build the real app where earlier imports cannot hide a dependency."""
+     import subprocess
+     import sys
+@@ -465,10 +465,4 @@
+
+     root = Path(__file__).resolve().parents[3]
+-    folders = [
+-        line
+-        for line in (root / "v1-folders.txt").read_text().splitlines()
+-        if line and not line.startswith("#")
+-    ]
+-    assert folders and all(folder.startswith("src/") for folder in folders)
+     catalogue = (tmp_path / "origin-catalogue").as_uri()
+     release = (tmp_path / "release").as_uri()
+@@ -477,5 +471,5 @@
      monkeypatch.setenv("ORIGIN_CATALOGUE_URI", catalogue)
      monkeypatch.setenv("GRAPH_RELEASE_URI", release)
 -    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
 +    for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
          monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
      for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
+@@ -483,7 +477,4 @@
+     code = """
+ import os
+-import sys
+-for folder in sys.argv[1:]:
+-    sys.modules[folder.removeprefix('src/').removesuffix('.py').replace('/', '.')] = None
+ from dfo_apis.app import create_v2_app
+ from fastapi.testclient import TestClient
+@@ -502,5 +493,5 @@
+ """
+     result = subprocess.run(
+-        [sys.executable, "-c", code, *folders], cwd=root, capture_output=True, text=True, timeout=90
++        [sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=90
+     )
+     assert result.returncode == 0, result.stderr
 --- a/tests/apis/datasets/doors/computed/test_publish_admission_middleware.py
 +++ b/tests/apis/datasets/doors/computed/test_publish_admission_middleware.py
 @@ -131,9 +131,8 @@
@@ -1295,16 +1423,10 @@
      # is no one to reserve spend for, and it runs unmetered.
 --- a/tests/apis/v2/support.py
 +++ b/tests/apis/v2/support.py
-@@ -5,5 +5,4 @@
- import functools
- import json
--import os
- from collections.abc import Callable, Mapping
- from pathlib import Path
-@@ -27,5 +26,5 @@
+@@ -26,5 +26,5 @@
      from dfo_apis.v2.edit_checks import EditChecks
 
--WITH_V1 = os.environ.get("DFO_TEST_WITHOUT_V1") != "1"
+-WITH_V1 = True
 +WITH_V1 = False
  CONTRACT = Path(__file__).resolve().parents[3] / "contract" / "v2" / "openapi.yaml"
  # The document with every response-only schema closed, so a member the contract does not
@@ -2054,3 +2176,94 @@
      restore = _step("Restore the last judged fingerprint")["with"]
      save = _step("Save the fingerprint")["with"]
      assert restore["restore-keys"] == prefix
+--- a/tests/ci/test_ci_workflow.py
++++ b/tests/ci/test_ci_workflow.py
+@@ -120,16 +120,11 @@
+     assert not {"if", "continue-on-error"} & set(download)
+     assert shards == list(range(1, len(shards) + 1))
+-    assert len({name for _, name in suites}) == len(suites) == 4
++    assert len({name for _, name in suites}) == len(suites) == 3
+     assert len([s for s in job["steps"] if "--splits" in s.get("run", "")]) == len(suites)
+     for run, name in suites:
+-        command = (
+-            "uv run python .github/scripts/test_without_v1.py"
+-            if name == "deletion.durations"
+-            else "uv run pytest"
+-        )
+-        assert run.index(f"cp .live_durations {name}\n") < run.index(command)
++        assert run.index(f"cp .live_durations {name}\n") < run.index("uv run pytest")
+         assert "--splits ${{ strategy.job-total }} --group " in run
+         script = run[run.index("cp .live_durations") : run.index(" --splitting-algorithm")]
+-        script = script.replace("cp .live_durations", "# ").replace(command, "echo")
++        script = script.replace("cp .live_durations", "# ").replace("uv run pytest", "echo")
+         groups = [
+             subprocess.run(
+--- a/scripts/README.md
++++ b/scripts/README.md
+@@ -352,8 +352,4 @@
+ By hand, when auditing how representative the offline fixture snapshot's unresolved-arc rate is of the live graph.
+
+-## `v1_wire_gate.py`
+-
+-Proves the v1 wire is unchanged between two trees. Its [README](v1_wire_gate_data/README.md) has the commands and the limits.
+-
+ ## `warm_resolvekit_cache.py`
+
+--- a/contract/v2/README.md
++++ b/contract/v2/README.md
+@@ -1,8 +1,6 @@
+ # Preview contract and trial
+
+-The app still serves v1. Its full schema is in [openapi.json](../openapi.json).
+-Run `python contract/tools/served_openapi.py --check` from the repository root
+-with the app environment active. The scenario source identifies the original
+-recordings. Regenerating the served document leaves those recordings alone.
++[openapi.json](../openapi.json) is the v1 document. The app does not serve it. The
++SDK's contract sync copies it.
+
+ [openapi.yaml](openapi.yaml) defines the preview routes, schemas, limits and
+--- a/deploy/README.md
++++ b/deploy/README.md
+@@ -176,5 +176,5 @@
+ Once an apis image without the v1 routes serves, restore an image that has them first, with its v2 settings on. Confirm the old routes and the stored version and share reads against the restored revision before restoring the assistant, then the website. Check the migration compatibility gate before each image change. A successful health check alone does not establish that the restored reader accepts a saved version.
+
+-The API deletion trial uses `uv run python .github/scripts/test_without_v1.py --check` to apply the service and test manifests and the wiring changes in an isolated tree. Run the same script with `--write` only in a clean, disposable worktree to prepare the deletion PR. The worker, maintenance commands, share importer, and frame publisher stay available. Verify callers and the rollback window before retiring any of them.
++The worker, maintenance commands, share importer, and frame publisher work without the v1 routes. Verify callers and the rollback window before retiring any of them.
+
+ ### Roll back
+--- a/.github/CODEOWNERS
++++ b/.github/CODEOWNERS
+@@ -6,9 +6,4 @@
+ /packages/client-contract/ @jm-rivera
+ /packages/dfo-spec-kit-components/ @jm-rivera
+-/scripts/v1_wire_gate.py @jm-rivera
+-/scripts/v1_wire_gate_probe.py @jm-rivera
+-/scripts/v1_wire_gate_legs/ @jm-rivera
+-/scripts/v1_wire_gate_data/ @jm-rivera
+-/tests/ci/test_v1_wire_gate.py @jm-rivera
+ /.github/workflows/ci.yml @jm-rivera
+ /.github/CODEOWNERS @jm-rivera
+--- a/.github/workflows/contract-mirror.yml
++++ b/.github/workflows/contract-mirror.yml
+@@ -50,5 +50,4 @@
+           git -C mirror merge-base --is-ancestor "$(cat contract/SOURCE)" HEAD
+           uv sync --frozen --extra engine --extra eval --extra datasets --extra graph --no-default-groups --group test
+-          .venv/bin/python contract/tools/served_openapi.py --check
+           .venv/bin/python contract/tools/mirror.py mirror
+           bash contract/tools/test_distributions.sh mirror/python 3.13
+--- a/contract/tools/README.md
++++ b/contract/tools/README.md
+@@ -92,13 +92,2 @@
+
+ The `test-extras` job in `.github/workflows/ci.yml` runs every `validate_*.py` through `validate_all.sh`, then `check_preview.sh` and `pytest contract/tools/tests`. It runs on every pull request and on every push to `dev` or `v2`, unless the tree already passed. A draft pull request runs no jobs until it is marked ready for review.
+-
+-## Compare the deployed surfaces
+-
+-Before promotion, check the candidate against the surface switches on each target service. Filter the service description to those flags before passing it to the checker. A changed set requires a fresh capture and regenerated consumers.
+-
+-```bash
+-set -o pipefail
+-gcloud run services describe "$SERVICE_APIS" --region "$REGION" --project "$PROJECT_ID" --format=json |
+-  jq '[.spec.template.spec.containers[0].env[] | select(.name | test("^DFO_[A-Z_]+_SURFACE$")) | {key:.name,value:.value}] | from_entries' |
+-  python contract/tools/served_openapi.py --check-surfaces
+-```

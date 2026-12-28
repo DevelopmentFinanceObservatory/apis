@@ -483,18 +483,8 @@ def test_v2_composition_with_the_listed_packages_unavailable(tmp_path, monkeypat
     code = """
 import os
 import sys
-from pathlib import Path
-import dfo_apis
-import search
-if os.getenv("DFO_TEST_WITHOUT_V1") == "1":
-    source = Path(os.environ["PYTHONPATH"]).resolve()
-    for package in (dfo_apis, search):
-        assert Path(package.__file__).resolve().is_relative_to(source)
-    for folder in sys.argv[1:]:
-        assert not (source / Path(folder).relative_to('src')).exists(), folder
-else:
-    for folder in sys.argv[1:]:
-        sys.modules[folder.removeprefix('src/').removesuffix('.py').replace('/', '.')] = None
+for folder in sys.argv[1:]:
+    sys.modules[folder.removeprefix('src/').removesuffix('.py').replace('/', '.')] = None
 from dfo_apis.app import create_v2_app
 from fastapi.testclient import TestClient
 client = TestClient(create_v2_app())

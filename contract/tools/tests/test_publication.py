@@ -10,7 +10,7 @@ import capture_client_contract as capture
 import check_package_data as data
 import mirror
 import pytest
-import served_openapi
+import validate_client_contract
 import validate_registry
 
 ROOT = data.CONTRACT.parent
@@ -86,21 +86,6 @@ def test_relative_capture_updates_schema_metadata_and_package(tmp_path, monkeypa
         data.run()
 
 
-def test_served_check_detects_drift(tmp_path, monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["served_openapi.py", "--check"])
-    monkeypatch.setattr(served_openapi, "DOCUMENT", tmp_path / "openapi.json")
-    served_openapi.DOCUMENT.write_text("{}")
-    script = (
-        f"import sys,shutil; shutil.copyfile({str(data.CONTRACT / 'openapi.json')!r},sys.argv[1])"
-    )
-    monkeypatch.setattr(served_openapi, "_CAPTURE_SCRIPT", script)
-    with pytest.raises(SystemExit, match="differs from the app"):
-        served_openapi.main()
-    served_openapi.DOCUMENT.write_bytes((data.CONTRACT / "openapi.json").read_bytes() + b" ")
-    with pytest.raises(SystemExit, match="differs from the app"):
-        served_openapi.main()
-
-
 def test_mirror_replaces_managed_files_and_validates_actual_distribution(tmp_path):
     mirror.stage(tmp_path)
     stale = tmp_path / "vectors/identity/removed-upstream.json"
@@ -171,17 +156,12 @@ def test_mock_failure_cannot_pass_as_a_documented_problem(monkeypatch):
     assert errors and "mock server failure" in errors[0]
 
 
-def test_surface_flags_and_captured_routes_agree():
-    actual = {
-        f"DFO_{name}_SURFACE": "true" for name in ("DATASETS", "GRAPH", "PRESENTATION", "SKILLS")
-    }
-    served_openapi.check_surfaces(actual)
-    with pytest.raises(SystemExit, match="DFO_SKILLS_SURFACE"):
-        served_openapi.check_surfaces({**actual, "DFO_SKILLS_SURFACE": "0"})
-    document = json.loads(served_openapi.DOCUMENT.read_bytes())
+def test_a_document_without_a_surface_is_refused():
+    document = json.loads((data.CONTRACT / "openapi.json").read_bytes())
     document["paths"] = {
         k: v for k, v in document["paths"].items() if not k.startswith("/api/skills")
     }
     assert any(
-        "no route under /api/skills" in error for error in served_openapi.surface_problems(document)
+        "no route under /api/skills" in error
+        for error in validate_client_contract.surface_problems(document)
     )
