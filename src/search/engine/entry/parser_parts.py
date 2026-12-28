@@ -8,7 +8,11 @@ parsed door the same reading from the request's one batch of entity resolutions 
 "multilateral creditors" in "Ghana debt service to multilateral creditors" resolves to
 nothing, so it is a word of the measure ("debt service to multilateral creditors"), whose
 bind reads the creditor class, and no entity of the part (`_unplaced`). A group a plural
-member noun names ("DAC donors", "EU members") lists its members as posted.
+member noun names ("DAC donors", "EU members") lists its members as posted. A class with a
+place in its words stays an entity, so the place is never a word of the measure, and the part
+refuses it where the resolver does not know it. The parties of a region or group on their own
+side ("Asian borrowers", "LDC debtors" on the receiving side) read as its countries
+(`_as_countries`).
 
 The parser fixes a place's spelling and posts no words of the query for it, so
 `parser_name_corrections` finds the words a corrected name stands for, which the answer
@@ -20,12 +24,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart, SourceMention
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.role_text import party_nouns_axis
 from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, writes_words
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
@@ -35,25 +41,45 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from dfo_data_tools.indexes.entity_resolution.types import NotFound, Resolution, Resolved
-from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
+from dfo_data_tools.indexes.entity_resolution.types import (
+    Group,
+    NotFound,
+    Resolution,
+    Resolved,
+)
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
+from search.engine.entry.entity_guard import writes_place
 from search.engine.entry.parsed_fields import qualifier_phrases
 from search.engine.fanout import _resolve_entities_bounded
 from search.engine.region.whole_totals import named_whole
 
 logger = logging.getLogger(__name__)
 
+# The nouns that name places as a class and no side of a flow.
+_COUNTRY_NOUNS = frozenset(
+    {"country", "countries", "nation", "nations", "economy", "economies", "place", "places"}
+)
+
 
 async def read_parser_parts(
     parts: Sequence[ParsedPart], *, query: str, resolver: EntityResolver, deadline: float
 ) -> list[ParsedPart]:
     """`parts`, which the parser service read from `query`, each with its unplaced party
-    classes moved into its measure (`_unplaced`). Only entities on a flow side (`role_text`) without a
-    pin are read, in one resolver call bounded by `deadline`; a part with none is returned as
-    posted. When the call is lost to a read failure or its deadline
+    classes moved into its measure (`_unplaced`) and the parties of a region or group on their
+    own side read as its countries (`_as_countries`). Only entities on a flow side (`role_text`)
+    without a pin are read, in one resolver call bounded by `deadline`; a part with none is
+    returned as posted. When the call is lost to a read failure or its deadline
     (`degraded_reads.LOST_READ_ERRORS`) every part is, and the lost read is noted
     (`note_lost_read`), so no cache stores the answer; any other error raises."""
-    names = list(dict.fromkeys(entity.identity for part in parts for entity in _directed(part)))
+    directed = [entity for part in parts for entity in _directed(part)]
+    names = list(
+        dict.fromkeys(
+            [
+                *(entity.identity for entity in directed),
+                *(name for entity in directed if (name := _as_countries(entity)) is not None),
+            ]
+        )
+    )
     if not names:
         return list(parts)
     try:
@@ -86,10 +112,21 @@ def _read_part(
     directed = {id(entity) for entity in _directed(part)}
     kept: list[ParsedEntity] = []
     measure = part.variable_text
+    # One identity has one text in a part, the first row's (`ParsedEntity.name`).
+    texts = {entity.identity: entity.text for entity in part.entities or ()}
     for entity in part.entities or ():
         resolution = resolutions.get(entity.identity)
         if id(entity) not in directed or resolution is None:
             kept.append(entity)
+        elif (
+            isinstance(resolution, NotFound)
+            and (name := _as_countries(entity)) is not None
+            and _names_a_set(resolutions.get(name))
+        ):
+            text = texts.setdefault(name, entity.text)
+            kept.append(
+                entity.model_copy(update={"text": text, "name": None if text == name else name})
+            )
         elif _unplaced(entity, resolution):
             measure = _with_words(measure, entity.text, query=query)
         else:
@@ -99,15 +136,61 @@ def _read_part(
     return part.model_copy(update={"variable_text": measure, "entities": kept or None})
 
 
+def _as_countries(entity: ParsedEntity) -> str | None:
+    """`entity`'s words with the noun of its own side as the noun for countries: "Asian
+    countries" for "Asian borrowers" on the receiving side, "countries in Africa" for "debtors in
+    Africa". Every other word stays, so the resolver finds a set's members only where the words
+    name that set and nothing narrows it: it knows "LDC countries", and no "multilateral
+    countries". A noun that stands before one for countries leaves it alone ("African debtor
+    countries"). None where the words hold no noun of the side or one of the other side, or
+    hold nouns that stand apart ("debtors among poor countries in Africa")."""
+    axis = role_axis_for_text(entity.role_text)
+    tokens = word_tokens(entity.identity)
+    nouns = {
+        i: noun for i, token in enumerate(tokens) if (noun := _class_noun(token.text)) is not None
+    }
+    if (
+        axis not in nouns.values()
+        or not set(nouns.values()) <= {axis, "place"}
+        or max(nouns) - min(nouns) >= len(nouns)
+    ):
+        return None
+    first, last = tokens[min(nouns)], tokens[max(nouns)]
+    if nouns[max(nouns)] == "place":
+        countries = last.text
+    elif role_axis_for_text(last.text) is not None:
+        countries = "country"
+    else:
+        countries = "countries"
+    return entity.identity[: first.start] + countries + entity.identity[last.end :]
+
+
+def _class_noun(word: str) -> RoleAxis | Literal["place"] | None:
+    """The side whose parties the noun `word` names ("borrowers" the destination), "place" for
+    one of `_COUNTRY_NOUNS`, or None for any other word."""
+    folded = word.casefold()
+    return "place" if folded in _COUNTRY_NOUNS else party_nouns_axis([folded])
+
+
+def _names_a_set(resolution: Resolution | None) -> bool:
+    """Whether `resolution` is a set of countries: a group, whichever way its wording reads, or
+    a region whose wording names its members."""
+    return isinstance(resolution, Group) or (
+        isinstance(resolution, Resolved) and resolution.reading == "members"
+    )
+
+
 def _unplaced(entity: ParsedEntity, resolution: Resolution) -> bool:
     """Whether `entity` names a class of parties and no place: the resolver finds nothing
-    for its words, lacks the near match a misspelt place would have, and the words name no
-    whole population of a side (`whole_totals.named_whole`, "official donors")."""
+    for its words, lacks the near match a misspelt place would have, and the words write no
+    place (`entity_guard.writes_place`, "Kenyan borrowers") and name no whole population of a
+    side (`whole_totals.named_whole`, "official donors")."""
     return (
         isinstance(resolution, NotFound)
         and not resolution.near_matches
         and not resolution.removed
         and named_whole(entity.identity, None) is None
+        and not writes_place(entity.identity)
     )
 
 

@@ -541,6 +541,26 @@ def test_the_parser_path_keeps_compared_measures_apart(monkeypatch, query, separ
     assert [[part.separate for part in request.parts] for request in seen] == [separate]
 
 
+@pytest.mark.parametrize("words", ["Kenyan borrowers", "10 countries in Africa"])
+def test_a_class_with_a_place_the_resolver_does_not_know_is_refused_by_its_words(
+    monkeypatch, words
+) -> None:
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": "aid"}],
+        "entities": [
+            {"text": "Germany", "role": "origin"},
+            {"text": words, "role": "destination"},
+        ],
+    }
+    response, _ = _resolve_query(monkeypatch, f"aid from Germany to {words}", reply)
+    (part,) = response.parts
+    assert part.variable_text == "aid"
+    assert part.status == "no_data"
+    assert part.no_data.reason == "entity_not_resolved"
+    assert part.no_data.entity_terms == [words]
+
+
 def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:
     """A one-part parser read hands the fan-out the query's stretches no field claims, as
     the raw-text door does, so a code-pinned part with such words keeps the bind read
