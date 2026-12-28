@@ -89,13 +89,17 @@ def _account_subject(value: str) -> str:
     return value
 
 
+KeyId = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[\x21-\x7e]+$")]
+AccountSubject = Annotated[str, AfterValidator(_account_subject)]
+
+
 class KeyedAccount(BaseModel):
     """What the website says of a key it knows. A limit it does not name is not set."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    key_id: Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[\x21-\x7e]+$")]
-    account: Annotated[str, AfterValidator(_account_subject)]
+    key_id: KeyId
+    account: AccountSubject
     rate_limit: Annotated[int, Field(strict=True, ge=1)] | None = None
     daily_limit: Annotated[int, Field(strict=True, ge=1)] | None = None
     key_daily_limit: Annotated[int, Field(strict=True, ge=1)] | None = None

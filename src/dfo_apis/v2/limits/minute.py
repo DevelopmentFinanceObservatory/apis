@@ -9,8 +9,8 @@ left it answers `429 rate_limited`, with `Retry-After` until a token is back. Th
 whole seconds until the bucket is full again. During a scale-out a caller can briefly pass the
 limit, since every instance keeps separate buckets.
 
-Buckets are keyed by the caller keys (`callers.V2Caller.count_keys`), class and tier. A subject
-that calls in two tiers has the allowance of each, and neither reads the other's bucket. Every
+Buckets are keyed by the caller keys (`callers.V2Caller.count_keys`), class, tier and limit. A
+subject that calls in two tiers has the allowance of each, and neither reads the other's bucket. Every
 anonymous caller the service cannot name by address shares the `unresolved` bucket.
 """
 
@@ -23,7 +23,7 @@ from collections.abc import Callable
 
 from dfo_apis.contract import document
 from dfo_apis.v2.callers import Tier, V2Caller
-from dfo_apis.v2.limits.ledger import Window
+from dfo_apis.v2.limits.ledger import CALL_CLASS, Window, account_limit
 from dfo_apis.v2.problems import ProblemError
 
 _MINUTE_NS = 60 * 10**9
@@ -36,8 +36,13 @@ first. A bucket and its key take about 290 bytes, so the map stays under 15 MiB.
 
 
 def minute_limit(caller: V2Caller, metered_class: str) -> int:
-    """The contract's per-minute limit of `metered_class` for the caller's tier."""
-    return document()["x-limits"][caller.tier.value][metered_class]["minute"]
+    """The per-minute limit of `metered_class` for the caller: the contract's for its tier,
+    raised for an account with a higher limit of its own (`ledger.account_limit`). `call` is
+    the account's own limit, when it has one."""
+    published = document()["x-limits"][caller.tier.value][metered_class]["minute"]
+    if metered_class == CALL_CLASS and caller.keyed is not None:
+        return caller.keyed.rate_limit or published
+    return account_limit(caller, published, window="minute")
 
 
 class RateLimited(ProblemError):
@@ -57,9 +62,9 @@ class MinuteBuckets:
     """Every caller's bucket of every metered class in this instance, at most `max_buckets`.
     `clock` reads integer nanoseconds on a monotonic clock.
 
-    A bucket counts in nanoseconds scaled by its tier's limit, so its key names the tier. So a refill interval of a minute over
-    the limit is exact and the boundary of a full bucket does not depend on the clock's
-    origin."""
+    A bucket counts in nanoseconds scaled by its limit, so its key names the limit. So a refill
+    interval of a minute over the limit is exact and the boundary of a full bucket does not
+    depend on the clock's origin."""
 
     def __init__(
         self,
@@ -69,7 +74,7 @@ class MinuteBuckets:
     ) -> None:
         self._clock = clock
         self.max_buckets = max_buckets
-        self._buckets: OrderedDict[tuple[str, str, Tier], int] = OrderedDict()
+        self._buckets: OrderedDict[tuple[str, str, Tier, int], int] = OrderedDict()
         self._lock = threading.Lock()
 
     def take(self, caller: V2Caller, metered_class: str) -> Window:
@@ -93,9 +98,10 @@ class MinuteBuckets:
     def give_back(self, caller: V2Caller, metered_class: str) -> None:
         """Return a token `take` took to each of the caller's buckets of `metered_class`. A
         bucket that has refilled meanwhile stays full, and an evicted one is full already."""
+        limit = minute_limit(caller, metered_class)
         with self._lock:
             for key in caller.count_keys:
-                bucket = (key, metered_class, caller.tier)
+                bucket = (key, metered_class, caller.tier, limit)
                 # A time already past reads as a full bucket (`_window`), so no token is added
                 # above the limit.
                 if (full_at := self._buckets.get(bucket)) is not None:
@@ -104,7 +110,7 @@ class MinuteBuckets:
     def _window(self, caller: V2Caller, metered_class: str, *, take: bool) -> Window:
         limit = minute_limit(caller, metered_class)
         window = _MINUTE_NS * limit
-        keys = [(key, metered_class, caller.tier) for key in caller.count_keys]
+        keys = [(key, metered_class, caller.tier, limit) for key in caller.count_keys]
         with self._lock:
             now = self._clock() * limit
             # A bucket stores when it is full again, as nanoseconds scaled by its limit.

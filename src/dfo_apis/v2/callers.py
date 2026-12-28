@@ -207,6 +207,8 @@ class V2Caller:
     scopes: frozenset[str] = frozenset()
     token: bool = False
     credential: Credential = Credential.ADDRESS
+    keyed: KeyedAccount | None = None
+    """The account and limits of the API key that proved the caller, when one did."""
 
     @property
     def count_keys(self) -> tuple[str, ...]:
@@ -379,6 +381,7 @@ def _keyed_caller(request: Request, account: KeyedAccount) -> V2Caller:
         scopes=USER_SCOPES,
         token=True,
         credential=Credential.API_KEY,
+        keyed=account,
     )
 
 

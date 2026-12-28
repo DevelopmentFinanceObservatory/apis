@@ -64,7 +64,11 @@ so the cause is `spend_in_flight` with `Retry-After: 5`. Otherwise the share is 
 cause is `spend_share_spent` with `Retry-After` until the window ends. Of several rows that
 refuse a reservation, one whose spent total alone refuses it is reported, with its own window.
 
-A daily count over the tier's limit (`tier_limits`) refuses
+A call made with an API key is also counted in the account's `call` row, and in a row of the key
+when the key has a daily cap (`count_call`). `caller_daily_limit` gives the limits of an account
+whose own daily limit is above the published one.
+
+A daily count over the caller's limit refuses
 `429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
 (`CountExhausted`).
 
@@ -141,6 +145,8 @@ COMPONENT_CLASS = "component"
 CITE_CLASS = "cite"
 TOKENLESS_COMPONENT_CLASS = "component-tokenless"
 FILE_CLASS = "file"
+CALL_CLASS = "call"
+"""Every metered call made with an API key, whatever its own class."""
 _CONTRACT_CLASS = {
     COMPONENT_CLASS: "component_writes",
     TOKENLESS_COMPONENT_CLASS: "component_writes",
@@ -209,6 +215,33 @@ def daily_limit(tier: Tier, metered_class: str) -> int | None:
     return limits.get(allowance(metered_class), {}).get("day")
 
 
+def account_limit(caller: V2Caller, published: int, *, window: str) -> int:
+    """`published`, a limit of the caller's tier, for this caller. An account that may make more
+    calls in `window` (`minute` or `day`) than the published `call` limit has each limit of the
+    window raised in that proportion. One that may make fewer keeps them, and its own `call`
+    limit refuses first."""
+    if caller.keyed is None:
+        return published
+    own = caller.keyed.rate_limit if window == "minute" else caller.keyed.daily_limit
+    default = tier_limits()[caller.tier.value][CALL_CLASS][window]
+    if own is None or own <= default:
+        return published
+    return -(-published * own // default)
+
+
+def caller_daily_limit(caller: V2Caller, metered_class: str) -> int | None:
+    """The daily limit of `metered_class` for `caller`, or `None` when it has none."""
+    published = daily_limit(caller.tier, metered_class)
+    if published is None:
+        return None
+    return account_limit(caller, published, window="day")
+
+
+def key_count_key(key_id: str) -> str:
+    """The caller key of the rows that count one API key, apart from its account's."""
+    return f"key:{key_id}"
+
+
 def component_count_keys(caller: V2Caller, *, cite: bool) -> tuple[tuple[str, str, int], ...]:
     """The daily rows and limits to reserve and persist with a component write attempt."""
     write_class = COMPONENT_CLASS if caller.token else TOKENLESS_COMPONENT_CLASS
@@ -216,7 +249,7 @@ def component_count_keys(caller: V2Caller, *, cite: bool) -> tuple[tuple[str, st
     return tuple(
         (key, metered_class, limit)
         for metered_class in classes
-        if (limit := daily_limit(caller.tier, metered_class)) is not None
+        if (limit := caller_daily_limit(caller, metered_class)) is not None
         for key in caller.count_keys
     )
 
@@ -484,6 +517,31 @@ UPDATE datasets.daily_count AS d
 """
 
 
+_READ_CALLS_SQL = (
+    "SELECT caller_key, count FROM datasets.daily_count"
+    " WHERE caller_key = ANY(%s) AND class = %s AND day = %s AND hour IS NULL"
+)
+# Rows are locked in `_ADD_SQL`'s order.
+_RESET_CALLS_SQL = """
+WITH locked AS (
+    SELECT caller_key, class, day
+      FROM datasets.daily_count
+     WHERE caller_key = ANY(%s) AND class = %s AND day = %s AND hour IS NULL
+     ORDER BY caller_key
+       FOR UPDATE
+)
+UPDATE datasets.daily_count AS d
+   SET count = 0
+  FROM locked
+ WHERE d.caller_key = locked.caller_key AND d.class = locked.class AND d.day = locked.day
+   AND d.hour IS NULL
+"""
+
+
+def _counts_unavailable() -> ProblemError:
+    return ProblemError("upstream_unavailable", detail="The counts could not be read or written.")
+
+
 def reservation_slot(now: datetime) -> int:
     """The reservation slot of `now` (module docstring)."""
     return int(now.timestamp()) // RESERVATION_SLOT_S
@@ -687,6 +745,61 @@ class SpendLedger:
             return False
         return True
 
+    def count_call(self, caller: V2Caller, *, now: datetime | None = None) -> None:
+        """Add one to the account's daily `call` count for a call made with an API key, and to
+        the key's own when it has a daily cap. One statement writes both, so a call either
+        refuses is counted in neither. A count the store cannot write is skipped.
+
+        Raises:
+            CountExhausted: the account's daily limit or the key's cap is used.
+        """
+        keyed = caller.keyed
+        if keyed is None:
+            return
+        now = now or datetime.now(UTC)
+        day = utc_day(now)
+        own = keyed.daily_limit
+        limit = own if own is not None else daily_limit(caller.tier, CALL_CLASS)
+        limits = [(keyed.account, limit)]
+        if keyed.key_daily_limit is not None:
+            limits.append((key_count_key(keyed.key_id), keyed.key_daily_limit))
+        adds = [
+            _Add(caller_key=key, metered_class=CALL_CLASS, day=day, count=1, count_limit=limit)
+            for key, limit in limits
+        ]
+        self._write_count(adds, now, deadline=None)
+
+    def calls_today(
+        self, caller_keys: Sequence[str], *, now: datetime | None = None
+    ) -> dict[str, int]:
+        """The `call` count of each of `caller_keys` that has one on this UTC day.
+
+        Raises:
+            ProblemError: `upstream_unavailable` when the store does not answer.
+        """
+        try:
+            with self._transaction("reading call counts") as tx:
+                rows = tx.fetch_all(_READ_CALLS_SQL, self._call_rows(caller_keys, now))
+        except _StoreFailed:
+            raise _counts_unavailable() from None
+        return {str(row["caller_key"]): _bigint(row, "count") for row in rows}
+
+    def reset_calls(self, caller_keys: Sequence[str], *, now: datetime | None = None) -> None:
+        """Set the `call` count of each of `caller_keys` to zero for this UTC day.
+
+        Raises:
+            ProblemError: `upstream_unavailable` when the store does not answer.
+        """
+        try:
+            with self._transaction("resetting call counts") as tx:
+                tx.execute(_RESET_CALLS_SQL, self._call_rows(caller_keys, now))
+        except _StoreFailed:
+            raise _counts_unavailable() from None
+
+    @staticmethod
+    def _call_rows(caller_keys: Sequence[str], now: datetime | None) -> tuple[object, ...]:
+        return (list(caller_keys), CALL_CLASS, utc_day(now or datetime.now(UTC)))
+
     def _write_count(self, adds: Sequence[_Add], now: datetime, *, deadline: float | None) -> bool:
         """Return `False` if the store skipped the additions.
 
@@ -706,7 +819,7 @@ class SpendLedger:
     def _count_adds(
         self, caller: V2Caller, amount: int, day: date, *, metered_class: str = ANSWER_CLASS
     ) -> list[_Add]:
-        limit = daily_limit(caller.tier, metered_class)
+        limit = caller_daily_limit(caller, metered_class)
         return [
             _Add(
                 caller_key=key,
@@ -831,14 +944,17 @@ class SpendLedger:
                 read = [(add, _read_row(tx, add, slot=slot)) for add in refused]
                 spent = [pair for pair in read if not _in_flight(*pair)]
                 raise _Refused(*(spent or read)[0])
-            # A guest's subject and address share a limit. Report the tighter
-            # window even when neither row admitted the request.
+            # A caller can be counted in two rows, a guest by subject and address and a key
+            # beside its account. Report the row with less left when neither admits the request.
             counts = (
                 (add, _read_row(tx, add, slot=slot))
                 for add in refused
                 if add.metered_class == first.metered_class
             )
-            tightest, used = max(counts, key=lambda pair: _bigint(pair[1] or {}, "count"))
+            tightest, used = min(
+                counts,
+                key=lambda pair: (pair[0].count_limit or 0) - _bigint(pair[1] or {}, "count"),
+            )
             raise _Refused(tightest, used)
 
     def _refusal(self, refused: _Refused, now: datetime, *, share: Share | None) -> ProblemError:
@@ -922,6 +1038,7 @@ def _read_row(tx: Transaction, add: _Add, *, slot: int) -> Mapping[str, object] 
 __all__ = [
     "ANSWER_CLASS",
     "BUILD_CLASS",
+    "CALL_CLASS",
     "CITE_CLASS",
     "CLEANUP_BOUND_S",
     "COMPONENT_CLASS",

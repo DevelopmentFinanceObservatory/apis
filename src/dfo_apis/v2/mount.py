@@ -476,10 +476,18 @@ def build_v2_app(
 
         include_routes(app, graph_router(graph_deps, artifacts=graph_artifacts))
     if serves_components:
-        from dfo_apis.v2.component_accounts import DELETE_ACCOUNT, MOVE_GUEST, account_router
+        from dfo_apis.v2.component_accounts import (
+            DELETE_ACCOUNT,
+            KEY_USAGE,
+            MOVE_GUEST,
+            RESET_KEY_USAGE,
+            account_router,
+        )
         from dfo_apis.v2.components import SAMPLE_PATH, component_sample_router, components_router
 
-        app.state.private_paths = frozenset({SAMPLE_PATH, DELETE_ACCOUNT, MOVE_GUEST})
+        app.state.private_paths = frozenset(
+            {SAMPLE_PATH, DELETE_ACCOUNT, MOVE_GUEST, KEY_USAGE, RESET_KEY_USAGE}
+        )
         include_routes(
             app,
             account_router(presentation=presentation, datasets=cell.get, writes=component_writes),

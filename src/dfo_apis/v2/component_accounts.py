@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import asdict
+from typing import Annotated
 
 from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from dfo_apis.datasets.admission.principals import Grant, Principal, granted_route_class
 from dfo_apis.datasets.runtime.config import PrincipalSource
@@ -17,13 +19,31 @@ from dfo_apis.presentation.components.write import EditConflict, IntentAbandoned
 from dfo_apis.presentation.store.v2_components import SubjectInactive
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.access import valid_subject
+from dfo_apis.v2.api_keys import AccountSubject, KeyId
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.jobs import json_response
+from dfo_apis.v2.limits.ledger import key_count_key
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 
 MOVE_GUEST = "/internal/components/move-guest"
 DELETE_ACCOUNT = "/internal/components/delete-account"
+KEY_USAGE = "/internal/accounts/key-usage"
+RESET_KEY_USAGE = "/internal/accounts/reset-key-usage"
+KEYS_MAX = 500
+"""The keys one usage request names, as many as the website lists on a page."""
+
+
+class _Counted(BaseModel):
+    """The accounts and keys whose calls of the UTC day are read or reset."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    accounts: Annotated[tuple[AccountSubject, ...], Field(max_length=KEYS_MAX)] = ()
+    keys: Annotated[tuple[KeyId, ...], Field(max_length=KEYS_MAX)] = ()
+
+    def caller_keys(self) -> list[str]:
+        return [*self.accounts, *(key_count_key(key) for key in self.keys)]
 
 
 def account_router(
@@ -62,6 +82,31 @@ def account_router(
                 detail="Supply the website user and, for a move, the guest subject.",
             )
         return body
+
+    async def counted(request: Request) -> _Counted:
+        try:
+            return _Counted.model_validate(await read(request))
+        except ValidationError:
+            raise ProblemError(
+                "request_invalid", detail=f"Supply up to {KEYS_MAX} accounts and keys."
+            ) from None
+
+    @router.post(KEY_USAGE, include_in_schema=False)
+    async def key_usage(request: Request) -> Response:
+        asked = await counted(request)
+        used = await asyncio.to_thread(datasets().ledger().calls_today, asked.caller_keys())
+        return json_response(
+            {
+                "accounts": {account: used.get(account, 0) for account in asked.accounts},
+                "keys": {key: used.get(key_count_key(key), 0) for key in asked.keys},
+            }
+        )
+
+    @router.post(RESET_KEY_USAGE, include_in_schema=False)
+    async def reset_key_usage(request: Request) -> Response:
+        asked = await counted(request)
+        await asyncio.to_thread(datasets().ledger().reset_calls, asked.caller_keys())
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     @router.post(DELETE_ACCOUNT, include_in_schema=False)
     async def remove(request: Request) -> Response:
