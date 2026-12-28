@@ -813,7 +813,8 @@ def _decide(
 class FiguresWithheld:
     """The datasets that keep Search from showing the figures of the datasets of a lift, `by` id with
     what each waits for (`v2_versions.WithheldUntil`): every dataset of the same content
-    (`dataset_content`), whether or not a row binds it to the dataset lifted. `other_sources` are
+    (`dataset_content`), such as one in another unit, whether or not a row binds it to the dataset
+    lifted. `other_sources` are
     those of them that read another source than the dataset lifted, whose definition leaves the
     source open. `not_told` are the datasets of the lift whose content could not be worked out. One with no stored definition is
     left to the others of the lift, and named where none of them has one."""

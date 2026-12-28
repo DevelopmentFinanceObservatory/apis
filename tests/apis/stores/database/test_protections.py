@@ -149,7 +149,7 @@ _BY_STATEMENT = {
         "datasets/serving/reads/serve.py": {"record_version"},
         "datasets/versions/manifests/manifest.py": {"record_version"},
     },
-    "withdrawn_contents": {
+    "withdrawn_contents_in_every_unit": {
         "datasets/serving/builds/takedown.py": {"read_withdrawn_datasets"},
     },
     "withdrawn_rows_in_api": {
@@ -189,6 +189,10 @@ _BY_STATEMENT = {
 }
 """The same for each protection a `HONOURS` line states. An image states it only when it has every
 one of these."""
+
+_CONTAINED = {"withdrawn_contents": "withdrawn_contents_in_every_unit"}
+"""A stated protection that no check asks for, by the stronger one that a check does. Its line stays,
+since a forward deploy is refused when the target drops a protection the serving image states."""
 
 
 def _strings(node: ast.AST) -> list[str]:
@@ -285,4 +289,7 @@ def test_every_read_of_a_marker_is_known_to_the_rollback_check():
         *migrate.migration_manifest(),
         *migrate.migration_manifest(presentation_migrate.MIGRATIONS_DIR),
     }
-    assert set().union(*stating.values()) == triggers - files == _BY_STATEMENT.keys()
+    stated = set().union(*stating.values())
+    assert stated - _CONTAINED.keys() == triggers - files == _BY_STATEMENT.keys()
+    assert _CONTAINED.keys() <= stated
+    assert {*_CONTAINED.values()} <= triggers

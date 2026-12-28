@@ -219,6 +219,13 @@ def test_a_scoped_call_reserves_before_sending_and_settles_with_thinking_tokens(
     assert events[2] == ("settle", actual)
     assert (scope.spent_micros, scope.open_micros) == (actual, 0)
     assert scope.reserved_micros == events[0][1] > actual
+    assert scope.log_fields() == {
+        "model_calls": 1,
+        "uncounted_calls": 0,
+        "input_tokens": 100,
+        "output_tokens": 50,
+        "model_cost_micros": actual,
+    }
 
 
 @pytest.mark.parametrize("model", ["gemini-3.5-flash-lite", "gemini-unlisted-row"])
@@ -258,6 +265,9 @@ def test_a_cut_answer_or_a_failure_after_sending_is_charged_its_full_reservation
     assert [name for name, _ in events] == ["reserve", "send"]
     assert ledger.spent == [True]
     assert scope.open_micros == scope.reserved_micros > 0
+    line = scope.log_fields()
+    assert (line["model_calls"], line["uncounted_calls"]) == (1, 1)
+    assert line["model_cost_micros"] == scope.reserved_micros
 
 
 @pytest.mark.parametrize(
@@ -275,6 +285,7 @@ def test_a_reply_without_both_token_counts_settles_unmeasured_to_its_reservation
     reserved = scope.reserved_micros
     assert events == [("reserve", reserved), ("send", _MODEL), ("settle", reserved)]
     assert (scope.spent_micros, scope.open_micros) == (reserved, 0)
+    assert (scope.log_fields()["model_calls"], scope.log_fields()["uncounted_calls"]) == (1, 1)
 
 
 def test_a_call_that_fails_before_its_headers_are_sent_releases_its_reservation(monkeypatch):
@@ -286,6 +297,7 @@ def test_a_call_that_fails_before_its_headers_are_sent_releases_its_reservation(
 
     assert events[1:] == [("send", _MODEL), ("settle", 0)]
     assert (scope.open_micros, scope.spent_micros) == (0, 0)
+    assert set(scope.log_fields().values()) == {0}
 
 
 def test_an_unpriced_model_refuses_with_model_unavailable_and_records_it(monkeypatch):

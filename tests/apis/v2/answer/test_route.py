@@ -609,6 +609,26 @@ def test_the_offline_engine_answers_the_same_on_both_transports():
     assert ledger.counted == []
 
 
+def test_each_answers_request_line_states_its_model_use(caplog):
+    """Each transport's line has its own answer's calls and cost, and only a stream times its
+    first part."""
+    caplog.set_level("INFO", logger="dfo_apis.v2.mount")
+    with _pinned_date():
+        _both(
+            _app(_services(Definitions(), Ledger()), _cell(llm=_SpendingBank())),
+            {"question": RECORDED_QUESTIONS["agricultural-land-kenya"]},
+        )
+    buffered, streamed = (
+        getattr(r, JSON_FIELDS_ATTR) for r in caplog.records if r.getMessage() == "v2_request"
+    )
+    assert buffered["model_calls"] == streamed["model_calls"] > 0
+    assert buffered["model_cost_micros"] == streamed["model_cost_micros"] > 0
+    assert buffered["cache"] == "inactive"
+    assert buffered["first_part_ms"] is None
+    assert 0 <= streamed["first_part_ms"] <= streamed["duration_ms"]
+    assert 0 < buffered["first_byte_ms"] <= buffered["duration_ms"]
+
+
 def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
     """A recorded answer whose second part names an id its first does not, the ids of its
     first part, and the ids only its second part names."""

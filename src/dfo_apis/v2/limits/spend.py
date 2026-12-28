@@ -178,6 +178,13 @@ class RequestSpend:
         self.spent_micros = 0
         self.open_micros = 0
         self.overshoot_micros = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+        # Settled model calls, those of them whose reply lacked its token counts, and draws not
+        # yet settled.
+        self._settled_calls = 0
+        self._unmeasured_calls = 0
+        self._open_draws = 0
         self.ledger_reservations = 0
         self.refusal: ProblemError | None = None
         self.skipped_settles = 0
@@ -328,6 +335,7 @@ class RequestSpend:
             self._free_micros -= amount
         self.reserved_micros += amount
         self.open_micros += amount
+        self._open_draws += 1
         return SpendHold(
             model=model,
             max_output_tokens=limit,
@@ -478,7 +486,12 @@ class RequestSpend:
                 },
             )
         self.open_micros -= drawn
+        self._open_draws -= 1
         self.spent_micros += actual
+        self.input_tokens += input_tokens
+        self.output_tokens += output_tokens
+        self._settled_calls += calls + unmeasured
+        self._unmeasured_calls += unmeasured
         if held.reservation is not None:
             await self._settle_in_ledger(held.reservation, actual)
             return
@@ -486,6 +499,18 @@ class RequestSpend:
         self._charged_micros += charged
         if not self._closed:
             self._free_micros += drawn - charged
+
+    def log_fields(self) -> dict[str, int]:
+        """The answer's model use so far, for the request's log line. A draw not settled counts
+        as one call at its full draw: a call in flight, or one sent whose outcome is unknown.
+        `uncounted_calls` are the calls whose tokens the token sums leave out."""
+        return {
+            "model_calls": self._settled_calls + self._open_draws,
+            "uncounted_calls": self._unmeasured_calls + self._open_draws,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "model_cost_micros": self.spent_micros + self.open_micros,
+        }
 
     async def close(self) -> None:
         """Settle the answer's ledger reservations once, to what its calls were charged: each

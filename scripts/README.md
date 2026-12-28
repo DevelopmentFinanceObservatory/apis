@@ -351,6 +351,16 @@ Needs `SEARCH_GRAPH_BASE` (defaults to dfo-dev); no `GEMINI_API_KEY` needed.
 
 By hand, when auditing how representative the offline fixture snapshot's unresolved-arc rate is of the live graph.
 
+## `v2_answer_cost.sql`
+
+Reads the last 7 days of `v2_request` lines and returns, by day, the speed, model calls, tokens, cache hits and cost of `/v2/search/resolve` answers. `model_cost_micros` prices each call by the table in `dfo_apis.v2.limits.prices`. A call whose tokens no reply counted is charged its full reservation, and `with_uncounted_calls` says how many answers have one.
+
+```bash
+bq query --project_id="$PROJECT_ID" --use_legacy_sql=false < scripts/v2_answer_cost.sql
+```
+
+Needs read access to the project's linked log dataset, `dfo_logs`, whose log sink must admit `v2_request`.
+
 ## `v1_wire_gate.py`
 
 Proves the v1 wire is unchanged at default settings, apart from those `v1_wire_gate_data/env` sets, between a base tree and a head tree: the static wire (OpenAPI, routes including hidden ones and the worker app, middleware order, code registries, every settings model at the gate environment) and offline replays of recorded Search, Datasets, Presentation and Graph requests. It fails on any difference that `v1_wire_gate_data/differences.json` does not name with both values.
