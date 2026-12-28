@@ -1,0 +1,73 @@
+name: V2 breaking changes
+
+# Compares the /v2 contract with the last release, or with the target branch until `main` holds
+# the contract. While the service document's stability reads preview, a breaking change is a
+# warning. When it reads stable, set FAIL_ON_BREAKING to "true" and require this check.
+on:
+  pull_request:
+    paths:
+      - contract/v2/**
+      - .github/workflows/v2-breaking-changes.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-breaking-changes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  v2-breaking-changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FAIL_ON_BREAKING: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find the contract to compare with
+        env:
+          TARGET: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          for branch in main "$TARGET"; do
+            git fetch --no-tags --depth=1 origin "+refs/heads/$branch:refs/remotes/origin/$branch"
+            if git cat-file -e "origin/$branch:contract/v2/openapi.yaml" 2>/dev/null; then
+              git show "origin/$branch:contract/v2/openapi.yaml" > "$RUNNER_TEMP/base.yaml"
+              echo "Comparing with $branch at $(git rev-parse "origin/$branch")"
+              exit 0
+            fi
+          done
+          echo "::error title=v2 breaking changes::neither main nor $TARGET holds contract/v2/openapi.yaml"
+          exit 1
+
+      - name: Check that a removed member is reported
+        run: |
+          set -euo pipefail
+          sed '0,/^    Dataset:$/b; 0,/^      properties:$/s//      properties:\n        removed_member: { type: string }/' \
+            contract/v2/openapi.yaml > "$RUNNER_TEMP/with-member.yaml"
+          status=0
+          report="$(contract/v2/check_breaking.sh "$RUNNER_TEMP/with-member.yaml")" || status=$?
+          echo "$report"
+          [[ "$status" == 1 && "$report" == *removed_member* ]]
+
+      - name: Compare the contracts
+        run: |
+          set -euo pipefail
+          status=0
+          report="$(contract/v2/check_breaking.sh "$RUNNER_TEMP/base.yaml")" || status=$?
+          {
+            echo "## Changes to the /v2 contract"
+            echo
+            echo "<pre>"
+            echo "$report"
+            echo "</pre>"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$status" == 1 ]]; then
+            echo "::warning title=v2 breaking changes::this change breaks clients of /v2; the job summary lists how"
+            [[ "$FAIL_ON_BREAKING" != true ]]
+          else
+            exit "$status"
+          fi
