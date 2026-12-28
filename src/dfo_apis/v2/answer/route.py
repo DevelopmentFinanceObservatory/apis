@@ -140,7 +140,10 @@ from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.executor import holding_threads
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from dfo_data_tools.platform.telemetry.cloud_logging import log_event
+from dfo_data_tools.platform.telemetry.cloud_logging import (
+    log_event,
+    withholding_exception_messages,
+)
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.core import (
     RequestBudget,
@@ -682,7 +685,7 @@ class _Run:
         line: contextlib.AbstractAsyncContextManager[None],
     ) -> None:
         # The failure is queued for the response and read by `line`, which records it.
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(Exception), withholding_exception_messages():
             async with line:
                 try:
                     with holding_threads(permit.hold):

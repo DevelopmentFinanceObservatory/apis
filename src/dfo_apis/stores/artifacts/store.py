@@ -89,7 +89,7 @@ executes under holds a delete grant on either bucket."""
 
 class Tier(StrEnum):
     """The two buckets this deployment writes artefacts to.
-    `dev-fin-observatory-datasets-working` (`working`) has a 30-day age-based deletion rule.
+    `dev-fin-observatory-datasets-working` (`working`) has a 31-day age-based deletion rule.
     `dev-fin-observatory-datasets-pinned` (`pinned`) has 90-day soft-delete retention
     and no expiry rule. Both use uniform bucket-level access without per-object ACLs.
     """

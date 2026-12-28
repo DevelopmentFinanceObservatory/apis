@@ -369,7 +369,8 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
         dataset_id=dataset, rows_sha256=str(version.facts["rows_sha256"])
     )
     _assert_facts(version, objects, store)
-    assert version.expires_at == _working_expiry(version)
+    # The files outlast the version's whole life, so their age cuts nothing off it.
+    assert version.expires_at == _working_expiry(version) == version.built_at + VERSION_LIFETIME
     assert version.read_at == job.claimed_at
     assert version.release
     with store.transaction() as tx:
@@ -899,8 +900,8 @@ def test_a_refused_head_move_and_the_daily_delete_take_the_version_rows_first(
 def test_a_version_whose_files_were_registered_long_ago_expires_before_the_bucket_deletes_them(
     store, jobs
 ):
-    """The build registered its file names 29 days before it publishes: the working bucket's
-    lifecycle deletes the objects 30 days after their creation, so the version expires a run's
+    """The build registered its file names 30 days before it publishes: the working bucket's
+    lifecycle deletes the objects 31 days after their creation, so the version expires a run's
     deadline before that, within one day, rather than `VERSION_LIFETIME` on."""
     dataset = register_definition(build_deps(store))
     job = _claimed(jobs, dataset)
@@ -909,7 +910,7 @@ def test_a_version_whose_files_were_registered_long_ago_expires_before_the_bucke
     with store.transaction() as tx:
         assert isinstance(write_grants.register(tx, version_id, "working", [name]), WriteGrant)
     _sql(
-        "UPDATE datasets.version_write SET registered_at = now() - interval '29 days' "
+        "UPDATE datasets.version_write SET registered_at = now() - interval '30 days' "
         "WHERE version_id = %s",
         version_id,
     )
