@@ -1933,6 +1933,69 @@ def test_a_short_head_is_served_at_once_whatever_its_repair_meets(
     assert rig.tasks.queues == ["background"] * queued
 
 
+_DOWN = GraphReadError("the graph is down")
+
+
+@pytest.mark.parametrize(
+    ("stale", "failure", "kept"),
+    [
+        pytest.param("window", _DOWN, True, id="window"),
+        pytest.param("window", RuntimeError("a fault of the build"), False, id="own-fault"),
+        pytest.param("marked", _DOWN, False, id="marked"),
+        pytest.param("expired", _DOWN, False, id="expired"),
+    ],
+)
+@pytest.mark.parametrize("fails", ["estimate", "build"])
+def test_a_source_that_is_down_leaves_the_stored_figures_with_a_warning(
+    store, tmp_path, monkeypatch, stale, failure, kept, fails
+):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql(
+        "UPDATE datasets.v2_dataset SET head_read_at = t.at, head_sources_read_at = t.at, "
+        "head_activation_read_at = t.at FROM (SELECT timestamptz '2026-01-02 12:00Z' AS at) AS t"
+    )
+    if stale == "marked":
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+    if stale == "expired":
+        _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute'")
+    warned = [("not_refreshed", "Not checked for newer data since 2026-01-02.")]
+
+    def warnings(response) -> list[tuple[str, str]]:
+        return [
+            (each["code"], each["detail"])
+            for each in response.json().get("warnings", ())
+            if each["code"] == "not_refreshed"
+        ]
+
+    with monkeypatch.context() as down:
+        if fails == "estimate":
+            down.setattr(builds, "tree_estimate", _refuse(failure))
+        else:
+            down.setattr(v2_jobs, "build_and_publish", _refuse(failure))
+        if not kept and fails == "estimate" and isinstance(failure, RuntimeError):
+            with pytest.raises(RuntimeError):
+                rig.post()
+            return
+        first = rig.post()
+        if not kept:
+            assert first.status_code >= 500
+            return
+        again = rig.post()
+
+    assert [(r.is_success, r.json()["id"], warnings(r)) for r in (first, again)] == [
+        (True, cv, warned)
+    ] * 2
+    assert not schema_errors("VersionFacts", first.json())
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [
+        (1 if fails == "estimate" else 2,)
+    ]
+
+    _sql("UPDATE datasets.v2_dataset SET head_kept_at = now() - interval '16 minutes'")
+    refreshed = rig.post()
+    assert (refreshed.status_code, warnings(refreshed)) == (201, [])
+
+
 def _block(dataset_id: str) -> None:
     _sql(
         "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "

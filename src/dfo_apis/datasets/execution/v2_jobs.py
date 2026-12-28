@@ -30,7 +30,8 @@ definition the build core cannot read (`DefinitionNotBuildable`) with its `422`,
 derived build whose data a step refuses (`AnalysisRefused`) with that refusal's `422`
 (`step_refused_problem`), and an unclassified failure, or a step the engine calls invalid
 (`op_spec_invalid`), with `internal_error`. A build that fails while it repairs a head whose
-own build could not read the full list of places completes with that head's version in place of
+own build could not read the full list of places, or that fails because a source is down
+(`source_down`) while newer data are due, completes with that head's version in place of
 failing (`publication.keep_after_failure`). An attempt that lost its job stops at its next
 chunk and writes nothing more. An inline attempt whose request stopped waiting for it
 (`InlineStop`) stops at its next chunk too, and hands its job to the worker in place of
@@ -827,9 +828,17 @@ def _run_build(
         _dispatch_left(outcome, services=services)
 
 
+def source_down(exc: Exception) -> bool:
+    """Whether `exc` says that a source a build reads failed or did not answer in time."""
+    with bound_registry_endpoint("datasets.mint"):
+        spec = classify_definition_exception(exc)
+    return spec is not None and spec.code in ("upstream_error", "timeout")
+
+
 def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
     """Whether the job completed with the dataset's stored version after its build raised
-    `exc`, as one that repairs a head's place scope does (`publication.keep_after_failure`). A
+    `exc`, as one that repairs a head's place scope does, and one whose source is down
+    (`publication.keep_after_failure`). A
     failure to record that is logged, and the job then fails with `exc`'s problem."""
     release = bound_release_or_none()
     try:
@@ -837,6 +846,7 @@ def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
             services.store,
             job=job,
             serving=None if release is None else ServingRelease.of(release),
+            source_down=source_down(exc),
         )
     except Exception:
         logger.exception("Datasets job %r: keeping the head after a failed build raised", job.id)
@@ -844,7 +854,7 @@ def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
     if kept is None:
         return False
     logger.warning(
-        "Datasets job %r: attempt %d failed; the head %s, whose places are short too, stays (%s old)",
+        "Datasets job %r: attempt %d failed; the head %s stays (%s old)",
         job.id,
         job.attempt_count,
         kept.version_id,
@@ -2161,6 +2171,7 @@ __all__ = [
     "resolve_build_requests",
     "run_build_job",
     "run_file_job",
+    "source_down",
     "tree_estimate",
     "wait_over",
 ]
