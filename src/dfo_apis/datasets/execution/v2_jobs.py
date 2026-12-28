@@ -563,7 +563,7 @@ def _logging_phases(job: Job, *, inline: bool) -> Generator[None]:
     """Time the phases of `job`'s attempt (`timings.phase`) and log one `JOB_PHASE` line for each
     as it ends: `queued` on a first attempt, the wait from the submission to the claim, then each
     named phase, then `total`. Phases can overlap or nest, so only `total` is the attempt's time.
-    The build of an input that runs in a derived job's slot logs its own lines, and is part of the
+    An input built in a derived job's slot logs lines under the input's job, and is part of the
     derived job's `inputs`. The `total` line also has the attempt's counts, such as
     `sdmx_requests`. An `inline` attempt adds its phases and counts to its request's timings too."""
     request_timings = timings.current.get() if inline else None
