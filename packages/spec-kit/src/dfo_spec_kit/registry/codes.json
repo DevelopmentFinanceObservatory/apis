@@ -9379,7 +9379,7 @@
           "http_status": 403
         }
       ],
-      "lifecycle": "active"
+      "lifecycle": "retired"
     },
     {
       "code": "share_not_convertible",

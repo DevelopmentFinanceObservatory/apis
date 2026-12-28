@@ -584,10 +584,6 @@
       "action": "fix_request"
     },
     {
-      "code": "share_import_not_permitted",
-      "action": "request_scope"
-    },
-    {
       "code": "share_not_convertible",
       "action": "fix_request"
     },

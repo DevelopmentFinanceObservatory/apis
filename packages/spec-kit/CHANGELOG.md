@@ -183,6 +183,7 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The registry schema and its README include endpoint `search.catalogue` (`GET /api/search/catalogue`), and `registries/codes.json` maps `request_invalid` (400) and `service_unavailable` (503) to it.
 - `timeout` (504) maps to `graph.node`, `graph.nodes`, `graph.members`, `graph.documentation` and `graph.resolve`, whose routes answer it for a graph read that passes the route's deadline.
 - Refusal codes `compare_no_key_matched` and `sum_of_no_key_matched` gain an `mcp.tools` mapping on the `mcp_refusal` channel in `registries/codes.json` and its bundled mirror, beside their `datasets.analysis` mapping at 422, as `quotient_of_no_key_matched` has, so an MCP server can write them in a tool result.
+- `share_import_not_permitted` is retired in `registries/codes.json` and its bundled mirror: the share import route is removed, so nothing raises it. Its `presentation.shares` mapping stays, and the client contract drops its `actions.json` row.
 - `entities_unbound` is retired in `registries/codes.json` and its bundled
   mirror: a mint that binds no entity reads each unbound role as the total
   over its members, so nothing raises it. Its Datasets mappings stay, and the
