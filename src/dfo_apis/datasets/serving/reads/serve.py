@@ -80,6 +80,7 @@ from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.frames.withheld import checked_rows, refused_rows
 from dfo_apis.datasets.identities.adapter import (
     composite_components,
     family_basis,
@@ -152,7 +153,9 @@ from dfo_apis.stores.artifacts.errors import ArtifactStoreError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database.withheld_rows import RowsChecked, WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import (
+    BuildBlocked,
     ManifestFacts,
     Revocation,
     SnapshotRevoked,
@@ -287,6 +290,7 @@ class _BuildFacts:
     inventory: tuple[InventoryEntry, ...]
     reporter_policy_key: str
     read_at: datetime
+    rows_checked: RowsChecked
 
 
 @dataclass(frozen=True)
@@ -310,7 +314,8 @@ class BuiltVersion(_BuildFacts):
     observation groups the `latest` read served while the build had them, so no served table outlives
     the build. `read_at` is when the build began reading its sources, by the store's clock
     (`VersionRecordWriter.refuse_blocked`), which a takedown's block is
-    compared with when the version and the run are recorded (`VersionWrite.read_at`).
+    compared with when the version and the run are recorded (`VersionWrite.read_at`), and
+    `rows_checked` what the build compared its rows with (`VersionWrite.rows_checked`).
     """
 
     output_profile: MeasuredProfile
@@ -765,6 +770,7 @@ def build_version(
     deps: ServeDeps,
     ceiling: int,
     read_at: datetime,
+    withheld: Mapping[WithheldRows, BuildBlocked],
     precomputed_probe: CollectionFacetProbe | None = None,
     coverage_index: CoverageIndex | None = None,
     progress: RowProgress | None = None,
@@ -803,7 +809,12 @@ def build_version(
     to adds `unit_not_as_stated` (`_unit_warnings`). Then the statistics are stored, both through a
     `deferred` view of the artefact store, whose inventory rows the caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
-    is checked before either write.
+    is checked before either write. A build that read source rows an operator named is refused
+    before both (`refused_rows`). `withheld` is those rows, each with its refusal, read before the
+    build takes its reservation (`VersionRecordWriter.withheld_rows`).
+
+    Raises:
+        BuildBlocked: The build read such rows.
     """
     materialised = materialise_definition(
         stored=stored,
@@ -817,6 +828,15 @@ def build_version(
     result = materialised.result
     un_blocked = materialised.un_blocked
     runs = materialised.component_runs
+    if withheld:
+        read = refused_rows(
+            (chunk.table for chunk in result.frame_chunks()),
+            withheld,
+            trace=result.trace,
+            index=deps.code_index,
+        )
+        if read is not None:
+            raise withheld[read]
     record_elapsed("profile", result.output_profile_seconds)
     # Beside the SDMX rows the fetch read (`sdmx_rows`), so the timings line states how many of
     # the rows a build fetched it kept.
@@ -864,6 +884,7 @@ def build_version(
         inventory=tuple(batch.entries),
         reporter_policy_key=reporters.policy_key,
         read_at=read_at,
+        rows_checked=checked_rows(withheld, [result.output_profile.stat_vars]),
     )
 
 
@@ -1097,6 +1118,8 @@ def serve_definition(
             (`Dependencies.scope_unsettled`) and `keep_head`, asked only then, says the head
             stays. No version or run is recorded.
     """
+    # The reservation below allows no transaction while it is held.
+    withheld = deps.version_writer.withheld_rows(read_at=read_at)
     with bounded_materialise_slot(
         deps.materialise_ledger,
         charge=pricing.build(deps.settings.materialise_build_charge_bytes),
@@ -1109,6 +1132,7 @@ def serve_definition(
             deps=deps,
             ceiling=ceiling if ceiling is not None else deps.ceiling,
             read_at=read_at,
+            withheld=withheld,
             precomputed_probe=precomputed_probe,
             coverage_index=coverage_index,
             progress=progress,
@@ -1281,6 +1305,7 @@ def record_version(
                 ),
                 judged_built_at=None if described.judged is None else described.judged.built_at,
                 read_at=built.read_at,
+                rows_checked=built.rows_checked,
             ),
             trace_id=trace_id,
         )

@@ -371,6 +371,7 @@ jobs:
             tests/apis/v2/test_stored_files_live.py \
             tests/apis/v2/test_record_operations_live.py \
             tests/apis/datasets/serving/builds/test_dataset_block_live.py \
+            tests/apis/datasets/serving/builds/test_withheld_rows_live.py \
             tests/apis/datasets/serving/builds/test_takedown_closure_live.py \
             tests/apis/datasets/serving/builds/test_reissue_live.py \
             tests/apis/datasets/serving/builds/test_takedown_lift_live.py \

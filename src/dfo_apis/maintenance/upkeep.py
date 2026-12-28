@@ -2322,8 +2322,8 @@ _FIGURES_HIDDEN = (
 _BLOCK_LIMITS = (
     "a block stops new versions of the datasets named and of those derived from them. While the "
     "graph still has the figures, a new question can reach them in another dataset, with another "
-    "period or set of places. Correct the graph first, and take down each version listed that "
-    "has them. A dataset with no stored version is not blocked, and neither is an old id that "
+    "period or set of places. Name the wrong rows with `admin withhold-rows`, or correct the graph "
+    "first, and take down each version listed that has them. A dataset with no stored version is not blocked, and neither is an old id that "
     "neither the id map nor a stored alias binds to a blocked dataset"
 )
 

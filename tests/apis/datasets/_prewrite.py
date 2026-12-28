@@ -62,6 +62,7 @@ def prewrite(
         deps=deps,
         ceiling=DEFAULT_SYNC_CEILING_ROWS,
         read_at=utc_now(),
+        withheld={},
         precomputed_probe=precomputed_probe,
     )
     return describe_version(built, stored=stored, requests=requests, deps=deps, documented=False)

@@ -364,6 +364,11 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1039_v2_version_facts_form.sql"): RollbackApproval(
         "b751b661e0dab5a5f1dbda05eb8086fedd9f1c024e58ba2e4ebc61a312bdea54"
     ),
+    # A new table the prior image never names. It compares no source row with those named there, so it
+    # publishes them in any dataset that no block covers, which `withheld_rows_present` refuses.
+    (_BOOKKEEPING_TABLE, "1040_v2_withheld_rows.sql"): RollbackApproval(
+        "f8197906dab8af67e63aeaf1d900acbbf8634798e7404a50e747924a82c15772"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"
@@ -624,6 +629,15 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             ") AS withheld GROUP BY dataset_id ORDER BY dataset_id",
             created_by="1029_v2_dataset_block.sql",
         ),
+        # The earlier image compares no source row, so it would publish the withdrawn figures in every
+        # dataset with another year or place. Rows whose blocks are all lifted refuse nothing.
+        StateCheck(
+            "withheld_rows_present",
+            "1040_v2_withheld_rows.sql",
+            "SELECT count(*) FROM datasets.withheld_rows w WHERE EXISTS "
+            "(SELECT 1 FROM datasets.dataset_block b "
+            "WHERE b.version_id = w.version_id AND b.lifted_at IS NULL)",
+        ),
         # A stored share holds the numbers of the cards it shows. An image without the code that
         # hides them serves them after their version is taken down. The shares are
         # in the Presentation database, so any takedown counts, whether or not a share shows it.
@@ -780,6 +794,7 @@ NEVER_OVERRIDE: dict[str, int] = {
     "dataset_blocks_in_api_present": 44,
     "api_row_withdrawals_present": 45,
     "withheld_contents_present": 46,
+    "withheld_rows_present": 47,
 }
 """Each code no override passes, and `verify-compatible`'s exit status when it refuses."""
 

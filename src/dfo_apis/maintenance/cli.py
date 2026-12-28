@@ -215,6 +215,19 @@ DFO_TAKEDOWN_COMPONENTS on. An id closed for its rows by the takedown of a versi
 dataset is freed by a lift of that dataset. A dataset with nothing to lift or free exits 1, as does a `--reissue` of a version that no
 takedown of the dataset keeps closed.
 
+`admin withhold-rows cv_... (--rows ROWS... | --clear) --by NAME [--apply]` runs by hand after a
+takedown (`dfo_apis.maintenance.withhold_rows`). A block stops the builds of what the dataset holds,
+and a question with another place or year reads the same wrong source row in another dataset. Each
+`--rows` names such rows, as `variable=ID;nodes=ID+ID;periods=FIRST..LAST;source=ID`, of which only
+`variable` is required: a row matches when it has every one of the `nodes`, in any place or code
+column, and a period in the range. No build that reads one publishes, on `/v2` or `/api`, whatever
+its dataset, and neither does a calculation over a stored version that has one. It answers the
+`410` of the version taken down. This holds while a block of the version stands, so `admin
+lift-block` ends it. A run replaces all the rows named for the version before, and `--clear` names
+none. Its `datasets_rows_withheld` line, or `datasets_rows_withhold_planned` without `--apply`, has
+`variables_not_read` and `sources_not_read`, those the version's own record does not name. A version
+with no block that stands exits 1.
+
 `admin list-excluded-versions` runs by hand, once an exclusion of the origin registry is deployed
 and before the takedowns (`dfo_apis.maintenance.excluded_versions`). It writes nothing to a store
 and reads no graph. It judges every stored version of `/v2` and `/api` and writes one
@@ -1353,6 +1366,7 @@ from dfo_apis.maintenance.upkeep import (
     takedown_command,
     withdraw_component_command,
 )
+from dfo_apis.maintenance.withhold_rows import named_rows, withhold_rows_command
 from dfo_apis.presentation.store.v2_component_reads import COMPONENT_ID
 from dfo_apis.stores.database.same_data import SEARCH_LIMIT
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
@@ -1663,6 +1677,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     lift.add_argument("--apply", action="store_true", help="lift it; without this, a dry run")
     lift.set_defaults(run=lift_block_command)
+    withhold = admin_tasks.add_parser(
+        "withhold-rows", help="name the wrong source rows of a version taken down"
+    )
+    withhold.add_argument("version", type=_version_id, metavar="cv_...")
+    named = withhold.add_mutually_exclusive_group(required=True)
+    named.add_argument(
+        "--rows",
+        action="append",
+        default=[],
+        type=named_rows,
+        metavar="variable=ID;nodes=ID+ID;periods=FIRST..LAST;source=ID",
+        help="rows that no build may read; repeat it for each, since a run replaces them all",
+    )
+    named.add_argument("--clear", action="store_true", help="name none")
+    withhold.add_argument("--by", required=True, type=_words)
+    withhold.add_argument("--apply", action="store_true", help="store it; without this, a dry run")
+    withhold.set_defaults(run=withhold_rows_command)
     withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")
     withdraw.add_argument("--reason", required=True)

@@ -80,9 +80,10 @@ from dfo_apis.datasets.serving.reads.other_amounts import names_read
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
+from dfo_apis.maintenance.withhold_rows import named_rows
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.search.models.request import RawTextInput, ResolveRequest
-from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
+from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions, withheld_rows
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -258,6 +259,39 @@ def _build(rig, dataset_id: str, rebuild: str | None = None):
 
 def _rank(source: str, name: str = "top") -> dict:
     return {"as": name, "op": "rank", "input": source, "by": "value"}
+
+
+def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig):
+    """The input was stored before the row was named, and no takedown reached it."""
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    [(variable,)] = _sql(
+        "SELECT v.manifest #>> '{trace,resolved_stat_vars,0,ref}' FROM datasets.v2_version v"
+    )
+    taken_down = "cv_" + "7" * 32
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        "spec_" + "7" * 32,
+        taken_down,
+    )
+    sound = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid", "sound")]})
+    _withhold(rig, taken_down, variable, nodes="country/ZZZ")
+    allowed = _build(rig, sound)
+    _withhold(rig, taken_down, variable)
+
+    refused = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]}))
+
+    assert allowed.status_code == 201, allowed.text
+    assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+    assert taken_down in refused.json()["detail"]
+
+
+def _withhold(rig, version_id: str, variable: str, **parts: str) -> None:
+    value = ";".join([f"variable={variable}", *(f"{name}={each}" for name, each in parts.items())])
+    with rig.store.transaction() as tx:
+        v2_versions.lock_retention(tx, exclusive=True)
+        withheld_rows.replace_rows(tx, version_id, [named_rows(value).of(version_id)], set_by="ops")
 
 
 @pytest.mark.parametrize("legacy", [False, True], ids=["public", "legacy"])

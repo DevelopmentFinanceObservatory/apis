@@ -147,10 +147,17 @@ from dfo_apis.datasets.wire.records.versions import (
 from dfo_apis.datasets.wire.warnings import with_rebuilt_warnings
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
-from dfo_apis.stores.database import dataset_blocks, takedown_causes, v2_versions, withdrawals
+from dfo_apis.stores.database import (
+    dataset_blocks,
+    takedown_causes,
+    v2_versions,
+    withdrawals,
+    withheld_rows,
+)
 from dfo_apis.stores.database.pinned_map import withdrawn_references
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.takedown_causes import pair_name
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     VERSION_FACT_COLUMNS,
@@ -514,6 +521,18 @@ def refuse_blocked_build(
             content_version=block.version_id,
             reason=dataset_blocks.takedown_reason(tx, block),
         )
+
+
+def _rows_blocked(tx: Transaction, rows: WithheldRows) -> BuildBlocked:
+    """The refusal of a build that read `rows`, naming the version taken down that showed them."""
+    block = dataset_blocks.block_of_version(tx, rows.version_id)
+    # Rows count only while a block of their version refuses builds.
+    assert block is not None
+    return BuildBlocked(
+        id=block.dataset_id,
+        content_version=block.version_id,
+        reason=dataset_blocks.takedown_reason(tx, block),
+    )
 
 
 def _withdrawal_of_rows(tx: Transaction, record: VersionRecord) -> SnapshotRevoked | None:
@@ -1166,6 +1185,18 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
+    def withheld_rows(self, *, read_at: datetime) -> Mapping[WithheldRows, BuildBlocked]:
+        try:
+            with self._store.transaction() as tx:
+                return {
+                    each: _rows_blocked(tx, each)
+                    for each in withheld_rows.refusing(tx, read_at=read_at)
+                }
+        except Exception as exc:
+            failure = f"reading the withheld source rows failed: {safe_diagnostics(exc)}"
+            sqlstate = extract_sqlstate(exc)
+        raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         now = self._now()
         record = write.record
@@ -1178,6 +1209,9 @@ class LiveVersionRecordWriter:
                 refuse_blocked_build(
                     tx, record.subject_id, read_at=write.read_at, facts=record.facts
                 )
+                since = withheld_rows.set_since(tx, write.rows_checked, read_at=write.read_at)
+                if since is not None:
+                    raise _rows_blocked(tx, since)
                 issued_again = _revoked(tx, record) and _end_revocation(
                     tx, record, read_at=write.read_at
                 )

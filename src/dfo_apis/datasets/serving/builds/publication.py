@@ -43,6 +43,10 @@ it or after it:
    (`takedown_causes.may_end`). Its inputs, and the ids of the rows it was cut from
    (`BuiltVersion.uncut_versions`) while no lift named them, still do. A lift that names an uncut id
    frees the cut with it (`takedown_causes.uncut_withdrawal`). Step 4 then ends the withdrawal in this transaction.
+   A build also compares its source rows with those that an operator named
+   (`withheld.refused_rows`) and is refused here when it read one, with the `410` of the version
+   taken down (`refuse_withdrawn`). One named since then refuses a build of the same variable
+   (`withheld_rows.set_since`). The head stays, and the next build is due a window later.
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
@@ -140,6 +144,7 @@ from dfo_apis.datasets.serving.builds.admission import (
     BuildRefusal,
     build_refusal,
     job_withdrawal_problem,
+    rows_refusal,
 )
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
 from dfo_apis.datasets.serving.builds.staleness import (
@@ -170,11 +175,13 @@ from dfo_apis.stores.database import (
     component_live,
     takedown_causes,
     v2_versions,
+    withheld_rows,
     write_grants,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.stored_facts import Statement, bound_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
+from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked, WithheldRows
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
@@ -221,7 +228,7 @@ class BuiltVersion:
     dataset that keeps them and under this one. A takedown behind `/api` withdraws the rows under
     the ids of their own dataset, which need not be the one that keeps the totals. The withdrawal
     of any refuses the build as an input's does, unless a lift named that id. `cut` says whether
-    the cut left a row out."""
+    the cut left a row out. `rows_checked` is what the build compared its rows with (`withheld`)."""
 
     dataset_id: str
     version_id: str
@@ -241,6 +248,7 @@ class BuiltVersion:
     scope_unsettled: bool = False
     uncut_versions: tuple[str, ...] = ()
     cut: bool = False
+    rows_checked: RowsChecked = NOT_CHECKED
 
     @property
     def build(self) -> takedown_causes.Build:
@@ -570,8 +578,10 @@ def refuse_withdrawn(
     observation: v2_versions.Observation,
     sources: Sequence[VersionSource],
     inputs: Sequence[str] = (),
+    rows: WithheldRows | None = None,
 ) -> Publication:
-    """Refuse `version_id`, withdrawn itself or through one of `inputs`, for the attempt of
+    """Refuse `version_id`, withdrawn itself or through one of `inputs`, or read from the source
+    `rows` that an operator named, for the attempt of
     `job` that computed it under `observation`, reading `sources`, as `publish_version` would,
     before the build uploads its files. A withdrawal that another build ended since the caller read
     it is read from the history. The version rows are locked after the fence and
@@ -590,7 +600,7 @@ def refuse_withdrawn(
             version_id=version_id,
             inputs=input_ids,
             read_at=observation.read_at,
-        ) or _ended_refusal(tx, version_id, input_ids)
+        ) or (rows_refusal(rows) if rows is not None else _ended_refusal(tx, version_id, input_ids))
         return _refuse(
             tx,
             job=job,
@@ -628,7 +638,8 @@ def _refuse(
     withdrawal the `cv_` inherits from an input, or one of an input, observes nothing. The head
     can only name a version row of its dataset, so a `cv_` with no such row observes
     nothing. A `latest` build that observed nothing over a withdrawn head starts that head's
-    window (`_space_withdrawn_head`). A build that keeps the head (`_keep_full_head`) refuses
+    window (`_space_withdrawn_head`), and so does one refused for source rows over any head, since
+    the next one reads them again. A build that keeps the head (`_keep_full_head`) refuses
     nothing."""
     kept = _keep_full_head(tx, job=job, observation=observation)
     if kept is not None:
@@ -652,7 +663,10 @@ def _refuse(
             v2_versions.clear_stale(tx, dataset_id=dataset_id, read_at=observation.read_at)
     if job.mode == "latest" and not observed:
         v2_versions.lock_dataset(tx, dataset_id)
-        _space_withdrawn_head(tx, dataset_id)
+        if refusal.rows:
+            v2_versions.keep_head(tx, dataset_id=dataset_id)
+        else:
+            _space_withdrawn_head(tx, dataset_id)
     fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=refusal.problem)
     return Refused(version_id=version_id, problem=refusal.problem)
 
@@ -778,14 +792,15 @@ def _keep(tx: Transaction, *, job: Job, head: v2_versions.Head) -> Published | N
 def _refusal(
     tx: Transaction, *, built: BuiltVersion, keepable: Sequence[str]
 ) -> BuildRefusal | None:
-    """Why `built` may not be published (`admission.build_refusal`), read after locking the version
-    row, those of the inputs and those of `keepable`."""
+    """Why `built` may not be published (`admission.build_refusal`, then source rows that an
+    operator named since the build compared its own, `withheld_rows.set_since`), read after locking
+    the version row, those of the inputs and those of `keepable`."""
     input_ids = sorted({*built.inputs.values(), *built.uncut_versions})
     # A component can settle or release the output and its inputs in one transaction.
     # Lock them in the same order before writing the output's version row.
     v2_versions.lock_versions(tx, [built.version_id, *input_ids, *keepable])
     trace = cast("Mapping[str, object] | None", (built.manifest or {}).get("trace"))
-    return build_refusal(
+    refusal = build_refusal(
         tx,
         built.dataset_id,
         version_id=built.version_id,
@@ -795,6 +810,10 @@ def _refusal(
         build=built.build,
         sources=None if trace is None else source_refs_of(trace),
     )
+    if refusal is not None:
+        return refusal
+    since = withheld_rows.set_since(tx, built.rows_checked, read_at=built.read_at)
+    return None if since is None else rows_refusal(since)
 
 
 def _write_version(

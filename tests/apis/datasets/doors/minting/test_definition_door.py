@@ -156,6 +156,9 @@ class _RaisingVersionRecordWriter:
     def refuse_blocked(self, subject_id: str) -> datetime:
         return datetime.now(UTC)
 
+    def withheld_rows(self, *, read_at: datetime):
+        return {}
+
     def write_version(self, write, *, trace_id: str | None = None) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 

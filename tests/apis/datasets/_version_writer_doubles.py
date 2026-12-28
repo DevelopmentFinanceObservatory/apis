@@ -40,6 +40,9 @@ class RecordingVersionRecordWriter:
     def refuse_blocked(self, subject_id: str) -> datetime:
         return NullVersionRecordWriter().refuse_blocked(subject_id)
 
+    def withheld_rows(self, *, read_at: datetime):
+        return {}
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         self.record_version(write.record, trace_id=trace_id)
         return NullVersionRecordWriter().write_version(write, trace_id=trace_id)

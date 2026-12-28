@@ -14,6 +14,8 @@ job. A build then does this, in order:
 5. Inside that run it makes the version (`DerivedBuild.version`): it refuses a certain fault,
    names the `cv_`, registers the names of the files, collects the findings, reads the names,
    writes the files and states the facts.
+   A stored input can have source rows that an operator named since it was built
+   (`withheld_inputs.refused_input`), and the build is refused for them once its `cv_` is known.
 6. It publishes the version, which locks the input versions and refuses a version one of whose
    inputs is withdrawn (`publication.publish_version`).
 
@@ -133,6 +135,7 @@ from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionRe
 from dfo_apis.datasets.analysis.builds.version_frames import (
     without_columns,
 )
+from dfo_apis.datasets.analysis.builds.withheld_inputs import refused_input, variables_of
 from dfo_apis.datasets.analysis.builds.written_by import written_by
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS, years_read
 from dfo_apis.datasets.analysis.counted_twice import (
@@ -149,6 +152,7 @@ from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, AnalysisR
 from dfo_apis.datasets.frames.groupby import (
     bare_dcid,
 )
+from dfo_apis.datasets.frames.withheld import checked_rows
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
@@ -184,7 +188,7 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.other_amounts import names_under
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
-from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
+from dfo_apis.stores.database import takedown_causes, v2_versions, withheld_rows, write_grants
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
@@ -198,6 +202,7 @@ from dfo_apis.stores.database.v2_versions import (
     VersionSource,
 )
 from dfo_apis.stores.database.version_id import derived_version_id
+from dfo_apis.stores.database.withheld_rows import RowsChecked, WithheldRows
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.series_relations import SeriesDefinition
@@ -250,6 +255,14 @@ def build_derived(
     release = current_release()
     read_at = began_reading_at(services.store, job)
     stored_inputs.read(version.version_id for version in versions.values())
+    with services.store.transaction() as tx:
+        named = withheld_rows.refusing(tx, read_at=read_at)
+    bases = [
+        each
+        for version_id in sorted({version.version_id for version in versions.values()})
+        for each in stored_inputs.under(version_id)
+        if not each.inputs
+    ]
     lines = stored_inputs.lines(versions)
     if stored_fault is None:
         refuse_added_wholes(definition, lines=lines)
@@ -292,6 +305,8 @@ def build_derived(
         progress=progress,
         release=release,
         read_at=read_at,
+        rows_checked=checked_rows(named, map(variables_of, bases)),
+        rows_refused=refused_input(bases, named, reads=services.reads, index=deps.code_index),
     )
     request = derived_request(
         definition,
@@ -395,11 +410,13 @@ def _leaves_out_places(definition: Mapping[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class _Withdrawn:
-    """A build whose `cv_` or an input is withdrawn: it uploads nothing more and publication
-    refuses it (`publication.refuse_withdrawn`)."""
+    """A build whose `cv_` or an input is withdrawn, or an input of which has the source `rows` that
+    an operator named: it uploads nothing more and publication refuses it
+    (`publication.refuse_withdrawn`)."""
 
     version_id: str
     sources: tuple[VersionSource, ...]
+    rows: WithheldRows | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -433,6 +450,8 @@ class DerivedBuild:
     progress: JobProgress | None
     release: Release
     read_at: datetime
+    rows_checked: RowsChecked
+    rows_refused: WithheldRows | None
 
     @property
     def stored_inputs(self) -> StoredInputs:
@@ -565,6 +584,7 @@ class DerivedBuild:
             window_end=None,
             resolved_periods=made.resolved,
             inputs=self.inputs,
+            rows_checked=self.rows_checked,
             inputs_built_at={each: self.source.version(each).built_at for each in self.input_ids},
             manifest=None,
             description=self._description(
@@ -586,6 +606,7 @@ class DerivedBuild:
                 observation=release_observation(self.release, read_at=self.read_at),
                 sources=built.sources,
                 inputs=self.input_ids,
+                rows=built.rows,
             )
         release = self.release
         served = release.service.snapshot() if release.service is not None else release
@@ -698,6 +719,10 @@ class DerivedBuild:
                 raise self.stored_fault
             if self.recorded.version_id is not None:
                 self._refuse_certain_faults(evaluation)
+        if self.rows_refused is not None:
+            with self.services.store.transaction() as tx:
+                sources = v2_versions.sources_of_versions(tx, list(self.inputs.values()))
+            return _Withdrawn(version_id=version_id, sources=sources, rows=self.rows_refused)
         with self.services.store.transaction() as tx:
             grant = write_grants.register(
                 tx,

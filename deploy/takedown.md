@@ -406,9 +406,35 @@ ask 'German food aid to Kenya in 2021'
 
 If it prints `New questions are not answered now`, put the same question to `ask-api`. Each line has a status, a dataset, warnings, and a sentence. `observations_withdrawn` is a good answer, and can take 30 seconds to appear. Without it, Search shows figures from that dataset, so list its versions with `ids "/v2/datasets/spec_.../versions"`, or `ids "/api/datasets/spec_.../versions"` after `ask-api`, and read them with `rows`. If one has the figure, start at step 2 with it.
 
-### 9. Hand over the source
+### 9. Name the wrong rows
 
-The figure is still wrong in the graph, and a question with another period or set of places can publish it again. [Have the source corrected](#have-the-source-corrected), [look for new versions by hand](#what-exit-0-does-not-prove), and [lift the block](#correct-the-source-and-lift-the-block) when the API serves the correction. If DFO cannot correct the source and the whole series is wrong, [exclude the series](#exclude-a-series-that-dfo-cannot-correct).
+The block covers what the taken down datasets hold. Another question can read the same wrong row for another list of places or other years, so name the row too. From then on every build that reads it answers 410, on `/api` and on `/v2`, whatever its dataset, unit or price basis. A calculation made from a table with that row is refused as well.
+
+Take the names from the rows you saved in step 2: `stat_var`, the place or the two parties, the period, and the source in `provenance`. Leave out a `dcid:` in front of a name. The first command changes nothing:
+
+```sh
+ROWS='variable=Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal;nodes=AfricanDevelopmentBank+country/KEN;periods=2021'
+JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin withhold-rows "${VERSION#*@}" --rows "$ROWS" --by "$OPERATOR"
+```
+
+- `variable` is required. Leave out `nodes`, `periods` or `source` to name every place, every period or every source of it. Each part left out refuses more builds, the sound ones too.
+- `nodes` joins names with `+`, and a row has to have all of them. For either of two places, give `--rows` twice.
+- `periods` is one year, month or day, or a range such as `2019..2021`. `2019..` has no end.
+
+Read `rows` on the `datasets_rows_withhold_planned` line. A name in `variables_not_read` or `sources_not_read` is not in the version you took down, so look for a spelling mistake. Then add `--apply`. The line `datasets_rows_withheld` confirms it.
+
+Each run replaces the rows named for this version, so give all of them in one command. `--clear` in place of `--rows` removes them. They count while the version's block stands, and [lifting the block](#lift-the-block) ends them. The command exits 1 when no block of the version stands.
+
+It compares the rows as the source publishes them, which has these limits:
+
+- A total that the source publishes for a region or a group is a row of its own, and so is the same figure under another variable. Name each of them that is wrong.
+- An exchange rate or a price index that a conversion uses is not compared.
+- Versions already stored stay public. Take down each one that has the figure, as in [step 6](#6-read-the-versions-that-the-run-lists).
+- Search can still show the figure in the preview of a new question. The build of that question is refused.
+
+### 10. Hand over the source
+
+The figure is still wrong in the graph, and a question with another period or set of places can publish it again unless you [named the rows](#9-name-the-wrong-rows). [Have the source corrected](#have-the-source-corrected), [look for new versions by hand](#what-exit-0-does-not-prove), and [lift the block](#correct-the-source-and-lift-the-block) when the API serves the correction. If DFO cannot correct the source and the whole series is wrong, [exclude the series](#exclude-a-series-that-dfo-cannot-correct).
 
 Until then an API image from before `HONOURS = "withdrawn_contents_in_every_unit"` is no way back. It can show a withdrawn figure again under another id or in another unit, so the deploy refuses a rollback to one (`withheld_contents_present`), and no override passes that. If the API has a fault meanwhile, roll back to a release that has the protection, or roll forward. Without such a release, the only other way is to correct the source, lift every block, and build the datasets first. The refusal names the datasets and the next step for each.
 
@@ -595,7 +621,7 @@ A takedown blocks the dataset of each version it closes, named in `blocked_datas
 
 The `provenance` column of the rows you saved names the source. The [pipelines repository](https://github.com/DevelopmentFinanceObservatory/pipelines) has a page for each dataset that DFO loads, in [`docs/`](https://github.com/DevelopmentFinanceObservatory/pipelines/tree/main/docs).
 
-If the source has no page there, Data Commons loads it from the publisher, and DFO cannot correct it. Report the figure to the publisher, keep the block, and lift it when the graph has the right figure. The block covers what the datasets you took down hold, and a question with another place or year is still open. If the variable is wrong for many places or years, [exclude the series](#exclude-a-series-that-dfo-cannot-correct) as well.
+If the source has no page there, Data Commons loads it from the publisher, and DFO cannot correct it. Report the figure to the publisher, keep the block, and lift it when the graph has the right figure. The block covers what the datasets you took down hold. For a question with another place or year, [name the wrong rows](#9-name-the-wrong-rows). If the variable is wrong for many places or years, [exclude the series](#exclude-a-series-that-dfo-cannot-correct) as well.
 
 If it has a page, first note the release that the API serves now:
 
@@ -612,7 +638,7 @@ Then open an issue in that repository with the variable, place, period, wrong va
 
 ### Exclude a series that DFO cannot correct
 
-A takedown closes stored tables, one at a time, and the next question with another place or year publishes the wrong figure again. An exclusion closes the series itself. Use it when both of these hold:
+A takedown closes stored tables, one at a time, and [naming the rows](#9-name-the-wrong-rows) refuses every build that reads them. An exclusion closes the series itself. Use it when both of these hold:
 
 - Data Commons loads the variable, not DFO: the provenance's id starts with `dc/base/`. Data that DFO loads is corrected in its pipeline. A series of the UN System Data Commons, whose provenance starts with `undata/p/`, cannot go on this list. For one of those, keep to takedowns and tell the people who maintain the API.
 - The variable is wrong as a whole. **An exclusion takes away every place and every year of it from that source**, the right figures too. For one wrong figure in a sound series, keep to takedowns.
@@ -682,6 +708,8 @@ Search and the builds of both APIs compare what two datasets say, and this compa
 - It does not tell party totals kept from party totals left out, since a wrong total can come from a wrong figure in either. So Search also hides a sound dataset without the totals while the one with a wrong total is taken down, and shows it again with it. A build of the sound one answers 410 until the other's block is lifted.
 - It does not tell one unit or price basis from another, since a figure that is wrong in the source is wrong in each. So Search hides the table in every currency and in current and constant prices, and no build makes one of them, until the block is lifted. This holds also when the conversion alone was wrong.
 - It sees two definitions that say the same thing in different words as two datasets: a region beside the list of its members. Only the search of the rows in the takedown finds such a dataset, so take down each version that it names.
+
+Lifting the block also ends the refusal of the [rows named for its version](#9-name-the-wrong-rows). Rows named for another version still refuse a build, with a 410 that names that version.
 
 The reason of a lift is stored and not public. It replaces the public one in `REASON`, so set that again before another takedown. The first command changes nothing:
 
