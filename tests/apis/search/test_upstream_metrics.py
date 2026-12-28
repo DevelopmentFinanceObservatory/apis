@@ -7,6 +7,8 @@ import httpx
 import pytest
 
 from dfo_apis.search.binding.binders.gemini.decision import DecisionFailure, decide
+from dfo_apis.search.runtime.clients import llm_clients, parser_service
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.datacommons.graph.read_policy import (
     UNBOUNDED,
@@ -16,9 +18,15 @@ from dfo_data_tools.datacommons.graph.read_policy import (
 from dfo_data_tools.datacommons.sdmx import deadline as sdmx_deadline
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
+from dfo_data_tools.platform.telemetry.trace import (
+    cloud_trace_id_from_headers,
+    continuing_cloud_trace,
+)
 from tests.apis.search.binding.binders.jev.test_gemini_decision import _QUESTIONS, _STATE, _install
 from tests.apis.search.binding.test_llm_transport import _memo_call, _memo_llm, _Value
 from tests.apis.search.runtime.clients.test_jev_client import _NOW, _Jev, _script
+from tests.apis.search.runtime.clients.test_parser_service import _OK as PARSED
+from tests.apis.search.runtime.clients.test_parser_service import _parse as parse_query
 
 
 @pytest.fixture
@@ -109,3 +117,69 @@ def test_generation_counts_direct_and_memo_leader_only(metrics, monkeypatch):
     asyncio.run(run())
     assert fetch.await_count == 2
     assert [r["endpoint"] for r in metrics.reads] == ["model", "model"]
+
+
+_TRACE = "105445aa7843bc8bf206b12000100000"
+
+
+def _graph(sent, monkeypatch, search_settings):
+    transport = httpx.MockTransport(lambda r: sent.append(r) or httpx.Response(200, json={}))
+    with GraphClient(base_url="https://example.test", transport=transport) as client:
+        client.post("/v2/node", {"nodes": ["geoId/06"]})
+
+
+def _sdmx(sent, monkeypatch, search_settings):
+    transport = httpx.MockTransport(lambda r: sent.append(r) or httpx.Response(400))
+    with (
+        SdmxClient(base_url="https://example.test", transport=transport) as client,
+        pytest.raises(Exception, match="400"),
+    ):
+        client.availability(variables=["Count_Person"], component="observationAbout")
+
+
+def _decision(sent, monkeypatch, search_settings):
+    requests = _install(monkeypatch, lambda _: httpx.Response(500))
+    settings = search_settings(move_decision_model="gemini-decision-1")
+    with pytest.raises(DecisionFailure):
+        asyncio.run(decide(_STATE, _QUESTIONS, settings=settings, deadline=None))
+    sent.extend(requests)
+
+
+def _gemini(sent, monkeypatch, search_settings):
+    transport = httpx.MockTransport(lambda r: sent.append(r) or httpx.Response(200))
+    monkeypatch.setattr(llm_clients.httpx, "AsyncHTTPTransport", lambda **_: transport)
+
+    async def run():
+        async with llm_clients.http_client(max_connections=1) as client:
+            await client.post("https://example.test/generate")
+
+    asyncio.run(run())
+
+
+def _jev(sent, monkeypatch, search_settings):
+    jev = _Jev(monkeypatch)
+    answer = _script(503, headers=_NOW)
+
+    async def handler(request):
+        sent.append(request)
+        return await answer(request)
+
+    jev.serve(handler)
+    jev.ask()
+
+
+def _parser(sent, monkeypatch, search_settings):
+    settings = search_settings(
+        parser_service_url="https://example.test", parser_service_model=PARSED["model"]
+    )
+    monkeypatch.setattr(parser_service, "settings", lambda: settings)
+    monkeypatch.setattr(parser_service, "_auth_headers", AsyncMock(return_value={}))
+    parse_query(httpx.Response(200, json=PARSED), sent=sent)
+
+
+@pytest.mark.parametrize("call", [_graph, _sdmx, _decision, _gemini, _jev, _parser])
+def test_a_call_continues_its_requests_trace(monkeypatch, search_settings, call):
+    sent: list[httpx.Request] = []
+    with continuing_cloud_trace({"x-cloud-trace-context": f"{_TRACE}/1;o=1"}):
+        call(sent, monkeypatch, search_settings)
+    assert {cloud_trace_id_from_headers(request.headers) for request in sent} == {_TRACE}

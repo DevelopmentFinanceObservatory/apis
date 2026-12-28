@@ -149,6 +149,7 @@ from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, AnalysisR
 from dfo_apis.datasets.frames.groupby import (
     bare_dcid,
 )
+from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
@@ -266,7 +267,8 @@ def build_derived(
         units_as_stated=stored_fault is not None,
     ).reading(definition, lines=lines, period=recorded.period)
     permit, ledger = derived_permit(deps), deps.materialise_ledger
-    read_inputs_again(source, definition, versions, permit=permit, ledger=ledger)
+    with phase("read_inputs"):
+        read_inputs_again(source, definition, versions, permit=permit, ledger=ledger)
     growth_from = growth_starts(
         definition,
         recorded=recorded.growth_from,
@@ -301,7 +303,8 @@ def build_derived(
     )
     # What the names and the descriptions of the inputs rest on is read before the run, whose permit
     # holds memory that other builds wait for.
-    before = build.read_before()
+    with phase("labels"):
+        before = build.read_before()
     built = evaluate_derived(
         request,
         source=source,
@@ -527,7 +530,8 @@ class DerivedBuild:
             labels=before.labels,
             deps=self.deps,
         )
-        files = self._files(made, named)
+        with phase("write_files"):
+            files = self._files(made, named)
         if files is None:
             return _Withdrawn(version_id=made.version_id, sources=made.sources)
         words, stated = self._cautions(made, named, found=found, years=years)
@@ -585,14 +589,15 @@ class DerivedBuild:
             )
         release = self.release
         served = release.service.snapshot() if release.service is not None else release
-        return publish_version(
-            store,
-            job=self.job,
-            built=built,
-            serving=ServingRelease.of(served),
-            copies=self.services.copies,
-            lost=lost_files(store, self.services.reads, built.version_id),
-        )
+        with phase("publish"):
+            return publish_version(
+                store,
+                job=self.job,
+                built=built,
+                serving=ServingRelease.of(served),
+                copies=self.services.copies,
+                lost=lost_files(store, self.services.reads, built.version_id),
+            )
 
     def _refuse_faulty_inputs(self) -> None:
         """Refuse an input whose steps, or those under it, are certain to count amounts twice. A

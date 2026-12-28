@@ -30,6 +30,7 @@ from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.doors.worker import app as worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
+from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
@@ -333,10 +334,21 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
     dataset = register_definition(build_deps(store))
     job = _claimed(jobs, dataset)
 
-    with caplog.at_level(logging.WARNING, logger=build_module.__name__):
+    with (
+        caplog.at_level(logging.WARNING, logger=build_module.__name__),
+        caplog.at_level(logging.INFO, logger=v2_jobs.__name__),
+    ):
         final = _build(store, jobs, objects, job)
 
     assert (final.status, final.problem) == ("succeeded", None)
+    phases = {
+        fields["phase"]: fields
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, {})).get("event") == v2_jobs.JOB_PHASE
+    }
+    assert {"queued", "requests", "materialise", "write_files", "publish", "total"} <= set(phases)
+    assert {(each["job_id"], each["attempt"]) for each in phases.values()} == {(job.id, 1)}
+    assert phases["total"]["duration_ms"] >= phases["publish"]["duration_ms"] > 0
     # The progress writer stops before publication, so no write follows the job's end.
     assert _build_warnings(caplog) == []
     version_id = final.result_version

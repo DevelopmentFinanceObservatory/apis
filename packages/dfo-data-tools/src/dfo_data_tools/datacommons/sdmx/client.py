@@ -68,6 +68,7 @@ from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.request_metrics import ReadAttempt, timed_read
 from dfo_data_tools.platform.telemetry.timings import count
+from dfo_data_tools.platform.telemetry.trace import outbound_trace_headers
 
 _DATAFLOW_AGENCY = "DC"
 _DATAFLOW_ID = "DF_OBS"
@@ -103,6 +104,10 @@ def _count_request(_request: httpx.Request) -> None:
     calling door's timings as `sdmx_requests`. The `sdmx_hedges` count is the duplicates'
     share."""
     count("sdmx_requests")
+
+
+def _continue_trace(request: httpx.Request) -> None:
+    request.headers.update(outbound_trace_headers())
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,7 +172,7 @@ class SdmxClient:
             auth=cloud_run_auth(),
             timeout=timeout,
             transport=transport,
-            event_hooks={"request": [_count_request]},
+            event_hooks={"request": [_count_request, _continue_trace]},
         )
         self._timeout = timeout
         self._url_budget_bytes = url_budget_bytes
