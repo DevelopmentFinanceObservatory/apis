@@ -1,7 +1,7 @@
 """Renews a working-tier file readers use before its retention ends.
 
 A working-tier location remains available for `WORKING_TIER_RETENTION` (30 days) from its `stored_at`, and
-the working bucket's lifecycle rule deletes each object 30 days after it was created. A read
+the working bucket's lifecycle rule deletes each object 31 days after it was created. A read
 inside retention signs the stored copy and stores nothing, so a file read every day still ages
 out 30 days after it was written, and the next read renders or computes it again.
 

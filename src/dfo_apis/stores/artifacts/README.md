@@ -10,7 +10,7 @@ Artifacts are organised into two storage tiers:
 
 | Tier | Enum | Purpose | Lifecycle Policy |
 | --- | --- | --- | --- |
-| Working | `Tier.working` | Ephemeral outputs from materialisation | 30-day age-based deletion |
+| Working | `Tier.working` | Ephemeral outputs from materialisation | 31-day age-based deletion |
 | Pinned | `Tier.pinned` | Preserved versions from snapshot and pin operations | 90-day soft delete, no automated expiry |
 
 Buckets enforce uniform bucket-level access without per-object ACLs.

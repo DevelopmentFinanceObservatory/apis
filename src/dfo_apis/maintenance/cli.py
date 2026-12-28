@@ -553,7 +553,7 @@ withdrawal, for `admin delete-expired-pinned`, deletes the dataset row and versi
 v2 definition unused for 12 months and a day that nothing keeps, with the expired definition
 rows of the memo, and deletes the object name registrations (`datasets.version_write`) of every
 `cv_` with no version row and no withdrawal of it or an input, registered more than the working
-bucket's 30-day lifecycle age (`expiry.WORKING_LIFECYCLE_AGE`) and a run's deadline ago, once the
+bucket's 31-day lifecycle age (`expiry.WORKING_LIFECYCLE_AGE`) and a run's deadline ago, once the
 attempt that registered each name lacks its job's claim. It writes one `datasets_v2_retention` line with the
 marked versions, deleted definitions, deleted versions, deleted definition rows and deleted
 registrations. Last, it reads again up to 100 of the lists of places that passed the cap 30 to
@@ -1220,7 +1220,7 @@ CRC32C is the list's, since the client retries an upload whose first attempt may
 any other exits 2. The summary line, written before the upload, still counts the run. On Cloud
 Run stdout reaches only the logs, so the runbook writes the list to the working bucket the Job
 names in `DATASETS_ARTIFACT_BUCKET_WORKING`, under `maintenance/`: the runtime identity may
-create objects there, the bucket's 30-day age rule removes the list, and the reconciliation
+create objects there, the bucket's 31-day age rule removes the list, and the reconciliation
 sweep lists only `sha256:` names, so the list is never counted as an orphan. It reads the
 runtime database settings of both stores.
 
