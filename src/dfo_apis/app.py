@@ -79,6 +79,7 @@ class _SurfaceFlags(BaseSettings):
     graph_cold_on_missing: bool = False
     warm_cold_fallback: bool = False
     warm_before_ready: bool = False
+    public_edge: bool = False
     startup_timings: bool = False
     v2_mount_service: bool = False
     v2_mount_datasets: bool = False
@@ -97,6 +98,7 @@ class _SurfaceFlags(BaseSettings):
         "graph_cold_on_missing",
         "warm_cold_fallback",
         "warm_before_ready",
+        "public_edge",
         "startup_timings",
         "v2_mount_service",
         "v2_mount_datasets",
@@ -493,6 +495,14 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
             from dfo_apis.datasets.runtime.config import PrincipalSettings
 
             grant_settings = PrincipalSettings()
+        if flags.public_edge:
+            from dfo_apis.public_edge import check_settings
+            from dfo_data_tools.platform.runtime.config import CallerSettings
+
+            check_settings(
+                principals=grant_settings,
+                caller=settings.caller if settings is not None else CallerSettings.from_env(),
+            )
         if flags.datasets_surface:
             link = datasets_link()
         v2: FastAPI | None = None
@@ -549,6 +559,14 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
             title="DFO APIs",
             version="1.0",
         )
+        if flags.public_edge:
+            from dfo_apis.datasets.admission.principals import Principals
+            from dfo_apis.public_edge import RequireServiceAccount
+
+            assert grant_settings is not None  # refused above without the settings it needs
+            app.add_middleware(
+                RequireServiceAccount, principals=Principals.resolve(settings=grant_settings)
+            )
         if grant_settings is not None and grant_settings.service_token_audience:
             from dfo_apis.datasets.admission.principals import (
                 ObserveServiceAccount,
@@ -583,6 +601,10 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
             install_readiness_probes(app, graph_deps)
         if flags.warm_before_ready:
             _install_readiness(app)
+        if flags.public_edge:
+            from dfo_apis.public_edge import install_client_address
+
+            install_client_address(app)
     log_event(
         logger,
         logging.INFO,

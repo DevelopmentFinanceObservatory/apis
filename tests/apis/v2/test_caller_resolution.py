@@ -233,12 +233,12 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             Credential.ADDRESS,
         ),
         "datasets-secret-with-relayed-account": (
-            Tier.FIRST_PARTY,
-            "secret-sha256:4745797f17250f37",
+            Tier.SIGNED_IN,
+            "user:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             None,
             False,
             (True, True, False),
-            Credential.DATASETS_GRANT,
+            Credential.RELAYED_ACCOUNT,
         ),
         "datasets-secret-with-named-address": (
             Tier.FIRST_PARTY,

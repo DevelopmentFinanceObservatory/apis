@@ -332,6 +332,7 @@ containers = dfo_apis
 exhaustive = True
 layers =
     app
+    public_edge
     v2
     serving_refresh | readiness
     maintenance
