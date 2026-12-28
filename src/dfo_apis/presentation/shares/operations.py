@@ -83,7 +83,6 @@ from dfo_apis.presentation.shares.models import (
 from dfo_apis.presentation.shares.responses import (
     SlotState,
     locations,
-    matches,
     named_read,
     named_state,
     read_document,
@@ -192,6 +191,7 @@ from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.web.state import StateSlot
+from dfo_data_tools.platform.web.static_response import etag_matches
 from dfo_data_tools.platform.wire.caller import (
     Caller,
     resolve_caller,
@@ -1304,7 +1304,7 @@ async def read_share_slot_data(
             )
             if (
                 state is not None
-                and matches(if_none_match, tag := etag(share, shown, state))
+                and etag_matches(if_none_match, tag := etag(share, shown, state))
                 and (resolved is not None or not withheld(state.frame, deps=deps))
             ):
                 headers = slot_headers(state=state, etag=tag)
@@ -1367,7 +1367,7 @@ async def read_share_slot_card(
         )
         if if_none_match is not None and resolved is not None:
             state = named_state(resolved)
-            if matches(if_none_match, tag := etag(share, shown, state, resolved.retention)):
+            if etag_matches(if_none_match, tag := etag(share, shown, state, resolved.retention)):
                 headers = slot_headers(state=state, etag=tag)
                 return Response(status_code=304, headers=headers)
         elif if_none_match is not None:
@@ -1382,7 +1382,9 @@ async def read_share_slot_card(
                 # has cached.
                 if (
                     standing.taken_down is None
-                    and matches(if_none_match, tag := etag(share, shown, state, standing.retention))
+                    and etag_matches(
+                        if_none_match, tag := etag(share, shown, state, standing.retention)
+                    )
                     and not withheld(state.frame, deps=deps)
                 ):
                     headers = slot_headers(state=state, etag=tag)

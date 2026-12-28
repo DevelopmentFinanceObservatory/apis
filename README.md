@@ -8,7 +8,7 @@ This repository is under active development. Interfaces, schemas, and data may c
 
 ## Use the API
 
-The API is served from the DFO website. Every route is under `/api/v1`. Requests work without an API key.
+The public API is served from the DFO website under `/api/v1`. Requests work without an API key. Version 2 of the API is under `/v2`. A deployment serves each group of its routes when the matching `DFO_V2_MOUNT_*` setting is on.
 
 ```bash
 curl -fsS https://developmentfinance.org/api/v1/search/healthz
@@ -25,6 +25,8 @@ The service mounts these API surfaces on one shared HTTP platform:
 - Graph API (`/api/graph`) resolves names to graph nodes and describes the data available in the graph.
 - Presentation API (`/api/presentation`) assembles dataset frames into component specifications for rendering.
 - Skills API (`/api/skills`) serves the published skills catalogue.
+
+Version 2 is a separate FastAPI app in `src/dfo_apis/v2`, mounted on the same platform at `/v2`. Its route groups cover the service and OpenAPI documents, datasets, jobs, search, graph, and components.
 
 Each API surface, along with storage and composition, has a package in `src/`. The `packages/dfo-data-tools` workspace package contains the SDMX client, materialisation pipeline, and shared HTTP platform. Routes, response headers, and configuration variables are in the [reference](docs/reference.md). The package layout is in the [maintainer notes](docs/development.md).
 

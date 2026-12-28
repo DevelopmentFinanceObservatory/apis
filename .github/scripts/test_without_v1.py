@@ -12,12 +12,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = Path(".github/scripts/remove_v1.patch")
+# The trial runs this script and its inputs inside the stripped copy, so only `--write`
+# deletes them.
+TRIAL = (
+    Path(".github/scripts/test_without_v1.py"),
+    PATCH,
+    Path("v1-folders.txt"),
+    Path("v1-tests.txt"),
+)
 
 
 def paths(root: Path) -> list[Path]:
     # Retire the v1 wire comparison and the v1-only rehearsal with their callers.
     result = [
         Path(".github/workflows/rehearsal.yml"),
+        Path("contract/tools/served_openapi.py"),
+        Path("contract/tools/tests/test_served_openapi.py"),
         Path("tests/apis/live_refresh/wire_pairs.json"),
         Path("scripts/local-stack/seed.py"),
         Path("scripts/local-stack/smoke.py"),
@@ -66,9 +76,6 @@ def checkout(target: Path) -> None:
 def remove(root: Path) -> None:
     targets = paths(root)
     missing = [path for path in targets if not (root / path).exists()]
-    if len(missing) == len(targets):
-        subprocess.run(["git", "apply", "--reverse", "--check", PATCH], cwd=root, check=True)
-        return
     if missing:
         raise ValueError(f"Partial removal: {missing}")
     fixture = root / "tests/conformance/route_metadata.json"
@@ -110,6 +117,8 @@ def main(args: list[str]) -> int:
         if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
             raise SystemExit("Use a clean worktree for --write")
         remove(ROOT)
+        for path in TRIAL:
+            (ROOT / path).unlink()
         return 0
     if args == ["--imports"]:
         imports()
@@ -118,7 +127,7 @@ def main(args: list[str]) -> int:
         root = Path(work).resolve()
         checkout(root)
         remove(root)
-        env = dict(os.environ, PYTHONPATH=str(root / "src"), DFO_TEST_WITHOUT_V1="1")
+        env = dict(os.environ, PYTHONPATH=str(root / "src"))
         for key in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_NO_SYNC"):
             env.pop(key, None)
         groups = (

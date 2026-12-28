@@ -102,4 +102,11 @@ def test_a_build_without_provenances_does_not_load(tmp_path: Path):
 def test_the_un_origin_flag_alone_changes_the_build_key():
     inputs = sample_catalogue().inputs
     flipped = inputs.model_copy(update={"un_system_enabled": not inputs.un_system_enabled})
-    assert build_key(flipped) != build_key(inputs)
+    assert build_key(flipped, identity_version="spec1") != build_key(
+        inputs, identity_version="spec1"
+    )
+
+
+def test_the_version_alone_changes_the_build_key():
+    inputs = sample_catalogue().inputs
+    assert build_key(inputs, identity_version=2) != build_key(inputs, identity_version="spec1")

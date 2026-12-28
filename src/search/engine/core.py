@@ -1,8 +1,8 @@
 """Async Search pipeline orchestration.
 
 ``resolve_events`` streams typed events. ``resolve_async`` buffers them into
-one response, and ``resolve`` supplies a synchronous wrapper. Per-variable
-work from recall through assembly is in ``region.resolve_variable``.
+one response. Per-variable work from recall through assembly is in
+``region.resolve_variable``.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ import json
 import logging
 import time
 from collections.abc import AsyncGenerator, Callable, Iterable
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -59,7 +58,7 @@ from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
 from dfo_apis.search.runtime.durable_memo import active_request, request_day
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.stores.specs.issued import IdentityVersion, admitting, validate_identity_version
+from dfo_apis.stores.specs.issued import IdentityVersion, validate_identity_version
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.graph.request_facets import keeping_request_facets
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -79,7 +78,6 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.memo import membership_day
 from dfo_data_tools.platform.runtime.build import build_commit
-from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.telemetry.trace import (
     get_cloud_trace_id,
@@ -1242,29 +1240,3 @@ def _quick_no_data(
     return make_response(
         echo, diag, [part], include_skills=include_skills, skills_index=skills_index
     )
-
-
-def resolve(request: ResolveRequest) -> ResolveResponse:
-    """Synchronous wrapper around ``resolve_async``.
-
-    Issues identity version 1, as `/api` does. When called inside a running event loop, runs
-    the pipeline in a worker thread. Its loop is asyncio's on either path. Use
-    ``resolve_async`` for dependency injection.
-    """
-    with admitting("spec1"):
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return asyncio.run(
-                resolve_async(request, identity_version="spec1"),
-                loop_factory=asyncio.SelectorEventLoop,
-            )
-        # Serial offload (one thread, blocks caller), keeping the caller's bound catalogue.
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            return submit_with_context(
-                pool,
-                lambda: asyncio.run(
-                    resolve_async(request, identity_version="spec1"),
-                    loop_factory=asyncio.SelectorEventLoop,
-                ),
-            ).result()
