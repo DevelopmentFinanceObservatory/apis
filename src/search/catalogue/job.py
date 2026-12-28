@@ -718,7 +718,7 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     from search.engine.core import resolve_async
 
     issued = question_version()
-    # `check.judge` reads the preview, which `/v2` leaves out of an answer with several series.
+    # `check.judge` reads the preview, which `/v2` leaves out of an answer with several indicators.
     profile = replace(V2, unshown_left_out=False) if issued == 2 else API
 
     with ExitStack() as stack:
