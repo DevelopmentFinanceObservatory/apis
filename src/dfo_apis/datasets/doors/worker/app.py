@@ -22,6 +22,9 @@ catalogue loads beside a release's view build. The delivery claims its row in ev
 services recheck only there (`recheck_only_on_refresh`), since a swap that starts during a run
 can still be running after the response, when the instance has no CPU.
 
+A run's log lines have the Cloud Trace ID its task includes (`task_client`), the one of the request
+that queued it.
+
 The route verifies the OIDC token and claims the row (`OperationStore.claim`) for the task's
 submission, with a static lease of `LEASE_SECONDS`, under Cloud Tasks' 1,800-second dispatch
 deadline. A delivery that finds the row inside another attempt's lease answers 409. A delivery that
@@ -183,6 +186,7 @@ from dfo_data_tools.platform.runtime.config import (
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
+from dfo_data_tools.platform.telemetry.trace import continuing_cloud_trace
 from dfo_data_tools.platform.web.request_metrics import RequestMetricsMiddleware
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 
@@ -855,6 +859,10 @@ def build_worker_app(
 
     @app.post(RUN_ROUTE_PATH)
     async def run(operation_id: str, request: Request) -> JSONResponse:
+        with continuing_cloud_trace(request.headers):
+            return await _run(operation_id, request)
+
+    async def _run(operation_id: str, request: Request) -> JSONResponse:
         token = _bearer_token(request)
         if token is None:
             return JSONResponse({"detail": "missing bearer token"}, status_code=401)

@@ -52,6 +52,7 @@ from dfo_data_tools.platform.cloud_run_auth import (
     IdTokenMinter,
     id_token_minter,
 )
+from dfo_data_tools.platform.telemetry.trace import outbound_trace_headers
 
 PARSE_PATH = "/parse"
 
@@ -275,7 +276,9 @@ async def _call(
     try:
         async with asyncio.timeout(timeout_s):
             headers = await _auth_headers(url, minter=minter)
-            response = await client.post(url, json=body, headers=headers)
+            response = await client.post(
+                url, json=body, headers={**headers, **outbound_trace_headers()}
+            )
     except TimeoutError as exc:
         raise ParserUnavailable(timeout_kind) from exc
     except httpx.TimeoutException as exc:
