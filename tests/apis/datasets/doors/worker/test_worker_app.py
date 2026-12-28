@@ -10,6 +10,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import cast, override
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,10 +29,11 @@ from dfo_apis.datasets.doors.worker.runner import (
     OperationSuperseded,
     OperationTransientFailure,
 )
+from dfo_apis.datasets.execution.v2_jobs import JobRunner
 from dfo_apis.datasets.models.recipe import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR, Job, JobStore
+from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR, Job, JobKind, JobStore
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import (
     LiveOperationStore,
@@ -42,6 +44,7 @@ from dfo_apis.datasets.serving.operations.store import (
 from dfo_apis.datasets.serving.operations.task_client import (
     DISPATCH_DEADLINE_SECONDS,
     FakeTaskClient,
+    LiveTaskClient,
     RetryTaskClient,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -58,6 +61,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
+from dfo_data_tools.platform.telemetry.trace import continuing_cloud_trace, get_cloud_trace_id
 from dfo_data_tools.release.serving.service import Release, ReleaseService
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets._version_record_store import TEST_BASIS
@@ -1424,8 +1428,17 @@ def _failing_build(*, job: Job, job_store: JobStore, deps: object, services: obj
     job_store.fail(job.id, attempt=job.attempt_count, problem=INTERNAL_ERROR)
 
 
+_RUNNERS: dict[JobKind, JobRunner] = {"build": _failing_build}
+
+
 class TestV2Jobs:
-    def _post(self, job_store: _FakeJobStore, *, submission_count: int = 0):
+    def _post(
+        self,
+        job_store: _FakeJobStore,
+        *,
+        submission_count: int = 0,
+        headers: Mapping[str, str] | None = None,
+    ):
         ran: list[str] = []
         _BUILD_CALLS.clear()
         _SERVICES.dispatched.clear()
@@ -1438,14 +1451,14 @@ class TestV2Jobs:
                 worker_invoker_service_account=_INVOKER,
                 run_in_thread=lambda **kwargs: ran.append(kwargs["operation"].id),
                 job_store=cast(JobStore, job_store),
-                job_runners={"build": _failing_build},
+                job_runners=_RUNNERS,
                 build_services=cast(BuildServices, _SERVICES),
             )
         )
         resp = client.post(
             _run_path(job_store.job.id),
             json=_task_body(submission_count),
-            headers={"Authorization": "Bearer t"},
+            headers={**(headers or {}), "Authorization": "Bearer t"},
         )
         assert ran == []
         return resp
@@ -1460,6 +1473,31 @@ class TestV2Jobs:
         assert (job_id, attempt, deps, services) == (job_store.job.id, 1, _DEPS, _SERVICES)
         assert release.release_id
         assert job_store.failed == [(job_store.job.id, 1, INTERNAL_ERROR)]
+
+    def test_a_run_has_the_trace_of_the_request_that_queued_it(self, monkeypatch):
+        traces: list[str | None] = []
+
+        def build(**kwargs) -> None:
+            traces.append(get_cloud_trace_id())
+            _failing_build(**kwargs)
+
+        monkeypatch.setitem(_RUNNERS, "build", build)
+        cloud_tasks = MagicMock()
+        client = LiveTaskClient(
+            client=cloud_tasks,
+            queue="q",
+            worker_url=_WORKER_URL,
+            worker_invoker_service_account=_INVOKER,
+        )
+        job_store = _FakeJobStore(_job())
+        with continuing_cloud_trace({"x-cloud-trace-context": "ab12" * 8}):
+            client.enqueue(operation_id=job_store.job.id, submission_count=0)
+        task = cloud_tasks.create_task.call_args.kwargs["request"]["task"]
+
+        self._post(job_store, headers=task["http_request"]["headers"])
+
+        assert traces == ["ab12" * 8]
+        assert get_cloud_trace_id() is None
 
     @pytest.mark.parametrize(
         ("job", "submission_count", "status"),

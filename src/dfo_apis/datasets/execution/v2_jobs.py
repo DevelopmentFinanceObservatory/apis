@@ -131,8 +131,9 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Collection, Mapping, Sequence
-from contextlib import AbstractContextManager, suppress
+import time
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
@@ -243,11 +244,15 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.telemetry import timings
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec, log_problem
 
 logger = logging.getLogger(__name__)
+
+JOB_PHASE = "datasets_job_phase"
+"""The log event of one phase of a job's attempt (`_logging_phases`)."""
 
 LEDGER_REFUSED = "datasets_job_ledger_refused"
 """The log event of a worker attempt refused its ledger bytes for want of room."""
@@ -553,6 +558,45 @@ def _retry_after(headers: Mapping[str, str] | None) -> int | None:
     return None
 
 
+@contextmanager
+def _logging_phases(job: Job, *, inline: bool) -> Generator[None]:
+    """Time the phases of `job`'s attempt (`timings.phase`) and log one `JOB_PHASE` line for each
+    as it ends: `queued` on a first attempt, the wait from the submission to the claim, then each
+    named phase, then `total`. Phases can overlap or nest, so only `total` is the attempt's time.
+    The build of an input that runs in a derived job's slot logs its own lines, and is part of the
+    derived job's `inputs`. The `total` line also has the attempt's counts, such as
+    `sdmx_requests`. An `inline` attempt adds its phases and counts to its request's timings too."""
+    request_timings = timings.current.get() if inline else None
+    phases = timings.PhaseTimings()
+    if job.attempt_count == 1 and job.claimed_at is not None:
+        phases.record("queued", (job.claimed_at - job.submitted_at).total_seconds() * 1000)
+    started = time.perf_counter()
+    try:
+        with timings.collecting(phases):
+            yield
+    finally:
+        phases.record("total", (time.perf_counter() - started) * 1000)
+        counts: dict[str, Any] = {**phases.count_snapshot()}
+        if request_timings is not None:
+            for name, n in counts.items():
+                request_timings.count(name, n)
+        for name, milliseconds in phases.snapshot().items():
+            if request_timings is not None and name not in ("queued", "total"):
+                request_timings.record(name, milliseconds)
+            fields: dict[str, Any] = {
+                "job_id": job.id,
+                "job_kind": job.kind,
+                "dataset": job.dataset,
+                "attempt": job.attempt_count,
+                "inline": inline,
+                "phase": name,
+                "duration_ms": round(milliseconds, 1),
+            }
+            log_event(
+                logger, logging.INFO, JOB_PHASE, **(counts if name == "total" else {}), **fields
+            )
+
+
 def run_build_job(
     *,
     job: Job,
@@ -572,9 +616,10 @@ def run_build_job(
     attempt that then stops, or raises an error other than a problem a retry cannot clear
     (`_is_refusal`), calls `stop.hand_off` in place of failing the job."""
     try:
-        _run_build(
-            job=job, job_store=job_store, deps=deps, services=services, inline=inline, stop=stop
-        )
+        with _logging_phases(job, inline=inline):
+            _run_build(
+                job=job, job_store=job_store, deps=deps, services=services, inline=inline, stop=stop
+            )
     finally:
         _dispatch_waiters(job.id, job_store=job_store, services=services)
 
@@ -819,9 +864,10 @@ def _base_outcome(
 ) -> Publication:
     """Build and publish a base dataset's version, a rebuild under the window end and periods
     `recorded` states."""
-    stored, requests = resolve_build_requests(
-        dataset_id=job.dataset, deps=deps, store=services.store
-    )
+    with phase("requests"):
+        stored, requests = resolve_build_requests(
+            dataset_id=job.dataset, deps=deps, store=services.store
+        )
     if recorded is not None and recorded.window_end is not None:
         requests = under_recorded_window(requests, recorded.window_end)
     if recorded is not None and recorded.resolved_periods is not None:
@@ -904,25 +950,26 @@ def _derived_outcome(
         job_store.fail(job.id, attempt=job.attempt_count, problem=refused)
         return None
     try:
-        if recorded is not None:
-            versions = _recorded_versions(
-                definition,
-                recorded,
-                job=job,
-                job_store=job_store,
-                deps=deps,
-                services=services,
-                stop=stop,
-            )
-        else:
-            versions = input_versions(
-                definition,
-                job=job,
-                job_store=job_store,
-                deps=deps,
-                services=services,
-                stop=stop,
-            )
+        with phase("inputs"):
+            if recorded is not None:
+                versions = _recorded_versions(
+                    definition,
+                    recorded,
+                    job=job,
+                    job_store=job_store,
+                    deps=deps,
+                    services=services,
+                    stop=stop,
+                )
+            else:
+                versions = input_versions(
+                    definition,
+                    job=job,
+                    job_store=job_store,
+                    deps=deps,
+                    services=services,
+                    stop=stop,
+                )
     except InputBuildFailed as failed:
         problem = failed.problem
         if is_period_gone(problem):
@@ -1761,7 +1808,8 @@ def run_file_job(
     module docstring describes. A job a release swap refused its bytes goes back on the queue,
     or fails once swaps have refused it for `SWAP_WAIT_LIMIT`."""
     try:
-        _run_file(job=job, job_store=job_store, deps=deps, services=services)
+        with _logging_phases(job, inline=False):
+            _run_file(job=job, job_store=job_store, deps=deps, services=services)
     except MintBackpressure as exc:
         if not exc.for_swap:
             _log_ledger_refused(job, exc)
@@ -1844,15 +1892,16 @@ def _run_file(
                 emit_v2_paths=deps.settings.site.emit_v2_paths,
             )
         try:
-            recorded = write_later_file(
-                kind,
-                version,
-                store=services.store,
-                job=job,
-                files=files,
-                objects=services.objects,
-                inputs=inputs,
-            )
+            with phase("write_files"):
+                recorded = write_later_file(
+                    kind,
+                    version,
+                    store=services.store,
+                    job=job,
+                    files=files,
+                    objects=services.objects,
+                    inputs=inputs,
+                )
         except FileRefused as refused:
             job_store.fail(job.id, attempt=job.attempt_count, problem=refused.problem)
             return
