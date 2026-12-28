@@ -13,6 +13,7 @@ import atexit
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -683,6 +684,44 @@ def test_quickstart_csv_uses_the_resolved_dataset_and_follows_both_redirects():
         "Kenya,KEN,iso3166-1-alpha3,party,Country,official,false,"
         "Current US dollars,,OECD DAC2a",
     ]
+
+
+def test_the_published_quickstart_runs_as_written():
+    """The guide's own commands, in order in one shell, then its Python script."""
+    guide = (HERE.parents[1] / "docs" / "guide" / "quickstart.md").read_text()
+    blocks = re.findall(r"^```(\w+)[^\n]*\n(.*?)^```$", guide, re.M | re.S)
+    commands = [text for kind, text in blocks if kind == "bash" and "uv run" not in text]
+    (script,) = [text for kind, text in blocks if kind == "python"]
+    (shown,) = [json.loads(text) for kind, text in blocks if kind == "json"]
+    api = f"{base()}/{world('V02')}"
+    commands[0] = re.sub(r"DFO_API=\S+", f"DFO_API={api}", commands[0])
+    env = {**os.environ, "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
+
+    with tempfile.TemporaryDirectory() as folder:
+        shell = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", "\n".join(commands)],
+            cwd=folder,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert shell.returncode == 0, shell.stderr
+        ran = subprocess.run(
+            [PY, "-c", script],
+            cwd=folder,
+            env={**env, "DFO_API": api},
+            capture_output=True,
+            text=True,
+        )
+
+    assert ran.returncode == 0, ran.stderr
+    answer, end = json.JSONDecoder().raw_decode(shell.stdout)
+    assert answer == shown
+    assert "301250000.0" in shell.stdout[end:]
+    version = json.loads(shell.stdout[shell.stdout.index("{", end) :])
+    assert version["id"].startswith("cv_") and version["cite_as"] and version["retention"]
+    sentence = shown["parts"][0]["sentence"]
+    assert ran.stdout.splitlines() == [sentence, "2022 301250000.0 Current US dollars"]
 
 
 def test_a_dataset_alone_takes_one_request():
