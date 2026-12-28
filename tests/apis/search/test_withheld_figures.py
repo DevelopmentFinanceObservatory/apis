@@ -57,6 +57,7 @@ from dfo_apis.search.scope.compile import compile as compile_scope
 from dfo_apis.search.scope.edits import apply_binding
 from dfo_apis.search.scope.rules import CONFLICTS
 from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.expand import withheld
@@ -1374,8 +1375,9 @@ def test_a_response_level_warning_stays_for_the_part_that_states_its_figures() -
 class _Reader:
     """The set of withdrawn datasets, counting its lookups."""
 
-    def __init__(self, ids: Iterable[str] | None) -> None:
+    def __init__(self, ids: Iterable[str] | None, *, rows: Iterable[WithheldRows] = ()) -> None:
         self.ids = None if ids is None else frozenset(ids)
+        self._rows = frozenset(rows)
         self.begun = self.looked_up = 0
 
     def begin(self) -> None:
@@ -1384,6 +1386,9 @@ class _Reader:
     async def current(self) -> frozenset[str] | None:
         self.looked_up += 1
         return self.ids
+
+    def rows(self) -> frozenset[WithheldRows]:
+        return self._rows
 
 
 async def _replay(events: list[Event]) -> AsyncGenerator[Event]:
@@ -1442,6 +1447,24 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
         elif isinstance(event, FacetOptionsEvent):
             rows = [row for entry in event.sources or () for row in entry.sources]
             assert {(row.years, row.series) for row in rows} <= {(None, None)}
+
+    (preview,) = [e for e in events if isinstance(e, ObservationsEvent)]
+    series = preview.observations.series[0]
+    row = WithheldRows(
+        version_id="cv_other",
+        stat_var=series.stat_var.ref,
+        nodes=frozenset(entity.ref for entity in series.entities),
+        first_period=series.points[-1].date,
+    )
+    reader = _Reader((), rows=[row])
+    named = asyncio.run(through())
+    assert [a is b for a, b in zip(named, events, strict=True)] == [
+        e is not preview for e in events
+    ]
+    (left,) = [e for e in named if isinstance(e, ObservationsEvent)]
+    assert (left.observations.series, left.headline) == ([], None)
+    assert left.observations.omitted is not None
+    assert left.observations.omitted.reason == "observations_withdrawn"
 
 
 def test_a_stream_that_names_no_withdrawn_dataset_passes_unchanged(

@@ -1,0 +1,49 @@
+"""Whether a preview shows a source row that an operator named as wrong
+(`stores.database.withheld_rows`).
+
+A series of a preview states what `datasets.frames.withheld` compares in a build: its variable, the
+nodes of its roles, the date of each point and the source. The unit and the value take no part, so a
+converted figure is found too."""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+
+from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
+from dfo_apis.stores.database.withheld_rows import WithheldRows
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+
+
+def shows_one(observations: SpecObservations | None, rows: Collection[WithheldRows]) -> bool:
+    """Whether a point of `observations` is one of `rows`. With no row nothing is read."""
+    if not rows or observations is None:
+        return False
+    return any(_is_of(series, each) for series in observations.series for each in rows)
+
+
+def _is_of(series: ObservationSeries, row: WithheldRows) -> bool:
+    return (
+        _bare(series.stat_var.ref) == row.stat_var
+        and row.nodes <= {_bare(entity.ref) for entity in series.entities}
+        and _can_be_from(series, row.source)
+        and any(point.value is not None and row.covers(point.date) for point in series.points)
+    )
+
+
+def _can_be_from(series: ObservationSeries, source: str | None) -> bool:
+    """Whether `series` can be read from `source`, as `datasets.frames.withheld.of_sources` tells: a
+    declared dataset and each provenance it is made of are one source."""
+    stated = {ref.ref for ref in series.source_refs}
+    if (provenance := series.facet.get("provenance")) is not None:
+        stated.add(provenance.ref)
+    if source is None or not stated:
+        return True
+    index = get_index()
+    return index.dataset_of(source) in {index.dataset_of(_bare(ref)) for ref in stated}
+
+
+def _bare(ref: str) -> str:
+    return ref.removeprefix("dcid:")
+
+
+__all__ = ["shows_one"]

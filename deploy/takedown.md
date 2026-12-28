@@ -430,7 +430,7 @@ It compares the rows as the source publishes them, which has these limits:
 - A total that the source publishes for a region or a group is a row of its own, and so is the same figure under another variable. Name each of them that is wrong.
 - An exchange rate or a price index that a conversion uses is not compared.
 - Versions already stored stay public. Take down each one that has the figure, as in [step 6](#6-read-the-versions-that-the-run-lists).
-- Search can still show the figure in the preview of a new question. The build of that question is refused.
+- Search shows no preview that has one of the rows, within 30 seconds of the command. A preview that stops short of the row stays, and the build of its question is refused.
 
 ### 10. Hand over the source
 

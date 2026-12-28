@@ -198,6 +198,8 @@ def test_the_command_replaces_the_rows_of_a_blocked_version(store, monkeypatch):
     assert run(*in_2015, "--apply") == (0, "datasets_rows_withheld")
     assert run(*in_2016, *in_2016, "--apply") == (0, "datasets_rows_withheld")
     assert stored() == [("SV", "2016", "Ada")]
+    with store.transaction() as tx:
+        assert withheld_rows.standing(tx) == withheld_rows.of_version(tx, _TAKEN_DOWN)
     assert [each["periods"] for each in emitted[-1][1]["replaces"]] == [["2015", "2015"]]
     assert run("--clear", "--apply") == (0, "datasets_rows_withheld")
     assert stored() == []

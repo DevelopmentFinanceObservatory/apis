@@ -80,6 +80,15 @@ def refusing(tx: Transaction, *, read_at: datetime | None) -> frozenset[Withheld
     )
 
 
+def standing(tx: Transaction) -> frozenset[WithheldRows]:
+    """The rows that no answer may show, those of a block that stands, and none in a database
+    without the table."""
+    table = tx.fetch_one("SELECT to_regclass('datasets.withheld_rows') IS NOT NULL AS present")
+    if table is None or not table["present"]:
+        return frozenset()
+    return refusing(tx, read_at=None)
+
+
 def set_since(
     tx: Transaction, checked: RowsChecked, *, read_at: datetime | None
 ) -> WithheldRows | None:
@@ -147,4 +156,5 @@ __all__ = [
     "refusing",
     "replace_rows",
     "set_since",
+    "standing",
 ]

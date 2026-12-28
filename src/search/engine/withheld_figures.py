@@ -13,6 +13,12 @@ says why in `resolved.observations.omitted`, and has the `Warning` of the same c
   without figures, since it cannot tell which of them are withdrawn. A dataset whose content cannot
   be told has it too, while any dataset is withdrawn.
 
+A dataset outside the set can still preview a wrong source row that an operator named
+(`admin withhold-rows`), since the row is in every dataset over its place and year. Its build is
+refused, so a Spec whose preview has such a row (`withheld_previews.shows_one`) is shown without
+figures too, with `observations_withdrawn`. A stream sends the preview after the answer, and then
+loses the preview alone.
+
 A part that keeps its figures can name another dataset beside them: a source with its years, a
 measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
 part and every later event, and the name stays (`withheld_fields.without_others`). An option
@@ -80,6 +86,7 @@ from dfo_apis.search.render.parts.candidates import candidate_differences, candi
 from dfo_apis.search.render.parts.departures import departure_tokens
 from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_apis.search.render.tokens import sentence_from_plan
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from search.engine.assemble import with_sentence
 from search.engine.envelope import iter_response_specs
 from search.engine.events import (
@@ -102,6 +109,7 @@ from search.engine.withheld_fields import (
     without_others,
 )
 from search.engine.withheld_options import MENU_EVENTS, Content, OptionAxis, Picks, states_figures
+from search.engine.withheld_previews import shows_one
 
 _MESSAGES: Final[Mapping[ObservationsOmissionReason, str]] = {
     OBSERVATIONS_WITHDRAWN: (
@@ -133,13 +141,20 @@ _LIST_FAULT: Final = (
 
 type Reasons = Mapping[str, ObservationsOmissionReason]
 
+type Rows = frozenset[WithheldRows]
+
+_NO_ROWS: Final[Rows] = frozenset()
+
 
 class WithdrawnReader(Protocol):
-    """The set of withdrawn datasets (`stores.database.withdrawn_datasets.WithdrawnDatasets`)."""
+    """The set of withdrawn datasets (`stores.database.withdrawn_datasets.WithdrawnDatasets`), and
+    the withdrawn source rows read with it, which `rows` gives after `current`."""
 
     def begin(self) -> None: ...
 
     async def current(self) -> frozenset[str] | None: ...
+
+    def rows(self) -> frozenset[WithheldRows]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,11 +170,13 @@ class Withheld[T: (Part, ResolveResponse)]:
 
 
 def _reason(
-    spec: Spec, withdrawn: frozenset[str] | None, picks: Picks
+    spec: Spec, withdrawn: frozenset[str] | None, picks: Picks, rows: Rows
 ) -> ObservationsOmissionReason | None:
     """Why `spec` is shown without figures, and None where it keeps them."""
     if withdrawn is None:
         return WITHDRAWAL_CHECK_FAILED
+    if shows_one(spec.resolved.observations, rows):
+        return OBSERVATIONS_WITHDRAWN
     if not withdrawn:
         return None
     names = picks.names_of(spec)
@@ -168,12 +185,12 @@ def _reason(
     return None if names else WITHDRAWAL_CHECK_FAILED
 
 
-def _reasons(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Reasons:
+def _reasons(part: Part, withdrawn: frozenset[str] | None, picks: Picks, rows: Rows) -> Reasons:
     """The reason of each Spec of `part` shown without figures, by its id."""
     return {
         spec.spec_id: reason
         for spec in iter_response_specs([part])
-        if (reason := _reason(spec, withdrawn, picks)) is not None
+        if (reason := _reason(spec, withdrawn, picks, rows)) is not None
     }
 
 
@@ -379,12 +396,14 @@ def _bare_spec(spec: Spec, reason: ObservationsOmissionReason) -> Spec:
     )
 
 
-def _bare_part(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Withheld[Part]:
+def _bare_part(
+    part: Part, withdrawn: frozenset[str] | None, picks: Picks, rows: Rows
+) -> Withheld[Part]:
     """`part` with its status, its question and the definitions it answers with, and nothing
     else. A Spec outside `withdrawn` loses its figures too, with the code of one that was not
     checked and the words of a fault (`_FAULT`)."""
     reasons = {
-        spec.spec_id: _reason(spec, withdrawn, picks) or WITHDRAWAL_CHECK_FAILED
+        spec.spec_id: _reason(spec, withdrawn, picks, rows) or WITHDRAWAL_CHECK_FAILED
         for spec in iter_response_specs([part])
     }
 
@@ -444,20 +463,24 @@ def _bare_part(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Wi
 
 
 def withhold_part(
-    part: Part, withdrawn: frozenset[str] | None, picks: Picks | None = None
+    part: Part,
+    withdrawn: frozenset[str] | None,
+    picks: Picks | None = None,
+    *,
+    rows: Rows = _NO_ROWS,
 ) -> Withheld[Part]:
-    """`part` as it may be shown while the datasets `withdrawn` are withdrawn, or every
-    dataset when it is None. A part that names none of them passes unchanged, and one that
+    """`part` as it may be shown while the datasets `withdrawn` and the source rows `rows` are
+    withdrawn, or every dataset when `withdrawn` is None. A part that names none of them passes unchanged, and one that
     cannot be rebuilt goes out bare. `picks` keeps the ids of its options' datasets for the
     events after the answer."""
     if picks is None:
         with Picks() as picks:
-            return withhold_part(part, withdrawn, picks)
+            return withhold_part(part, withdrawn, picks, rows=rows)
     try:
-        held = _withhold_part(part, withdrawn, picks)
+        held = _withhold_part(part, withdrawn, picks, rows)
     except Exception as exc:
         log_failure(exc, "bare_part")
-        return _bare_part(part, withdrawn, picks)
+        return _bare_part(part, withdrawn, picks, rows)
     if not picks.faulted([spec.spec_id for spec in iter_response_specs([part])]):
         return held
     warnings = [*held.shown.warnings, _options_fault()]
@@ -503,9 +526,11 @@ def _reworded(stated: Part | Resolution, texts: Mapping[str, str]) -> dict[str, 
     return {"sentence_plan": plan, "rendered_sentence": sentence_from_plan(plan)}
 
 
-def _withhold_part(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Withheld[Part]:
+def _withhold_part(
+    part: Part, withdrawn: frozenset[str] | None, picks: Picks, rows: Rows
+) -> Withheld[Part]:
     part = _without_total_years(without_others(part, withdrawn, picks), withdrawn, picks)
-    reasons = _reasons(part, withdrawn, picks)
+    reasons = _reasons(part, withdrawn, picks, rows)
     if not reasons:
         if withdrawn is None and isinstance(part, NoDataPart):
             return _unchecked_refusal(part)
@@ -541,17 +566,21 @@ def _unchecked_refusal(part: NoDataPart) -> Withheld[Part]:
 
 
 def withhold(
-    response: ResolveResponse, withdrawn: frozenset[str] | None, picks: Picks | None = None
+    response: ResolveResponse,
+    withdrawn: frozenset[str] | None,
+    picks: Picks | None = None,
+    *,
+    rows: Rows = _NO_ROWS,
 ) -> Withheld[ResolveResponse]:
-    """`response` as it may be shown while the datasets `withdrawn` are withdrawn, or every
-    dataset when it is None. A response that names none of them passes unchanged. `picks` is as
+    """`response` as it may be shown while the datasets `withdrawn` and the source rows `rows` are
+    withdrawn, or every dataset when `withdrawn` is None. A response that names none of them passes unchanged. `picks` is as
     `withhold_part` has it."""
     if picks is None:
         with Picks() as picks:
-            return withhold(response, withdrawn, picks)
+            return withhold(response, withdrawn, picks, rows=rows)
     if not isinstance(response, Resolution):
         return Withheld(response, {}, frozenset())
-    outcomes = [withhold_part(part, withdrawn, picks) for part in response.parts]
+    outcomes = [withhold_part(part, withdrawn, picks, rows=rows) for part in response.parts]
     reasons = {
         spec_id: reason for outcome in outcomes for spec_id, reason in outcome.reasons.items()
     }
@@ -703,13 +732,16 @@ def _sentences(response: ResolveResponse) -> list[SentenceEvent]:
 
 
 def _trailing(
-    event: Event, answer: Withheld[ResolveResponse], withdrawn: frozenset[str] | None
+    event: Event,
+    answer: Withheld[ResolveResponse],
+    withdrawn: frozenset[str] | None,
+    rows: Rows,
 ) -> Event | None:
     """`event`, sent after the `response` event of `answer`, without the figures it withholds,
     or None when it cannot be rebuilt. The `done` event then goes without its warnings and late
     departures, since a stream ends with it."""
     try:
-        return _trailing_event(event, answer, withdrawn)
+        return _trailing_event(event, answer, withdrawn, rows)
     except Exception as exc:
         if not isinstance(event, DoneEvent):
             log_failure(exc, "no_event")
@@ -725,9 +757,14 @@ def _trailing(
 
 
 def _trailing_event(
-    event: Event, answer: Withheld[ResolveResponse], withdrawn: frozenset[str] | None
+    event: Event,
+    answer: Withheld[ResolveResponse],
+    withdrawn: frozenset[str] | None,
+    rows: Rows,
 ) -> Event:
     event = without_others(event, withdrawn)
+    if isinstance(event, ObservationsEvent) and shows_one(event.observations, rows):
+        return without_data(event, observations=withheld_observations(OBSERVATIONS_WITHDRAWN))
     if withdrawn != frozenset():
         if isinstance(event, MENU_EVENTS):
             event = answer.picks.shown_menu(event, event.spec_id, withdrawn)
@@ -801,6 +838,7 @@ async def withholding(
     held: list[SentenceEvent] = []
     answer: Withheld[ResolveResponse] | None = None
     withdrawn: frozenset[str] | None = None
+    rows = _NO_ROWS
     with Picks() as picks:
         async with aclosing(events) as stream:
             async for event in stream:
@@ -808,16 +846,16 @@ async def withholding(
                     held.append(event)
                     continue
                 if isinstance(event, ResponseEvent):
-                    withdrawn = await datasets.current()
+                    withdrawn, rows = await datasets.current(), datasets.rows()
                     answer = await off_the_loop(
-                        partial(withhold, event.response, withdrawn, picks), withdrawn
+                        partial(withhold, event.response, withdrawn, picks, rows=rows), withdrawn
                     )
                     if answer.shown is not event.response:
                         held = _sentences(answer.shown) if held else []
                         event = event.model_copy(update={"response": answer.shown})
                 elif answer is not None:
                     event = await off_the_loop(
-                        partial(_trailing, event, answer, withdrawn), withdrawn
+                        partial(_trailing, event, answer, withdrawn, rows), withdrawn
                     )
                 for sentence in held:
                     yield sentence
@@ -831,6 +869,7 @@ async def withholding(
 __all__ = [
     "Content",
     "OptionAxis",
+    "Rows",
     "WithdrawnReader",
     "Withheld",
     "WithheldOptions",
