@@ -906,7 +906,7 @@ def _version(store, version_id: str) -> tuple[v2.Version, datetime]:
 def test_an_imported_version_past_its_expiry_is_imported_again_by_a_rerun(
     store, tmp_path: Path, objects, referenced
 ):
-    """The row expired, its names were registered 30 days ago, and the bucket keeps the
+    """The row expired, its names were registered 31 days ago, and the bucket keeps the
     objects or its lifecycle deleted them. The rerun writes the objects afresh and keeps the
     version, and the gate passes it as `kept`, whether or not a live reference names the pair as
     well."""
@@ -918,7 +918,7 @@ def test_an_imported_version_past_its_expiry_is_imported_again_by_a_rerun(
         imported,
     )
     _sql(
-        "UPDATE datasets.version_write SET registered_at = now() - interval '30 days' "
+        "UPDATE datasets.version_write SET registered_at = now() - interval '31 days' "
         "WHERE version_id = %s",
         imported,
     )
@@ -955,7 +955,7 @@ def test_an_expired_import_a_keep_is_copying_is_left_alone(store, tmp_path: Path
         imported,
     )
     _sql(
-        "UPDATE datasets.version_write SET registered_at = now() - interval '30 days' "
+        "UPDATE datasets.version_write SET registered_at = now() - interval '31 days' "
         "WHERE version_id = %s",
         imported,
     )
@@ -1011,7 +1011,7 @@ def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
         )
     }
     assert version.expires_at == registered + keeping.IMPORTED_OBJECT_LIFETIME
-    assert timedelta(days=19) < version.expires_at - now < timedelta(days=20)
+    assert timedelta(days=20) < version.expires_at - now < timedelta(days=21)
 
 
 @pytest.mark.parametrize("referenced", [False, True], ids=["exported", "referenced"])
@@ -1563,7 +1563,7 @@ def _expire(store, rig: _Rig, imported: str) -> None:
         imported,
     )
     _sql(
-        "UPDATE datasets.version_write SET registered_at = now() - interval '30 days' "
+        "UPDATE datasets.version_write SET registered_at = now() - interval '31 days' "
         "WHERE version_id = %s",
         imported,
     )
