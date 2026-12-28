@@ -122,7 +122,7 @@ def delete_account(
 def finish_deletions(
     *, presentation: DatasetStore, datasets: DatasetStore, limit: int = 100
 ) -> FinishedDeletions:
-    """Delete again up to `limit` deleted accounts that still own a component not withdrawn, or
+    """Delete again up to `limit` deleted accounts that still have a component not withdrawn, or
     one whose withdrawal is not released, their moved guests' included. An account that fails is
     logged and counted, and the others still run."""
     finished = failed = 0
@@ -150,7 +150,7 @@ def _unfinished_deletions(presentation: DatasetStore, *, limit: int) -> list[str
             is None
         ):
             return []
-        # The union lets each half use its own partial index.
+        # The union lets each half use the partial index made for it.
         rows = tx.fetch_all(
             """
             WITH held AS (
