@@ -39,10 +39,12 @@ EXTRACTION = "c" * 64
 
 @pytest.fixture
 def store(monkeypatch):
-    """Each memo call has 1 s, where the service gives it 0.1 s: the budget covers the worker
-    thread's start, a cold dial and a full garbage collection on a loaded runner. The tests
-    that refuse a call refuse it by a statement timeout or a purge lock, not the budget."""
+    """Each memo call has 1 s and each of its statements 0.5 s, where the service gives them
+    0.1 s and 0.05 s: they cover the worker thread's start, a cold dial, a full garbage
+    collection and a slow write on a loaded runner. The tests that refuse a call refuse it by a
+    statement timeout or a purge lock, not the budget."""
     monkeypatch.setattr(answer_memo, "_REQUEST_SECONDS", 1.0)
+    monkeypatch.setattr(answer_memo, "_STATEMENT_TIMEOUT", "500ms")
     role = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
     params = live_params()
     for key, value in params.items():
