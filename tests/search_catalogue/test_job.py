@@ -11,11 +11,16 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
 import dfo_data_tools.release.serving.service as release_service
+from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.issued import admits_version_2
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, current_release
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
@@ -658,6 +663,45 @@ def test_a_release_failure_is_reported_as_a_failed_job(
     assert _main_with(monkeypatch, setup, catalogue_loads=True) == 1
     [failed] = _named(_events(capsys), "search_catalogue_job_failed")
     assert (failed["severity"], failed.get("reason"), failed["error"]) == ("ERROR", reason, error)
+
+
+@pytest.mark.parametrize(
+    ("mounted", "version", "profile"),
+    [
+        ("false", "spec1", answer_profile.API),
+        ("true", 2, replace(answer_profile.V2, unshown_left_out=False)),
+    ],
+    ids=["api", "v2"],
+)
+def test_the_examples_run_as_the_surface_that_answers_them_does(
+    monkeypatch, mounted, version, profile
+):
+    """Under `/v2`'s profile the check still reads every preview, which `judge` needs."""
+    asked = []
+
+    async def resolve(_request, *, identity_version, **_deps):
+        asked.append((identity_version, admits_version_2(), answer_profile.current()))
+
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", mounted)
+    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: mounted == "true")
+    monkeypatch.setattr("search.engine.core.resolve_async", resolve)
+    clients = "dfo_apis.search.retrieval.clients"
+    entities = "dfo_data_tools.indexes.entity_resolution"
+    for built in (
+        f"{clients}.graph_client.LiveGraphClient",
+        f"{clients}.materialise_bridge.build_materialise_sdmx_client",
+        f"{clients}.sdmx.LiveSdmxClient",
+        f"{entities}.resolver.EntityResolver",
+        f"{entities}.shared.acquire_shared",
+        f"{entities}.shared.release_shared",
+    ):
+        monkeypatch.setattr(built, MagicMock())
+    request = ResolveRequest.model_validate({"input": {"kind": "raw_text", "query": "GDP"}})
+
+    with job._live_engine() as (ask, _):
+        asyncio.run(ask(request))
+
+    assert asked == [(version, version == 2, profile)]
 
 
 def _hold_lease(setup: Setup, *, ttl_seconds: float) -> None:

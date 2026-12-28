@@ -67,6 +67,8 @@ the run before it takes the lease.
 Environment: `SEARCH_CATALOGUE_URI` (`gs://` or `file://`),
 `ORIGIN_CATALOGUE_URI` and `GRAPH_RELEASE_URI` are required, with the
 engine's settings (`GEMINI_API_KEY`, `SEARCH_GRAPH_BASE`, ...).
+The checks run as `/v2` answers while `DFO_V2_MOUNT_SEARCH` and
+`DFO_V2_IDENTITY` are on, and otherwise as `/api` does.
 `SEARCH_CATALOGUE_MAX_CONCURRENCY` bounds concurrent engine calls (default
 4).
 """
@@ -80,7 +82,7 @@ import sys
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -691,16 +693,24 @@ def _load_origin_catalogue(settings: JobSettings) -> CatalogueSnapshot:
 @contextmanager
 def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     """The live engine's buffered resolve with one set of clients for the
-    run, and the graph's place names. Closes the clients on exit."""
+    run, and the graph's place names. It answers as the
+    surface that takes new questions does (`dfo_apis.app.question_version`). Closes the
+    clients on exit."""
     # The engine's imports are heavy and only a live run needs them.
+    from dfo_apis.app import question_version
     from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
     from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
     from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
+    from dfo_apis.search.runtime.answer_profile import API, V2, answering
     from dfo_apis.search.runtime.config import settings as engine_settings
     from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
     from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
     from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
     from search.engine.core import resolve_async
+
+    issued = question_version()
+    # `check.judge` reads the preview, which `/v2` leaves out of an answer with several series.
+    profile = replace(V2, unshown_left_out=False) if issued == 2 else API
 
     with ExitStack() as stack:
         shared = acquire_shared()
@@ -714,11 +724,10 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
         rate_cache = RateTableCache()
 
         async def resolve(request: ResolveRequest) -> ResolveResponse:
-            # The examples are offered on `/api`.
-            with admitting("spec1"):
+            with admitting(issued), answering(profile):
                 return await resolve_async(
                     request,
-                    identity_version="spec1",
+                    identity_version=issued,
                     graph=graph,
                     resolver=resolver,
                     sdmx=sdmx,
