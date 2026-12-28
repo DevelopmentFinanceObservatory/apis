@@ -354,6 +354,8 @@ jobs:
           tests/scripts/test_eval_v2_app.py tests/scripts/test_stage_eval_resubmits.py
           tests/ci/test_eval_gate_workflow.py tests/ci/test_eval_nightly_workflow.py
           tests/scripts/test_local_stack_v2.py tests/scripts/test_replay_v1_v2.py
+          tests/search_catalogue tests/data_tools/release/serving tests/data_tools/platform
+          tests/data_tools/indexes/code_index/model/test_no_dataset_literals.py
 
       # The analysis engine package keeps its tests beside its source, outside the
       # `tests/` tree the shards split.

@@ -25,6 +25,7 @@ from dfo_apis.presentation.wire.path_params import (
 )
 from dfo_data_tools.assembler.core.ports import FrameRef, RevisionStore
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
+from dfo_data_tools.platform.web.static_response import etag_matches
 
 _FRESHNESS_HEADER = "x-dfo-freshness"
 
@@ -89,14 +90,6 @@ def read_document(share: ShareRecord, *, site: str) -> dict[str, object]:
     return share_document(share, data_url=lambda slot: _data_url(share.id, slot, site=site))
 
 
-def matches(if_none_match: str | None, etag: str) -> bool:
-    """Whether `If-None-Match` names `etag`, compared weakly as RFC 9110 says for it."""
-    if if_none_match is None:
-        return False
-    tags = {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
-    return "*" in tags or etag in tags
-
-
 @dataclass(frozen=True)
 class SlotState:
     """What a slot serves: the frame (`None` for a note's card), its freshness, and when a live
@@ -133,7 +126,7 @@ def slot_response(
     """A slot read's reply: its freshness, caching and strong ETag, 304 when `If-None-Match`
     names that ETag."""
     headers = slot_headers(state=SlotState.of(data), etag=etag)
-    if matches(if_none_match, etag):
+    if etag_matches(if_none_match, etag):
         return Response(status_code=304, headers=headers)
     if data.file_name is not None:
         headers["Content-Disposition"] = artifact_content_disposition(data.file_name)

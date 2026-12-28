@@ -25,6 +25,7 @@ from typing import Annotated, Final
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.platform.publication import POINTER_FILE, VERSIONS_PREFIX
 from dfo_data_tools.platform.publication.jobs import prune_versions
@@ -236,10 +237,14 @@ class CatalogueRefusal(_Model):
     passed: list[int] = Field(description="the ids of the lines that passed")
 
 
-def build_key(inputs: BuildInputs) -> str:
-    """The SHA-256 of the format version and `inputs`. A run whose key
-    equals the published one has nothing to build."""
+def build_key(inputs: BuildInputs, *, identity_version: IdentityVersion) -> str:
+    """The SHA-256 of the format version, `inputs` and the version the
+    examples were answered at. A run whose key equals the published one has
+    nothing to build. The version is a key part and no `BuildInputs` field,
+    because a stored build with an unknown field is refused by other images."""
     payload = {"format_version": FORMAT_VERSION, **inputs.model_dump()}
+    if identity_version == 2:
+        payload["identity_version"] = identity_version
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 

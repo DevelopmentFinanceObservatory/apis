@@ -659,13 +659,13 @@ def test_a_component_the_answer_read_states_its_own_plan_and_is_not_resolved(mon
         ]
     )
 
-    continued = asyncio.run(
-        composite_answer.read_composite_continuation(
+    plans = asyncio.run(
+        composite_answer.read_composite_plans(
             served=[net, grant_equivalent], resolved=resolved, reads=reads, semaphore=None
         )
     )
 
-    assert continued is held
+    assert plans.continued is held
     assert [measured for measured, _, _ in components.calls] == ["amount"]
 
 

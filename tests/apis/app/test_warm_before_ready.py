@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_apis.app as service
+from dfo_apis.stores.specs import runtime
 from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
 from search.engine.app import search_surface
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -65,10 +66,25 @@ def test_failed_index_prevents_readiness(skills, monkeypatch) -> None:
     assert TestClient(app).get("/readyz").status_code == 503
 
 
-@pytest.mark.parametrize(("k_service", "asked"), [("dfo-apis", True), (None, False)])
+@pytest.mark.parametrize(
+    ("k_service", "mounted", "opens", "asked", "version"),
+    [
+        ("dfo-apis", "false", "false", True, "spec1"),
+        # `/v2` search is mounted and refuses new questions, so `/api` answers them.
+        ("dfo-apis", "true", "false", True, "spec1"),
+        ("dfo-apis", "true", "true", True, 2),
+        (None, "true", "true", False, 2),
+    ],
+)
 def test_only_a_cloud_run_service_asks_the_first_search(
-    monkeypatch: pytest.MonkeyPatch, k_service: str | None, asked: bool
+    monkeypatch: pytest.MonkeyPatch,
+    k_service: str | None,
+    mounted: str,
+    opens: str,
+    asked: bool,
+    version: object,
 ) -> None:
+    """The search issues the version of the surface that answers: 2 once `/v2` takes questions."""
     given: dict[str, object] = {}
 
     def search(**kwargs: object):
@@ -76,8 +92,11 @@ def test_only_a_cloud_run_service_asks_the_first_search(
         return search_surface(graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient())
 
     monkeypatch.setattr(service, "search_surface", search)
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", mounted)
+    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: opens == "true")
     monkeypatch.delenv("K_SERVICE", raising=False)
     if k_service is not None:
         monkeypatch.setenv("K_SERVICE", k_service)
     service.deployed_surfaces()
     assert given["first_search"] is asked
+    assert given["first_search_version"] == version

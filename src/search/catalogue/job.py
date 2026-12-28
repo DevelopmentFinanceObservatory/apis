@@ -67,6 +67,8 @@ the run before it takes the lease.
 Environment: `SEARCH_CATALOGUE_URI` (`gs://` or `file://`),
 `ORIGIN_CATALOGUE_URI` and `GRAPH_RELEASE_URI` are required, with the
 engine's settings (`GEMINI_API_KEY`, `SEARCH_GRAPH_BASE`, ...).
+The checks run as `/v2` answers while `DFO_V2_MOUNT_SEARCH` and
+`DFO_V2_IDENTITY` are on, and otherwise as `/api` does.
 `SEARCH_CATALOGUE_MAX_CONCURRENCY` bounds concurrent engine calls (default
 4).
 """
@@ -80,7 +82,7 @@ import sys
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -90,7 +92,7 @@ from pydantic_settings import SettingsConfigDict
 from dfo_apis.search.models.request import ResolveRequest
 from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.runtime.clients.spend import unmetered
-from dfo_apis.stores.specs.issued import admitting
+from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import (
@@ -228,6 +230,7 @@ async def run(
     resolve: Resolve,
     place_names: PlaceNames,
     commit: str,
+    identity_version: IdentityVersion,
     version: str,
     started_at: datetime,
     lease: Lease,
@@ -247,6 +250,7 @@ async def run(
         resolve=resolve,
         place_names=place_names,
         commit=commit,
+        identity_version=identity_version,
         version=version,
         started_at=started_at,
         lease=lease,
@@ -256,15 +260,20 @@ async def run(
 
 
 def nothing_to_build(
-    settings: JobSettings, *, inputs: BuildInputs, clock: Callable[[], float] = time.time
+    settings: JobSettings,
+    *,
+    inputs: BuildInputs,
+    identity_version: IdentityVersion,
+    clock: Callable[[], float] = time.time,
 ) -> bool:
-    """Whether a run with `inputs` has nothing to build: the published build
+    """Whether a run with `inputs` and `identity_version` has nothing to build: the published build
     includes their key, or a build with it was refused within
     `REFUSAL_RETRY_SECONDS`. When so, logs the no-op and the heartbeat, as
     `run` would. `main` asks this with the ids the origin catalogue's and the
     graph release's pointers name, so an unchanged run loads neither."""
     published, _ = read_pointer(settings.artifact_uri)
-    if not _settled(settings, build_key(inputs), published=published, clock=clock):
+    key = build_key(inputs, identity_version=identity_version)
+    if not _settled(settings, key, published=published, clock=clock):
         return False
     _heartbeat(settings, clock=clock)
     return True
@@ -345,6 +354,7 @@ def _skip_reason(
     waited: bool,
     examples: ExampleSet,
     commit: str,
+    identity_version: IdentityVersion,
     clock: Callable[[], float],
 ) -> str | None:
     """Why the run can skip building after acquiring the lease, or `None`: a run that
@@ -358,7 +368,7 @@ def _skip_reason(
     pointed = _pointer_inputs(settings, examples=examples, commit=commit)
     if pointed is None:
         return None
-    key = build_key(pointed)
+    key = build_key(pointed, identity_version=identity_version)
     if (published is not None and published.key == key) or _refusal_of(settings, key, clock=clock):
         return "settled_while_waiting"
     return None
@@ -373,6 +383,7 @@ async def _build(
     resolve: Resolve,
     place_names: PlaceNames,
     commit: str,
+    identity_version: IdentityVersion,
     version: str,
     started_at: datetime,
     lease: Lease,
@@ -387,7 +398,7 @@ async def _build(
         examples_digest=examples.digest,
         un_system_enabled=catalogue.un_system_enabled,
     )
-    key = build_key(inputs)
+    key = build_key(inputs, identity_version=identity_version)
     published, generation = read_pointer(settings.artifact_uri)
     if _settled(settings, key, published=published, clock=clock):
         return
@@ -691,16 +702,24 @@ def _load_origin_catalogue(settings: JobSettings) -> CatalogueSnapshot:
 @contextmanager
 def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     """The live engine's buffered resolve with one set of clients for the
-    run, and the graph's place names. Closes the clients on exit."""
+    run, and the graph's place names. It answers as the
+    surface that takes new questions does (`dfo_apis.app.question_version`). Closes the
+    clients on exit."""
     # The engine's imports are heavy and only a live run needs them.
+    from dfo_apis.app import question_version
     from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
     from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
     from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
+    from dfo_apis.search.runtime.answer_profile import API, V2, answering
     from dfo_apis.search.runtime.config import settings as engine_settings
     from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
     from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
     from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
     from search.engine.core import resolve_async
+
+    issued = question_version()
+    # `check.judge` reads the preview, which `/v2` leaves out of an answer with several indicators.
+    profile = replace(V2, unshown_left_out=False) if issued == 2 else API
 
     with ExitStack() as stack:
         shared = acquire_shared()
@@ -714,11 +733,10 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
         rate_cache = RateTableCache()
 
         async def resolve(request: ResolveRequest) -> ResolveResponse:
-            # The examples are offered on `/api`.
-            with admitting("spec1"):
+            with admitting(issued), answering(profile):
                 return await resolve_async(
                     request,
-                    identity_version="spec1",
+                    identity_version=issued,
                     graph=graph,
                     resolver=resolver,
                     sdmx=sdmx,
@@ -739,22 +757,30 @@ def main(
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
+    # Importing the app reads the engine's settings, which importing this module must not need.
+    from dfo_apis.app import question_version
+
     argparse.ArgumentParser(prog="python -m search.catalogue.job").parse_args(argv)
     started_at = datetime.fromtimestamp(clock(), UTC)
     version = new_build_id()
     logging.basicConfig(level=logging.INFO)
     settings = JobSettings()
     commit = build_commit()
+    identity_version = question_version()
     try:
         examples = load_examples()
         pointed = _pointer_inputs(settings, examples=examples, commit=commit)
-        if pointed is not None and nothing_to_build(settings, inputs=pointed, clock=clock):
+        if pointed is not None and nothing_to_build(
+            settings, inputs=pointed, identity_version=identity_version, clock=clock
+        ):
             return 0
         root = format_root(settings.artifact_uri)
         lease, waited = _take_lease(
             root,
             version=version,
-            key=build_key(pointed) if pointed is not None else None,
+            key=build_key(pointed, identity_version=identity_version)
+            if pointed is not None
+            else None,
             clock=clock,
             sleep=sleep,
         )
@@ -768,6 +794,7 @@ def main(
                 waited=waited,
                 examples=examples,
                 commit=commit,
+                identity_version=identity_version,
                 clock=clock,
             )
             if reason is not None:
@@ -795,6 +822,7 @@ def main(
                         resolve=resolve,
                         place_names=place_names,
                         commit=commit,
+                        identity_version=identity_version,
                         version=version,
                         started_at=started_at,
                         lease=lease,
