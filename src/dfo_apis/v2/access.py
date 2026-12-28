@@ -36,8 +36,13 @@ _GUEST_SUB = re.compile(r"guest_[a-zA-Z2-7]{26}")
 _SUB = re.compile(r"[^\s\x00-\x1f\x7f]{1,256}")
 _KID = re.compile(r"[\x21-\x7e]{1,128}")
 _JTI = re.compile(r"[A-Za-z0-9_-]{21}[AQgw]")
+USER_SCOPES = frozenset({"builds", "components"})
+"""What an account may do, whether its user token or its API key names it."""
+API_KEY_STATE = "v2_api_key"
+"""The request state `api_keys.VerifyApiKey` keeps a key's account or refusal in."""
+_KEY_MARK = "dfo_"
 _SCOPES = {
-    "user": frozenset({"builds", "components"}),
+    "user": USER_SCOPES,
     "guest": frozenset({"components"}),
     "first-party": frozenset({"builds", "components", "listed"}),
 }
@@ -169,15 +174,63 @@ def _bearer(value: str) -> str | None:
     return credential.strip() if space and scheme.lower() == "bearer" else None
 
 
+def read_key(request: Request) -> str | None:
+    """The key `request` carries, in `Authorization: Bearer` or `X-API-Key`, unverified.
+
+    Raises:
+        ProblemError: `400 request_invalid` for a repeated `X-API-Key`, two different keys, or
+            an `X-API-Key` beside another credential, and `401 invalid_api_key` for an
+            `X-API-Key` that is not one of the website's keys.
+    """
+    aliases = [value.strip() for value in request.headers.getlist("x-api-key")]
+    if len(aliases) > 1:
+        raise ProblemError(
+            "request_invalid", detail="Send one X-API-Key header.", parameter="X-API-Key"
+        )
+    values = [value.strip() for value in request.headers.getlist("authorization")]
+    if len(values) > 1:
+        # `single_authorization` refuses it.
+        return None
+    bearer = None
+    if values:
+        scheme, _, credential = values[0].partition(" ")
+        if scheme.lower() == "bearer" and credential.strip().startswith(_KEY_MARK):
+            bearer = credential.strip()
+    if not aliases:
+        return bearer
+    if values and bearer != aliases[0]:
+        raise ProblemError(
+            "request_invalid",
+            detail="X-API-Key and Authorization hold different credentials. Send one.",
+            parameter="X-API-Key",
+        )
+    if not aliases[0].startswith(_KEY_MARK):
+        raise invalid_key()
+    return aliases[0]
+
+
+def invalid_key() -> ProblemError:
+    """The `401` of a key that is malformed, forged, revoked or unknown."""
+    return BearerRefused("invalid_api_key", detail="The API key is not valid.")
+
+
+def keys_verified(request: Request) -> bool:
+    """Whether `api_keys.VerifyApiKey` ran on `request`, so its key, if any, is settled."""
+    return hasattr(request.state, API_KEY_STATE)
+
+
 def single_authorization(request: Request) -> list[str]:
     """The request's `Authorization` values, none or one, once the credential headers every
     route that reads `Authorization` refuses are ruled out. It verifies nothing.
 
     Raises:
-        ProblemError: `400 request_invalid` for an `X-API-Key` header, which `/v2` does not
-            read, or a repeated `Authorization`, with `parameter` naming the header.
+        ProblemError: `400 request_invalid` for a repeated `Authorization`, with `parameter`
+            naming the header, and what `read_key` raises. Where this service does not
+            verify keys itself, any `X-API-Key` header answers `400 request_invalid`.
     """
-    if request.headers.getlist("x-api-key"):
+    if keys_verified(request):
+        read_key(request)
+    elif request.headers.getlist("x-api-key"):
         raise ProblemError(
             "request_invalid",
             detail="/v2 reads no X-API-Key header. Send the visitor token in Authorization.",
@@ -193,7 +246,8 @@ def single_authorization(request: Request) -> list[str]:
 
 def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) -> Visitor | None:
     """Read and verify a single visitor credential. No `Authorization` means a tokenless
-    request.
+    request. An API key is refused, since the caller resolver reads a verified one first
+    (`api_keys.presented_key`).
 
     Raises:
         ProblemError: `400 request_invalid` from `single_authorization`; `401` for a

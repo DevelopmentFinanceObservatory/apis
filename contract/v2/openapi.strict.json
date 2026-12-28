@@ -21,7 +21,7 @@
   "origin": "A request to POST /v2/search/resolve, a version request, a component write or /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.",
   "body": "A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.",
   "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (GET /v2 and GET /v2/openapi.json) included, and a preflight for a GET answers any origin and allows If-None-Match. POST /v2/search/resolve and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
-  "credentials": "On a route whose x-reads-headers lists Authorization, a request with an X-API-Key header answers 400 request_invalid, whatever Authorization holds, since /v2 reads its credential from Authorization alone, and a repeated Authorization header answers 400 request_invalid. Every other route reads neither header and answers the same whatever they hold.",
+  "credentials": "On a route whose x-reads-headers lists Authorization, a caller sends one credential, a website-issued token in Authorization Bearer or an API key in Authorization Bearer or X-API-Key. A key that is malformed, unknown or revoked answers 401 invalid_api_key. The same key in both headers is one credential. Two different credentials, or either header repeated, answer 400 request_invalid with the parameter. A key that cannot be checked answers 503 upstream_unavailable and is never served as an anonymous request. Every other route reads neither header and answers the same whatever they hold.",
   "mcp": "/v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden."
  },
  "x-input-bounds": {
@@ -119,7 +119,7 @@
   "spend": "When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5."
  },
  "x-common-problem-codes": {
-  "description": "Codes any route can raise. rate_limited is the edge flood guard's 429, with a problem body. upstream_unavailable is a Postgres fault on any route that needs a stored row. not_found answers an operation this deployment leaves out, and method_not_allowed a method the path does not serve.",
+  "description": "Codes any route can raise. rate_limited is the edge flood guard's 429, with a problem body. upstream_unavailable is a Postgres fault on any route that needs a stored row, or an API key that could not be checked on a route that reads a credential. not_found answers an operation this deployment leaves out, and method_not_allowed a method the path does not serve.",
   "codes": [
    "internal_error",
    "service_unavailable",
@@ -2696,6 +2696,7 @@
      "not_found",
      "request_invalid",
      "unauthenticated",
+     "invalid_api_key",
      "rate_limited",
      "internal_error",
      "service_unavailable"
@@ -8182,7 +8183,7 @@
     "type": "http",
     "scheme": "bearer",
     "bearerFormat": "JWT",
-    "description": "Authorization Bearer holds a website-issued JWT or an API key (dfo_k_ and 46 characters). A JWT is ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. Verification uses this environment's pinned public keys. A first-party visitor token can also grant listed. A key in Authorization acts as a user token of its account, with the scopes builds and components, on the signed-in tier. An API key goes to the website gateway, which checks the key and forwards a user token for its account, and a key sent directly to the API answers 401 invalid_api_key. A request with an X-API-Key header answers 400 request_invalid before Authorization is read, whatever Authorization holds; send the credential in Authorization. A repeated Authorization header answers 400 request_invalid. Scope names in security requirements use OpenAPI 3.1 roles."
+    "description": "Authorization Bearer holds a website-issued JWT or an API key (dfo_k_ and 46 characters). A JWT is ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. Verification uses this environment's pinned public keys. A first-party visitor token can also grant listed. A key in Authorization acts as a user token of its account, with the scopes builds and components, on the signed-in tier. X-API-Key takes a key too. A key that is malformed, unknown or revoked answers 401 invalid_api_key, and a revoked key stops working within 60 seconds. A key whose issuer cannot answer keeps working for up to 10 minutes after its last check, and otherwise answers 503 upstream_unavailable. An X-API-Key header beside a different credential in Authorization, or either header repeated, answers 400 request_invalid. Scope names in security requirements use OpenAPI 3.1 roles."
    }
   },
   "parameters": {

@@ -62,6 +62,7 @@ from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.issued import IdentityAdmission
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
+from dfo_apis.v2.api_keys import ApiKeyVerifier, VerifyApiKey, api_key_verifier
 from dfo_apis.v2.callers import resolved_caller
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, stored_edit_checks
@@ -293,6 +294,7 @@ def build_v2_app(
     legacy_frames: LegacyFrames | None = None,
     allowed_origins: Collection[str] = (),
     shared_class_admission: bool = False,
+    api_keys: ApiKeyVerifier | None = None,
 ) -> FastAPI:
     """The `/v2` app serving `groups`.
 
@@ -326,6 +328,9 @@ def build_v2_app(
     checks route 5 stores by (`definitions.stored_edit_checks`) over `datasets` when it is a
     `DatasetsRuntime`, or over the live runtime built from `datasets_deps`. Building the search
     group with none of the three raises `RuntimeError`, so no app offers edits it cannot check.
+
+    `api_keys` verifies the API key a request carries (`api_keys.VerifyApiKey`). Omitted, it is
+    the one the environment configures, and with none configured every key is refused.
 
     Route 2 serves the packaged document cut to the method and path pairs of the routes the app
     includes (`contract.served_openapi_bytes`), computed once as the app is built.
@@ -426,6 +431,8 @@ def build_v2_app(
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.offered_routes = ()
     app.add_middleware(IdentityAdmission, version=2)
+    if (verifier := api_keys or api_key_verifier()) is not None:
+        app.add_middleware(VerifyApiKey, verifier=verifier)
     app.add_middleware(RequestLine, runtime=cell, release_id=release_id)
     if not shared_class_admission:
         install_class_admission(app)
