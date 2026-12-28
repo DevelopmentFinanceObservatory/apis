@@ -18,6 +18,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     VersionReads,
     dataset_stale_reason,
     judge,
+    lacks_only_newer_data,
     stale_reason,
 )
 from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
@@ -493,3 +494,45 @@ def test_a_list_without_a_group_is_judged_with_the_groups_own_total(monkeypatch)
     assert reason(recorded) is None
     earlier = recorded.model_copy(update={"refs": tuple(sorted(covered.refs - {group}))})
     assert reason(earlier) is StaleReason.RULES
+
+
+@pytest.mark.parametrize(
+    ("of_input", "after", "moved", "lacks"),
+    [
+        (_FRESH, 8 * _DAY, False, True),
+        (_MARKED, 8 * _DAY, False, False),
+        (_FRESH, _HOUR, True, False),
+    ],
+    ids=["input-past-its-window", "input-marked", "input-moved-on"],
+)
+def test_a_calculation_lacks_only_newer_data_while_its_inputs_do(
+    monkeypatch, of_input, after, moved, lacks
+):
+    dataset = _dataset()
+    latest = dataset.latest_version
+    assert latest is not None
+    versions = {
+        latest: replace(
+            _version(latest, inputs={"a": "cv_input"}),
+            facts=_RULES,
+        ),
+        "cv_input": _version("cv_input"),
+        "cv_newer": _version("cv_newer"),
+    }
+    input_dataset = replace(
+        of_input, dataset_id="spec_in", latest_version="cv_newer" if moved else "cv_input"
+    )
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
+    monkeypatch.setattr(
+        v2_versions, "get_head", lambda _tx, _id: Head(dataset=input_dataset, sources=(_DFO,))
+    )
+    monkeypatch.setattr(
+        VersionReads,
+        "followed",
+        lambda _reads, dataset_id: {} if dataset_id == "spec_in" else {"a": "spec_in"},
+    )
+    monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, {}))
+    tx, head, now = cast(Any, None), Head(dataset=dataset, sources=()), _READ + after
+
+    assert dataset_stale_reason(tx, head, serving=None, now=now) is StaleReason.INPUT
+    assert lacks_only_newer_data(tx, head, serving=None, now=now) is lacks
