@@ -86,11 +86,12 @@ logger = logging.getLogger(__name__)
 DELETE_AFTER_MARK = timedelta(hours=24)
 """How long a version stays marked before the second pass may delete its pinned objects."""
 
-WORKING_LIFECYCLE_AGE = timedelta(days=30)
-"""The age at which the working bucket's lifecycle rule deletes an object. The rule in dfo-infra
-must match it: `delete_orphaned_registrations` keeps a registration this long, plus
-`RUN_DEADLINE_SECONDS` for an attempt that writes after it registers, so a takedown of an input
-still finds the names of a finished derived attempt while the bucket can hold its objects."""
+WORKING_LIFECYCLE_AGE = timedelta(days=31)
+"""The age at which the working bucket's lifecycle rule deletes an object, a day past the longest
+life of a version (`publication.VERSION_LIFETIME`). The rule in dfo-infra must match it:
+`delete_orphaned_registrations` keeps a registration this long, plus `RUN_DEADLINE_SECONDS` for
+an attempt that writes after it registers, so a takedown of an input still finds the names of a
+finished derived attempt while the bucket can hold its objects."""
 
 DEFINITION_LIFETIME = "12 months"
 """How long a definition outlives its `last_used_at`, as a Postgres interval."""

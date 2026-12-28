@@ -27,6 +27,14 @@ generated files.
 quickstart and journeys (a) through (i), including refused requests.
 The task replay follows scripted calls. It cannot score an agent's answer.
 
+## Breaking changes
+
+`contract/v2/check_breaking.sh <earlier openapi.yaml>` lists the changes that break a client of
+the earlier document, by the rules in `.oasdiff.yaml` and `oasdiff-levels.txt`. It needs Docker.
+The `v2-breaking-changes` workflow runs it on each pull request that changes this directory,
+against the contract on `main`, or on the target branch while `main` has none. A breaking change
+is a warning while the service's stability is `preview`.
+
 ## Blind naming trial
 
 Start `python mock_server.py --port 8765 --capture-bodies`. Create a fresh
