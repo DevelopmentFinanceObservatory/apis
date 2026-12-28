@@ -8,3 +8,6 @@ request-property-default-value-changed err
 request-body-default-value-changed err
 response-property-default-value-changed err
 response-body-default-value-changed err
+request-parameter-removed err
+request-property-removed err
+response-optional-property-removed err
