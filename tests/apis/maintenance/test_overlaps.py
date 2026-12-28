@@ -108,6 +108,66 @@ def test_only_figures_of_their_own_clear_a_version(
     assert (found.verdict, found.reason) == expected
 
 
+_UNKNOWN, _EXPIRED = {"input1": "no_record"}, {"input1": "expired"}
+
+
+@pytest.mark.parametrize(
+    ("inputs", "origins", "expected"),
+    [
+        ([[_LATER]], {}, ("none", None, None)),
+        # A sum has other columns than its base, and neither they nor its places say anything.
+        ([[_LATER], [{**_TOTAL, "recipient": "UGA"}]], {}, ("none", None, None)),
+        ([[_LATER], [_CONVERTED]], {}, ("made_of_others", "input1", "same_series_and_period")),
+        ([[_LATER], [_TOTAL]], {}, ("made_of_others", "input1", "some_rows")),
+        ([[_LATER], [_BY_SEX]], {}, ("made_of_others", "input1", "different_columns")),
+        ([[_LATER], None], {}, ("made_of_others", "input1", "no_file")),
+        ([[_LATER], [_LATER]], {"unusable": _UNKNOWN}, ("made_of_others", "input1", "no_record")),
+        ([[_LATER], [_LATER]], {"unusable": _EXPIRED}, ("made_of_others", "input1", "expired")),
+        (
+            [[_LATER], [_LATER]],
+            {"alone": {"input0"}},
+            ("made_of_others", "input1", "withdrawn_made_from_it"),
+        ),
+        # The run did not get to it, so the dry run has to be repeated.
+        ([[_LATER]] * 4, {}, ("version_limit", "input3", "version_limit")),
+    ],
+    ids=[
+        *("clean", "two-clean", "converted", "shares-a-row", "other-columns", "no-file"),
+        *("no-record", "expired", "source-of-withdrawn", "limit"),
+    ],
+)
+def test_a_version_made_of_others_is_cleared_by_every_base_version_under_it(
+    monkeypatch, inputs, origins, expected
+):
+    """Two sums of the same inputs, compared in one run: each version is read once."""
+    names = [f"input{at}" for at in range(len(inputs))]
+    stored = {"withdrawn0": [_TOTAL], **dict(zip(names, inputs, strict=True))}
+    stored |= {sum_: [{"region": "AFR", "value": 9.0}] for sum_ in ("sum0", "sum1")}
+    reads = _files(monkeypatch, stored)
+    monkeypatch.setattr(overlaps, "COMPARED", 4)
+    withdrawn = overlaps.read_withdrawn(_Store(), None, ["withdrawn0"])
+    sums = [overlaps.Candidate(each, "spec", v2=True, common=True) for each in ("sum0", "sum1")]
+
+    found = overlaps.compare(
+        None,
+        object(),
+        withdrawn,
+        sums,
+        origins=overlaps.Origins(
+            **{"alone": {*names}, "bases": {each.version: {*names} for each in sums}, **origins}
+        ),
+    )
+
+    assert len(reads) == len({*reads})
+    said = [
+        (each.verdict if each.reason is None else each.reason, *(each.uncleared or (None, None)))
+        for each in found
+    ]
+    # The first sum and its inputs use the limit up, so the second is not read at all.
+    later = ("version_limit", None, None) if expected[0] == "version_limit" else expected
+    assert said == [expected, later]
+
+
 class _Store:
     def transaction(self):
         return contextlib.nullcontext()
@@ -120,9 +180,28 @@ def _compared(monkeypatch, tables, candidate, *, made_of_others=frozenset(), alo
     down = list(stored)
     stored["candidate"] = candidate
 
+    _files(monkeypatch, stored, made_of_others=made_of_others)
+    withdrawn = overlaps.read_withdrawn(_Store(), None, down)
+    other = overlaps.Candidate("candidate", "spec", v2=True, common=True)
+    [found] = overlaps.compare(
+        None,
+        object(),
+        withdrawn,
+        [other],
+        origins=overlaps.Origins(alone={"candidate"} if alone else set()),
+    )
+    return withdrawn, found
+
+
+def _files(monkeypatch, stored, *, made_of_others=frozenset()):
+    """Serve the rows `stored` has for each version, one that is `None` with no file, and return the
+    list that each read adds its version to."""
+    reads = []
+
     def read(store, artifacts, version):
+        reads.append(version)
         if stored[version] is None:
-            raise ObjectMissing(version)
+            raise ObjectMissing(bucket="pinned", object_name=version)
         return _stored(stored[version])
 
     monkeypatch.setattr(overlaps, "_v2_frame", read)
@@ -131,9 +210,4 @@ def _compared(monkeypatch, tables, candidate, *, made_of_others=frozenset(), alo
         "base_versions",
         lambda tx, versions: {each: each not in made_of_others for each in versions},
     )
-    withdrawn = overlaps.read_withdrawn(_Store(), None, down)
-    other = overlaps.Candidate("candidate", "spec", v2=True, common=True)
-    [found] = overlaps.compare(
-        None, object(), withdrawn, [other], alone={"candidate"} if alone else set()
-    )
-    return withdrawn, found
+    return reads

@@ -605,14 +605,15 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             created_by="1002_v2_versions.sql",
         ),
         # One content has several ids, and no row links them. An image that compares ids alone
-        # shows and builds a withheld content under another of them. The count is that of the
+        # shows and builds a withheld content under another of them, and one that states
+        # `withdrawn_contents` alone does so in another unit. The count is that of the
         # datasets Search withholds (`v2_versions.read_withdrawn_datasets`) or a block refuses:
         # those with a block that stands, and those whose latest version is withdrawn, on `/v2` or,
         # for a dataset with a block that stands or was lifted, behind `/api`
         # (`api_heads.REVOKED_BEHIND_API`).
         StateCheck(
             "withheld_contents_present",
-            "withdrawn_contents",
+            "withdrawn_contents_in_every_unit",
             named="SELECT dataset_id, min(withheld_by) FROM ("
             "SELECT dataset_id, 'block' AS withheld_by FROM datasets.dataset_block "
             "WHERE lifted_at IS NULL UNION ALL SELECT d.dataset_id, 'withdrawn_latest_version' "

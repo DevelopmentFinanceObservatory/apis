@@ -75,10 +75,26 @@ def _naming_its_source(identity: BaseIdentity, source: str) -> BaseIdentity:
         return BaseIdentity.model_validate(document)
 
 
+_CONSTANT = {
+    "state": "value",
+    "request": {"currency": "EUR", "prices": "constant", "base_year": 2022},
+}
+
+
+def _in_unit(identity: BaseIdentity, unit: dict[str, Any] = _CONSTANT) -> BaseIdentity:
+    """`identity` with its figures in `unit`, as a user who picks one gets."""
+    document = _document(identity)
+    with admitting(2):
+        return BaseIdentity.model_validate(
+            {**document, "facets": {**document.get("facets", {}), "unit": unit}}
+        )
+
+
 def _ids_of(spec: Spec) -> dict[str, BaseIdentity]:
     """Every id the content of the recorded version 1 `spec` has on either surface, with its
     identity: the two of `/v2` with party totals kept and left out, and that of `/api`, each with
-    its source left open and, where it read one, with that source named."""
+    its source left open and, where it read one, with that source named. The first and the last of
+    them are there in another unit too."""
     identities = [spec.definition.identity]
     for identity in _issued_on_v2(spec).values():
         totals = (None,) if identity.party_totals is None else ("kept", "left_out")
@@ -90,6 +106,7 @@ def _ids_of(spec: Spec) -> dict[str, BaseIdentity]:
             for each in identities
             if "provenance" not in _document(each).get("facets", {})
         ]
+    identities += [_in_unit(identities[0]), _in_unit(identities[-1])]
     with admitting(2):
         return {unrecorded_spec_id(each): each for each in identities}
 
@@ -126,7 +143,7 @@ def test_a_recorded_answer_is_withheld_from_either_side_and_with_no_other_conten
 
 
 def _question(spec: Spec) -> tuple[object, ...]:
-    """What two definitions of one content agree on, whatever their version, source or slots."""
+    """What two definitions of one content agree on, whatever their version, source, unit or slots."""
     document = _document(spec.definition.identity)
     return (
         json.dumps(document["shape"], sort_keys=True),
@@ -226,6 +243,39 @@ def test_a_definition_with_a_slot_open_that_its_dataset_fixes_is_withdrawn_under
         assert not whole
         picked = with_slots(spelling, crsPurpose=bound_to("CRSPurposeCode111"))
         assert shown(stored_version_1(picked)) == (True, False, False)
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        {"state": "value", "request": {"currency": "USD", "prices": "current"}},
+        _CONSTANT,
+        {"state": "value", "request": {"currency": {"role": "destination"}, "prices": "current"}},
+        {"state": "value", "national_currency": {"role": "destination"}},
+        {"state": "value", "ref": "USDollar"},
+        {"state": "set", "refs": ["Euro", "USDollar"]},
+        {"state": "value", "ref": None},
+    ],
+    ids=["current", "constant", "of-a-party", "national", "ref", "refs", "undeclared"],
+)
+def test_a_content_has_the_same_names_whatever_unit_its_definition_states(
+    unit: dict[str, Any],
+) -> None:
+    """A measurement method beside the unit still tells two contents apart."""
+    (part,) = _recorded("crs-001").parts
+    assert isinstance(part, DefinitePart)
+    for plain in (part.spec.definition.identity, *_issued_on_v2(part.spec).values()):
+        stated = _in_unit(plain, unit)
+        with admitting(2):
+            assert unrecorded_spec_id(stated) != unrecorded_spec_id(plain)
+        assert _stored(stated) == _stored(plain) == content_names(stated)
+        document = _document(stated)
+        method = {"measurementMethod": {"state": "value", "ref": "OECDMethod"}}
+        with admitting(2):
+            other = BaseIdentity.model_validate(
+                {**document, "facets": {**document["facets"], **method}}
+            )
+        assert not content_names(other) & content_names(plain)
 
 
 def _of_a_measure_with_several() -> list[Family]:

@@ -45,6 +45,7 @@ type Relation = Literal[
     "not_compared:version",
     "not_compared:dataset",
     "not_searched:digest",
+    "same_content",
     "some_rows",
     "not_compared:rows",
     "not_compared:record",
@@ -66,6 +67,9 @@ type Relation = Literal[
 - `not_searched:digest` stands for the versions of one dataset that are closed and have no digest of
   their rows on record, so equal rows of another dataset could not be looked for. It is named by one
   of them, the version taken down if that is one.
+- `same_content`: its dataset is another one of the same content, such as the same table in another
+  unit, and it read the same source (`same_data`). Its rows differ, so none of them clears it, and
+  it can be sound when only a conversion was wrong.
 
 The last four are given by the comparison of stored rows (`maintenance.overlaps`), and no digest
 or record leads to them.
@@ -74,9 +78,10 @@ or record leads to them.
 - `not_compared:rows`: its rows, or those withdrawn, could not be read to the end, or could not
   settle it: a row of it can be a withdrawn figure in another unit, say.
 - `not_compared:record`: something public names it and no store has a record of it.
-- `not_compared:sums`: it has none of the withdrawn rows, and rows cannot clear it: it, or the
-  version taken down, is made of others, or the version taken down was made from it. A sum can hold
-  a figure that no row shows."""
+- `not_compared:sums`: it has none of the withdrawn rows, and that does not clear it, since a sum can
+  hold a figure that no row shows. It is made of others, and a base version under it is not proved
+  clean or, for a v1 one, was not looked at. Or the version taken down was made from it, or is itself
+  made of others with none of its base versions taken down."""
 
 _RELATIONS: tuple[Relation, ...] = get_args(Relation.__value__)
 
