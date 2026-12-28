@@ -29,7 +29,7 @@
 +            env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" DFO_V2_ANSWER_MEMO="$1" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank" --api-version 2
            }
            replay_bank false
-@@ -347,13 +335,4 @@
+@@ -347,15 +335,4 @@
            fi
 
 -      - name: Check shared callers outside the API suites after deleting v1
@@ -40,24 +40,26 @@
 -          tests/scripts/test_eval_v2_app.py tests/scripts/test_stage_eval_resubmits.py
 -          tests/ci/test_eval_gate_workflow.py tests/ci/test_eval_nightly_workflow.py
 -          tests/scripts/test_local_stack_v2.py tests/scripts/test_replay_v1_v2.py
+-          tests/search_catalogue tests/data_tools/release/serving tests/data_tools/platform
+-          tests/data_tools/indexes/code_index/model/test_no_dataset_literals.py
 -
        # The analysis engine package keeps its tests beside its source, outside the
        # `tests/` tree the shards split.
-@@ -499,5 +478,5 @@
+@@ -501,5 +478,5 @@
        # stores' timings stay in two files, because a live test also runs in a
        # shard, where it skips in no time. The counts are test-shard's matrix
 -      # length and four suites for each of migrations.yml's shards, written out
 +      # length and three suites for each of migrations.yml's shards, written out
        # because this job cannot read another job's matrix. The timings only
        # balance shards, so failing to save them fails no run.
-@@ -518,5 +497,5 @@
+@@ -520,5 +497,5 @@
            for target, pattern, count in (
                (".test_durations", "test-durations-*/.test_durations", 12),
 -              (".live_durations", "live-durations-*/*.durations", 40),
 +              (".live_durations", "live-durations-*/*.durations", 30),
            ):
                files = sorted(pathlib.Path().glob(pattern))
-@@ -823,129 +802,4 @@
+@@ -825,129 +802,4 @@
            fi
 
 -  # Answers the v1 wire of the base commit (see "Compute the base commit") and of this tree,
@@ -187,21 +189,21 @@
 -
    # actionlint (with shellcheck over every run block) and zizmor read the
    # files under .github only. The actionlint image is pinned by digest and
-@@ -991,5 +845,5 @@
+@@ -993,5 +845,5 @@
        github.event.pull_request.draft != true &&
        (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
 -    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
 +    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
      runs-on: ubuntu-latest
      timeout-minutes: 5
-@@ -1042,5 +896,5 @@
+@@ -1044,5 +896,5 @@
    record-passed-tree:
      continue-on-error: true
 -    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
 +    needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
      if: >-
        github.run_attempt == 1 &&
-@@ -1058,6 +912,5 @@
+@@ -1060,6 +912,5 @@
        needs.package-install.result == 'success' &&
        needs.docker.result == 'success' &&
 -      needs.workflow-lint.result == 'success' &&
@@ -2176,6 +2178,53 @@
      restore = _step("Restore the last judged fingerprint")["with"]
      save = _step("Save the fingerprint")["with"]
      assert restore["restore-keys"] == prefix
+--- a/README.md
++++ b/README.md
+@@ -9,25 +9,15 @@
+ ## Use the API
+
+-The public API is served from the DFO website under `/api/v1`. Requests work without an API key. Version 2 of the API is under `/v2`. A deployment serves each group of its routes when the matching `DFO_V2_MOUNT_*` setting is on.
++The public API is served from the DFO website under `/v2`. Requests work without an API key. A deployment serves each group of its routes when the matching `DFO_V2_MOUNT_*` setting is on.
+
+ ```bash
+-curl -fsS https://developmentfinance.org/api/v1/search/healthz
++curl -fsS https://developmentfinance.org/v2/openapi.json
+ ```
+
+-The [API guide](docs/guide/quickstart.md) walks through a full request: resolve a question, create a dataset, and download the files. [Concepts](docs/guide/concepts.md) explains specs, versions, and the confirmation sentence, and [API conventions](docs/guide/conventions.md) covers URLs, versioning, and errors.
+-
+ ## What's inside
+
+-The service mounts these API surfaces on one shared HTTP platform:
+-
+-- Search API (`/api/search`) resolves a natural-language request with Gemini against a Data Commons graph and returns a structured data specification.
+-- Datasets API (`/api/datasets`) creates dataset definitions, materialises observation tables to files, and tracks versions.
+-- Graph API (`/api/graph`) resolves names to graph nodes and describes the data available in the graph.
+-- Presentation API (`/api/presentation`) assembles dataset frames into component specifications for rendering.
+-- Skills API (`/api/skills`) serves the published skills catalogue.
+-
+-Version 2 is a separate FastAPI app in `src/dfo_apis/v2`, mounted on the same platform at `/v2`. Its route groups cover the service and OpenAPI documents, datasets, jobs, search, graph, and components.
++The service is a FastAPI app in `src/dfo_apis/v2`, mounted on a shared HTTP platform at `/v2`. Its route groups cover the service and OpenAPI documents, datasets, jobs, search, graph, and components. Search, Datasets, Graph, and Presentation run as surfaces behind it. The only routes they serve under `/api` publish a frame and import a share, for first-party callers.
+
+-Each API surface, along with storage and composition, has a package in `src/`. The `packages/dfo-data-tools` workspace package contains the SDMX client, materialisation pipeline, and shared HTTP platform. Routes, response headers, and configuration variables are in the [reference](docs/reference.md). The package layout is in the [maintainer notes](docs/development.md).
++Each surface, along with storage and composition, has a package in `src/`. The `packages/dfo-data-tools` workspace package contains the SDMX client, materialisation pipeline, and shared HTTP platform. Routes, response headers, and configuration variables are in the [reference](docs/reference.md). The package layout is in the [maintainer notes](docs/development.md).
+
+ ## Getting started
+@@ -46,5 +36,5 @@
+ ```bash
+ just dev
+-curl http://localhost:8083/api/search/healthz
++curl http://localhost:8083/v2
+ ```
+
+--- a/tests/data_tools/indexes/code_index/model/test_no_dataset_literals.py
++++ b/tests/data_tools/indexes/code_index/model/test_no_dataset_literals.py
+@@ -80,5 +80,4 @@
+         "families/values/slot_drafts.py",
+         "families/values/walked_members.py",
+-        "models/doors/openapi_examples.py",
+         "models/capability_schema.py",
+         "models/parts/refusing_departures.py",
 --- a/tests/ci/test_ci_workflow.py
 +++ b/tests/ci/test_ci_workflow.py
 @@ -120,16 +120,11 @@

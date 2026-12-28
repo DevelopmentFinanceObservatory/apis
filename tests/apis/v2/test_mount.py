@@ -717,10 +717,12 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
                 else []
             )
             assert body["examples"] == expected
-        invalid = client.get(
-            path, params={"place": "country/ZZZ"}, headers={"x-dfo-principal": "refresh"}
-        )
-        assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
+        for place in ("country/ZZZ", "geoId/06"):
+            invalid = client.get(
+                path, params={"place": place}, headers={"x-dfo-principal": "refresh"}
+            )
+            assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
+            assert invalid.json()["parameter"] == "place"
 
 
 def test_search_catalogue_without_a_build_refuses(composed, monkeypatch):

@@ -298,3 +298,4 @@ tests/observations/test_mint_live_parity.py
 tests/platform/test_v1_search_surface.py
 tests/scripts/test_local_stack_seed.py
 tests/scripts/test_v1_replay_v1_v2.py
+tests/search_catalogue/test_route.py
