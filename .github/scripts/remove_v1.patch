@@ -2256,8 +2256,8 @@
              subprocess.run(
 --- a/scripts/README.md
 +++ b/scripts/README.md
-@@ -352,8 +352,4 @@
- By hand, when auditing how representative the offline fixture snapshot's unresolved-arc rate is of the live graph.
+@@ -362,8 +362,4 @@
+ Needs read access to the project's linked log dataset, `dfo_logs`, whose log sink must admit `v2_request`.
 
 -## `v1_wire_gate.py`
 -

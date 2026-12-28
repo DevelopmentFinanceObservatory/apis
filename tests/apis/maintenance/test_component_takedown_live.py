@@ -663,8 +663,8 @@ def test_operator_withdraw_finishes_once_and_uses_its_own_audit_tags(
     last = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert (refused, last["event"]) == (1, "datasets_maintenance_failed")
     assert last["command"] == (
-        f"datasets-maintenance admin withdraw {card.component_id} --reason 'owner requested' "
-        "--by operator"
+        f"datasets-maintenance admin withdraw {card.component_id} '--reason=owner requested' "
+        "--by=operator"
     )
     assert last["hidden"] and last["not_done"] and last["next"]
     monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "true")
@@ -765,8 +765,8 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
     assert (line["image_commit"], line["serving_commit"]) == (_COMMIT, serving)
     assert line["other_image_accepted"] is True
     command = (
-        f"datasets-maintenance admin takedown {_INPUT} --reason 'wrong rows' --by operator "
-        f"--replaced-by {_OTHER} --serving "
+        f"datasets-maintenance admin takedown {_INPUT} '--reason=wrong rows' --by=operator "
+        f"--replaced-by={_OTHER} --serving="
     )
     unfinished = upkeep.unfinished_takedowns(store)
     if components.startswith("off"):
@@ -817,7 +817,10 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     given |= {"accept_standing": [_OTHER, f"{_DATASET}@{_OTHER}", _DATASET]}
     given["accept_standing"] += [f"{analysis}@{version}", analysis, version]
     given |= {"accept_uncovered": [_DATASET], "search_limit": 120}
-    command = upkeep._command_line("admin", "takedown", _INPUT, **given)
+    repeated = {**given, "accept_uncovered": [_DATASET, _DATASET]}
+    command = upkeep._command_line("admin", "takedown", _INPUT, **repeated)
+    # `gcloud run jobs execute --args` refuses a word that occurs twice.
+    assert len(shlex.split(command)) == len({*shlex.split(command)})
     parsed = {}
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)
     assert cli.main(shlex.split(command)[1:]) == 0
@@ -1199,7 +1202,7 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
         assert refused["live_slots_unscheduled_next"] == plan["live_slots_unscheduled_next"]
         # The command keeps every choice the refused run was given.
         assert " --source-corrected " in refused["command"]
-        assert " --time-limit 90 " in refused["command"]
+        assert " --time-limit=90 " in refused["command"]
         assert refused["command"].endswith(" --withdraw-live-slots")
         with store.transaction() as tx:
             assert not tx.fetch_all("SELECT 1 FROM datasets.withdrawal")
