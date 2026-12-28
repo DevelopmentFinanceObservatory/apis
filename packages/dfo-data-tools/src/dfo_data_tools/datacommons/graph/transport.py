@@ -25,6 +25,7 @@ from dfo_data_tools.datacommons.graph.read_policy import (
 from dfo_data_tools.datacommons.graph.read_tally import note_answered, note_sent
 from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
 from dfo_data_tools.platform.telemetry.timings import count
+from dfo_data_tools.platform.telemetry.trace import outbound_trace_headers
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,10 @@ class FrontDoorRefused(Exception):
     `__cause__` of the `GraphReadError` it raises, so an adapter reading through `post` recognises
     the refusal with `isinstance(exc.__cause__, FrontDoorRefused)`. Observation GETs catch it
     inside the client."""
+
+
+def _continue_trace(request: httpx.Request) -> None:
+    request.headers.update(outbound_trace_headers())
 
 
 def _count_request(request: httpx.Request) -> None:
@@ -193,7 +198,10 @@ class GraphTransport:
                 max_connections=pool_slots * 6,
                 max_keepalive_connections=pool_slots * 2,
             ),
-            event_hooks={"request": [_count_request], "response": [_log_response, watch_body]},
+            event_hooks={
+                "request": [_count_request, _continue_trace],
+                "response": [_log_response, watch_body],
+            },
         )
         self._policy = ReadPolicy(slots=pool_slots) if interactive_reads else UNBOUNDED
         self._origin = "un" if un_system else ""

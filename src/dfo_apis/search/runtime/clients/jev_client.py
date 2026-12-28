@@ -56,6 +56,7 @@ from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.clients.sent import SentRequests
 from dfo_apis.search.runtime.config import JEV_POOL_CONNECTIONS
 from dfo_data_tools.platform.telemetry.request_metrics import timed_read
+from dfo_data_tools.platform.telemetry.trace import outbound_trace_headers
 
 if TYPE_CHECKING:
     from dfo_apis.search.runtime.config import SearchSettings
@@ -234,6 +235,7 @@ class _ModelTransport(httpx2.AsyncBaseTransport):
         self._transport = transport
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        request.headers.update(outbound_trace_headers())
         attempt = _SENDING.get()
         if attempt is None:
             with timed_read("model"):

@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import contextvars
 import re
+import secrets
 import uuid
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 
 current: contextvars.ContextVar[str | None] = contextvars.ContextVar("dfo_trace_id", default=None)
 _cloud_trace: contextvars.ContextVar[str | None] = contextvars.ContextVar(
@@ -87,3 +89,28 @@ def reset_cloud_trace_id(token: contextvars.Token[str | None]) -> None:
 def get_cloud_trace_id() -> str | None:
     """Return the Cloud Trace ID bound to the current request, or `None` outside one."""
     return _cloud_trace.get()
+
+
+@contextmanager
+def continuing_cloud_trace(headers: Mapping[str, str]) -> Generator[None]:
+    """Bind the Cloud Trace ID `headers` include, for a service another of ours calls."""
+    token = set_cloud_trace_id(cloud_trace_id_from_headers(headers))
+    try:
+        yield
+    finally:
+        reset_cloud_trace_id(token)
+
+
+def outbound_trace_headers() -> dict[str, str]:
+    """The W3C `traceparent` that continues the current request's Cloud Trace in a call it makes,
+    empty outside a request. The span ID is random, since no span is recorded here, and the
+    sampled flag is off, so the header links log lines and records no trace."""
+    trace_id = _cloud_trace.get()
+    if trace_id is None:
+        return {}
+    return {"traceparent": f"00-{trace_id.zfill(32)}-{_span_id()}-00"}
+
+
+def _span_id() -> str:
+    """A random span ID. W3C Trace Context makes an all-zero one invalid."""
+    return f"{secrets.randbelow(2**64 - 1) + 1:016x}"
