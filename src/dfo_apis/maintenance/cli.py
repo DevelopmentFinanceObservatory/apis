@@ -126,7 +126,8 @@ with equal rows, versions derived from one of those, and the inputs of the versi
 names each on a `datasets_takedown_other_version` line, and the shares, live slots and components
 that still draw on it on `datasets_takedown_other_version_draws` lines. It withdraws none of them,
 and one that can hold the figures is in `standing_versions` and gives exit 4 until it is taken down
-or accepted. One with no row for a withdrawn subject (`overlaps.compare`) is counted in
+or accepted. One proved to hold no withdrawn figure (`overlaps.compare`), by its own rows or, for a
+v2 version made of others, by those of every base version under it, is counted in
 `versions_compared_clean` and named in `versions_cleared`. A dry run gives the next command in
 `command`: itself again while `versions_not_reached` is above 0, then the run. The run's own line
 counts them: `other_versions` is 0 when every search ran to its end and found none, and null

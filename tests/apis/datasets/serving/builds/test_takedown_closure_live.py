@@ -5,7 +5,6 @@ an analysis, a cut whose record does not say that it is one, and a repeat after 
 from __future__ import annotations
 
 import io
-import itertools
 import json
 import shlex
 from collections.abc import Callable
@@ -563,7 +562,7 @@ def test_an_id_that_no_block_covers_is_accepted_by_name(store, buckets, command,
     assert "`/v2/datasets/DATASET/versions`" in step
     assert ("incident record" in step) is (reason == "no_definition")
     named = step.split("`")[-2].split()
-    assert named == ["--accept-uncovered", dataset]
+    assert named == [f"--accept-uncovered={dataset}"]
     assert _run(shlex.split(unfinished["command"]) + named) == 0
 
 
@@ -674,7 +673,7 @@ def test_a_version_leaves_the_list_only_when_its_own_figures_are_others(
 
     unfinished = _line(lines, "datasets_takedown_unfinished")
     assert _accepted(unfinished) == {old["3"]}
-    [step] = [step for step in unfinished["next"] if f"--accept-standing {dataset}`" in step]
+    [step] = [step for step in unfinished["next"] if f"--accept-standing={dataset}`" in step]
     assert "the 8 versions" in step and "1 that nobody compared" in step
     assert "3 of them have rows for the variable" in step
     # The dataset id accepts versions, and not the search that nobody could make. The next command
@@ -694,8 +693,11 @@ def _run(printed: list[str]) -> int:
 
 
 def _accepted(unfinished: dict[str, Any]) -> set[str]:
-    words = itertools.pairwise(shlex.split(unfinished["command"]))
-    return {value for word, value in words if word == "--accept-standing"}
+    """The versions that the printed command accepts. `gcloud` takes no word of one twice."""
+    words = shlex.split(unfinished["command"])
+    assert len(words) == len({*words})
+    option = "--accept-standing="
+    return {word.removeprefix(option) for word in words if word.startswith(option)}
 
 
 @pytest.mark.parametrize("shares", [False, True])
@@ -724,7 +726,8 @@ def test_a_tie_on_record_stands_unless_a_row_says_more(
 def test_a_public_version_of_another_dataset_is_cleared_only_on_its_own_figures(
     store, buckets, command, publish, stored_rows, monkeypatch: pytest.MonkeyPatch
 ):
-    """No run looks at the versions that the sums were made from, since nothing public shows them."""
+    """A sum is cleared by the versions under it, also those that nothing public shows, and stands
+    while one of them has no record or proves nothing. No run looks under a v1 one."""
     unlisted, part = ("spec_" + "7" * 32, "cv_" + "7" * 32), "cv_" + "8" * 32
     down = publish(_both_totals(_OPEN)["kept"], _ROWS)
     writer = LiveVersionRecordWriter(store=store)
@@ -746,8 +749,26 @@ def test_a_public_version_of_another_dataset_is_cleared_only_on_its_own_figures(
     revised, sound = (
         publish("spec_" + each * 32, each * 64, version="cv_" + each * 32) for each in "de"
     )
+    # `apart` is made of `hidden` at two removes, and `both` of that and of a version made of
+    # `revised`.
+    hidden = publish("spec_" + "1" * 32, "4" * 64, version="cv_" + "1" * 32)
+    middle = publish("spec_" + "2" * 32, "5" * 64, version="cv_" + "2" * 32, of=hidden)
+    apart = publish("spec_" + "3" * 32, "6" * 64, version="cv_" + "3" * 32, of=middle)
+    other = publish("spec_" + "4" * 32, "7" * 64, version="cv_" + "4" * 32, of=revised)
+    both = publish("spec_" + "b" * 32, "8" * 64, version="cv_" + "0" * 32, of=middle)
+    _sql(
+        "UPDATE datasets.v2_version SET inputs = inputs || %s::jsonb WHERE id = %s",
+        json.dumps({"other": other}),
+        both,
+    )
+    expired = publish("spec_" + "a" * 32, "9" * 64, version="cv_" + "a" * 32)
+    _sql("UPDATE datasets.v2_version SET expires_at = now() WHERE id = %s", expired)
+    late = publish("spec_" + "c" * 32, "a" * 64, version="cv_" + "f" * 32, of=expired)
     gone = "ocv_" + "f" * 32
     figures = {
+        late: ("AFR 9",),
+        apart: ("AFR 7",),
+        both: ("AFR 8",),
         down: ("KEN 1",),
         mixed: ("AFR 3",),
         f"{unlisted[0]}@{grouping}": ("AFR 4",),
@@ -757,14 +778,14 @@ def test_a_public_version_of_another_dataset_is_cleared_only_on_its_own_figures(
         revised: ("KEN 9",),
         sound: ("UGA 1",),
     }
-    stored_rows |= figures
+    stored_rows |= {**figures, hidden: ("TZA 1",), expired: ("TZA 1",)}
     public = [name.rpartition("@")[2] for name in (*figures, gone) if name not in (down, mixed)]
     monkeypatch.setattr(
         upkeep, "public_now", lambda: PublicVersions(shares={each: {"share"} for each in public})
     )
     standing = {
         **dict.fromkeys((f"{unlisted[0]}@{grouping}", analysis, derived), "not_compared:sums"),
-        beside: "not_compared:sums",
+        **dict.fromkeys((beside, both, late), "not_compared:sums"),
         revised: "not_compared:rows",
         gone: "not_compared:record",
     }
@@ -773,15 +794,23 @@ def test_a_public_version_of_another_dataset_is_cleared_only_on_its_own_figures(
         status, lines = command(buckets, down, dry_run=dry_run)
         [taken] = [line for line in lines if "standing_versions" in line]
         assert (status, taken["standing_versions"]) == (4, standing)
-        assert taken["versions_compared_clean"] == 1
+        assert taken["versions_cleared"] == sorted((sound, apart))
+        why = {
+            line["other_version"]: line["input_not_cleared"]
+            for line in lines
+            if line["event"] == "datasets_takedown_overlap"
+        }
+        assert why[derived] == {"version": part, "reason": "no_record"}
+        assert why[late] == {"version": expired, "reason": "expired"}
+        assert why[both] == {"version": revised, "reason": "same_series_and_period"}
 
     # The command it prints runs as printed, whatever kind of version it names.
-    assert _accepted(_line(lines, "datasets_takedown_unfinished")) == {sound}
-    assert command(buckets, down, accept_standing=[sound, *standing])[0] == 0
+    assert _accepted(_line(lines, "datasets_takedown_unfinished")) == {sound, apart}
+    assert command(buckets, down, accept_standing=[sound, apart, *standing])[0] == 0
     monkeypatch.setattr(upkeep, "old_cards_on", _one_old_card)
-    status, lines = command(buckets, down, accept_standing=[sound, *standing])
+    status, lines = command(buckets, down, accept_standing=[sound, apart, *standing])
     unfinished = _line(lines, "datasets_takedown_unfinished")
-    assert (status, _accepted(unfinished)) == (4, {sound, *standing})
+    assert (status, _accepted(unfinished)) == (4, {sound, apart, *standing})
     monkeypatch.setattr(upkeep, "old_cards_on", lambda store, versions: [])
     assert _run(shlex.split(unfinished["command"])) == 0
 
@@ -892,4 +921,4 @@ def test_an_operator_can_give_a_search_more_time(
     printed = shlex.split(unfinished["command"])
     monkeypatch.setattr(upkeep, "old_cards_on", lambda store, versions: [])
     assert _run(printed) == 0
-    assert printed[printed.index("--search-limit") + 1] == "60"
+    assert "--search-limit=60" in printed

@@ -342,7 +342,7 @@ def test_a_standing_version_under_another_familys_id_is_named(store, jobs, bucke
     unfinished = _line(lines, "datasets_takedown_unfinished")
     [step] = [step for step in unfinished["next"] if f"admin takedown {version}" in step]
     for printed in (step, unfinished["command"]):
-        assert f" --serving {serving} --accept-other-image" in printed
+        assert f" --serving={serving} --accept-other-image" in printed
 
     # Each row names its source, so equal rows are the same figures.
     assert command(buckets, f"{dataset}@{_V1}", accept_standing=[version])[0] == 4
@@ -423,15 +423,30 @@ def test_a_block_in_v2_refuses_the_api_build_of_a_definition_the_importer_cannot
             _api_build(store, dataset, rows)
 
 
+def _in_two_units(definition: Mapping[str, Any]) -> dict[str, str]:
+    """Register the version 2 dataset of `definition` in the unit of its source and in constant
+    euros."""
+    unit = {"currency": "EUR", "prices": "constant", "base_year": 2022}
+    datasets = {}
+    for name, facets in (
+        ("native", {}),
+        ("constant", {"unit": {"state": "value", "request": unit}}),
+    ):
+        canonical = registry_bytes({**import_search_query(dict(definition)), "facets": facets})
+        datasets[name] = identity.mint_spec_id(canonical)
+        _v2_dataset(datasets[name], canonical)
+    return datasets
+
+
+@pytest.mark.parametrize("two_ids", [_both_totals, _in_two_units], ids=["totals", "units"])
 def test_a_lift_names_every_id_that_still_withholds_the_figures(
-    store, jobs, buckets, command, lift
+    store, jobs, buckets, command, lift, two_ids
 ):
     """`/v2` can give one content two ids, and no row binds them. Search shows its figures once
     both have a version that is not withdrawn. The command names the other id until then, after a
     build of the first too, when it finds no block of its own left to lift."""
-    datasets = _both_totals(_OPEN)
-    kept, left_out = datasets["kept"], datasets["left_out"]
-    for dataset in (kept, left_out):
+    first, second = two_ids(_OPEN).values()
+    for dataset in (first, second):
         _sql(
             "INSERT INTO datasets.spec_definition (spec_id, schema_version, definition) "
             "VALUES (%s, 2, '{}')",
@@ -439,7 +454,7 @@ def test_a_lift_names_every_id_that_still_withholds_the_figures(
         )
         _publish(store, jobs, buckets, dataset, _cv(dataset))
     # The block of either refuses a build of the other, so both are up before the first goes.
-    for dataset in (kept, left_out):
+    for dataset in (first, second):
         command(buckets, _cv(dataset))
     shown_as = lookup_names(BaseIdentity.model_validate(_OPEN))
 
@@ -449,18 +464,18 @@ def test_a_lift_names_every_id_that_still_withholds_the_figures(
             return shown_as.isdisjoint(withdrawn_names(read_withdrawn_datasets(tx)))
 
     def withheld_by(*flags: str) -> tuple[int, object]:
-        status, line = lift(kept, *flags)
+        status, line = lift(first, *flags)
         assert line["figures_not_told"] == []
         return status, line["figures_withheld_by"]
 
-    assert withheld_by() == (0, {kept: "build", left_out: "lift"})
-    assert withheld_by("--apply") == (0, {kept: "build", left_out: "lift"})
-    lift(left_out, "--apply")
-    assert withheld_by("--apply") == (1, {kept: "build", left_out: "build"})
-    _publish(store, jobs, buckets, kept, _cv(kept, _CORRECTED))
+    assert withheld_by() == (0, {first: "build", second: "lift"})
+    assert withheld_by("--apply") == (0, {first: "build", second: "lift"})
+    lift(second, "--apply")
+    assert withheld_by("--apply") == (1, {first: "build", second: "build"})
+    _publish(store, jobs, buckets, first, _cv(first, _CORRECTED))
     assert not shown()
-    assert withheld_by("--apply") == (1, {left_out: "build"})
-    _publish(store, jobs, buckets, left_out, _cv(left_out, _CORRECTED))
+    assert withheld_by("--apply") == (1, {second: "build"})
+    _publish(store, jobs, buckets, second, _cv(second, _CORRECTED))
     assert shown()
     assert withheld_by("--apply") == (1, {})
 

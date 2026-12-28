@@ -205,6 +205,7 @@ Find your link in this table:
 | `/api/datasets/spec_...`, with no version | `ids /api/datasets/spec_.../versions` | `spec_...@cv_...`, with the dataset from your link |
 | A share, `/s/SHARE_ID` or `/embed/SHARE_ID` | `ids /api/presentation/shares/SHARE_ID` | The first id on each line. `ids` prints a `cv_...` alone for a `/v2` version, and `spec_...@cv_...` for an `/api` one |
 | A chart, `comp_...` or `cmp_...` | `ids /v2/components/comp_...` | The `cv_...` marked `(version)` |
+| A page of charts, `/s/comp_...` or `/embed/comp_...`: a card shared from Studio is one | `ids /v2/components/comp_...` | None yet. The reply names no version and lists the charts under `items`. Run `ids /v2/components/comp_...` for each of them |
 | An analysis, `ops_...@ocv_...`, from any row above | `ids /api/datasets/frames/ops_.../ocv_.../recipe` | The first id on each line. An analysis has no takedown of its own. It closes with a version it was computed from |
 
 A private chart answers 404 to everyone but its owner, so ask the owner for a link to the data.
@@ -255,7 +256,7 @@ Then check the image and the job. The first part looks in the commit that serves
 
 ```sh
 git fetch --quiet origin
-for name in withdrawn_versions_in_shares withdrawn_versions_in_components withdrawn_components_and_inputs_in_shares withdrawn_inputs_at_computed_addresses dataset_blocks_in_api withdrawn_rows_in_api withdrawn_contents; do
+for name in withdrawn_versions_in_shares withdrawn_versions_in_components withdrawn_components_and_inputs_in_shares withdrawn_inputs_at_computed_addresses dataset_blocks_in_api withdrawn_rows_in_api withdrawn_contents_in_every_unit; do
   git grep -q "^HONOURS = \"$name\"\$" "${SERVING:?}" -- src && echo "ok $name" || echo "MISSING $name"
 done
 gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION" --format=json | python3 -I -c '
@@ -289,7 +290,7 @@ Read these fields of `datasets_takedown_planned`, in this order:
 
 1. What goes. For a `cv_...`, `versions` lists it and each version made from it. For a `spec_...@cv_...`, `would_revoke` lists them, and a sum closes with the version it was made from. `would_block` names the datasets that cannot be rebuilt until you [lift the block](#correct-the-source-and-lift-the-block). If something there must stay public, stop and settle that first.
 2. Where the figure came from. If a `datasets_takedown_other_version` line has `why: input`, your version was made from the `other_version` it names. Read that one with `rows`. If the figure is wrong there too, start again at step 2 with it. Your version closes with it.
-3. `versions_not_reached`. When it is above 0, the run stopped before it had compared every version. Paste the `command` of the same line, which is the dry run again. Add `--accept-standing NAME` for each version in `standing_versions` that you have read as step 6 describes and that can stay. Repeat until it is 0, or go on if the figure cannot wait.
+3. `versions_not_reached`. When it is above 0, the run stopped before it had compared every version. Paste the `command` of the same line, which is the dry run again. Add `--accept-standing=NAME` for each version in `standing_versions` that you have read as step 6 describes and that can stay. Repeat until it is 0, or go on if the figure cannot wait.
 4. `live_slots_unscheduled` and `live_slots_lost`, for a `cv_...` only. These count live charts in shares that the takedown withdraws for good. If the first is above 0, the run refuses until you [choose](#live-charts-that-a-takedown-withdraws). To keep those in `live_slots_lost`, a corrected version has to be public first. When the figure must go now, accept the loss and go on.
 5. `old_cards`. When it is above 0, old charts (`cmp_...`) draw on the version. Run this now, so that the takedown withdraws them and you need no extra repeat. Then do the dry run again, since its lists can change:
 
@@ -301,7 +302,7 @@ Read these fields of `datasets_takedown_planned`, in this order:
 
 ### 5. Take the version down
 
-Paste the `command` of the last `datasets_takedown_planned` line. An `--accept-standing` in it names a version that the run read and found sound.
+Paste the `command` of the last `datasets_takedown_planned` line. An `--accept-standing` in it names a version that the run read and found sound, or one made only of versions that it found sound.
 
 Two options cannot be added later. Most takedowns need neither:
 
@@ -347,7 +348,7 @@ Take the names in `standing_versions` one by one, the bare `cv_...` ones first, 
 3. If it has the wrong figure, take it down. That includes the figure rounded, in another unit or currency, or inside a total.
 4. If it does not, write down its name and your reason, and accept it in step 7.
 
-To take one down, set `VERSION` to its name and do steps 4 and 5 for it. If it is a sum or a total, take down the version it was made from. Then come back to this list.
+To take one down, set `VERSION` to its name and do steps 4 and 5 for it. If it is a sum or a total, take down the version it was made from. The `datasets_takedown_overlap` line of a `/v2` one has it in `input_not_cleared`: the first version it was made from that the run could not clear, and why. Then come back to this list.
 
 Some names cannot be read with `rows`. Their entries in `next` say what to do, and [Exit 4](#exit-4-something-is-left-for-you) explains each. The [list of words](#words-in-standing_versions) says what each one means.
 
@@ -356,10 +357,10 @@ Some names cannot be read with `rows`. Their entries in `next` say what to do, a
 
 ### 7. Repeat until exit 0
 
-Go back to the first version. Paste the `command` of its last `datasets_takedown_unfinished` line, and add one `--accept-standing NAME` for each version that you have read and that can stay. The end of the line then looks like this:
+Go back to the first version. Paste the `command` of its last `datasets_takedown_unfinished` line, and add one `--accept-standing=NAME` for each version that you have read and that can stay. Write it as one word, with `=`, since the job refuses a line in which the same word comes twice. The end of the line then looks like this:
 
 ```text
---accept-standing spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b@cv_1d2e3f405162738495a6b7c8d9e0f1a2
+--accept-standing=spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b@cv_1d2e3f405162738495a6b7c8d9e0f1a2
 ```
 
 A repeat is safe: it changes nothing that is already done. It does not close a version that a lift freed or a build published again since. It names each one and ends with [exit 4](#read-each-version-that-is-not-closed).
@@ -409,7 +410,7 @@ If it prints `New questions are not answered now`, put the same question to `ask
 
 The figure is still wrong in the graph, and a question with another period or set of places can publish it again. [Have the source corrected](#have-the-source-corrected), [look for new versions by hand](#what-exit-0-does-not-prove), and [lift the block](#correct-the-source-and-lift-the-block) when the API serves the correction. If DFO cannot correct the source and the whole series is wrong, [exclude the series](#exclude-a-series-that-dfo-cannot-correct).
 
-Until then an API image from before `HONOURS = "withdrawn_contents"` is no way back. It knows a withdrawn figure by its id alone and would show it again under another id, so the deploy refuses a rollback to one (`withheld_contents_present`), and no override passes that. If the API has a fault meanwhile, roll back to a release that has the protection, or roll forward. Without such a release, the only other way is to correct the source, lift every block, and build the datasets first. The refusal names the datasets and the next step for each.
+Until then an API image from before `HONOURS = "withdrawn_contents_in_every_unit"` is no way back. It can show a withdrawn figure again under another id or in another unit, so the deploy refuses a rollback to one (`withheld_contents_present`), and no override passes that. If the API has a fault meanwhile, roll back to a release that has the protection, or roll forward. Without such a release, the only other way is to correct the source, lift every block, and build the datasets first. The refusal names the datasets and the next step for each.
 
 Keep the incident folder, with the versions you took down, those you accepted and why, and the shares you removed.
 
@@ -477,7 +478,7 @@ The API refuses the version, but one of its files was written again after the ru
 
 The version is closed. The last line, `datasets_takedown_unfinished`, has `not_done` with what is left, `next` with the steps, and `command` to repeat after them. Find each `next` entry here by its words. After a dry run nothing is closed and there is no such line: `not_done` on the `datasets_takedown_planned` line says what the run would leave.
 
-#### `--accept-standing DATASET accepts the N versions of it`
+#### `--accept-standing=DATASET accepts the N versions of it`
 
 The run lists several versions of one dataset. Do step 6 for each.
 
@@ -495,7 +496,7 @@ Some versions of this takedown are open. The `datasets_takedown_not_closed` line
 The run left them as they are, because it cannot tell a mistake from a version that comes back from a corrected source. Read a `public` one with `rows`, and the saved rows of a `freed` one:
 
 - If one has the wrong figure, paste each entry in `commands` of the `datasets_takedown_not_closed` line. Each is a dry run with `--again`. The run after it closes **every** version of that takedown, the sound ones too, and blocks the datasets again.
-- If all are sound, repeat the `command` of the last line with `--accept-standing NAME` for each. The id of the dataset does not accept them, and the `command` of a line leaves out each one that you have not named. A name that you add settles its entry in `standing_versions` too, also one listed there as `cut`.
+- If all are sound, repeat the `command` of the last line with `--accept-standing=NAME` for each. The id of the dataset does not accept them, and the `command` of a line leaves out each one that you have not named. A name that you add settles its entry in `standing_versions` too, also one listed there as `cut`.
 
 #### `NAME is an analysis (...) and has no takedown of its own`
 
@@ -527,7 +528,7 @@ The same question can be asked on `/v2`, and the run cannot work out its dataset
 2. Get the question. For `placement_error`, `api /api/datasets/spec_...` shows the definition. For `no_definition`, take it from the report, or from the page that shows the version.
 3. Put it to Search with `ask`, and take the `spec_...` it prints. Only `ask` gives the id on `/v2`. If it prints `New questions are not answered now`, no question can build the dataset on `/v2` either. Leave the entry open, do not accept it, and come back to it when `DFO_V2_IDENTITY` is on.
 4. List its versions with `ids /v2/datasets/spec_.../versions`. Read every one, since the latest can be right and an older one wrong. Take down each with the figure.
-5. Repeat the `command` with `--accept-uncovered` and the `spec_...` of the entry.
+5. Repeat the `command` with `--accept-uncovered=spec_...`, the id of the entry.
 
 #### `read each share named under unnamed`
 
@@ -671,15 +672,16 @@ Write down the ids in `blocked_datasets` of all your takedowns, and work through
 
 1. Set `DATASET` to the first id left, and do the dry run and the lift below.
 2. Cross off every id that the lift names in `blocks` and `derived_blocks`. One lift can end the blocks of several, and a second lift of the same id exits 1.
-3. Add every id in `figures_withheld_by` that is not on your list. One dataset can have several ids, on `/api` and on `/v2`, and Search shows its figures only when all of them are clear. `lift` beside an id means that its block still stands, so lift that one too. `build` means that it only needs a build. First check the ids that `figures_of_other_sources` names too: their block is for another source of the same figure, which can still be wrong. Lift one of those only when its own source is right.
+3. Add every id in `figures_withheld_by` that is not on your list. One table can have several ids, on `/api` and on `/v2` and in several units, and Search shows its figures only when all of them are clear. `lift` beside an id means that its block still stands, so lift that one too. `build` means that it only needs a build. First check the ids that `figures_of_other_sources` names too: their block is for another source of the same figure, which can still be wrong. Lift one of those only when its own source is right.
 4. Go on until no id is left to lift. Then build them all.
 
 If `figures_not_told` names an id, the run could not work out its other ids. The others may still keep the figures away, so check Search after the builds. `release_unread` on the line means that the run could not read the graph release, and compared the datasets by their ids alone: run it again when the API answers.
 
-Search and the builds of both APIs compare what two datasets say, and this comparison has two limits:
+Search and the builds of both APIs compare what two datasets say, and this comparison has three limits:
 
 - It does not tell party totals kept from party totals left out, since a wrong total can come from a wrong figure in either. So Search also hides a sound dataset without the totals while the one with a wrong total is taken down, and shows it again with it. A build of the sound one answers 410 until the other's block is lifted.
-- It sees two definitions that say the same thing in different words as two datasets: a region beside the list of its members, or a stated unit beside the same unit left to the source. Only the search of the rows in the takedown finds such a dataset, so take down each version that it names.
+- It does not tell one unit or price basis from another, since a figure that is wrong in the source is wrong in each. So Search hides the table in every currency and in current and constant prices, and no build makes one of them, until the block is lifted. This holds also when the conversion alone was wrong.
+- It sees two definitions that say the same thing in different words as two datasets: a region beside the list of its members. Only the search of the rows in the takedown finds such a dataset, so take down each version that it names.
 
 The reason of a lift is stored and not public. It replaces the public one in `REASON`, so set that again before another takedown. The first command changes nothing:
 
@@ -737,9 +739,9 @@ When every id is built, run the lift command once more for one of them. It exits
 A build can fail for good, for example when the graph has lost the variable or the place. The answer is then an error other than the 410 and the 409 above, or a 410 each time. No command shows the figures without that build, and a change to the database by hand is no way out. Read `code` and `detail` in the answer, and choose:
 
 - The graph has lost something that it should have: ask a pipeline maintainer to load it again. When the API serves a release that has it, build the dataset.
-- It is gone for good: leave the dataset as it is. Search keeps its figures hidden on `/api` and on `/v2`, under every id with the same content. If `/v2` has a clean version, its own address still gives the table, so send readers that link. Another period or set of places is another dataset, and Search shows the figures of that one.
+- It is gone for good: leave the dataset as it is. Search keeps its figures hidden on `/api` and on `/v2`, under every id with the same content. If `/v2` has a clean version, its own address still gives the table, so send readers that link. Another period or set of places is another dataset, and Search shows the figures of that one. Another unit is not.
 
-In the second case, tell the people who deploy the API: the dataset stays in `withheld_contents_present`, so no rollback goes below `HONOURS = "withdrawn_contents"` again. The same holds for a series that you exclude while a dataset of it is taken down.
+In the second case, tell the people who deploy the API: the dataset stays in `withheld_contents_present`, so no rollback goes below `HONOURS = "withdrawn_contents_in_every_unit"` again. The same holds for a series that you exclude while a dataset of it is taken down.
 
 When the new version has the right figure, [answer the person who reported it](#answer-the-person-who-reported-it).
 
@@ -793,7 +795,7 @@ The `recover` task of the maintenance job reports unfinished takedowns. Where it
 | `same_rows`, `cut`, `uncut_base` | Has the withdrawn rows, a selection of them, or the table they were cut from. It cannot be accepted |
 | `some_rows` | Has at least one of the withdrawn rows. That row can be a right one, so look for the wrong figure |
 | `not_compared:rows` | Has other values for the same variable, place, and period, or its rows could not be compared. `not_compared` on its own line says which |
-| `not_compared:sums` | Is made of other versions, or the withdrawn one was. A total can contain the figure without showing it |
+| `not_compared:sums` | Is made of other versions, or the withdrawn one was. A total can contain the figure without showing it. The run lists a `/v2` one only when it could not clear a version it is made from, which `input_not_cleared` names |
 | `equal_digest` | Has the same fingerprint as a withdrawn table, which does not prove the same source |
 | `other_party_totals` | Is the same question with or without totals by party |
 | `not_compared:digest`, `not_compared:base`, `not_compared:version` | Is of the same dataset, and an old record on one side lacks the fingerprint to compare |
@@ -816,7 +818,7 @@ SERVING=3f9d2c7a1b5e8046d2c1a9f7e3b4d5c60718293a
 
 ### A way back before the first takedown
 
-A takedown ends the way back to older images. While a dataset is blocked, or its latest version is withdrawn, the deploy refuses every image whose commit does not state `HONOURS = "withdrawn_contents"`, and no override passes that. For a source that DFO cannot correct, this can last for good. The first takedown ends the way back to images without the other protections of step 3 for good.
+A takedown ends the way back to older images. While a dataset is blocked, or its latest version is withdrawn, the deploy refuses every image whose commit does not state `HONOURS = "withdrawn_contents_in_every_unit"`, and no override passes that. For a source that DFO cannot correct, this can last for good. The first takedown ends the way back to images without the other protections of step 3 for good.
 
 So in production two releases with all seven protections must have served without fault before the first takedown: the one that serves, and an older one to go back to. The first `/v2` release there has to state them, and the release after it completes the pair. With one such release, a fault in the API can be mended only by a new commit.
 
@@ -831,7 +833,7 @@ Each line ends in the commit. The first is the one that serves, unless a deploy 
 
 ```sh
 PREVIOUS=8c1f0a7d2e5b4963a1d8f7c6b5e4d3a29180f7e6
-for name in withdrawn_versions_in_shares withdrawn_versions_in_components withdrawn_components_and_inputs_in_shares withdrawn_inputs_at_computed_addresses dataset_blocks_in_api withdrawn_rows_in_api withdrawn_contents; do
+for name in withdrawn_versions_in_shares withdrawn_versions_in_components withdrawn_components_and_inputs_in_shares withdrawn_inputs_at_computed_addresses dataset_blocks_in_api withdrawn_rows_in_api withdrawn_contents_in_every_unit; do
   git grep -q "^HONOURS = \"$name\"\$" "${PREVIOUS:?}" -- src && echo "ok $name" || echo "MISSING $name"
 done
 ```

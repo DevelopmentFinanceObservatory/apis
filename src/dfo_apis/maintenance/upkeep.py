@@ -1265,23 +1265,23 @@ type _Option = str | int | Sequence[str] | None
 
 def _command_line(*words: str, **options: _Option) -> str:
     """The `datasets-maintenance` command an operator can paste, without the options that have
-    no value. One with several values is repeated."""
-    flags: list[str] = []
-    given = [
-        (name, value)
+    no value. One with several values is repeated, once for each value.
+
+    The words can be passed to `gcloud run jobs execute --args`, which refuses a word that occurs
+    twice. So an option and its value are one word (`_option`), which also lets a value start with a
+    dash."""
+    flags = [
+        f"--{name.replace('_', '-')}" if value is True else _option(name, value)
         for name, values in options.items()
-        for value in (values if isinstance(values, list | tuple) else [values])
+        for value in (dict.fromkeys(values) if isinstance(values, list | tuple) else [values])
+        if value
     ]
-    for name, value in given:
-        flag = f"--{name.replace('_', '-')}"
-        if value is True:
-            flags.append(flag)
-        elif value and str(value).startswith("-"):
-            # The parser reads a separate word with a leading dash as another option.
-            flags.append(f"{flag}={value}")
-        elif value:
-            flags += [flag, str(value)]
     return shlex.join(["datasets-maintenance", *words, *flags])
+
+
+def _option(name: str, value: object) -> str:
+    """The option `name` with its `value`, as the one word a printed command has for it."""
+    return f"--{name.replace('_', '-')}={value}"
 
 
 _FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -1705,7 +1705,7 @@ def _uncovered_step(spec_id: str, reason: str) -> str:
         "on /v2, read every version that `/v2/datasets/DATASET/versions` lists, and take down each "
         "that has the withdrawn figures. A question with no version yet publishes one when it is "
         "asked for, with those figures while the source has them, so correct the source first or "
-        f"take that version down too. Then accept with `--accept-uncovered {spec_id}`"
+        f"take that version down too. Then accept with `{_option('accept_uncovered', spec_id)}`"
     )
 
 
@@ -1768,7 +1768,7 @@ class _IdsReport:
         if not self.owed:
             return []
         planning = " and ".join(f"`{each}`" for each in self.commands)
-        accepting = " ".join(f"--accept-standing {each}" for each in self.owed)
+        accepting = " ".join(_option("accept_standing", each) for each in self.owed)
         return [
             f"read each version that is not closed: {self.said}. If one has the withdrawn figures, "
             f"{planning} plans the takedown of all of them and blocks their datasets again. Accept "
@@ -1992,32 +1992,32 @@ def _standing_report(
             if count
         ]
         return (
-            f"`--accept-standing {dataset}` accepts the {len(names)} versions of it in "
+            f"`{_option('accept_standing', dataset)}` accepts the {len(names)} versions of it in "
             f"`standing_versions` that nobody has accepted: {', '.join(said)}. "
             f"{others_said(names)}The command of this line leaves it out. Read each version, take down any that has the "
             "withdrawn figures with a run of its own, and add the option after that"
         )
 
     def step(name: str) -> str:
-        how = standing[name]
+        how, option = standing[name], _option("accept_standing", name)
         if how == "not_compared:dataset":
             return (
                 f"no row names the dataset of {name}, so look for its /api versions by hand, then "
-                f"accept that with `--accept-standing {name}`"
+                f"accept that with `{option}`"
             )
         if how == "not_searched:digest":
             count = found[name].versions
             whose = name if count == 1 else f"{count} versions of its dataset, {name} among them,"
             return (
                 f"no digest of the rows of {whose} is recorded, so look for other datasets with its "
-                f"figures by hand, then accept that with `--accept-standing {name}`"
+                f"figures by hand, then accept that with `{option}`"
             )
         if how == "not_compared:record":
             return (
                 f"no record has the rows of {name}, so read what shows it, then accept that with "
-                f"`--accept-standing {name}`"
+                f"`{option}`"
             )
-        accept = f", or accept it with `--accept-standing {name}` once you have read it"
+        accept = f", or accept it with `{option}` once you have read it"
         command = next_run.command_for(name)
         if command is None:
             return (
@@ -2355,7 +2355,7 @@ class _OthersReport:
             left.append(
                 _NotDone(
                     "a search for other versions was cut short (`other_versions_incomplete`): "
-                    "repeat this command with a longer limit for each search, `--search-limit "
+                    "repeat this command with a longer limit for each search, `--search-limit="
                     f"SECONDS` ({int(same_data.SEARCH_LIMIT.total_seconds())} when not given)"
                 )
             )
@@ -2453,10 +2453,10 @@ def _report_other_versions(
     taken_down: set[pinned_map.VersionReference] = {*reached}
     if same.found is not None:
         taken_down |= same.found.taken
-    alone: Set[pinned_map.VersionReference] = frozenset()
+    origins = overlaps.Origins()
     try:
         with store.transaction() as tx:
-            alone = overlaps.standing_alone(tx, to_compare, taken_down)
+            origins = overlaps.trace_origins(tx, to_compare, taken_down)
     except Exception as exc:
         # Without it no version is cleared.
         error = _unread(exc)
@@ -2465,7 +2465,7 @@ def _report_other_versions(
         artifacts,
         withdrawn,
         to_compare,
-        alone=alone,
+        origins=origins,
         accepted={each for each, name in zip(to_compare, names, strict=True) if name in accepted},
     )
     end = len(compared) - len(undrawn)
@@ -2569,6 +2569,14 @@ def _search_result(
     return "; ".join([said, *doubts, _NOT_FOUND])
 
 
+def _input_not_cleared(compared: overlaps.Compared) -> dict[str, str] | None:
+    """What a line says of the base version that keeps a version made of others on the list."""
+    if compared.uncleared is None:
+        return None
+    version, reason = compared.uncleared
+    return {"version": version, "reason": reason}
+
+
 def _find_overlaps(
     store: DatasetStore,
     public: PublicVersions,
@@ -2636,6 +2644,7 @@ def _report_overlaps(
             other_values_in_it=each.other_values,
             rows=each.rows,
             not_compared=each.reason,
+            input_not_cleared=_input_not_cleared(each),
             command=next_run.command(other.version, other.dataset, v2=other.v2),
             shown_beside=other.held,
             same_variable=other.common,
@@ -2746,6 +2755,7 @@ def _report_same_data(
             other_values_in_it=row.other_values,
             rows=row.rows,
             not_compared=row.reason,
+            input_not_cleared=_input_not_cleared(row),
             command=None
             if other.why == "named_by_share"
             else next_run.command(

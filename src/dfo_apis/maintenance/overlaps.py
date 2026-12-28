@@ -14,8 +14,9 @@ unit, measurement method, provenance and value are. A place counts with its colu
 tables have the same place columns, and without it when they differ.
 
 No equal row is little proof: a sum can hold a withdrawn figure, and a converted, rounded or
-rescaled copy shows it as another value. `compare` says `none` of a candidate only by the one rule
-of `_doubt`, and gives the reason for each other one, so none is left out unsaid.
+rescaled copy shows it as another value. `compare` says `none` of a base version only by the one
+rule of `_doubt`, and of a v2 version made of others only when that rule proves it of every base
+version under it (`Origins`). It gives the reason for each other one, so none is left out unsaid.
 
 A takedown overwrites the files of what it withdraws, so `read_withdrawn` runs before that, and
 after the withdrawal is committed.
@@ -63,7 +64,7 @@ FILE_BYTES = 16 * 1024 * 1024
 FILE_ROWS = 250_000
 """The most rows of one frame read, and of all the versions taken down together."""
 COMPARED = 200
-"""How many candidates have their rows read in one run."""
+"""How many versions have their rows read in one run, the candidates and those they are made of."""
 COMPARE_SECONDS = 120.0
 """How long the comparison starts new reads for."""
 WITHDRAWN_SECONDS = 20.0
@@ -85,9 +86,9 @@ type Places = tuple[str, ...]
 type Verdict = Literal["overlaps", "may_overlap", "none"]
 
 MADE_OF_OTHERS = "made_of_others"
-"""The reason of a candidate that no comparison of rows can clear (`_doubt`)."""
+"""The reason of a candidate that is not cleared for what it, or a version taken down, is made of."""
 LIMITS = frozenset({"version_limit", "time_limit"})
-"""The reasons of a candidate that `compare` did not reach."""
+"""The reasons of a candidate that `compare` did not reach, or whose inputs it did not."""
 
 
 class Artifacts(Protocol):
@@ -173,7 +174,8 @@ class Candidates:
 class Compared:
     """How many withdrawn rows the `candidate` holds, of its own `rows`, both `None` when they
     were not read. `other_values` of its other rows are for the variable, places and period of a
-    withdrawn one. `reason` says why the answer is `may_overlap`."""
+    withdrawn one. `reason` says why the answer is `may_overlap`. For a candidate made of others,
+    `uncleared` is the first base version under it that is not proved clean, with why."""
 
     candidate: Candidate
     verdict: Verdict
@@ -181,6 +183,20 @@ class Compared:
     rows: int | None = None
     reason: str | None = None
     other_values: int | None = None
+    uncleared: tuple[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class Origins:
+    """Where the figures of the candidates come from. `alone` are the references of the base
+    versions, candidates or under one, that no version taken down was made from. `bases` has, for
+    each v2 candidate made of others, the versions at the end of its recorded inputs, at any depth.
+    `unusable` are those of them that prove nothing, each with why: `no_record`, whose own inputs
+    are unknown, or `expired`."""
+
+    alone: Set[VersionReference] = frozenset()
+    bases: Mapping[str, Set[str]] = field(default_factory=dict)
+    unusable: Mapping[str, str] = field(default_factory=dict)
 
 
 def read_withdrawn(
@@ -278,47 +294,90 @@ def compare(
     withdrawn: WithdrawnRows,
     candidates: Sequence[Candidate],
     *,
-    alone: Set[VersionReference],
+    origins: Origins,
     accepted: Set[Candidate] = frozenset(),
 ) -> list[Compared]:
-    """Each of `candidates` with the withdrawn rows its stored frame holds. `alone` are the
-    references of those that have figures of their own (`standing_alone`). The rows of an
-    `accepted` one are not read, so a repeat of the run gets to those past the limits."""
+    """Each of `candidates` with the withdrawn rows its stored frame holds. `origins` says what each
+    is made of (`trace_origins`). The rows of an `accepted` one are not read for itself, so a repeat
+    of the run gets to those past the limits. The rows of a version are read once, whether it is a
+    candidate, a base version under some, or both."""
+    if artifacts is None or (withdrawn.unread and not withdrawn.rows):
+        return [
+            Compared(
+                each,
+                "may_overlap",
+                reason="accepted" if each in accepted else "withdrawn_rows_unread",
+            )
+            for each in candidates
+        ]
     stop = time.monotonic() + COMPARE_SECONDS
     # A v1 version id is the digest of its rows, so every dataset that has it has the same ones.
     read: dict[str, _Shared] = {}
+    unread: dict[VersionReference, str] = {}
     tried = 0
-    compared: list[Compared] = []
-    for candidate in candidates:
-        if candidate in accepted:
-            compared.append(Compared(candidate, "may_overlap", reason="accepted"))
-            continue
-        if artifacts is None or (withdrawn.unread and not withdrawn.rows):
-            compared.append(Compared(candidate, "may_overlap", reason="withdrawn_rows_unread"))
-            continue
-        if candidate.version not in read:
+
+    def rows_of(reference: VersionReference) -> _Shared | str:
+        """What the rows of a version hold, or why they were not read."""
+        nonlocal tried
+        version = reference if isinstance(reference, str) else reference[1]
+        if version not in read and reference not in unread:
             try:
-                if candidate.dataset is None:
-                    raise _Unread("no_record")
                 if tried >= COMPARED:
                     raise _Unread("version_limit")
                 if time.monotonic() > stop:
                     raise _Unread("time_limit")
                 tried += 1
                 frame = (
-                    _v2_frame(store, artifacts, candidate.version)
-                    if candidate.v2
-                    else _v1_frame(store, artifacts, candidate.dataset, candidate.version)
+                    _v2_frame(store, artifacts, reference)
+                    if isinstance(reference, str)
+                    else _v1_frame(store, artifacts, *reference)
                 )
-                read[candidate.version] = _shared(withdrawn, frame)
+                read[version] = _shared(withdrawn, frame)
             except Exception as exc:
-                compared.append(Compared(candidate, "may_overlap", reason=_reason(exc)))
-                continue
-        found = read[candidate.version]
-        reason = None if found.shared else _doubt(withdrawn, found, candidate.reference in alone)
-        verdict: Verdict = "overlaps" if found.shared else "may_overlap" if reason else "none"
+                unread[reference] = _reason(exc)
+        return read[version] if version in read else unread[reference]
+
+    def uncleared(bases: Set[str]) -> tuple[str, str] | None:
+        """The first of `bases` that is not proved clean, with why. Those that need no read of
+        their own come first, since one is enough."""
+        unproved = bases - (origins.alone - origins.unusable.keys())
+        for base in sorted(bases, key=lambda each: (each not in unproved, each not in read, each)):
+            if (why := origins.unusable.get(base)) is None:
+                if base not in origins.alone:
+                    why = "withdrawn_made_from_it"
+                elif isinstance(found := rows_of(base), str):
+                    why = found
+                else:
+                    why = "some_rows" if found.shared else _doubt(withdrawn, found, alone=True)
+            if why is not None:
+                return base, why
+        return None
+
+    compared: list[Compared] = []
+    for candidate in candidates:
+        if candidate in accepted:
+            compared.append(Compared(candidate, "may_overlap", reason="accepted"))
+            continue
+        found = "no_record" if candidate.dataset is None else rows_of(candidate.reference)
+        if isinstance(found, str):
+            compared.append(Compared(candidate, "may_overlap", reason=found))
+            continue
+        reason = doubtful = None
+        bases = origins.bases.get(candidate.version) if candidate.v2 else None
+        if found.shared:
+            verdict: Verdict = "overlaps"
+        else:
+            if not bases:
+                reason = _doubt(withdrawn, found, alone=candidate.reference in origins.alone)
+            elif (reason := _unprovable(withdrawn)) is None:
+                doubtful = uncleared(bases)
+                if doubtful is not None:
+                    reason = doubtful[1] if doubtful[1] in LIMITS else MADE_OF_OTHERS
+            verdict = "may_overlap" if reason else "none"
         compared.append(
-            Compared(candidate, verdict, found.shared, found.rows, reason, found.other_values)
+            Compared(
+                candidate, verdict, found.shared, found.rows, reason, found.other_values, doubtful
+            )
         )
     return compared
 
@@ -334,19 +393,32 @@ class _Shared:
     other_values: int
 
 
-def _doubt(withdrawn: WithdrawnRows, found: _Shared, alone: bool) -> str | None:
-    """Why a version with no withdrawn row can still hold a withdrawn figure, `None` when it is
+def _unprovable(withdrawn: WithdrawnRows) -> str | None:
+    """Why the versions taken down clear no version, `None` when they can. Their figures are those
+    of the base versions among them, so there has to be one, and the rows of each have to be read to
+    the end. The figures of a derived one come from a base, so its own rows take no part. When its
+    base stands (`trace_origins`), that base, and all that is made of it, is not cleared."""
+    if withdrawn.unread.keys() - withdrawn.derived:
+        return "withdrawn_rows_unread"
+    return None if withdrawn.bases else MADE_OF_OTHERS
+
+
+def _doubt(withdrawn: WithdrawnRows, found: _Shared, *, alone: bool) -> str | None:
+    """Why a base version with no withdrawn row can still hold a withdrawn figure, `None` when it is
     proved that it does not. That takes all of these:
 
     - it is a base version, and no version taken down was made from it (`alone`)
-    - a version taken down is a base version, and the rows of each such one were read to the end.
-      The figures of a derived one come from a base, so it takes no part
-    - it has the place columns of each of those, and no row for the variable, places and period of
-      one of theirs. With one, whatever its unit, method, provenance and value, it can hold the
-      withdrawn figure in another form"""
-    if withdrawn.unread.keys() - withdrawn.derived:
-        return "withdrawn_rows_unread"
-    if not alone or not withdrawn.bases:
+    - the versions taken down can clear one (`_unprovable`)
+    - it has the place columns of each base version taken down, and no row for the variable, places
+      and period of one of theirs. With one, whatever its unit, method, provenance and value, it can
+      hold the withdrawn figure in another form
+
+    A v2 version made of others computes each figure from the rows of its inputs, and its id hashes
+    the id of each. So it holds no withdrawn figure when this proves it of every base version under
+    it, whatever its own columns, places and variables are (`compare`)."""
+    if (reason := _unprovable(withdrawn)) is not None:
+        return reason
+    if not alone:
         return MADE_OF_OTHERS
     if not found.same_columns:
         return "different_columns"
@@ -510,12 +582,37 @@ def base_versions(
     return found
 
 
-def standing_alone(
+def trace_origins(
     tx: Transaction, candidates: Iterable[Candidate], taken: Set[VersionReference]
-) -> set[VersionReference]:
-    """The references of the `candidates` that are base versions and that no version in `taken`,
-    those taken down, was made from."""
-    base = base_versions(tx, {each.reference for each in candidates})
+) -> Origins:
+    """What the `candidates` are made of, when the versions in `taken` are taken down.
+
+    A v1 grouping, cut or analysis is in neither `alone` nor `bases`, so no run clears it. The record
+    of an analysis names an input by a version id that datasets share, and can leave one out, which
+    nothing tells (`ops_proofs.frames_without_inputs` accepts a record that lists any). The inputs
+    of a v2 version are written with it and are part of its id."""
+    named = {each.reference for each in candidates}
+    bases: dict[str, set[str]] = {}
+    unusable: dict[str, str] = {}
+    for row in tx.fetch_all(
+        "WITH RECURSIVE under(root, id) AS ("
+        "SELECT v.id, v.id FROM datasets.v2_version v WHERE v.id = ANY(%s) "
+        "UNION SELECT under.root, i.value FROM under "
+        "JOIN datasets.v2_version v ON v.id = under.id "
+        "CROSS JOIN LATERAL jsonb_each_text(v.inputs) i) "
+        "SELECT under.root, under.id, v.id IS NOT NULL AS recorded, "
+        "coalesce(v.expires_at <= now(), false) AS expired "
+        "FROM under LEFT JOIN datasets.v2_version v ON v.id = under.id "
+        "WHERE under.id <> under.root AND (v.id IS NULL OR v.inputs = '{}'::jsonb)",
+        ([each for each in named if isinstance(each, str)],),
+    ):
+        base = cast(str, row["id"])
+        bases.setdefault(cast(str, row["root"]), set()).add(base)
+        if not row["recorded"]:
+            unusable[base] = "no_record"
+        elif row["expired"]:
+            unusable[base] = "expired"
+    standing = base_versions(tx, named.union(*bases.values()))
     v2 = sorted(each for each in taken if isinstance(each, str))
     pairs = [each for each in taken if not isinstance(each, str)]
     grouped = tx.fetch_all(
@@ -527,7 +624,8 @@ def standing_alone(
     )
     parts: set[VersionReference] = {*v2_versions.input_closure(tx, v2)}
     parts |= {(cast(str, row["dataset"]), cast(str, row["version"])) for row in grouped}
-    return {reference for reference, alone in base.items() if alone} - parts
+    alone = {reference for reference, is_base in standing.items() if is_base} - parts
+    return Origins(alone, bases, unusable)
 
 
 def _common(trace: str) -> str:
@@ -614,10 +712,11 @@ __all__ = [
     "Candidate",
     "Candidates",
     "Compared",
+    "Origins",
     "WithdrawnRows",
     "base_versions",
     "compare",
     "find_candidates",
     "read_withdrawn",
-    "standing_alone",
+    "trace_origins",
 ]
