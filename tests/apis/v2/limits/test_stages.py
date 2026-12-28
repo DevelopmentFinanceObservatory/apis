@@ -268,8 +268,6 @@ _OFF_THE_ANSWER = {
     # Startup's own search, once per server start on Cloud Run. It answers no caller, so there
     # is no one to reserve spend for, and it runs unmetered.
     ("search.engine.app:_run_first_search", "resolve_async"): 1,
-    # The engine's synchronous entry, for scripts and the catalogue job's threads.
-    ("search.engine.core:resolve", "resolve_async"): 2,
     # The catalogue build job, offline.
     ("search.catalogue.job:_live_engine.resolve", "resolve_async"): 1,
     # On route 4, without a model call: a stored dataset's part (`describe` module docstring).

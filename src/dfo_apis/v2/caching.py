@@ -15,7 +15,7 @@ from enum import StrEnum
 from fastapi import Request, Response
 
 from dfo_apis.contract import header_const
-from dfo_data_tools.platform.web.static_response import strong_etag
+from dfo_data_tools.platform.web.static_response import etag_matches, strong_etag
 
 
 class CacheClass(StrEnum):
@@ -34,15 +34,6 @@ _HEADER_COMPONENTS = {
     CacheClass.SHORT: "CacheShort",
     CacheClass.NO_STORE: "CacheNoStore",
 }
-
-
-def _none_match(header: str | None, etag: str) -> bool:
-    """Whether an `If-None-Match` value names `etag`, by the weak comparison RFC 9110 sets for
-    this header, or is `*`."""
-    if not header:
-        return False
-    tags = (tag.strip() for tag in header.split(","))
-    return any(tag == "*" or tag.removeprefix("W/") == etag for tag in tags)
 
 
 def cached_response(
@@ -71,6 +62,6 @@ def cached_response(
         return Response(body, media_type=media_type, headers=headers)
     digest = strong_etag(body)
     headers["ETag"] = digest if etag_state is None else f'"{etag_state}{digest[1:-1]}"'
-    if _none_match(request.headers.get("if-none-match"), headers["ETag"]):
+    if etag_matches(request.headers.get("if-none-match"), headers["ETag"]):
         return Response(status_code=304, headers=headers)
     return Response(body, media_type=media_type, headers=headers)

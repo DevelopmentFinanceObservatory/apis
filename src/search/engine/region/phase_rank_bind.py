@@ -6487,15 +6487,7 @@ def _slot_vocabulary(
                 without_property_suffix(label, graph_labels.get(slot.property_dcid or ""))
             )
 
-    def content_words(text: str) -> frozenset[str]:
-        return frozenset(
-            folded
-            for token in word_tokens(text)
-            if (folded := token.text.casefold()) not in FUNCTION_WORDS
-            and folded not in BREAKDOWN_FILLER_NOUNS
-        )
-
-    return content_words(slot_name(slot)), frozenset().union(*map(content_words, labels))
+    return _content_words(slot_name(slot)), frozenset().union(*map(_content_words, labels))
 
 
 def _has_word(word: str, words: AbstractSet[str]) -> bool:

@@ -40,15 +40,6 @@ def head_answer_etag(body: bytes, *, freshness: str) -> str:
     return strong_etag(body + b"\n" + freshness.encode(), hex_chars=32)
 
 
-def etag_matches(if_none_match: str | None, etag: str) -> bool:
-    """Whether `If-None-Match` names `etag` or `*`, compared weakly as RFC 9110 says for it,
-    since the gzip middleware sends a large body's strong ETag as weak."""
-    if if_none_match is None:
-        return False
-    tags = {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
-    return "*" in tags or etag in tags
-
-
 def head_answer_headers(
     *, server_timing: str, etag: str, freshness: str, content_version: str
 ) -> dict[str, str]:
