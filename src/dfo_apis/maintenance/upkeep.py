@@ -111,6 +111,7 @@ from dfo_apis.maintenance.edge import (
 )
 from dfo_apis.maintenance.reconciliation import sweep
 from dfo_apis.maintenance.way_back import stating_the_way_back
+from dfo_apis.presentation.components.accounts import FinishedDeletions, finish_deletions
 from dfo_apis.presentation.components.mapped_card import LiveCardCheck
 from dfo_apis.presentation.components.mapping import (
     Mapped,
@@ -326,7 +327,8 @@ def run_recover(
     file jobs that may run again and insert the file jobs a live version lacks, within one
     budget (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
     then repairs each live share slot a stopped switch left with more than one `hold` row
-    (`repair_slots`). Then it checks the objects of withdrawn
+    (`repair_slots`). It finishes the account deletions that were cut off
+    (`accounts.finish_deletions`). Then it checks the objects of withdrawn
     versions
     (`takedown.reconcile_withdrawn` in check mode), and checks for v1 revocations of pairs
     whose kept v2 version has no withdrawal (`takedown.unwithdrawn_revocations`). The object
@@ -337,7 +339,8 @@ def run_recover(
     one when the run made lookups and the queues answered none of them
     (`RecoveredJobs.lookups_unavailable`), plus how many job listings the store could not
     answer (`RecoveredJobs.failed_listings`, on one `datasets_job_listings_failed` `ERROR`
-    line), plus how many slot repairs failed, plus one when the legacy component mapping raised
+    line), plus how many slot repairs and account deletions failed, plus one when the legacy
+    component mapping raised
     (on one `datasets_component_mapping_failed` `ERROR` line, after which the run goes on to its
     counts and checks), plus one per other step that raised (`_run_step`, named under
     `failed_steps` on the counts line; the steps after it still run), plus how many
@@ -392,6 +395,13 @@ def run_recover(
         )
         if live_slot_pass_enabled()
         else no_repairs
+    )
+    # Before the write repair: the release of an account's last withdrawal would hide the account
+    # from this step while its daily counts remain.
+    deletions = step(
+        step="finish_account_deletions",
+        run=lambda: finish_account_deletions(store),
+        fallback=FinishedDeletions(),
     )
     component_writes = _repair_component_writes(store)
     mapping_failed = 0
@@ -531,6 +541,8 @@ def run_recover(
         repaired_slots=slots.repaired,
         ended_slot_holds=slots.ended,
         failed_slot_repairs=slots.failed,
+        finished_account_deletions=deletions.finished,
+        failed_account_deletions=deletions.failed,
         settled_component_writes=component_writes.settled,
         released_component_withdrawals=component_writes.released,
         failed_component_repair=component_writes.failed,
@@ -557,6 +569,7 @@ def run_recover(
         + int(jobs.lookups_unavailable)
         + len(jobs.failed_listings)
         + slots.failed
+        + deletions.failed
         + component_writes.failed
         + mapping_failed
         + len(checked.late)
@@ -678,6 +691,17 @@ def repair_slots(store: DatasetStore, copies: NamedCopies) -> SlotRepairs:
     finally:
         close_presentation_pool()
     return SlotRepairs(repaired=len(holders) - failed, ended=ended, failed=failed)
+
+
+def finish_account_deletions(store: DatasetStore) -> FinishedDeletions:
+    """Run `accounts.finish_deletions`, or nothing when the job has no Presentation database user."""
+    if not os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):
+        return FinishedDeletions()
+    presentation = LiveDatasetStore(connections=presentation_shared_pool())
+    try:
+        return finish_deletions(presentation=presentation, datasets=store)
+    finally:
+        close_presentation_pool()
 
 
 def _repair_component_writes(store: DatasetStore) -> Recovery:

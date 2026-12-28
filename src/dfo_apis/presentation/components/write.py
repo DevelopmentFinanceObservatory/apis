@@ -733,7 +733,15 @@ def _commit_batch(
                 and row.edit.operation in {"edit", "withdraw"}
             ],
         )
-        components = v2_components.lock_components(tx, [intent.component_id for intent in intents])
+        # The items that go with a withdrawn page are locked with it, in the id order of every batch.
+        withdrawn = [row.component_id for row in intents if row.edit.operation == "withdraw"]
+        components = v2_components.lock_components(
+            tx,
+            [
+                *(intent.component_id for intent in intents),
+                *v2_components.items_made_with(tx, withdrawn),
+            ],
+        )
         for intent in intents:
             _check_commit(intent, components.get(intent.component_id), subjects)
             if intent.edit.legacy is not None:
@@ -853,6 +861,16 @@ def _apply_edit(tx: Transaction, intent: _Intent, current: Row | None) -> int:
         v2_components.record_withdrawal(
             tx, component_id=component_id, state_seq=seq, cause="owner_withdrawn", by=edit.actor_key
         )
+        # Read again under the locks: another page can have taken an item since.
+        made = v2_components.items_made_with(tx, [component_id])
+        for item_id, item in v2_components.lock_components(tx, made).items():
+            v2_components.record_withdrawal(
+                tx,
+                component_id=item_id,
+                state_seq=cast(int, item["state_seq"]) + 1,
+                cause=v2_components.PAGE_CAUSE,
+                by=edit.actor_key,
+            )
         return old_revision
 
     owner_kind = edit.owner.kind if edit.owner else None
