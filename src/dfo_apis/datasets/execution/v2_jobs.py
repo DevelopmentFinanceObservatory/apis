@@ -30,7 +30,7 @@ definition the build core cannot read (`DefinitionNotBuildable`) with its `422`,
 derived build whose data a step refuses (`AnalysisRefused`) with that refusal's `422`
 (`step_refused_problem`), and an unclassified failure, or a step the engine calls invalid
 (`op_spec_invalid`), with `internal_error`. A build that fails while it repairs a head whose
-own build could not read the full list of places, or that fails because a source is down
+build could not read the full list of places, or that fails because a source is down
 (`source_down`) while newer data are due, completes with that head's version in place of
 failing (`publication.keep_after_failure`). An attempt that lost its job stops at its next
 chunk and writes nothing more. An inline attempt whose request stopped waiting for it

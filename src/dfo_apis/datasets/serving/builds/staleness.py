@@ -404,8 +404,8 @@ def dataset_stale_reason(
 def lacks_only_newer_data(
     tx: Transaction, head: Head, *, serving: ServingRelease | None, now: datetime
 ) -> bool:
-    """Whether the figures of `head` hold as of when they were read: it is stale for no reason but
-    `UNREFRESHED_REASONS` and `ANSWERING_REASONS`, and so is each input a calculation follows."""
+    """Whether the numbers of `head` are right for the time they were read: it is stale only for
+    `UNREFRESHED_REASONS` or `ANSWERING_REASONS`, and so are the inputs a calculation follows."""
     judged = _walk(
         tx,
         [head],
@@ -501,8 +501,9 @@ def _walk(
     overlooked: Collection[StaleReason] = (),
 ) -> Callable[[Head], StaleReason | None]:
     """The walk of `dataset_stale_reason`, with each dataset `settled` accepts fresh unless its
-    version has rows of an excluded series, and each one stale for an `overlooked` reason fresh. It returns a function that judges one head and keeps
-    the versions it reads in `versions` for the next. `given` are heads already read."""
+    version has rows of an excluded series. A dataset stale for an `overlooked` reason counts as
+    fresh. It returns a function that judges one head and keeps the versions it reads in `versions`
+    for the next. `given` are heads already read."""
     heads: dict[str, Head | None] = {head.dataset.dataset_id: head for head in given}
     reasons: dict[str, StaleReason | None] = {}
 
