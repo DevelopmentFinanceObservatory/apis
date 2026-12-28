@@ -8,7 +8,17 @@ from dfo_spec_kit import identity
 
 from dfo_apis.datasets.identities.id_map import reduce_outcomes
 from dfo_apis.maintenance.identity_parts import REQUIRED_SOURCES
-from scripts.identity_pilot import Family, Reference, Snapshot, Taxonomy, canonical, pilot, rehearse
+from scripts import identity_pilot
+from scripts.identity_pilot import (
+    Family,
+    Reference,
+    Snapshot,
+    Taxonomy,
+    canonical,
+    pilot,
+    rehearse,
+    rehearse_public,
+)
 
 
 def reference(key: str, **fields) -> Reference:
@@ -72,6 +82,22 @@ def test_totals_change_only_open_party_roles():
         == closed_bytes
     )
     assert len({v["candidate"] for v in pilot(data)["references"].values()}) == 3
+
+
+def test_a_table_named_in_many_places_is_rehearsed_once(monkeypatch):
+    ref = reference("one")
+    held = ref.model_copy(update={"options": {"without_party_totals": True}})
+    copies = [each.model_copy(update={"key": f"{i}"}) for i, each in enumerate([ref, held] * 3)]
+    data = snapshot(*copies)
+    calls = []
+    monkeypatch.setattr(
+        identity_pilot,
+        "rehearse_public",
+        lambda ref, data: calls.append(ref.key) or rehearse_public(ref, data),
+    )
+    results = pilot(data)["references"]
+    assert calls == ["0", "1"]
+    assert [results[f"{i}"]["status"] for i in range(6)] == ["publishable", "held"] * 3
 
 
 @pytest.mark.parametrize(

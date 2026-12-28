@@ -67,6 +67,9 @@ from dfo_apis.stores.specs.v2 import (
     prepare_definition,
 )
 
+_NEVER_PLACED = frozenset({"identity_quarantine", "collection_registry"})
+"""The sources whose references are held whatever they name."""
+
 
 class GroupedVersions(BaseModel):
     """The distinct versions a snapshot's grouped references name, and those of each source."""
@@ -131,7 +134,7 @@ def rehearse(ref: Reference, snapshot: Snapshot) -> bytes:
 
 def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
     frozen, aliases = snapshot.taxonomy, snapshot.aliases
-    if ref.source in {"identity_quarantine", "collection_registry"}:
+    if ref.source in _NEVER_PLACED:
         raise Held("placement_error")
     expected = import_publishable(ref, frozen, aliases)
     stored = json.loads(expected)
@@ -269,22 +272,34 @@ def grouped_line(counts: dict) -> str:
     return f"no grouped link carries over: {words(counts)}{sources}"
 
 
+def _asked(ref: Reference) -> str:
+    """All of `ref` that `rehearse_public` reads. A snapshot names one table in many places, and a
+    rehearsal builds the rules of every family several times."""
+    refused = ref.source in _NEVER_PLACED
+    return json.dumps([ref.spec_id, ref.definition, ref.options, refused], sort_keys=True)
+
+
 def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> dict:
     snapshot.check_evidence()
     groups: dict[str, list[tuple[Reference, bytes]]] = defaultdict(list)
     results = {}
     collisions = []
+    rehearsed: dict[str, bytes | Held | identity.IdentityError] = {}
     for ref in snapshot.references:
         if ref.options_unknown:
             results[ref.key] = {"status": "options_unknown"}
             continue
-        try:
-            candidate = rehearse_public(ref, snapshot)
-        except (Held, identity.IdentityError) as error:
-            reason = str(error) if isinstance(error, Held) else "placement_error"
-            results[ref.key] = {"status": "held", "reason": reason}
-        else:
-            groups[identity.mint_spec_id(candidate)].append((ref, candidate))
+        if (asked := _asked(ref)) not in rehearsed:
+            try:
+                rehearsed[asked] = rehearse_public(ref, snapshot)
+            except (Held, identity.IdentityError) as error:
+                rehearsed[asked] = error
+        match rehearsed[asked]:
+            case bytes() as candidate:
+                groups[identity.mint_spec_id(candidate)].append((ref, candidate))
+            case error:
+                reason = str(error) if isinstance(error, Held) else "placement_error"
+                results[ref.key] = {"status": "held", "reason": reason}
     dependencies = {}
     listed = {ref.spec_id for group in groups.values() for ref, _ in group if names_bare_id(ref)}
     unlisted = unlisted_imports(snapshot, listed=listed)
