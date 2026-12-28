@@ -348,7 +348,7 @@ Take the names in `standing_versions` one by one, the bare `cv_...` ones first, 
 3. If it has the wrong figure, take it down. That includes the figure rounded, in another unit or currency, or inside a total.
 4. If it does not, write down its name and your reason, and accept it in step 7.
 
-To take one down, set `VERSION` to its name and do steps 4 and 5 for it. If it is a sum or a total, take down the version it was made from. The `datasets_takedown_overlap` line of a `/v2` one has it in `input_not_cleared`: the first version it was made from that the run could not clear, and why. Then come back to this list.
+To take one down, set `VERSION` to its name and do steps 4 and 5 for it. If it is a sum or a total, take down the version it was made from. Where the run could judge a `/v2` one by the versions it was made from, its `datasets_takedown_overlap` or `datasets_takedown_other_version` line names the first that it could not clear, and why, in `input_not_cleared`. If that is empty, `not_compared` on the line says why the run could not judge. Then come back to this list.
 
 Some names cannot be read with `rows`. Their entries in `next` say what to do, and [Exit 4](#exit-4-something-is-left-for-you) explains each. The [list of words](#words-in-standing_versions) says what each one means.
 
@@ -544,7 +544,7 @@ Run the command of step 4, point 5, then repeat the `command` of the takedown. `
 
 #### `a search for other versions was cut short`
 
-`other_versions_incomplete` names the search. Repeat the `command` with `--search-limit 120`. The limit is 20 seconds when you give none. If the field stays, [look by hand](#look-by-hand) and keep the incident open.
+`other_versions_incomplete` names the search and why. For `timed_out`, repeat the `command` with `--search-limit=120`. The limit is 20 seconds when you give none. For `ReleaseNotBound`, the run could not read the graph release: repeat the `command` when the API answers. If the field stays, [look by hand](#look-by-hand) and keep the incident open.
 
 #### `correct the cause and repeat this command`
 
@@ -564,11 +564,11 @@ A live chart in a share moves to new data by itself. This needs `DFO_V2_COMPONEN
 A version comes back under its old id in two steps: you free the id, and then a build finds the same rows in the source. A lift alone brings nothing back, and until the build the address answers 410. If the source has changed since, the build publishes another version, and the old id stays closed.
 
 1. List the ids that held right figures: the version you took down, and each other `cv_...` and `spec_...@cv_...` in `stays_closed` below that you want back. **Read the saved rows of each one first.** A freed id publishes its rows again without another check.
-2. Do the dry run in [Lift the block](#lift-the-block) with `--reissue` for each id. The `/v2` id and the `/api` id of one table are two ids, so name both when both were public:
+2. Do the dry run in [Lift the block](#lift-the-block) with one `--reissue=ID` for each id, written as one word, with `=`, since the job refuses a line in which the same word comes twice. The `/v2` id and the `/api` id of one table are two ids, so name both when both were public:
 
    ```sh
    JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON" \
-     --reissue cv_8d0b6f1e2a3c4d5e6f708192a3b4c5d6 --reissue "$DATASET@cv_1f2e3d4c5b6a798897a6b5c4d3e2f101"
+     --reissue=cv_8d0b6f1e2a3c4d5e6f708192a3b4c5d6 --reissue="$DATASET@cv_1f2e3d4c5b6a798897a6b5c4d3e2f101"
    ```
 
 3. Read the line. If `figures_withheld_by` names other ids, Search needs those clear too: repeat step 2 for each of them, with its own version. `freed` names the ids that a build can issue again. `stays_closed` names the others, each with the versions that keep it closed, such as `rows: spec_...@cv_...`. Free only what you listed. If an id you want stays closed for a version of another dataset, run the lift on that dataset too, with the same `--reissue`. For a bare `cv_...`, `ids` in step 2 or your notes name its dataset.
@@ -749,11 +749,11 @@ When the new version has the right figure, [answer the person who reported it](#
 
 Exit 0 means that the run knows of no other version that can hold the figure, apart from those you accepted. It cannot find:
 
-- a version of another dataset that no share, chart, or page uses
+- a version of a dataset with other content, such as more years, more places, or a total, when no share, chart, or page uses the version. The same table in another unit, or under another id, is in the list as `same_content`
+- a total that the source itself publishes for a region or group that includes the place
 - the figure under another variable, another code for the place, or another spelling of the period. The run can count such a version in `versions_compared_clean`
 - a public version whose record names only other variables. `overlaps_other_variables` counts these
 - some old records: one stored with no digest of its rows (a fingerprint that lets the run match tables), or in another form
-- a version of the same rows with party totals, or without them, when no record ties the two
 
 ### Look by hand
 
@@ -795,9 +795,10 @@ The `recover` task of the maintenance job reports unfinished takedowns. Where it
 | `same_rows`, `cut`, `uncut_base` | Has the withdrawn rows, a selection of them, or the table they were cut from. It cannot be accepted |
 | `some_rows` | Has at least one of the withdrawn rows. That row can be a right one, so look for the wrong figure |
 | `not_compared:rows` | Has other values for the same variable, place, and period, or its rows could not be compared. `not_compared` on its own line says which |
-| `not_compared:sums` | Is made of other versions, or the withdrawn one was. A total can contain the figure without showing it. The run lists a `/v2` one only when it could not clear a version it is made from, which `input_not_cleared` names |
+| `not_compared:sums` | Is made of other versions, or the withdrawn one was. A total can contain the figure without showing it. The run lists a `/v2` one only when it could not clear every version it is made from. `input_not_cleared` names the first of those, when the run could judge by them |
 | `equal_digest` | Has the same fingerprint as a withdrawn table, which does not prove the same source |
 | `other_party_totals` | Is the same question with or without totals by party |
+| `same_content` | Is the same table from the same source under another dataset, such as one in another unit. A figure that is wrong in the source is wrong in it too. If only a conversion was wrong, it can be right. No comparison of rows clears it, so read it, and take it down or accept it |
 | `not_compared:digest`, `not_compared:base`, `not_compared:version` | Is of the same dataset, and an old record on one side lacks the fingerprint to compare |
 | `not_compared:record`, `not_compared:dataset`, `not_searched:digest` | See [Exit 4](#exit-4-something-is-left-for-you): `no record has the rows`, `no row names the dataset`, and `no digest of the rows` |
 

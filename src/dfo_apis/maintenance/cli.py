@@ -122,8 +122,10 @@ would withdraw, the same counts and lines, and exits as the run would for those 
 
 Every run and dry run also searches for the other stored versions that may hold the same data
 (`dfo_apis.stores.database.same_data`): other versions of the same dataset, versions of any dataset
-with equal rows, versions derived from one of those, and the inputs of the version taken down. It
-names each on a `datasets_takedown_other_version` line, and the shares, live slots and components
+with equal rows, versions derived from one of those, the inputs of the version taken down, and the
+served versions of another dataset that read the same content from the same source, such as the same
+table in another unit. The last are `same_content` in `standing_versions`, and no comparison of rows
+clears one. It names each on a `datasets_takedown_other_version` line, and the shares, live slots and components
 that still draw on it on `datasets_takedown_other_version_draws` lines. It withdraws none of them,
 and one that can hold the figures is in `standing_versions` and gives exit 4 until it is taken down
 or accepted. One proved to hold no withdrawn figure (`overlaps.compare`), by its own rows or, for a
@@ -132,7 +134,8 @@ v2 version made of others, by those of every base version under it, is counted i
 `command`: itself again while `versions_not_reached` is above 0, then the run. The run's own line
 counts them: `other_versions` is 0 when every search ran to its end and found none, and null
 otherwise. `other_versions_unread` and `other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
-search that failed or ran out of time, and the run exits 4. `--search-limit` gives each more.
+search that failed or ran out of time, and the run exits 4. `same_content` fails when the graph
+release cannot be read (`release_unread`). `--search-limit` gives each more.
 `other_versions_cut` is true when more were found than were listed.
 
 A version of another dataset can hold the withdrawn rows beside others, and nothing recorded ties

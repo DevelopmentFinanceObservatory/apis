@@ -51,6 +51,7 @@ from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pinned_map import VersionReference
+from dfo_apis.stores.database.same_data import TRACED_VARIABLES, names_variable, variable_forms
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_data_tools.materialise.output.formats import (
@@ -536,14 +537,11 @@ def _cell(value: object) -> object:
     return _bare(value) if isinstance(value, str) else value
 
 
-_TRACED = "'$.resolved_stat_vars[*].ref'"
-
-
 def _recorded_variables(tx: Transaction, versions: Sequence[str]) -> dict[str, set[str]]:
     """The variables the record of each of `versions` names, without a version that names none."""
     rows = tx.fetch_all(
         "SELECT DISTINCT v.id, ref #>> '{}' AS ref FROM datasets.v2_version v, "
-        f"jsonb_path_query(v.manifest -> 'trace', {_TRACED}) AS ref WHERE v.id = ANY(%s)",
+        f"jsonb_path_query(v.manifest -> 'trace', {TRACED_VARIABLES}) AS ref WHERE v.id = ANY(%s)",
         (list(versions),),
     )
     found: dict[str, set[str]] = {}
@@ -628,19 +626,10 @@ def trace_origins(
     return Origins(alone, bases, unusable)
 
 
-def _common(trace: str) -> str:
-    """SQL for whether the JSON `trace` names one of a list of variables, null when it names
-    none at all."""
-    return (
-        f"CASE WHEN jsonb_path_exists({trace}, {_TRACED}) THEN EXISTS (SELECT 1 "
-        f"FROM jsonb_path_query({trace}, {_TRACED}) AS ref WHERE ref #>> '{{}}' = ANY(%s)) END"
-    )
-
-
 def _stored(tx: Transaction, ids: Sequence[str], variables: Set[str]) -> list[Candidate]:
     """The stored version each public id names, without the withdrawn ones. An old id mapped to a
     stored v2 version names that one."""
-    wanted = [form for each in sorted(variables) for form in (each, _DCID + each)]
+    wanted = variable_forms(variables)
     mapped = tx.fetch_all(
         "SELECT old_dataset, old_version, new_version FROM datasets.pinned_version_map "
         "WHERE old_version = ANY(%s)",
@@ -650,7 +639,7 @@ def _stored(tx: Transaction, ids: Sequence[str], variables: Set[str]) -> list[Ca
     for row in mapped:
         names.setdefault(cast(str, row["new_version"]), set()).add(cast(str, row["old_version"]))
     current = tx.fetch_all(
-        f"SELECT v.id, v.dataset_id, {_common("v.manifest -> 'trace'")} AS common "
+        f"SELECT v.id, v.dataset_id, {names_variable("v.manifest -> 'trace'")} AS common "
         "FROM datasets.v2_version v WHERE v.id = ANY(%s)",
         (wanted, list(names)),
     )
@@ -664,7 +653,7 @@ def _stored(tx: Transaction, ids: Sequence[str], variables: Set[str]) -> list[Ca
     records = [
         row
         for row in tx.fetch_all(
-            f"SELECT r.subject_id, r.content_version, {_common('r.trace')} AS common "
+            f"SELECT r.subject_id, r.content_version, {names_variable('r.trace')} AS common "
             "FROM datasets.version_record r WHERE r.content_version = ANY(%s)",
             (wanted, list(ids)),
         )

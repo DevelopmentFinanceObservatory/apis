@@ -24,7 +24,7 @@ from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.principals import ACCOUNT_LABEL_PATTERN
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
 from dfo_apis.datasets.execution.build_rule import V2_BUILD_RULE
-from dfo_apis.datasets.identities.dataset_ids import dataset_ids
+from dfo_apis.datasets.identities.dataset_ids import dataset_ids, stored_alike
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
 from dfo_apis.datasets.runtime.config import (
@@ -1979,14 +1979,23 @@ def _standing_report(
 
     def accept_all(dataset: str, names: Sequence[str]) -> str:
         sharing = sum(standing[name] == "some_rows" for name in names)
+        content = sum(standing[name] == "same_content" for name in names)
         in_doubt = sum(
-            standing[name] != "some_rows" and name in others.other_values for name in names
+            standing[name] not in ("some_rows", "same_content") and name in others.other_values
+            for name in names
         )
         said = [
             f"{count} {what}"
             for count, what in (
-                (len(names) - sharing - in_doubt, "that nobody compared with the withdrawn rows"),
+                (
+                    len(names) - sharing - content - in_doubt,
+                    "that nobody compared with the withdrawn rows",
+                ),
                 (in_doubt, "that a comparison of rows does not settle"),
+                (
+                    content,
+                    "with the same table in another form, such as another unit (`same_content`)",
+                ),
                 (sharing, "with a withdrawn row in them (`some_rows`)"),
             )
             if count
@@ -2026,6 +2035,11 @@ def _standing_report(
             )
         rows = other_values.get(name)
         said = f"{how}, with {rows} {_OTHER_VALUES}" if rows else how
+        if how == "same_content":
+            said = (
+                f"{said}: the same table of the same source under another dataset, such as one in "
+                "another unit, so a figure that is wrong in the source is wrong in it too"
+            )
         return f"take down {name} as well ({said}): `{command}`" + (accept if by_name(name) else "")
 
     return _StandingReport(
@@ -2355,8 +2369,10 @@ class _OthersReport:
             left.append(
                 _NotDone(
                     "a search for other versions was cut short (`other_versions_incomplete`): "
-                    "repeat this command with a longer limit for each search, `--search-limit="
-                    f"SECONDS` ({int(same_data.SEARCH_LIMIT.total_seconds())} when not given)"
+                    "repeat this command, for one that `timed_out` with a longer limit for each "
+                    f"search, `--search-limit=SECONDS` "
+                    f"({int(same_data.SEARCH_LIMIT.total_seconds())} when not given), and for "
+                    "`ReleaseNotBound` once the graph release can be read"
                 )
             )
         return left
@@ -2387,6 +2403,8 @@ def _unread(exc: Exception) -> str:
 _SEARCHED = (
     "versions of the same dataset, with equal rows, or derived from one of those, with their rows "
     "compared",
+    "versions of another dataset that read the same content from the same source, such as the same "
+    "table in another unit",
     "versions that something public shows and that have a variable in common, or that something "
     "already named shows too, with their rows compared",
 )
@@ -2497,6 +2515,15 @@ def _report_other_versions(
         if each[2].candidate not in expired
     ]
     standing, clean = _sharing_rows(results)
+    # Its rows differ by design, so only a withdrawn row in it says more than its content does.
+    of_content = {
+        _name(each, other.dataset): takedown_closure.Standing("same_content", other.dataset)
+        for each, (other, _) in zip(tied, same.others, strict=True)
+        if other.why == "same_content"
+    }
+    sharing = {name: how for name, how in standing.items() if how.relation == "some_rows"}
+    standing = {**standing, **of_content, **sharing}
+    clean -= of_content.keys()
     return _OthersReport(
         {
             **tied_report.fields,
@@ -2515,14 +2542,20 @@ def _report_other_versions(
             for each in results
             if each.result.other_values is not None
         },
-        not_reached=len({each.name for each in results if each.result.reason in overlaps.LIMITS}),
+        not_reached=len(
+            {
+                each.name
+                for each in results
+                if each.result.reason in overlaps.LIMITS and each.name not in of_content
+            }
+        ),
         cut_short=tied_report.cut_short,
     )
 
 
 _NOT_FOUND = (
-    "no run finds a withdrawn figure in another dataset when no share, chart or page uses that "
-    "version"
+    "no run finds a withdrawn figure in a dataset of another content, such as other years or "
+    "places, when no share, chart or page uses that version"
 )
 """The known limit of every run, whatever its exit code."""
 
@@ -2681,6 +2714,7 @@ def _find_same_data(
             version,
             reached,
             linked=dataset_ids,
+            alike=stored_alike,
             api=api,
             limit=None if search_limit is None else timedelta(seconds=search_limit),
         )
@@ -2713,7 +2747,14 @@ def _find_same_data(
         }
 
     rows = [(other, drawn(other)) for other in others]
-    rows.sort(key=lambda row: (not any(row[1].values()), not row[0].same_rows))
+    # No comparison of rows clears a `same_content`, so it takes its turn after those one can.
+    rows.sort(
+        key=lambda row: (
+            not any(row[1].values()),
+            row[0].why == "same_content",
+            not row[0].same_rows,
+        )
+    )
     return _SameData(
         found=data,
         others=rows,

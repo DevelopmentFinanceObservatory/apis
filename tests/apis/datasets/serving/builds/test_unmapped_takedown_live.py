@@ -29,6 +29,7 @@ from dfo_apis.search.families.dataset_content import (
     withdrawn_names,
 )
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import read_withdrawn_datasets
 from dfo_apis.stores.database.version_id import base_version_id
@@ -908,6 +909,63 @@ def test_a_version_with_the_other_party_totals_is_accepted_or_taken_down(
     assert (status, line["standing_versions"]) == (4, later)
 
 
+@pytest.mark.parametrize(
+    ("other", "source", "named"),
+    [("v2", _WDI, True), ("v2", _CENSUS, False), ("api", _WDI, True), ("api", _CENSUS, False)],
+)
+def test_a_stored_version_in_another_unit_is_named_until_it_is_accepted(
+    store, jobs, buckets, command, monkeypatch, other, source, named
+):
+    """Nothing public uses it and its rows are other ones, so only its content ties it. It is no
+    match when it read another source, and a version of another variable is not compared at all."""
+
+    def read(variable: str, source: str) -> dict[str, Any]:
+        trace = {**_read_from(source)["trace"], "resolved_stat_vars": [{"ref": variable}]}
+        return {"trace": trace}
+
+    facts = {**_built_facts(), "rows_sha256": _CUT_ROWS}
+    units = _in_two_units(_PINNED)
+    down, stays = units["constant"], units["native"]
+    manifest = read("dcid:Count_Person", _WDI)
+    _publish(store, jobs, buckets, down, _cv(down), manifest=manifest)
+    unrelated, _ = _on_v2(_GROWTH, _WDI)
+    version = _cv(unrelated, _CORRECTED)
+    corrected = {**facts, "rows_sha256": _CORRECTED}
+    manifest = read("dcid:Growth", _WDI)
+    _publish(store, jobs, buckets, unrelated, version, manifest=manifest, facts=corrected)
+    manifest = read("Count_Person", source)
+    if other == "v2":
+        name = _cv(stays, _CUT_ROWS)
+        _publish(store, jobs, buckets, stays, name, manifest=manifest, facts=facts)
+    else:
+        stays = _posted(store, _PINNED)
+        _api_build(store, stays, _CUT_ROWS)
+        _sql("UPDATE datasets.version_record SET trace = %s::jsonb", json.dumps(manifest["trace"]))
+        name = f"{stays}@{_CUT}"
+    parsed: set[str] = set()
+    known_datasets = v2_versions.known_datasets
+
+    def recorded(tx, ids, **options):
+        parsed.update(ids)
+        return known_datasets(tx, ids, **options)
+
+    monkeypatch.setattr(v2_versions, "known_datasets", recorded)
+    standing = {name: "same_content"} if named else {}
+
+    for dry_run, event in (
+        (True, "datasets_takedown_planned"),
+        (False, "datasets_version_taken_down"),
+        (False, "datasets_version_taken_down"),
+    ):
+        parsed.clear()
+        status, lines = command(buckets, _cv(down), dry_run=dry_run)
+        assert (status, _line(lines, event)["standing_versions"]) == (4 if named else 0, standing)
+        assert stays in parsed
+        assert not dry_run or unrelated not in parsed
+    for accepted in (name, stays) if named else ():
+        assert command(buckets, _cv(down), accept_standing=[accepted])[0] == 0
+
+
 def test_a_dataset_id_accepts_the_doubtful_versions_of_it_that_the_run_names(
     store, jobs, buckets, command
 ):
@@ -1049,7 +1107,7 @@ def _cells(down: str, standing: str, cut: bool, bound: str, *outcomes: str):
 _GRID = [
     cell
     for row in (
-        _cells("api", "api", False, "none", "closed", "closed", "closed", "not found"),
+        _cells("api", "api", False, "none", "closed", "closed", "closed", "same_content"),
         _cells("api", "api", False, "id_map", "closed", "closed", "closed", "not_compared:digest"),
         _cells("api", "api_cut", True, "none", "closed"),
         _cells(
@@ -1066,18 +1124,18 @@ _GRID = [
         _cells("api_cut", "kept", True, "none", "refused"),
         _cells("api_cut", "left_out", True, "none", "cut"),
         _cells("api_cut", "left_out", True, "map", "cut", "cut", "cut", "cut"),
-        _cells("kept", "api", False, "none", "closed", "closed", "closed", "not found"),
+        _cells("kept", "api", False, "none", "closed", "closed", "closed", "same_content"),
         _cells("kept", "api", False, "id_map", "closed", "closed", "closed", "not_compared:digest"),
         _cells("kept", "api", False, "map", *["closed"] * 4),
         _cells("kept", "api_cut", True, "none", *["closed"] * 4),
         _cells("kept", "left_out", False, "none", "other_party_totals"),
         _cells("kept", "left_out", True, "none", "cut"),
-        _cells("left_out", "api", False, "none", *["not found"] * 4),
+        _cells("left_out", "api", False, "none", *["same_content"] * 4),
         _cells("left_out", "api", False, "id_map", *["other_party_totals"] * 4),
         _cells("left_out", "api", False, "map_alone", *["other_party_totals"] * 4),
         _cells("left_out", "api", True, "none", *["uncut_base"] * 4),
-        _cells("left_out", "api_cut", True, "none", "closed", "closed", "closed", "not found"),
-        _cells("left_out", "api_cut", True, "id_map", "closed", "closed", "closed", "base named"),
+        _cells("left_out", "api_cut", True, "none", "closed", "closed", "closed", "same_content"),
+        _cells("left_out", "api_cut", True, "id_map", "closed", "closed", "closed", "same_content"),
         _cells("left_out", "api_cut", True, "map", *["closed"] * 4),
         _cells("left_out", "kept", False, "none", "other_party_totals"),
         _cells("left_out", "kept", True, "none", "uncut_base"),
@@ -1167,8 +1225,6 @@ def test_a_takedown_closes_or_names_each_version_with_the_figures(
             *name.split("@"),
         ):
             seen.append("closed")
-        elif standing == "api_cut" and names["api"] in named:
-            seen.append("base named")
         else:
             seen.append("not found")
     assert seen == [outcome] * 3

@@ -10,6 +10,11 @@ versions, neither withdrawn nor revoked, may hold the same values:
   `frame_sha256`
 - every version derived from one of those, a v1 grouping or cut included
 - the inputs of the version taken down, which a takedown leaves served
+- every served version of another dataset that read the same content from the same source, such as
+  the same table in another unit. The caller gives the comparison (`SameContent`), the one by which
+  a block refuses a build. A version is compared when its record names a statistical variable of
+  the versions taken down or names none, so one read of each table bounds what is compared, and
+  the search limit bounds both
 
 It compares what is recorded and reads no file. The searches by key run first, in one
 transaction, and an error there is the caller's. Each search that can read a whole table is a
@@ -20,27 +25,36 @@ versions alone and is named in `SameData.incomplete`.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Literal, cast
 
 from dfo_frame_grammar import mint_content_version
 
-from dfo_apis.stores.database import pinned_map, takedown_closure, v2_versions
+from dfo_apis.stores.database import dataset_blocks, pinned_map, takedown_closure, v2_versions
 from dfo_apis.stores.database.dataset_blocks import IdsOf
 from dfo_apis.stores.database.ops_proofs import trace_frames
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
-type Why = Literal["input", "same_dataset", "equal_rows", "derived", "named_by_share"]
-type Search = Literal["equal_rows", "equal_frames", "derived"]
+type Why = Literal[
+    "input", "same_dataset", "equal_rows", "derived", "same_content", "named_by_share"
+]
+type Search = Literal["equal_rows", "equal_frames", "derived", "same_content"]
 type Row = Mapping[str, object]
+type Pair = tuple[str, str]
+"""A version with its dataset, which comes first."""
 
-SEARCHES: tuple[Search, ...] = ("equal_rows", "equal_frames", "derived")
+type SameContent = Callable[[Transaction, Mapping[Pair, Row], Collection[Pair], float], Set[Pair]]
+"""Which of the stored versions, each with the part of its trace that names its sources, read the
+content of one of the versions taken down. It raises `TimeoutError` past the given `time.monotonic()`
+(`datasets.identities.dataset_ids.stored_alike`)."""
+
+SEARCHES: tuple[Search, ...] = ("equal_rows", "equal_frames", "derived", "same_content")
 """The searches that can read a whole table: v2 versions by rows digest, v1 records and analysis
-frames by frame digest, and v2 versions by their inputs."""
+frames by frame digest, v2 versions by their inputs, and both by the variables they name."""
 
 SEARCH_LIMIT = timedelta(seconds=20)
 """How long each of `SEARCHES` runs before the server stops it, unless a caller gives a limit."""
@@ -89,12 +103,14 @@ def find_same_data(
     versions: Sequence[str],
     *,
     linked: IdsOf,
+    alike: SameContent,
     api: takedown_closure.ApiFamily | None = None,
     limit: timedelta | None = None,
 ) -> SameData:
     """The versions that may hold the data of the v2 `versions`, which a takedown of `root`
     reaches, or of `api`, which a takedown of a v1 version does, by the module docstring. `linked`
-    is `takedown_closure.api_versions`'s. Each of `SEARCHES` runs for `limit`, `SEARCH_LIMIT` when
+    is `takedown_closure.api_versions`'s, and `alike` compares contents.
+    Each of `SEARCHES` runs for `limit`, `SEARCH_LIMIT` when
     not given.
 
     Raises:
@@ -114,7 +130,7 @@ def find_same_data(
                 )
                 return run(tx)
         except Exception as exc:
-            canceled = extract_sqlstate(exc) == _QUERY_CANCELED
+            canceled = isinstance(exc, TimeoutError) or extract_sqlstate(exc) == _QUERY_CANCELED
             incomplete[name] = "timed_out" if canceled else type(exc).__name__
             return []
 
@@ -134,6 +150,7 @@ def find_same_data(
             (list(v2_datasets), taken),
         )
         records = _records(tx, datasets, minted)
+        pairs = _base_pairs(tx, taken) if api is None else api.blocked
 
     equal_rows = search("equal_rows", lambda tx: _equal_rows(tx, digests, excluded=taken))
     equal_frames = search("equal_frames", lambda tx: _equal_frames(tx, digests))
@@ -151,6 +168,14 @@ def find_same_data(
     for row in derived:
         found.setdefault(cast(str, row["id"]), ("derived", row))
 
+    content = search(
+        "same_content",
+        lambda tx: _same_content(tx, pairs, datasets, alike=alike, stop=time.monotonic() + seconds),
+    )
+    for row in content:
+        if row["v2"]:
+            found.setdefault(cast(str, row["id"]), ("same_content", row))
+
     without_digest = [each for each in taken if not rows_of.get(each)]
     if api is not None and api.reached.rows_sha256 is None:
         without_digest.append("@".join(api.root))
@@ -165,7 +190,14 @@ def find_same_data(
         own = set().union(*(references[version] for version in taken))
         own |= api.reached.references() if api is not None else set()
         known = own.union(*references.values())
-        v1_versions = _v1_versions(tx, [*records, *equal_frames], datasets, known=known, taken=own)
+        v1_versions = _v1_versions(
+            tx,
+            [*records, *equal_frames],
+            datasets,
+            content=[row for row in content if not row["v2"]],
+            known=known,
+            taken=own,
+        )
     others = [
         OtherVersion(
             version=version,
@@ -307,15 +339,104 @@ def _equal_frames(tx: Transaction, digests: Set[str]) -> list[Row]:
     )
 
 
+def _base_pairs(tx: Transaction, versions: Sequence[str]) -> list[Pair]:
+    """The (dataset, version) pair of each of `versions` that is not recorded as made of others."""
+    made = {
+        row["id"]
+        for row in tx.fetch_all(
+            "SELECT id FROM datasets.v2_version WHERE id = ANY(%s) AND inputs <> '{}'::jsonb",
+            (list(versions),),
+        )
+    }
+    return [pair for pair in dataset_blocks.v2_pairs(tx, versions) if pair[1] not in made]
+
+
+TRACED_VARIABLES = "'$.resolved_stat_vars[*].ref'"
+"""The SQL path of the variables a version's `trace` names."""
+
+
+def names_variable(trace: str) -> str:
+    """SQL for whether the JSON `trace` names one of a list of variables (`variable_forms`), its
+    one parameter, and null when it names none at all."""
+    return (
+        f"CASE WHEN jsonb_path_exists({trace}, {TRACED_VARIABLES}) THEN EXISTS (SELECT 1 "
+        f"FROM jsonb_path_query({trace}, {TRACED_VARIABLES}) AS ref "
+        "WHERE ref #>> '{}' = ANY(%s)) END"
+    )
+
+
+_DCID = "dcid:"
+
+
+def variable_forms(variables: Iterable[str]) -> list[str]:
+    """The two forms a record names each of `variables` in, with the prefix and without."""
+    bare = {each.removeprefix(_DCID) for each in variables}
+    return [form for each in sorted(bare) for form in (each, _DCID + each)]
+
+
+def _same_content(
+    tx: Transaction,
+    taken: Collection[Pair],
+    own: Set[str],
+    *,
+    alike: SameContent,
+    stop: float,
+) -> list[Row]:
+    """The served versions of datasets other than `own` that read the content of one of `taken`.
+    One made of others has no content of its own. With no variable on the record of one of `taken`,
+    every served version is compared."""
+    if not taken:
+        return []
+    named: dict[str, set[str]] = {dataset: set() for dataset, _ in taken}
+    for dataset, trace in v2_versions.recorded_traces(tx, taken):
+        refs = cast("Sequence[Mapping[str, str]]", trace.get("resolved_stat_vars") or ())
+        named[dataset].update(ref["ref"] for ref in refs)
+    forms = variable_forms(set().union(*named.values())) if all(named.values()) else []
+
+    def common(trace: str) -> str:
+        return f"AND ({names_variable(trace)}) IS NOT FALSE" if forms else ""
+
+    of_both = [sorted(own), *([forms] if forms else [])]
+    rows = tx.fetch_all(
+        "SELECT v.id, v.dataset_id, v.facts ->> 'rows_sha256' AS rows, true AS v2, "
+        "v.manifest #> '{trace,facets}' AS facets, v.manifest #> '{trace,components}' AS components "
+        "FROM datasets.v2_version v WHERE v.dataset_id <> ALL(%s) AND v.inputs = '{}'::jsonb "
+        f"AND (v.expires_at IS NULL OR v.expires_at > now()) AND {_STANDING} "
+        f"{common("v.manifest -> 'trace'")} "
+        "UNION ALL SELECT r.content_version, r.subject_id, r.frame_sha256, false, "
+        "r.trace -> 'facets', r.trace -> 'components' FROM datasets.version_record r "
+        "WHERE r.subject_id <> ALL(%s) AND starts_with(r.subject_id, 'spec_') "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.version_revocation x "
+        "WHERE x.subject_id = r.subject_id AND x.content_version = r.content_version) "
+        f"{common('r.trace')} ORDER BY 2, 1",
+        (*of_both, *of_both),
+    )
+    stored = {
+        (cast(str, row["dataset_id"]), cast(str, row["id"])): {
+            "facets": row["facets"] or (),
+            "components": row["components"],
+        }
+        for row in rows
+    }
+    same = alike(tx, stored, taken, stop)
+    return [
+        {**row, "subject_id": row["dataset_id"], "content_version": row["id"]}
+        for row in rows
+        if (row["dataset_id"], row["id"]) in same
+    ]
+
+
 def _v1_versions(
     tx: Transaction,
     records: Sequence[Row],
     datasets: Set[str],
     *,
+    content: Sequence[Row],
     known: Set[VersionReference],
     taken: Set[VersionReference],
 ) -> dict[tuple[str, str], tuple[Why, str | None, set[VersionReference]]]:
-    """Each v1 pair of `records` and each grouping or cut of one, with why, its frame digest
+    """Each v1 pair of `records` and each grouping or cut of one, and those of `content`, with why, its
+    frame digest
     and the pairs that name it. It leaves out a revoked pair, one that names a version in `known`,
     and an analysis of one in `taken`, which a read refuses by its recipe."""
     found: dict[tuple[str, str], tuple[Why, str | None]] = {}
@@ -336,6 +457,7 @@ def _v1_versions(
             (list(subjects), list(versions)),
         )
         add(cuts, "derived")
+    add(content, "same_content")
     refused = set(pinned_map.withdrawn_references(tx, found.keys()))
     if frames := {pair for pair in found if pair[0].startswith("ops_")}:
         refused |= set(trace_frames(tx, frames, taken)[0])
@@ -361,4 +483,14 @@ def _posted_ids(tx: Transaction, datasets: Set[str]) -> dict[str, set[str]]:
     return posted
 
 
-__all__ = ["SEARCHES", "SEARCH_LIMIT", "OtherVersion", "SameData", "find_same_data"]
+__all__ = [
+    "SEARCHES",
+    "SEARCH_LIMIT",
+    "TRACED_VARIABLES",
+    "OtherVersion",
+    "SameContent",
+    "SameData",
+    "find_same_data",
+    "names_variable",
+    "variable_forms",
+]
