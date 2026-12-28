@@ -72,7 +72,6 @@ from dfo_apis.datasets.doors.examples import (
 from dfo_apis.datasets.doors.headers import (
     CONTENT_VERSION_HEADER,
     FRESHNESS_HEADER,
-    etag_matches,
     head_answer_etag,
     head_answer_headers,
     no_store_headers,
@@ -169,6 +168,7 @@ from dfo_data_tools.materialise.run.request import (
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.static_response import etag_matches
 
 logger = logging.getLogger(__name__)
 

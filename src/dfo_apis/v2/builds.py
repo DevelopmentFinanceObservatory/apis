@@ -32,6 +32,8 @@
    takedown set no block, or it is lifted, a build of the same bytes is refused, observes the
    head, clears the mark and answers that `410` (`builds.publication.publish_version`), so a
    stale mark costs one build, and a withdrawn version one build in 15 minutes at most.
+   While a source is down, a build that only newer data ask for gives the latest version again, with
+   the warning `not_refreshed` (`staleness.not_refreshed`), and the next is due 15 minutes later.
 
    A calculation whose next version was refused for a certain fault of a step (`builds.refusals`)
    answers with that refusal at once, while the same inputs, release and rules would give it again
@@ -179,6 +181,7 @@ from dfo_apis.datasets.execution.v2_jobs import (
     limit_problem,
     not_buildable_problem,
     run_build_job,
+    source_down,
     tree_estimate,
     wait_over,
 )
@@ -191,6 +194,7 @@ from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     judge,
+    lacks_only_newer_data,
 )
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
@@ -710,6 +714,28 @@ def _dispatched(runtime: DatasetsRuntime, job: Job, *, written: bool) -> Job:
     return claim_and_dispatch_job(job, job_store=runtime.job_store, task_client=runtime.task_client)
 
 
+def _kept_through_outage(runtime: DatasetsRuntime, dataset_id: str) -> Version | None:
+    """The latest version of `dataset_id`, its head recorded as kept, where only newer data are due
+    (`staleness.lacks_only_newer_data`) and the version can be read. Runs under the request scope."""
+    serving = ServingRelease.of(current_release())
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        v2_versions.lock_dataset(tx, dataset_id)
+        head = v2_versions.get_head(tx, dataset_id)
+        if head is None or head.dataset.latest_version is None:
+            return None
+        version = v2_versions.get_version(tx, head.dataset.latest_version)
+        now = v2_versions.database_now(tx)
+        if (
+            version is None
+            or (version.expires_at is not None and version.expires_at <= now)
+            or v2_versions.get_withdrawal(tx, version.version_id) is not None
+            or not lacks_only_newer_data(tx, head, serving=serving, now=now)
+        ):
+            return None
+        v2_versions.keep_head(tx, dataset_id=dataset_id)
+        return version
+
+
 def _admitted_job(
     runtime: DatasetsRuntime,
     *,
@@ -722,8 +748,9 @@ def _admitted_job(
     wait_declined: bool,
     cost: TreeEstimate | None,
     queue: bool,
-) -> tuple[Job, InlineRun | None]:
-    """Admit the build and create or join its job (`_job_for`). A blocked dataset answers first,
+) -> Served | tuple[Job, InlineRun | None]:
+    """Admit the build and create or join its job (`_job_for`), or serve the stored version while a
+    source that the estimate reads is down (`_kept_through_outage`). A blocked dataset answers first,
     from the store alone, so its requests read no graph and leave no job. `cost` is the one an
     earlier try of the request was admitted at, `None` on its first, and `queue` is as `_job_for`
     takes it."""
@@ -739,6 +766,13 @@ def _admitted_job(
             except ProblemError:
                 raise
             except Exception as exc:
+                if recorded is None and source_down(exc):
+                    kept = _kept_through_outage(runtime, dataset_id)
+                    if kept is not None:
+                        logger.warning(
+                            "v2 dataset %r: a source is down; %s stays", dataset_id, kept.version_id
+                        )
+                        return Served(kept)
                 raise refusal_problem(exc) from exc
         return _job_for(
             runtime,
@@ -1046,7 +1080,7 @@ async def request_version(
             return state
         if cost is None:
             wait_deadline = hold_wait()
-        job, run = await blocking(
+        admitted = await blocking(
             _admitted_job,
             runtime,
             # A rebuild builds under the dataset the named version's row records.
@@ -1062,6 +1096,9 @@ async def request_version(
             tier=_build_tier(caller),
             work=WorkClass.background if priority == "background" else WorkClass.page,
         )
+        if isinstance(admitted, Served):
+            return admitted
+        job, run = admitted
         return Building(job=job, requested=state, inline=run)
 
     try:

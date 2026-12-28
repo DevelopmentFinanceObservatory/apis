@@ -120,8 +120,8 @@ A `latest` build that took the countries with data because a read of the full li
 timed out or failed (`BuiltVersion.scope_unsettled`) does not replace a head that has the full
 list and that route 8 can serve. After the withdrawal check it writes no version, records that
 the head was kept (`v2_versions.keep_head`) and completes the job with the head's version, so
-its files are orphans. A build that raises while it repairs a head at such a scope keeps that
-head the same way (`keep_after_failure`), and one that raises over a withdrawn head fails its
+its files are orphans. A build that raises while it repairs a head at such a scope, or because a
+source is down while newer data are due, keeps that head the same way (`keep_after_failure`), and one that raises over a withdrawn head fails its
 job and records the head as kept. No build of the dataset is then due for
 `staleness.SCOPE_RETRY` (`staleness.judge`), and the head stays as stale as the
 staleness rule finds it. Neither records anything for a blocked dataset: its build fails with
@@ -146,6 +146,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
     dataset_stale_reason,
+    lacks_only_newer_data,
     release_moved,
     serves_excluded_head,
 )
@@ -713,11 +714,12 @@ def _keep_full_head(
 
 
 def keep_after_failure(
-    store: DatasetStore, *, job: Job, serving: ServingRelease | None
+    store: DatasetStore, *, job: Job, serving: ServingRelease | None, source_down: bool
 ) -> Published | None:
     """Keep the head of `job`'s dataset and complete the job with its version, after the build
     raised, when that head is stale only because its own build took the countries for the full
-    list of places (`StaleReason.SCOPE_UNSETTLED`) under `serving`. `None` when the job fails
+    list of places (`StaleReason.SCOPE_UNSETTLED`) under `serving`, or, where the build raised for
+    a `source_down`, only because newer data are due (`staleness.lacks_only_newer_data`). `None` when the job fails
     as any other does: a rebuild of a named version, a head stale for another reason, one route 8
     cannot serve, or a job another attempt owns. A withdrawn head is recorded as kept before its
     job fails (`_space_withdrawn_head`), so a source that does not answer is asked once a
@@ -735,7 +737,9 @@ def keep_after_failure(
             return None
         now = v2_versions.database_now(tx)
         reason = dataset_stale_reason(tx, head, serving=serving, now=now)
-        if reason is not StaleReason.SCOPE_UNSETTLED:
+        if reason is not StaleReason.SCOPE_UNSETTLED and not (
+            source_down and lacks_only_newer_data(tx, head, serving=serving, now=now)
+        ):
             return None
         return _keep(tx, job=job, head=head)
 

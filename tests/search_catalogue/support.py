@@ -206,7 +206,7 @@ def sample_catalogue(version: str = "20260930T000000Z-00000001") -> CatalogueArt
     aid = AidCounts(donors=3, recipients=5, years=YearRange(first=1990, last=2024))
     return CatalogueArtifact(
         catalogue_version=version,
-        key=build_key(_INPUTS),
+        key=build_key(_INPUTS, identity_version="spec1"),
         started_at=datetime(2026, 9, 30, tzinfo=UTC),
         built_at=datetime(2026, 9, 30, tzinfo=UTC),
         inputs=_INPUTS,

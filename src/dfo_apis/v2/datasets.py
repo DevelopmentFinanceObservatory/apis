@@ -124,7 +124,11 @@ from dfo_apis.datasets.runtime.delivery import Delivery, delivery_measures, log_
 from dfo_apis.datasets.serving.builds.files import NAMED_MEDIA_TYPE
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    dataset_stale_reason,
+    not_refreshed,
+)
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
 from dfo_apis.datasets.serving.operations.jobs import (
     file_restart_at,
@@ -285,12 +289,15 @@ def _version_response(
     requested: Version | None,
     headers: dict[str, str],
     site: str,
+    latest: bool,
 ) -> Response:
-    """The `200` or `201` with the live facts, or the `303` to the data link with `format`,
+    """The `200` or `201` with the live facts, which for a request for the `latest` version warn of
+    newer data that could not be checked (`staleness.not_refreshed`), or the `303` to the data link with `format`,
     each with `headers`, the request's rate count among them. The version is read again
     through `available_version` in the transaction that reads its facts, so a version
     withdrawn since the caller read it answers its `410`."""
     location = version_href(version.dataset_id, version.version_id)
+    serving = serving_release(runtime) if latest else None
     with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         version = available_version(
             tx, dataset_id=version.dataset_id, version_id=version.version_id
@@ -308,6 +315,9 @@ def _version_response(
         traces = read_traces(tx, version)
         if requested is not None:
             body.update(rebuild_changes(tx, requested, built=version))
+        warning = not_refreshed(tx, version, serving=serving) if latest else None
+    if warning is not None:
+        body["warnings"] = [*body.get("warnings", ()), warning]
     body = with_latest_ends(body, traces, runtime=runtime)
     headers["Cache-Tag"] = version.version_id
     headers["Content-Location" if status_code == 200 else "Location"] = location
@@ -503,6 +513,7 @@ def datasets_router(
                 requested=None,
                 headers=admitted.window.headers(),
                 site=site,
+                latest=rebuild is None,
             )
         job = outcome.job
         headers = admitted.window.headers()
@@ -536,6 +547,7 @@ def datasets_router(
                     requested=outcome.requested,
                     headers=headers,
                     site=site,
+                    latest=rebuild is None,
                 )
         if job.status == "failed":
             raise stored_problem(problem_for(job, caller.key), job_id=job.id)

@@ -64,6 +64,11 @@ A head whose version is withdrawn answers nothing, so a build of it is also due 
 corrected with no new release. A build that finds the withdrawn rows again moves `head_read_at`, and
 one that fails sets `head_kept_at`, so either is the only one of its window.
 
+A head stale by rule 4 or 5 alone, or a calculation none of whose inputs is stale for another reason,
+answers where its build fails because a source is down (`lacks_only_newer_data`,
+`publication.keep_after_failure`), for `SCOPE_RETRY` at a time and with the warning that
+`not_refreshed` gives.
+
 A head stale by rule 6 alone still answers (`StaleReason.SCOPE_UNSETTLED`): its build is a
 repair, which route 8 queues while it serves the head.
 
@@ -104,7 +109,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -169,6 +174,11 @@ AMOUNTS_REASONS = frozenset({StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_OPEN
 
 ANSWERING_REASONS = AMOUNTS_REASONS | {StaleReason.SCOPE_UNSETTLED}
 """The reasons for which route 8 serves the head and queues the build that is due."""
+
+UNREFRESHED_REASONS = frozenset(
+    {StaleReason.RELEASE, StaleReason.DFO_WINDOW, StaleReason.BASE_WINDOW}
+)
+"""The reasons that ask only for newer data, so the head's figures hold as of when they were read."""
 
 
 @dataclass(frozen=True)
@@ -391,6 +401,46 @@ def dataset_stale_reason(
     return _walk(tx, [head], versions, serving=serving, now=now, settled=lambda _: False)(head)
 
 
+def lacks_only_newer_data(
+    tx: Transaction, head: Head, *, serving: ServingRelease | None, now: datetime
+) -> bool:
+    """Whether the numbers of `head` are right for the time they were read: it is stale only for
+    `UNREFRESHED_REASONS` or `ANSWERING_REASONS`, and so are the inputs a calculation follows."""
+    judged = _walk(
+        tx,
+        [head],
+        VersionReads(tx),
+        serving=serving,
+        now=now,
+        settled=lambda _: False,
+        overlooked=UNREFRESHED_REASONS,
+    )
+    return judged(head) in (None, *ANSWERING_REASONS)
+
+
+def not_refreshed(
+    tx: Transaction, version: Version, *, serving: ServingRelease | None
+) -> Mapping[str, object] | None:
+    """The `not_refreshed` warning of `version` as route 8 serves it, `None` where its dataset's head
+    is another version or nothing newer was left unread. Only a head that a build left in place, or
+    that of a calculation, is walked, since `judge` answers with no other stale one."""
+    head = v2_versions.get_head(tx, version.dataset_id)
+    if head is None or head.dataset.latest_version != version.version_id:
+        return None
+    now = v2_versions.database_now(tx)
+    if not (version.inputs or _kept_lately(head.dataset, now)):
+        return None
+    reason = dataset_stale_reason(tx, head, serving=serving, now=now, version=version)
+    read_at = head.dataset.head_read_at
+    if reason in UNREFRESHED_REASONS and read_at is not None:
+        detail = f"Not checked for newer data since {read_at.astimezone(UTC).date().isoformat()}."
+    elif reason is StaleReason.INPUT:
+        detail = "A dataset this calculation reads could not be checked for newer data."
+    else:
+        return None
+    return {"code": "not_refreshed", "severity": "warn", "detail": detail}
+
+
 def dataset_stale_reasons(
     tx: Transaction,
     heads: Sequence[Head],
@@ -448,10 +498,12 @@ def _walk(
     now: datetime,
     settled: Callable[[Dataset], bool],
     newest: int | None = None,
+    overlooked: Collection[StaleReason] = (),
 ) -> Callable[[Head], StaleReason | None]:
     """The walk of `dataset_stale_reason`, with each dataset `settled` accepts fresh unless its
-    version has rows of an excluded series. It returns a function that judges one head and keeps
-    the versions it reads in `versions` for the next. `given` are heads already read."""
+    version has rows of an excluded series. A dataset stale for an `overlooked` reason counts as
+    fresh. It returns a function that judges one head and keeps the versions it reads in `versions`
+    for the next. `given` are heads already read."""
     heads: dict[str, Head | None] = {head.dataset.dataset_id: head for head in given}
     reasons: dict[str, StaleReason | None] = {}
 
@@ -463,7 +515,8 @@ def _walk(
     def judged(current: Head) -> StaleReason | None:
         dataset_id = current.dataset.dataset_id
         if dataset_id not in reasons:
-            reasons[dataset_id] = with_refusal(current)
+            reason = with_refusal(current)
+            reasons[dataset_id] = None if reason in overlooked else reason
         return reasons[dataset_id]
 
     def with_refusal(current: Head) -> StaleReason | None:
@@ -707,6 +760,8 @@ __all__ = [
     "dataset_stale_reason",
     "dataset_stale_reasons",
     "judge",
+    "lacks_only_newer_data",
+    "not_refreshed",
     "release_moved",
     "serves_excluded_head",
     "stale_reason",
