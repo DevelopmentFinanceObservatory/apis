@@ -208,6 +208,24 @@ ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_analysis_engine.verbs.filter -> dfo_analysis_engine.spec.op_spec
 
+[importlinter:contract:calculation-without-services]
+name = The calculation packages load no web, model, cloud or database library
+type = forbidden
+source_modules =
+    dfo_analysis_engine
+    dfo_frame_grammar
+    dfo_spec_kit
+    dfo_client_contract
+forbidden_modules =
+    fastapi
+    starlette
+    uvicorn
+    httpx
+    requests
+    aiohttp
+    google
+    pg8000
+
 [importlinter:contract:platform-core-without-web]
 name = The platform's pure core loads no web framework
 type = forbidden
