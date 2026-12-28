@@ -4,7 +4,7 @@ description: Turn a plain-English development-finance question into a file with 
 
 # Get started with the API
 
-Ask a question, check what it was read as, then download the figures. The example asks how much aid Germany gave Kenya in 2022. If you don't write code, you can get the same data from Get data on /data, or by asking an AI assistant connected to the DFO.
+Ask a question, check what it was read as, then download the data. The example asks how much aid Germany gave Kenya in 2022. If you don't write code, you can get the same data from Get data on /data, or by asking an AI assistant connected to the DFO.
 
 ## What you need
 
@@ -42,9 +42,9 @@ The answer says what the question was read as.
 }
 ```
 
-Read `sentence` before you use the figures, because it names the measure, the parties, the years, the unit, and the source. `definite` means the question had one reading. `candidates` means it had several, which the part lists so that you can choose one. `no_data` and `unsupported` mean there are no figures for it.
+Read `sentence` before you use the data, because it names the measure, the parties, the years, the unit, and the source. `definite` means the question had one reading. `candidates` means it had several, which the part lists so that you can choose one. `no_data` and `unsupported` mean there are no data for it.
 
-## Download the figures
+## Download the data
 
 ```bash
 dataset="$(jq -r '.parts[0].dataset.id' answer.json)"
@@ -52,16 +52,16 @@ dataset="$(jq -r '.parts[0].dataset.id' answer.json)"
 curl -fsSL "$DFO_API/v2/datasets/$dataset/versions?format=csv" \
   -H "Content-Type: application/json" \
   -d '{}' \
-  -o figures.csv
+  -o data.csv
 
-head -n 5 figures.csv
+head -n 5 data.csv
 ```
 
 `-L` follows the redirects to the file. Leave out `-X POST`, which would make `curl` repeat the `POST` at each redirect. `format` is `csv`, `parquet`, or `xlsx`.
 
-A large dataset can take longer than the request waits. The response is then `202`, and `figures.csv` holds a JSON job in place of the figures. Send the same request again to wait for the same job.
+A large dataset can take longer than the request waits. The response is then `202`, and `data.csv` contains a JSON job in place of the data. Send the same request again to wait for the same job.
 
-## Cite the figures
+## Cite the data
 
 Without `format`, the same request answers with a description of the version.
 
@@ -74,7 +74,7 @@ curl -fsS "$DFO_API/v2/datasets/$dataset/versions" \
 jq '{id, built_at, retention, cite_as, warnings}' version.json
 ```
 
-`id` names these exact figures, and `cite_as` is the link to cite. `retention` says how long the version is kept. Read `warnings` before you publish. For example, `not_refreshed` means that a source could not be asked for newer data, so the figures are the last ones stored.
+`id` names these exact data, and `cite_as` is the link to cite. `retention` says how long the version is kept. Read `warnings` before you publish. For example, `not_refreshed` means that a source could not be asked for newer data, so the numbers are the last ones stored.
 
 ## Use Python instead
 
