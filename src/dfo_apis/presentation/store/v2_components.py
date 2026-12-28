@@ -212,6 +212,47 @@ def record_withdrawal(
         _record_legacy_slot_withdrawals(tx, old_id, cause=cause, by=by)
 
 
+PAGE_CAUSE = "page_withdrawn"
+"""The cause of the withdrawal of an item that went with its page (`items_made_with`)."""
+
+
+def items_made_with(tx: Transaction, page_ids: Sequence[str]) -> list[str]:
+    """The components that go when their owner withdraws the pages: those made in the write that
+    made the page, that have its owner and that no revision of another page, itself not
+    withdrawn, shows.
+
+    One transaction stores a page and the items made with it, so their `created_at` are equal. An
+    item that the page names by id was committed before that transaction began, so its
+    `created_at` is earlier. A mapped component has the time of its v1 row and never counts.
+    """
+    if not page_ids:
+        return []
+    rows = tx.fetch_all(
+        """
+        SELECT c.id FROM presentation.v2_component c
+        WHERE c.withdrawn_at IS NULL
+          AND c.id IN (
+              SELECT shown.item_id FROM presentation.v2_component page
+              JOIN presentation.v2_page_item shown ON shown.page_id = page.id
+              JOIN presentation.v2_component item ON item.id = shown.item_id
+              WHERE page.id = ANY(%s) AND item.created_at = page.created_at
+                AND item.owner_kind = page.owner_kind AND item.owner = page.owner
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM presentation.v2_page_item other
+              JOIN presentation.v2_component page ON page.id = other.page_id
+              WHERE other.item_id = c.id AND page.id <> ALL(%s) AND page.withdrawn_at IS NULL
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = c.id
+          )
+        ORDER BY c.id
+        """,
+        (list(page_ids), list(page_ids)),
+    )
+    return [cast(str, row["id"]) for row in rows]
+
+
 def record_legacy_share_withdrawal(tx: Transaction, share_id: str) -> None:
     """Tombstone v1 projections under the root lock the legacy delete takes."""
     if (

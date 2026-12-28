@@ -1924,6 +1924,11 @@ def test_a_repeated_page_create_makes_one_page_with_one_set_of_items(
     # page is withdrawn.
     path, etag = made.headers["location"], made.headers["etag"]
     assert client.delete(path, headers=owner | {"If-Match": etag}).status_code == 200
+    chart, itself, words_made = made.json()["items"]
+    assert [
+        client.get(f"{_PATH}/{item}", headers=owner).status_code
+        for item in (chart, itself, words_made)
+    ] == [410, 200, 410]
     seen = set(made.json()["items"])
     for sent in ({"Idempotency-Key": "b" * 16}, key):
         other = client.post(_PATH, json=page, headers=owner | sent)

@@ -519,6 +519,8 @@ pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedow
 version withdraws it. It also names each takedown whose components are not all withdrawn, with
 the command that finishes it, on one `datasets_takedowns_unfinished` line: a `WARNING`, and an
 `ERROR` once the withdrawal is more than 24 hours old, which leaves the exit code alone.
+It deletes again each deleted account that still owns a component not withdrawn, or one whose
+withdrawal is not released (`accounts.finish_deletions`).
 `unfinished_takedowns` on the line below is `not checked` when the job has no Presentation
 database user or the search raised. It writes one `datasets_recovered` line after every step, with the
 finished, expired and failed keeps, the dispatched, failed and undispatched jobs, the restarted
@@ -526,10 +528,11 @@ and inserted file jobs, the task lookups made, failed and denied, whether the bu
 run short, and the steps that raised (`failed_steps`). It exits 1 when a keep failed again, a job's task create failed, the
 check found an object under a purged version or failed to list or read, a withdrawal has been
 `withdrawing` for more than 24 hours, completing the withdrawals failed, a revoked pair's
-version has no withdrawal, a component write could not be repaired, the legacy component
+version has no withdrawal, an account deletion failed again (`failed_account_deletions` on the
+`datasets_recovered` line), a component write could not be repaired, the legacy component
 mapping failed (`failed_legacy_mapping` on the `datasets_recovered` line), or any step raised.
 A step that raises writes one `datasets_maintenance_failed` `ERROR` line naming it, and the
-steps after it still run. That repair reads the
+steps after it still run. The deletions and the write repair read the
 Presentation store wherever the job has its database user, component routes mounted or not.
 dfo-infra's Cloud Scheduler runs it every five minutes
 (`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.

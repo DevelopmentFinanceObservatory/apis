@@ -2237,6 +2237,11 @@ def post_components(ctx: Ctx) -> Response:
             if saved
         }
     component = new_component(ctx, data, drawn)
+    component["made_items"] = [
+        item
+        for item, (draft, _) in zip(data.get("items", []), drafts, strict=True)
+        if isinstance(draft, dict)
+    ]
     cid, body = component["id"], component["revs"][0]
     ctx.world.creates[(owner, keys[0])] = (sent, cid)
     response = stored(ctx, component, status=201, headers={"Location": f"/v2/components/{cid}"})
@@ -2700,6 +2705,16 @@ def change_component(ctx: Ctx, id: str, schema: str) -> Response:
     return stored(ctx, component)
 
 
+def shown_elsewhere(world: World, item: str) -> bool:
+    """Whether a revision of a component that is not withdrawn shows `item`."""
+    return any(
+        item in rev.get("items", [])
+        for component in world.components.values()
+        if not component.get("withdrawn")
+        for rev in component["revs"]
+    )
+
+
 def delete_component(ctx: Ctx, id: str) -> Response:
     if bad := token_refusal(ctx):
         return bad
@@ -2712,6 +2727,15 @@ def delete_component(ctx: Ctx, id: str) -> Response:
             return bad
         component["withdrawn"] = True
         stored_write(component)
+        for item in component.get("made_items", []):
+            made = ctx.world.components[item]
+            if (
+                made["owner"] == component["owner"]
+                and not made.get("withdrawn")
+                and not shown_elsewhere(ctx.world, item)
+            ):
+                made["withdrawn"] = True
+                stored_write(made)
         ctx.world.writes[key] = state_part(component)
     return stored(ctx, component)
 

@@ -10,8 +10,9 @@ from threading import Event
 import pytest
 
 from dfo_apis.datasets.serving.builds import component_retention, expiry, keeping
-from dfo_apis.presentation.components import accounts, write
-from dfo_apis.presentation.store.v2_components import Owner, SubjectInactive
+from dfo_apis.maintenance import upkeep
+from dfo_apis.presentation.components import accounts, withdraw, write
+from dfo_apis.presentation.store.v2_components import Owner, SubjectInactive, fence_subject
 from dfo_apis.stores.database import v2_versions
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.test_component_retention_live import (
@@ -98,6 +99,212 @@ def test_account_deletion_withdraws_all_501_components_and_leaves_the_cite(
         assert tx.fetch_one(
             "SELECT count(*) AS total FROM presentation.component_withdrawal WHERE released_at IS NOT NULL"
         ) == {"total": 501}
+
+
+def _account(subject: str) -> write.Edit:
+    return writer_fixtures._NOTE.model_copy(
+        update={"actor_key": f"user:{subject}", "owner": Owner(kind="user", subject=subject)}
+    )
+
+
+def _finish(presentation, store, monkeypatch) -> accounts.FinishedDeletions:
+    """The deletion step of `recover`, on the test's Presentation database."""
+    monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "runtime")
+    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: presentation.connections)
+    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
+    return upkeep.finish_account_deletions(store)
+
+
+@pytest.mark.parametrize("cut", ["between-withdrawals", "before-the-release", "moved-guest"])
+def test_the_upkeep_finishes_a_deletion_that_was_cut_off(
+    presentation, store, copies, monkeypatch, cut
+):
+    kept = _write(presentation, store, copies, _account("another"))
+    edits = [_SOURCE]
+    if cut == "between-withdrawals":
+        edits.append(_account("account"))
+    elif cut == "moved-guest":
+        edits = [_GUEST]
+    owned = [_write(presentation, store, copies, edit).component_id for edit in edits]
+    if cut == "moved-guest":
+        with presentation.transaction() as tx:
+            fence_subject(tx, _GUEST.owner, moved_to=_SOURCE.owner)
+    assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions()
+
+    withdraw_one = accounts.withdraw_component
+    calls = []
+
+    def stop(*args, **kwargs):
+        raise writer_fixtures.WriterStopped
+
+    def stop_at_the_last(**kwargs):
+        calls.append(kwargs["component_id"])
+        if len(calls) == len(owned):
+            stop()
+        return withdraw_one(**kwargs)
+
+    with monkeypatch.context() as patch:
+        if cut == "before-the-release":
+            patch.setattr(withdraw, "release_withdrawal", stop)
+        else:
+            patch.setattr(accounts, "withdraw_component", stop_at_the_last)
+        with pytest.raises(writer_fixtures.WriterStopped):
+            accounts.delete_account(presentation=presentation, datasets=store, user="account")
+
+    assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions(finished=1)
+    with presentation.transaction() as tx:
+        released = tx.fetch_all(
+            "SELECT component_id FROM presentation.component_withdrawal "
+            "WHERE released_at IS NOT NULL"
+        )
+    assert {row["component_id"] for row in released} == set(owned)
+    assert _holders(store, _DERIVED) == _holders(store, _INPUT) == set()
+    with store.transaction() as tx:
+        assert tx.fetch_all("SELECT 1 FROM datasets.daily_count WHERE caller_key = 'account'") == []
+    assert writer_fixtures._component(presentation, kept.component_id)["withdrawn_at"] is None
+    assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions()
+
+
+def test_a_deletion_that_fails_again_does_not_stop_the_others(
+    presentation, store, copies, monkeypatch
+):
+    subjects = ("account-1", "account-2")
+    owned = {
+        subject: _write(presentation, store, copies, _account(subject)).component_id
+        for subject in subjects
+    }
+    again = _account("account-1").model_copy(
+        update={"component_id": write.mint_v2_component_id(), "dedup_key": "again"}
+    )
+    beside = _write(presentation, store, copies, again).component_id
+    # Withdrawals go in the order of the ids, so the one that fails comes first.
+    owned["account-1"], beside = sorted([owned["account-1"], beside])
+    with presentation.transaction() as tx:
+        for subject in subjects:
+            fence_subject(tx, Owner(kind="user", subject=subject))
+    withdraw_one = accounts.withdraw_component
+
+    def refuse_the_first(**kwargs):
+        if kwargs["component_id"] == owned["account-1"]:
+            raise OSError("the database is unavailable")
+        return withdraw_one(**kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(accounts, "withdraw_component", refuse_the_first)
+        assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions(
+            finished=1, failed=1
+        )
+    for gone in (beside, owned["account-2"]):
+        assert writer_fixtures._component(presentation, gone)["withdrawn_at"] is not None
+    assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions(finished=1)
+
+
+def _page(owner: Owner, dedup_key: str, items: list[str]) -> write.Edit:
+    return write.Edit(
+        actor_key=f"{owner.kind}:{owner.subject}",
+        dedup_key=dedup_key,
+        component_id=write.mint_v2_component_id(),
+        owner=owner,
+        editing_state={"kind": "page", "items": items},
+        items=tuple(write.PageItem(id=item) for item in items),
+    )
+
+
+def _with_copies(presentation, store, copies, *, named: str) -> tuple[write.WriteResult, list[str]]:
+    """A page of the account that shows `named` and three charts made in the page's own write."""
+    charts = [
+        _SOURCE.model_copy(
+            update={
+                "component_id": write.mint_v2_component_id(),
+                "dedup_key": f"copy-{place}",
+                "cite": None,
+                "counts": (),
+            }
+        )
+        for place in range(3)
+    ]
+    made = [chart.component_id for chart in charts]
+    page = _page(_SOURCE.owner, "page", [named, *made])
+    results = write.write_components(
+        presentation=presentation, datasets=store, copies=copies, edits=[*charts, page]
+    )
+    return results[-1], made
+
+
+def _live(presentation, component_ids) -> set[str]:
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT id FROM presentation.v2_component WHERE id = ANY(%s) AND withdrawn_at IS NULL",
+            (list(component_ids),),
+        )
+    return {row["id"] for row in rows}
+
+
+@pytest.mark.parametrize("finish", ["at-once", "repeat", "upkeep"])
+def test_a_withdrawn_page_takes_the_copies_made_with_it(
+    presentation, store, copies, monkeypatch, finish
+):
+    named = _write(presentation, store, copies, _account("account")).component_id
+    page, made = _with_copies(presentation, store, copies, named=named)
+    *gone, shared = made
+    other = _write(
+        presentation,
+        store,
+        copies,
+        _page(Owner(kind="user", subject="another"), "other", [shared]),
+    ).component_id
+    withdrawal = write.Edit(
+        actor_key=_SOURCE.actor_key,
+        dedup_key="withdraw",
+        component_id=page.component_id,
+        base_seq=page.state_seq,
+        operation="withdraw",
+        expected_owner=_SOURCE.owner,
+        owner=_SOURCE.owner,
+    )
+    if finish == "at-once":
+        _write(presentation, store, copies, withdrawal)
+    else:
+        release, released = component_retention.release_withdrawn, []
+
+        def stop_at_the_second(*args, **kwargs):
+            if released:
+                raise writer_fixtures.WriterStopped
+            released.append(kwargs["component_id"])
+            return release(*args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(component_retention, "release_withdrawn", stop_at_the_second)
+            with pytest.raises(writer_fixtures.WriterStopped):
+                _write(presentation, store, copies, withdrawal)
+        assert {holder for _, holder in _holders(store, _DERIVED)} == set(made) - set(released)
+        if finish == "repeat":
+            assert _write(presentation, store, copies, withdrawal).replayed
+        else:
+            recovered = write.recover_component_writes(presentation=presentation, datasets=store)
+            assert recovered.failed == 0
+
+    assert _live(presentation, [page.component_id, named, other, *made]) == {named, other, shared}
+    assert _holders(store, _DERIVED) == _holders(store, _INPUT) == {("component", shared)}
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT component_id FROM presentation.component_withdrawal "
+            "WHERE released_at IS NOT NULL"
+        )
+    assert {row["component_id"] for row in rows} == {page.component_id, *gone}
+
+
+def test_a_page_withdrawn_by_an_operator_leaves_its_copies(presentation, store, copies):
+    named = _write(presentation, store, copies, _account("account")).component_id
+    page, made = _with_copies(presentation, store, copies, named=named)
+    assert withdraw.withdraw_component(
+        presentation=presentation,
+        datasets=store,
+        component_id=page.component_id,
+        cause="admin:takedown",
+        by="operator",
+    )
+    assert _live(presentation, [page.component_id, named, *made]) == {named, *made}
 
 
 def test_complete_delete_tombstones_a_create_paused_before_reserve(

@@ -1323,6 +1323,13 @@ def test_a_page_creates_its_inline_items_with_itself():
     ]
     assert set(mock_server.WORLDS[name].components) == before
 
+    # A withdrawn page takes the items made with it, but for one that another page shows.
+    path = f"components/{made.json()['id']}"
+    gone = client.delete(path, headers=OWNER | {"If-Match": made.headers["etag"]})
+    assert gone.status_code == 200, gone.text
+    reads = [client.get(f"components/{each}").status_code for each in made.json()["items"]]
+    assert reads == [200, 410]
+
 
 def test_the_chart_tool_makes_the_idempotency_key_for_each_call():
     name = world("R01")
