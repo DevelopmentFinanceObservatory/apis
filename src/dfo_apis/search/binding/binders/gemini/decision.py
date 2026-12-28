@@ -26,6 +26,7 @@ from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.config import SearchSettings
 from dfo_data_tools.platform.telemetry.request_metrics import timed_read
+from dfo_data_tools.platform.telemetry.trace import outbound_trace_headers
 
 DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 
@@ -160,7 +161,10 @@ async def decide(
                 response = await client.post(
                     DECISIONS_URL,
                     json=body,
-                    headers={"x-goog-api-key": settings.gemini_api_key},
+                    headers={
+                        "x-goog-api-key": settings.gemini_api_key,
+                        **outbound_trace_headers(),
+                    },
                     extensions={"trace": trace},
                 )
                 response.raise_for_status()
