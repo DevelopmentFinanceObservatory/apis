@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter
+from dataclasses import replace
 
 import pytest
 from dfo_spec_kit import identity
@@ -14,6 +15,7 @@ from scripts.identity_pilot import (
     Reference,
     Snapshot,
     Taxonomy,
+    Trials,
     canonical,
     pilot,
     rehearse,
@@ -93,11 +95,42 @@ def test_a_table_named_in_many_places_is_rehearsed_once(monkeypatch):
     monkeypatch.setattr(
         identity_pilot,
         "rehearse_public",
-        lambda ref, data: calls.append(ref.key) or rehearse_public(ref, data),
+        lambda ref, trials: calls.append(ref.key) or rehearse_public(ref, trials),
     )
     results = pilot(data)["references"]
     assert calls == ["0", "1"]
     assert [results[f"{i}"]["status"] for i in range(6)] == ["publishable", "held"] * 3
+
+
+def test_more_references_build_no_more_rules(monkeypatch):
+    """Building rules reads every family, which a snapshot of thousands of tables cannot repeat."""
+    refs = [
+        reference("all"),
+        reference("one", entities={"destination": ["country/KEN"]}),
+        reference("open", open_roles=["origin", "destination"]),
+    ]
+    built = Counter()
+    check = Taxonomy.check_extension
+    monkeypatch.setattr(
+        Taxonomy, "check_extension", lambda self, frozen: built.update("n") or check(self, frozen)
+    )
+
+    def rules_for(*refs: Reference) -> int:
+        data = snapshot(*refs)
+        built.clear()
+        assert pilot(data)["held"] == {}
+        return built["n"]
+
+    assert rules_for(*refs) == rules_for(refs[0])
+
+
+@pytest.mark.parametrize("fields", [{}, {"open_roles": ["origin"]}])
+def test_a_name_that_changes_the_id_stops_the_rehearsal(fields):
+    ref = reference("one", **fields)
+    trials = Trials.of(snapshot(ref))
+    later = trials.later | {"amount" if not fields else "provider": "elsewhere"}
+    with pytest.raises(ValueError):
+        rehearse_public(ref, replace(trials, later=later))
 
 
 @pytest.mark.parametrize(
