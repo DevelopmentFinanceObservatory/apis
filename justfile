@@ -194,7 +194,7 @@ dev:
     fi
     echo "Search API (reload) → http://localhost:{{PORT}}/api/search/healthz"
     echo "  graph: {{SEARCH_GRAPH_BASE}}"
-    uv run {{SYNC_ARGS}} \
+    exec uv run {{SYNC_ARGS}} \
         uvicorn --factory dfo_apis.app:create_app --reload --host 127.0.0.1 --port {{PORT}} \
         --log-config log-config.json
 
