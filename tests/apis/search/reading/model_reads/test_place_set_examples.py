@@ -187,6 +187,36 @@ def test_a_member_noun_on_the_raw_text_door_lists_members_only_where_the_reading
     assert the_spec(doors.post(part.restatement)).spec_id == spec.spec_id
 
 
+@pytest.mark.parametrize("listed", [[], ["destination"]], ids=["total", "by-recipient"])
+def test_the_borrowers_of_a_region_answer_as_its_countries(doors: Doors, listed: list[str]) -> None:
+    """ "Sub-Saharan African borrowers" on the receiving side answers with the Spec, groups and
+    sentence of "Sub-Saharan African countries", save that the sentence quotes the question's
+    own words. Its restatement posted back answers with the same Spec."""
+    borrowers, countries = (
+        doors.raw_text(
+            f"total aid from France to {text}",
+            AID,
+            entity("France", "origin"),
+            entity(text, "destination"),
+            members=listed,
+        )
+        for text in ("Sub-Saharan African borrowers", "Sub-Saharan African countries")
+    )
+    spec, expected = the_spec(borrowers), the_spec(countries)
+
+    assert spec.spec_id == expected.spec_id
+    assert spec.resolved.entity_groups == expected.resolved.entity_groups
+    assert borrowers.rendered_sentence is not None
+    assert borrowers.rendered_sentence.replace("borrowers", "countries") == (
+        countries.rendered_sentence
+    )
+    (part,) = borrowers.parts
+    assert part.assumptions == countries.parts[0].assumptions
+    (posted,) = [e for e in part.restatement.entities or () if e.role_text == "to"]
+    assert posted.text == "Sub-Saharan African borrowers"
+    assert the_spec(doors.post(part.restatement)).spec_id == spec.spec_id
+
+
 def test_a_member_noun_posted_with_members_false_binds_the_group_whole(doors: Doors) -> None:
     """A client that posts "EU member states" with `members: false` states the reading, so
     the union binds whole as its node, where the wording alone would ask for its members;

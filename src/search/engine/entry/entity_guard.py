@@ -63,6 +63,9 @@ _SHORT_NAME = 3
 # Short names people write in lower case ("uk aid") that are not everyday words in a query.
 _ANY_CASING = frozenset({"drc", "eua", "lao", "rdc", "uae", "uk", "usa"})
 
+# Iceland's name in German, which an English query writes for any island.
+_EVERYDAY = frozenset({"island"})
+
 # Abbreviations `with_english_names` writes out.
 _WRITTEN_OUT = frozenset({"drc", "rdc"})
 # The English name where resolvekit's has a bracket ("Congo [DRC]"), by ISO3 code.
@@ -344,6 +347,12 @@ def _places_in(query: str) -> list[_Written]:
             typed = " ".join(word.casefold() for word, _, _ in words[start:end])
             found.append(_Written(key, typed, words[start][1], words[end - 1][2]))
     return sorted(found, key=lambda name: name.start)
+
+
+def writes_place(text: str) -> bool:
+    """Whether `text` writes a country or region, by name or adjective ("Kenyan borrowers"). A
+    name that is an everyday word (`_EVERYDAY`) is none."""
+    return any(found.key not in _EVERYDAY for found in _places_in(text))
 
 
 def with_english_names(query: str) -> str:
