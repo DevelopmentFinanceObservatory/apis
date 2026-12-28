@@ -775,6 +775,14 @@ class _Run:
 # ---------------------------------------------------------------- the route
 
 
+def _line_fields(spend: RequestSpend, record: ResolveRecord) -> dict[str, object]:
+    """What the answer adds to its request's `v2_request` line (`mount.RequestLine`), as of the
+    response's end: its model use, its response cache outcome, and on a stream the milliseconds
+    to its first part. A run whose client has left goes on after the line is written."""
+    sent = next((ms for stage, ms in record.stages if stage == "first_part_sent"), None)
+    return {**spend.log_fields(), "cache": record.cache, "first_part_ms": sent}
+
+
 class OpenStreams:
     """The answer streams open in this process, at most `instance_limit`. A stream has its
     slot from `try_open` until `close`; route 4 closes through `_Slot`, which closes once."""
@@ -1242,6 +1250,7 @@ def answer_router(
                 ledger=ledger, caller=caller, parts=_asked_parts(checked), per_answer=True
             )
             record = ResolveRecord()
+            request.state.answer_fields = functools.partial(_line_fields, spend, record)
             events = bound_events(checked, mapped, spend, record, definitions, user_agent, saved)
             with (
                 admitting_as(answer_seat.caller)

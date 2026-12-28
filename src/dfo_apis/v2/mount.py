@@ -576,7 +576,10 @@ class RequestLine:
 
     The line carries the matched route, method, status, the problem's code and cause, the
     resolved caller's tier, credential and key, the instance's age, the served release, the
-    inline build slots in use and the waits open, the duration, and each phase the request
+    inline build slots in use and the waits open, the duration, the time to the first byte of
+    the body, the processor time the process used meanwhile (`process_cpu_ms`, which
+    `cpu_shared` says other requests' work is part of), what the route put in its state's
+    `answer_fields` (route 4's model use and cache outcome), and each phase the request
     recorded (`telemetry.timings.phase`) in milliseconds: the pool's `db_pool_wait`,
     `db_connect` and `db_ping`, the job store's `pg_job`, the answer memo's `pg_memo`, the
     version reads and writes' `pg_version` and the spend ledger's `ledger`. `Server-Timing`
@@ -595,6 +598,8 @@ class RequestLine:
         self.runtime = runtime
         self.release_id = release_id
         self.started = time.monotonic()
+        self._open = 0
+        self._arrived = 0
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -602,6 +607,12 @@ class RequestLine:
             return
         scope.setdefault("state", {})
         started = time.perf_counter()
+        cpu_started = time.process_time()
+        first_byte_ms: float | None = None
+        joined = self._open > 0
+        self._open += 1
+        self._arrived += 1
+        arrived = self._arrived
         status = 500
         problem = bytearray()
         reads_problem = False
@@ -610,7 +621,7 @@ class RequestLine:
         with collecting(timings):
 
             async def respond(message: Message) -> None:
-                nonlocal status, reads_problem
+                nonlocal status, reads_problem, first_byte_ms
                 if message["type"] == "http.response.start":
                     status = message["status"]
                     headers = MutableHeaders(scope=message)
@@ -628,11 +639,17 @@ class RequestLine:
                 ):
                     problem.extend(message.get("body", b""))
                 await send(message)
+                if first_byte_ms is None and message.get("body"):
+                    first_byte_ms = _ms_since(started)
 
             try:
                 await self.app(scope, receive, respond)
             finally:
+                self._open -= 1
                 fields = self._fields(scope, status, bytes(problem), timings.snapshot(), started)
+                fields["first_byte_ms"] = first_byte_ms
+                fields["process_cpu_ms"] = round((time.process_time() - cpu_started) * 1000, 1)
+                fields["cpu_shared"] = joined or self._arrived != arrived
                 logger.info(
                     "v2_request", extra={JSON_FIELDS_ATTR: {"event": "v2_request", **fields}}
                 )
@@ -662,6 +679,9 @@ class RequestLine:
             fields["tier"] = caller.tier.value
             fields["credential"] = caller.credential.value
             fields["caller_key"] = caller.key
+        answer = (scope.get("state") or {}).get("answer_fields")
+        if answer is not None:
+            fields.update(answer())
         if self.release_id is not None:
             fields["release"] = self.release_id()
         try:
