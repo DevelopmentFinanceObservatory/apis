@@ -171,6 +171,16 @@ echo "{url}"
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
 
 
+def _target(root: Path, *, v1: bool) -> Path:
+    """A checkout with the v2 readiness module, and with `v1` the `/api` packages."""
+    package = root / "src/dfo_apis"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "readiness.py").touch()
+    if v1:
+        (package / "skills").mkdir(exist_ok=True)
+    return root
+
+
 def _run_warm(
     server: _Server,
     tmp_path: Path,
@@ -184,7 +194,10 @@ def _run_warm(
     cwd: Path | None = None,
 ) -> tuple[subprocess.CompletedProcess, str]:
     """Runs the script against `server` as the service and the IAM Credentials API. The
-    candidate answers at `tagged_url`, which defaults to `server` too."""
+    candidate answers at `tagged_url`, which defaults to `server` too. `cwd` is the checkout
+    of the staged image, by default one that has the `/api` routes and v2 readiness."""
+    if cwd is None:
+        cwd = _target(tmp_path / "target", v1=True)
     bin_dir = tmp_path / "bin"
     _fake_gcloud(
         bin_dir,
@@ -680,13 +693,8 @@ def test_forward_deploy_without_readiness_module_does_not_fall_back(serve, tmp_p
 
 
 def test_new_explicit_rollback_uses_v2_readiness(serve, tmp_path: Path):
-    readiness = tmp_path / "src/dfo_apis/readiness.py"
-    readiness.parent.mkdir(parents=True)
-    readiness.touch()
     server = serve({_MINT_PATH: [(200, {})]} | {path: [(200, {})] for path in _V2_READINESS})
-    result, output = _run_warm(
-        server, tmp_path, revision=_FULL_V2, cwd=tmp_path, extra_env={"ROLLBACK": "true"}
-    )
+    result, output = _run_warm(server, tmp_path, revision=_FULL_V2, extra_env={"ROLLBACK": "true"})
     assert output == "status=warm\n", result.stdout
     assert server.paths() == [_MINT_PATH, *_V2_READINESS]
 
@@ -703,3 +711,30 @@ def test_a_mixed_v2_revision_keeps_the_legacy_probes(serve, tmp_path: Path, enab
     result, output = _run_warm(server, tmp_path, revision=revision)
     assert output == "status=warm\n", result.stdout
     assert server.paths() == [_MINT_PATH, "/v2", *_WARM_PATHS[1:]]
+
+
+@pytest.mark.parametrize(
+    ("mounts", "probed", "status"),
+    [
+        (("SERVICE", "SEARCH", "GRAPH"), _V2_READINESS, "warm"),
+        (("SERVICE", "SEARCH"), ("/v2",), "warm"),
+        (("SERVICE",), ("/v2",), "warm"),
+        ((), None, "error"),
+    ],
+)
+@pytest.mark.parametrize("rollback", ["false", "true"])
+def test_an_image_without_the_v1_routes_is_never_probed_at_one(
+    serve, tmp_path: Path, mounts, probed, status, rollback
+):
+    server = serve({_MINT_PATH: [(200, {})]} | {path: [(200, {})] for path in _V2_READINESS})
+    result, output = _run_warm(
+        server,
+        tmp_path,
+        revision=_revision(
+            [{"name": f"DFO_V2_MOUNT_{group}", "value": "true"} for group in mounts]
+        ),
+        cwd=_target(tmp_path / "v2-only", v1=False),
+        extra_env={"ROLLBACK": rollback},
+    )
+    assert output == f"status={status}\n", result.stdout
+    assert server.paths() == ([] if probed is None else [_MINT_PATH, *probed])

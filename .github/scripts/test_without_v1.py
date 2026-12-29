@@ -20,6 +20,40 @@ TRIAL = (
     Path("v1-folders.txt"),
     Path("v1-tests.txt"),
 )
+# Phrases of lines that a patch hunk would hold whole, though other changes to the guide edit
+# the rest of them.
+TAKEDOWN_GUIDE = Path("deploy/takedown.md")
+TAKEDOWN_WORDING = (
+    (
+        "`ids /api/datasets/spec_.../versions` | `spec_...@cv_...`, with the dataset from your "
+        "link |",
+        "`ids /v2/datasets/spec_.../versions` | The `cv_...` of the period your link was public. "
+        "If the answer is `dataset_unknown`, no address lists the versions: ask the people who "
+        "maintain the API to read them from `datasets.version_record`, and write each as "
+        "`spec_...@cv_...` |",
+    ),
+    (
+        "`ids /api/presentation/shares/SHARE_ID`",
+        '`ids "/v2/components/SHARE_ID?expand=items"`',
+    ),
+    (
+        "If it prints `New questions are not answered now`, put the same question to `ask-api`. "
+        "Each line",
+        "If it prints `New questions are not answered now`, Search answers no new question, so do "
+        "this when `DFO_V2_IDENTITY` is on. Each line",
+    ),
+    (
+        ', or `ids "/api/datasets/spec_.../versions"` after `ask-api`, and read them',
+        ", and read them",
+    ),
+    (
+        "A 410 has two possible causes:\n\n- On `/api`, `snapshot_revoked` can mean that no build has "
+        "run. `/api` checks the source again only after 15 minutes. Wait that long and send the "
+        "command again. If the second answer is a 410 too, a build ran and found the withdrawn "
+        "rows again.\n- On `/v2`, the lift",
+        "The lift",
+    ),
+)
 
 
 def paths(root: Path) -> list[Path]:
@@ -36,6 +70,13 @@ def paths(root: Path) -> list[Path]:
         Path("scripts/v1_wire_gate_data"),
         Path("scripts/v1_wire_gate_legs"),
         Path("scripts/v1_wire_gate_probe.py"),
+        # Scripts that mint, list members or resolve through a v1 route, with their inputs.
+        Path(".github/workflows/datasets-bench.yml"),
+        Path("scripts/bench_datasets.py"),
+        Path("scripts/closest_match_confusion.py"),
+        Path("scripts/measure_house_move_nouls.py"),
+        Path("scripts/probe_ledger_admission.py"),
+        Path("tests/fixtures/house_move_labels.yaml"),
     ]
     for manifest, directory in (("v1-folders.txt", "src"), ("v1-tests.txt", "tests")):
         entries = [
@@ -84,6 +125,13 @@ def remove(root: Path) -> None:
     if {row["operation_id"] for row in rows} != retained or len(rows) != len(retained):
         raise ValueError("Missing or repeated route in the retained contract")
     subprocess.run(["git", "apply", PATCH], cwd=root, check=True)
+    guide = root / TAKEDOWN_GUIDE
+    text = guide.read_text()
+    for old, new in TAKEDOWN_WORDING:
+        if text.count(old) != 1:
+            raise ValueError(f"Not once in {TAKEDOWN_GUIDE}: {old}")
+        text = text.replace(old, new)
+    guide.write_text(text)
     fixture.write_text(json.dumps(rows, indent=2, sort_keys=True) + "\n")
     for path in targets:
         target = root / path

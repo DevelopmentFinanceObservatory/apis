@@ -297,5 +297,6 @@ tests/eval/test_v1_bank.py
 tests/observations/test_mint_live_parity.py
 tests/platform/test_v1_search_surface.py
 tests/scripts/test_local_stack_seed.py
+tests/scripts/test_probe_ledger_admission.py
 tests/scripts/test_v1_replay_v1_v2.py
 tests/search_catalogue/test_route.py
