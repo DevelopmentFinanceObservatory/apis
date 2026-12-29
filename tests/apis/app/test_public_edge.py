@@ -116,6 +116,8 @@ def test_the_service_answers_outsiders_on_v2_and_the_probes_alone(composed) -> N
     client = TestClient(service.create_app())
     assert client.get("/v2").status_code == 200
     assert client.get("/internal/refresh").status_code != 404
+    outside = {"cf-connecting-ip": _CLIENT}
+    assert client.get("/internal/refresh", headers=outside).status_code == 404
     for path in ("/openapi.json", "/codes/not_found", "/api/search", "/internal/graph/names"):
         assert client.get(path).status_code == 404, path
     assert client.get("/codes/not_found", headers=_SITE).status_code == 200
