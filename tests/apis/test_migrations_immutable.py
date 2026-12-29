@@ -203,6 +203,7 @@ _DATASET_STORE = {
     "1037_v2_version_description.sql": "97e6400bdfb215baf7b6c73ce02547cba9e06ceb9141e2ed0a89386d11b128d3",
     "1038_v2_takedown_indexes.sql": "2d693b90501fd59f6ee4b484c8a95e32e5eb8c5915932ffe938e5b13cda2bd4b",
     "1039_v2_version_facts_form.sql": "b751b661e0dab5a5f1dbda05eb8086fedd9f1c024e58ba2e4ebc61a312bdea54",
+    "1040_v2_withheld_rows.sql": "f8197906dab8af67e63aeaf1d900acbbf8634798e7404a50e747924a82c15772",
 }
 
 _PRESENTATION_STORE = {

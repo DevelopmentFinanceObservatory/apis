@@ -733,8 +733,8 @@ def test_a_reader_who_disconnects_stops_waiting_for_a_build_seat(one_seat, monke
 def test_a_class_mode_request_with_no_free_wait_seat_goes_to_the_worker(
     store, tmp_path, monkeypatch, caller, prefer, queue
 ):
-    """Every wait seat is taken: a request queues its job with no inline build and no
-    `Preference-Applied`."""
+    """Every wait seat is taken: a request queues its job with no inline build, and it and a poll
+    of the job answer at once with no `Preference-Applied`."""
     from dfo_apis.datasets.admission import classes
     from dfo_apis.datasets.admission.ledger import Tier
 
@@ -751,6 +751,9 @@ def test_a_class_mode_request_with_no_free_wait_seat_goes_to_the_worker(
                 seats.append(seat)
         try:
             answered = rig.post(headers={**caller, "Prefer": prefer})
+            polled = client.get(
+                f"/v2/jobs/{answered.json()['id']}", headers={**caller, "Prefer": prefer}
+            )
         finally:
             for seat in seats:
                 seat.release()
@@ -759,6 +762,8 @@ def test_a_class_mode_request_with_no_free_wait_seat_goes_to_the_worker(
     assert (answered.status_code, answered.json()["status"]) == (202, "queued"), answered.text
     assert started == []
     assert "Preference-Applied" not in answered.headers
+    assert (polled.status_code, polled.json()["status"]) == (200, "queued"), polled.text
+    assert "Preference-Applied" not in polled.headers
     state, attempt, _submission, dispatched, _priority, _rows = _job_row(answered.json()["id"])
     assert (state, attempt, dispatched) == ("pending", 0, True)
     assert rig.tasks.queues == [queue]

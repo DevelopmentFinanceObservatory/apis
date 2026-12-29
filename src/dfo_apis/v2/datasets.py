@@ -105,7 +105,7 @@ import math
 import re
 import time
 from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager, ExitStack
+from contextlib import ExitStack
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
@@ -148,7 +148,6 @@ from dfo_apis.v2.builds import (
     serving_release,
 )
 from dfo_apis.v2.caching import CacheClass, cached_response
-from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.frame_timing import frame_timing
@@ -193,7 +192,7 @@ from dfo_apis.v2.versions import (
     version_unknown,
     wire_time,
 )
-from dfo_apis.v2.work import blocking, page_handler
+from dfo_apis.v2.work import blocking, page_handler, wait_slot
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -385,15 +384,6 @@ def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None
         return v2_versions.get_version(tx, version_id)
 
 
-def _open_wait(runtime: DatasetsRuntime, caller: V2Caller) -> AbstractContextManager[bool]:
-    """The caller's open wait, in the wait class or the legacy waits, yielding whether one was
-    free."""
-    admission = current_classes()
-    if admission is None:
-        return runtime.waits.holding(caller.key)
-    return admission.waiting(caller.key, caller.tier)
-
-
 def _record_delivery_version(event: Delivery, version: Version, *, measures: bool = False) -> None:
     """Use the already-resolved version's recorded counts and statistical variables."""
     event.content_version = version.version_id
@@ -486,7 +476,7 @@ def datasets_router(
             # The build of a request with no free wait goes to the worker.
             nonlocal held
             if not background and deadline is not None and time.monotonic() < deadline:
-                held = waiting.enter_context(_open_wait(runtime, caller))
+                held = waiting.enter_context(wait_slot(runtime.waits, caller))
             return deadline if held else None
 
         try:
@@ -530,7 +520,7 @@ def datasets_router(
                         headers["Preference-Applied"] = f"wait={wait}"
                 elif not background and deadline is None:
                     # `wait=0` holds an open wait only to say it applied it.
-                    with _open_wait(runtime, caller) as admitted_wait:
+                    with wait_slot(runtime.waits, caller) as admitted_wait:
                         if admitted_wait:
                             headers["Preference-Applied"] = "wait=0"
             finally:

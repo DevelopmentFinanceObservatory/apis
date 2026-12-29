@@ -37,11 +37,19 @@ from dfo_apis.search.models.response import (
     Resolution,
     ResolveResponse,
 )
+from dfo_apis.search.models.spec.observations import (
+    ObservationPoint,
+    ObservationSeries,
+    SeriesEntityRef,
+    SeriesStatVarRef,
+    SpecObservations,
+)
 from dfo_apis.search.runtime.answer_profile import API, current
 from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2 import edit_checks
@@ -393,28 +401,41 @@ def test_the_stream_equals_the_buffered_body_on_recorded_answers(case):
     assert "X-RateLimit-Remaining" in buffered.headers["access-control-expose-headers"]
 
 
+_ROW = WithheldRows(version_id="cv_other", stat_var="SV", first_period="2021")
+
+
 class Withdrawn:
     """The datasets whose current stored version is withdrawn, None when it cannot be read."""
 
-    def __init__(self, *ids: str, known: bool = True) -> None:
+    def __init__(
+        self, *ids: str, known: bool = True, rows: frozenset[WithheldRows] = frozenset()
+    ) -> None:
         self.ids = frozenset(ids) if known else None
+        self._rows = rows
 
     def begin(self) -> None: ...
 
     async def current(self) -> frozenset[str] | None:
         return self.ids
 
+    def rows(self) -> frozenset[WithheldRows]:
+        return self._rows
 
-@pytest.mark.parametrize("known", [True, False], ids=["withdrawn", "unchecked"])
-def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its_own(known):
-    """The withheld part keeps its status and dataset and warns once. With no set of
-    withdrawn datasets every part is withheld."""
+
+@pytest.mark.parametrize("held", ["dataset", "row", "unchecked"])
+def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its_own(held):
+    """The withheld part keeps its status and dataset and warns once, and so does one whose
+    dataset is not withdrawn and previews a row that is. With no set of withdrawn datasets every
+    part is withheld."""
+    known = held != "unchecked"
     response, first, second = _two_definite_parts()
+    response = _previewing(response, 1)
+    rows = frozenset({_ROW}) if held == "row" else frozenset()
     services = lambda: _services(Definitions(), Ledger())  # noqa: E731
     with _recorded({"main": response}):
         plain = _both(_app(services()), {"question": "q"})[0].json()
-        cell = _cell(withdrawn=Withdrawn(second, known=known))
-        buffered, streamed = _both(_app(services(), cell), {"question": "q"})
+        withdrawn = Withdrawn(*(() if rows else (second,)), known=known, rows=rows)
+        buffered, streamed = _both(_app(services(), _cell(withdrawn=withdrawn)), {"question": "q"})
 
     _assert_stream_equals_buffer(buffered, streamed)
     _assert_contract(streamed)
@@ -644,6 +665,24 @@ def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
         if second - first:
             return response, first, second - first
     raise AssertionError("no recorded answer has a second part with ids of its own")
+
+
+def _previewing(response: Resolution, index: int) -> Resolution:
+    """`response` with a point of `_ROW` in the preview of part `index`."""
+    part = response.parts[index]
+    assert isinstance(part, DefinitePart)
+    series = ObservationSeries(
+        stat_var=SeriesStatVarRef(ref=_ROW.stat_var),
+        entities=[SeriesEntityRef(role="observationAbout", ref="country/KEN")],
+        points=[ObservationPoint(date="2021", value=1.0)],
+        total_obs=1,
+    )
+    preview = SpecObservations(series=[series], total_obs=1, truncated=False)
+    resolved = part.spec.resolved.model_copy(update={"observations": preview})
+    spec = part.spec.model_copy(update={"resolved": resolved})
+    parts = list(response.parts)
+    parts[index] = part.model_copy(update={"spec": spec})
+    return response.model_copy(update={"parts": parts})
 
 
 def _two_definite_parts() -> tuple[Resolution, str, str]:

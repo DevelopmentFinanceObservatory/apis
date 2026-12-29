@@ -67,6 +67,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     BuildBlocked,
     LiveSnapshotReader,
+    NamedRowsRead,
     SnapshotRevoked,
 )
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -467,6 +468,72 @@ def test_a_failed_rebuild_of_a_revoked_head_is_tried_once_a_window(
     corrected, fields = rig.serve()
     assert corrected.content_version != minted.content_version
     assert fields["rebuild_reason"] == "revoked"
+
+
+def _name_rows(rig: _Rig) -> None:
+    """Take down a version of another dataset, whose rows for `_STAT_VAR` an operator names."""
+    taken_down = block_dataset(rig.version_store, "spec_" + "7" * 32)
+    with rig.version_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.withheld_rows (version_id, stat_var, nodes) VALUES (%s, %s, %s)",
+            (taken_down, _STAT_VAR.removeprefix("dcid:"), []),
+        )
+
+
+def test_a_head_answers_for_a_window_after_a_build_that_read_named_rows(version_store):
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    _name_rows(rig)
+
+    requests = []
+    for elapsed in (_MAX_AGE, timedelta(0), _RECHECK):
+        rig.clock.at += elapsed
+        rig.reset_counts()
+        assert rig.serve()[0].content_version == minted.content_version
+        requests.append(rig.transport.requests)
+
+    assert requests[0] > 0 and requests[1:] == [0, requests[0]]
+
+
+def test_a_dataset_with_no_head_reads_named_rows_once_a_window(version_store):
+    rig = _Rig(version_store, dated=True)
+    _name_rows(rig)
+
+    requests = []
+    for elapsed in (timedelta(0), timedelta(0), _RECHECK):
+        rig.clock.at += elapsed
+        rig.reset_counts()
+        with pytest.raises(NamedRowsRead) as refused:
+            rig.serve()
+        assert refused.value.content_version == "cv_" + "a" * 32
+        requests.append(rig.transport.requests)
+
+    assert requests[0] > 0 and requests[1:] == [0, requests[0]]
+    assert rig.materialisation_runs() == 0
+    lift_blocks(version_store)
+    assert rig.serve()[0].content_version
+
+
+def test_a_revoked_head_is_built_as_soon_as_the_named_rows_are_lifted(version_store):
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    _revoke_head(rig, minted.content_version)
+    _name_rows(rig)
+    rig.clock.at += _RECHECK
+    for _ in range(2):
+        with pytest.raises(NamedRowsRead):
+            rig.serve()
+
+    rig.transport = _CountingSdmx(_CSV_BODY.replace(*_CORRECTION))
+    rig.deps = replace(
+        rig.deps,
+        sdmx=SdmxClient(base_url="https://datacommons.one.org/core/api", transport=rig.transport),
+    )
+    with pytest.raises(NamedRowsRead):
+        rig.serve()
+    assert rig.transport.requests == 0
+    lift_blocks(version_store)
+    assert rig.serve()[0].content_version != minted.content_version
 
 
 @pytest.mark.parametrize(
