@@ -9,7 +9,7 @@ import dataclasses
 import logging
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -78,6 +78,7 @@ from dfo_apis.search.scope.composite import ServedComponent, compose_observation
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
+from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -1787,11 +1788,12 @@ def _composite_region(
     converted: bool = False,
     pinned: bool = False,
     held: bool = False,
+    variables: Collection[str] = (),
 ) -> RegionResult:
     """The composite answer `first` with `series` series, before its plans settle. It serves
     its bilateral component, which binds no facet, with its imputed one, which pins its
     provenance, where `pinned`, and binds a unit request where `converted`. Its Spec states
-    the bilateral component's plan where `held`."""
+    the bilateral component's plan where `held`, and serves `variables`."""
     served = composite_served(first.definition.identity, reads=reads)
     served = served if pinned else served[:1]
     if converted:
@@ -1814,14 +1816,20 @@ def _composite_region(
     facets = dict(first.resolved.facets)
     if per_series:
         facets["unit"] = ResolvedFacet(selection="per_series", basis="fallback")
-    resolved = first.resolved.model_copy(
-        update={
-            "download": first.resolved.download.model_copy(update={"series": series}),
-            "facets": facets,
-            "observations": None,
-        }
-    ).stating_component_continued(
-        [(composite.component_spec_id(served[0]), served[0].preview_years, False)] if held else []
+    resolved = (
+        first.resolved.stating_served_variables(frozenset(variables))
+        .model_copy(
+            update={
+                "download": first.resolved.download.model_copy(update={"series": series}),
+                "facets": facets,
+                "observations": None,
+            }
+        )
+        .stating_component_continued(
+            [(composite.component_spec_id(served[0]), served[0].preview_years, False)]
+            if held
+            else []
+        )
     )
     spec = first.model_copy(update={"resolved": resolved})
     return RegionResult(
@@ -1857,7 +1865,8 @@ _PLAN, _PREVIEW = ("bilateral", False), ("bilateral", True)
         pytest.param({"series": 1}, _PLAIN, True, [_PREVIEW], id="one-series"),
         pytest.param({"per_series": True}, _PLAIN, True, [_PREVIEW], id="per-series-facet"),
         pytest.param({"converted": True}, _PLAIN, True, [_PREVIEW], id="converted"),
-        pytest.param({"named": ("another_table_s",)}, _PLAIN, True, [_PREVIEW], id="compared"),
+        pytest.param({"variables": ["named"]}, _PLAIN, True, [_PREVIEW], id="compared"),
+        pytest.param({"variables": ["another"]}, _PLAIN, True, [_PLAN], id="not-compared"),
         pytest.param({"pinned": True}, _PLAIN, True, [_PREVIEW, ("imputed", True)], id="filtered"),
         pytest.param({}, _modelled(), True, [_PLAN, _PREVIEW], id="modelled-plan"),
         pytest.param({}, None, True, [_PLAN, _PREVIEW], id="unknown-plan"),
@@ -1890,13 +1899,10 @@ def test_a_composite_leaving_the_unshown_out_reads_only_a_preview_its_part_state
     monkeypatch.setattr(composite_answer, "component_facets", counted_facets)
     components.preview_read = read
     components.continued = {"bilateral"}
-    # The Spec states the variables of its first table alone, so any named one is compared.
-    built = dict(stated)
-    compared = built.pop("named", ())
 
     settled = _settled(
-        _composite_region(_reads(_coverage(monkeypatch)), first, **built),
-        AnswerProfile(unshown_left_out=left_out, compared_variables=compared),
+        _composite_region(_reads(_coverage(monkeypatch)), first, **stated),
+        AnswerProfile(unshown_left_out=left_out, compared_variables=("named",)),
     )
 
     calls = [
@@ -1917,6 +1923,20 @@ def test_a_composite_leaving_the_unshown_out_reads_only_a_preview_its_part_state
         if plans_first
         else {"composite_preview": 1_000}
     )
+
+
+@pytest.mark.parametrize("settled", [True, False], ids=["settled", "unsettled"])
+def test_a_composite_serves_the_variables_of_every_component(monkeypatch, settled):
+    """A source row named as wrong is looked for among them. `members` has one table's alone."""
+
+    def members(component: ComponentIdentity) -> frozenset[str] | None:
+        return frozenset({f"of_{component.role}"}) if settled else None
+
+    monkeypatch.setattr(composite, "_members", members)
+
+    spec, _components = streamed_composite(monkeypatch)
+
+    assert spec.resolved.served_variables == ({"of_bilateral", "of_imputed"} if settled else None)
 
 
 def test_a_composite_whose_preview_is_lost_takes_its_runs_from_a_plan_resolve(monkeypatch, caplog):

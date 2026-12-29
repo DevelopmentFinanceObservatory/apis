@@ -15,7 +15,7 @@ from dfo_apis.search.models.spec.observations import (
     SeriesStatVarRef,
     SpecObservations,
 )
-from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.spec.spec import ResolvedSpec
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE, DAC1
@@ -73,25 +73,20 @@ def test_a_preview_shows_a_row_by_variable_places_period_and_source(
 
 
 @pytest.mark.parametrize(
-    ("provenance", "variables", "serves"),
+    ("served", "variables", "serves"),
     [
-        (DAC1, ("SV",), True),
-        (DAC1, ("OTHER",), False),
-        (CRS_INCLUSIVE, ("OTHER",), True),
-        (CRS_INCLUSIVE, (), False),
+        ({"dcid:SV"}, ("SV",), True),
+        ({"dcid:SV"}, ("OTHER",), False),
+        (None, ("OTHER",), True),
+        (None, (), False),
     ],
 )
-def test_a_composite_can_serve_a_variable_it_does_not_state(
-    provenance: str, variables: tuple[str, ...], serves: bool
+def test_an_answer_whose_variables_are_not_known_can_serve_any(
+    served: set[str] | None, variables: tuple[str, ...], serves: bool
 ) -> None:
-    """A composite states the variables of one of its tables."""
-    facets = {"facets": {"provenance": {"ref": provenance}}}
-    spec = SimpleNamespace(
-        definition=SimpleNamespace(identity=SimpleNamespace(model_dump=lambda **_: facets)),
-        resolved=SimpleNamespace(members=[SimpleNamespace(ref=SimpleNamespace(ref="dcid:SV"))]),
-    )
+    resolved = SimpleNamespace(served_variables=served)
 
-    assert serves_one(cast(Spec, spec), variables) is serves
+    assert serves_one(cast(ResolvedSpec, resolved), variables) is serves
 
 
 @pytest.mark.parametrize(

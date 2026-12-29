@@ -200,7 +200,7 @@ def _reason(
     if preview is None:
         unchecked = spec.spec_id in previews
     else:
-        unchecked = read_failed(preview) and could_show_one(spec, rows)
+        unchecked = read_failed(preview) and could_show_one(spec.resolved, rows)
     if withdrawn:
         names = picks.names_of(spec)
         if not withdrawn.isdisjoint({spec.spec_id, *names}):
@@ -615,7 +615,7 @@ def uncompared(parts: Sequence[Part], rows: Rows, compared: Sequence[str]) -> Pr
         for part in parts
         if isinstance(part, DefinitePart)
         and part.spec.resolved.observations is None
-        and could_show_one(part.spec, rows)
+        and could_show_one(part.spec.resolved, rows)
     }
 
 
@@ -893,7 +893,7 @@ def _previews_due(response: ResolveResponse, rows: Rows) -> set[str]:
         for part in response.parts
         if isinstance(part, DefinitePart)
         and part.spec.resolved.observations is None
-        and could_show_one(part.spec, rows)
+        and could_show_one(part.spec.resolved, rows)
     }
 
 
