@@ -2857,6 +2857,13 @@ def test_a_calculation_over_a_refused_one_keeps_its_version_for_the_same_cause(r
     assert _refusal_of(over)["inputs"] == {"totals": None}
     assert _builds_of(over) == builds
 
+    # A mark on the calculation alone, later than the refusal of its input, takes one job.
+    input_builds = _builds_of(faulty)
+    with rig.store.transaction() as tx:
+        v2_versions.mark_stale(tx, over)
+    assert [_build(rig, over).status_code for _ in range(2)] == [422, 422]
+    assert (_builds_of(over), _builds_of(faulty)) == (builds + 1, input_builds)
+
 
 @pytest.mark.parametrize(
     ("at", "failure"),

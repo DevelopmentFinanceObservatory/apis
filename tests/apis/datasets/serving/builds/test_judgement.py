@@ -108,7 +108,7 @@ _STATES: dict[str, dict[str, tuple[str, ...]]] = {
             "refused",
             "refused, queues check",
         ),
-        "worker": ("reads", "builds", "builds", "builds", "checks", "refused", "builds"),
+        "worker": ("reads", "builds", "builds", "builds", "checks", "refused", "refused"),
         "upkeep": ("-", "latest", "latest", "latest", "check", "-", "check"),
     },
     "kept": {
