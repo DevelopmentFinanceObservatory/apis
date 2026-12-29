@@ -113,8 +113,12 @@ def import_base(
     ref: Reference, frozen: Taxonomy, working: Taxonomy, aliases: dict[str, str]
 ) -> bytes:
     """Return canonical bytes, including for diagnostic vectors outside registry coverage."""
-    rules = _import_rules(frozen, working, aliases)
-    draft = import_v1(ref, frozen, rules)
+    return import_under(ref, _import_rules(frozen, working, aliases))
+
+
+def import_under(ref: Reference, rules: IdentityRules) -> bytes:
+    """`import_base` under `rules`, whose baseline is the frozen taxonomy."""
+    draft = import_v1(ref, rules.baseline, rules)
     projection = canonical_projection(draft, rules=rules)
     doc = public_definition(projection)
     return canonicalize(doc, rules=rules)

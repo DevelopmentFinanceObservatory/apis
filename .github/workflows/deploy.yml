@@ -985,7 +985,8 @@ jobs:
       # environment; with the mount off the step never reads it. When Search
       # and Graph also mount, v2 readiness routes replace the v1 probes and
       # every probe must pass. An explicit rollback to a target without the
-      # readiness module retains the earlier probes. See
+      # readiness module retains the earlier probes. An image without the
+      # /api routes is read only at /v2 and the readiness routes. See
       # .github/scripts/deploy_warm.sh.
       - name: Warm the candidate revision
         id: warm

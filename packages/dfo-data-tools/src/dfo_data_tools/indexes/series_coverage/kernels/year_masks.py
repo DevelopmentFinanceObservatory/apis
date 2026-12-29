@@ -23,25 +23,38 @@ from dfo_data_tools.indexes.series_coverage.schema import (
 )
 
 
-def year_counts_from_masks(
-    masks_by_word: Sequence[Sequence[int]], *, horizon: YearHorizon
-) -> dict[int, int]:
-    """Counts rows per represented year across each mask word.
+def year_counts_by_group(
+    words: Sequence[np.ndarray], *, rows: np.ndarray, starts: np.ndarray, horizon: YearHorizon
+) -> list[dict[int, int]]:
+    """Each group's count of rows per represented year, in year order.
 
-    Zero-count years are omitted. No rows yield an empty mapping.
+    `words` holds one array per mask word, with one mask pattern per position; `rows` is how
+    many rows have that pattern, and `starts` the position where each group's run of patterns
+    starts. No group is empty. Zero-count years are omitted.
     """
-    counts: dict[int, int] = {}
-    offsets = np.arange(MASK_WORD_BITS, dtype=np.uint64)
-    for word, masks in enumerate(masks_by_word):
-        if not masks:
-            continue
-        arr = np.array(masks, dtype=np.uint64)
-        per_bit = ((arr[:, None] >> offsets[None, :]) & np.uint64(1)).astype(bool).sum(axis=0)
-        word_start = horizon.epoch_year + MASK_WORD_BITS * word
-        counts.update(
-            {word_start + offset: int(count) for offset, count in enumerate(per_bit) if count}
-        )
+    counts: list[dict[int, int]] = [{} for _ in range(len(starts))]
+    for word, masks in enumerate(words):
+        used = int(np.bitwise_or.reduce(masks))
+        for offset in range(MASK_WORD_BITS):
+            if not used >> offset & 1:
+                continue
+            held = (masks >> np.uint64(offset) & np.uint64(1)).astype(np.int64)
+            in_year = np.add.reduceat(held * rows, starts)
+            groups = np.flatnonzero(in_year)
+            year = horizon.epoch_year + MASK_WORD_BITS * word + offset
+            for group, count in zip(groups.tolist(), in_year[groups].tolist(), strict=True):
+                counts[group][year] = count
     return counts
+
+
+def year_bits(masks: np.ndarray) -> list[int]:
+    """Each row of `masks` as one integer, mask word `w` at bit `MASK_WORD_BITS * w`, in order."""
+    bits = [0] * masks.shape[0]
+    for word in range(masks.shape[1]):
+        shift = MASK_WORD_BITS * word
+        for i, value in enumerate(masks[:, word].tolist()):
+            bits[i] |= value << shift
+    return bits
 
 
 def mask_matrix(table: pa.Table, horizon: YearHorizon) -> np.ndarray:

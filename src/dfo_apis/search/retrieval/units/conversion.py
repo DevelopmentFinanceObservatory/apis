@@ -49,6 +49,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Final, Literal, Self
 
 from dfo_frame_grammar import DeflationBasis
@@ -218,26 +219,39 @@ class ConversionAvailability:
             else:
                 rates = rates & term_years
         if prices == "constant" and self.deflator_years:
-            deflators = years & frozenset[int]().union(
-                *(self.entity_years(entity, base_year=base_year) for entity in self.deflator_years)
-            )
+            kept = self._deflated
+            if base_year is not None:
+                kept = frozenset[int]().union(
+                    *(self.entity_years(each, base_year=base_year) for each in self.deflator_years)
+                )
+            deflators = years & kept
         return ConvertedYears(rates=rates, deflators=deflators)
 
-    def base_years(self, *, targets: Collection[str]) -> frozenset[int]:
-        """The base years a constant-price conversion into `targets` accepts: those in which
-        the tables have the target's rate (the rate base-year term of
-        `dfo_data_tools.materialise.conversion.convert.row_terms("constant")`) for every target and the deflator of at
-        least one deflator entity. An entity whose deflator lacks the base year loses its
-        rows, so it bounds no base year."""
-        held = self._rates_held(targets)
+    def base_years(self, *, over: Collection[int] | None = None) -> frozenset[int]:
+        """The base years a constant-price conversion accepts before a target's rate is read:
+        those within the years the deflator table holds actual values for, in which at least
+        one deflator entity has a deflator. An entity whose deflator lacks the base year loses
+        its rows, so it bounds no base year. With `over`, only the entities with a deflator in
+        a year of `over` count. They are the same for every target, so an offer reads them
+        once (`rated_base_years` adds a target's rates)."""
         accepted = self.tables.years
+        if self.deflator_years:
+            accepted &= self._deflated if over is None else self._deflators_over(over)
+        first, last = self.tables.base_year_min, self.tables.base_year_max
+        return frozenset(year for year in accepted if first <= year <= last)
+
+    def rated_base_years(
+        self, base_years: frozenset[int], *, targets: Collection[str]
+    ) -> tuple[int, ...]:
+        """The years of `base_years`, in order, in which the tables have every target's rate
+        (the rate base-year term of
+        `dfo_data_tools.materialise.conversion.convert.row_terms("constant")`)."""
+        held = self._rates_held(targets)
         for term in row_terms("constant"):
             term_years = held.get(term.key)
             if term.at_base_year and term.table == "exchange_rate" and term_years is not None:
-                accepted = accepted & term_years
-        if self.deflator_years:
-            accepted = accepted & frozenset[int]().union(*self.deflator_years.values())
-        return accepted
+                base_years &= term_years
+        return tuple(sorted(base_years))
 
     def constant_run(self, years: frozenset[int]) -> YearRun | None:
         """The run of `years` a constant-price conversion shows, before a base year is picked."""
@@ -248,18 +262,13 @@ class ConversionAvailability:
         self, *, targets: Collection[str], years: Collection[int]
     ) -> tuple[int, ...]:
         """The base years, in order, at which a build converts rows of `years`, each with a
-        native rate, into `targets` at constant prices: those of `base_years` within the years
-        the deflator table holds actual values for, in which a deflator entity with a deflator
-        in `years` has one. A base year only other entities hold leaves no row, which a build
-        refuses.
+        native rate, into `targets` at constant prices: those of `base_years` in which a
+        deflator entity with a deflator in `years` has one and every target has a rate. A base
+        year only other entities hold leaves no row, which a build refuses.
 
         The menus of `/v2`, the base year a question takes (`settled_base_year`) and the ones
         a refusal names all read this."""
-        accepted = self.base_years(targets=targets)
-        if self.deflator_years:
-            accepted &= self._deflators_over(years)
-        first, last = self.tables.base_year_min, self.tables.base_year_max
-        return tuple(sorted(year for year in accepted if first <= year <= last))
+        return self.rated_base_years(self.base_years(over=years), targets=targets)
 
     def lacking_at(self, base_year: int, *, run: YearRun | None) -> ConversionTable:
         """The table that keeps `base_year` from converting rows of the years `run`: the
@@ -270,6 +279,11 @@ class ConversionAvailability:
             run is not None and base_year in self._deflators_over(year_span(run))
         )
         return "exchange_rates" if actual and deflated else "deflators"
+
+    @cached_property
+    def _deflated(self) -> frozenset[int]:
+        """The years with a deflator of any deflator entity."""
+        return frozenset[int]().union(*self.deflator_years.values())
 
     def _deflators_over(self, years: Collection[int]) -> frozenset[int]:
         """The years with a deflator of an entity that also has one in a year of `years`."""
@@ -555,6 +569,14 @@ def unit_conversion(
         years=read, targets=(), prices="constant", base_year=None
     )
     constant_shown = constant if stated is None else converting_window(read, read - deflated.years)
+    # A target's rate is read in the base year alone, so the native currencies' rates decide
+    # the years constant prices lack.
+    constant_unrated = sorted(read - deflated.rates)
+    base_years = availability.base_years()
+    shown = constant_shown or constant
+    shown_base_years = (
+        availability.base_years(over=year_span(shown)) if shown is not None else frozenset[int]()
+    )
     currencies = [
         currency
         for code in tables.currencies
@@ -569,6 +591,9 @@ def unit_conversion(
                 states_years=stated is not None,
                 constant=constant,
                 constant_shown=constant_shown,
+                constant_unrated=constant_unrated,
+                base_years=base_years,
+                shown_base_years=shown_base_years,
             )
         )
         is not None
@@ -783,25 +808,22 @@ def _currency(
     states_years: bool,
     constant: YearRun | None,
     constant_shown: YearRun | None,
+    constant_unrated: list[int],
+    base_years: frozenset[int],
+    shown_base_years: frozenset[int],
 ) -> ConversionCurrency | None:
     """`code`'s entry: the years a current-price request converts, and its base years, the
-    run of consecutive years ending at the latest one the tables accept for `code` and every
-    deflator entity (`ConversionAvailability.base_years`) within the years the deflator
-    table contains actual values for, with `constant` as its constant-price years when it has
-    any. `constant_shown` is the window a build at constant prices reads
-    (`converting_window`). `read` is every year a build of the dataset reads, and the entry
-    names those a rate is missing in at each price basis. Where the answer does not say its
-    years (`states_years`), the entry shows the runs the tables convert. Current prices read
-    none unless the dataset `converts`, which it does where a row is in another currency than
-    `code`. None when neither price basis converts a year."""
-    tables = availability.tables
-    base_years = sorted(
-        year
-        for year in availability.base_years(targets=(code,))
-        if tables.base_year_min <= year <= tables.base_year_max
-    )
+    run of consecutive years ending at the latest one of `base_years` with a rate for `code`,
+    with `constant` as its constant-price years when it has any. `constant_shown` is the
+    window a build at constant prices reads (`converting_window`), and `shown_base_years` the
+    base years that convert rows of it. Both sets come from `ConversionAvailability.base_years`.
+    `read` is every year a build of the dataset reads, and the entry names those a rate is
+    missing in at each price basis, `constant_unrated` at constant prices. Where the answer
+    does not say its years (`states_years`), the entry shows the runs the tables convert.
+    Current prices read none unless the dataset `converts`, which it does where a row is in
+    another currency than `code`. None when neither price basis converts a year."""
     run: list[int] = []
-    for year in reversed(base_years):
+    for year in reversed(availability.rated_base_years(base_years, targets=(code,))):
         if run and year != run[-1] - 1:
             break
         run.append(year)
@@ -810,9 +832,12 @@ def _currency(
     )
     current_run = longest_run(current.years)
     constant = constant if run else None
-    current_unrated = (
-        _unrated(availability, read, targets=(code,), prices="current") if converts else []
-    )
+    current_unrated: list[int] = []
+    if converts:
+        rated = availability.converted_years(
+            years=read, targets=(code,), prices="current", base_year=None
+        )
+        current_unrated = sorted(read - rated.rates)
     if current_run is None and constant is None:
         return None
     return ConversionCurrency(
@@ -822,11 +847,7 @@ def _currency(
         constant_years=_window(constant),
         base_year_min=run[-1] if run else None,
         base_year_max=run[0] if run else None,
-        base_years=list(
-            availability.accepted_base_years(
-                targets=(code,), years=year_span(constant_shown or constant)
-            )
-        )
+        base_years=list(availability.rated_base_years(shown_base_years, targets=(code,)))
         if constant is not None
         else [],
         current_shown=_window(
@@ -834,25 +855,8 @@ def _currency(
         ),
         constant_shown=_window(constant_shown) if constant is not None else None,
         current_unrated=current_unrated,
-        # A target's rate is read in the base year alone, so the native currencies' rates
-        # decide.
-        constant_unrated=_unrated(availability, read, targets=(), prices="constant"),
+        constant_unrated=constant_unrated,
     )
-
-
-def _unrated(
-    availability: ConversionAvailability,
-    years: frozenset[int],
-    *,
-    targets: Collection[str],
-    prices: PriceBasis,
-) -> list[int]:
-    """The years of `years`, in order, in which the exchange-rate table lacks a rate a
-    conversion into `targets` at `prices` reads. A build that reads one refuses."""
-    converted = availability.converted_years(
-        years=years, targets=targets, prices=prices, base_year=None
-    )
-    return sorted(years - converted.rates)
 
 
 def _window(run: YearRun | None) -> TimeWindow | None:

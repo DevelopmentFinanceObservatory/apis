@@ -182,7 +182,8 @@ the next year before it starts.
 ## Pull requests
 
 CI runs the full comparison in the `test-extras` job once the repository
-has both `SEARCH_BANK_URL` and `SEARCH_BANK_SHA256` configured. The first
+has both `SEARCH_BANK_V2_URL` and `SEARCH_BANK_V2_SHA256` configured, for a
+bank recorded with `--api-version 2`. The first
 must be an HTTPS URL readable without credentials by all PR authors. The
 second must be the SHA-256 digest of a reviewed tar.gz archive containing
 only the four entries listed above at its root. Keep the resolver cache,

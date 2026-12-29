@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import io
 import logging
+import struct
 import threading
 import time
+from typing import Any, ClassVar, cast
 
 import pg8000
+import pg8000.dbapi
 import pg8000.exceptions
 import pytest
 from aiohttp import ClientResponseError, RequestInfo
@@ -21,6 +25,7 @@ from dfo_apis.stores.database.connection import (
     default_is_broken,
     store_is_unavailable,
 )
+from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import (
     DatasetStoreConfigError,
     DatasetStoreConnectionError,
@@ -51,6 +56,9 @@ class _FakeConnection:
     def __init__(self) -> None:
         self._usock = _FakeUsock()
         self.message_types = {ERROR_RESPONSE: _read_error}
+
+    def execute_unnamed(self, statement: str, **_: object) -> Context:
+        raise AssertionError("the driver's own method ran")
 
 
 class _FakeConnector:
@@ -241,6 +249,96 @@ def test_a_connection_whose_errors_cannot_be_cleaned_is_refused(monkeypatch, pat
         _dial(monkeypatch, path, opened)
 
 
+def _reply(code: bytes, body: bytes = b"") -> bytes:
+    return code + struct.pack("!i", len(body) + 4) + body
+
+
+class _ScriptedServer:
+    """A socket whose server answers every statement with one row, 7 under `n`, and sends its
+    replies once it reads a sync, as Postgres does. `writes` holds the codes of the messages in
+    each write since the login."""
+
+    _ANSWERS: ClassVar = {
+        b"Q": _reply(b"C", b"BEGIN\0") + _reply(b"Z", b"T"),
+        b"P": _reply(b"1"),
+        b"D": _reply(b"t", struct.pack("!Hi", 1, 23))
+        + _reply(b"T", struct.pack("!H", 1) + b"n\0" + struct.pack("!ihihih", 0, 0, 23, 4, -1, 0)),
+        b"B": _reply(b"2"),
+        b"E": _reply(b"D", struct.pack("!Hi", 1, 1) + b"7") + _reply(b"C", b"SELECT 1\0"),
+        b"S": _reply(b"Z", b"T"),
+        b"H": b"",
+    }
+
+    closed = False
+
+    def __init__(self) -> None:
+        self._replies = io.BytesIO()
+        self._logged_in = False
+        self.writes: list[bytes] = []
+
+    def makefile(self, mode: str) -> _ScriptedServer:
+        return self
+
+    def settimeout(self, value: float) -> None: ...
+
+    def flush(self) -> None: ...
+
+    def read(self, size: int) -> bytes:
+        return self._replies.read(size)
+
+    def write(self, data: bytes) -> None:
+        answered = b""
+        if self._logged_in:
+            codes = b""
+            while data:
+                (length,) = struct.unpack_from("!i", data, 1)
+                codes += data[:1]
+                answered += self._ANSWERS[data[:1]]
+                data = data[1 + length :]
+            self.writes.append(codes)
+        elif data.endswith(b"\0\0"):
+            self._logged_in = True
+            answered = _reply(b"R", struct.pack("!i", 0)) + _reply(b"Z", b"I")
+        self._replies = io.BytesIO(self._replies.read() + answered)
+
+
+@pytest.mark.parametrize("path", ["connector", "tcp"])
+def test_a_statement_and_a_commit_are_one_write_and_one_sync_each(monkeypatch, path: str):
+    server = _ScriptedServer()
+    opened = pg8000.dbapi.connect(user="runtime", sock=server, ssl_context=False)
+    conn = cast(DBAPIConnection, _dial(monkeypatch, path, opened))
+
+    cursor = conn.cursor()
+    cursor.execute("SELECT %s::int AS n", (7,))
+    assert list(cursor.fetchall()) == [[7]]
+    conn.commit()
+
+    assert server.writes == [b"Q", b"PDBES", b"PDBES"]
+
+
+def test_a_statement_on_a_closed_connection_says_so(monkeypatch):
+    opened = pg8000.dbapi.connect(user="runtime", sock=_ScriptedServer(), ssl_context=False)
+    conn = cast(DBAPIConnection, _dial(monkeypatch, "tcp", opened))
+    opened._sock = None
+
+    with pytest.raises(pg8000.exceptions.InterfaceError) as raised:
+        conn.commit()
+    assert store_is_unavailable(raised.value)
+
+
+@pytest.mark.parametrize("path", ["connector", "tcp"])
+def test_a_stream_goes_to_the_drivers_own_method(monkeypatch, path: str):
+    opened: Any = _FakeConnection()
+    passed: list[tuple[str, dict[str, object]]] = []
+    opened.execute_unnamed = lambda statement, **given: passed.append((statement, given))
+    _dial(monkeypatch, path, opened)
+    stream = io.BytesIO()
+
+    opened.execute_unnamed("COPY t TO STDOUT", stream=stream)
+
+    assert passed == [("COPY t TO STDOUT", {"vals": (), "oids": (), "stream": stream})]
+
+
 _TOKEN = "made-up-token"
 
 
@@ -334,10 +432,9 @@ def test_connector_path_hung_connect_raises_promptly_instead_of_blocking():
 def test_connector_path_late_completing_dial_closes_the_connection():
     release = threading.Event()
 
-    class _FakeCloseableConnection:
+    class _FakeCloseableConnection(_FakeConnection):
         def __init__(self) -> None:
-            self._usock = _FakeUsock()
-            self.message_types = {ERROR_RESPONSE: _read_error}
+            super().__init__()
             self.close_calls = 0
 
         def close(self) -> None:
@@ -371,10 +468,9 @@ def test_connector_path_late_completing_dial_closes_the_connection():
 
 
 def test_connector_path_on_time_success_does_not_close_the_connection():
-    class _FakeCloseableConnection:
+    class _FakeCloseableConnection(_FakeConnection):
         def __init__(self) -> None:
-            self._usock = _FakeUsock()
-            self.message_types = {ERROR_RESPONSE: _read_error}
+            super().__init__()
             self.close_calls = 0
 
         def close(self) -> None:

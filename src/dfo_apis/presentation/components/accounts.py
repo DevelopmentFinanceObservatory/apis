@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import cast
 
@@ -20,6 +21,9 @@ from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.job_output import key_digest
+
+logger = logging.getLogger(__name__)
 
 _BATCH = 100
 _MOVE_RETRIES = 5
@@ -39,6 +43,14 @@ class AccountDeletion:
 
     withdrawn: int
     cancelled: int
+
+
+@dataclass(frozen=True, slots=True)
+class FinishedDeletions:
+    """How many cut-off account deletions one run finished, and how many failed again."""
+
+    finished: int = 0
+    failed: int = 0
 
 
 def move_guest(
@@ -76,28 +88,93 @@ def move_guest(
 def delete_account(
     *, presentation: DatasetStore, datasets: DatasetStore, user: str
 ) -> AccountDeletion:
-    """Fence the account, withdraw every component, and forget its daily counts."""
+    """Fence the account, withdraw every component, and forget its daily counts. One component
+    that fails leaves the others to go, and its error is raised after them, with the counts kept."""
     owner = Owner(kind="user", subject=user)
     with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         v2_components.fence_subject(tx, owner)
     cancelled = cancel_subject_writes(presentation=presentation, datasets=datasets, owner=owner)
     withdrawn = 0
     after = ""
+    failure: Exception | None = None
     while batch := _owned(
         presentation, owner, after=after, include_pending_release=True, include_moved_guests=True
     ):
         for row in batch:
             after = cast(str, row["id"])
-            withdrawn += withdraw_component(
-                presentation=presentation,
-                datasets=datasets,
-                component_id=after,
-                cause="account_deleted",
-                by=user,
-                deadline=bounded_deadline(None),
-            )
+            try:
+                withdrawn += withdraw_component(
+                    presentation=presentation,
+                    datasets=datasets,
+                    component_id=after,
+                    cause="account_deleted",
+                    by=user,
+                    deadline=bounded_deadline(None),
+                )
+            except Exception as error:
+                failure = failure or error
+    if failure is not None:
+        raise failure
     component_retention.forget_caller(datasets, user)
     return AccountDeletion(withdrawn=withdrawn, cancelled=cancelled)
+
+
+def finish_deletions(
+    *, presentation: DatasetStore, datasets: DatasetStore, limit: int = 100
+) -> FinishedDeletions:
+    """Delete again up to `limit` deleted accounts that still have a component not withdrawn, or
+    one whose withdrawal is not released, their moved guests' included. An account that fails is
+    logged and counted, and the others still run."""
+    finished = failed = 0
+    for user in _unfinished_deletions(presentation, limit=limit):
+        try:
+            delete_account(presentation=presentation, datasets=datasets, user=user)
+            finished += 1
+        except Exception:
+            failed += 1
+            logger.exception(
+                "account deletion failed for account_digest=%s", key_digest("account", user)
+            )
+    return FinishedDeletions(finished=finished, failed=failed)
+
+
+def _unfinished_deletions(presentation: DatasetStore, *, limit: int) -> list[str]:
+    """The deleted accounts whose components, as `delete_account` selects them, are not all
+    withdrawn and released."""
+    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+        if (
+            tx.fetch_one(
+                "SELECT 1 WHERE to_regclass('presentation.component_subject') IS NOT NULL "
+                "AND to_regclass('presentation.component_withdrawal') IS NOT NULL"
+            )
+            is None
+        ):
+            return []
+        # The union lets each half use the partial index made for it.
+        rows = tx.fetch_all(
+            """
+            WITH held AS (
+                SELECT s.owner_kind, s.owner, account.owner AS account
+                FROM presentation.component_subject account
+                JOIN presentation.component_subject s
+                  ON COALESCE(s.moved_to, s.owner) = account.owner
+                 AND (s.owner_kind = 'user' OR s.state = 'moved')
+                WHERE account.owner_kind = 'user' AND account.state = 'deleted'
+            )
+            SELECT held.account FROM held
+            JOIN presentation.v2_component c
+              ON c.owner_kind = held.owner_kind AND c.owner = held.owner
+            WHERE c.withdrawn_at IS NULL
+            UNION
+            SELECT held.account FROM presentation.component_withdrawal w
+            JOIN presentation.v2_component c ON c.id = w.component_id
+            JOIN held ON held.owner_kind = c.owner_kind AND held.owner = c.owner
+            WHERE w.released_at IS NULL
+            ORDER BY account LIMIT %s
+            """,
+            (limit,),
+        )
+    return [cast(str, row["account"]) for row in rows]
 
 
 def _owned(

@@ -192,11 +192,7 @@ def pair_extent(
         rows += points
         series += 1
         # Each facet's bounds, since an observation group's hull drops a bound one facet leaves unknown.
-        spans = (
-            [series_dates(s, read)]
-            if read == "latest"
-            else [facet_dates(f, read) for f in s.group if f.obs_count > 0]
-        )
+        spans = [series_dates(s, read)] if read == "latest" else s.group_dates(read)
         found.extend(year_of(date) for span in spans if span is not None for date in span)
     known = [year for year in found if year is not None]
     window = (
@@ -403,7 +399,7 @@ def composite_years(
     (`YearCounts.settled`), and when no component has a year."""
     if conversion == UNDECIDED:
         return None
-    served = composite.served_in_every_year()
+    served = composite.served_in_every_year
     if not all(item.years.settled for item in served):
         return None
     held = {year for item in served for year in item.served}

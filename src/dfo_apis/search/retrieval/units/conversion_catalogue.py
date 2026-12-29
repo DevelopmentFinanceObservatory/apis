@@ -85,22 +85,23 @@ class RecipeTables:
     table has a value the recipe converts with for each entity it has any row for (none
     for an entity whose every row is under a facet the recipe refuses), and the first and
     last years that table has an actual value for. A rate or deflator the recipe converts
-    with is under one of `dfo_data_tools.materialise.conversion.convert.converted_facets`."""
+    with is under one of `dfo_data_tools.materialise.conversion.convert.converted_facets`.
+
+    `currencies` has the ISO codes the exchange-rate table has a rate for, sorted, and
+    `years` every year either table has a value the recipe converts with in. Both are
+    computed once, when the tables load."""
 
     rate_years: Mapping[str, frozenset[int]]
     deflator_years: Mapping[str, frozenset[int]]
     base_year_min: int
     base_year_max: int
+    currencies: tuple[str, ...] = field(init=False, compare=False, repr=False)
+    years: frozenset[int] = field(init=False, compare=False, repr=False)
 
-    @property
-    def currencies(self) -> tuple[str, ...]:
-        """The ISO codes the exchange-rate table has a rate for, sorted."""
-        return tuple(sorted(self.rate_years))
-
-    @property
-    def years(self) -> frozenset[int]:
-        """Every year either table has a value the recipe converts with in."""
-        return frozenset().union(*self.rate_years.values(), *self.deflator_years.values())
+    def __post_init__(self) -> None:
+        years = frozenset[int]().union(*self.rate_years.values(), *self.deflator_years.values())
+        object.__setattr__(self, "currencies", tuple(sorted(self.rate_years)))
+        object.__setattr__(self, "years", years)
 
     def deflator_years_of(self, entity: str, *, fallback: str | None) -> frozenset[int]:
         """The years a conversion deflates `entity`'s rows in: those of the key a conversion

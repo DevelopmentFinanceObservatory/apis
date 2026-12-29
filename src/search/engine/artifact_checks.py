@@ -135,8 +135,10 @@ def _served_specs(response: ResolveResponse) -> Iterator[Spec]:
 
 
 def _served_variables(response: ResolveResponse) -> tuple[str, ...]:
-    """The statistical variables `response`'s definite and candidate Specs serve, in first-seen order. A
-    Spec rebuilt from its wire form, as a cached response's are, states none."""
+    """The statistical variables `response`'s definite and candidate Specs serve, in first-seen
+    order, with those of every component of a composite, whose `members` are of one table alone. A
+    Spec rebuilt from its wire form, as a cached response's are, adds none: its answer was checked
+    when it was computed."""
     variables: dict[str, None] = {}
     for spec in _served_specs(response):
         try:
@@ -144,6 +146,7 @@ def _served_variables(response: ResolveResponse) -> tuple[str, ...]:
         except MembersNotStated:
             continue
         variables.update((member.ref.ref, None) for member in members)
+        variables.update(dict.fromkeys(sorted(spec.resolved.served_variables or ())))
     return tuple(variables)
 
 

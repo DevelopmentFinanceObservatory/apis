@@ -369,7 +369,8 @@ def _assert_worded(served: dict[str, Any]) -> None:
 
 
 def _values_link(prop: str, *, id: str = _SPEC_ID, content_version: str = _CV) -> str:
-    return f"/api/datasets/{id}/{content_version}/description/values?property={prop}"
+    """The version's own route: no `/v2` route pages the values of `prop` alone."""
+    return f"/v2/datasets/{id}/versions/{content_version}"
 
 
 def _values(pairs: Sequence[tuple[str, int]]) -> list[DimensionValue]:
@@ -623,7 +624,7 @@ def _worked_example_wire(vocabulary: str) -> dict[str, Any]:
                 "publisher": "OECD",
                 "licence": "OECD Terms and Conditions",
                 "series": 523,
-                "documentation": f"/api/graph/documentation/{CRS}",
+                "documentation": f"/v2/graph/node/detail?id={quote(CRS, safe='')}",
             }
         ],
         "freshness": {
@@ -644,7 +645,7 @@ def _worked_example_wire(vocabulary: str) -> dict[str, Any]:
             "text": f"{_CRS_NAME} (2026), via the Development Finance Observatory",
             "id": _SPEC_ID,
             "content_version": _CV,
-            "data": f"/api/datasets/{_SPEC_ID}/{_CV}",
+            "data": f"/v2/datasets/{_SPEC_ID}/versions/{_CV}",
         },
         "gaps": [
             "about.measure.definition",
@@ -703,19 +704,15 @@ def _emission_reread() -> Iterator[None]:
 
 
 @pytest.mark.usefixtures("_emission_reread")
-def test_description_switch_keeps_unproven_data_links(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_description_links_only_v2_routes_unless_told_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.delenv("DFO_EMIT_V2_PATHS", raising=False)
     emits_v2_paths.cache_clear()
-    legacy = checked_version_description(_worked_example(), todays_words())
-    monkeypatch.setenv("DFO_EMIT_V2_PATHS", "true")
-    emits_v2_paths.cache_clear()
 
-    switched = checked_version_description(_worked_example(), todays_words())
+    served = checked_version_description(_worked_example(), todays_words())
 
-    assert switched["sources"][0]["documentation"] == "/v2/graph/node/detail?id=" + quote(
-        CRS, safe=""
-    )
-    assert switched["cite"]["data"] == legacy["cite"]["data"]
+    assert "/api/" not in json.dumps(served)
 
 
 def test_worked_example_gaps_are_exactly_the_unfilled_fields() -> None:
@@ -1189,7 +1186,7 @@ def _version_link(version: VersionRef) -> dict[str, Any]:
         "ref": version.id,
         "label": version.label,
         "content_version": version.content_version,
-        "description": f"/api/datasets/{version.id}/{version.content_version}/description",
+        "description": f"/v2/datasets/{version.id}/versions/{version.content_version}",
     }
 
 
@@ -1208,14 +1205,12 @@ def test_quotient_chain_links_each_input_to_its_own_description() -> None:
     assert "about" not in json.dumps(served["sources"]), "no description nests another"
 
 
-def test_a_computed_versions_data_link_is_its_presentation_frame() -> None:
+def test_a_computed_versions_data_link_is_its_version() -> None:
     record = quotient_record()
 
     served = checked_version_description(record)
 
-    assert (
-        served["cite"]["data"] == f"/api/presentation/frames/{record.id}/{record.content_version}"
-    )
+    assert served["cite"]["data"] == f"/v2/datasets/{record.id}/versions/{record.content_version}"
 
 
 def test_quotient_step_names_its_denominator_policy_kept_and_left_out() -> None:

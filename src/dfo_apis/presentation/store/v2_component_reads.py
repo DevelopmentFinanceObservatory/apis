@@ -46,6 +46,13 @@ class ComponentRevision(BaseModel):
     history: list[dict[str, Any]]
     created_at: datetime
     withdrawn_at: datetime | None
+    share_code: str | None = None
+    share_code_behind: bool = False
+    """Whether the code is the id of a v1 share that changed since the page was made from it, so that
+    the id leads to the share and not to the page."""
+    code_share: dict[str, Any] | None = None
+    """The `kind` of the v1 share whose id the code is, and the part of its `payload` that
+    `share_layout.shows_more` reads, where the payload may hold more than the page does."""
     revision: int
     editing_state: dict[str, Any]
     drawn_version: str | None
@@ -96,7 +103,59 @@ class SavedDrawing(BaseModel):
 # for older ones under the public limit of 50, and a longer timeline is marked truncated.
 MAX_SLOT_DRAWINGS = 200
 
-_PROJECTION = "SELECT c.*, r.revision, r.editing_state, r.drawn_version"
+# The part of a share's payload that `share_layout.shows_more` reads. A payload can be megabytes long
+# and a listing reads up to 500 of them, so a card keeps what identifies it and leaves out its rows,
+# and a note, title or view keeps the id of its card alone. When `shows_more` or `shown_cards` reads
+# another field of the payload, or of a card, this list or the card's needs it too.
+_SHOWN_PAYLOAD = """(
+    SELECT jsonb_object_agg(field.key, CASE
+        WHEN field.key IN ('widgets', 'textCards') THEN (
+            SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                'id', card->'id', 'kind', card->'kind', 'turn', card->'turn', 'slot', card->'slot'
+            ) ORDER BY place), '[]')
+            FROM jsonb_array_elements(
+                CASE jsonb_typeof(field.value) WHEN 'array' THEN field.value ELSE '[]' END
+            ) WITH ORDINALITY AS cards (card, place))
+        WHEN field.key IN ('notes', 'titles', 'views') THEN (
+            SELECT COALESCE(jsonb_object_agg(card_id, true), '{}')
+            FROM jsonb_object_keys(
+                CASE jsonb_typeof(field.value) WHEN 'object' THEN field.value ELSE '{}' END
+            ) AS card_id)
+        ELSE field.value END)
+    FROM jsonb_each(
+        CASE jsonb_typeof(s.payload) WHEN 'object' THEN s.payload ELSE '{}' END
+    ) AS field
+    WHERE field.key IN (
+        'widgets', 'textCards', 'notes', 'titles', 'views', 'theme', 'canvas', 'localIds',
+        'removedIds', 'owedRemovals', 'pinnedIds', 'graceIds', 'graceTurn')
+)"""
+
+# `share_code_behind` applies `mapping.current_alias` to the code of a page made from a v1 share.
+# `code_share` is read only for a payload with something that `share_layout.shows_more` counts, on
+# a shown card or a hidden one.
+_PROJECTION = f"""
+SELECT c.*, r.revision, r.editing_state, r.drawn_version,
+       c.share_code IS NOT NULL AND EXISTS (
+           SELECT 1 FROM presentation.v2_component_map m
+           JOIN presentation.share s ON s.id = m.old_id
+           WHERE m.old_id = c.share_code AND m.kind = 'share' AND m.authority = 'v1'
+             AND (m.legacy_revision, m.legacy_owner, m.legacy_deleted_at) IS DISTINCT FROM (
+                 (SELECT max(sr.revision) FROM presentation.share_revision sr
+                  WHERE sr.share_id = s.id), s.owner, s.deleted_at)
+       ) AS share_code_behind,
+       (
+           SELECT jsonb_build_object('kind', s.kind, 'payload', {_SHOWN_PAYLOAD})
+           FROM presentation.v2_component_map m JOIN presentation.share s ON s.id = m.old_id
+           WHERE m.old_id = c.share_code AND m.kind = 'share' AND (
+               EXISTS (
+                   SELECT 1
+                   FROM (VALUES ('notes'), ('titles'), ('textCards'), ('views')) AS more (name)
+                   WHERE s.payload->name NOT IN ('null', '{{}}', '[]'))
+               OR jsonb_path_exists(
+                   s.payload,
+                   '$.widgets[*] ? (!exists(@.slot) || @.slot.type() != "number" || @.kind == "text")')
+               OR s.payload->'theme' NOT IN ('null', '{{"preset": "default", "overrides": {{}}}}'))
+       ) AS code_share"""
 _REVISION_ENTRY_FIELDS = (
     "revision, created_at, drawn_version, "
     "COALESCE((editing_state->>'published')::boolean, true) AS published "

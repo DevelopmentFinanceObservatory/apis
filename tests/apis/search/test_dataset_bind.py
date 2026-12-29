@@ -901,7 +901,9 @@ def test_the_bind_model_sees_the_codes_of_every_dataset_the_part_may_answer_from
     assert taxonomy.get("how:line") == lines
     derived = _narrow_shape() if source == _NARROW else _publisher_shape()
     assert shape.slot_keys == derived.slot_keys
-    assert set(five_tuple_member_facts(shape)[0]) == members
+    held = five_tuple_member_facts(shape)[0]
+    assert set(held) == members
+    assert five_tuple_member_facts(shape)[0] is held
 
 
 def test_a_named_and_an_unnamed_part_on_one_five_tuple_keep_their_own_vocabularies(

@@ -359,6 +359,16 @@ def takedown_reason(tx: Transaction, block: DatasetBlock) -> str | None:
     return None if row is None else cast("str | None", row["reason"])
 
 
+def block_of_version(tx: Transaction, version_id: str) -> DatasetBlock | None:
+    """The block that the takedown of `version_id` set, one that stands before a lifted one."""
+    row = tx.fetch_one(
+        f"SELECT {_COLUMNS} FROM datasets.dataset_block WHERE version_id = %s "
+        "ORDER BY lifted_at IS NOT NULL, set_at DESC, dataset_id LIMIT 1",
+        (version_id,),
+    )
+    return None if row is None else _block(row)
+
+
 def import_blocks(
     tx: Transaction, dataset_id: str, *, also: Collection[str] = ()
 ) -> list[DatasetBlock]:
@@ -440,6 +450,7 @@ __all__ = [
     "DatasetIds",
     "IdsOf",
     "add_names",
+    "block_of_version",
     "blocked_datasets",
     "blocked_since",
     "blocks_of",
