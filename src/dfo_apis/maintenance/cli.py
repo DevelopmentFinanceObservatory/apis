@@ -363,7 +363,8 @@ pin the unkept version row with a file job for its xlsx and its bundle and a
 `pinned_version_map` row from the v1 pair (old dataset, old `cv_`) to it, then keeps it with a
 `hold` row for the principal or component that made each pin, copying the files to the pinned
 bucket. `/v2` answers the old pair with a `308` to the kept version. The kept `cv_` is the one a v2 build of
-the same rows mints, and the pinned rows must hash to the old `cv_`. A pin it cannot keep that
+the same rows mints, and the pinned rows must give the old `cv_` under one of the two rules v1 has
+named versions by. A pin it cannot keep that
 way writes nothing and goes on one `datasets_pin_unmigrated` `WARNING` line with its outcome and
 evidence, and a pin whose migration raises is logged and counted as `error` while the run goes
 on. It writes one `datasets_pins_migrated` line with the count of each outcome and the pins
@@ -430,9 +431,10 @@ nothing. It refuses the export
 as the backfill does, then classes every pair of live pins, live references and the export: only
 `kept` passes, a kept version with a live `hold` row of each holder its citers need, no
 withdrawal, and its Parquet, CSV and codebook in the pinned bucket; `derived_frame`, `revoked`
-and `holder_gone` are excluded by rule, and so are `requested_only`,
-`never_served` and `aged_out` when only the export lists the pair, `aged_out` only when `BUCKET`
-has no frame of it either. Any other class fails, `imported`, `v2_version` and `kept_unheld`
+and `holder_gone` are excluded by rule, and so are `requested_only` and
+`never_served` when only the export lists the pair, and `aged_out` when no pin with a live holder
+and no live share slot names it and neither its v1 record nor `BUCKET` has a frame of it. Any
+other class fails, `imported`, `v2_version` and `kept_unheld`
 among them until the backfill keeps the pair, and `v2_expired`, a version of its own dataset past
 its expiry that no backfill restores. An `--accept` passes one `v2_expired` pair by name and
 records the owner's reason; no other class can be accepted. It writes one
@@ -1394,8 +1396,13 @@ def _version_id(value: str) -> str:
     return value
 
 
+_ANALYSIS_VERSION = re.compile(r"ops_[0-9a-f]{6,64}@ocv_[0-9a-f]{6,64}")
+
+
 def _taken_version(value: str) -> str:
-    if VERSION_ID.fullmatch(value) is None and API_VERSION.fullmatch(value) is None:
+    """The version an `admin takedown` names. An analysis passes, since the run refuses it with the
+    versions it was computed from."""
+    if not any(each.fullmatch(value) for each in (VERSION_ID, API_VERSION, _ANALYSIS_VERSION)):
         raise argparse.ArgumentTypeError(f"{value!r} is neither a cv_ id nor spec_...@cv_...")
     return value
 
@@ -1555,7 +1562,8 @@ def build_parser() -> argparse.ArgumentParser:
         "takedown",
         help="withdraw a v2 version and every version derived from it, and tombstone their files; "
         "or, given as DATASET@VERSION, a version behind `/api` with every one of its dataset that "
-        "has its rows",
+        "has its rows. An analysis, `ops_...@ocv_...`, is refused with the versions it was computed "
+        "from, which close it",
     )
     takedown.add_argument("version", type=_taken_version, metavar="cv_... | DATASET@VERSION")
     takedown.add_argument(

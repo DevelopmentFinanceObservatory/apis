@@ -2054,8 +2054,10 @@ def _standing_report(
         command = next_run.command_for(name)
         if command is None:
             return (
-                f"{name} is an analysis ({how}) and has no takedown of its own: take down a "
-                f"version it was computed from{accept}"
+                f"{name} is an analysis ({how}) and has no takedown of its own. "
+                f"{_said_of_inputs(others.computed_from.get(name))}. Read each version named, and "
+                "take down any that has the withdrawn figures: the analysis closes with it. If none "
+                f"has them, accept the analysis with `{option}`"
             )
         rows = other_values.get(name)
         said = f"{how}, with {rows} {_OTHER_VALUES}" if rows else how
@@ -2096,6 +2098,27 @@ def _standing_report(
         ],
         accept=sorted(named | ((stood_for | cleared) - not_closed)),
     )
+
+
+def _said_of_inputs(found: ops_proofs.ComputedFrom | None) -> str:
+    """What an analysis was computed from, in words. `None` when it could not be read."""
+    if found is None:
+        return "What it was computed from could not be read, so repeat this command"
+    named = ", ".join(found.versions)
+    if found.in_full:
+        return f"It was computed from {named}"
+    return (
+        "What it was computed from cannot be named in full, so read the analysis itself too. "
+        f"The store names {named or 'no version'}"
+    )
+
+
+def _inputs_fields(found: ops_proofs.ComputedFrom | None) -> dict[str, object]:
+    """What the line of an analysis says of the versions it was computed from. Empty for a version
+    that is none."""
+    if found is None:
+        return {}
+    return {"computed_from": found.versions, "computed_from_in_full": found.in_full}
 
 
 class _Compared(NamedTuple):
@@ -2369,9 +2392,9 @@ class _OthersReport:
     """`fields` for the takedown's own line, whether the search was `read` in full, whether it ran
     to its `end`, whether it found something to `check`, the versions `standing` with a withdrawn
     row in them or that the comparison did not clear, those `clean` (`_sharing_rows`), how many
-    `other_values` each one has whose rows were read (`overlaps.Compared`), how many were
-    `not_reached` before a limit, and whether a search was `cut_short`, so that a version can be
-    missing here."""
+    `other_values` each one has whose rows were read (`overlaps.Compared`), what each analysis was
+    `computed_from`, how many were `not_reached` before a limit, and whether a search was
+    `cut_short`, so that a version can be missing here."""
 
     fields: Mapping[str, object]
     read: bool = True
@@ -2380,6 +2403,7 @@ class _OthersReport:
     standing: Mapping[str, takedown_closure.Standing] = field(default_factory=dict)
     clean: Set[str] = frozenset()
     other_values: Mapping[str, int] = field(default_factory=dict)
+    computed_from: Mapping[str, ops_proofs.ComputedFrom] = field(default_factory=dict)
     not_reached: int = 0
     cut_short: bool = False
 
@@ -2455,6 +2479,7 @@ def _report_other_versions(
     next_run: _NextTakedown,
     accepted: Collection[str],
     search_limit: int | None,
+    recorded: Collection[str],
     api: takedown_closure.ApiFamily | None = None,
 ) -> _OthersReport:
     """Name the versions outside `reached`, the v2 versions a takedown reaches, or the v1 ones
@@ -2462,8 +2487,9 @@ def _report_other_versions(
     (`_find_same_data`), then the public ones with some of its rows (`_find_overlaps`), each
     with how many of the `withdrawn` rows it holds. `other_versions_searched` says what was
     searched and `other_versions_result` what came of it (`_search_result`). The rows of a version
-    `accepted` by name are not read again. Each search of the first kind that can read a whole
-    table has `search_limit` seconds."""
+    `accepted` by name are not read again. An analysis among them, or among the names `recorded`
+    already, comes with the versions it was computed from. Each search of the first kind that can
+    read a whole table has `search_limit` seconds."""
     taken = [*reached, *([api.root[1]] if api is not None else [])]
     for each in set(taken) - withdrawn.unread.keys() - withdrawn.read:
         withdrawn.unread[each] = "not_read"
@@ -2496,9 +2522,18 @@ def _report_other_versions(
     if same.found is not None:
         taken_down |= same.found.taken
     origins = overlaps.Origins()
+    computed_from: dict[str, ops_proofs.ComputedFrom] = {}
+    analyses = {
+        (dataset, found)
+        for dataset, _, found in (name.rpartition("@") for name in {*names, *recorded})
+        if dataset.startswith("ops_")
+    }
     try:
         with store.transaction() as tx:
             origins = overlaps.trace_origins(tx, to_compare, taken_down)
+            if analyses:
+                inputs = ops_proofs.name_inputs(tx, analyses)
+                computed_from = {"@".join(frame): found for frame, found in inputs.items()}
     except Exception as exc:
         # Without it no version is cleared.
         error = _unread(exc)
@@ -2512,7 +2547,7 @@ def _report_other_versions(
     )
     end = len(compared) - len(undrawn)
     tied_report = _report_same_data(
-        version, same, [*compared[: len(drawn)], *compared[end:]], next_run
+        version, same, [*compared[: len(drawn)], *compared[end:]], computed_from, next_run
     )
     if error is None:
         some = _report_overlaps(
@@ -2521,6 +2556,7 @@ def _report_other_versions(
             compared[len(drawn) : end],
             candidates.other_variables,
             withdrawn,
+            computed_from,
             next_run,
         )
     else:
@@ -2566,6 +2602,7 @@ def _report_other_versions(
             for each in results
             if each.result.other_values is not None
         },
+        computed_from=computed_from,
         not_reached=len(
             {
                 each.name
@@ -2670,11 +2707,12 @@ def _report_overlaps(
     compared: Sequence[overlaps.Compared],
     other_variables: int,
     withdrawn: overlaps.WithdrawnRows,
+    computed_from: Mapping[str, ops_proofs.ComputedFrom],
     next_run: _NextTakedown,
 ) -> _OthersReport:
     """Name each version `compared` that has some of the withdrawn rows, or that the comparison did
     not clear, one `datasets_takedown_overlap` line each with the `command` that would take it down,
-    and what shows each on
+    or what an analysis was `computed_from`, and what shows each on
     `datasets_takedown_overlap_draws` lines (`overlaps`). It withdraws none of them."""
     counts = Counter(each.verdict for each in compared)
     named = [each for each in compared if each.verdict != "none"]
@@ -2702,6 +2740,7 @@ def _report_overlaps(
             rows=each.rows,
             not_compared=each.reason,
             input_not_cleared=_input_not_cleared(each),
+            **_inputs_fields(computed_from.get(_name(other, other.dataset))),
             command=next_run.command(other.version, other.dataset, v2=other.v2),
             shown_beside=other.held,
             same_variable=other.common,
@@ -2793,10 +2832,12 @@ def _report_same_data(
     version: str,
     same: _SameData,
     compared: Sequence[overlaps.Compared],
+    computed_from: Mapping[str, ops_proofs.ComputedFrom],
     next_run: _NextTakedown,
 ) -> _OthersReport:
     """Name the versions of `same`, one `datasets_takedown_other_version` line each with what its
-    row of `compared` says and the `command` that would take it down, and what draws on each on `datasets_takedown_other_version_draws`
+    row of `compared` says and the `command` that would take it down, or what an analysis was
+    `computed_from`, and what draws on each on `datasets_takedown_other_version_draws`
     lines. It withdraws none of them. `other_versions` is `None` unless every search ran to its
     end, so 0 means that none was found, and `other_versions_found` counts what was found either
     way. A search that only this report needs (`same_data.SEARCHES`) leaves the list incomplete
@@ -2821,6 +2862,7 @@ def _report_same_data(
             rows=row.rows,
             not_compared=row.reason,
             input_not_cleared=_input_not_cleared(row),
+            **_inputs_fields(computed_from.get(f"{other.dataset}@{other.version}")),
             command=None
             if other.why == "named_by_share"
             else next_run.command(
@@ -3019,6 +3061,7 @@ def _plan_takedown(
             next_run=next_run,
             accepted=accept_standing,
             search_limit=search_limit,
+            recorded=found,
         )
         with store.transaction() as tx:
             ids = planned_ids(
@@ -3358,6 +3401,7 @@ def _take_down_api(
             next_run=next_run,
             accepted=accept_standing,
             search_limit=search_limit,
+            recorded=family.standing,
             api=family,
         )
         root = "@".join(family.root)
@@ -3597,8 +3641,9 @@ def takedown_command(
     withdraw live slots a pass could move stops before it writes anything and exits 1, unless
     `withdraw_live_slots` accepts it (`_refuses_live_slots`).
 
-    A `version` written `DATASET@VERSION` is one behind `/api` (`_take_down_api`). `replaced_by` is
-    refused for it, since a v1 revocation has no place for one.
+    A `version` that is an analysis is refused with the versions it was computed from
+    (`_refuse_analysis`). Another one written `DATASET@VERSION` is behind `/api`
+    (`_take_down_api`). `replaced_by` is refused for it, since a v1 revocation has no place for one.
 
     Deploys do not move the job this runs in, so its image can be older than the one that serves.
     `serving` is the commit the apis service names in `x-dfo-commit`. A dry run too is refused
@@ -3642,6 +3687,45 @@ def takedown_command(
         )
 
 
+def _refuse_analysis(version: str, next_run: _NextTakedown) -> int:
+    """Refuse the takedown of the analysis `version`, `ops_...@ocv_...`, with the versions it was
+    computed from in `computed_from` and the dry run of each in `next`, or say that no such analysis
+    is stored. It writes nothing to a store."""
+    dataset, _, content_version = version.partition("@")
+    frame = (dataset, content_version)
+    store = LiveDatasetStore(connections=shared_pool())
+    try:
+        next_run = next_run.knowing_reopened(store)
+        with store.transaction() as tx:
+            found = (
+                ops_proofs.name_inputs(tx, {frame})[frame]
+                if ops_proofs.is_recorded(tx, frame)
+                else None
+            )
+    finally:
+        close_shared_pool()
+    if found is None:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="takedown",
+            version=version,
+            error=f"nothing was written: no analysis is recorded as {version}",
+        )
+        return 1
+    emit(
+        "datasets_maintenance_failed",
+        severity="ERROR",
+        task="takedown",
+        version=version,
+        error=f"nothing was written: {version} is an analysis and has no takedown of its own. It "
+        f"closes with a version it was computed from. {_said_of_inputs(found)}",
+        **_inputs_fields(found),
+        next=[next_run.command_for(each) for each in found.versions],
+    )
+    return 1
+
+
 def _take_down(
     *,
     version: str,
@@ -3673,6 +3757,8 @@ def _take_down(
         "search_limit": search_limit,
         **image.options,
     }
+    if version.startswith("ops_"):
+        return _refuse_analysis(version, next_run)
     if "@" in version:
         if replaced_by is not None:
             emit(
@@ -3810,6 +3896,7 @@ def _take_down(
             next_run=next_run,
             accepted=accept_standing,
             search_limit=search_limit,
+            recorded=outcome.standing,
         )
         with store.transaction() as tx:
             ids = takedown_causes.takedown_ids(tx, version, outcome.ids)

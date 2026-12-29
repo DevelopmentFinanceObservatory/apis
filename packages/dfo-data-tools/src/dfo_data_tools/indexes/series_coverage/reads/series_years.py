@@ -14,6 +14,7 @@ from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
     dictionary_codes,
     key_values,
 )
+from dfo_data_tools.indexes.series_coverage.kernels.year_masks import year_bits
 from dfo_data_tools.indexes.series_coverage.schema import (
     DONOR_COLUMN,
     FACET_COLUMN,
@@ -89,13 +90,8 @@ class SeriesYears:
         return frozenset(decode_codes(dictionary, np.unique(dictionary_codes(column))))
 
     def year_bits(self) -> list[int]:
-        """Each observation group's year mask as one integer, word `w` at bit `64 * w`, in order."""
-        bits = [0] * self.series
-        for word in range(self.masks.shape[1]):
-            shift = MASK_WORD_BITS * word
-            for i, value in enumerate(self.masks[:, word].tolist()):
-                bits[i] |= value << shift
-        return bits
+        """Each observation group's year mask as one integer (`year_masks.year_bits`), in order."""
+        return year_bits(self.masks)
 
 
 @dataclass(frozen=True, slots=True)

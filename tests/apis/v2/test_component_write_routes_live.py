@@ -3552,7 +3552,8 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
     Parquet, whose units v1 names without their prices, in a live share (`livePage`) and a snapshot (`snapPage`), with the mapper's check
     over that Parquet. The Parquet has `countries` when given (`_publish_countries`). V1 renders
     on the frames put in `frames`."""
-    from dfo_apis.presentation.components.mapped_card import LiveCardCheck, _Live, _RequiredLabels
+    from dfo_apis.presentation.components.mapped_card import LiveCardCheck, _Live
+    from dfo_data_tools.materialise.reads.enrichment import NamesByServer
     from tests.apis.datasets import test_component_retention_live as dataset
     from tests.apis.presentation.store import test_v2_component_map as legacy
 
@@ -3594,13 +3595,13 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
     legacy._share(presentation, "snapPage", **frame)
 
     # The website's read of this rig has no label reader, so its drawings show bare ids.
-    unnamed = SimpleNamespace(lookup=lambda refs, **_: {})
+    unnamed = SimpleNamespace(lookup=lambda refs, **_: {}, unread=list)
 
     class RigCheck(LiveCardCheck):
         def _open(self):
             keeping = SimpleNamespace(objects=rig.runtime.build_services.reads)
             live = SimpleNamespace(keeping=keeping, frame_store=frames)
-            return _Live(live, _RequiredLabels(unnamed), None)
+            return _Live(live, NamesByServer(unnamed), None)
 
     copies = dataset.copies.__wrapped__(store, tmp_path)
 
