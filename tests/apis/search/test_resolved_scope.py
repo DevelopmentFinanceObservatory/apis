@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 
 import pytest
 
@@ -30,7 +31,7 @@ from search.engine.region.resubmit import (
 from search.engine.region.result import (
     RegionResult,
 )
-from search.engine.region.scope import build_scope
+from search.engine.region.scope import build_scope, fetch_scope_members
 from search.engine.region.state import EngineOptions
 from search.engine.spec_build import build_spec
 from tests.apis.search.support._base_identity import make_identity
@@ -173,6 +174,34 @@ def test_build_scope_missing_label_and_type_stay_none():
     assert by_ref["country/A"].entity_type is None
     assert by_ref["country/B"].label is None
     assert by_ref["country/B"].entity_type == "Country"
+
+
+@pytest.mark.parametrize("labels_fail", [False, True])
+def test_scope_labels_and_types_are_read_side_by_side(labels_fail):
+    """Each read waits for the other to start. A failed label read is raised once both end."""
+    both_started = threading.Barrier(2, timeout=5)
+    ended = []
+
+    class Graph:
+        def node_labels_batch(self, dcids):
+            both_started.wait()
+            if labels_fail:
+                raise RuntimeError("labels")
+            return {dcid: f"label of {dcid}" for dcid in dcids}
+
+        def node_types_batch(self, dcids):
+            both_started.wait()
+            ended.append("types")
+            return {dcids[0]: ("Country", "Place")}
+
+    if labels_fail:
+        with pytest.raises(RuntimeError, match="labels"):
+            fetch_scope_members(_COUNTRIES, graph=Graph())
+    else:
+        labels, types = fetch_scope_members(_COUNTRIES, graph=Graph())
+        assert list(labels) == _COUNTRIES
+        assert types == {_COUNTRIES[0]: "Country"}
+    assert ended == ["types"]
 
 
 def test_build_scope_every_member_carries_axis_as_role():

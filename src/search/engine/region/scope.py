@@ -1,13 +1,14 @@
 """Build resolved scopes from member dcids and graph labels and types.
 
-`build_scope` is pure. `fetch_scope_members` batches labels and types over the
-union of member dcids, so a response with scopes needs two graph calls, not two
-per spec. An answer's scope members are the ones its read plan serves
+`build_scope` is pure. `fetch_scope_members` reads labels and types side by side over the
+union of member dcids, so a response with scopes waits for one graph call, however many
+specs it has. An answer's scope members are the ones its read plan serves
 (`stated_scope_members`), the list coverage counts its breadth dimension from.
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.resolved_facts import ResolvedScope
@@ -15,6 +16,7 @@ from dfo_apis.search.models.terms.entity import ResolvedEntity
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.retrieval.plans.coverage import scope_members
 from dfo_data_tools.materialise.reads.place_scope import scope_places
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -104,12 +106,15 @@ def stated_scope_members(mat_result: Materialised, plan: ReadPlan | None) -> lis
 def fetch_scope_members(
     member_dcids: list[str], *, graph: EngineGraphClient
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Fetch labels and first types in two batches. Empty input does not make any graph calls.
+    """Fetch labels and first types in two batches, side by side. Empty input does not make
+    any graph calls. Both batches end before the call returns or raises, and a failed label
+    batch is raised ahead of a failed type batch.
 
     Callers pass the union of all specs' member dcids once per response.
     """
     if not member_dcids:
         return {}, {}
-    labels = graph.node_labels_batch(member_dcids)
-    types = graph.node_types_batch(member_dcids)
-    return labels, {dcid: found[0] for dcid, found in types.items()}
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="scope-types") as pool:
+        types = submit_with_context(pool, graph.node_types_batch, member_dcids)
+        labels = graph.node_labels_batch(member_dcids)
+    return labels, {dcid: found[0] for dcid, found in types.result().items()}
