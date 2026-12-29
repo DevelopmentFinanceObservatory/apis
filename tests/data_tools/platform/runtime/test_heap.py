@@ -70,13 +70,18 @@ def test_the_startup_freeze_is_off_for_any_usual_false_value(
 
 
 def test_the_heap_stays_frozen_until_every_freeze_is_released() -> None:
+    """Full collections are rarer for as long, and the collector's own thresholds come back."""
+    before = gc.get_threshold()
     heap.freeze_heap()
     heap.freeze_heap()
 
     heap.unfreeze_heap()
     assert _heap_frozen()
+    assert gc.get_threshold()[:2] == before[:2]
+    assert gc.get_threshold()[2] > before[2]
     heap.unfreeze_heap()
     assert not _heap_frozen()
+    assert gc.get_threshold() == before
 
 
 def test_a_tick_refreezes_once_the_period_passes(clock: list[float]) -> None:
