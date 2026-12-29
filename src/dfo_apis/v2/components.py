@@ -387,7 +387,7 @@ def _get(
                 raise missing()
             check_visible(target, caller)
             url = request.url
-            # A code names the page itself, whose revisions keep their numbers.
+            # A code leads to the page itself, whose revisions keep their numbers.
             if revision is not None and coded is None:
                 saved_revision = mapped_revision(tx, target.id, component_id, revision)
                 if saved_revision is None:
