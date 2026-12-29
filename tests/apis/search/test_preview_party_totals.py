@@ -32,6 +32,7 @@ from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN as SDMX_VARI
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
 from dfo_data_tools.indexes.series_coverage.schema import (
+    ABSENT_ENTITY,
     DONOR_COLUMN,
     FACET_COLUMN,
     RECIPIENT_COLUMN,
@@ -397,6 +398,7 @@ _D = "provenance/D"
 _MEMBERS = {_A: _D, _B: _D}
 _EU = "DACEUMembers"
 _MIXED = "EUInstitutions"
+_RESIDUAL = "UnallocatedProviders"
 _SV_UNSTATED = "dcid:GrantEquivalent"
 _SV_MONTHLY = "dcid:MonthlyFlows"
 _CRS = "provenance/OECDCreditorReportingSystem"
@@ -816,6 +818,147 @@ def test_a_count_past_the_coverage_row_cap_counts_an_upper_bound(monkeypatch):
         (_SV, _KENYA, _DAC_TOTAL): (2, False),
         (_SV, _KENYA, _FRANCE): (1, True),
     }
+
+
+_RETAINED_ROWS = [
+    # Facet group p alone: coverage cuts this variable.
+    ("dcid:Decided", "p", _DAC_TOTAL, _KENYA, [2020, 2021]),
+    ("dcid:Decided", "p", _FRANCE, _KENYA, [2021]),
+    # A monthly facet: undecided, with a total on either side or on neither.
+    ("dcid:Monthly", "m", _DAC_TOTAL, _KENYA, [2020]),
+    ("dcid:Monthly", "m", _FRANCE, _DEVELOPING, [2020, 2021]),
+    ("dcid:Monthly", "m", _FRANCE, _KENYA, [2021]),
+    ("dcid:Monthly", "m", _RESIDUAL, _KENYA, [2021]),
+    ("dcid:Monthly", "m", _MIXED, _KENYA, [2021]),
+    # The mixed party is a total in the dataset of this monthly facet.
+    ("dcid:MonthlyMember", "am", _MIXED, _KENYA, [2021]),
+    ("dcid:MonthlyMember", "am", _FRANCE, _GHANA, [2021]),
+    # No metadata, so the provenance is None and any dataset's total counts.
+    ("dcid:Unknown", "unknown", _EU, _KENYA, [2019]),
+    ("dcid:Unknown", "unknown", _FRANCE, _KENYA, [2019]),
+    # Two facet groups, which no group of the variable counts exactly.
+    ("dcid:Grouped", "p", _DAC_TOTAL, _GHANA, [2020]),
+    ("dcid:Grouped", "q", _FRANCE, _GHANA, [2020, 2021]),
+]
+
+
+def _retained_cases(monkeypatch: pytest.MonkeyPatch, rows, *, names, converted: bool = False):
+    """`retain` over the coverage of `rows` with every party role open, beside the read, the
+    facet metadata and the cut it takes."""
+    residual = PartyRow(dcid=_RESIDUAL, kind="residual", published=_PUBLISHED)
+    _bind(monkeypatch, {**_PIN_PARTIES, _RESIDUAL: residual}, _MEMBERS)
+    metadata = {**_PIN_FACETS, "am": _facet(_A, period="P1M")}
+    coverage = build_coverage_index(
+        rows,
+        role_names={row[0]: RoleNames(names.get("donor"), names.get("recipient")) for row in rows},
+        facet_metadata=metadata,
+    )
+    found = coverage.series_years(
+        variables=sorted({row[0] for row in rows}), bound={}, with_facets=True
+    )
+    assert found is not None
+    held = {f: m for f, m in coverage.facet_metadata.items() if f != "unknown"}
+    totals = LeftOutTotals.of_identity({"entities": {}})
+    cut = totals.cut([tuple((name, "") for name in names.values())])
+    assert cut is not None
+
+    def retained():
+        return party_totals.retain(
+            found,
+            role_names=names,
+            totals=totals,
+            facet_metadata=held,
+            horizon=coverage.horizon,
+            converted=converted,
+        )
+
+    return retained, found, held, coverage.horizon, cut
+
+
+@pytest.mark.parametrize("converted", [False, True])
+@pytest.mark.parametrize(
+    "names",
+    [
+        pytest.param({"donor": "provider", "recipient": "recipient"}, id="two-roles"),
+        pytest.param({"recipient": "recipient"}, id="recipient-only"),
+    ],
+)
+def test_retain_decides_each_group_as_the_rule_does(monkeypatch, names, converted):
+    """`retain` states for every group what `holds_declared_total` says of the group's own
+    parties and provenances, and an undecided group keeps its uncut years."""
+    rows = _RETAINED_ROWS
+    if "donor" not in names:
+        years: dict[tuple, set[int]] = {}
+        for sv, facet, _donor, recipient, held in rows:
+            years.setdefault((sv, facet, recipient), set()).update(held)
+        rows = [
+            (sv, facet, ABSENT_ENTITY, recipient, sorted(held))
+            for (sv, facet, recipient), held in years.items()
+        ]
+    retained, found, metadata, horizon, cut = _retained_cases(
+        monkeypatch, rows, names=names, converted=converted
+    )
+    result = retained()
+    decided = party_totals.cut_groups(
+        found,
+        role_names=cast(Any, names),
+        cut=cut,
+        facet_metadata=metadata,
+        horizon=horizon,
+        converted=converted,
+    )
+    masks, undecided = decided or (found.masks, frozenset(found.variables))
+    assert result.undecided == undecided
+    assert ("dcid:Decided" in undecided) is converted
+
+    exact, expected = [], []
+    for at, (sv, recipient, donor) in enumerate(found.keys()):
+        parties = {"recipient": recipient, "donor": donor}
+        total = party_totals.holds_declared_total(
+            tuple((name, parties[role]) for role, name in names.items()),
+            cut,
+            provenances={
+                m.provenance_id if (m := metadata.get(facet)) else None
+                for facet in found.variables[sv].facet_ids
+            },
+        )
+        exact.append(found.variables[sv].groups == 1 and not (sv in undecided and total))
+        expected.append((found.masks if sv in undecided else masks)[at].tolist())
+    assert result.group_exact.tolist() == exact
+    assert result.masks.tolist() == expected
+    assert {True, False} == set(exact)
+
+
+def test_retain_asks_the_rule_once_per_party(monkeypatch):
+    """Two variables of one dataset over 5 providers and 40 recipients form 400 groups, and
+    `retain` asks the rule for the 45 parties alone."""
+    recipients = [f"country/R{at}" for at in range(40)]
+    providers = [_DAC_TOTAL, *(f"country/P{at}" for at in range(4))]
+    rows = [
+        (sv, "m", provider, recipient, [2021])
+        for sv in ("dcid:MonthlyA", "dcid:MonthlyB")
+        for provider in providers
+        for recipient in recipients
+    ]
+    retained, found, _metadata, _horizon, _cut = _retained_cases(
+        monkeypatch, rows, names={"donor": "provider", "recipient": "recipient"}
+    )
+    asked: list[tuple] = []
+    rule = party_totals.holds_declared_total
+
+    def counting(role_tuple, cut, *, provenances):
+        asked.append(role_tuple)
+        return rule(role_tuple, cut, provenances=provenances)
+
+    monkeypatch.setattr(party_totals, "holds_declared_total", counting)
+    result = retained()
+
+    assert found.series == 400
+    assert int((~result.group_exact).sum()) == 80
+    assert sorted(asked) == sorted(
+        [(("provider", dcid),) for dcid in providers]
+        + [(("recipient", dcid),) for dcid in recipients]
+    )
 
 
 _RANDOM_PARTIES = (_DAC_TOTAL, _G7, _OFFICIAL, _EU, _MIXED, _FRANCE, _GHANA)
