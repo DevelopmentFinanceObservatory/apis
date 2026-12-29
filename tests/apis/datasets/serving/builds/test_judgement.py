@@ -150,7 +150,11 @@ _STATES: dict[str, dict[str, tuple[str, ...]]] = {
 
 
 class _Store:
-    """A store whose transactions read the rows that `monkeypatch` gives."""
+    """A store whose transactions read the rows that `monkeypatch` gives, and add how each ended to
+    `log`."""
+
+    def __init__(self, log: list[str] | None = None) -> None:
+        self.log = [] if log is None else log
 
     def transaction(self, **_: Any) -> Any:
         return self
@@ -158,8 +162,8 @@ class _Store:
     def __enter__(self) -> object:
         return None
 
-    def __exit__(self, *_: object) -> None:
-        return None
+    def __exit__(self, failed: object, *_: object) -> None:
+        self.log.append("commit" if failed is None else "rollback")
 
 
 @pytest.mark.parametrize("state", _STATES)
@@ -189,7 +193,8 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
     monkeypatch.setattr(v2_versions, "get_version", read(versions))
     monkeypatch.setattr(v2_versions, "get_withdrawal", lambda _tx, _id: withdrawal)
     monkeypatch.setattr(v2_versions, "database_now", lambda _tx: _NOW)
-    monkeypatch.setattr(v2_versions, "touch_dataset", lambda *_, **__: None)
+    log: list[str] = []
+    monkeypatch.setattr(v2_versions, "touch_dataset", lambda *_, **__: log.append("used"))
     monkeypatch.setattr(v2_versions, "newest_activation", lambda _tx: 1)
     monkeypatch.setattr(admission, "build_block", lambda *_, **__: block)
     monkeypatch.setattr(dataset_blocks, "refusing_block", lambda *_, **__: block)
@@ -201,14 +206,14 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
     )
     release = SimpleNamespace(activation=1, source_revision=lambda _source: "crs-1")
     monkeypatch.setattr(v2_jobs, "current_release", lambda: release)
-    monkeypatch.setattr(builds, "stored_dataset", lambda *_: None)
+    monkeypatch.setattr(builds, "_standing", lambda *_: object())
     monkeypatch.setattr(
         builds, "serving_release", lambda _runtime: staleness.ServingRelease.of(cast(Any, release))
     )
     queued: list[str] = []
     monkeypatch.setattr(builds, "_queue_repair", lambda *_, mode, **__: queued.append(_NAMES[mode]))
     monkeypatch.setattr(upkeep, "emit", lambda *_, **__: None)
-    runtime = cast(Any, SimpleNamespace(store=_Store(), request_scope=_Store))
+    runtime = cast(Any, SimpleNamespace(store=_Store(log), request_scope=_Store))
 
     def answered() -> str:
         try:
@@ -218,6 +223,8 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
         return "builds" if served is None else "serves"
 
     route = answered() + "".join(f", queues {mode}" for mode in queued)
+    # One transaction, whose record of the use commits also where the request is refused.
+    assert log == ["used", "commit"]
     # The dataset and the version it follows, their versions and the one definition.
     assert sorted(reads) == sorted({*reads})
     _, mode = v2_jobs._latest_to_read(_DATASET, store=cast(Any, _Store()))

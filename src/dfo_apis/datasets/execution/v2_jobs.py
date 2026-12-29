@@ -245,6 +245,7 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from dfo_data_tools.platform.telemetry import timings
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
@@ -563,7 +564,8 @@ def _retry_after(headers: Mapping[str, str] | None) -> int | None:
 def _logging_phases(job: Job, *, inline: bool) -> Generator[None]:
     """Time the phases of `job`'s attempt (`timings.phase`) and log one `JOB_PHASE` line for each
     as it ends: `queued` on a first attempt, the wait from the submission to the claim, then each
-    named phase, then `total`. Phases can overlap or nest, so only `total` is the attempt's time.
+    named phase, then `total`. Phases can overlap or nest, so only `total` is the attempt's time:
+    `build` spans the build and its publication, whose own phases are inside it.
     An input built in a derived job's slot logs lines under the input's job, and is part of the
     derived job's `inputs`. The `total` line also has the attempt's counts, such as
     `sdmx_requests`. An `inline` attempt adds its phases and counts to its request's timings too."""
@@ -702,7 +704,7 @@ def _run_build(
     inline: bool,
     stop: InlineStop | None,
 ) -> None:
-    with services.store.transaction() as tx:
+    with phase("check_block"), services.store.transaction() as tx:
         if job.mode == "latest":
             # Waits for a mark that is not committed yet, whose time can be before this claim.
             v2_versions.lock_dataset(tx, job.dataset)
@@ -722,7 +724,8 @@ def _run_build(
     )
     try:
         with progress.writing():
-            derived = _build_definition(job.dataset, deps=deps, store=services.store)
+            with phase("read_definition"):
+                derived = _build_definition(job.dataset, deps=deps, store=services.store)
             if derived is not None:
                 outcome = _derived_outcome(
                     job,
@@ -825,7 +828,8 @@ def _run_build(
             job.attempt_count,
             outcome.version_id,
         )
-        _dispatch_left(outcome, services=services)
+        with phase("dispatch"):
+            _dispatch_left(outcome, services=services)
 
 
 def source_down(exc: Exception) -> bool:
@@ -882,14 +886,15 @@ def _base_outcome(
         requests = under_recorded_window(requests, recorded.window_end)
     if recorded is not None and recorded.resolved_periods is not None:
         requests = under_recorded_periods(requests, recorded.resolved_periods)
-    return build_and_publish(
-        job=job,
-        stored=stored,
-        requests=requests,
-        deps=deps,
-        services=services,
-        progress=progress,
-    )
+    with phase("build"):
+        return build_and_publish(
+            job=job,
+            stored=stored,
+            requests=requests,
+            deps=deps,
+            services=services,
+            progress=progress,
+        )
 
 
 class InputBuildFailed(Exception):
@@ -1023,17 +1028,18 @@ def _derived_outcome(
     )
 
     def build(stored_fault: AnalysisRefused | None = None) -> Publication:
-        return build_derived(
-            job=job,
-            definition=definition,
-            versions=versions,
-            recorded=Recorded.of(recorded),
-            stored_inputs=stored_inputs,
-            deps=deps,
-            services=services,
-            progress=progress,
-            stored_fault=stored_fault,
-        )
+        with phase("build"):
+            return build_derived(
+                job=job,
+                definition=definition,
+                versions=versions,
+                recorded=Recorded.of(recorded),
+                stored_inputs=stored_inputs,
+                deps=deps,
+                services=services,
+                progress=progress,
+                stored_fault=stored_fault,
+            )
 
     try:
         try:
@@ -1772,15 +1778,21 @@ def _dispatch(job: Job, *, services: BuildServices) -> None:
 
 
 def _dispatch_left(published: Published, *, services: BuildServices) -> None:
-    """Create the task of each file job and of the pass job the publication left. A failure is
-    logged and leaves the job to the `recover` task."""
-    if services.dispatch is None:
+    """Create the task of each file job and of the pass job the publication left, side by side,
+    and return once every create has ended, since an inline attempt has CPU only while its request
+    is open. A failure is logged and leaves the job to the `recover` task."""
+    dispatch = services.dispatch
+    left = [
+        job
+        for job in (*published.file_jobs, published.pass_job, published.component_pass_job)
+        if job is not None
+    ]
+    if dispatch is None or not left:
         return
-    for left_job in (*published.file_jobs, published.pass_job, published.component_pass_job):
-        if left_job is None:
-            continue
+
+    def create(left_job: Job) -> None:
         try:
-            services.dispatch(left_job)
+            dispatch(left_job)
         except Exception:
             logger.warning(
                 "Datasets job %r: dispatching %s job %r failed; the recover task dispatches it",
@@ -1789,6 +1801,12 @@ def _dispatch_left(published: Published, *, services: BuildServices) -> None:
                 left_job.id,
                 exc_info=True,
             )
+
+    with ContextCarryingExecutor(
+        max_workers=len(left), thread_name_prefix="dispatch-left"
+    ) as creates:
+        for created in [creates.submit(create, left_job) for left_job in left]:
+            created.result()
 
 
 def licence_problem(sources: list[tuple[str, str]]) -> Mapping[str, object]:

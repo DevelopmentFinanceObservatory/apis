@@ -27,6 +27,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
+from dfo_apis.v2 import jobs as jobs_routes
 from dfo_apis.v2.runtime import InlineSlots
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
@@ -570,6 +571,31 @@ def _count_tries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return tries
 
 
+def test_a_build_answers_as_it_ends_and_its_version_is_served_in_three_transactions(
+    one_seat, monkeypatch
+):
+    """The next poll is past the assertion's bound, so the build's end answers. The stored version
+    then takes one transaction before admission, one that judges it and records its use, and one
+    that reads the answer."""
+    monkeypatch.setattr(jobs_routes, "POLL_SECONDS", 20.0)
+    asked = time.monotonic()
+    built = one_seat.post(headers=_SIGNED_IN)
+    took = time.monotonic() - asked
+    opened: list[float] = []
+    transaction = LiveDatasetStore.transaction
+
+    def counted(self, **kwargs):
+        opened.append(time.monotonic())
+        return transaction(self, **kwargs)
+
+    monkeypatch.setattr(LiveDatasetStore, "transaction", counted)
+    served = one_seat.post(headers=_SIGNED_IN)
+
+    assert (built.status_code, served.status_code) == (201, 200), built.text
+    assert took < 15
+    assert len(opened) == 3
+
+
 def test_a_request_with_no_build_seat_builds_once_the_seat_is_free(one_seat, monkeypatch):
     """Its build keeps the deadline of the request's wait, whenever it starts."""
     deadlines: list[float] = []
@@ -765,7 +791,7 @@ def test_a_route_that_raises_during_the_wait_hands_the_job_off(store, tmp_path, 
     rig = _rig(store, tmp_path)
     started = _running_until_stopped(monkeypatch)
 
-    async def broken_wait(runtime, job, *, deadline):
+    async def broken_wait(runtime, job, *, deadline, ended):
         assert started.wait(10)
         raise RuntimeError("the wait broke")
 
