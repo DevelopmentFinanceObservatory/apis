@@ -207,8 +207,9 @@ def stored_payload(
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
     tier, name = file_location(version, "parquet")
+    size = version.files["parquet"].bytes
     try:
-        with _frame_reader(runtime), runtime.files.open(tier, name) as stream:
+        with _frame_reader(runtime), runtime.files.open(tier, name, size=size) as stream:
             if "intent" not in select:
                 return {"rows": read_rows(stream, kind=kind, select=select)}
             from dfo_apis.presentation.components.chart import chart_intent, draw_chart

@@ -383,7 +383,10 @@ The rows are compared as the source publishes them, which has these limits:
 - A calculation from a version whose rows are no longer stored is refused while a row of its variable and source is named, since the rows cannot be compared.
 - Versions already stored stay public. Take down each one that has the figure, as in [step 7](#7-read-the-versions-that-the-run-lists).
 - `admin migrate-pins` and `admin backfill-cited-frames` compare no rows. They can copy an old `/api` table that has the row to a `/v2` address, unless its dataset has a block. That table was public on `/api` before. Until the block is lifted, take down each table with the row before you run either command.
-- Search shows no preview that has one of the rows, and no figure in the answer beside it, within 30 seconds of the command. A preview that stops short of the row stays, with its answer, and the build of its question is refused.
+- Within 30 seconds of the command, Search leaves out the figures of every answer that serves the variable and can include the places you named, with the code `observations_withdrawn`. The same holds for a suggestion, a candidate, and an equivalent reading, which is another dataset for the same measure, given beside an answer. They show no value, and no count or year read from the data. Where Search cannot tell, the figures go too.
+- Search does not look at `periods` or `source`. An answer for the same places loses its figures for every year and from every source, the sound ones too. Its builds are still compared with the periods and the source you gave.
+- Answers for other places keep their figures. With `nodes=AfricanDevelopmentBank+country/KEN`, the aid of every provider to Kenya loses its figures, and the aid of Germany to Kenya keeps them. If you leave out `nodes`, every answer with the variable loses its figures, so name the places where you can.
+- Lists of options, sources, and other measures in Search can still count the row in their rows, series, and years, but show no value. An answer for other places or another measure keeps its figures. What it says about data beyond its own figures can still count the row, such as the years that a total shares with the narrower answer it was made from, the number of measures with data, the number of private donors left out, the year in which the source's own total for a list of parties starts or ends, and the last year of a source that the answer did not use. A refusal can still say which years the data covers.
 
 ### 7. Read the versions that the run lists
 
@@ -945,6 +948,8 @@ resource.type="cloud_run_revision" AND resource.labels.service_name="SERVICE_API
 | `withdrawn_datasets_unnamed` | The list was read, and what the datasets hold could not be worked out | Search shows no figure |
 | `withdrawn_contents_unknown` | The datasets that `datasets` names have neither a definition that can be read nor names on their block | Their figures can show under another id. Look at Search, and take down each other dataset that shows them |
 | `dataset_definition_unread` | The definition of `dataset` cannot be read, for the `reason` given. The line comes once from each process | A build of its figures under another id is not refused. If the dataset has a block, look at Search as above. If it has none, look for its figures among those taken down |
+
+A fifth event, `withdrawn_subjects_unknown`, has severity WARNING and needs no alert. Search then hides at least the same figures, but takes longer over each answer with many options, because it cannot tell from the measure, places and years of the datasets in `datasets` which options they concern. This lasts until Search can tell what they concern, or no longer counts them as withdrawn: the lift of any block and, where a version was taken down, a build that is not withdrawn. The log has the line only when the list of withdrawn datasets or the graph release changes, or a process starts, so its absence does not say that the state is over.
 
 ### Library pages
 

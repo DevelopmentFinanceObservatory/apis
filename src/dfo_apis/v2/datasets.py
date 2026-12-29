@@ -514,7 +514,9 @@ def datasets_router(
                     # When admission and the dispatch end past the deadline, the route does
                     # not wait, and the job answers without `Preference-Applied`.
                     if time.monotonic() < deadline:
-                        job = await wait_for_job(runtime, job, deadline=deadline)
+                        run = outcome.inline
+                        ended = None if run is None else run.ended_event()
+                        job = await wait_for_job(runtime, job, deadline=deadline, ended=ended)
                         headers["Preference-Applied"] = f"wait={wait}"
                 elif not background and deadline is None:
                     # `wait=0` holds an open wait only to say it applied it.
@@ -1000,6 +1002,7 @@ def _frame_view(
     if "parquet" not in version.files:
         raise _cannot_make(version, "frame")
     tier, name = file_location(version, "parquet")
+    size = version.files["parquet"].bytes
     pages = (
         runtime.page_reads.holding() if current_classes() is None else contextlib.nullcontext(True)
     )
@@ -1011,7 +1014,7 @@ def _frame_view(
                     detail="Every frame reader is busy.",
                     retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
                 )
-            with runtime.request_scope(), runtime.files.open(tier, name) as stream:
+            with runtime.request_scope(), runtime.files.open(tier, name, size=size) as stream:
                 return frame_view(
                     stream,
                     version=version,
@@ -1101,6 +1104,7 @@ def _json_rows(
     read past the instance's open page reads (`PageReads`) answers `503 capacity_exhausted`."""
     offset = _row_offset(page_token, version)
     tier, object_name = file_location(version, "data")
+    size = version.files["data"].bytes
     try:
         pages = (
             runtime.page_reads.holding()
@@ -1114,7 +1118,10 @@ def _json_rows(
                     detail="Every row-page read on this instance is busy.",
                     retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
                 )
-            with runtime.request_scope(), runtime.files.open(tier, object_name) as source:
+            with (
+                runtime.request_scope(),
+                runtime.files.open(tier, object_name, size=size) as source,
+            ):
                 table, total = page_table(source, offset=offset, page_size=page_size)
                 rows = table.to_pylist()
     except ObjectMissing:

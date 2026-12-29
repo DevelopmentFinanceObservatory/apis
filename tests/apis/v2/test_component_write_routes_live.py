@@ -3966,10 +3966,10 @@ def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
         def __init__(self, objects):
             self.objects = objects
 
-        def open_reader(self, name):
+        def open_reader(self, name, *, size=None):
             if name == original:
                 raise ConnectionError("reset")
-            return self.objects.open_reader(name)
+            return self.objects.open_reader(name, size=size)
 
     with pytest.raises(OriginalBusy):
         refresh(third, {tier: Busy(objects) for tier, objects in services.reads.items()})
@@ -3981,10 +3981,10 @@ def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
         patch.setattr(
             type(files),
             "open",
-            lambda self, tier, name: (
+            lambda self, tier, name, size=None: (
                 Busy(services.reads[tier]).open_reader(name)
                 if name == original
-                else opened(self, tier, name)
+                else opened(self, tier, name, size)
             ),
         )
         busy = case.read(slot)
@@ -4790,7 +4790,7 @@ def test_a_page_of_many_cards_runs_the_statements_of_a_page_of_few(
     reader = _drawing_client(presentation, named)
     ran = derived._statements(monkeypatch)
     for path, headers, statements in (
-        (f"{_PATH}/{{}}", {}, 25),
+        (f"{_PATH}/{{}}", {}, 23),
         (DRAWING_PATH.replace("component_id", ""), _FIRST_PARTY, 23),
     ):
         counts = {}

@@ -96,7 +96,7 @@ def facets_at_own_places(
 ) -> dict[str, dict[str, list[Facet]]]:
     """Read each `StatVar`'s facets at its places (`places_of`), keeping only those.
 
-    Of two read plans, the one with fewer POSTs runs, the per-scope plan on a tie, its reads
+    Of two read plans, the one with fewer chunks runs, the per-scope plan on a tie, its reads
     one after another. The per-scope plan reads the statistical variables sharing a place set
     together, in first-`StatVar` order; the union plan reads every `StatVar` at the union of
     their places, in `places_of` order. Each read is chunked by `facet_reads`. Either way a

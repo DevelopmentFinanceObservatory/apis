@@ -26,7 +26,6 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
-    in_window,
 )
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
@@ -57,6 +56,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     PlanSeries,
     PlanYears,
     YearBounds,
+    dates_within,
     facet_dates,
     plan_window,
     year_of,
@@ -574,12 +574,8 @@ def _facet_years(facet: Facet, years: PlanYears) -> set[int]:
     """The years `facet` serves under `years`: its dated points when it includes them all,
     else every year of its span there (`plan_series.facet_dates`)."""
     if facet.dates and facet.dates_complete:
-        window = years if isinstance(years, TimeWindow) else None
-        return {
-            year
-            for d in facet.dates
-            if (window is None or in_window(d, window)) and (year := year_of(d)) is not None
-        }
+        dates = dates_within(facet.dates, years) if isinstance(years, TimeWindow) else facet.dates
+        return {year for d in dates if (year := year_of(d)) is not None}
     span = facet_dates(facet, years)
     first, last = (year_of(d) for d in span) if span is not None else (None, None)
     if first is None or last is None:

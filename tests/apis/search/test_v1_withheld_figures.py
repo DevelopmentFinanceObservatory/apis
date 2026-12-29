@@ -151,11 +151,24 @@ def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
         part["spec"]["resolved"] for part in before
     ]
 
-    # A request that asks for no preview has none to compare with a named row, and keeps its figures.
-    named = WithheldRows(
-        version_id="cv_other", stat_var=dac2a.DAC2A_MEMBER, nodes=frozenset(), first_period="2021"
-    )
-    reader._rows = frozenset({named})
-    assert [part["spec"]["resolved"] for part in ask()["parts"]] == [
-        part["spec"]["resolved"] for part in before
-    ]
+    # France's aid to every recipient, and every donor's to Ethiopia. No preview is asked for.
+    france, germany = dac2a.FRA, dac2a.DEU
+    for variable, nodes, kept in (
+        (dac2a.DAC2A_MEMBER, {france, dac2a.ETH}, [False, False]),
+        (dac2a.DAC2A_MEMBER, {germany, dac2a.ETH}, [True, False]),
+        (dac2a.DAC2A_MEMBER, {germany, dac2a.KEN}, [True, True]),
+        ("another", (), [True, True]),
+    ):
+        named = WithheldRows(version_id="cv_other", stat_var=variable, nodes=frozenset(nodes))
+        reader._rows = frozenset({named})
+        parts = ask()["parts"]
+        omitted = [
+            part["spec"]["resolved"].get("observations", {}).get("omitted") for part in parts
+        ]
+        assert [each and each["reason"] for each in omitted] == [
+            None if keeps else "observations_withdrawn" for keeps in kept
+        ]
+        assert [
+            part["spec"]["resolved"] == held["spec"]["resolved"]
+            for part, held in zip(parts, before, strict=True)
+        ] == kept

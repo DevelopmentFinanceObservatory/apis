@@ -122,16 +122,13 @@ class Ledger:
     def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
         pass
 
-    def count(
+    def take(
         self, caller: V2Caller, amount: int, *, metered_class: str = "answer", **_: object
-    ) -> None:
+    ) -> date:
         if metered_class == "answer":
             self.counted.append(amount)
         else:
             self.daily[metered_class] = self.daily.get(metered_class, 0) + amount
-
-    def take(self, caller: V2Caller, parts: int, **_: object) -> date:
-        self.counted.append(parts)
         return date(2026, 12, 14)
 
     def give_back(self, caller: V2Caller, parts: int, *, day: date) -> None:

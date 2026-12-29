@@ -379,8 +379,13 @@ def test_the_oecd_headline_of_years_on_one_side_of_2018_is_resubmitted(
     monkeypatch: pytest.MonkeyPatch, years: tuple[int, int], active: str, component: tuple
 ) -> None:
     """The headline of years on one side of 2018 answers as the composite, served by the one
-    component that covers them, and its choice holds that component's basis."""
+    component that covers them, and its choice holds that component's basis. Its years with data are
+    those of both components, and so are the variables it serves."""
+    whole = _headline(monkeypatch)().spec.resolved.served_variables
     part = _headline(monkeypatch, years=years, scope_entries=[])()
+    assert whole is not None
+    assert len(whole) == 2
+    assert part.spec.resolved.served_variables == whole
 
     scope = part.spec.resolved.scope_choices
     assert scope is not None

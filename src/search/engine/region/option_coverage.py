@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Collection, Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal, NamedTuple, get_args
+from typing import Literal, NamedTuple, cast, get_args
+
+import numpy as np
+import pyarrow as pa
 
 import search.engine.region.observations.party_totals as party_totals_rules
 from dfo_apis.search.families.series.member_facts import (
@@ -36,7 +39,6 @@ from dfo_apis.search.families.values.measure_election import (
     entity_role_keys,
     identity_query,
     members_by_value,
-    served_rows,
     shape_listed_rows,
     shape_query,
     without_values,
@@ -137,8 +139,10 @@ from dfo_data_tools.indexes.code_index.views.members import (
 )
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role, SeriesSelection
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.kernels.key_codes import decode_codes, dictionary_codes
 from dfo_data_tools.indexes.series_coverage.kernels.year_masks import year_bits
-from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.series_coverage.reads.series_years import SeriesYears
+from dfo_data_tools.indexes.series_coverage.schema import VARIABLE_COLUMN, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     DegenerateObservationProperties,
@@ -166,6 +170,7 @@ from search.engine.facet_refusals import pin_admitted, pins_admit_facet
 from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
+    Retained,
     TotalsCut,
     retain,
     retained_with_facets,
@@ -348,6 +353,23 @@ class PickServed(NamedTuple):
     elected: str | None
 
 
+class _ClassRead(NamedTuple):
+    """One coverage read of a served test, over the members of one role class
+    (`RoleServedFilter._class_reads`)."""
+
+    found: SeriesYears
+    retained: Retained
+    converts: Mapping[str, bool]
+    """Whether each variable's count can be exact under the answer's facet pins and unit
+    conversion (`unit.conversion.counted_exact`)."""
+
+    def variables(self, groups: np.ndarray) -> list[str]:
+        """The distinct variables of the observation groups the mask `groups` selects."""
+        column = self.found.key_rows.combine_chunks()[VARIABLE_COLUMN]
+        dictionary = cast("pa.DictionaryArray", column.chunk(0)).dictionary
+        return decode_codes(dictionary, np.unique(dictionary_codes(column)[groups]))
+
+
 @dataclass(frozen=True, slots=True)
 class RoleServedFilter:
     """The served test of a role-bearing answer, read in memory from the coverage index.
@@ -397,12 +419,6 @@ class RoleServedFilter:
     bulk_read: bool = False
     conversion: CountConversion = None
     party_totals: LeftOutTotals | None = None
-
-    def served(self, member_facts: Mapping[str, MemberFacts]) -> Mapping[str, ServedSeriesRows]:
-        """Return the served observation groups and their rows for each covered member of a
-        read of `member_facts`."""
-        year = self.elected_years(member_facts, [tuple(member_facts)])[0]
-        return self._served_in(member_facts, year)
 
     def served_picks(
         self, member_facts: Mapping[str, MemberFacts], picks: Sequence[Sequence[str]]
@@ -454,17 +470,64 @@ class RoleServedFilter:
 
         return admits
 
+    def count(self, member_facts: Mapping[str, MemberFacts]) -> ServedRows:
+        """The rows a read of `member_facts` serves, as `measure_election.served_rows` counts
+        them over the groups `served_picks` lists for one pick of them all. The count sums the
+        arrays each read keeps, so its work per observation group is in numpy, with one decoded
+        value per variable."""
+        year = self.elected_years(member_facts, [tuple(member_facts)])[0]
+        rows = 0
+        exact = True
+        bulk_facets: set[str] = set()
+        for read in self._class_reads(member_facts, year):
+            held = read.retained.masks.any(axis=1)
+            variables = read.variables(held)
+            rows += read.retained.rows()
+            exact = (
+                exact
+                and bool(read.retained.group_exact[held].all())
+                and all(read.converts[sv] for sv in variables)
+            )
+            if self.bulk_read:
+                bulk_facets.update(*(read.found.variables[sv].facet_ids for sv in variables))
+        return ServedRows(rows=rows, exact=exact and len(bulk_facets) <= 1)
+
     def _served_in(
         self, member_facts: Mapping[str, MemberFacts], family_year: int | None
     ) -> Mapping[str, ServedSeriesRows]:
-        """What `served` returns, where a `latest` read serves `family_year`."""
+        """The served observation groups and their rows for each covered member of a read of
+        `member_facts`, where a `latest` read serves `family_year`."""
+        served: dict[str, dict[ServedSeries, SeriesRows]] = {}
+        for read in self._class_reads(member_facts, family_year):
+            for (sv, recipient, donor), years, exact in zip(
+                read.found.keys(),
+                year_bits(read.retained.masks),
+                read.retained.group_exact.tolist(),
+                strict=True,
+            ):
+                if not years:
+                    continue
+                served.setdefault(sv, {})[(sv, f"{recipient}|{donor}")] = SeriesRows(
+                    rows=years.bit_count(),
+                    exact=exact and read.converts[sv],
+                    years=years,
+                    bulk_facets=(
+                        read.found.variables[sv].facet_ids if self.bulk_read else frozenset()
+                    ),
+                )
+        return served
+
+    def _class_reads(
+        self, member_facts: Mapping[str, MemberFacts], family_year: int | None
+    ) -> Iterator[_ClassRead]:
+        """The coverage read of each role class of `member_facts` that finds an observation
+        group, where a `latest` read serves `family_year`."""
         window = self.years if isinstance(self.years, TimeWindow) else None
         latest = self.years == "latest"
         metadata = self.coverage.facet_metadata
         admits = self._admits(member_facts)
         conversion = self.conversion
         counted = conversion if isinstance(conversion, CountedConversion) else None
-        served: dict[str, dict[ServedSeries, SeriesRows]] = {}
         for names, svs in self._by_roles(member_facts).items():
             role_names: dict[Role, str] = {
                 role: name
@@ -501,32 +564,21 @@ class RoleServedFilter:
                 horizon=self.coverage.horizon,
                 converted=conversion is not None,
             )
-            converts = {
-                sv: counted_exact(
-                    not self.facets_pinned,
-                    conversion,
-                    units=(
-                        found_facet.unit if (found_facet := metadata.get(f)) else None
-                        for f in kept.facet_ids
-                    ),
-                )
-                for sv, kept in found.variables.items()
-            }
-            for (sv, recipient, donor), years, exact in zip(
-                found.keys(),
-                year_bits(retained.masks),
-                retained.group_exact.tolist(),
-                strict=True,
-            ):
-                if not years:
-                    continue
-                served.setdefault(sv, {})[(sv, f"{recipient}|{donor}")] = SeriesRows(
-                    rows=years.bit_count(),
-                    exact=exact and converts[sv],
-                    years=years,
-                    bulk_facets=(found.variables[sv].facet_ids if self.bulk_read else frozenset()),
-                )
-        return served
+            yield _ClassRead(
+                found=found,
+                retained=retained,
+                converts={
+                    sv: counted_exact(
+                        not self.facets_pinned,
+                        conversion,
+                        units=(
+                            found_facet.unit if (found_facet := metadata.get(f)) else None
+                            for f in kept.facet_ids
+                        ),
+                    )
+                    for sv, kept in found.variables.items()
+                },
+            )
 
     def _totals_cut(self, names: RoleNames) -> TotalsCut | None:
         """The party-totals cut of the observation groups of roles `names`, `None` where the
@@ -796,8 +848,7 @@ def _family_rows(
     minimal = minimal_constraint_svs(
         list(members), {sv: member.read_constraints() for sv, member in members.items()}
     )
-    served = served_filter.served({sv: members[sv] for sv in minimal})
-    return served_rows(_pick_series(served, minimal))
+    return served_filter.count({sv: members[sv] for sv in minimal})
 
 
 def option_axis_facts(

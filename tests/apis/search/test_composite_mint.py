@@ -55,7 +55,6 @@ pytestmark = pytest.mark.usefixtures(
     "_reset_trace_id",
 )
 
-
 _CALLERS = (phase_answer, promote_ground, candidate_grounding, grounding, phase_shared, same_shape)
 """Every module that builds a Spec."""
 

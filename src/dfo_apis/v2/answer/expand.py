@@ -296,10 +296,14 @@ async def _read_one(
 
 
 def withheld(
-    expanded: Expanded, withdrawn: frozenset[str] | None, *, rows: Rows = frozenset()
+    expanded: Expanded,
+    withdrawn: frozenset[str] | None,
+    *,
+    rows: Rows = frozenset(),
 ) -> Expanded:
-    """`expanded` without the figures of the datasets `withdrawn` and of those that preview one of
-    `rows`, or of every dataset when `withdrawn` is None (`search.engine.withheld_figures.withhold`), its readings included."""
+    """`expanded` without the figures of the datasets `withdrawn` and of those that can have one of
+    `rows`, or of every dataset when `withdrawn` is None (`search.engine.withheld_figures.withhold`),
+    its readings included."""
     with Picks() as picks:
         return Expanded(
             withhold(expanded.response, withdrawn, picks, rows=rows).shown,
@@ -307,7 +311,10 @@ def withheld(
                 index: replace(
                     readings,
                     definite=tuple(
-                        cast("DefinitePart", withhold_part(part, withdrawn, picks, rows=rows).shown)
+                        cast(
+                            "DefinitePart",
+                            withhold_part(part, withdrawn, picks, rows=rows).shown,
+                        )
                         for part in readings.definite
                     ),
                 )
