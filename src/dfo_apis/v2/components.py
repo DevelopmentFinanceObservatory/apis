@@ -390,6 +390,13 @@ def _get(
             # A code leads to the page itself, whose revisions keep their numbers.
             if revision is not None and coded is None:
                 saved_revision = mapped_revision(tx, target.id, component_id, revision)
+                # A page made from a v1 share numbers its later revisions on from the share's.
+                if (
+                    saved_revision is None
+                    and target.share_code == component_id
+                    and component_revision(tx, target.id, revision=revision) is not None
+                ):
+                    saved_revision = revision
                 if saved_revision is None:
                     raise missing()
                 url = url.include_query_params(revision=saved_revision)

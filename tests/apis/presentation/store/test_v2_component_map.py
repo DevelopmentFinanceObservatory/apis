@@ -913,9 +913,13 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
     )
     assert mapping.mapped_component_id(presentation, "oldOneAb") is None
     assert client.get(old, follow_redirects=False).status_code == 404
+    page = f"/v2/components/{first}"
+    # The old id leads to the share until the change is mapped, so the page does not state it.
+    assert "share_code" not in client.get(page).json()
     assert _map(presentation, store, copies).deferred == 0
     assert mapping.mapped_component_id(presentation, "oldOneAb") == first
     assert _share_codes(presentation) == codes
+    assert client.get(page).json()["share_code"] == "oldOneAb"
     assert (
         client.get(old + "?revision=1", follow_redirects=False).headers["location"]
         == f"/v2/components/{first}?revision=1"
@@ -940,6 +944,11 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
             editing_state={"kind": "page", "published": True},
         ),
     )
+    # The old id is the page's code, so it finds the revision the edit made.
+    edited = client.get(old + "?revision=3", follow_redirects=False)
+    assert (edited.status_code, edited.headers["location"]) == (308, page + "?revision=3")
+    assert client.get(page).json()["share_code"] == "oldOneAb"
+    assert client.get(old + "?revision=4", follow_redirects=False).status_code == 404
     with pytest.raises(EditConflict, match=first):
         legacy.delete_share(share_id="oldOneAb")
 
