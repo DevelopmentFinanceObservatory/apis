@@ -1579,7 +1579,7 @@ def test_a_share_reads_the_standing_of_all_its_new_cards_at_once(presentation, s
             ).component_id,
             "revision": 1,
         }
-        for version in (_OTHER, _HEAD, _DERIVED)
+        for version in (_DERIVED, _HEAD, _OTHER)
     ]
     with _share_operations(presentation, store, drawn, cards=cards) as client:
         withdrawals.opened = 0

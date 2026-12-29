@@ -109,7 +109,6 @@ from dfo_data_tools.materialise.output.reshape import (
     groupby_sum,
 )
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
-from search.engine import response_cache_flow
 from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
 from search.engine.enrichment import late_departures, part_sources
@@ -2586,7 +2585,6 @@ def test_a_late_pass_the_deadline_prevents_says_the_search_did_not_finish(
     its search did not finish and notes a cut read, so no cache stores it; a request with the full budget
     then answers from IATI."""
     cache = ResponseCache()
-    monkeypatch.setattr(response_cache_flow, "is_region_storable", lambda *_a, **_k: True)
     with monkeypatch.context() as short:
         short.setattr(pipeline_module, "_UN_PASS_RESERVE_S", 1e9)
         with recording_degraded_reads(detached=True) as reads:
