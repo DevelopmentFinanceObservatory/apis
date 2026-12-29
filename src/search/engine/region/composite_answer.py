@@ -147,7 +147,6 @@ from search.engine.region.probe_results import (
     _ObsProbeResult,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import posted_facet_filter
 from search.engine.region.result import (
     RegionResult,
 )
@@ -328,7 +327,8 @@ class ComponentPlans:
     (`read_composite_plans`): whether the composite serves a continuation, None where no plan
     serves one and some resolve states none, the excluded runs the plans state, each
     component's runs as its answer states them (`ResolvedSpec.coverage.held_back`), and what
-    the preview of each component previewing a year reads, None where its resolve was lost."""
+    the preview of each component previewing a year reads, None where its resolve was lost or
+    where the caller names no read for a component taking the answer's plan."""
 
     continued: bool | None
     runs: tuple[HeldRun, ...]
@@ -358,8 +358,8 @@ async def read_composite_plans(
     `compose_observations` settles it from the reads. A resolve that was lost marks the
     answer degraded, so no cache stores it. A resolve that refused the identity or answered
     no definite Spec states no claim and no run and leaves the answer cacheable
-    (`_component_plan`). `answer_read` is what a preview of the table the answer read reads
-    (`RegionResult.preview_read`), which a component taking that answer's plan previews by.
+    (`_component_plan`). `answer_read` is what the preview of a component taking the
+    answer's plan reads, which only a caller reading `ComponentPlans.previews` names.
 
     The resolves run together; each uses a permit from `semaphore` when one is given, and
     read no row. Cancelling the caller cancels every resolve still running."""
@@ -383,7 +383,8 @@ async def read_composite_preview_and_plans(
     """The composed preview and its warnings, as `read_composite_preview` reads them, and what
     the components' plans settle, as `read_composite_plans` states them, from one resolve per
     component under `preview_semaphore`. A component whose read is lost resolves its plan
-    with no preview, under `plans_semaphore` (`_component_plan`)."""
+    with no preview, under `plans_semaphore` (`_component_plan`), logged under the
+    component's spec_id (`_log_plans`)."""
     groups = cast("Mapping[EntityRoleKey, EntityGroup] | None", resolved.entity_groups)
     previewing = [item for item in served if item.preview_years]
     stated, resolving = await _stated_plans(previewing, resolved, None)
@@ -406,7 +407,9 @@ async def read_composite_preview_and_plans(
         if id(item) not in unstated:
             return preview, None
         if isinstance(region, _LostRead):
+            started = now_ms()
             plan = await _component_plan(item, groups, reads=reads, semaphore=plans_semaphore)
+            _log_plans(started, spec_id=component_spec_id(item))
             return preview, plan
         return preview, _plan_facts(region)
 
@@ -478,7 +481,7 @@ def _held_plans(
     """The continuation and the runs `resolved` states for each of `previewing` whose
     preview resolves the table the answer read (`ResolvedSpec.component_continued`,
     `ResolvedSpec.component_held_back`), and the others, which are resolved. Each stated one
-    previews by `answer_read` under the facet filter its own identity binds."""
+    previews by `answer_read`."""
     stated: list[_PlanFacts] = []
     resolving: list[ServedComponent] = []
     for item in previewing:
@@ -491,11 +494,7 @@ def _held_plans(
                 _PlanFacts(
                     continued=continued,
                     held=resolved.component_held_back(spec_id) or (),
-                    preview=None
-                    if answer_read is None
-                    else replace(
-                        answer_read, facet_filter=posted_facet_filter(component_facets(item))
-                    ),
+                    preview=answer_read,
                 )
             )
     return stated, resolving
@@ -990,27 +989,37 @@ async def with_composite_plans(
 
     The resolves are timed as the `composite_plans` step and logged at INFO with
     `composite_plans_ms`, the time they add before a streamed answer's `response` event."""
-    read, plans = await _with_plans_read(region, semaphore=semaphore)
+    read, plans = await _with_plans_read(region, semaphore=semaphore, started=now_ms())
     return _stating_plans(read, plans, continuation=continuation)
 
 
-async def _with_plans_read(
-    region: RegionResult, *, semaphore: asyncio.Semaphore | None
-) -> tuple[RegionResult, ComponentPlans]:
-    """`region`, a composite answer, marked `degraded` where a plan's resolve was lost and
-    timed for them, stating nothing of them yet, and its components' plans
-    (`with_composite_plans`)."""
-    started = now_ms()
-    relaunch = region.observations_relaunch
-    assert isinstance(relaunch, CompositeRelaunch)
-    with recording_degraded_reads() as lost:
-        plans = await relaunch.plans(semaphore=semaphore, answer_read=region.preview_read)
+def _log_plans(started: int, *, spec_id: str) -> int:
+    """The milliseconds since `started` the plans of the answer `spec_id` took to settle,
+    logged at INFO as `composite_plans_ms`."""
     elapsed = now_ms() - started
     logger.info(
         "composite plans: settled in %d ms",
         elapsed,
-        extra={JSON_FIELDS_ATTR: {"spec_id": region.spec.spec_id, "composite_plans_ms": elapsed}},
+        extra={JSON_FIELDS_ATTR: {"spec_id": spec_id, "composite_plans_ms": elapsed}},
     )
+    return elapsed
+
+
+async def _with_plans_read(
+    region: RegionResult,
+    *,
+    semaphore: asyncio.Semaphore | None,
+    started: int,
+    answer_read: PreviewRead | None = None,
+) -> tuple[RegionResult, ComponentPlans]:
+    """`region`, a composite answer, marked `degraded` where a plan's resolve was lost and
+    timed for them from `started`, stating nothing of them yet, and its components' plans
+    (`with_composite_plans`), those taking the answer's plan previewing by `answer_read`."""
+    relaunch = region.observations_relaunch
+    assert isinstance(relaunch, CompositeRelaunch)
+    with recording_degraded_reads() as lost:
+        plans = await relaunch.plans(semaphore=semaphore, answer_read=answer_read)
+    elapsed = _log_plans(started, spec_id=region.spec.spec_id)
     read = dataclasses.replace(
         region,
         degraded=region.degraded or lost.degraded,
@@ -1054,7 +1063,9 @@ async def _with_shown_preview(
     once (`read_composite_preview_and_plans`), timed as the `composite_preview` step. Any
     other settles its plans (`_with_plans_read`), then reads the preview where one of them
     asks for it (`unshown_reads.shows_composite_preview`) and otherwise states the
-    continuation the plans serve and drops its closure."""
+    continuation the plans serve and drops its closure. The step read first, the preview or
+    the plans, is timed with the read of the components before it."""
+    started = now_ms()
     relaunch = region.observations_relaunch
     assert isinstance(relaunch, CompositeRelaunch)
     served = await relaunch.components()
@@ -1065,7 +1076,6 @@ async def _with_shown_preview(
         lambda: [component_facets(item) for item in served if item.preview_years]
     )
     if composite_reads_early(region.spec, facets):
-        started = now_ms()
         with recording_degraded_reads() as lost:
             observations, raised, plans = await read_composite_preview_and_plans(
                 served=served,
@@ -1076,7 +1086,11 @@ async def _with_shown_preview(
             )
         stated = _stating_plans(region, plans, continuation=False)
         return _embedding(stated, observations, raised, degraded=lost.degraded, started=started)
-    read, plans = await _with_plans_read(region, semaphore=plans_semaphore)
+    # No component of a composite left undecided filters its facets (`composite_reads_early`).
+    answer_read = region.preview_read and replace(region.preview_read, facet_filter=None)
+    read, plans = await _with_plans_read(
+        region, semaphore=plans_semaphore, started=started, answer_read=answer_read
+    )
     if shows_composite_preview(plans.previews):
         stated = _stating_plans(read, plans, continuation=False)
         return await with_composite_observations(stated, semaphore=preview_semaphore)

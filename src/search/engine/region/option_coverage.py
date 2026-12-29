@@ -420,12 +420,6 @@ class RoleServedFilter:
     conversion: CountConversion = None
     party_totals: LeftOutTotals | None = None
 
-    def served(self, member_facts: Mapping[str, MemberFacts]) -> Mapping[str, ServedSeriesRows]:
-        """Return the served observation groups and their rows for each covered member of a
-        read of `member_facts`."""
-        year = self.elected_years(member_facts, [tuple(member_facts)])[0]
-        return self._served_in(member_facts, year)
-
     def served_picks(
         self, member_facts: Mapping[str, MemberFacts], picks: Sequence[Sequence[str]]
     ) -> list[PickServed]:
@@ -478,8 +472,9 @@ class RoleServedFilter:
 
     def count(self, member_facts: Mapping[str, MemberFacts]) -> ServedRows:
         """The rows a read of `member_facts` serves, as `measure_election.served_rows` counts
-        them over `served`. The count sums the arrays each read keeps, so its work per
-        observation group is in numpy, with one decoded value per variable."""
+        them over the groups `served_picks` lists for one pick of them all. The count sums the
+        arrays each read keeps, so its work per observation group is in numpy, with one decoded
+        value per variable."""
         year = self.elected_years(member_facts, [tuple(member_facts)])[0]
         rows = 0
         exact = True
@@ -500,7 +495,8 @@ class RoleServedFilter:
     def _served_in(
         self, member_facts: Mapping[str, MemberFacts], family_year: int | None
     ) -> Mapping[str, ServedSeriesRows]:
-        """What `served` returns, where a `latest` read serves `family_year`."""
+        """The served observation groups and their rows for each covered member of a read of
+        `member_facts`, where a `latest` read serves `family_year`."""
         served: dict[str, dict[ServedSeries, SeriesRows]] = {}
         for read in self._class_reads(member_facts, family_year):
             for (sv, recipient, donor), years, exact in zip(

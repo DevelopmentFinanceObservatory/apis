@@ -380,11 +380,12 @@ def test_a_count_states_the_rows_a_build_keeps(left_out, recipient, rows, counte
         party_totals=left_out,
     )
 
-    served = served_filter.served({_SV: cast(Any, SimpleNamespace(read_dataset=lambda: None))})
+    ((series, _elected),) = served_filter.served_picks(
+        {_SV: cast(Any, SimpleNamespace(read_dataset=lambda: None))}, [[_SV]]
+    )
 
     assert {
-        key.split("|")[1]: (found.rows, found.exact)
-        for (_sv, key), found in served.get(_SV, {}).items()
+        key.split("|")[1]: (found.rows, found.exact) for (_sv, key), found in series.items()
     } == counted
 
 
@@ -570,21 +571,20 @@ def _pin_coverage(rows: list[_PinRow]):
 
 
 def _counted(rows: list[_PinRow], bound: list[str], variables) -> dict[tuple, tuple[int, bool]]:
-    """Each (variable, recipient, provider) count `RoleServedFilter.served` states over
+    """Each (variable, recipient, provider) count `RoleServedFilter.served_picks` states over
     the coverage of `rows`, with whether it is exact."""
     left_out = LeftOutTotals.of_identity({"entities": {"destination": bound}})
-    served = RoleServedFilter(
+    ((series, _elected),) = RoleServedFilter(
         probe_entities={"recipient": bound} if bound else {},
         open_axes=left_out.open_axes,
         years=None,
         coverage=_pin_coverage(rows),
         party_totals=left_out,
-    ).served({sv: cast(Any, SimpleNamespace(read_dataset=lambda: None)) for sv in variables})
-    return {
-        (sv, *key.split("|")): (found.rows, found.exact)
-        for sv, counts in served.items()
-        for (_sv, key), found in counts.items()
-    }
+    ).served_picks(
+        {sv: cast(Any, SimpleNamespace(read_dataset=lambda: None)) for sv in variables},
+        [list(variables)],
+    )
+    return {(sv, *key.split("|")): (found.rows, found.exact) for (sv, key), found in series.items()}
 
 
 def _download(rows: list[_PinRow], bound: list[str], variables) -> DownloadFacts:
@@ -776,7 +776,7 @@ def _assert_counts_match(rows: list[_PinRow], bound: list[str], *, exact: bool |
 )
 def test_a_count_and_a_build_cut_alike(monkeypatch, rows, bound, exact):
     """One SDMX-shaped row list read and cut as a build cuts its frame and counted from the
-    coverage index (`RoleServedFilter.served` through `coverage_cut`) agree per (variable,
+    coverage index (`RoleServedFilter.served_picks` through `coverage_cut`) agree per (variable,
     recipient, provider) key, each count exact where its variable sits in one facet group."""
     _bind(monkeypatch, _PIN_PARTIES, _MEMBERS)
     _assert_counts_match(rows, bound, exact=exact)
@@ -1050,18 +1050,17 @@ def test_a_converted_count_states_an_upper_bound_where_it_holds_a_total(monkeypa
         role_names={_SV: RoleNames(donor="provider", recipient="recipient")},
         facet_metadata=_PIN_FACETS,
     )
-    served = RoleServedFilter(
+    ((series, _elected),) = RoleServedFilter(
         probe_entities={"recipient": [_KENYA]},
         open_axes=frozenset({"origin"}),
         years=None,
         coverage=coverage,
         conversion=conversion,
         party_totals=_OPEN_PROVIDER,
-    ).served({_SV: cast(Any, SimpleNamespace(read_dataset=lambda: None))})
+    ).served_picks({_SV: cast(Any, SimpleNamespace(read_dataset=lambda: None))}, [[_SV]])
 
     assert {
-        key.split("|")[1]: (found.rows, found.exact)
-        for (_sv, key), found in served.get(_SV, {}).items()
+        key.split("|")[1]: (found.rows, found.exact) for (_sv, key), found in series.items()
     } == {_DAC_TOTAL: (2, False), _FRANCE: (1, True)}
 
 

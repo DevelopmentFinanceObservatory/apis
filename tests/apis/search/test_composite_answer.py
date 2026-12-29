@@ -82,6 +82,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.engine import response_cache_flow, same_shape
 from search.engine.entry import dataset_resubmit
 from search.engine.events import (
@@ -1865,8 +1866,27 @@ def test_a_composite_leaving_the_unshown_out_reads_only_a_preview_its_part_state
     monkeypatch, stated, read, left_out, resolves
 ):
     """Each resolve is recorded where it is asked for, so a preview left out is never
-    requested. The answer states its component's continuation whichever resolve gave it."""
+    requested. The answer states its component's continuation whichever resolve gave it. A
+    component's facets are read once where the unshown is left out, and not at all otherwise.
+    The first step's time includes the read of the components, which takes 1,000 ms here."""
     first, components = streamed_composite(monkeypatch)
+    clock = [0]
+    monkeypatch.setattr(composite_answer, "now_ms", lambda: clock[0])
+    components_of = CompositeRelaunch.components
+
+    async def slow_components(self) -> Any:
+        clock[0] = 1_000
+        return await components_of(self)
+
+    monkeypatch.setattr(CompositeRelaunch, "components", slow_components)
+    facets_read: list[str] = []
+    component_facets = composite_answer.component_facets
+
+    def counted_facets(item: ServedComponent) -> Any:
+        facets_read.append(item.component.role)
+        return component_facets(item)
+
+    monkeypatch.setattr(composite_answer, "component_facets", counted_facets)
     components.preview_read = read
     components.continued = {"bilateral"}
 
@@ -1885,11 +1905,19 @@ def test_a_composite_leaving_the_unshown_out_reads_only_a_preview_its_part_state
     states = settled.spec.resolved.continued if observations is None else observations.continued
     assert states is bool(resolves)
     assert settled.observations_relaunch is None
+    assert len(facets_read) == len(set(facets_read))
+    assert bool(facets_read) is left_out
+    plans_first = not resolves or _PLAN in resolves
+    assert settled.timing_by_step == (
+        {"composite_plans": 1_000} | ({} if observations is None else {"composite_preview": 0})
+        if plans_first
+        else {"composite_preview": 1_000}
+    )
 
 
-def test_a_composite_whose_preview_is_lost_takes_its_runs_from_a_plan_resolve(monkeypatch):
+def test_a_composite_whose_preview_is_lost_takes_its_runs_from_a_plan_resolve(monkeypatch, caplog):
     """The lost preview marks the answer degraded, and its excluded runs come from a resolve
-    of the component with no preview."""
+    of the component with no preview, whose time is logged under the component's spec_id."""
     first, components = streamed_composite(monkeypatch)
     held = HeldBack(
         kind="partial",
@@ -1914,12 +1942,16 @@ def test_a_composite_whose_preview_is_lost_takes_its_runs_from_a_plan_resolve(mo
 
     monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", losing_previews)
 
-    settled = _settled(
-        _composite_region(_reads(_coverage(monkeypatch)), first, series=1),
-        AnswerProfile(unshown_left_out=True),
-    )
+    region = _composite_region(_reads(_coverage(monkeypatch)), first, series=1)
+    with caplog.at_level("INFO", logger=composite_answer.__name__):
+        settled = _settled(region, AnswerProfile(unshown_left_out=True))
 
     assert asked == [True, False]
+    logged = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+    (component,) = cast(CompositeRelaunch, region.observations_relaunch).served or ()
+    assert [fields["spec_id"] for fields in logged if "composite_plans_ms" in fields] == [
+        composite.component_spec_id(component)
+    ]
     assert settled.degraded
     runs = settled.spec.resolved.coverage.held_back or []
     assert [(run.kind, run.start_year, run.end_year) for run in runs] == [("partial", 2020, 2020)]

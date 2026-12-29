@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
 from typing import TYPE_CHECKING, NamedTuple
 
 from dfo_apis.search.families.series.reading_coverage import CoverageYears
@@ -31,6 +30,8 @@ from dfo_data_tools.materialise.facets.candidates import (
 from dfo_data_tools.materialise.facets.facets import overlaps_window, subject_probe
 from dfo_data_tools.materialise.facets.group_facets import elect_probes, is_populated
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
+from dfo_data_tools.platform.vocabulary.window import dates_within as dates_within
+from dfo_data_tools.platform.vocabulary.window import leading_year as year_of
 
 if TYPE_CHECKING:
     from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate, RoleTuple
@@ -308,29 +309,6 @@ def facet_dates(facet: Facet, years: PlanYears) -> ServedDates | None:
     if years.end_year is not None and ((year := year_of(last)) is None or year > years.end_year):
         last = str(years.end_year)
     return kept_dates(facet, (first, last), include=include)
-
-
-def dates_within(dates: Iterable[str], window: TimeWindow) -> list[str]:
-    """The dates of `dates` inside `window`, by the rule of
-    `dfo_data_tools.platform.vocabulary.window.in_window`: both bounds are inclusive, and a
-    date with no leading year (`year_of`) is inside."""
-    start, end = window.start_year, window.end_year
-    return [
-        d
-        for d in dates
-        if (year := year_of(d)) is None
-        or ((start is None or year >= start) and (end is None or year <= end))
-    ]
-
-
-@lru_cache(maxsize=4_096)
-def year_of(date: str | None) -> int | None:
-    """The leading year of `date`, or None when it has none. The string alone decides it, and
-    the facets of a plan repeat the same few dates, so recent ones are kept."""
-    try:
-        return int(str(date)[:4])
-    except (ValueError, TypeError):
-        return None
 
 
 def _scope_group(

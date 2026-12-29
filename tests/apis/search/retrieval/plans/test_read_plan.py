@@ -673,15 +673,15 @@ def test_a_latest_headline_and_download_count_the_year_the_held_series_elect(
             (2024, 9),
             (2023, 11),
         ]
-        option = RoleServedFilter(
+        ((option, elected),) = RoleServedFilter(
             probe_entities={"debtor": _ELECTION_DEBTORS},
             open_axes=frozenset(),
             years="latest",
             coverage=index,
-        ).served({_TOTAL: _Constraints()})
+        ).served_picks({_TOTAL: _Constraints()}, [[_TOTAL]])
         epoch = index.horizon.epoch_year
-        assert {rows.years for rows in option[_TOTAL].values()} == {1 << (2024 - epoch)}
-        assert len(option[_TOTAL]) == series
+        assert {rows.years for rows in option.values()} == {1 << (2024 - epoch)}
+        assert (len(option), elected) == (series, "2024")
     assert (download.rows, download.series, download.window) == (
         series,
         series,
@@ -761,7 +761,7 @@ def test_a_count_from_arrays_states_what_the_served_groups_sum_to(
     monkeypatch, members, read, cut_rows, counted
 ) -> None:
     """`RoleServedFilter.count` states the rows and exactness `served_rows` sums from the
-    groups `RoleServedFilter.served` lists, and builds none of those groups."""
+    groups `RoleServedFilter.served_picks` lists for one pick of every member, and builds none of those groups."""
     parties = {
         _COUNT_TOTAL: PartyRow(
             dcid=_COUNT_TOTAL, kind="total", published=((_COUNT_DATASET, "origin"),)
@@ -807,8 +807,8 @@ def test_a_count_from_arrays_states_what_the_served_groups_sum_to(
         }
     )
     facts = {sv: _Constraints() for sv in members}
-    groups = served_filter.served(facts)
-    summed = served_rows({key: rows for held in groups.values() for key, rows in held.items()})
+    ((groups, _elected),) = served_filter.served_picks(facts, [members])
+    summed = served_rows(groups)
 
     def refuse(self, **_fields: object) -> None:
         raise AssertionError("the count builds an observation group")
