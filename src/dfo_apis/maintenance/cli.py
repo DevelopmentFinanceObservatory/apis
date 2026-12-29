@@ -1382,8 +1382,13 @@ def _version_id(value: str) -> str:
     return value
 
 
+_ANALYSIS_VERSION = re.compile(r"ops_[0-9a-f]{6,64}@ocv_[0-9a-f]{6,64}")
+
+
 def _taken_version(value: str) -> str:
-    if VERSION_ID.fullmatch(value) is None and API_VERSION.fullmatch(value) is None:
+    """The version an `admin takedown` names. An analysis passes, since the run refuses it with the
+    versions it was computed from."""
+    if not any(each.fullmatch(value) for each in (VERSION_ID, API_VERSION, _ANALYSIS_VERSION)):
         raise argparse.ArgumentTypeError(f"{value!r} is neither a cv_ id nor spec_...@cv_...")
     return value
 
@@ -1543,7 +1548,8 @@ def build_parser() -> argparse.ArgumentParser:
         "takedown",
         help="withdraw a v2 version and every version derived from it, and tombstone their files; "
         "or, given as DATASET@VERSION, a version behind `/api` with every one of its dataset that "
-        "has its rows",
+        "has its rows. An analysis, `ops_...@ocv_...`, is refused with the versions it was computed "
+        "from, which close it",
     )
     takedown.add_argument("version", type=_taken_version, metavar="cv_... | DATASET@VERSION")
     takedown.add_argument(

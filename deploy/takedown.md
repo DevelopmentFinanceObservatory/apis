@@ -206,9 +206,21 @@ Find your link in this table:
 | A share, `/s/SHARE_ID` or `/embed/SHARE_ID` | `ids /api/presentation/shares/SHARE_ID` | The first id on each line. `ids` prints a `cv_...` alone for a `/v2` version, and `spec_...@cv_...` for an `/api` one |
 | A chart, `comp_...` or `cmp_...` | `ids /v2/components/comp_...` | The `cv_...` marked `(version)` |
 | A page of charts, `/s/comp_...` or `/embed/comp_...`: a card shared from Studio is one | `ids /v2/components/comp_...` | None yet. The reply names no version and lists the charts under `items`. Run `ids /v2/components/comp_...` for each of them |
-| An analysis, `ops_...@ocv_...`, from any row above | `ids /api/datasets/frames/ops_.../ocv_.../recipe` | The first id on each line. An analysis has no takedown of its own. It closes with a version it was computed from |
+| An analysis, `ops_...@ocv_...`, from any row above | [Ask the job](#ask-the-job-what-an-analysis-was-computed-from), after step 3 | Each name in `computed_from`. An analysis has no takedown of its own. It closes with a version it was computed from |
 
 A private chart answers 404 to everyone but its owner, so ask the owner for a link to the data.
+
+#### Ask the job what an analysis was computed from
+
+Do [step 3](#3-point-the-job-at-the-image-that-serves) first, since the job has to run the image that serves. Then give the analysis as the version, with the two ids of yours in place of the example:
+
+```sh
+datasets-maintenance admin takedown ops_7c1e5a902b3d4f68@ocv_5d2f8b417a6c9e03 --by "$OPERATOR" --reason 'Find what it was computed from' --serving "${SERVING:?}" --dry-run
+```
+
+A good answer has the line `== datasets_maintenance_failed` with `computed_from`, and ends with `exit 1`. The job refuses an analysis and writes nothing. Do the rest of this step for each version in `computed_from`, and take down each that has the wrong figure. If `computed_from_in_full` is `false`, the list can lack some: [read the analysis itself](#name-is-an-analysis--and-has-no-takedown-of-its-own) too.
+
+#### Read the version
 
 If the table gives several versions, do this step for each. Take down one version at a time, the one from your link first.
 
@@ -444,6 +456,8 @@ Without either line, read `error` on the `datasets_maintenance_failed` line:
 | --- | --- |
 | `this image is commit ...`, `this image gives its own commit ...`, or `--serving takes the full 40-character commit` | Do step 3 again |
 | `no version behind /api is recorded as ...` | Run it with the `cv_...` alone. If that fails too, check the id and the environment |
+| `no analysis is recorded as ...` | Check both ids of the name and the environment |
+| `... is an analysis and has no takedown of its own` | Take down the version in `computed_from` that has the wrong figure, as in [step 2](#ask-the-job-what-an-analysis-was-computed-from) |
 | `... has no version row and no withdrawal` | No such version is stored. Check the id and the environment. For an id from an `/api` link, give `spec_...@cv_...` |
 | `... holds the rows of cv_..., which stands in /v2` | Paste the command in `next`. It is the dry run for the `/v2` version, and that takedown closes yours too |
 | `... was taken down before and issued again after a lift`, or `a lift freed ...` | Nothing was written, and the version is public or can be soon. Read it with `rows`. If it has the wrong figure, add `--again` to the dry run, and then to the run. If it is sound, do nothing |
@@ -500,13 +514,25 @@ The run left them as they are, because it cannot tell a mistake from a version t
 
 #### `NAME is an analysis (...) and has no takedown of its own`
 
-An analysis is a table computed from versions. Print those with the first command, with the two ids of the name in place of the example:
+An analysis is a table computed from versions. The entry names them, and so does `computed_from` on the `datasets_takedown_overlap` or `datasets_takedown_other_version` line of the analysis. Read each one as in step 6, and take down any with the wrong figure. The analysis closes with it. If none has the figure, accept the analysis by its name.
+
+If the entry says that they `cannot be named in full`, a version that it does not name can have the figure. Read the analysis itself too, with its two ids in place of the example:
 
 ```sh
-ids /api/datasets/frames/ops_7c1e5a902b3d4f68/ocv_5d2f8b417a6c9e03/recipe
+api "/api/datasets/derived/ops_7c1e5a902b3d4f68/ocv_5d2f8b417a6c9e03/file?format=csv&bundle=false"
 ```
 
-Read each one printed as in step 6, and take down any with the wrong figure. The analysis closes with it. If none has the figure, accept the analysis by its name.
+- If the rows are right, accept the analysis.
+- If they have the wrong figure and no version named has it, look at what shows the analysis, as below. Then give its name to the people who maintain the API, and keep the incident open.
+- If the reply is `snapshot_not_found`, `artifact_expired`, or `snapshot_revoked`, the API gives no rows of it to read. A share can still show a copy of them, so look at what shows the analysis, as below. Then accept it.
+- If the reply is `service_unavailable`, repeat.
+
+These lines name what shows an analysis. Open each page they give:
+
+- `datasets_takedown_other_version_draws` and `datasets_takedown_overlap_draws`, with its `ocv_...` in `other_version`: shares and charts.
+- `datasets_takedown_share_still_public`, with its name in `frames`: a share that no takedown can hide.
+
+Remove a share that shows the figure with `take-down-share`, as in step 8, and a chart as [component withdrawal](withdraw.md) describes. If you started from the analysis, there are no such lines: do this for the share or chart that you have.
 
 #### `no digest of the rows of NAME is recorded`
 
@@ -794,7 +820,7 @@ The `recover` task of the maintenance job reports unfinished takedowns. Where it
 | --- | --- |
 | `same_rows`, `cut`, `uncut_base` | Has the withdrawn rows, a selection of them, or the table they were cut from. It cannot be accepted |
 | `some_rows` | Has at least one of the withdrawn rows. That row can be a right one, so look for the wrong figure |
-| `not_compared:rows` | Has other values for the same variable, place, and period, or its rows could not be compared. `not_compared` on its own line says which |
+| `not_compared:rows` | Has other values for the same variable, place, and period, has the same variable in a table with other place columns (`different_columns`), has a row that names no variable, or was compared with one (`no_variable`), or could not have its rows compared. `not_compared` on its own line says which. A table whose variables are all others is not listed for its columns |
 | `not_compared:sums` | Is made of other versions, or the withdrawn one was. A total can contain the figure without showing it. The run lists a `/v2` one only when it could not clear every version it is made from. `input_not_cleared` names the first of those, when the run could judge by them |
 | `equal_digest` | Has the same fingerprint as a withdrawn table, which does not prove the same source |
 | `other_party_totals` | Is the same question with or without totals by party |
