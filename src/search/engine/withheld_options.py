@@ -96,8 +96,8 @@ class Picks:
     the context logs one line for them all.
 
     An option whose pick is about other places, years or measures than every withdrawn dataset
-    (`shares_no_subject`) keeps its figures, and its names are not worked out. That holds for a
-    pick that no one dataset family holds too."""
+    (`shares_no_subject`) keeps its figures, and its names are not worked out. A pick
+    that no one dataset family holds gives no identity, so its option loses them."""
 
     def __init__(self) -> None:
         self._contents: dict[str, Content] = {}

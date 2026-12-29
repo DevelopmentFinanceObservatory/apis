@@ -215,35 +215,34 @@ def _withdrawn_names(datasets: tuple[KnownDataset, ...], _release: str) -> froze
 
 def _subjects_held(datasets: Sequence[tuple[KnownDataset, frozenset[str]]]) -> frozenset[str]:
     """The subjects of `datasets`, each given with its names, and `_EVERY_SUBJECT`. Empty when that
-    of one is unknown.
+    of one is unknown, and a WARNING line then names it.
 
-    A dataset whose definitions tell none (`_stated_subjects`) has the subject of one it shares a name
-    with, since a name hashes the subject. That is how the version 2 id a takedown behind `/api`
-    blocks is known when nothing was stored under it: its block keeps the names of the version 1
-    dataset."""
-    held, named, untold = {_EVERY_SUBJECT}, set[str](), list[frozenset[str]]()
+    A dataset with no definition has the subject of one it shares a name with, since a name hashes
+    the subject. That is how the version 2 id a takedown behind `/api` blocks is known when nothing
+    was stored under it: its block keeps the names of the version 1 dataset."""
+    held, named = {_EVERY_SUBJECT}, set[str]()
+    untold: list[tuple[KnownDataset, frozenset[str]]] = []
     for dataset, names in datasets:
-        subjects, every = _stated_subjects(dataset, names)
-        if every:
+        subjects = _stated_subjects(dataset, names)
+        if subjects is None:
+            untold.append((dataset, names))
+        else:
             held |= subjects
             named |= names
-        elif subjects:
-            return frozenset()
-        else:
-            untold.append(names)
-    return frozenset() if any(map(named.isdisjoint, untold)) else frozenset(held)
+    unknown = [each.id for each, names in untold if each.definitions or named.isdisjoint(names)]
+    if unknown:
+        log_event(logger, logging.WARNING, "withdrawn_subjects_unknown", datasets=sorted(unknown))
+        return frozenset()
+    return frozenset(held)
 
 
-def _stated_subjects(dataset: KnownDataset, names: frozenset[str]) -> tuple[set[str], bool]:
-    """The subjects of `dataset`, whose names are `names`, by its definitions (`subject_name`), and
-    whether they tell that of every id.
+def _stated_subjects(dataset: KnownDataset, names: frozenset[str]) -> set[str] | None:
+    """The subjects of `dataset`, whose names are `names`, by its definitions (`subject_name`). None
+    when they do not tell that of every id: one has no definition, or one that cannot be read.
 
     A dataset made from others has the id and the content of no identity, and so has no subject.
     Nor has an id of another form than a definition's (`mint_spec_id`), such as that of an
-    analysis: no identity has it. The rows that bind the ids of one dataset pair a version 1
-    definition with its import and a posted one with its canonical form, and both keep the subject.
-    An id with no definition that can be read therefore has the subject of the others, where those
-    have one alone."""
+    analysis: no identity has it."""
     read, subjects = 0, set[str]()
     for version, definition in dataset.definitions:
         with suppress(*UNNAMED):
@@ -253,7 +252,7 @@ def _stated_subjects(dataset: KnownDataset, names: frozenset[str]) -> tuple[set[
             read += 1
     minted = sum(each.startswith("spec_") for each in dataset.ids)
     every = read >= max(minted, len(dataset.definitions))
-    return subjects, len(subjects) == 1 or (every and bool(subjects or not names))
+    return subjects if every and (subjects or not names) else None
 
 
 def made_from_others(dataset: KnownDataset) -> bool:
