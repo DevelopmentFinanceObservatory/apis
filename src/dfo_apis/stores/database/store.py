@@ -182,10 +182,10 @@ class LiveDatasetStore:
         bound_io: bool = False,
     ) -> Generator[Transaction, None, None]:
         """Synchronous operation. Async callers run it in a worker thread. The borrow waits
-        the configured timeout, cut to what the request deadline leaves, or `deadline`, a `time.monotonic` instant, when
-        one is named (module docstring). With `bound_io`, `deadline` cuts the dial and each socket read and
-        write too, the commit included. It is for reads: a write whose commit the deadline cuts
-        may or may not have been stored.
+        the configured timeout, cut to what the request deadline leaves, or `deadline`, a
+        `time.monotonic` instant, when one is named (module docstring). With `bound_io`,
+        `deadline` cuts the dial and each socket read and write too, the commit included. It is
+        for reads: a write whose commit the deadline cuts may or may not have been stored.
 
         Raises:
             PoolTimeoutError: no connection freed up within the configured timeout.

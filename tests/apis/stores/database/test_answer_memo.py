@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+import time
 from contextlib import aclosing
 from typing import cast
 
@@ -11,6 +12,7 @@ from dfo_apis.stores.database import answer_memo
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreConnectionError
 from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from tests.apis.stores.database.conftest import RecordingConnection
 
 
@@ -25,6 +27,23 @@ def test_unconfigured_store_does_not_block_startup(monkeypatch):
                 await memo.get(("key",))
 
     asyncio.run(run())
+
+
+def test_an_answer_is_stored_after_the_request_that_started_it_has_ended(monkeypatch):
+    """The store cuts a borrow by the bound request deadline. The memo lifts that."""
+    conn = RecordingConnection(description=("locked",), fetchall_result=[(True,)])
+    pool = ConnectionPool(connect=lambda: cast(DBAPIConnection, conn), size=1)
+    monkeypatch.setattr(answer_memo, "_REQUEST_SECONDS", 5.0)
+    monkeypatch.setattr(answer_memo, "shared_pool", lambda: pool)
+    monkeypatch.setattr(answer_memo, "close_shared_pool", pool.close_all)
+
+    async def run():
+        async with aclosing(answer_memo.AnswerMemo()) as memo:
+            with request_deadline(time.monotonic() - 1):
+                await memo.put("key", b"value", question="q", datasets=())
+
+    asyncio.run(run())
+    assert conn.commits == 1
 
 
 def test_late_dials_cannot_write_or_starve_the_shared_pool(monkeypatch):

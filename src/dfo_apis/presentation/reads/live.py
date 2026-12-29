@@ -66,8 +66,8 @@ def build_live_frame_store(
 ) -> LiveFrames:
     """Build a frame store over the datasets pool and return it with its graph client and
     readers. Its pins spend from `allowances`, `None` for a door that never pins
-    (`LiveFrameStore`). Success registers one pool borrow for the caller to release. Failure closes that
-    borrow and any graph client already built.
+    (`LiveFrameStore`). Success registers one pool borrow for the caller to release. Failure
+    closes that borrow and any graph client already built.
     """
     connections = dataset_shared_pool()
     graph: OriginGraphClient | None = None

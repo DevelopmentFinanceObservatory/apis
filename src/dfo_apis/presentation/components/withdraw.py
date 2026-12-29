@@ -25,7 +25,8 @@ def release_withdrawal(
 ) -> bool:
     """Deliver an unacknowledged release and mark it delivered.
 
-    A release refused there stays unacknowledged for `recover_component_writes` to deliver.
+    A release that the request's deadline cuts stays unacknowledged for
+    `recover_component_writes` to deliver.
     """
     with presentation.transaction() as tx:
         pending = tx.fetch_one(
@@ -99,7 +100,6 @@ def withdraw_component(
     operator's `cause` takes over a withdrawal made for another one
     (`v2_components.raise_to_operator`). Any other cause leaves an earlier one as it is. The
     result is whether this call withdrew the component or took its withdrawal over.
-
 
     Raises:
         NoLongerDrawn: The component draws on none of `drawing`.
