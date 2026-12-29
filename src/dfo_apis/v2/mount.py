@@ -329,7 +329,7 @@ def build_v2_app(
     `DatasetsRuntime`, or over the live runtime built from `datasets_deps`. Building the search
     group with none of the three raises `RuntimeError`, so no app offers edits it cannot check.
 
-    `api_keys` verifies the API key a request carries (`api_keys.VerifyApiKey`). Omitted, it is
+    `api_keys` verifies the API key sent with a request (`api_keys.VerifyApiKey`). Omitted, it is
     the one the environment configures, and with none configured every key is refused.
 
     Route 2 serves the packaged document cut to the method and path pairs of the routes the app

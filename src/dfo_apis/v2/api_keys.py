@@ -5,8 +5,8 @@ The website issues and revokes every key, so it is the only holder of the key re
 HMAC of the prefix and the letters under a secret the two services share (`API_KEY_TAG_SECRETS`),
 so a made-up key is refused in process, with no call to the website.
 
-A key whose tag holds is looked up at the website by its SHA-256 hash (`HttpKeyIssuer`), which
-answers the key's id, its account and the account's own limits, or that it knows no such key. Both
+A key with a valid tag is looked up at the website by its SHA-256 hash (`HttpKeyIssuer`), which
+answers the key's id, its account and the account's limits, or that it knows no such key. Both
 answers are kept `FRESH_SECONDS`, so a revoked key stops working within that time. While the
 website cannot answer, a key it last confirmed within `OUTAGE_SECONDS` keeps working, and any other
 answers `503 upstream_unavailable`. A keyed request is never served as an anonymous one.
@@ -102,7 +102,7 @@ class KeyedAccount(BaseModel):
 
 
 class IssuerUnavailable(Exception):
-    """The website gave no usable answer for a key."""
+    """The website did not give a usable answer for a key."""
 
 
 class KeyIssuer(Protocol):
@@ -111,7 +111,7 @@ class KeyIssuer(Protocol):
         Blocks.
 
         Raises:
-            IssuerUnavailable: the website gave no usable answer.
+            IssuerUnavailable: the website did not give a usable answer.
         """
         ...
 
@@ -156,7 +156,7 @@ def key_hash(key: str) -> str:
 
 
 class HttpKeyIssuer:
-    """Ask the website for a key's account, proved by a Google ID token of this service's own
+    """Ask the website for a key's account, proved by a Google ID token of this service's
     account with the website's origin as its audience."""
 
     def __init__(
@@ -232,7 +232,7 @@ class ApiKeyVerifier:
         """The account of `key`, or `None` for a key that is malformed, forged or unknown.
 
         Raises:
-            IssuerUnavailable: the website gave no answer, and confirmed the key no more recently
+            IssuerUnavailable: the website did not answer, and confirmed the key no more recently
                 than `OUTAGE_SECONDS` ago.
         """
         if not tag_holds(key, self.secrets):
@@ -342,7 +342,7 @@ class VerifyApiKey:
 
 
 def presented_key(request: Request) -> KeyedAccount | None:
-    """The account of the key `request` carries, or `None` when it carries none.
+    """The account of the key sent with `request`, or `None` when it has no key.
 
     Raises:
         ProblemError: the refusal `VerifyApiKey` kept: `401 invalid_api_key`, `400
