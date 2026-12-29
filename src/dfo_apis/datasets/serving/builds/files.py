@@ -51,6 +51,8 @@ import io
 import itertools
 import json
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -62,7 +64,7 @@ from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, UnitCell
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis, unit_words
-from dfo_apis.stores.artifacts.named import NamedObjects
+from dfo_apis.stores.artifacts.named import NamedObjects, ObjectSink
 from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -90,6 +92,7 @@ from dfo_data_tools.materialise.output.reshape import (
 from dfo_data_tools.materialise.output.unit_cells import unit_cell_text
 from dfo_data_tools.materialise.reads.enrichment import PARTY_KIND_FIELD, is_party_role
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
+from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
@@ -527,19 +530,44 @@ def write_version_files(
 ) -> Mapping[FileFormat, RecordedFile]:
     """Write every file of the frame `frame_chunks` yields (`FILE_NAMES`), or its `formats` files
     only, under the attempt's prefix, through `grant`, which registered `attempt_names`, and return
-    each file's object name, size and SHA-256. A cancelled `progress` stops the writes between files
-    (`MaterialisationCancelled`)."""
+    each file's object name, size and SHA-256.
+
+    The files are encoded one after another, each into its open sink, and then every sink is
+    closed at the same time on its own thread, which sends the file. A file past the sink's
+    one-request size sends its full chunks while it is encoded. No more than four sinks are open,
+    and each holds less than one upload chunk (`stores.artifacts.named`): under 64 MiB in all,
+    and as much again for the request bodies of the sends.
+
+    A cancelled `progress` stops the write between files and before the sends
+    (`MaterialisationCancelled`). It and any failure to encode drop every file. Once the sends
+    start each runs to its end, and then the first failure in file order is raised; the files
+    that were stored are orphans. The phases `encode_files` and `send_files` time the two parts."""
     prefix = attempt_prefix(version_id=version_id, job_id=job_id, attempt=attempt)
     files: dict[FileFormat, RecordedFile] = {}
-    for file_format, write in _WRITERS.items():
-        if formats is not None and file_format not in formats:
-            continue
-        if files and progress is not None:
+    uploads: list[AbstractContextManager[ObjectSink]] = []
+    with ExitStack() as opened:
+        with phase("encode_files"):
+            for file_format, write in _WRITERS.items():
+                if formats is not None and file_format not in formats:
+                    continue
+                if files and progress is not None:
+                    progress.raise_if_cancelled()
+                name = prefix + FILE_NAMES[file_format]
+                upload = objects.create(name, grant=grant, content_type=MEDIA_TYPES[file_format])
+                written = write(frame_chunks(), enrichment, opened.enter_context(upload))
+                uploads.append(upload)
+                files[file_format] = _recorded(name, written)
+        if progress is not None:
             progress.raise_if_cancelled()
-        name = prefix + FILE_NAMES[file_format]
-        with objects.create(name, grant=grant, content_type=MEDIA_TYPES[file_format]) as sink:
-            written = write(frame_chunks(), enrichment, sink)
-        files[file_format] = _recorded(name, written)
+        # From here each upload is closed by its own send.
+        opened.pop_all()
+    with (
+        phase("send_files"),
+        ThreadPoolExecutor(max_workers=len(_WRITERS), thread_name_prefix="send-files") as pool,
+    ):
+        sends = [pool.submit(upload.__exit__, None, None, None) for upload in uploads]
+    for send in sends:
+        send.result()
     return files
 
 

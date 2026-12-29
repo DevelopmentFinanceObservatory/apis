@@ -4,9 +4,16 @@ A v2 build writes its files under names that include the job id and the attempt 
 (`dfo_apis.datasets.serving.builds.files`), so no attempt overwrites another's bytes, and its
 version row records the names. `NamedObjects` is that write: `create` opens a sink for one
 new object, uploads it on a clean exit with `if_generation_match=0`, and raises
-`ObjectNameTaken` when the name already has an object. A block that raises uploads nothing.
+`ObjectNameTaken` when the name already has an object. A block that raises stores nothing.
 GCS checks the precondition when the upload finalises, so a tombstone written while an upload
 runs makes it fail too.
+
+An object of up to `_ONE_REQUEST_BYTES` is held in memory and sent in one request on the exit; a
+larger one streams through a resumable upload in chunks of `_CHUNK_BYTES`, the last sent on the
+exit. An open sink holds less than one chunk between writes, and its exit a second copy of that
+as the request body. The client sends a one-request upload again when its response is lost, and
+the repeat meets the object the first send stored: a refusal whose stored object has the size and
+CRC32C sent, and is no tombstone, is that object, and the create succeeds.
 
 Every create and copy names a `WriteGrant`, which only `write_grants.register` issues, and the
 store refuses a name or a bucket tier the grant does not list (`write_grants.WriteNotGranted`),
@@ -37,10 +44,13 @@ artefact inventory.
 
 from __future__ import annotations
 
+import base64
+import io
 from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
 from typing import BinaryIO, Protocol, cast
 
+import google_crc32c
 from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage
 from google.cloud.storage import fileio
@@ -50,6 +60,8 @@ from dfo_apis.stores.database.write_grants import WriteGrant, WriteNotGranted
 
 # The chunk size of a resumable upload, a multiple of GCS's required 256 KiB.
 _CHUNK_BYTES = 16 * 1024 * 1024
+# The largest object the storage client sends in one request.
+_ONE_REQUEST_BYTES = 8 * 1024 * 1024
 # The least a ranged read downloads at once.
 _READ_CHUNK_BYTES = 1024 * 1024
 # The custom metadata key that marks a tombstone, a withdrawn version's placeholder object.
@@ -145,10 +157,62 @@ class NamedDeletes(Protocol):
         ...
 
 
+class _Upload:
+    """The sink of one create-only upload of `blob`: it holds the first `_ONE_REQUEST_BYTES`
+    written, and opens a resumable upload once a write passes them."""
+
+    def __init__(self, blob: storage.Blob, *, content_type: str) -> None:
+        self._blob = blob
+        self._content_type = content_type
+        self._held = io.BytesIO()
+        self._writer: fileio.BlobWriter | None = None
+
+    def write(self, data: bytes, /) -> int:
+        if self._writer is None:
+            if self._held.tell() + len(data) <= _ONE_REQUEST_BYTES:
+                return self._held.write(data)
+            self._writer = cast(
+                "fileio.BlobWriter",
+                self._blob.open(
+                    "wb",
+                    chunk_size=_CHUNK_BYTES,
+                    ignore_flush=True,
+                    content_type=self._content_type,
+                    if_generation_match=0,
+                ),
+            )
+            self._writer.write(self._held.getvalue())
+            self._held = io.BytesIO()
+        self._writer.write(data)
+        return len(data)
+
+    def finish(self) -> None:
+        """Send what is not sent yet, which stores the object."""
+        if self._writer is not None:
+            self._writer.close()
+            return
+        self._blob.upload_from_string(
+            self._held.getvalue(), content_type=self._content_type, if_generation_match=0
+        )
+
+    def terminate(self) -> None:
+        """Drop the upload, which stores nothing under the name."""
+        if self._writer is not None:
+            self._writer.terminate()
+
+    def stored_as(self, found: storage.Blob | None) -> bool:
+        """Whether `found`, the object under the name after a refusal, is what an earlier send of
+        this one-request upload stored. A streamed upload's is not checked."""
+        if self._writer is not None or found is None or _is_tombstone(found):
+            return False
+        data = self._held.getvalue()
+        crc32c = base64.b64encode(google_crc32c.Checksum(data).digest()).decode("ascii")
+        return found.size == len(data) and found.crc32c == crc32c
+
+
 class GcsNamedObjects:
     """`NamedObjects`, `NamedReads` and `NamedDeletes` on one GCS bucket, the bucket of `tier`.
-    Each object streams through a resumable upload, so no more than one chunk is buffered. With
-    no `tier` the bucket does not take a create."""
+    With no `tier` the bucket does not take a create."""
 
     def __init__(self, *, client: storage.Client, bucket: str, tier: str | None = None) -> None:
         self._client = client
@@ -173,30 +237,22 @@ class GcsNamedObjects:
                 version_id=grant.version_id, tier=self._bucket, object_name=object_name
             )
         grant.require(object_name, tier=self._tier)
-        blob = self._client.bucket(self._bucket).blob(object_name)
-        writer = cast(
-            "fileio.BlobWriter",
-            blob.open(
-                "wb",
-                chunk_size=_CHUNK_BYTES,
-                ignore_flush=True,
-                content_type=content_type,
-                if_generation_match=0,
-            ),
-        )
+        bucket = self._client.bucket(self._bucket)
+        upload = _Upload(bucket.blob(object_name), content_type=content_type)
         try:
-            yield writer
+            yield upload
         except BaseException as exc:
-            # Terminating a resumable upload stores nothing under the name.
-            writer.terminate()
+            upload.terminate()
             if _precondition_failed(exc):
                 raise ObjectNameTaken(bucket=self._bucket, object_name=object_name) from exc
             raise
         try:
-            writer.close()
+            upload.finish()
         except (PreconditionFailed, InvalidResponse) as exc:
             if not _precondition_failed(exc):
                 raise
+            if upload.stored_as(bucket.get_blob(object_name)):
+                return
             raise ObjectNameTaken(bucket=self._bucket, object_name=object_name) from exc
 
     def exists(self, object_name: str) -> bool:

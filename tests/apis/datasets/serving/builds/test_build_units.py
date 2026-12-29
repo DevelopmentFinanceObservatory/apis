@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import hashlib
 import io
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -32,8 +34,14 @@ from dfo_apis.datasets.serving.builds.build import (
 )
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, attempt_names, write_version_files
 from dfo_apis.datasets.serving.operations.jobs import Job
-from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing, ObjectNameTaken
+from dfo_apis.stores.artifacts.named import (
+    GcsNamedObjects,
+    ObjectMissing,
+    ObjectNameTaken,
+    ObjectSink,
+)
 from dfo_apis.stores.database.version_id import base_version_id
+from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.v2.codes import error_body, stored_problem
 from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -43,7 +51,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
-from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
+from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
 from dfo_data_tools.materialise.vocabulary.window import RecordedRead, RequestedWindow
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from tests.apis.datasets._frame_chunks import frame_chunks_of
@@ -99,6 +107,93 @@ class TestVersionId:
     def test_a_malformed_input_is_refused(self, dataset, digest):
         with pytest.raises(ValueError):
             base_version_id(dataset_id=dataset, rows_sha256=digest)
+
+
+class _HookedSends:
+    """`GcsNamedObjects` that calls `on_send` with a file's name as its sink closes, before the
+    object is stored."""
+
+    def __init__(self, client: FakeGCSClient, on_send: Callable[[str], object]) -> None:
+        self._inner = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
+        self._on_send = on_send
+
+    @property
+    def bucket(self) -> str:
+        return self._inner.bucket
+
+    @contextmanager
+    def create(
+        self, object_name: str, *, grant: WriteGrant, content_type: str
+    ) -> Generator[ObjectSink]:
+        with self._inner.create(object_name, grant=grant, content_type=content_type) as sink:
+            yield sink
+            self._on_send(object_name.rsplit("/", 1)[1])
+
+
+def _write_attempt(objects, chunks=None, progress=None):
+    names = attempt_names(version_id="cv_" + "a" * 32, job_id="job_1", attempt=1)
+    return write_version_files(
+        chunks or frame_chunks_of(_COLUMNS, [_ROWS]),
+        version_id="cv_" + "a" * 32,
+        job_id="job_1",
+        attempt=1,
+        objects=objects,
+        grant=grant_for(objects, *names),
+        enrichment=CsvEnrichment(fields={}, code_index=get_index()),
+        progress=progress,
+    )
+
+
+class TestSends:
+    def test_the_four_files_are_sent_at_the_same_time(self):
+        client = FakeGCSClient()
+        # Each send waits for the other three, so sends in turn break the barrier.
+        all_sending = threading.Barrier(4, timeout=5)
+
+        files = _write_attempt(_HookedSends(client, lambda _name: all_sending.wait()))
+
+        assert set(client.bucket("working").objects) == {f.object_name for f in files.values()}
+
+    def test_the_first_failure_in_file_order_is_raised_once_every_send_ended(self):
+        client = FakeGCSClient()
+        codes_failed, data_failed = threading.Event(), threading.Event()
+
+        def on_send(name: str) -> None:
+            if name == "codes.json":
+                codes_failed.set()
+                raise RuntimeError(name)
+            if name == "data.parquet":
+                assert codes_failed.wait(5)
+                data_failed.set()
+                raise RuntimeError(name)
+            if name == "data.csv":
+                assert data_failed.wait(5)
+
+        with pytest.raises(RuntimeError, match=r"data\.parquet"):
+            _write_attempt(_HookedSends(client, on_send))
+
+        stored = {name.rsplit("/", 1)[1] for name in client.bucket("working").objects}
+        assert stored == {"canonical.parquet", "data.csv"}
+
+    @pytest.mark.parametrize("cancelled_in_file", [2, 4])
+    def test_a_cancelled_progress_sends_nothing(self, cancelled_in_file):
+        client = FakeGCSClient()
+        progress = RowProgress()
+        chunks = frame_chunks_of(_COLUMNS, [_ROWS])
+        encoded = 0
+
+        def cancelling():
+            nonlocal encoded
+            encoded += 1
+            if encoded == cancelled_in_file:
+                progress.cancel()
+            return chunks()
+
+        with pytest.raises(MaterialisationCancelled):
+            _write_attempt(_HookedSends(client, lambda _name: None), cancelling, progress)
+
+        assert encoded == cancelled_in_file
+        assert client.bucket("working").objects == {}
 
 
 class TestFiles:

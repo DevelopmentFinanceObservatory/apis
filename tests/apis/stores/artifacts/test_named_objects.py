@@ -2,6 +2,7 @@
 finalisation is `ObjectNameTaken`, a tombstone takes a name for good, and every read treats a
 tombstone as no object."""
 
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -9,10 +10,12 @@ from google.cloud.storage.exceptions import InvalidResponse
 
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.database.write_grants import WriteGrant, WriteNotGranted
-from tests.apis.stores.artifacts.conftest import FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSBlob, FakeGCSClient
 
 _NAME = "cv_" + "a" * 32 + "/job_1.1/data.csv"
 _GRANT = WriteGrant(version_id=_NAME.split("/")[0], tier="working", names=frozenset({_NAME}))
+# The most the storage client sends in one request.
+_ONE_REQUEST = 8 * 1024 * 1024
 
 
 def _objects(tier: str | None = "working") -> tuple[FakeGCSClient, GcsNamedObjects]:
@@ -45,7 +48,7 @@ def test_a_create_outside_its_grant_opens_nothing(tier, grant):
     assert client.bucket("working").objects == {}
 
 
-def test_a_412_at_finalisation_is_the_name_taken():
+def test_a_412_at_finalisation_of_a_streamed_upload_is_the_name_taken():
     client, objects = _objects()
     response = SimpleNamespace(status_code=412, headers={}, content=b"")
     client.bucket("working").raise_on_next_upload = InvalidResponse(response, "precondition")
@@ -54,7 +57,56 @@ def test_a_412_at_finalisation_is_the_name_taken():
         pytest.raises(ObjectNameTaken),
         objects.create(_NAME, grant=_GRANT, content_type="text/csv") as sink,
     ):
-        sink.write(b"bytes")
+        sink.write(bytes(_ONE_REQUEST + 1))
+
+
+@pytest.mark.parametrize(("extra", "streamed"), [(0, False), (1, True)])
+def test_an_object_past_8_mib_streams_and_a_smaller_one_is_one_request(extra, streamed):
+    client, objects = _objects()
+    parts = [b"a" * (_ONE_REQUEST - 1), b"b", b"c" * extra]
+
+    with objects.create(_NAME, grant=_GRANT, content_type="text/csv") as sink:
+        for part in parts:
+            sink.write(part)
+
+    bucket = client.bucket("working")
+    assert (bucket.last_writer is not None) is streamed
+    assert bucket.objects[_NAME] == b"".join(parts)
+
+
+@pytest.mark.parametrize(
+    ("data", "meanwhile", "taken"),
+    [
+        pytest.param(b"bytes", None, False, id="own-object"),
+        pytest.param(b"bytes", b"other", True, id="same-size-other-bytes"),
+        # A tombstone has the size and the checksum of an empty file.
+        pytest.param(b"", "tombstone", True, id="tombstone"),
+    ],
+)
+def test_a_send_repeated_after_a_lost_response_meets_its_own_object(
+    monkeypatch, data, meanwhile, taken
+):
+    client, objects = _objects()
+    send = FakeGCSBlob.upload_from_string
+
+    def sent_twice(blob, *args, **kwargs):
+        monkeypatch.setattr(FakeGCSBlob, "upload_from_string", send)
+        send(blob, *args, **kwargs)
+        if meanwhile == "tombstone":
+            objects.tombstone(_NAME)
+        elif meanwhile is not None:
+            client.bucket("working")._land(_NAME, meanwhile)
+        send(blob, *args, **kwargs)
+
+    monkeypatch.setattr(FakeGCSBlob, "upload_from_string", sent_twice)
+
+    with (
+        pytest.raises(ObjectNameTaken) if taken else nullcontext(),
+        objects.create(_NAME, grant=_GRANT, content_type="text/csv") as sink,
+    ):
+        sink.write(data)
+
+    assert len(client.bucket("working").upload_log) == (2 if taken else 1)
 
 
 def test_a_tombstone_written_mid_upload_fails_the_upload_and_stays():
