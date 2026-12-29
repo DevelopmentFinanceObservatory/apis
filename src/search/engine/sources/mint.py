@@ -247,13 +247,10 @@ def mint_sources(
 
 
 def with_offers(origin: PartOrigin, rows: Sequence[MintedSource]) -> PartOrigin:
-    (
-        """Add the `spec_id` from each row to `origin.offers`, skipping the origin's row and
+    """Add the `spec_id` from each row to `origin.offers`, skipping the origin's row and
     rows without an ID. Append prior offers and cap the result at `MAX_ORIGIN_OFFERS` so a
     posted row keeps its origin (`wire.keeps_origin`). An earlier offer can survive a
     `mint_failed` row because the failed row has no ID."""
-        ""
-    )
     own = identity_spec_id(origin.identity)
     minted = [row.spec_id for row in rows if row.spec_id is not None and row.spec_id != own]
     offers = list(dict.fromkeys([*minted, *origin.offers]))[:MAX_ORIGIN_OFFERS]

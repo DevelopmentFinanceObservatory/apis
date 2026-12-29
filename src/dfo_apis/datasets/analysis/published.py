@@ -396,8 +396,7 @@ def record_published_frame(
 
     A `recipe` goes to `recipe_store` after the version is verified, whether this call or an
     earlier one recorded it, with `run_warnings`, the warnings the analysis runner's run raised
-    (`RecipeStore.write_recipe`). It does not take any part in the body comparison. The caller refuses a
-    `recipe` with no `recipe_store` before it stores anything (`PublishRecipeStoreMissing`). A
+    (`RecipeStore.write_recipe`). It does not take any part in the body comparison. A
     `recipe` the store refuses (`RecipeStore.write_refusal`) raises `RecipeFormRefused` once the
     inventory rows are written and before anything else is recorded, so a refused publish
     does not leave any version behind and its stored objects inventoried, which the sweep counts: one
@@ -414,7 +413,12 @@ def record_published_frame(
     `PublishLineageDiverge` at `/steps` before anything is linked, and a publish without steps
     leaves recorded steps as they are. `enrichment` reads the labels the record names. `None`
     reads none.
+
+    Raises:
+        ValueError: `recipe` is given with no `recipe_store`, before anything is written.
     """
+    if recipe is not None and recipe_store is None:
+        raise ValueError("a recipe needs a recipe_store to be written to")
     spec_id, content_version = stored.spec_id, stored.content_version
     canonical, frame_file = stored.canonical, stored.frame_file
     published_frame_sha256 = stored.facts.frame_sha256

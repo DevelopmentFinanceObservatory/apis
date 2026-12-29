@@ -314,7 +314,7 @@ def _close_datasets_clients() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def _pin_request_day(request: pytest.FixtureRequest) -> Iterator[None]:
     """Pin the day each search request runs on (`core._resolve_pipeline_events`), which the
-    response cache and part memo keys hold, in every offline test. A test that sends one
+    response cache keys hold, in every offline test. A test that sends one
     request twice then keys both under one day when it runs across midnight UTC. A run that
     never imported the engine reads no day, and installs without the engine extras cannot
     import it."""

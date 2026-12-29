@@ -151,13 +151,10 @@ async def listed_sources(
     deadline: float,
     timed_out: bool = False,
 ) -> Resolution:
-    (
-        """`response` with its sources (`response_with_sources`), listed off the event loop and
+    """`response` with its sources (`response_with_sources`), listed off the event loop and
     bounded by `deadline`, the request's monotonic deadline. A run that timed out, a
     deadline already passed and a listing still running at the deadline leave `response`
     unchanged, its parts listing none, since no work runs past the request's deadline."""
-        ""
-    )
     if timed_out or time.monotonic() >= deadline:
         return response
     try:
@@ -571,15 +568,12 @@ def sources_of(
     echo: QueryEcho,
     coverage: CoverageSnapshot,
 ) -> list[PartSource]:
-    (
-        """The `sources` of the part at `index` among `parts`, minted from its origin in
+    """The `sources` of the part at `index` among `parts`, minted from its origin in
     `readings` against `coverage`, with each request echoing `echo`'s query (`_sources`). A
     trailing provenance facet_options event rebuilds a part's list through it once the
     part's Spec has those options (`enrichment._with_part_sources`). Any exception while
     listing, a request breaking the door's bounds included, is logged with the part's index
     and its origin's spec_id, and the part lists none; the answer stands."""
-        ""
-    )
     if len(readings) != len(parts):
         raise ValueError(f"{len(readings)} readings for {len(parts)} parts")
     raw_query = echo.raw_query

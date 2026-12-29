@@ -102,11 +102,6 @@ def route_keys(router: APIRouter) -> frozenset[RouteKey]:
     )
 
 
-def route_registry_endpoints(router: APIRouter, endpoint: str) -> dict[RouteKey, str]:
-    """Map every route on `router` to the one code registry `endpoint` its door serves."""
-    return dict.fromkeys(route_keys(router), endpoint)
-
-
 def path_registry_endpoints(router: APIRouter, endpoints: Mapping[str, str]) -> dict[RouteKey, str]:
     """Map every method `router` declares on each path of `endpoints` to that path's code
     registry endpoint, so a method added to a path is bound with it.
