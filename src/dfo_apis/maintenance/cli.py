@@ -341,9 +341,9 @@ have a `Replayable` recipe, how many of those decompile, and the reasons of the 
 the settings `sweep` reads and the graph release settings.
 
 `admin migrate-pins [--dry-run] [--accept-shortfall CODE]...
-[--accept-blocked DATASET_ID@VERSION_ID=REASON]...` runs by hand, once, when
-Presentation switches to v2 ids, after `admin load-id-map`. It
-keeps each version record with live `pin` or `presentation_draft` references as a v2
+[--accept-blocked DATASET_ID@VERSION_ID=REASON]...` runs by hand when
+Presentation switches to v2 ids, after `admin load-id-map`, and again for the pins v1 makes
+after that. It keeps each version record with live `pin` or `presentation_draft` references as a v2
 version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
 the pinned rows to the working bucket under `{cv}/kept/{sha}/`, then in one transaction per
 pin the unkept version row with a file job for its xlsx and its bundle and a
@@ -1719,7 +1719,7 @@ def build_parser() -> argparse.ArgumentParser:
     migrate_pins = admin_tasks.add_parser(
         "migrate-pins",
         help="keep every live pin as a v2 version in place, with a hold and a pinned map row; "
-        "run once, when Presentation switches to v2 ids",
+        "run when Presentation switches to v2 ids, and again for the pins v1 makes after that",
     )
     migrate_pins.add_argument("--dry-run", action="store_true")
     migrate_pins.add_argument(
