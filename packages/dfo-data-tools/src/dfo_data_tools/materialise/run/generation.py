@@ -1591,8 +1591,8 @@ def _rows_by_member(
     mask: pa.BooleanArray | None = None,
 ) -> dict[int, pa.RecordBatch]:
     """Each of `members`' rows that `mask` keeps, every row with no mask, in the order `rows`
-    has them. `owners` names each row's member. Each member has its own copy, so its memory is
-    free once it is built and does not wait for the other members."""
+    has them. `owners` names each row's member. Each member has its own copy, so holding one
+    member's rows keeps no other member's in memory."""
     if mask is not None:
         rows, owners = rows.filter(mask), owners.filter(mask)
     by_member = array_kernel("array_sort_indices", owners)

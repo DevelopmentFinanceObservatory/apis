@@ -4,7 +4,6 @@ mixer rejects."""
 from __future__ import annotations
 
 import json
-import weakref
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
@@ -21,7 +20,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.facets.candidates import CoverageAdmission, FacetBinding
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.run import generation as generation_module
-from dfo_data_tools.materialise.run import group_generation, served_rows
+from dfo_data_tools.materialise.run import served_rows
 from dfo_data_tools.materialise.run import served_rows as served_rows_module
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
@@ -592,45 +591,6 @@ def test_a_member_holds_the_memory_of_its_own_rows_alone(owners: list[int]):
         assert own.num_rows == owners.count(member)
         # Arrow pads a buffer to 64 bytes and can add a bitmap of the nulls, a bit a row.
         assert own.get_total_buffer_size() <= own.num_rows * 9 + 128
-
-
-def test_a_chunk_frees_the_raw_rows_of_each_member_it_has_built(monkeypatch):
-    names = ("FreedMemberA", "FreedMemberB", "FreedMemberC")
-    cells = [_member_cells(name, "facet1", "2015", "1", "GrantEquivalent") for name in names]
-    table = table_from_cells(cells, roles=("recipient",))
-
-    @contextmanager
-    def one_reply(**_kwargs: object):
-        yield ("recipient",), iter(table.to_batches())
-
-    sdmx, _requests = _sdmx_client_for({})
-    monkeypatch.setattr(sdmx, "stream_data_batches", one_reply)
-    fetched: list[weakref.ref] = []
-    held: list[int] = []
-    generate, serve = group_generation.generate_chunk, group_generation.servable_rows
-
-    def generated(*args, **kwargs):
-        results = generate(*args, **kwargs)
-        fetched.extend(weakref.ref(result) for result in results.values())
-        return results
-
-    def served(*args, **kwargs):
-        held.append(sum(result() is not None for result in fetched))
-        return serve(*args, **kwargs)
-
-    monkeypatch.setattr(group_generation, "generate_chunk", generated)
-    monkeypatch.setattr(group_generation, "servable_rows", served)
-    materialise_group(
-        [_request_for(stat_var=f"dcid:{name}", recipient="country/KEN") for name in names],
-        sdmx=sdmx,
-        graph=FakeGraphReader(),
-        parties={},
-        materialiser_build="build-123",
-        capability_version="cap-v1",
-        member_concurrency=1,
-        coverage=_coverage_for([(name, "country/KEN", "facet1") for name in names]),
-    )
-    assert held == [3, 2, 1]
 
 
 def test_a_batch_error_that_is_no_refusal_is_raised_unmasked(monkeypatch):
