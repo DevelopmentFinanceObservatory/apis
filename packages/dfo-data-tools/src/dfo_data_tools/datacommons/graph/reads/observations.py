@@ -3,28 +3,21 @@ from __future__ import annotations
 import logging
 import math
 import threading
-import time
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from functools import partial
 from typing import Final
 
 import cachetools
 import httpx
 
-from dfo_data_tools.datacommons.graph.errors import ReadErrorFactory
 from dfo_data_tools.datacommons.graph.reads.caches import CacheCounters, stamped_cache
 from dfo_data_tools.datacommons.graph.request_facets import request_facets
-from dfo_data_tools.datacommons.graph.transport import (
-    DEADLINE_EXCEEDED_DETAIL,
-    FrontDoorRefused,
-    GraphTransport,
-)
+from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused, GraphTransport
 from dfo_data_tools.datacommons.graph.wire.facets import Facet, parse_ordered_facets
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.executor import submit_with_context
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -37,9 +30,36 @@ _DATED_PART_ENTITIES: Final = 500
 _DATED_MAX_PARTS: Final = 4
 """The most requests one dated POST read is cut into."""
 
-_DATED_PARTS: Final = ThreadPoolExecutor(max_workers=16, thread_name_prefix="graph-observations")
-"""Runs the requests of every client's cut reads, so that no more than 16 of them are in flight in
-the process. A request submits nothing to this pool, so its workers cannot wait on each other."""
+_DATED_REQUESTS: Final = 16
+"""The most requests of cut reads in flight at once, process-wide, across every client."""
+
+
+class _FreeRequests:
+    """How many more requests of cut reads can be sent now. Nothing waits for one."""
+
+    def __init__(self, count: int) -> None:
+        self._count = count
+        self._lock = threading.Lock()
+
+    def take(self, count: int) -> bool:
+        """Take `count`, or none and answer `False` where fewer are free."""
+        with self._lock:
+            if self._count < count:
+                return False
+            self._count -= count
+            return True
+
+    def give_back(self, _ended: Future[dict]) -> None:
+        """Give back the one of a request that ended."""
+        with self._lock:
+            self._count += 1
+
+
+_free_requests: Final = _FreeRequests(_DATED_REQUESTS)
+_DATED_PARTS: Final = ThreadPoolExecutor(
+    max_workers=_DATED_REQUESTS, thread_name_prefix="graph-observations"
+)
+"""Runs the requests of cut reads. `_free_requests` admits no more than it has threads."""
 
 
 class ObservationReads:
@@ -57,13 +77,11 @@ class ObservationReads:
         obs_cache_size: int,
         observation_get_url_budget_bytes: int | None,
         entities_with_data_variable_chunk_size: int,
-        deadline_error_cls: ReadErrorFactory,
     ) -> None:
         self._transport = transport
         self._generation = generation
         self._cache_lock = cache_lock
         self._entities_with_data_variable_chunk_size = entities_with_data_variable_chunk_size
-        self._deadline_error_cls = deadline_error_cls
         self._observation_get_url_budget_bytes = observation_get_url_budget_bytes
         self._obs_cache: (
             cachetools.TLRUCache[tuple[str, str, str, bool, tuple[str, ...] | None], list[Facet]]
@@ -237,8 +255,9 @@ class ObservationReads:
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
         """Read facets for every pair, uncached, with blocks sharing a `facet_id` merged. A dated
-        POST read of many entities goes as `_read_dated_parts`, unless it is to go `whole`. One
-        with `max_bytes` goes whole, so that the cap judges one reply."""
+        POST read of many entities goes as `_read_dated_parts`, unless it is to go `whole` or too
+        few requests are free, since a read never waits for one. One with `max_bytes` goes whole,
+        so that the cap judges one reply."""
         read = partial(
             self._read_observations,
             stat_vars,
@@ -249,8 +268,10 @@ class ObservationReads:
             domains=domains,
         )
         whole = whole or max_bytes is not None or self._observation_get_url_budget_bytes is not None
-        if with_dates and not whole and len(entities) > _DATED_PART_ENTITIES:
-            body = self._read_dated_parts(read, entities, deadline=bounded_deadline(deadline))
+        cut = with_dates and not whole and len(entities) > _DATED_PART_ENTITIES
+        parts = _entity_parts(entities) if cut else []
+        if parts and _free_requests.take(len(parts)):
+            body = self._read_dated_parts(read, parts)
         else:
             body = read(entities)
         top_facets_map: dict = body.get("facets", {})
@@ -271,33 +292,23 @@ class ObservationReads:
         }
 
     def _read_dated_parts(
-        self,
-        read: Callable[[Sequence[str]], dict],
-        entities: Sequence[str],
-        *,
-        deadline: float | None,
+        self, read: Callable[[Sequence[str]], dict], parts: Sequence[Sequence[str]]
     ) -> dict:
-        """The body `read` gives for `entities`, from up to `_DATED_MAX_PARTS` requests run side
-        by side on `_DATED_PARTS`. The absolute `deadline` bounds the wait for them, as it bounds
-        each in `read`. The first part to fail fails the read at once: the parts still queued are
-        cancelled, and those running are left to finish unread.
+        """The body `read` gives for the entities of `parts`, from one request a part, run side by
+        side. The caller took a free request for each, and each gives its own back as it ends.
+        Each follows `read`'s absolute deadline. The first part to fail fails the read at once,
+        and the parts still running are left to finish unread.
 
         The mixer states every block per variable and entity, so the parts' `byEntity` entries
         join unchanged. The `facets` map alone spans entities. A facet id leaves the
         provenance out of its hash, so two provenances can share one, and a reply names one of
         them for all its entities. Here the first part that has the id names it.
         """
-        parts = _entity_parts(entities)
         reads = [submit_with_context(_DATED_PARTS, read, part) for part in parts]
-        timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
-        try:
-            for done in as_completed(reads, timeout=timeout):
-                done.result()
-        except TimeoutError as exc:
-            raise self._deadline_error_cls(DEADLINE_EXCEEDED_DETAIL) from exc
-        finally:
-            for each in reads:
-                each.cancel()
+        for each in reads:
+            each.add_done_callback(_free_requests.give_back)
+        for done in as_completed(reads):
+            done.result()
         return _merge_parts([each.result() for each in reads])
 
     def _read_observations(

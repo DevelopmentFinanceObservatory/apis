@@ -820,39 +820,44 @@ def test_a_refused_part_fails_the_dated_read_before_the_others_answer():
     assert (failed.value.upstream_status, took < 4) == (400, True)
 
 
-def test_cut_reads_share_sixteen_requests_in_flight_and_a_queued_one_keeps_its_deadline():
-    """Four reads fill the pool, so a fifth has no request in flight until one of them ends."""
+def test_a_read_goes_whole_while_sixteen_requests_of_cut_reads_are_in_flight():
+    """Four cut reads take every free request. The next read is one request, sent at once, and is
+    cut again when the four have ended, one of them by a failure."""
     lock = threading.Lock()
-    in_flight = peak = 0
+    sizes: list[int] = []
     full, release = threading.Event(), threading.Event()
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal in_flight, peak
         payload = json.loads(request.content)
-        with lock:
-            in_flight += 1
-            peak = max(peak, in_flight)
-            if in_flight == 16:
-                full.set()
-        assert release.wait(5)
-        with lock:
-            in_flight -= 1
         entities = payload["entity"]["dcids"]
+        with lock:
+            sizes.append(len(entities))
+            if len(sizes) == 16:
+                full.set()
+        if len(entities) == 500:
+            assert release.wait(5)
+        if "refused/0" in entities:
+            return httpx.Response(400)
         return httpx.Response(200, json=_answer(["A"], entities, payload["select"]))
 
     client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler))
 
-    def read(deadline: float | None = None) -> dict:
-        return client.observation_facets_batch(
-            ["A"], [f"place/{n}" for n in range(2_000)], needs_dates=True, deadline=deadline
-        )
+    def read(prefix: str = "place") -> dict:
+        places = [f"{prefix}/{n}" for n in range(2_000)]
+        return client.observation_facets_batch(["A"], places, needs_dates=True)
 
     with ThreadPoolExecutor(max_workers=4) as callers:
-        filling = [callers.submit(read) for _ in range(4)]
+        filling = [callers.submit(read, prefix) for prefix in ("a", "b", "c", "refused")]
         assert full.wait(5)
-        with pytest.raises(GraphDeadlineExceededError):
-            read(time.monotonic() + 0.05)
+        assert len(read()["A"]) == 2_000
+        assert sizes == [500] * 16 + [2_000]
         release.set()
+        assert isinstance(filling.pop().exception(), GraphReadError)
         assert all(len(each.result()["A"]) == 2_000 for each in filling)
 
-    assert peak == 16
+    # The refused read left its other parts running.
+    until = time.monotonic() + 5
+    while observations._free_requests._count < 16 and time.monotonic() < until:
+        time.sleep(0.01)
+    read("later")
+    assert sizes[17:] == [500] * 4
