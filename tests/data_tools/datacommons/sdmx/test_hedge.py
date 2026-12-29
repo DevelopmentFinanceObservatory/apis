@@ -3,8 +3,10 @@ gets at most one duplicate."""
 
 from __future__ import annotations
 
+import gc
 import threading
 import time
+import weakref
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -24,6 +26,7 @@ from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError
 from dfo_data_tools.datacommons.sdmx.hedge import (
     HEDGE_LOSER_CAP,
     HEDGE_SLOTS,
+    HedgedSender,
     close_sent_response,
     race_sends,
 )
@@ -291,6 +294,43 @@ def test_a_read_whose_two_sends_fail_raises_the_first_requests_error():
         _value(client, "V0")
     assert excinfo.value.upstream_status == 500
     assert requests["sent"] == 2
+
+
+@pytest.mark.parametrize("sends", [1, 2])
+def test_a_failed_send_is_freed_without_a_garbage_collection(sends):
+    """The request fails at once and alone, or after its duplicate has failed."""
+    sender = HedgedSender(
+        hedge_after=_HEDGE_AFTER, timeout=5, requests=concurrency.ActiveRequests(lambda: None)
+    )
+    slot = concurrency.TotalSlot(threading.BoundedSemaphore(1)).lease()
+
+    def failed_send() -> weakref.ref:
+        duplicate_failed = threading.Event()
+        threads: list[threading.Thread] = []
+
+        def send(_timeout: float) -> httpx.Response:
+            threads.append(threading.current_thread())
+            if len(threads) == 2:
+                duplicate_failed.set()
+            elif sends == 2:
+                assert duplicate_failed.wait(timeout=5)
+            raise httpx.ConnectError("failed")
+
+        try:
+            with sender.send(send, timeout=5, guard=None, slot=slot):
+                pytest.fail("the send did not fail")
+        except httpx.ConnectError:
+            assert len(threads) == sends
+            # Each thread lets go of its send as it ends.
+            for thread in threads:
+                thread.join(timeout=5)
+        return weakref.ref(send)
+
+    gc.disable()
+    try:
+        assert failed_send()() is None
+    finally:
+        gc.enable()
 
 
 def test_the_duplicate_times_out_with_what_remains_of_the_read_deadline():

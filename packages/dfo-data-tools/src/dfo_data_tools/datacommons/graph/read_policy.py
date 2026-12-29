@@ -167,8 +167,8 @@ class ReadPolicy(BaseSettings):
                     raise error("graph read exceeded its absolute deadline")
                 for result in ready:
                     pending.remove(result)
-                    exc = result.exception()
-                    if exc is not None and _definitive(exc):
+                    failure = result.exception()
+                    if failure is not None and _definitive(failure):
                         return result.result()
                 for result in ready:
                     if result.exception() is None:
@@ -192,6 +192,9 @@ class ReadPolicy(BaseSettings):
                     cut=cut,
                     hedge_eligible=self is not UNBOUNDED and _interactive.get(),
                 )
+            # A failed read's error holds this frame through its traceback, so a reference back
+            # would keep what the callers read in memory until a garbage collection.
+            primary = ready = result = future = failure = None
 
 
 # Observe all clients, but never read Search's rollout flags for other clients.
