@@ -12,6 +12,11 @@ the minute and by the day: `take_build` takes both before the request writes its
 refusal use neither. Route 11 has no per-minute rate: `count_file` adds each
 file redirect of an anonymous caller to its daily count, once the file's URL is signed.
 
+A request made with an API key is also a `call`, whatever its class: `admit` takes a token of the
+account's `call` bucket and adds one to the account's daily count, and to the key's own when the
+key has a cap (`SpendLedger.count_call`). A class that refuses the request afterwards leaves the
+call counted.
+
 A daily count the store cannot write is skipped and the request is served, since a read is
 answered without a row. Over a limit the request is refused: `429 rate_limited` for the
 minute, `429 allowance_exhausted` for the day, with the `X-RateLimit-*` headers of the
@@ -41,6 +46,7 @@ from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.limits.ledger import (
     ANSWER_CLASS,
     BUILD_CLASS,
+    CALL_CLASS,
     FILE_CLASS,
     SpendLedger,
     Window,
@@ -78,6 +84,8 @@ class Admission:
         caller = self._caller(request, metered_class)
         try:
             self.buckets.check(caller, metered_class)
+            if caller.keyed is not None:
+                self.buckets.check(caller, CALL_CLASS)
         except RateLimited as refused:
             record_rate_headers(request, refused.window.headers())
             raise
@@ -96,21 +104,37 @@ class Admission:
         caller adds the daily count with `count_daily_request` once the body is valid.
 
         Raises:
-            RateLimited: the caller's bucket of `metered_class` is empty.
-            CountExhausted: the caller's daily count of `metered_class` is at its limit.
+            RateLimited: the caller's bucket of `metered_class`, or its account's of `call`, is
+                empty.
+            CountExhausted: the caller's daily count of `metered_class`, its account's of
+                `call`, or its key's cap is at its limit.
         """
         if caller is None:
             caller = self._caller(request, metered_class)
         try:
-            window = self.buckets.take(caller, metered_class)
+            window = self._take(caller, metered_class)
         except RateLimited as refused:
             record_rate_headers(request, refused.window.headers())
             raise
         # Every response from here on, a problem included, has the window's headers.
         record_rate_headers(request, window.headers())
+        if caller.keyed is not None:
+            await asyncio.to_thread(self.ledger().count_call, caller)
         if count_daily:
             await self.count_daily_request(caller, metered_class)
         return Admitted(caller=caller, window=window)
+
+    def _take(self, caller: V2Caller, metered_class: str) -> Window:
+        """Take a token of `metered_class` and, for an API key, one of its account's `call`
+        bucket, both or neither. Returns the window of the class."""
+        window = self.buckets.take(caller, metered_class)
+        if caller.keyed is not None:
+            try:
+                self.buckets.take(caller, CALL_CLASS)
+            except RateLimited:
+                self.buckets.give_back(caller, metered_class)
+                raise
+        return window
 
     def _caller(self, request: Request, metered_class: str) -> V2Caller:
         try:

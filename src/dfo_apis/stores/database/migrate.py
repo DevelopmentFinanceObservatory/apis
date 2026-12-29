@@ -364,6 +364,10 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1039_v2_version_facts_form.sql"): RollbackApproval(
         "b751b661e0dab5a5f1dbda05eb8086fedd9f1c024e58ba2e4ebc61a312bdea54"
     ),
+    # One more class of daily count. The prior image writes and reads no row of it.
+    (_BOOKKEEPING_TABLE, "1041_daily_count_call.sql"): RollbackApproval(
+        "c054cf0f9de894e4d0b9bcc706f9abde757c5bd629d700b842b82964c2e2871a"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"

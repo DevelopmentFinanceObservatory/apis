@@ -18,6 +18,7 @@ from dfo_apis.maintenance.upkeep import delete_aged_daily_counts
 from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.v2.api_keys import KeyedAccount
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits import ledger as ledger_module
 from dfo_apis.v2.limits import spend as spend_module
@@ -29,6 +30,7 @@ from dfo_apis.v2.limits.ledger import (
     Settled,
     SpendExhausted,
     SpendLedger,
+    key_count_key,
 )
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.limits.spend import RequestSpend
@@ -691,3 +693,42 @@ def test_a_retry_after_a_commit_lost_in_flight_never_releases_twice(store, monke
         for record in caplog.records
         if hasattr(record, "spend_short_rows")
     ] == [200_000]
+
+
+def _keyed(key_id: str = "k1", **limits: int) -> V2Caller:
+    keyed = KeyedAccount(key_id=key_id, account="account", **limits)
+    return V2Caller(tier=Tier.SIGNED_IN, key="account", token=True, keyed=keyed)
+
+
+def test_a_key_stops_at_its_cap_while_the_accounts_other_keys_work(ledger):
+    capped, other = _keyed(key_daily_limit=2), _keyed("k2")
+    for _ in range(2):
+        ledger.count_call(capped, now=_NOON)
+    with pytest.raises(CountExhausted) as refused:
+        ledger.count_call(capped, now=_NOON)
+    assert (refused.value.window.limit, refused.value.window.used) == (2, 2)
+    assert refused.value.params == {"allowance": "call"}
+    ledger.count_call(other, now=_NOON)
+
+    # The refused call is in neither count, and a key without a cap has no count of its own.
+    keys = ["account", key_count_key("k1"), key_count_key("k2")]
+    assert ledger.calls_today(keys, now=_NOON) == {"account": 3, key_count_key("k1"): 2}
+    assert ledger.calls_today(keys, now=_NOON + timedelta(days=1)) == {}
+
+
+def test_an_accounts_own_limit_refuses_every_key_and_spends_no_cap(ledger):
+    keys = [_keyed(daily_limit=1, key_daily_limit=5), _keyed("k2", daily_limit=1)]
+    ledger.count_call(keys[1], now=_NOON)
+    for key in keys:
+        with pytest.raises(CountExhausted) as refused:
+            ledger.count_call(key, now=_NOON)
+        assert (refused.value.window.limit, refused.value.window.used) == (1, 1)
+    assert ledger.calls_today([key_count_key("k1")], now=_NOON) == {}
+
+    ledger.reset_calls(["account"], now=_NOON)
+    ledger.count_call(keys[0], now=_NOON)
+
+
+def test_a_call_made_without_a_key_is_not_a_call_of_the_account(ledger):
+    ledger.count_call(_SIGNED_IN, now=_NOON)
+    assert ledger.calls_today([_SIGNED_IN.key], now=_NOON) == {}
