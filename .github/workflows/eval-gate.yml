@@ -332,7 +332,7 @@ jobs:
           echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
           enable-cache: true
@@ -353,7 +353,7 @@ jobs:
       # holds roles/iam.serviceAccountOpenIdTokenCreator on itself, and
       # refreshes it before it expires.
       - name: Authenticate to Google Cloud as the eval reader
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
           service_account: ${{ secrets.EVAL_WIF_SA }}
@@ -712,7 +712,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
           enable-cache: true
