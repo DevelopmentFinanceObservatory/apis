@@ -54,6 +54,9 @@ jobs:
         env:
           POSTGRES_USER: dataset_store_migrator
           POSTGRES_PASSWORD: ci-throwaway
+          # The live tests create and drop a database each, and every drop writes a checkpoint.
+          # The runner's disk can hold one up for longer than a test's 5 s connection timeout.
+          POSTGRES_INITDB_ARGS: --set fsync=off
         ports:
           - 5432:5432
         options: >-
