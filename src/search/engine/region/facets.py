@@ -60,7 +60,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
     series_facets,
 )
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
-from dfo_apis.search.runtime.errors import EngineInfraError
+from dfo_apis.search.runtime.errors import EngineInfraError, raise_if
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.composites import provenance_account
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -557,8 +557,7 @@ def identity_unit_hold(
         return UnitRefHold(units=frozenset(binding.refs), stat_vars=held)
     if not isinstance(binding, IdentityFacetValueNationalCurrency):
         return None
-    if (refusal := unit_binding_unheld(binding)) is not None:
-        raise refusal
+    raise_if(unit_binding_unheld(binding))
     catalogue = current_conversion_catalogue()
     if catalogue is None or catalogue.national_currencies is None:
         raise EngineInfraError(

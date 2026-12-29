@@ -90,6 +90,7 @@ from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     GraphDeadlineFailure,
     GraphInfraError,
+    raise_if,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -693,8 +694,7 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     else:
         _admission = FacetAdmission(axes=_answer_unit_filter(state, mat_result))
     try:
-        if unservable := code_unit_unservable(state, mat_result.read_plan):
-            raise unservable
+        raise_if(code_unit_unservable(state, mat_result.read_plan))
         _filtered = await read_index(
             filter_answer,
             mat_result,

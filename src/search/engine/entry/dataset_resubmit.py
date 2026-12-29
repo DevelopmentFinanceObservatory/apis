@@ -154,7 +154,7 @@ from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
 from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_trailing_tasks
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.runtime.errors import EngineInputError, raise_if
 from dfo_apis.search.scope.axes.basis import identity_basis_record
 from dfo_apis.search.scope.axes.provider import elect_latest_window
 from dfo_apis.search.scope.axes.region import region_groups, stored_region_groups
@@ -693,6 +693,15 @@ def _first_completed_refusal(
     return refusals[min(refusals)]
 
 
+async def _end_tasks(tasks: Sequence[asyncio.Task[RegionResult] | asyncio.Task[Replayed]]) -> None:
+    """Cancel each of `tasks` still running and wait for them all."""
+    for task in tasks:
+        if not task.done():
+            task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 def _select_promote_outcome(
     promote_tasks: dict[int, asyncio.Task[RegionResult]],
 ) -> list[RegionResult]:
@@ -702,16 +711,10 @@ def _select_promote_outcome(
     propagates. With no failures, return results in entry order. Call after all
     tasks finish so reading `Task.exception()` cannot block.
     """
-    refusal = _first_completed_refusal(promote_tasks)
-    if refusal is not None:
-        raise refusal
+    raise_if(_first_completed_refusal(promote_tasks))
     for i in sorted(promote_tasks):
-        task = promote_tasks[i]
-        if task.cancelled():
-            continue
-        exc = task.exception()
-        if exc is not None:
-            raise exc
+        if not promote_tasks[i].cancelled() and promote_tasks[i].exception() is not None:
+            promote_tasks[i].result()
     return [promote_tasks[i].result() for i in promote_tasks]
 
 
@@ -1291,7 +1294,10 @@ async def handle(
             # promotes remain unconsulted so the parsed deadline applies.
             refusal = _first_completed_refusal(promote_tasks)
             if refusal is not None:
-                raise refusal from None
+                try:
+                    raise refusal from None
+                finally:
+                    del refusal
             raise
 
         # Timeout fails the request instead of replacing a resolved part with no-data. A
@@ -1301,15 +1307,12 @@ async def handle(
         )
         if replay_task is not None:
             replayed = await replay_task
+        resolved_by_index = dict(zip(promote_tasks.keys(), resolved, strict=True))
     finally:
-        pending = [*promote_tasks.values(), *([replay_task] if replay_task is not None else [])]
-        for t in pending:
-            if not t.done():
-                t.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
-
-    resolved_by_index = dict(zip(promote_tasks.keys(), resolved, strict=True))
+        await _end_tasks([*promote_tasks.values(), *([replay_task] if replay_task else [])])
+        # A refused task holds its error, whose traceback refers to this frame.
+        promote_tasks.clear()
+        del replay_task
 
     regions: list[RegionResult] = []
     for i, entry in enumerate(entries):

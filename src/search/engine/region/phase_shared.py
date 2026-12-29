@@ -279,12 +279,13 @@ def bind_unit_request(state: ResolveState, outcome: BoundUnitRequest) -> None:
     state.bound_unit_outcome = outcome
     state.unit_request_basis = outcome.request_basis
     # The literal predicate serves display facets and coverage. Observation fetches use the
-    # request-aware election so converted native facets remain eligible.
+    # request-aware election so converted native facets remain eligible. The predicate holds
+    # the graph client and the deadline and not the state, which holds the predicate.
+    graph, deadline = state.graph, state.deadline
     state.unit_facet_filter = {
         "unit": FacetAxisFilter(
             predicate=lambda f: (
-                f.unit is not None
-                and unit_satisfies(state.graph, request, f.unit, deadline=state.deadline)
+                f.unit is not None and unit_satisfies(graph, request, f.unit, deadline=deadline)
             )
         )
     }

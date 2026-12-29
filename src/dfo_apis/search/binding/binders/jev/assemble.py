@@ -359,11 +359,12 @@ def bind_result(
     else:
         result = BindResult(output=grounded, binder="jev")
     populations = populations or {}
+    held = replace(menu, request=menu.request.without_policies())
 
     def redraft(index: int) -> list[SlotBindingDraft]:
-        drafts = _shape_drafts(menu, answers, index, conf, thresholds, populations.get(index))
+        drafts = _shape_drafts(held, answers, index, conf, thresholds, populations.get(index))
         drafted = _UniversalBindOutput(chosen_shape_index=index, bindings=drafts)
-        return list(ground_bind_output(drafted, menu.request.shapes).bindings)
+        return list(ground_bind_output(drafted, held.request.shapes).bindings)
 
     result = replace(
         result,
