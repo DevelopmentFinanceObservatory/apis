@@ -22,9 +22,13 @@ from dfo_apis.datasets.admission.principals import (
     RefreshNotPermitted,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, PrincipalSettings
+from dfo_apis.v2.access import relayed
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web.app import Surface, create_app
-from dfo_data_tools.platform.wire.caller import SERVICE_ACCOUNT_LOG_FIELDS
+from dfo_data_tools.platform.wire.caller import (
+    SERVICE_ACCOUNT_LOG_FIELDS,
+    CallerSettings,
+)
 
 _HEADER = "x-dfo-principal"
 _PRINCIPAL = "presentation-mcp"
@@ -344,4 +348,15 @@ def test_topics_account_only_grants_record_reads(verify_accounts) -> None:
     assert not Principals.resolve(settings=settings).parse(request).grants
     readers = Principals.resolve(settings=settings, record_reads=True)
     assert readers.parse(request).grants == {Grant.records}
+    assert verify_accounts == [(_TOKEN, _AUDIENCE)]
+
+
+def test_an_account_listed_only_for_share_import_is_not_a_first_party_caller(
+    verify_accounts,
+) -> None:
+    settings = _settings(principal_accounts={"share_import": [_ACCOUNT]})
+    request = _with_service_token(_TOKEN, secret=None)
+    principal = Principals.resolve(settings=settings).parse(request)
+    assert not principal.grants
+    assert not relayed(request, caller=CallerSettings(), grants=principal.grants)
     assert verify_accounts == [(_TOKEN, _AUDIENCE)]

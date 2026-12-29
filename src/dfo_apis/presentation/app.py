@@ -78,13 +78,13 @@ def presentation_surface(
     the three is left out. `snapshot_reader` reads the version records history entries take
     their retention from. `vocabulary_source` gives the words cards' descriptions are composed
     from, and defaults to a `LiveVocabularySource` over the code index. `newest_frames` answers
-    a live share slot's check for newer data (`dfo_apis.presentation.reads.newest_frames`); with
+    a live share slot's check for newer data (`dfo_apis.presentation.reads.newest_frames`). With
     none, every live slot serves its card's frame and states it stale. `dispatch_pass`
     dispatches the pass job a share write's settle inserts. Without one the job waits for the
     `recover` task. `dataset_store` is where a v2 answer's share reads its datasets
     (`dfo_apis.presentation.shares.search_parts`), the built frame store's when left out with no
     `frame_store` given. `check_frame` refuses the frames share slots may not show. A
-    `revision_store` that brings no such check of its own needs it when the lifespan opens.
+    `revision_store` with no such check needs it when the lifespan opens.
 
     Each request binds the origin catalogue's loaded snapshot and the release service's served
     graph release, so an unset `GRAPH_RELEASE_URI` or an unreadable release fails startup.

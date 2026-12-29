@@ -82,9 +82,6 @@ def test_a_failed_create_pins_nothing(frame_store, revision_store, release_regis
     assert frame_store.pins == ()
 
 
-# -- a share pins a card's frame ---------------------------------------------------------
-
-
 # -- each revision keeps its frame's rendering ---------------------------------------------
 
 

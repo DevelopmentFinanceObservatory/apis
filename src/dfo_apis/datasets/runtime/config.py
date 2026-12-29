@@ -304,8 +304,8 @@ class Grant(StrEnum):
     publish = "publish"
     pin = "pin"
     refresh = "refresh"
-    # Opens nothing. `DATASETS_PRINCIPAL_ACCOUNTS` still names it in every environment, and a name
-    # missing here would stop the service starting.
+    # Opens nothing and grants no caller anything. `DATASETS_PRINCIPAL_ACCOUNTS` still names it in
+    # every environment, and a name missing here would stop the service starting.
     share_import = "share_import"
     verify = "verify"
     records = "records"

@@ -169,7 +169,9 @@ class Principals:
         }
         # General routes can take any grant as proof of a first-party caller. Keep the
         # records credential out of that set, including when a workload token is authoritative.
+        # `share_import` opens nothing, so its accounts get no grant.
         accounts = dict(settings.principal_accounts)
+        accounts.pop(Grant.share_import, None)
         if record_reads:
             by_grant[Grant.records] = {settings.records_principal}
         else:
