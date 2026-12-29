@@ -716,7 +716,7 @@ def _run_build(
                 job.dataset,
                 mode=job.mode,
                 build_rule=job.build_rule,
-                activation=current_release().activation,
+                serving=ServingRelease.of(current_release()),
             )
             if refusal is None
             else refusal.problem

@@ -538,7 +538,12 @@ def test_a_part_with_its_figures_lists_a_withdrawn_source_without_years() -> Non
     events: list[Event] = [ResponseEvent(response=response), listed]
 
     async def through() -> list[Event]:
-        return [event async for event in withholding(_replay(events), _Reader({row.spec_id}))]
+        return [
+            event
+            async for event in withholding(
+                _replay(events), _Reader({row.spec_id}), previews_asked=False
+            )
+        ]
 
     first, second = asyncio.run(through())
 
@@ -727,7 +732,12 @@ def test_a_stream_whose_later_events_cannot_be_rebuilt_ends_with_done(
     monkeypatch.setattr(withheld_figures, "without_data", fail)
 
     async def through() -> list[Event]:
-        return [event async for event in withholding(_replay(events), _Reader({spec_id}))]
+        return [
+            event
+            async for event in withholding(
+                _replay(events), _Reader({spec_id}), previews_asked=False
+            )
+        ]
 
     sent = asyncio.run(through())
     assert [event.kind for event in sent] == ["response", "done"]
@@ -1122,7 +1132,12 @@ def test_a_fault_in_the_options_is_logged_once_and_warned_of(
     _failing_at(monkeypatch, None, own=part.spec.definition.identity)
 
     async def through() -> list[Event]:
-        return [event async for event in withholding(_replay(events), _Reader(_UNRELATED))]
+        return [
+            event
+            async for event in withholding(
+                _replay(events), _Reader(_UNRELATED), previews_asked=False
+            )
+        ]
 
     sent = asyncio.run(through())
 
@@ -1205,7 +1220,12 @@ def test_a_departure_loses_the_year_of_a_total_whose_dataset_is_withdrawn(
         events: list[Event] = [ResponseEvent(response=response), done]
 
         async def through(events: list[Event] = events) -> list[Event]:
-            return [event async for event in withholding(_replay(events), _Reader({total}))]
+            return [
+                event
+                async for event in withholding(
+                    _replay(events), _Reader({total}), previews_asked=False
+                )
+            ]
 
         answer, end = asyncio.run(through())
         assert isinstance(answer, ResponseEvent) and isinstance(end, DoneEvent)
@@ -1269,7 +1289,9 @@ def test_the_dataset_of_an_option_is_worked_out_once_for_the_answer_and_its_even
             event(part.spec.spec_id),
             event("spec_" + "0" * 32),
         ]
-        return [e async for e in withholding(_replay(events), _Reader(withdrawn))]
+        return [
+            e async for e in withholding(_replay(events), _Reader(withdrawn), previews_asked=False)
+        ]
 
     asyncio.run(sent(set()))
     assert hashed == []
@@ -1425,7 +1447,7 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
     reader = _Reader({spec_id})
 
     async def through() -> list[Event]:
-        return [event async for event in withholding(_replay(events), reader)]
+        return [event async for event in withholding(_replay(events), reader, previews_asked=True)]
 
     sent = asyncio.run(through())
 
@@ -1543,7 +1565,9 @@ def test_a_stream_whose_preview_has_a_named_row_states_no_figure_in_any_event(
         try:
             with request_deadline(time.monotonic() + deadline):
                 async with asyncio.timeout(None if error is not None else 0.5):
-                    async for event in withholding(reading(), _Reader((), rows=[named])):
+                    async for event in withholding(
+                        reading(), _Reader((), rows=[named]), previews_asked=True
+                    ):
                         sent.append(event)  # noqa: PERF401 (an error keeps what was sent before it)
         except Exception as raised:
             return sent, raised
@@ -1552,7 +1576,7 @@ def test_a_stream_whose_preview_has_a_named_row_states_no_figure_in_any_event(
     async def ending_with(*last: Event) -> list[Event]:
         ended = [*before, *last, *(event for event in events if isinstance(event, DoneEvent))]
         reader = _Reader((), rows=[row])
-        return [event async for event in withholding(_replay(ended), reader)]
+        return [event async for event in withholding(_replay(ended), reader, previews_asked=True)]
 
     *expected, done = asyncio.run(ending_with())
     assert isinstance(done, DoneEvent)
@@ -1607,7 +1631,9 @@ def test_a_stream_that_names_no_withdrawn_dataset_passes_unchanged(
     ]
 
     async def through() -> list[Event]:
-        return [event async for event in withholding(_replay(events), _Reader(()))]
+        return [
+            event async for event in withholding(_replay(events), _Reader(()), previews_asked=False)
+        ]
 
     assert [a is b for a, b in zip(asyncio.run(through()), events, strict=True)] == [True, True]
 

@@ -15,8 +15,9 @@ It stands while what refused the build still would: the named rows are in force,
 holds against a build that begins now. A lift, a `--reissue` or other named rows end it at once, and
 so do a later graph release and a stale mark. A source can change with no new release, so a build is
 due `staleness.SCOPE_RETRY` after the last refusal in any case, the wait of a withdrawn latest
-version. The refusal of a calculation ends too when a dataset that it follows has another latest
-version than the refused build read, since the calculation then reads other rows.
+version. The refusal of a calculation stands only while a build would read the same versions again: each
+dataset that it follows, and those under them, has the latest version it had, with no build of it due
+(`staleness.judge`).
 """
 
 from __future__ import annotations
@@ -27,7 +28,12 @@ from datetime import datetime
 from typing import Any
 
 from dfo_apis.datasets.serving.builds.admission import build_refusal
-from dfo_apis.datasets.serving.builds.staleness import SCOPE_RETRY, withdrawn_head_due
+from dfo_apis.datasets.serving.builds.staleness import (
+    SCOPE_RETRY,
+    ServingRelease,
+    judge,
+    withdrawn_head_due,
+)
 from dfo_apis.datasets.serving.operations.jobs import last_refused_job
 from dfo_apis.stores.database import takedown_causes, v2_versions, withheld_rows
 from dfo_apis.stores.database.store import Transaction
@@ -75,12 +81,16 @@ class RefusedRead:
             "followed": dict(self.followed),
         }
 
-    def still_refused(self, tx: Transaction, dataset_id: str, *, now: datetime) -> bool:
-        """Whether a build of `dataset_id` that begins at `now` and reads the same is refused."""
+    def still_refused(
+        self, tx: Transaction, dataset_id: str, *, serving: ServingRelease, now: datetime
+    ) -> bool:
+        """Whether a build of `dataset_id` that begins at `now` under `serving` and reads the same is
+        refused."""
         if self.rows is not None:
-            heads = v2_versions.get_heads(tx, self.followed) if self.followed else {}
-            latest = {each: head.dataset.latest_version for each, head in heads.items()}
-            return latest == self.followed and self.rows in withheld_rows.refusing(tx, read_at=None)
+            return self.rows in withheld_rows.refusing(tx, read_at=None) and all(
+                _reads_again(tx, followed, version_id, serving=serving, now=now)
+                for followed, version_id in self.followed.items()
+            )
         refusal = build_refusal(
             tx,
             dataset_id,
@@ -93,10 +103,10 @@ class RefusedRead:
 
 
 def standing_refusal(
-    tx: Transaction, dataset_id: str, *, mode: str, build_rule: str, activation: int | None
+    tx: Transaction, dataset_id: str, *, mode: str, build_rule: str, serving: ServingRelease
 ) -> Mapping[str, object] | None:
     """The problem that a build of `dataset_id` in `mode` failed with, while one that begins now under
-    the release of `activation` would fail the same way (the module docstring), and `None` where a
+    `serving` would fail the same way (the module docstring), and `None` where a
     build is to be tried. A refusal for named rows answers whatever the latest version is, until a
     later build has moved it. One for a withdrawal does not answer for a dataset whose latest version
     can be served, and for one whose latest version is withdrawn only while its own row says that no
@@ -107,6 +117,7 @@ def standing_refusal(
     if job is None or job.refused is None:
         return None
     read = RefusedRead.of(job.refused)
+    activation = serving.activation
     if activation is not None and read.activation is not None and activation > read.activation:
         return None
     now = v2_versions.database_now(tx)
@@ -119,7 +130,19 @@ def standing_refusal(
                 return None
         elif not _withdrawal_answers(tx, dataset, now=now):
             return None
-    return job.problem if read.still_refused(tx, dataset_id, now=now) else None
+    return job.problem if read.still_refused(tx, dataset_id, serving=serving, now=now) else None
+
+
+def _reads_again(
+    tx: Transaction, dataset_id: str, version_id: str, *, serving: ServingRelease, now: datetime
+) -> bool:
+    """Whether a calculation that follows `dataset_id` would read `version_id` as it stands: it is the
+    latest version, and no build of the dataset is due."""
+    head = v2_versions.get_head(tx, dataset_id)
+    if head is None or head.dataset.latest_version != version_id:
+        return False
+    judged = judge(tx, head, serving=serving, now=now)
+    return judged.answers and judged.due is None
 
 
 def _withdrawal_answers(tx: Transaction, dataset: v2_versions.Dataset, *, now: datetime) -> bool:

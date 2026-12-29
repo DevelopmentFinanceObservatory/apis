@@ -315,6 +315,9 @@ def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig,
             base,
         )
         assert refused_twice() == 2
+        # A mark makes a build of the input due, so the calculation asks for it.
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", base)
+        assert refused_twice() > 2
 
     assert allowed.status_code == 201, allowed.text
     assert computed == []

@@ -908,7 +908,7 @@ async def _until_previews(
 
 
 async def withholding(
-    events: AsyncGenerator[Event], datasets: WithdrawnReader, *, previews_asked: bool = True
+    events: AsyncGenerator[Event], datasets: WithdrawnReader, *, previews_asked: bool
 ) -> AsyncGenerator[Event]:
     """Pass `events` on without the figures of withdrawn datasets.
 
