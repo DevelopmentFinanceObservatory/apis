@@ -116,6 +116,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
+    sound_head,
 )
 from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
@@ -363,6 +364,11 @@ def build_and_publish(
             estimate=estimate,
             progress=progress,
         )
+    sound = (
+        sound_head(services.store, job, reads=services.reads, index=deps.code_index)
+        if isinstance(built, _Withdrawn) and built.rows is not None
+        else None
+    )
     if progress is not None:
         progress.stop()
     if isinstance(built, _Withdrawn):
@@ -388,6 +394,7 @@ def build_and_publish(
                 activation=release.activation,
                 read_at=read_at,
             ),
+            sound=sound,
         )
     # Read after the last heartbeat, so a release that flips while it writes reaches the
     # publication's revision comparison.

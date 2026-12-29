@@ -35,7 +35,9 @@
    A dataset with no version to serve whose build was refused once it had read its source, for a
    withdrawn version or for a source row that an operator named, answers the same `410` for 15
    minutes with no build, unless the refusal ends or a newer graph release serves before that
-   (`refused_reads.standing_refusal`).
+   (`refused_reads.standing_refusal`). A latest version that is withdrawn or has a named row itself
+   is none to serve once a named row refused its next build. One without such a row is given again,
+   and the next build is due 15 minutes later (`publication.sound_head`).
    While a source is down, a build that only newer data ask for gives the latest version again, with
    the warning `not_refreshed` (`staleness.not_refreshed`), and the next is due 15 minutes later.
 
@@ -755,8 +757,8 @@ def _admitted_job(
     queue: bool,
 ) -> Served | tuple[Job, InlineRun | None]:
     """Admit the build and create or join its job (`_job_for`), or serve the stored version while a
-    source that the estimate reads is down (`_kept_through_outage`). A blocked dataset, and one with
-    no version to serve whose last build was refused for what it read (`standing_refusal`), answer
+    source that the estimate reads is down (`_kept_through_outage`). A blocked dataset, and one whose
+    last build was refused for what it read while that refusal stands (`standing_refusal`), answer
     first, from the store alone, so their requests read no graph and leave no job. `cost` is the one an
     earlier try of the request was admitted at, `None` on its first, and `queue` is as `_job_for`
     takes it."""

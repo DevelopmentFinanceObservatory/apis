@@ -871,13 +871,17 @@ def _previews_due(response: ResolveResponse, rows: Rows) -> set[str]:
 
 async def _until_previews(
     stream: AsyncGenerator[Event], due: set[str]
-) -> tuple[list[Event], dict[str, SpecObservations]]:
-    """The events of `stream` up to the last preview of the Specs `due`, and those previews. It
+) -> tuple[list[Event], dict[str, SpecObservations], BaseException | None]:
+    """The events of `stream` up to the last preview of the Specs `due`, those previews, and the
+    error or the cancellation that ended the wait, `None` where neither did. It
     stops at `done`, since a preview whose read failed has no event."""
     later: list[Event] = []
     previews: dict[str, SpecObservations] = {}
     while due - previews.keys():
-        event = await anext(stream, None)
+        try:
+            event = await anext(stream, None)
+        except (Exception, asyncio.CancelledError) as failed:
+            return later, previews, failed
         if event is None:
             break
         later.append(event)
@@ -885,7 +889,7 @@ async def _until_previews(
             previews[event.spec_id] = event.observations
         elif isinstance(event, DoneEvent):
             break
-    return later, previews
+    return later, previews, None
 
 
 async def withholding(
@@ -901,7 +905,9 @@ async def withholding(
     While an operator has named wrong source rows, a response whose preview can have one waits for
     that preview, and the events in between with it, since the counts, the years and the sentence
     it states are of the same rows. No other response waits, and none does where the request asked
-    for no preview (`previews_asked`)."""
+    for no preview (`previews_asked`). An error in that wait, or the cancellation by the hard
+    deadline, is raised once the response and those events are sent, as they are where the read of a
+    preview failed."""
     datasets.begin()
     held: list[SentenceEvent] = []
     answer: Withheld[ResolveResponse] | None = None
@@ -914,10 +920,11 @@ async def withholding(
                     held.append(event)
                     continue
                 later: Sequence[Event] = ()
+                failed: BaseException | None = None
                 if isinstance(event, ResponseEvent):
                     withdrawn, rows = await datasets.current(), datasets.rows()
                     due = _previews_due(event.response, rows) if previews_asked else set()
-                    later, previews = await _until_previews(stream, due)
+                    later, previews, failed = await _until_previews(stream, due)
                     answer = await off_the_loop(
                         partial(
                             withhold, event.response, withdrawn, picks, rows=rows, previews=previews
@@ -941,6 +948,8 @@ async def withholding(
                     )
                     if shown is not None:
                         yield shown
+                if failed is not None:
+                    raise failed
     for sentence in held:
         yield sentence
 

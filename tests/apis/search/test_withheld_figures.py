@@ -1516,6 +1516,41 @@ def test_a_stream_whose_preview_has_a_named_row_states_no_figure_in_any_event(
         elif isinstance(event, ObservationsEvent):
             assert (event.observations.series, event.headline) == ([], None)
 
+    # An error or the hard deadline in the wait leaves the answer as a failed preview read does.
+    before = events[: events.index(preview)]
+
+    async def cut_short(error: Exception | None) -> tuple[list[Event], Exception]:
+        """What is sent of a stream that raises `error`, or never ends, in place of the preview."""
+
+        async def reading() -> AsyncGenerator[Event]:
+            for event in before:
+                yield event
+            if error is not None:
+                raise error
+            await asyncio.Event().wait()
+
+        sent: list[Event] = []
+        try:
+            async with asyncio.timeout(None if error is not None else 0.5):
+                async for event in withholding(reading(), _Reader((), rows=[row])):
+                    sent.append(event)  # noqa: PERF401 (an error keeps what was sent before it)
+        except Exception as raised:
+            return sent, raised
+        raise AssertionError("the stream ended with no error")
+
+    async def with_no_preview() -> list[Event]:
+        ended = [*before, *(event for event in events if isinstance(event, DoneEvent))]
+        reader = _Reader((), rows=[row])
+        return [event async for event in withholding(_replay(ended), reader)]
+
+    *expected, done = asyncio.run(with_no_preview())
+    assert isinstance(done, DoneEvent)
+    assert any(isinstance(event, ResponseEvent) for event in expected)
+    fault = RuntimeError("a trailing step failed")
+    assert asyncio.run(cut_short(fault)) == (expected, fault)
+    sent, raised = asyncio.run(cut_short(None))
+    assert (sent, type(raised)) == (expected, TimeoutError)
+
     # A response waits for its preview only where that one can have the row.
     response_first = events.index(answered) + 1
     assert at_response > response_first

@@ -2,17 +2,19 @@
 next request for the same build is refused before it reads the source again.
 
 Only the rows a build has read tell that it would give a withdrawn version, or that they hold one an
-operator named (`stores.database.withheld_rows`). Where the dataset has a latest version, its row
-spaces the builds that follow (`staleness.judge`). A dataset with no version to serve has nothing to
-space them by, so each request would read its source in full. `build.build_and_publish` therefore
-records a `RefusedRead` on the job it fails (`jobs.fail_job`), and `standing_refusal` answers route 8
+operator named (`stores.database.withheld_rows`). A build that ends with a latest version in place is
+spaced by the dataset's row (`staleness.judge`): one that found the withdrawn rows, and one that
+named rows refused over a version that can be served (`publication.sound_head`). After any other
+refusal nothing spaces the builds, so each request would read the source in full.
+`build.build_and_publish` therefore records a `RefusedRead` on the job it fails (`jobs.fail_job`), and `standing_refusal` answers route 8
 and the worker (`execution.v2_jobs`) with that job's problem while the refusal still stands.
 
 It stands while what refused the build still would: the named rows are in force, or the withdrawal
 holds against a build that begins now. A lift, a `--reissue` or other named rows end it at once, and
 so do a later graph release and a stale mark. A source can change with no new release, so a build is
 due `staleness.SCOPE_RETRY` after the last refusal in any case, the wait of a withdrawn latest
-version.
+version. A calculation records none: its inputs can move to other versions meanwhile, and its build
+compares their stored rows before it computes anything.
 """
 
 from __future__ import annotations
@@ -87,8 +89,10 @@ def standing_refusal(
 ) -> Mapping[str, object] | None:
     """The problem that a build of `dataset_id` in `mode` failed with, while one that begins now under
     the release of `activation` would fail the same way (the module docstring), and `None` where a
-    build is to be tried. A dataset whose latest version can be served is never answered here, and one
-    whose latest version is withdrawn only while its own row says that no build is due."""
+    build is to be tried. A refusal for named rows answers whatever the latest version is, until a
+    later build has moved it. One for a withdrawal does not answer for a dataset whose latest version
+    can be served, and for one whose latest version is withdrawn only while its own row says that no
+    build is due."""
     job = last_refused_job(
         tx, dataset=dataset_id, mode=mode, build_rule=build_rule, within=SCOPE_RETRY
     )
@@ -102,14 +106,24 @@ def standing_refusal(
     if dataset is not None:
         if dataset.stale_at is not None and dataset.stale_at > read.read_at:
             return None
-        latest = dataset.latest_version
-        version = None if latest is None else v2_versions.get_version(tx, latest)
-        if version is not None and v2_versions.get_withdrawal(tx, version.version_id) is not None:
-            if withdrawn_head_due(dataset, now=now):
+        if read.rows is not None:
+            if dataset.head_read_at is not None and dataset.head_read_at > read.read_at:
                 return None
-        elif version is not None and (version.expires_at is None or version.expires_at > now):
+        elif not _withdrawal_answers(tx, dataset, now=now):
             return None
     return job.problem if read.still_refused(tx, dataset_id, now=now) else None
+
+
+def _withdrawal_answers(tx: Transaction, dataset: v2_versions.Dataset, *, now: datetime) -> bool:
+    """Whether a build of `dataset` refused for a withdrawal answers for the next one: the latest
+    version cannot be served, and where it is withdrawn no build of it is due."""
+    latest = dataset.latest_version
+    version = None if latest is None else v2_versions.get_version(tx, latest)
+    if version is None:
+        return True
+    if v2_versions.get_withdrawal(tx, version.version_id) is not None:
+        return not withdrawn_head_due(dataset, now=now)
+    return version.expires_at is not None and version.expires_at <= now
 
 
 __all__ = ["RefusedRead", "standing_refusal"]

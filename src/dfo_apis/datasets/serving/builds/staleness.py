@@ -55,14 +55,17 @@ For any other head, no build is due for `SCOPE_RETRY` after one left it in place
 queued the repair that rule 6 asks for (`Dataset.head_kept_at`). This is so whatever these rules
 say, and the head stays stale by them meanwhile. So a repair that can never succeed is tried once
 each `SCOPE_RETRY`. Publication keeps a head when a build takes the countries for a head that has
-the full list of places, and when the build rule 6 asked for fails
-(`publication.keep_after_failure`). A later stale mark ends it.
+the full list of places, when the build rule 6 asked for fails
+(`publication.keep_after_failure`), and when a build read source rows that an operator named and the
+head has none of them (`publication.sound_head`). A later stale mark ends it.
 
 A head whose version is withdrawn answers nothing, so a build of it is also due once
 `SCOPE_RETRY` has passed since its build began reading and since the last one that failed
 (`withdrawn_head_due`), whatever the release and the head's age: a source read live can be
 corrected with no new release. A build that finds the withdrawn rows again moves `head_read_at`, and
-one that fails sets `head_kept_at`, so either is the only one of its window.
+one that fails sets `head_kept_at`, so either is the only one of its window. One refused for source
+rows that an operator named sets neither: a build is due as soon as the rows are not in force, and
+until then `refused_reads.standing_refusal` answers for it.
 
 A head stale by rule 4 or 5 alone, or a calculation none of whose inputs is stale for another reason,
 answers where its build fails because a source is down (`lacks_only_newer_data`,
@@ -286,7 +289,8 @@ def check_due(dataset: Dataset, version: Version, *, now: datetime) -> bool:
 def withdrawn_head_due(dataset: Dataset, *, now: datetime) -> bool:
     """Whether a build of `dataset`, whose latest version is withdrawn and which no block
     refuses, is due: `SCOPE_RETRY` has passed since the build that established the head
-    began reading, and since the last build that failed (`Dataset.head_kept_at`)."""
+    began reading, and since the last build that failed (`Dataset.head_kept_at`), but for one that
+    named source rows refused."""
     return not _kept_lately(dataset, now) and (
         dataset.head_read_at is None or now >= dataset.head_read_at + SCOPE_RETRY
     )

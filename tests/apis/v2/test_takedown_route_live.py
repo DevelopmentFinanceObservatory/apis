@@ -23,7 +23,7 @@ from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
-from tests.apis.datasets.serving.builds._support import _STAT_VAR, DirectoryObjects
+from tests.apis.datasets.serving.builds._support import _STAT_VAR, DirectoryObjects, build_deps
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -123,12 +123,76 @@ def test_a_withdrawn_latest_answers_its_410_and_builds_once_at_most(
     ) == [(source_corrected, True, cv)]
 
 
-def _name_rows(store: LiveDatasetStore, variable: str) -> None:
-    """Name every row of `variable` for `_REPLACEMENT`, a version of another dataset."""
+def _name_rows(store: LiveDatasetStore, variable: str, first_period: str | None = None) -> None:
+    """Name the rows of `variable` from `first_period` for `_REPLACEMENT`, a version of another
+    dataset."""
+    rows = WithheldRows(_REPLACEMENT, variable, first_period=first_period)
     with store.transaction() as tx:
-        withheld_rows.replace_rows(
-            tx, _REPLACEMENT, [WithheldRows(_REPLACEMENT, variable)], set_by="ops"
-        )
+        withheld_rows.replace_rows(tx, _REPLACEMENT, [rows], set_by="ops")
+
+
+def _block_elsewhere() -> None:
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        "spec_" + "7" * 32,
+        _REPLACEMENT,
+    )
+
+
+def _lift_elsewhere() -> None:
+    _sql(
+        "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+        "lift_reason = 'corrected'"
+    )
+
+
+@pytest.mark.parametrize("latest", ["withdrawn", "has-the-row", "sound"])
+def test_a_build_refused_for_a_named_row_over_a_latest_version_reads_its_source_once(
+    store, tmp_path: Path, monkeypatch, latest
+):
+    """The source gives 2016, whose row is named. Only a latest version that can be served and
+    has no such row answers, to the caller that waited for the build too."""
+    held = (2015, 2016) if latest == "has-the-row" else (2015,)
+    stored = _rig(store, tmp_path, deps=build_deps(store, years=held))
+    cv = _built(stored)["id"]
+    if latest == "withdrawn":
+        _withdraw(cv)
+    _sql(
+        "UPDATE datasets.v2_dataset SET head_read_at = t.at, head_sources_read_at = t.at, "
+        "head_activation_read_at = t.at FROM (SELECT timestamptz '2026-01-02 12:00Z' AS at) AS t"
+    )
+    _block_elsewhere()
+    _name_rows(store, _STAT_VAR, "2016")
+    rig = _rig(store, tmp_path, dataset=stored.dataset)
+    reads: list[str] = []
+    build = v2_jobs.build_and_publish
+    monkeypatch.setattr(
+        v2_jobs,
+        "build_and_publish",
+        lambda **given: reads.append(given["job"].id) or build(**given),
+    )
+
+    answers = [rig.post() for _ in range(3)]
+
+    assert len(reads) == 1
+    if latest == "sound":
+        assert [(each.is_success, each.json()["id"]) for each in answers] == [(True, cv)] * 3
+        assert [
+            "not_refreshed" in {warning["code"] for warning in each.json()["warnings"]}
+            for each in answers
+        ] == [True] * 3
+        _sql("UPDATE datasets.v2_dataset SET head_kept_at = now() - interval '16 minutes'")
+    else:
+        assert [(each.status_code, each.json()["code"]) for each in answers] == [
+            (410, "version_withdrawn")
+        ] * 3
+        assert all(_REPLACEMENT in each.json()["detail"] for each in answers)
+
+    _lift_elsewhere()
+    lifted = rig.post()
+    assert (lifted.status_code, len(reads)) == (201, 2)
+    assert (lifted.json()["id"] == cv) is (latest == "has-the-row")
 
 
 @pytest.mark.parametrize(
@@ -152,12 +216,7 @@ def test_a_dataset_with_no_version_reads_its_source_once_while_its_refusal_stand
         _sql("TRUNCATE datasets.v2_dataset, datasets.v2_version CASCADE")
         _withdraw(cv)
     else:
-        _sql(
-            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
-            "VALUES (%s, %s, 'version_withdrawn', 'ops')",
-            "spec_" + "7" * 32,
-            _REPLACEMENT,
-        )
+        _block_elsewhere()
         _name_rows(store, _STAT_VAR)
     reads: list[str] = []
     build = v2_jobs.build_and_publish
@@ -175,10 +234,7 @@ def test_a_dataset_with_no_version_reads_its_source_once_while_its_refusal_stand
     assert len(reads) == 1
 
     if ends == "lift":
-        _sql(
-            "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
-            "lift_reason = 'corrected'"
-        )
+        _lift_elsewhere()
     elif ends == "other-rows":
         _name_rows(store, "another_variable")
     elif ends == "freed":

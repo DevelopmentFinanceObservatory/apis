@@ -261,8 +261,9 @@ def _rank(source: str, name: str = "top") -> dict:
     return {"as": name, "op": "rank", "input": source, "by": "value"}
 
 
-def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig):
-    """The input was stored before the row was named, and no takedown reached it."""
+def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig, monkeypatch):
+    """The input was stored before the row was named, and no takedown reached it. The refused build
+    computes nothing."""
     base = _base(rig)
     assert _build(rig, base).status_code == 201
     [(variable,)] = _sql(
@@ -279,10 +280,16 @@ def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig)
     _withhold(rig, taken_down, variable, nodes="country/ZZZ")
     allowed = _build(rig, sound)
     _withhold(rig, taken_down, variable)
+    computed: list[str] = []
+    monkeypatch.setattr(
+        derived_build, "evaluate_derived", lambda *_, **__: computed.append("evaluated")
+    )
+    monkeypatch.setattr(derived_build, "labels_under", lambda *_, **__: computed.append("labels"))
 
     refused = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]}))
 
     assert allowed.status_code == 201, allowed.text
+    assert computed == []
     assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
     assert taken_down in refused.json()["detail"]
 

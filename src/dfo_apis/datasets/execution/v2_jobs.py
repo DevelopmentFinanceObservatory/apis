@@ -9,9 +9,9 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 
 `run_build_job` first reads whether the dataset, or one it is derived from, is blocked
 (`admission.build_refusal`). A blocked one fails the job with `410 version_withdrawn`,
-before any graph read, and publication checks it again under the retention lock. A dataset with no
-version to serve, whose last build was refused for what it read, fails with that problem and reads
-no source (`refused_reads.standing_refusal`), which also spares a calculation that follows it. It
+before any graph read, and publication checks it again under the retention lock. A dataset
+whose last build was refused for what it read fails with that problem while the refusal stands, and
+reads no source (`refused_reads.standing_refusal`), which also spares a calculation that follows it. It
 then resolves the job's dataset to its definition and requests
 (`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
 to its served definition as a retrieval does (`heads.served_spec`). A version 2 dataset
@@ -825,8 +825,8 @@ def _run_build(
         )
     elif outcome.kept:
         logger.warning(
-            "Datasets job %r: attempt %d could not read the full list of places; the head %s, "
-            "which has it, stays (%s old)",
+            "Datasets job %r: attempt %d could not read the full list of places, or read a row that "
+            "an operator named; the head %s stays (%s old)",
             job.id,
             job.attempt_count,
             outcome.version_id,
