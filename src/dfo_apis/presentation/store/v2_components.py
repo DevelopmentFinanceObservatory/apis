@@ -8,6 +8,8 @@ from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from dfo_apis.presentation.store.ids import mint_share_id
+from dfo_apis.presentation.store.store_errors import GeneratedIdCollision
 from dfo_apis.stores.database.store import Transaction
 from dfo_data_tools.assembler.core.ports import EditConflict as LegacyEditConflict
 
@@ -363,6 +365,50 @@ def hidden_legacy_share(tx: Transaction, share_id: str) -> str | None:
         (share_id,),
     )
     return cast(str, row["id"]) if row else None
+
+
+_MINT_ATTEMPTS = 10
+
+
+def mint_share_code(tx: Transaction) -> str:
+    """A code for a page's `/s/<code>` address that no page and no v1 share has.
+
+    The two share one address space, so each is checked against the other (`share_code_taken`).
+    The unique index refuses a code that a concurrent page took."""
+    for _ in range(_MINT_ATTEMPTS):
+        code = mint_share_id()
+        if not (
+            tx.fetch_one("SELECT 1 FROM presentation.share WHERE id = %s", (code,))
+            or component_of_share_code(tx, code)
+        ):
+            return code
+    raise GeneratedIdCollision(subject_kind="share")
+
+
+def component_of_share_code(tx: Transaction, code: str) -> str | None:
+    """The page that `code` was minted for, withdrawn or not.
+
+    A page made from a v1 share has the share's id as its code. Such an id belongs to the
+    share, which leads to the page only through the map, so this returns None for it."""
+    row = tx.fetch_one(
+        "SELECT c.id FROM presentation.v2_component c WHERE c.share_code = %s AND NOT EXISTS ("
+        "SELECT 1 FROM presentation.v2_component_map m "
+        "WHERE m.old_id = c.share_code AND m.kind = 'share')",
+        (code,),
+    )
+    return cast(str, row["id"]) if row else None
+
+
+def share_code_taken(tx: Transaction, share_id: str) -> bool:
+    """Whether `share_id` was minted as a page's code, so that no v1 share may take it."""
+    if (
+        tx.fetch_one(
+            "SELECT 1 WHERE to_regclass('presentation.v2_component_share_code') IS NOT NULL"
+        )
+        is None
+    ):
+        return False
+    return component_of_share_code(tx, share_id) is not None
 
 
 def _is_takedown(cause: str) -> bool:
