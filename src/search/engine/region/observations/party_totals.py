@@ -10,9 +10,9 @@ party roles of the read's role tuples on a flow axis the definition leaves open
 the plan of a resubmitted version 2 definition and, for a fresh route 4 answer, of the definition it is
 minted as (`minted_party_totals`). The cut and the dataset the answer names then agree.
 
-A read that has every group of its population (`whole`) forms the frame a build reads, one
-row per point with a value, the group's `StatVar`, roles, unit, measurement method and
-provenance its observation group. It keeps the points `cut_party_totals` keeps. A read that
+A read that has every group of its population (`whole`) decides on the series a build reads, one
+row per group with its `StatVar`, roles, unit, measurement method and provenance, and a mask of
+the dates it has a value on (`_kept_dates`, `series_kept_masks`). A read that
 has part of its population, such as a `fixed` bulk read or a group whose points a row limit
 cut, decides the cut from coverage (`sampled_cut`). The coverage rows of its population go
 through the build's row forming and rule (`coverage_cut`, `series_kept_masks`). The
@@ -28,7 +28,9 @@ bounds.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
@@ -39,6 +41,7 @@ import pyarrow.compute as pc
 from dfo_frame_grammar import (
     Frame,
     FrameError,
+    parse_time_period,
 )
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
@@ -75,8 +78,6 @@ from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, RoleAxis, role_key_axis
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
     from dfo_apis.search.models.terms.identity import BaseIdentity
     from dfo_apis.search.render.observations import SeriesRead
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
@@ -200,55 +201,66 @@ def without_party_totals[K: SeriesKey](
     points it lost. A group with no point left leaves the result. Reads that do not form a frame
     (`FrameError`) lose every declared total."""
     if whole:
-        try:
-            kept = _cut_cells(reads, cut)
-        except FrameError:
-            kept = None
-        if kept is not None:
-            return _keeping(reads, lambda key, date: (key, date) in kept)
+        with suppress(FrameError):
+            kept = _kept_dates(reads, cut)
+            return _keeping(reads, lambda key, date: date in kept[key])
     return _keeping(reads, lambda key, _date: not _holds_total(key, reads[key], cut))
 
 
-def _cut_cells[K: SeriesKey](reads: Mapping[K, SeriesRead], cut: TotalsCut) -> set[tuple[K, str]]:
+def _kept_dates[K: SeriesKey](reads: Mapping[K, SeriesRead], cut: TotalsCut) -> dict[K, set[str]]:
+    """The dates of the valued points a build's cut keeps of every read of `reads` that has one
+    (`series_kept_masks`), each read a series of the frame a build reads.
+
+    Raises:
+        FrameError: when the reads form no frame. A read has two values for one date, a value
+            that is not finite or a date outside the frame's spellings, two reads name one
+            series, or a read lacks another's role or has a cell the frame refuses."""
+    valued: dict[K, list[str]] = {}
+    for key, read in reads.items():
+        points = [(date, value) for date, value in read.points if value is not None]
+        if len(dict(points)) < len(points) or not all(math.isfinite(value) for _, value in points):
+            raise FrameError("schema_violation", "a read has two values or no number for a date")
+        if points:
+            valued[key] = [date for date, _value in points]
+    if not valued:
+        return {}
+    dates = sorted(set().union(*valued.values()))
+    for date in dates:
+        parse_time_period(date)
     role_keys = sorted({role for _sv, role_tuple in reads for role, _dcid in role_tuple})
     rows: list[dict[str, object]] = []
-    origin: dict[tuple[object, ...], tuple[K, str]] = {}
-    for key, read in reads.items():
+    for at, key in enumerate(valued):
         sv, role_tuple = key
-        entities = dict(role_tuple)
-        for date, value in read.points:
-            if value is None:
-                continue
-            row: dict[str, object] = {
+        entities, facets = dict(role_tuple), reads[key].facets
+        provenance = facets.get(PROVENANCE_COLUMN)
+        rows.append(
+            {
                 "stat_var": sv,
                 **{role: entities.get(role) for role in role_keys},
-                **{column: read.facets.get(column) for column in _COLUMNS},
+                **{column: facets.get(column) for column in _COLUMNS},
                 # A build reads a member provenance's rows as its dataset's (`dataset_cells`).
-                PROVENANCE_COLUMN: None
-                if (provenance := read.facets.get(PROVENANCE_COLUMN)) is None
-                else cut.dataset_of(provenance),
-                "time_period": date,
+                PROVENANCE_COLUMN: None if provenance is None else cut.dataset_of(provenance),
+                # The masks have the dates. The frame sorts its rows, and `value` says which
+                # read each is.
+                "time_period": dates[0],
+                "value": at,
             }
-            origin[tuple(row.values())] = (key, date)
-            rows.append(row | {"value": value})
-    if not rows:
-        return set()
-    frame = Frame.build(role_keys=role_keys, rows=rows)
-    columns = ("stat_var", *role_keys, *_COLUMNS, "time_period")
-    at = [frame.columns.index(name) for name in columns]
-
-    def chunks() -> Iterator[Frame]:
-        return iter((frame,))
-
+        )
+    series = Frame.build(role_keys=role_keys, rows=rows).table
     # Imported on first use, since the search surface mounts without the datasets surface's modules.
-    from dfo_apis.datasets.frames.party_totals import cut_party_totals
+    from dfo_apis.datasets.frames.party_totals import series_kept_masks
 
-    left = cut_party_totals(chunks, roles=cut.roles, parties=cut.parties)
+    bit_of = {date: bit for bit, date in enumerate(dates)}
+    held = np.zeros((len(valued), -(-len(dates) // MASK_WORD_BITS) * MASK_WORD_BITS), dtype=bool)
+    for row, held_dates in zip(held, valued.values(), strict=True):
+        row[[bit_of[date] for date in held_dates]] = True
+    order = series.column("value").to_numpy().astype(np.int64)
+    masks = np.packbits(held[order], axis=1, bitorder="little").view(np.uint64)
+    kept = series_kept_masks(series, masks, periods=dates, roles=cut.roles, parties=cut.parties)
+    held[order] = np.unpackbits(kept.view(np.uint8), axis=1, bitorder="little")
     return {
-        origin[cells]
-        for chunk in left.chunks(chunks)()
-        for row in chunk.rows
-        if (cells := tuple(row[index] for index in at)) in origin
+        key: {dates[bit] for bit in np.flatnonzero(row)}
+        for key, row in zip(valued, held, strict=True)
     }
 
 
@@ -431,85 +443,45 @@ class CoverageRead:
 @dataclass(frozen=True)
 class KeptYears:
     """The cut a build makes of a sampled read's population, read from coverage
-    (`sampled_cut`). It has every coverage row's years before (`held`) and after (`kept`) the cut,
-    keyed by its variable, facet, recipient and `donor` (`keys`, sorted, `_row_keys`). It also has the
-    facets every variable's rows were read from (`facets`), the variables coverage does not
-    decide (`refused`) and the graph role every coverage role names (`role_names`). It also has the cut
-    itself (`cut`), which decides a group coverage does not cover or decide
-    (`holds_declared_total`)."""
+    (`sampled_cut`). It has the years of every (variable, recipient, `donor`) group before
+    (`held`) and after (`kept`) the cut, each the OR of the group's coverage rows across facets,
+    and the row in them of every group coverage decides (`groups`). It also has the provenances
+    of the facets every variable is read from (`provenances`), the graph role every coverage role
+    names (`role_names`), and the cut itself (`cut`), which decides a group coverage does not
+    cover or decide (`holds_declared_total`)."""
 
-    keys: np.ndarray
+    groups: Mapping[tuple[str, str, str], int]
     held: np.ndarray
     kept: np.ndarray
-    codes: tuple[Mapping[str, int], ...]
-    facets: Mapping[str, frozenset[str]]
-    provenances: Mapping[str, str | None]
-    refused: frozenset[str]
+    provenances: Mapping[str, frozenset[str | None]]
     role_names: Mapping[Role, str]
     horizon: YearHorizon
     cut: TotalsCut
 
-    def _rows(self, stat_var: str, role_tuple: RoleTuple) -> np.ndarray | None:
-        """The positions of the coverage rows of the group `(stat_var, role_tuple)` over the
-        facets read for `stat_var`, None where coverage has none or does not decide its
-        variable."""
-        if stat_var in self.refused:
-            return None
+    def _row(self, stat_var: str, role_tuple: RoleTuple) -> int | None:
+        """The row of the group `(stat_var, role_tuple)`, None where coverage has none or does
+        not decide its variable."""
         entities = dict(role_tuple)
 
         def entity(role: Role) -> str:
             name = self.role_names.get(role)
             return ABSENT_ENTITY if name is None else entities.get(name, ABSENT_ENTITY)
 
-        variables, facets, recipients, donors = self.codes
-        variable = variables.get(stat_var)
-        recipient = recipients.get(entity("recipient"))
-        donor = donors.get(entity("donor"))
-        if variable is None or recipient is None or donor is None:
-            return None
-        facet_codes = np.array(
-            [
-                code
-                for facet in sorted(self.facets.get(stat_var, ()))
-                if (code := facets.get(facet)) is not None
-            ],
-            dtype=np.int64,
-        )
-        count = len(facet_codes)
-        wanted = _row_keys(
-            [
-                np.full(count, variable, dtype=np.int64),
-                facet_codes,
-                np.full(count, recipient, dtype=np.int64),
-                np.full(count, donor, dtype=np.int64),
-            ],
-            self.codes,
-        )
-        starts = np.searchsorted(self.keys, wanted, side="left")
-        ends = np.searchsorted(self.keys, wanted, side="right")
-        hits = np.concatenate(
-            [np.arange(int(start), int(end)) for start, end in zip(starts, ends, strict=True)]
-            or [np.empty(0, dtype=np.int64)]
-        )
-        return hits if len(hits) else None
+        return self.groups.get((stat_var, entity("recipient"), entity("donor")))
 
     def lost(self, stat_var: str, role_tuple: RoleTuple) -> int:
         """How many of the group's years the cut leaves out, counting every year once across
         the group's facets."""
-        rows = self._rows(stat_var, role_tuple)
-        if rows is None:
-            return 0
-        held = np.bitwise_or.reduce(self.held[rows], axis=0)
-        kept = np.bitwise_or.reduce(self.kept[rows], axis=0)
-        return _popcount(held & ~kept)
+        row = self._row(stat_var, role_tuple)
+        return 0 if row is None else _popcount(self.held[row] & ~self.kept[row])
 
     def emptied(self, stat_var: str, role_tuple: RoleTuple) -> bool:
         """Whether the cut leaves the group no year, or coverage does not decide it and its
         party on an open role is a declared total of its facets' datasets."""
-        rows = self._rows(stat_var, role_tuple)
-        if rows is None:
+        row = self._row(stat_var, role_tuple)
+        if row is None:
             return self._holds_total(stat_var, role_tuple)
-        return not self.kept[rows].any()
+        return not self.kept[row].any()
 
     def points[P: tuple[str, float | None]](
         self, stat_var: str, role_tuple: RoleTuple, points: Sequence[P]
@@ -518,10 +490,10 @@ class KeptYears:
         point is left. A point with no value stays while the group keeps a valued one. A group
         coverage does not cover or decide keeps its points unless its party on an open role is
         a declared total of its facets' datasets."""
-        rows = self._rows(stat_var, role_tuple)
-        if rows is None:
+        row = self._row(stat_var, role_tuple)
+        if row is None:
             return None if self._holds_total(stat_var, role_tuple) else list(points)
-        bits = mask_bits(np.bitwise_or.reduce(self.kept[rows], axis=0).tolist())
+        bits = mask_bits(self.kept[row].tolist())
         epoch = self.horizon.epoch_year
 
         def kept(date: str) -> bool:
@@ -532,48 +504,19 @@ class KeptYears:
             return None
         return [p for p in points if p[1] is None or kept(p[0])]
 
-    def _groups(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Every (variable, recipient, `donor`) group's years before the cut and kept years, the OR of its rows'
-        masks across facets, and its count."""
-        _variables, facets, recipients, donors = (max(len(codes), 1) for codes in self.codes)
-        donor = self.keys % donors
-        recipient = self.keys // donors % recipients
-        variable = self.keys // donors // recipients // facets
-        groups, at = np.unique(
-            (variable * recipients + recipient) * donors + donor, return_inverse=True
-        )
-        at = at.reshape(-1)
-        held = np.zeros((len(groups), self.held.shape[1]), dtype=np.uint64)
-        kept = np.zeros_like(held)
-        np.bitwise_or.at(held, at, self.held)
-        np.bitwise_or.at(kept, at, self.kept)
-        return held, kept, groups
-
     def emptied_groups(self) -> int:
         """How many (variable, recipient, `donor`) groups had a year that the cut empties."""
-        held, kept, _groups = self._groups()
-        return int((held.any(axis=1) & ~kept.any(axis=1)).sum())
+        return int((self.held.any(axis=1) & ~self.kept.any(axis=1)).sum())
 
     def lost_rows(self) -> int:
         """How many of the population's years the cut leaves out, counting every year of a group
         counted once across its facets, as `BulkPlan.observation_count` counts them."""
-        held, kept, _groups = self._groups()
-        return _popcount(held & ~kept)
+        return _popcount(self.held & ~self.kept)
 
     def _holds_total(self, stat_var: str, role_tuple: RoleTuple) -> bool:
         return holds_declared_total(
-            role_tuple,
-            self.cut,
-            provenances={self.provenances.get(f) for f in self.facets.get(stat_var, ())},
+            role_tuple, self.cut, provenances=self.provenances.get(stat_var, frozenset())
         )
-
-
-def _row_keys(columns: Sequence[np.ndarray], codes: Sequence[Mapping[str, int]]) -> np.ndarray:
-    """One int64 key per coverage row from the codes of its variable, facet, recipient and
-    `donor` (`columns`) under the widths of `codes`."""
-    variable, facet, recipient, donor = columns
-    facets, recipients, donors = (max(len(found), 1) for found in codes[1:])
-    return ((variable * facets + facet) * recipients + recipient) * donors + donor
 
 
 def _popcount(masks: np.ndarray) -> int:
@@ -834,13 +777,14 @@ def sampled_cut(
     if cut is None or not reads:
         return None
     metadata = coverage.facet_metadata
-    facets_of = {variable: read.facets for variable, read in reads.items()}
     provenances = {
-        facet: found.provenance_id if (found := metadata.get(facet)) is not None else None
-        for facets in facets_of.values()
-        for facet in facets
+        variable: frozenset(
+            found.provenance_id if (found := metadata.get(facet)) is not None else None
+            for facet in read.facets
+        )
+        for variable, read in reads.items()
     }
-    datasets = sorted({str(p) for p in provenances.values()})
+    datasets = sorted({str(p) for found in provenances.values() for p in found})
 
     def too_many(rows: int) -> bool:
         if rows <= SAMPLED_CUT_ROWS:
@@ -894,22 +838,21 @@ def sampled_cut(
         facet_metadata=metadata,
         horizon=horizon,
     )
-    codes: list[dict[str, int]] = []
-    columns: list[np.ndarray] = []
-    for name in (VARIABLE_COLUMN, FACET_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN):
-        encoded = cast("pa.DictionaryArray", pc.dictionary_encode(table.column(name).chunk(0)))
-        codes.append({str(value): at for at, value in enumerate(encoded.dictionary.to_pylist())})
-        columns.append(encoded.indices.to_numpy(zero_copy_only=False).astype(np.int64))
-    keys = _row_keys(columns, codes)
-    order = np.argsort(keys, kind="stable")
+    names = (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
+    groups: dict[tuple[str, str, str], int] = {}
+    group_at = [
+        groups.setdefault(group, len(groups))
+        for group in zip(*(table.column(name).to_pylist() for name in names), strict=True)
+    ]
+    group_held = np.zeros((len(groups), held.shape[1]), dtype=np.uint64)
+    group_kept = np.zeros_like(group_held)
+    np.bitwise_or.at(group_held, group_at, held)
+    np.bitwise_or.at(group_kept, group_at, kept)
     return KeptYears(
-        keys=keys[order],
-        held=held[order],
-        kept=kept[order],
-        codes=tuple(codes),
-        facets=facets_of,
+        groups={group: row for group, row in groups.items() if group[0] not in refused},
+        held=group_held,
+        kept=group_kept,
         provenances=provenances,
-        refused=refused,
         role_names=role_names,
         horizon=horizon,
         cut=cut,

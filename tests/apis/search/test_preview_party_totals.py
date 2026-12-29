@@ -240,6 +240,28 @@ def test_a_whole_read_that_forms_no_frame_drops_every_declared_total():
 
 
 @pytest.mark.parametrize(
+    ("roles", "points"),
+    [
+        pytest.param(_pair(_FRANCE)[1], [("2021", 1.0), ("2021", 2.0)], id="repeated-date"),
+        pytest.param(_pair(_FRANCE)[1], [("2021", float("nan"))], id="not-a-number"),
+        pytest.param(_pair(_FRANCE)[1], [("2021-Q1", 1.0)], id="quarter"),
+        pytest.param((("provider", _FRANCE),), [("2021", 1.0)], id="no-recipient"),
+    ],
+)
+def test_one_read_no_frame_takes_drops_every_declared_total(roles, points):
+    """The DAC total's flows to Ghana stay in a build, since Ghana has no other provider. A read
+    beside it with a point or a role no frame takes drops the total all the same."""
+    total = _pair(_DAC_TOTAL, _GHANA)
+    reads = {total: SeriesRead(points=_points(100.0), total_rows=2, facets=_FACETS)}
+    cut = TotalsCut(roles=("provider",), parties=_PARTIES, dataset_of=_plain)
+    assert list(without_party_totals(reads, cut, whole=True)) == [total]
+
+    reads[_SV, roles] = SeriesRead(points=points, total_rows=len(points), facets=_FACETS)
+
+    assert list(without_party_totals(reads, cut, whole=True)) == [(_SV, roles)]
+
+
+@pytest.mark.parametrize(
     ("left_out", "expected"),
     [
         pytest.param(True, _OPEN_PROVIDER, id="left-out"),
