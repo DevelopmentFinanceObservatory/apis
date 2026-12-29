@@ -20369,7 +20369,7 @@
      "share_code": {
       "type": "string",
       "pattern": "^[A-Za-z0-9]{8}$",
-      "description": "The short code of a page's address on the website, /s/{share_code} and /embed/{share_code}. It never changes. A page made from a v1 share has the id of that share. Absent on every other kind, on a page stored before pages had codes, and while a change to the v1 share has not reached the page made from it. The address of a page without it has the id of the page."
+      "description": "The short code of a page's address on the website, /s/{share_code} and /embed/{share_code}. It never changes. A page made from a v1 share has the id of that share. Absent on every other kind, on a page stored before pages had codes, while a change to the v1 share has not reached the page made from it, and where that share shows notes, text cards, a theme or other content that a page does not hold. The address of a page without it has the id of the page."
      },
      "revisions": {
       "type": "array",
@@ -23348,7 +23348,7 @@
      "share_code": {
       "type": "string",
       "pattern": "^[A-Za-z0-9]{8}$",
-      "description": "The short code of a page's address on the website, /s/{share_code} and /embed/{share_code}. It never changes. A page made from a v1 share has the id of that share. Absent on every other kind, on a page stored before pages had codes, and while a change to the v1 share has not reached the page made from it. The address of a page without it has the id of the page."
+      "description": "The short code of a page's address on the website, /s/{share_code} and /embed/{share_code}. It never changes. A page made from a v1 share has the id of that share. Absent on every other kind, on a page stored before pages had codes, while a change to the v1 share has not reached the page made from it, and where that share shows notes, text cards, a theme or other content that a page does not hold. The address of a page without it has the id of the page."
      },
      "revisions": {
       "type": "array",

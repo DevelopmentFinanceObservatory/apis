@@ -122,7 +122,7 @@ def revision_body(read: StoredComponent, *, private: bool, frozen: bool = False)
         if layout is not None and layout["items"] == body["items"]:
             body["layout"] = layout["cards"]
         body["live"] = read.live
-        if selected.share_code is not None and not selected.share_code_behind:
+        if selected.share_code is not None and not selected.share_code_withheld:
             body["share_code"] = selected.share_code
     if selected.current and not frozen and selected.drawn_on and selected.drawn_since:
         drawn: dict[str, Any] = {

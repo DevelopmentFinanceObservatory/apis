@@ -887,6 +887,59 @@ def test_the_deploy_guide_finds_a_share_a_card_and_a_page_from_their_digests(
     ]
 
 
+_HOUSE_THEME = {"preset": "default", "overrides": {}}
+_SHOWS_WHAT_ITS_PAGE_DOES = (
+    None,
+    _ARRANGED,
+    {**_ARRANGED, "notes": {}, "textCards": [], "titles": None, "views": {}, "theme": None},
+    {**_ARRANGED, "theme": _HOUSE_THEME, "pads": {"c1": 2}, "ratios": {"c1": 1.5}},
+)
+_SHOWS_MORE = (
+    _NOTED,
+    {**_ARRANGED, "notes": {"c1": "Read with care"}},
+    {**_ARRANGED, "titles": {"c1": "My title"}},
+    {**_ARRANGED, "views": {"c1": "table"}},
+    {**_ARRANGED, "theme": {"preset": "ocean", "overrides": {}}},
+    {**_ARRANGED, "theme": {**_HOUSE_THEME, "overrides": {"card": "#ffffff"}}},
+    {"widgets": [*_NAMED["widgets"], {"id": "c2", "kind": "bar", "turn": 1, "rows": []}]},
+    {"widgets": [*_NAMED["widgets"], {"id": "n1", "kind": "text", "turn": 1}]},
+)
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_page_states_its_code_only_where_it_holds_all_its_share_shows(
+    presentation, store, copies
+):
+    _card_revision(presentation, 1, _DERIVED)
+    payloads = {
+        f"share{index:03}": payload
+        for index, payload in enumerate((*_SHOWS_WHAT_ITS_PAGE_DOES, *_SHOWS_MORE))
+    }
+    for old_id, payload in payloads.items():
+        _share(presentation, old_id, kind="canvas", payload=payload)
+    assert _map(presentation, store, copies).deferred == 0
+    client = _client(presentation)
+
+    def stated():
+        return {
+            old_id: _served(client, presentation, old_id).get("share_code") for old_id in payloads
+        }
+
+    expected = {
+        old_id: old_id if index < len(_SHOWS_WHAT_ITS_PAGE_DOES) else None
+        for index, old_id in enumerate(payloads)
+    }
+    assert stated() == expected
+    # An edit to the page leaves the share's content out of it, so the code stays with the share.
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.v2_component_map SET authority = 'v2'")
+    assert stated() == expected
+    # Its old id still finds the page.
+    assert client.get("/v2/components/share004", follow_redirects=False).status_code == 308
+
+
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg

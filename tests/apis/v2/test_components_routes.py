@@ -135,7 +135,7 @@ class Store:
             return [
                 {"comp_id": page} for share, page in asked if (share, page) in self.snapshot_shares
             ]
-        if "share_code_behind" not in sql and (
+        if "share_code_withheld" not in sql and (
             "v2_component_map" in sql or "presentation.component_revision" in sql
         ):
             # No v1 card here has a map row or a stored revision.
