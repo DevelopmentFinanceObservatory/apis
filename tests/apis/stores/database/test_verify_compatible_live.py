@@ -651,6 +651,32 @@ def test_account_pins_refuse_a_v2_image_older_than_account_labelling(store):
 
 
 @pytest.mark.parametrize("lifted", [False, True], ids=["standing", "lifted"])
+def test_withheld_rows_refuse_an_image_that_compares_none(store, lifted):
+    with store.transaction() as tx:
+        _block(tx)
+        tx.execute(
+            "INSERT INTO datasets.withheld_rows (version_id, stat_var, nodes, set_by) "
+            "SELECT version_id, 'SV', '{}', 'ops' FROM datasets.dataset_block"
+        )
+        if lifted:
+            tx.execute(
+                "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+                "lift_reason = 'corrected'"
+            )
+
+    refusals = verify_compatible(
+        connect=connect_live,
+        other=_head_without(migrate.MIGRATIONS_DIR, *_from("1040")),
+        honours={_API, _CONTENTS},
+    )
+
+    subject = "1040_v2_withheld_rows.sql"
+    assert [(r.code, r.subject, r.count) for r in refusals] == (
+        [] if lifted else [("withheld_rows_present", subject, 1)]
+    )
+
+
+@pytest.mark.parametrize("lifted", [False, True], ids=["standing", "lifted"])
 def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
     """An image without 1029 would build and publish a blocked dataset."""
     with store.transaction() as tx:

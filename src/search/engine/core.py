@@ -1181,7 +1181,12 @@ async def resolve_async(
     if definition_rows is not None:
         events = definitions_first(events, definition_rows)
     if withdrawn_datasets is not None:
-        events = withholding(events, withdrawn_datasets)
+        options = request.response_options
+        events = withholding(
+            events,
+            withdrawn_datasets,
+            previews_asked=options is not None and bool(options.include_observations),
+        )
     offer: RouteEvent | None = None
     interpreted = False
     async for event in events:

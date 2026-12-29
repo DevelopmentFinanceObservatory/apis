@@ -4,6 +4,7 @@ import functools
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from typing import cast
 
 from dfo_apis.datasets.admission.admission import (
     RebuildRunning,
@@ -57,6 +58,7 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
     raw_fetch_guard,
 )
 from dfo_apis.datasets.serving.reads.serve import (
+    RowsWithheld,
     ScopeFellBack,
     ServedDefinition,
     serve_definition,
@@ -65,7 +67,12 @@ from dfo_apis.datasets.serving.reads.stored_reads import load_stored
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable, store_answering
 from dfo_apis.datasets.wire.records.versions import HeadFenceLost, SubjectHead, Trigger
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, select_servable_locations
+from dfo_apis.stores.database.withheld_rows import WithheldRows
+from dfo_apis.stores.dataset_records.snapshot import (
+    NamedRowsRead,
+    SnapshotRevoked,
+    select_servable_locations,
+)
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -323,6 +330,8 @@ def serve_current(
     A submission the operation backlog refuses reads the head again and answers from it when it
     now serves the call, as it does when that operation's run completed in between, so the
     backlog refusal stands only on a head read that follows it.
+    A rebuild that read source rows an operator named does the same, after it confirms the head it
+    leaves in place, so `NamedRowsRead` reaches the caller only where no head can answer.
 
     Rebuilds share one run per subject in this process (`deps.rebuilds`). Every other caller
     the head cannot answer waits for that run until its request deadline, then reads the head again and is served
@@ -553,8 +562,9 @@ def _rebuild(
             assert head is not None
             confirm_kept_head(head, reason=rebuild_reason, deps=deps)
             return kept[-1]
-        except OperationBacklogFull:
-            # The refusal stands only on a head read that follows it.
+        except (OperationBacklogFull, NamedRowsRead):
+            # The refusal stands only on a head read that follows it. A build refused for the rows
+            # it read confirmed the head, which answers for a recheck window.
             with phase("head_read"):
                 current = deps.head_store.read_head(subject_id)
             recheck = answer_from_head(
@@ -610,12 +620,19 @@ def _failure_starts_window(
 ) -> Generator[None]:
     """Confirm a `head` that rebuilds because its version is revoked (`reason`) when the rebuild
     fails inside the block, so a source that does not answer is asked once a recheck window
-    and the head's withdrawal refuses the calls meanwhile. An exception that says nothing of the
-    sources starts no window: a withdrawal, which moved the head or blocks it, a cancelled run,
-    a lost fence, work left to the worker, a full queue or ledger, and a format too small for
-    the rows."""
+    and the head's withdrawal refuses the calls meanwhile. A build that read source rows an
+    operator named (`NamedRowsRead`) confirms a `head` that serves, which answers for the window.
+    One on a revoked version is left due, so a build runs as soon as the rows are lifted; until
+    then `materialise_and_record` keeps the refusal. Any other exception
+    that says nothing of the sources starts no window: a withdrawal, which moved the head or
+    blocks it, a cancelled run, a lost fence, work left to the worker, a full queue or ledger, and
+    a format too small for the rows."""
     try:
         yield
+    except NamedRowsRead:
+        if head is not None and reason != REVOKED:
+            confirm_kept_head(head, reason=reason, deps=deps)
+        raise
     except (
         SnapshotRevoked,
         MaterialisationCancelled,
@@ -819,9 +836,17 @@ def materialise_and_record(
 
     A dataset a takedown blocks refuses with `SnapshotRevoked` before a job is queued or a
     source is read (`VersionRecordWriter.refuse_blocked`). The writes check the block again, for
-    a takedown that commits during the build."""
+    a takedown that commits during the build.
+
+    A build that read source rows an operator named refuses with `NamedRowsRead`, and this process
+    refuses the next one for a recheck window without reading the source, while the same rows are
+    named."""
     with phase("block_read"):
-        read_at = deps.version_writer.refuse_blocked(stored.spec_id)
+        start = deps.version_writer.refuse_blocked(stored.spec_id)
+    # A lift, or other rows named, makes another key, so the next build reads the source at once.
+    refused = ("named_rows", stored.spec_id, start.withheld)
+    if start.withheld and (kept := deps.rebuilds.answer_kept(refused, now=deps.now())) is not None:
+        raise deps.version_writer.rows_refusal(cast("WithheldRows", kept.value))
     if not readable:
         refuse_relabelled(stored, requests)
     try:
@@ -840,7 +865,7 @@ def materialise_and_record(
                 requests=requests,
                 deps=serve_deps(deps),
                 trigger=trigger,
-                read_at=read_at,
+                start=start,
                 trace_id=trace_id,
                 expected_head=expected_head,
                 ceiling=ceiling,
@@ -849,6 +874,9 @@ def materialise_and_record(
                 progress=progress,
                 keep_head=keep_head,
             )
+    except RowsWithheld as exc:
+        deps.rebuilds.keep(refused, exc.rows, until=deps.now() + deps.head_recheck_interval)
+        raise deps.version_writer.rows_refusal(exc.rows) from None
     except BODY_POINTING_REFUSALS as exc:
         if strip_pointer:
             without_pointers(exc)

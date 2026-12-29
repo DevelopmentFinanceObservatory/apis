@@ -404,7 +404,8 @@ class Operation:
     `claimed_at`. Every row a store returns includes it. `resume_state` is where a move facts
     sweep's next run starts (`record_resume_state`), and how it ended once `done`. On a v2 job
     it holds the count of its deferrals for a release swap and the instant of the first
-    (`jobs.defer_job`), `None` before one and after a failed file job starts again. It is `None`
+    (`jobs.defer_job`), and what a refused build had read (`jobs.fail_job`), and is `None` before
+    either and after a failed file job starts again. It is `None`
     on every other operation. No reset clears it. `reset_at` is when `create_or_join` last reset
     the row, `None` on a row never reset.
     """

@@ -71,6 +71,7 @@ _BY_MIGRATION = {
         "lock_version",
         "withdrawals_of",
     },
+    "datasets/serving/builds/refused_reads.py": {"get_withdrawal"},
     "datasets/serving/builds/share_holds.py": {"end_keeps"},
     "datasets/serving/builds/staleness.py": {"get_withdrawal"},
     "datasets/serving/builds/takedown.py": {
@@ -82,6 +83,7 @@ _BY_MIGRATION = {
         "revoked_unwithdrawn",
         "set_blocks",
         "takedown_ids",
+        "takedown_reason",
         "unpurged",
         "withdrawals_of",
     },
@@ -133,11 +135,12 @@ _BY_MIGRATION = {
 """The names that read a marker, by the module that uses them, which the check knows by the
 marker's migration (`V2_STATE`). Add one only when it ships with the migration that creates what it
 reads, or when it guards a write of its own module alone, which an image without the module does not
-make (`amounts_check.py`), or when it decides only whether a new version may be built
-(`has_version`), whose rows the reads of its build and its publication check, or when an image
-without the module makes the same read in another one (`admission.py` and `staleness.py`, in
-`publication.py` and `v2/versions.py`, `component_page.py`, in `components.py`, and
-`component_edits.py`, in `component_writes.py`). Any other new read of an older marker goes in
+make (`amounts_check.py`), or when an operator's command only prints it (`takedown_reason`), or
+when it decides only whether a new version may be built
+(`has_version`, `refused_reads.py`), whose rows the reads of its build and its publication check, or
+when an image without the module makes the same read in another one (`admission.py` and
+`staleness.py`, in `publication.py` and `v2/versions.py`, `component_page.py`, in `components.py`,
+and `component_edits.py`, in `component_writes.py`). Any other new read of an older marker goes in
 `_BY_STATEMENT`, since an image can hold the migration and lack the read."""
 
 _BY_STATEMENT = {
@@ -211,6 +214,14 @@ def _used(tree: ast.AST) -> set[str]:
     }
 
 
+def _called(call: ast.Call) -> str | None:
+    """The function of its own module, or the method of its own object, that `call` calls."""
+    match call.func:
+        case ast.Name(id=name) | ast.Attribute(value=ast.Name(id="self"), attr=name):
+            return name
+    return None
+
+
 def _marker_readers(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
     """The modules outside `_WRITERS` that read a marker, each with the names it does so by: a
     public function that names a marker table in a query, a store's public function that uses one
@@ -238,8 +249,7 @@ def _marker_readers(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
         if path.startswith(_STORES)
         and isinstance(last := node.body[-1], ast.Return)
         and isinstance(last.value, ast.Call)
-        and isinstance(last.value.func, ast.Name)
-        and (path, last.value.func.id) in local_helpers
+        and (path, _called(last.value)) in local_helpers
     }
     named = {name for name in direct | helpers | wrappers if not name.startswith("_")} - _COMMON
     found = {

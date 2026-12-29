@@ -276,6 +276,7 @@ CREATED_BY: Mapping[str, str] = MappingProxyType(
         "datasets.withdrawal": "1002_v2_versions.sql",
         "datasets.withdrawal_ended": "1032_v2_takedown_cause.sql",
         "datasets.withdrawal_purge": "1012_v2_withdrawal_purge.sql",
+        "datasets.withheld_rows": "1040_v2_withheld_rows.sql",
         "presentation.component": "0003_component.sql",
         "presentation.component_mapping_cursor": "1004_component_mapping_cursor.sql",
         "presentation.component_revision": "0003_component.sql",

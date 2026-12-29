@@ -80,9 +80,10 @@ from dfo_apis.datasets.serving.reads.other_amounts import names_read
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
+from dfo_apis.maintenance.withhold_rows import named_rows
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.search.models.request import RawTextInput, ResolveRequest
-from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
+from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions, withheld_rows
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -258,6 +259,128 @@ def _build(rig, dataset_id: str, rebuild: str | None = None):
 
 def _rank(source: str, name: str = "top") -> dict:
     return {"as": name, "op": "rank", "input": source, "by": "value"}
+
+
+def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig, monkeypatch):
+    """The input was stored before the row was named, and no takedown reached it. The refused build
+    computes nothing, and answers for the next ones until the input has another version or the row is
+    lifted."""
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    [(variable,)] = _sql(
+        "SELECT v.manifest #>> '{trace,resolved_stat_vars,0,ref}' FROM datasets.v2_version v"
+    )
+    taken_down = "cv_" + "7" * 32
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        "spec_" + "7" * 32,
+        taken_down,
+    )
+    sound = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid", "sound")]})
+    _withhold(rig, taken_down, variable, nodes="country/ZZZ")
+    allowed = _build(rig, sound)
+    _withhold(rig, taken_down, variable)
+    computed: list[str] = []
+    refused_id = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+
+    def refused_twice() -> int:
+        """The jobs of the calculation after two more requests, both refused."""
+        for _ in range(2):
+            refused = _build(rig, refused_id)
+            assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+            assert taken_down in refused.json()["detail"]
+        [(jobs,)] = _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", refused_id)
+        return jobs
+
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            derived_build, "evaluate_derived", lambda *_, **__: computed.append("evaluated")
+        )
+        patched.setattr(derived_build, "labels_under", lambda *_, **__: computed.append("labels"))
+        assert refused_twice() == 1
+        # The same rows under another id, as a new version of the input.
+        _sql(
+            "WITH made AS (INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, "
+            "release, release_read_at, facts, files, inputs, manifest, expires_at) SELECT %s, "
+            "dataset_id, built_at, read_at, release, release_read_at, facts, files, inputs, manifest, "
+            "expires_at FROM datasets.v2_version WHERE dataset_id = %s RETURNING id, dataset_id) "
+            "SELECT 1 FROM made",
+            "cv_" + "6" * 32,
+            base,
+        )
+        _sql(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            "cv_" + "6" * 32,
+            base,
+        )
+        assert refused_twice() == 2
+        # A mark makes a build of the input due. The calculation asks for it once, since the source
+        # still gives the row and that build is refused too.
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", base)
+        assert refused_twice() == 3
+        # An input that is withdrawn is asked for as well, though its own next build is spaced, once
+        # nothing recorded refuses that build.
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'ops', 'licence withdrawn')",
+            "cv_" + "6" * 32,
+        )
+        _sql(
+            "UPDATE datasets.v2_dataset SET stale_at = NULL, head_kept_at = now() "
+            "WHERE dataset_id = %s",
+            base,
+        )
+        _sql(
+            "UPDATE datasets.operation SET updated_at = updated_at - interval '1 hour' "
+            "WHERE dataset = %s",
+            base,
+        )
+        assert refused_twice() == 4
+
+    assert allowed.status_code == 201, allowed.text
+    assert computed == []
+    _sql(
+        "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+        "lift_reason = 'corrected'"
+    )
+    assert _build(rig, refused_id).status_code == 201
+
+
+def test_a_calculation_reads_the_source_of_a_refused_input_once(rig, monkeypatch):
+    """The input has no version, since its own build reads a named row."""
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    taken_down = "cv_" + "7" * 32
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        "spec_" + "7" * 32,
+        taken_down,
+    )
+    _withhold(rig, taken_down, _STAT_VAR)
+    reads: list[str] = []
+    build = v2_jobs.build_and_publish
+    monkeypatch.setattr(
+        v2_jobs,
+        "build_and_publish",
+        lambda **given: reads.append(given["job"].dataset) or build(**given),
+    )
+
+    refused = [_build(rig, following) for _ in range(2)]
+
+    assert [(each.status_code, each.json()["code"]) for each in refused] == [
+        (410, "version_withdrawn")
+    ] * 2
+    assert reads == [base]
+
+
+def _withhold(rig, version_id: str, variable: str, **parts: str) -> None:
+    value = ";".join([f"variable={variable}", *(f"{name}={each}" for name, each in parts.items())])
+    rows = replace(named_rows(value), version_id=version_id)
+    with rig.store.transaction() as tx:
+        v2_versions.lock_retention(tx, exclusive=True)
+        withheld_rows.replace_rows(tx, version_id, [rows], set_by="ops")
 
 
 @pytest.mark.parametrize("legacy", [False, True], ids=["public", "legacy"])

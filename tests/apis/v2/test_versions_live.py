@@ -1959,7 +1959,7 @@ def test_a_source_that_is_down_leaves_the_stored_figures_with_a_warning(
         _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
     if stale == "expired":
         _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute'")
-    warned = [("not_refreshed", "Not checked for newer data since 2026-01-02.")]
+    warned = [("not_refreshed", "Not updated with newer data since 2026-01-02.")]
 
     def warnings(response) -> list[tuple[str, str]]:
         return [

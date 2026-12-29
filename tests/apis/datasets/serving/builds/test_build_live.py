@@ -826,7 +826,7 @@ def test_a_failed_repair_of_a_short_scope_returns_the_stored_version(
     row = _head(store, dataset)
     assert row.latest_version == _FIRST
     assert (row.head_kept_at is not None) is kept
-    ages = [record.args[3] for record in caplog.records if "stays" in record.msg]
+    ages = [record.args[-1] for record in caplog.records if "stays" in record.msg]
     assert [round(each / age) for each in ages] == [1] * kept
 
 
