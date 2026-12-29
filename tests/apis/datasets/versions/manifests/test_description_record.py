@@ -1840,7 +1840,7 @@ def test_the_worked_examples_providers_fold_and_mint_into_its_provider_dimension
         [("provider 04", 7), ("provider 09", 7)],
         61,
     )
-    assert varies["values"].endswith("/description/values?property=financingProvider")
+    assert varies["values"].rpartition("/")[0].endswith("/versions")
 
 
 def test_a_record_of_a_choice_a_counted_conversion_and_currency_gaps_is_described() -> None:

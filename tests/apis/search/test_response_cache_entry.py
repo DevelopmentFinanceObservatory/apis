@@ -8,18 +8,21 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.search.models.outcomes import (
+    CandidateSet,
     NoData,
 )
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.response import (
+    CandidatesPart,
     CatalogueAnswer,
     DeclinedAnswer,
     NoDataPart,
     Scope,
 )
 from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
+from dfo_apis.search.models.spec.spec import NearestRealSpec, Relaxation, Spec
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
@@ -123,6 +126,112 @@ def test_a_stored_answer_keeps_the_variables_of_its_unit_per_series_warning(stor
     assert [w["params"] for w in warnings if w["code"] == "unit_per_series"] == [
         {"members": [{"id": "Count_Person", "label": "Population"}]}
     ]
+
+
+def _restored(answer: Any, stored: str) -> Any:
+    """`answer` encoded as an entry or a bundle and restored."""
+    if stored == "entry":
+        return from_entry(
+            to_entry(answer)[0],
+            query=None,
+            extract_skipped=False,
+            start_ms=now_ms(),
+            llm_usage=None,
+        )
+    events = response_cache_flow._terminal_events(answer, start_ms=now_ms(), degraded_leg=False)
+    return from_bundle(to_bundle(events)[0]).response.response
+
+
+@pytest.mark.parametrize("stored", ["entry", "bundle"])
+def test_a_stored_answer_keeps_the_variables_every_spec_serves(stored: str) -> None:
+    """Each place an answer holds a Spec restores that Spec's own variables, and a Spec that
+    states none stays unknown."""
+    base = cast(Any, _base_response())
+    (part,) = base.parts
+
+    def spec(place: str, *, twins: list[Spec] | None = None) -> Spec:
+        # A composite's variables are of several tables.
+        served = None if place == "unknown" else frozenset({f"sv/{place}/B", f"sv/{place}/A"})
+        resolved = part.spec.resolved.model_copy(update={"equivalent_readings": twins})
+        return part.spec.model_copy(update={"resolved": resolved.stating_served_variables(served)})
+
+    near = spec("nearest")
+    shared = {"variable_text": part.variable_text, "entry": part.entry}
+    answer = base.model_copy(
+        update={
+            "parts": [
+                part.model_copy(update={"spec": spec("definite", twins=[spec("twin")])}),
+                CandidatesPart(
+                    status="candidates",
+                    candidates=CandidateSet(
+                        ordering="intent_rank",
+                        max_candidates=5,
+                        specs=[spec("candidate"), spec("unknown")],
+                        truncated=False,
+                    ),
+                    **shared,
+                ),
+                NoDataPart(
+                    status="no_data",
+                    no_data=NoData(
+                        reason="no_observations",
+                        gate="no_member_has_data_at_place",
+                        flagged_match=spec("flagged"),
+                        nearest_real=[
+                            NearestRealSpec(
+                                spec_id=near.spec_id,
+                                definition=near.definition,
+                                resolved=near.resolved,
+                                relaxation=Relaxation(axis="where", dropped_value_dcids=[]),
+                            )
+                        ],
+                    ),
+                    **shared,
+                ),
+                NoDataPart(
+                    status="no_data",
+                    no_data=NoData(
+                        reason="no_observations",
+                        gate="only_alternate_has_data",
+                        alternate_match=spec("alternate"),
+                    ),
+                    **shared,
+                ),
+            ]
+        }
+    )
+
+    definite, candidates, flagged, alternate = _restored(answer, stored).parts
+    held = {
+        "definite": definite.spec,
+        "twin": definite.spec.resolved.equivalent_readings[0],
+        "candidate": candidates.candidates.specs[0],
+        "flagged": flagged.no_data.flagged_match,
+        "alternate": alternate.no_data.alternate_match,
+        "nearest": flagged.no_data.nearest_real[0],
+    }
+    assert {place: found.resolved.served_variables for place, found in held.items()} == {
+        place: {f"sv/{place}/A", f"sv/{place}/B"} for place in held
+    }
+    assert candidates.candidates.specs[1].resolved.served_variables is None
+
+
+@pytest.mark.parametrize(
+    ("facts", "variables"),
+    [({"sentence": None}, None), ({"variables": ["sv/A"], "unread": 1}, {"sv/A"})],
+    ids=["without-variables", "with-a-field-this-code-does-not-name"],
+)
+def test_an_entry_of_another_release_loads(facts: dict[str, Any], variables: set[str] | None):
+    body = to_entry(_base_response())[0].split(b"\n")[0]
+    restored = from_entry(
+        body + b"\n" + json.dumps([facts]).encode(),
+        query=None,
+        extract_skipped=False,
+        start_ms=now_ms(),
+        llm_usage=None,
+    )
+
+    assert cast(Any, restored).parts[0].spec.resolved.served_variables == variables
 
 
 def test_restore_replaces_query_echo_with_the_new_wording():

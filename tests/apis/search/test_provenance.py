@@ -120,8 +120,8 @@ class TestCatalogueRows:
             ProvenanceRef(ref="dc/base/Other", label="Other import"),
         ]
         assert [ref.model_dump(mode="json")["documentation"] for ref in refs] == [
-            "/api/graph/documentation/dc/base/HumanCRS",
-            "/api/graph/documentation/dc/base/Other",
+            "/v2/graph/node/detail?id=dc%2Fbase%2FHumanCRS",
+            "/v2/graph/node/detail?id=dc%2Fbase%2FOther",
         ]
         assert graph.node_reads == [["dc/base/Other"]]
         assert graph.label_reads == []

@@ -219,12 +219,11 @@ def test_the_anonymous_hourly_cap_trips_and_frees_with_the_next_hour(ledger, sto
 
 
 def test_a_six_part_answer_counts_six_up_to_the_daily_limit(ledger, store):
-    window = ledger.count(_ANONYMOUS, 6, now=_NOON)
-    assert window is not None
-    assert (window.limit, window.used) == (1_000, 6)
+    ledger.take(_ANONYMOUS, 6, now=_NOON)
+    assert _count(store, _ANONYMOUS.key) == 6
     ledger.reserve(_ANONYMOUS, 1_000, parts=6, now=_NOON)
     assert _count(store, _ANONYMOUS.key) == 12
-    ledger.count(_ANONYMOUS, 986, now=_NOON)
+    ledger.take(_ANONYMOUS, 986, now=_NOON)
     with pytest.raises(CountExhausted) as refused:
         ledger.reserve(_ANONYMOUS, 1_000, parts=6, now=_NOON)
     assert refused.value.code == "allowance_exhausted"
@@ -258,15 +257,15 @@ def test_a_count_cut_by_its_deadline_writes_nothing(ledger, store):
     deadline, so an answer that failed there is charged nothing after it."""
     import time
 
-    ledger.count(_SIGNED_IN, 1, now=_NOON)
-    assert ledger.count(_SIGNED_IN, 5, now=_NOON, deadline=time.monotonic() - 1) is None
+    ledger.take(_SIGNED_IN, 1, now=_NOON)
+    assert ledger.take(_SIGNED_IN, 5, now=_NOON, deadline=time.monotonic() - 1) is None
     with store.transaction() as tx:
         tx.fetch_all(
             "SELECT 1 FROM datasets.daily_count WHERE caller_key = %s FOR UPDATE",
             (_SIGNED_IN.key,),
         )
         started = time.monotonic()
-        cut = ledger.count(_SIGNED_IN, 5, now=_NOON, deadline=started + 0.2)
+        cut = ledger.take(_SIGNED_IN, 5, now=_NOON, deadline=started + 0.2)
         took = time.monotonic() - started
     assert cut is None
     assert took < 0.45
@@ -275,20 +274,18 @@ def test_a_count_cut_by_its_deadline_writes_nothing(ledger, store):
 
 def test_two_addresses_in_one_56_share_a_count(ledger, store):
     one, two = _caller("2001:db8:7:100::1"), _caller("2001:db8:7:1ff:abcd::2")
-    ledger.count(one, 1, now=_NOON)
-    window = ledger.count(two, 2, now=_NOON)
-    assert window is not None
-    assert window.used == 3
+    ledger.take(one, 1, now=_NOON)
+    ledger.take(two, 2, now=_NOON)
+    assert one.key == two.key
+    assert _count(store, one.key) == 3
 
 
 def test_a_read_heavy_read_counts_one_a_day_up_to_its_tier_limit(ledger, store):
-    window = ledger.count(_ANONYMOUS, 2_999, metered_class="read-heavy", now=_NOON)
-    assert window is not None
-    assert (window.limit, window.used) == (3_000, 2_999)
-    ledger.count(_ANONYMOUS, 1, metered_class="read-heavy", now=_NOON)
+    ledger.take(_ANONYMOUS, 2_999, metered_class="read-heavy", now=_NOON)
+    ledger.take(_ANONYMOUS, 1, metered_class="read-heavy", now=_NOON)
     with pytest.raises(CountExhausted) as refused:
-        ledger.count(_ANONYMOUS, 1, metered_class="read-heavy", now=_NOON)
-    assert refused.value.headers["X-RateLimit-Limit"] == "3000"
+        ledger.take(_ANONYMOUS, 1, metered_class="read-heavy", now=_NOON)
+    assert (refused.value.window.limit, refused.value.window.used) == (3_000, 3_000)
     assert _count(store, _ANONYMOUS.key) is None
 
 
@@ -337,7 +334,7 @@ def test_a_statement_timeout_refuses_the_model_call_with_model_unavailable(ledge
         # A correction that times out is skipped and keeps the full reservation, and a count
         # that times out is skipped.
         reservation = ledger.reserve(_ANONYMOUS, 1_000, now=_NOON)
-        ledger.count(_ANONYMOUS, 1, now=_NOON)
+        ledger.take(_ANONYMOUS, 1, now=_NOON)
         held2 = _hold(
             "SELECT 1 FROM datasets.daily_count "
             "WHERE caller_key IN ('tier:anonymous', %s) FOR UPDATE",
@@ -345,7 +342,7 @@ def test_a_statement_timeout_refuses_the_model_call_with_model_unavailable(ledge
         )
         try:
             ledger.settle(reservation, 10)
-            assert ledger.count(_ANONYMOUS, 1, now=_NOON) is None
+            assert ledger.take(_ANONYMOUS, 1, now=_NOON) is None
         finally:
             held2.rollback()
             held2.close()
@@ -392,7 +389,7 @@ def test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_tran
     address = _ANONYMOUS.key
     first = V2Caller(Tier.ANONYMOUS, "guest_" + "a" * 26, address_key=address, token=True)
     second = V2Caller(Tier.ANONYMOUS, "guest_" + "b" * 26, address_key=address, token=True)
-    ledger.count(first, 998, now=_NOON)
+    ledger.take(first, 998, now=_NOON)
 
     with pytest.raises(CountExhausted) as refused:
         ledger.reserve(second, 1_000, parts=3, now=_NOON)
@@ -405,16 +402,16 @@ def test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_tran
     assert _count(store, second.key) == 2
     assert _count(store, address) == 1_000
     with pytest.raises(CountExhausted):
-        ledger.count(_ANONYMOUS, 1, now=_NOON)
+        ledger.take(_ANONYMOUS, 1, now=_NOON)
     assert ledger.give_back(second, 1, day=reservation.day)
     assert _count(store, second.key) == 1
     assert _count(store, address) == 999
-    window = ledger.count(first, 1, now=_NOON)
-    assert window.remaining == 0
+    ledger.take(first, 1, now=_NOON)
     assert _count(store, first.key) == 999
+    assert _count(store, address) == 1_000
     # Both rows refuse this request. The address has no parts left.
     with pytest.raises(CountExhausted) as both:
-        ledger.count(first, 2, now=_NOON)
+        ledger.take(first, 2, now=_NOON)
     assert both.value.window.remaining == 0
     assert _count(store, first.key) == 999
     assert _count(store, address) == 1_000

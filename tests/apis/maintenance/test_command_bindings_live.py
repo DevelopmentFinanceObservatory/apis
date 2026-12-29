@@ -105,6 +105,11 @@ COMMANDS: dict[str, Run | str] = {
     "admin lift-block": Run(
         f"{_UNPINNED} --reason test --by test", exits=1, because="the dataset has no block"
     ),
+    "admin withhold-rows": Run(
+        f"cv_{'9' * 32} --rows variable=SV --by test --apply",
+        exits=1,
+        because="no block of the version stands",
+    ),
     "admin list-excluded-versions": Run(),
     "admin mark-stale": Run("--all --before {now}"),
     "admin withdraw": Run(

@@ -198,7 +198,7 @@ def _create(
     )
 
 
-def _export(created, *, frame_store, revision_store, format="csv", bundle=False):
+def _export(created, *, frame_store, revision_store, format="csv", bundle=False, linked=True):
     return export_component_data(
         component_id=created.component_id,
         revision=created.revision,
@@ -207,6 +207,7 @@ def _export(created, *, frame_store, revision_store, format="csv", bundle=False)
         revision_store=revision_store,
         frame_store=frame_store,
         site_url=_SITE_URL,
+        linked=linked,
     )
 
 
@@ -440,7 +441,7 @@ def test_bundle_validates_and_documents_its_sources_columns_and_codes(
     sources_md = files["SOURCES.md"].decode("utf-8")
     codes = {row["code"]: (row["label"], row["kind"]) for row in _csv_rows(files["data/codes.csv"])}
     resource, _codes = descriptor["resources"]
-    route = f"{_SITE_URL}/api/presentation/components/{created.component_id}/revisions/1/data"
+    route = f"{_SITE_URL}/v2/components/{created.component_id}?revision=1&format=csv"
 
     assert exported.media_type == "application/zip"
     assert exported.file_name == "dfo_malaria-grant-disbursements_2026-10-05_csv_r1.zip"
@@ -458,7 +459,10 @@ def test_bundle_validates_and_documents_its_sources_columns_and_codes(
     assert descriptor["created"] == "2026-10-05T04:30:00Z"
     assert citation["date-released"] == "2026-10-05"
     assert descriptor["id"] == route
-    assert descriptor["dfo"]["reproducing_call"]["url"] == route
+    assert descriptor["dfo"]["links"]["version"] == route
+    assert "reproducing_call" not in descriptor["dfo"]
+    assert f'`curl -LOJ "{route}"`' in readme
+    assert "/api/" not in "".join(text.decode("utf-8") for text in files.values())
     assert resource["licenses"] == [
         {
             "name": "CC0-1.0",
@@ -1481,7 +1485,28 @@ def test_export_on_a_target_frame_of_sector_dcids_traces_a_card_selecting_a_sect
     ]
 
 
-def test_a_bundle_on_a_target_frame_is_dated_by_that_frame_and_names_no_reproducing_call(
+def test_a_bundle_of_a_card_that_no_route_serves_names_no_address(
+    tmp_path, frame_store, revision_store, release_registry
+):
+    created = _create(
+        member="table",
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+    exported = _export(
+        created, frame_store=frame_store, revision_store=revision_store, bundle=True, linked=False
+    )
+    files = _unzip(exported.data)
+    descriptor = _validated(tmp_path, files)
+
+    assert "/v2/components/" not in "".join(text.decode("utf-8") for text in files.values())
+    assert "id" not in descriptor and "version" not in descriptor["dfo"]["links"]
+    assert "url" not in yaml.safe_load(files["CITATION.cff"])
+    assert "None" not in files["README.md"].decode("utf-8")
+
+
+def test_a_bundle_on_a_target_frame_is_dated_by_that_frame_and_links_the_saved_export(
     tmp_path, frame_store, revision_store, release_registry
 ):
     """The revision was created on 2026-10-05 and the target frame retrieved on 2026-10-06."""
@@ -1509,7 +1534,7 @@ def test_a_bundle_on_a_target_frame_is_dated_by_that_frame_and_names_no_reproduc
     files = _unzip(exported.data)
     descriptor = _validated(tmp_path, files)
 
-    saved = f"{_SITE_URL}/api/presentation/components/{created.component_id}/revisions/1/data"
+    saved = f"{_SITE_URL}/v2/components/{created.component_id}?revision=1&format=csv"
     assert exported.file_name == "dfo_malaria-grant-disbursements_2026-10-06_csv_r1.zip"
     assert descriptor["dfo"]["prepared_at"] == "2026-10-06T00:00:00Z"
     assert descriptor["dfo"]["component"]["frame_ref"] == _frame_ref_body(_TARGET_FRAME_REF)

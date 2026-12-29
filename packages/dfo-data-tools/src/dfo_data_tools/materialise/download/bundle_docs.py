@@ -401,9 +401,10 @@ def _extract_citation(context: BundleContext, *, export: ComponentExport | None)
         if export is not None
         else f"version {version_tag(context.version)}"
     )
+    address = context.links.site or context.links.version
     return (
         f"Development Finance Observatory ({_prepared(context).year}). {context.heading} "
-        f"[dataset], {edition}. {context.links.site or context.links.version}"
+        f"[dataset], {edition}." + (f" {address}" if address else "")
     )
 
 
@@ -432,13 +433,15 @@ def _get_again_section(
     reproducing_call: ReproducingCall | None,
     export: ComponentExport | None,
 ) -> str:
+    if context.links.version is None:
+        return ""
     lines = ["## Get this data again", "", "No API key is needed.", ""]
     if export is not None:
         if reproducing_call is None:
-            # These rows were drawn on a newer frame than the card was saved on, and no public
-            # route serves them again.
+            # No public route serves this bundle again. The card's id can redirect, so curl
+            # follows it.
             lines.append(
-                f'- The rows behind this card as it was saved: `curl -OJ "{context.links.version}"`.'
+                f'- The rows behind this card as it was saved: `curl -LOJ "{context.links.version}"`.'
             )
             return "\n".join(lines)
         route = _query_url(site_path(context, reproducing_call.path), reproducing_call.options)

@@ -22,7 +22,13 @@ from typing import Literal, Protocol
 from pydantic import JsonValue
 
 from dfo_apis.stores.artifacts.inventory import InventoryEntry
-from dfo_apis.stores.dataset_records.snapshot import StoredVersion, VersionFacts, VersionState
+from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked, WithheldRows
+from dfo_apis.stores.dataset_records.snapshot import (
+    NamedRowsRead,
+    StoredVersion,
+    VersionFacts,
+    VersionState,
+)
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.description.records.facts import Basis, DescriptionRecord
 from dfo_data_tools.description.records.stored import FieldPath
@@ -359,12 +365,14 @@ class VersionWrite:
 
     `read_at` is when the serve's build began reading its sources. A takedown's block that stood
     at that moment or after it refuses the write (`dataset_blocks.refusing_block`), and with
-    `None` only one that stands now does.
+    `None` only one that stands now does. `rows_checked` is what the build compared its rows with
+    (`BuildStart.withheld`).
     """
 
     record: VersionRecord
     judged_built_at: datetime | None = None
     read_at: datetime | None = None
+    rows_checked: RowsChecked = NOT_CHECKED
 
 
 @dataclass(frozen=True)
@@ -389,6 +397,18 @@ class DerivedRecordWrite:
     stored: Mapping[str, object] | None
 
 
+@dataclass(frozen=True)
+class BuildStart:
+    """What a build reads before it starts (`VersionRecordWriter.refuse_blocked`). `read_at` is the
+    store's clock, which stamps a lift too, as the time it begins reading (`VersionWrite.read_at`).
+    `withheld` has the source rows that it may not have read
+    (`stores.database.withheld_rows.refusing`). `VersionRecordWriter.rows_refusal` gives the
+    refusal of a build that did."""
+
+    read_at: datetime
+    withheld: frozenset[WithheldRows] = frozenset()
+
+
 class VersionRecordWriter(Protocol):
     def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
         """Insert the immutable record once. Return `True` only when this call creates the
@@ -399,6 +419,8 @@ class VersionRecordWriter(Protocol):
                 any depth from a version withdrawn when the transaction reads it. Or it is new
                 and groups or cuts a withdrawn version or, with no base version, a takedown
                 blocks its dataset. Nothing is written.
+            NamedRowsRead: The version is new, and an operator named a source row that a version
+                it groups, cuts or was computed from has. Nothing is written.
         """
         ...
 
@@ -469,12 +491,19 @@ class VersionRecordWriter(Protocol):
         """
         ...
 
-    def refuse_blocked(self, subject_id: str) -> datetime:
-        """Refuse a build of `subject_id` before it starts, in one read. Return the store's clock,
-        which stamps a lift too, as the time the build begins reading (`VersionWrite.read_at`).
+    def refuse_blocked(self, subject_id: str) -> BuildStart:
+        """Refuse a build of `subject_id` before it starts, and say when it begins reading and which
+        source rows it may not read, in one transaction.
 
         Raises:
             BuildBlocked: A block stands on the dataset, or on one it is derived from.
+            DatasetsStoreUnavailable: The store could not be read."""
+        ...
+
+    def rows_refusal(self, rows: WithheldRows) -> NamedRowsRead:
+        """The refusal of a build that read `rows`, one of `BuildStart.withheld`.
+
+        Raises:
             DatasetsStoreUnavailable: The store could not be read."""
         ...
 
@@ -484,8 +513,9 @@ class VersionRecordWriter(Protocol):
         its revocation, which the state read back has. The caller moves the head to it and refuses.
 
         Raises:
-            SnapshotRevoked: A takedown blocks the dataset, or one it is derived from. Nothing
-                is written, whether or not the version is on record."""
+            SnapshotRevoked: A takedown blocks the dataset, or one it is derived from, or an
+                operator named source rows since `VersionWrite.rows_checked` that the build can
+                have read. Nothing is written, whether or not the version is on record."""
         ...
 
     def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
@@ -544,9 +574,12 @@ class NullVersionRecordWriter:
     ) -> None:
         pass
 
-    def refuse_blocked(self, subject_id: str) -> datetime:
+    def refuse_blocked(self, subject_id: str) -> BuildStart:
         # No store has a block to read.
-        return datetime.now(UTC)
+        return BuildStart(read_at=datetime.now(UTC))
+
+    def rows_refusal(self, rows: WithheldRows) -> NamedRowsRead:
+        return NamedRowsRead(id=rows.version_id, content_version=rows.version_id, reason=None)
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.

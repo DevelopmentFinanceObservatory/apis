@@ -50,7 +50,7 @@ def test_a_count_borrows_no_longer_than_its_deadline_leaves(count_in_s, request_
     )
     started = time.monotonic()
     with request_deadline(started + request_in_s) if request_in_s else nullcontext():
-        assert ledger.count(_SIGNED_IN, 1, now=_NOON, deadline=started + count_in_s) is None
+        assert ledger.take(_SIGNED_IN, 1, now=_NOON, deadline=started + count_in_s) is None
 
     [timeout] = source.borrow_timeouts
     assert timeout is not None

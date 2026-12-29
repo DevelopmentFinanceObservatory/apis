@@ -101,9 +101,6 @@ class _Ledger:
         self.events.append(("settle", actual_cost_micros))
         self.releases.append(release)
 
-    def count(self, caller: V2Caller, amount: int, **_: object) -> None:
-        self.events.append(("count", amount))
-
     def take(self, caller: V2Caller, parts: int, **_: object) -> date:
         self.events.append(("count", parts))
         return date(2026, 12, 15)

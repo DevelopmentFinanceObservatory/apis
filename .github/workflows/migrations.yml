@@ -367,6 +367,7 @@ jobs:
             tests/apis/v2/test_stored_files_live.py \
             tests/apis/v2/test_record_operations_live.py \
             tests/apis/datasets/serving/builds/test_dataset_block_live.py \
+            tests/apis/datasets/serving/builds/test_withheld_rows_live.py \
             tests/apis/datasets/serving/builds/test_takedown_closure_live.py \
             tests/apis/datasets/serving/builds/test_reissue_live.py \
             tests/apis/datasets/serving/builds/test_takedown_lift_live.py \
@@ -428,6 +429,7 @@ jobs:
             tests/apis/presentation/components/test_component_pass_live.py \
             tests/apis/presentation/components/test_component_write_crash_live.py \
             tests/apis/presentation/store/test_citation_kind_migration_live.py \
+            tests/apis/presentation/store/test_share_code_migration_live.py \
             tests/apis/presentation/store/test_v2_component_map.py \
             tests/apis/stores/database/test_v2_schema_live.py \
             tests/apis/stores/database/test_id_map_pinned_move_live.py \

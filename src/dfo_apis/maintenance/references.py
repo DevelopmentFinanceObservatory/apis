@@ -1109,6 +1109,7 @@ def take_down_share(share_id: str) -> int:
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.ids import SHARE_ID_PATTERN
     from dfo_apis.presentation.store.shares import LiveShareStore
+    from dfo_apis.presentation.store.v2_components import component_of_share_code
     from dfo_data_tools.assembler.core.ports import EditConflict
 
     if not SHARE_ID_PATTERN.fullmatch(share_id):
@@ -1121,6 +1122,16 @@ def take_down_share(share_id: str) -> int:
         return 1
     presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
     try:
+        with presentation.transaction() as tx:
+            page = component_of_share_code(tx, share_id)
+        if page is not None:
+            emit(
+                "presentation_share_take_down_refused",
+                severity="ERROR",
+                share_id=share_id,
+                reason=f"the code of a v2 page, which `admin withdraw {page}` takes down",
+            )
+            return 1
         run_take_down_share(share_store=LiveShareStore(store=presentation), share_id=share_id)
     except EditConflict:
         _take_down_mapped_share(presentation, share_id)

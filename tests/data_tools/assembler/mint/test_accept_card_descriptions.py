@@ -36,6 +36,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import quote
 
 import pytest
 
@@ -1913,7 +1914,10 @@ def test_a_source_card_takes_its_sources_document_as_its_description(
     }
     assert [source["ref"] for source in description["sources"]] == [_CRS]
     assert description["sources"][0]["label"] == _CRS_NAME
-    assert description["sources"][0]["documentation"] == f"/api/graph/documentation/{_CRS}"
+    assert (
+        description["sources"][0]["documentation"]
+        == f"/v2/graph/node/detail?id={quote(_CRS, safe='')}"
+    )
     assert _CRS_NAME in json.dumps(description["about"])
     freshness = json.dumps(description["freshness"])
     assert _DOWNLOADED in freshness
@@ -2477,7 +2481,7 @@ def test_a_card_over_a_computed_version_names_its_inputs_as_sources(
         (_GNI.spec_id, _GNI.content_version),
     ]
     assert sources[0]["description"] == (
-        f"/api/datasets/{malaria.spec_id}/{malaria.content_version}/description"
+        f"/v2/datasets/{malaria.spec_id}/versions/{malaria.content_version}"
     )
     assert set(_source_refs(payload["component"])) == {malaria.spec_id}
     assert not _MOVED_PROVENANCE & set(cast("dict", payload["provenance"]))

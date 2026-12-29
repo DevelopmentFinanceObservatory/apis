@@ -2,19 +2,6 @@
 
 Reference for every script in this directory: what it does, how to run it, and what runs it. Each script's module docstring has the full contract. This page is the index.
 
-## `bench_datasets.py`
-
-Benches a deployed Datasets API over two recorded definitions, q1 (a walked family read subject-only) and q3 (an index family read role-bearing): cold and warm mints, cold and warm definition GETs, a snapshot read, 20 concurrent warm GETs, and 3 then 6 concurrent cold mints. It writes p50 and p95 latency and the counts each response's `Server-Timing` header carries (`db_transactions`, `sign_blob_calls`, `permit_wait_ms`, `sdmx_requests`, `graph_requests`) to a JSON report.
-
-```bash
-uv run --extra datasets python scripts/bench_datasets.py --out bench-datasets.json
-uv run --extra datasets python scripts/bench_datasets.py --base-url <url> --samples 5 --seed 7
-```
-
-Needs no credentials for the dev service. Every run mints new versions on the target.
-
-Run by `.github/workflows/datasets-bench.yml` on `workflow_dispatch`, which uploads the report.
-
 ## `bundle_round_trip.R`
 
 Round-trips a generated Data Package v2 bundle through the R `frictionless` package, checking the dual v1/v2 profile the package publishes.
@@ -151,6 +138,12 @@ Needs Docker, `uv` and `curl`. `local-stack/README.md` lists the settings it use
 
 Run by hand. `tests/scripts/test_local_stack_seed.py` mints the same readings over in-memory stores in the default suite.
 
+## `local_v2_env.sh`
+
+Exports the settings a local app needs to serve `/v2`: the route mounts, the graph roots, and a dataset store that defaults to the Postgres of `just local-stack up`. A name the environment or `.env` sets keeps its value, a real store included, and the script prints the store the app writes to.
+
+Sourced by `just dev` and `just eval-app`.
+
 ## `measure_corpus_latency.py`
 
 Runs every case whose `why` states a timing claim through the live engine `--runs` times each and reports which ones exceed the claimed deadline.
@@ -164,20 +157,6 @@ Needs `GEMINI_API_KEY` and `GRAPH_RELEASE_URI` (the engine serves the code index
 
 By hand, when re-checking the corpus's timing claims against a live deployment.
 
-## `measure_house_move_nouls.py`
-
-Measures the `split|P` and `narrow|P` questions the house move asks, of each slot the elected shape keys by and the house rule's dataset's shape lacks, against the labels in `tests/fixtures/house_move_labels.yaml`. `run` posts each labelled case to the app in process and appends one JSON line per case: the answer, the settled slots and series, each bind's menu and election, each `house_dataset_seat` line, and the size of each candidate pool derivation reads. `--arm plain` runs the Jev route with no move slots, `--arm base --src` runs a base export, an arm starting with `g` runs the Gemini route asking Gemini Decision 1, and `--arm gplain` runs the Gemini route with no decision model, where a move that needs a question keeps the elected table. `report` prints the Jev answers' agreement with the labels at the 0.3 and 0.7 cuts with the margin, the drift against the noise between two `plain` runs, and the pool sizes against base; `gemini-report` prints the same for the decision model's answers, the seats whose verdict contradicts the case's `expect` label as false allows and false refusals, and the call's time, tokens and cost.
-
-```bash
-uv run --no-sync python scripts/measure_house_move_nouls.py run --arm nouls --run 1 --out runs/house-move
-uv run --no-sync python scripts/measure_house_move_nouls.py run --arm gemini --run 1 --out runs/house-move
-uv run --no-sync python scripts/measure_house_move_nouls.py report --out runs/house-move
-uv run --no-sync python scripts/measure_house_move_nouls.py gemini-report --out runs/house-move
-```
-
-Needs the Jev and Gemini keys and the dev graph settings, with `SEARCH_BINDER=jev` and `SEARCH_JEV_TRAFFIC_PCT=100`. A run appends to its file and skips the cases already in it, so `--limit` runs it in chunks.
-
-By hand, to measure the questions that decide the move (`phase_rank_bind._move_verdict`) against their labels on both routes.
 ## `measure_fold_rss.py`
 
 Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. With `--groups G` its StatVars also carry a `crsFlow` code the groupby sums away, so the render writes about `G` groups; `--alone` skips the pair. `--variant facet` folds a frame with one group summed to an estimated total, `--variant absent` one whose fold refuses a missing member, and `--variant order` one whose rows leave grain order, which the fold of codes (`dfo_data_tools.materialise.output.groupby_codes.collapse_codes`) sums as the plain frame; a fold that ends otherwise stops the run. Prints one JSON line with each fold's rows, groups, grant and peak above idle, the pair's summed grant and joint peak, and the fold's share a row each peak implies, beside `ARROW_FOLD_BYTES_PER_ROW` and `ARROW_FOLD_BYTES_PER_GROUP`.
@@ -205,18 +184,6 @@ uv run python scripts/measure_writer_rss.py --out /tmp/writer-rss.json
 No live credentials needed.
 
 By hand. `docs/datasets-sync-ceiling.md` cites this script as the method behind its writer-memory numbers; re-run it when the streaming writers change.
-
-## `probe_ledger_admission.py`
-
-Posts six outside mints of definitions a deployed Datasets API holds no head for, then a Studio mint as a vouched `conversation:` caller, and reports each mint's status, refusal constraint, `served_from`, latency and `Server-Timing` counts. With the byte ledger at its defaults, four outside mints are seated, two are refused, and the Studio mint builds with `permit_wait_ms` near 0. Run it against dev before a deploy as the control and after it.
-
-```bash
-DFO_CALLER_PRINCIPAL=... uv run --extra datasets python scripts/probe_ledger_admission.py --out probe-ledger.json
-```
-
-Needs `DFO_CALLER_PRINCIPAL` and a Cloud Run ID token (`DFO_APIS_ID_TOKEN`) or a local `gcloud run services proxy`. Refuses any host other than a `dfo-dev-` service or localhost. Every run mints seven new versions on the target.
-
-Run by hand only.
 
 ## `record_origin_catalogue_fixture.py`
 
