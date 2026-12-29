@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
@@ -16,14 +15,13 @@ from pydantic import ValidationError
 
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, admitting_as
-from dfo_apis.datasets.admission.pricing import facts_refill, stored_render_charge
+from dfo_apis.datasets.admission.pricing import stored_render_charge
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.doors.worker.app import build_worker_app
 from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.runtime.config import (
     FRAME1_DECODE_BYTES_PER_BYTE,
-    REFILL_FILE_BYTES_PER_ROW,
     STORED_RENDER_BASE_BYTES,
     DatasetsBuildSettings,
     DatasetsConfigError,
@@ -522,25 +520,6 @@ def test_a_one_holder_ledger_fits_every_render_its_process_prices(
     ledger = ByteLedger.single(worker.single_holder_bytes)
 
     assert _render_outcomes(worker, ledger) == {"fits"}
-    # A move facts refill of a version of `async_max_rows` rows, its groups unbounded, its file
-    # at `REFILL_FILE_BYTES_PER_ROW` a row and its stored frame a frame1 document at the decode
-    # cap or a canonical frame, fits the same ledger as the background class it reserves as.
-    rows = worker.async_max_rows
-    copies = [
-        replace(_location(FRAME1_MEDIA_TYPE), size_bytes=worker.frame1_decode_max_bytes),
-        _location(CANONICAL_FRAME_MEDIA_TYPE),
-    ]
-    with admitting_as(CallerClass.background):
-        refill = facts_refill(
-            copies,
-            rows=rows,
-            file_bytes=rows * REFILL_FILE_BYTES_PER_ROW,
-            fold_max_rows=worker.groupby_fold_max_rows,
-            ledger=ledger,
-        )
-    reservation = ledger.try_reserve(refill.bytes, caller=CallerClass.background)
-    assert reservation is not None
-    reservation.release()
 
 
 _V1_UNLIMITED = "9223372036854771712\n"

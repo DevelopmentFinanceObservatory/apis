@@ -855,7 +855,6 @@ def test_a_frame_layout_render_reads_no_names():
     assert graph.deadlines == []
     assert rendered.labels_complete
     assert _unavailable(rendered) == []
-    # The refill reads the same flag from the rendering (`file_move_facts`).
     assert not reads_graph_names(None, entity_columns=_ENTITY_COLUMNS)
     # A read that found none: its row is stored under the key, for good.
     assert rendered.artifact.move_facts is None
@@ -900,48 +899,6 @@ class _CountingGraph(FakeMintGraphReader):
             individual_probe_budget=individual_probe_budget,
             deadline=deadline,
         )
-
-
-@pytest.mark.parametrize(
-    "columns", [None, ["financingRecipient_type"]], ids=["no-enrichment", "a-graph-field"]
-)
-def test_the_refill_reads_the_graph_for_the_facts_as_the_render_did(
-    columns: list[str] | None,
-) -> None:
-    """Whether a file's move facts read the graph comes from its rendering: a file whose
-    columns name a graph field reads it, one whose columns name none reads none
-    (`render.reads_graph_names`). The refill's read of the rendered file
-    (`render.file_move_facts`) takes the flag from the same columns, whichever read queued it,
-    so it states the facts the render stated and reads the graph exactly when the render
-    did."""
-    options = MintOptions(format="parquet", bundle=False, layout="frame", columns=columns)
-    rendered, body = _render(options, graph=_CountingGraph())
-    graph = _CountingGraph()
-
-    refilled = render_render_and_store.file_move_facts(
-        body,
-        frame=next(iter(_frame_chunks((_ROWS,), source="arrow")())),
-        frame_mode=render_module.FrameMode.RAW,
-        options=options,
-        code_index=_with_parties(_INDEX, _PARTIES),
-        enrichment=EnrichmentLookup(graph),
-        resolved_stat_var_refs=tuple(str(row[0]) for row in _ROWS),
-        provenance_refs=["p1"],
-        partial_years=None,
-        subject_id="family",
-        identity=None,
-        stated_five_tuples={},
-        version_roles=_ENTITY_COLUMNS,
-        groupby_fold_max_rows=2_000_000,
-        deadline=time.monotonic() + 60.0,
-    )
-
-    reads_graph = reads_graph_names(columns, entity_columns=_ENTITY_COLUMNS)
-    assert reads_graph is (columns is not None)
-    assert not refilled.deferred
-    assert refilled.facts == rendered.artifact.move_facts
-    assert (refilled.facts is not None) is reads_graph
-    assert (graph.reads > 0) is reads_graph
 
 
 def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_its_cells(

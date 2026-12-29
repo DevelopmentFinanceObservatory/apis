@@ -445,16 +445,6 @@ def test_the_root_rows_a_class_fits(
             ),
             id="stored-frame-compare",
         ),
-        pytest.param(
-            lambda ledger: pricing.facts_refill(
-                [_location(CANONICAL_FRAME_MEDIA_TYPE)],
-                rows=10_000_000,
-                file_bytes=1_000,
-                fold_max_rows=10_000_000,
-                ledger=ledger,
-            ),
-            id="facts-refill",
-        ),
     ],
 )
 @pytest.mark.parametrize("caller", [CallerClass.outside, CallerClass.background])

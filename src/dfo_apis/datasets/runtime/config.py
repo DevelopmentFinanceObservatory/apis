@@ -72,13 +72,11 @@ ARROW_FOLD_BYTES_PER_ROW = 600
 # 2,000,000 rows.
 ARROW_FOLD_BYTES_PER_GROUP = 800
 # Bytes a row of a version's frame-layout Parquet file is allowed when the operations worker's
-# one-holder ledger is sized to have a move facts refill, which has the file whole beside the
-# stored frame and the summed read's fold (`refill_bytes_bound`). No render bounds a file's
-# size, so a refill whose recorded file passes it may price past the ledger, which settles the
-# link's facts as none. The render's frame file of a CRS-like
+# one-holder ledger is sized for a file whole beside the stored frame and a fold of it
+# (`file_fold_bytes_bound`). The render's frame file of a CRS-like
 # frame of random values over 4,000 statistical variables, 60 providers, 200 recipients and 55 years used
 # 12.2 to 12.5 bytes a row at 500,000 and 2,000,000 rows; 100 is eight times that.
-REFILL_FILE_BYTES_PER_ROW = 100
+FILE_BYTES_PER_ROW = 100
 # Peak bytes `dfo_data_tools.materialise.output.formats.read_frame1` uses per byte of the document it decodes, the
 # document included: 8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a
 # row, and 9.0 to 10.1 on Linux over 250,000 to 1,000,000-row documents of 116, rounded up.
@@ -114,9 +112,9 @@ def stored_render_bytes(
     )
 
 
-def refill_bytes_bound(rows: int, *, fold_max_rows: int, frame1_max_bytes: int) -> int:
-    """The most bytes a move facts refill of a version of `rows` recorded rows prices
-    (`pricing.facts_refill`) when its file has at most `REFILL_FILE_BYTES_PER_ROW` a row: the
+def file_fold_bytes_bound(rows: int, *, fold_max_rows: int, frame1_max_bytes: int) -> int:
+    """The bytes of one holder that has a stored frame of `rows` recorded rows, a fold of it and
+    a file of the version at `FILE_BYTES_PER_ROW` a row: the
     stored frame's read, a render's share of `rows` or a frame1 document's decode within
     `frame1_max_bytes`, whichever is larger, the summed read's fold of at most `fold_max_rows`
     rows kept one group a row, and the file."""
@@ -126,7 +124,7 @@ def refill_bytes_bound(rows: int, *, fold_max_rows: int, frame1_max_bytes: int) 
     )
     folded = min(rows, fold_max_rows)
     fold = folded * (ARROW_FOLD_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_GROUP)
-    return frame + fold + rows * REFILL_FILE_BYTES_PER_ROW
+    return frame + fold + rows * FILE_BYTES_PER_ROW
 
 
 def stored_render_rows_fitting(
@@ -173,12 +171,12 @@ DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
 # fold ceiling (`DatasetsBuildSettings.worker_groupby_fold_max_rows`). The worker and the
 # maintenance job have one frame at a time (`ByteLedger.single`) on a 6 GiB instance (the `infra`
 # repository's `infra/stacks/apis/datasets_worker.tf`). Their ledger admits the larger of a
-# render of 2,000,000 rows that folds them all to one group a row and a move facts refill of
-# such a version (`single_holder_bytes`). The render is 96 MiB, plus 2,000,000 rows at 160 bytes
-# and 2,000,000 folded rows at 1,400, 3,071 MiB. The refill is the larger, 3,341 MiB: the stored
+# render of 2,000,000 rows that folds them all to one group a row and one that has a
+# file of such a version beside its frame and fold (`single_holder_bytes`). The render is 96 MiB, plus 2,000,000 rows at 160 bytes
+# and 2,000,000 folded rows at 1,400, 3,071 MiB. The second is the larger, 3,341 MiB: the stored
 # frame's read at the 480 MiB a frame1 decode within the cap uses, above the render's 401 MiB
 # share, 2,000,000 folded rows at 1,400 and a file of 2,000,000 rows at
-# `REFILL_FILE_BYTES_PER_ROW` (`refill_bytes_bound`). The worker idles at about 1,190 MiB on dev,
+# `FILE_BYTES_PER_ROW` (`file_fold_bytes_bound`). The worker idles at about 1,190 MiB on dev,
 # the median of its hourly fifth-percentile memory over two weeks, so the two come to 4,531 MiB
 # of the instance's 6,144. At 3,000,000 rows the ledger is 4,845 MiB, 6,035 MiB with the idle
 # process; past 3,068,663 rows the two pass 6 GiB.
@@ -393,10 +391,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     async_max_rows: int = Field(default=DEFAULT_ASYNC_MAX_ROWS, ge=1)
     async_max_requests: int = Field(default=800, ge=1)
 
-    # Read executor threads: snapshot, observations, operations polls, members, pin, register,
-    # recipe, and head hits. A same-sized semaphore refuses retryable 503 when full.
-    read_max_concurrency: int = Field(default=8, ge=1)
-
     # Work executor threads: mints, rebuilds, and frame refreshes. Kept apart from the
     # read executor, so a queue of materialisations cannot delay a poll or a download. A
     # same-sized semaphore refuses retryable 503 when full. Seats go by caller class
@@ -502,13 +496,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # verification leaves one thread free and reserves as the outside class without waiting, so
     # settings that set `verify_principal` refuse to load with fewer than 2 threads.
     analysis_max_concurrency: int = Field(default=2, ge=1)
-
-    # Analysis keying threads (`dfo_apis.datasets.analysis.runner`): a run's roots resolved, its key
-    # taken and its stored answer read, before it takes an analysis thread. A request waits up to
-    # 5 seconds for one, four requests to a thread, so a burst of stored answers queues here and
-    # meets no 503 of a busy analysis executor. A warm key reads a few rows, and a cold one can serve a root's
-    # rebuild inline, so the pool stays small to bound the dataset store connections it borrows.
-    analysis_key_max_concurrency: int = Field(default=4, ge=1)
 
     # The maximum nodes in one tree, steps and roots, after each derived root is expanded into
     # its stored recipe.
@@ -735,17 +722,16 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
         """The budget of a ledger that admits one holder at a time (`ledger.ByteLedger.single`),
         the operations worker's and a maintenance run's: the largest charge such a process
         prices: a build, the flat charge, a render of a stored frame of `async_max_rows` rows
-        that folds up to `one_holder_fold_max_rows` of them, or a move facts refill of such a
-        version whose file has at most `REFILL_FILE_BYTES_PER_ROW` a row
-        (`refill_bytes_bound`), so every render and every such refill up to `async_max_rows`
-        rows fits it.
+        that folds up to `one_holder_fold_max_rows` of them, or that render with a frame1
+        decode and a file at `FILE_BYTES_PER_ROW` a row beside it (`file_fold_bytes_bound`), so
+        every render up to `async_max_rows` rows fits it.
 
         Raises:
             WorkerFoldBelowAsyncRows: `worker_groupby_fold_max_rows` is set below
                 `async_max_rows`."""
         fold_max_rows = self.one_holder_fold_max_rows()
         render = stored_render_bytes(self.async_max_rows, folds=True, fold_max_rows=fold_max_rows)
-        refill = refill_bytes_bound(
+        with_file = file_fold_bytes_bound(
             self.async_max_rows,
             fold_max_rows=fold_max_rows,
             frame1_max_bytes=self.frame1_decode_max_bytes,
@@ -754,7 +740,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
             self.materialise_build_charge_bytes,
             self.materialise_flat_charge_bytes,
             render,
-            refill,
+            with_file,
         )
 
     @property

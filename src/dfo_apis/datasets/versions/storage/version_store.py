@@ -355,7 +355,7 @@ def insert_artifact(
 
     `artifact.move_facts`, the row of the facts its render read, is inserted beside the link
     under the digest and key it names (`insert_move_facts`), keeping a row already stored: a
-    row is final for its key, so whichever render or refill wrote it first, the same bytes
+    row is final for its key, so whichever render wrote it first, the same bytes
     under the same key have the same facts. The link's `move_facts` column is left as it
     is.
 
