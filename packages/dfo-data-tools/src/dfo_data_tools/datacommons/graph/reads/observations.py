@@ -3,8 +3,10 @@ from __future__ import annotations
 import logging
 import math
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from functools import partial
 from typing import Final
 
@@ -25,11 +27,34 @@ _OBSERVATION_PATH = "/v2/observation"
 
 DATED_PART_ENTITIES: Final = 500
 """The most entities a dated POST read names in one request while it fits in
-`_DATED_MAX_PARTS` parts. Past that, the parts grow. A read of no more goes as one request, so a
-caller that counts its own requests cuts its entities at this size."""
+`_DATED_MAX_PARTS` parts. Past that, the parts grow (`dated_part_size`)."""
 
 _DATED_MAX_PARTS: Final = 4
 """The most requests one dated POST read is cut into."""
+
+type RequestPermit = Callable[[float | None], AbstractContextManager[object]]
+"""Gives the permit one request holds while it is sent and read, waiting for it no later than the
+absolute monotonic deadline it is passed."""
+
+_request_permit: ContextVar[RequestPermit | None] = ContextVar(
+    "graph_observation_request_permit", default=None
+)
+
+
+@contextmanager
+def permitting_requests(permit: RequestPermit) -> Generator[None]:
+    """Have every `/v2/observation` request of the reads in the block hold its own `permit`,
+    however many requests a read is cut into. The threads a read starts carry the binding."""
+    token = _request_permit.set(permit)
+    try:
+        yield
+    finally:
+        _request_permit.reset(token)
+
+
+def _permit(deadline: float | None) -> AbstractContextManager[object]:
+    permit = _request_permit.get()
+    return nullcontext() if permit is None else permit(deadline)
 
 
 class ObservationReads:
@@ -292,7 +317,7 @@ class ObservationReads:
         """Send one `/v2/observation` read and return the mixer body. `all_dates` asks for every
         date, and `domains` sends `filter.domains`. By GET, the body merges each request's
         `byVariable` entries and `facets` map, and `max_bytes` caps the bytes of all requests
-        together.
+        together. Each request holds the bound permit (`permitting_requests`).
         """
         budget = self._observation_get_url_budget_bytes
         if budget is None:
@@ -305,9 +330,10 @@ class ObservationReads:
                 payload["date"] = ""
             if domains is not None:
                 payload["filter"] = {"domains": list(domains)}
-            return self._transport.post_capped_bytes(
-                _OBSERVATION_PATH, payload, max_bytes=max_bytes, deadline=deadline
-            )
+            with _permit(deadline):
+                return self._transport.post_capped_bytes(
+                    _OBSERVATION_PATH, payload, max_bytes=max_bytes, deadline=deadline
+                )
 
         fixed = _observation_get_fixed(select, all_dates=all_dates, domains=domains)
         stamp = self._generation.stamp()
@@ -328,25 +354,26 @@ class ObservationReads:
                 ]
             )
             try:
-                if max_bytes is None:
-                    body = self._transport.request(
-                        "GET",
-                        _OBSERVATION_PATH,
-                        params=params,
-                        deadline=deadline,
-                        front_door_refusals=True,
-                    )
-                else:
-                    body, size = self._transport.request_capped(
-                        "GET",
-                        _OBSERVATION_PATH,
-                        params=params,
-                        max_bytes=max_bytes,
-                        already_read=read,
-                        deadline=deadline,
-                        front_door_refusals=True,
-                    )
-                    read += size
+                with _permit(deadline):
+                    if max_bytes is None:
+                        body = self._transport.request(
+                            "GET",
+                            _OBSERVATION_PATH,
+                            params=params,
+                            deadline=deadline,
+                            front_door_refusals=True,
+                        )
+                    else:
+                        body, size = self._transport.request_capped(
+                            "GET",
+                            _OBSERVATION_PATH,
+                            params=params,
+                            max_bytes=max_bytes,
+                            already_read=read,
+                            deadline=deadline,
+                            front_door_refusals=True,
+                        )
+                        read += size
             except FrontDoorRefused:
                 if len(entity_group) == 1:
                     self._record_blocked_observation_entity(stamp, entity_group[0])
@@ -482,11 +509,15 @@ class ObservationReads:
         self._blocked_observation_entities = ("", frozenset())
 
 
+def dated_part_size(entities: int) -> int:
+    """The most entities one request names of a dated POST read of `entities`, at least one."""
+    return math.ceil(entities / min(_DATED_MAX_PARTS, math.ceil(entities / DATED_PART_ENTITIES)))
+
+
 def _entity_parts(entities: Sequence[str]) -> list[Sequence[str]]:
     """`entities` in order, in the fewest even parts of at most `DATED_PART_ENTITIES`, and at
     most `_DATED_MAX_PARTS` parts."""
-    count = min(_DATED_MAX_PARTS, math.ceil(len(entities) / DATED_PART_ENTITIES))
-    size = math.ceil(len(entities) / count)
+    size = dated_part_size(len(entities))
     return [entities[start : start + size] for start in range(0, len(entities), size)]
 
 

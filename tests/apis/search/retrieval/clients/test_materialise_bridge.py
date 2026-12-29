@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections import Counter
 
 import httpx
 import pytest
@@ -22,7 +23,10 @@ from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
 pytestmark = pytest.mark.usefixtures(
@@ -374,6 +378,42 @@ class TestObservationFacetsViaMaterialise:
         assert exc_info.value.read_budget_exhausted is cut
 
 
+class _FacetServer:
+    """Answers `/v2/observation` with one dated facet of id `f` a pair. Each reply names the next
+    of `source/0`, `source/1` as its source. `asked` lists each request's variable and entity
+    counts, and `peak` is the most requests in flight together."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[int, int]] = []
+        self.peak = 0
+        self._in_flight = 0
+        self._lock = threading.Lock()
+
+    def client(self) -> GraphClient:
+        return GraphClient(
+            base_url="https://graph.example.org", transport=httpx.MockTransport(self._answer)
+        )
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        asked = json.loads(request.content)
+        variables, entities = asked["variable"]["dcids"], asked["entity"]["dcids"]
+        with self._lock:
+            source = f"source/{len(self.asked)}"
+            self.asked.append((len(variables), len(entities)))
+            self._in_flight += 1
+            self.peak = max(self.peak, self._in_flight)
+        time.sleep(0.1)  # a request let in beside the permitted ones would overlap them
+        with self._lock:
+            self._in_flight -= 1
+        block = {"facetId": "f", "obsCount": 1, "observations": [{"date": "2020", "value": 1}]}
+        by_entity = {"byEntity": {entity: {"orderedFacets": [block]} for entity in entities}}
+        body = {
+            "byVariable": dict.fromkeys(variables, by_entity),
+            "facets": {"f": {"provenanceId": source}},
+        }
+        return httpx.Response(200, json=body)
+
+
 class TestFacetProbeSemaphore:
     """Pins the process-wide POST limit with rendezvous tests instead of elapsed-time guesses.
 
@@ -391,86 +431,58 @@ class TestFacetProbeSemaphore:
         )
         monkeypatch.setattr(materialise_bridge, "FACET_PROBE_MAX_PAIRS_PER_POST", 1)
 
-        lock = threading.Lock()
-        in_flight = 0
-        max_in_flight = 0
-        never_set = threading.Event()
-
-        class _BlockingGraphReader(FakeGraphReader):
-            def observation_facets_batch_many(
-                self, *, stat_vars, entities, needs_dates: bool = False, deadline=None
-            ):
-                nonlocal in_flight, max_in_flight
-                with lock:
-                    in_flight += 1
-                    max_in_flight = max(max_in_flight, in_flight)
-                never_set.wait(timeout=0.3)
-                with lock:
-                    in_flight -= 1
-                return super().observation_facets_batch_many(
-                    stat_vars=stat_vars, entities=entities, deadline=deadline
-                )
-
+        server = _FacetServer()
         stat_vars = [f"sv/{i}" for i in range(6)]
-        graph = _BlockingGraphReader(facets={})
         # chunk_size = max(1, 1 // 1) = 1 -> 6 StatVars split into 6 chunks.
         result = observation_facets_via_materialise(
-            stat_vars=stat_vars, entities=["country/USA"], materialise_graph=graph
+            stat_vars=stat_vars, entities=["country/USA"], materialise_graph=server.client()
         )
 
-        assert graph.calls["observation_facets_batch_many"] == 6
+        assert len(server.asked) == 6
         assert set(result) == set(stat_vars)
-        assert max_in_flight == cap
+        assert server.peak == cap
 
     def test_each_request_of_a_large_dated_probe_holds_a_permit(self, monkeypatch):
-        """The probe goes through the client that cuts a large dated read into requests. Each
-        reply names another source for the one facet id, which keeps one of them per variable."""
+        """The client cuts the probe into requests of at most the pair cap, one permit each."""
         cap = 2
         monkeypatch.setattr(
             materialise_bridge, "FACET_PROBE_SEMAPHORE", threading.BoundedSemaphore(cap)
         )
         places = [f"place/{n}" for n in range(2_647)]
-        lock = threading.Lock()
-        in_flight = peak = 0
-        replies: list[str] = []
-        never_set = threading.Event()
+        stat_vars = [f"sv/{n}" for n in range(40)]
+        server = _FacetServer()
 
-        def answer(request: httpx.Request) -> httpx.Response:
-            nonlocal in_flight, peak
-            asked = json.loads(request.content)
-            with lock:
-                in_flight += 1
-                peak = max(peak, in_flight)
-            never_set.wait(timeout=0.1)
-            with lock:
-                in_flight -= 1
-                replies.append(f"source/{len(replies)}")
-                source = replies[-1]
-            block = {"facetId": "f", "obsCount": 1, "observations": [{"date": "2020", "value": 1}]}
-            by_entity = {place: {"orderedFacets": [block]} for place in asked["entity"]["dcids"]}
-            variables = asked["variable"]["dcids"]
-            return httpx.Response(
-                200,
-                json={
-                    "byVariable": {each: {"byEntity": by_entity} for each in variables},
-                    "facets": {"f": {"provenanceId": source}},
-                },
+        found = observation_facets_via_materialise(
+            stat_vars=stat_vars,
+            entities=places,
+            materialise_graph=server.client(),
+            needs_dates=True,
+        )
+
+        assert server.peak == cap
+        # Four parts of 662 places at most leave room for 37 of the 40 variables in a request.
+        assert Counter(server.asked) == {(37, 662): 3, (37, 661): 1, (3, 662): 3, (3, 661): 1}
+        assert list(found) == stat_vars
+        assert all(list(by_entity) == places for by_entity in found.values())
+        assert all(facets[0].dates == ("2020",) for facets in found["sv/39"].values())
+
+    def test_a_source_admits_a_shared_facet_id_at_every_place_or_at_none(self):
+        """Each reply names another source for the one facet id, and the catalogue admits the
+        one of the first reply sent."""
+        server = _FacetServer()
+        graph = OriginGraphClient(ours=server.client(), un=server.client())
+        places = [f"place/{n}" for n in range(2_000)]
+
+        with bound_catalogue(FakeCatalogue(scope=frozenset({"source/0"}))):
+            found = observation_facets_via_materialise(
+                stat_vars=["sv/A", "sv/B"],
+                entities=places,
+                materialise_graph=graph,
+                needs_dates=True,
             )
 
-        graph = GraphClient(
-            base_url="https://graph.example.org", transport=httpx.MockTransport(answer)
-        )
-        found = observation_facets_via_materialise(
-            stat_vars=["sv/A", "sv/B"], entities=places, materialise_graph=graph, needs_dates=True
-        )
-
-        assert peak == cap
-        assert list(found) == ["sv/A", "sv/B"]
-        assert all(list(by_entity) == places for by_entity in found.values())
-        assert all(facets[0].dates == ("2020",) for facets in found["sv/B"].values())
-        for by_entity in found.values():
-            (named,) = {facet.provenance_id for (facet,) in by_entity.values()}
-            assert named in replies
+        assert len(server.asked) == 4
+        assert {len(facets) for by in found.values() for facets in by.values()} in ({0}, {1})
 
     def test_exhausted_semaphore_raises_graph_infra_error_past_timeout(
         self, monkeypatch, search_settings
@@ -481,21 +493,15 @@ class TestFacetProbeSemaphore:
         held.acquire()  # the process-wide permit is already held elsewhere
         monkeypatch.setattr(materialise_bridge, "FACET_PROBE_SEMAPHORE", held)
 
-        class _UnreachedGraphReader(FakeGraphReader):
-            def observation_facets_batch_many(
-                self, *, stat_vars, entities, needs_dates: bool = False, deadline=None
-            ):
-                raise AssertionError(
-                    "observation_facets_batch_many must not run: the permit wait times out first"
-                )
-
+        server = _FacetServer()
         with pytest.raises(GraphInfraError) as exc_info:
             observation_facets_via_materialise(
                 stat_vars=["sv/A"],
                 entities=["country/USA"],
-                materialise_graph=_UnreachedGraphReader(),
+                materialise_graph=server.client(),
             )
         assert exc_info.value.upstream_status is None
+        assert server.asked == []
 
     @pytest.mark.parametrize("bound", ["caller", "request"])
     def test_permit_wait_bounds_on_the_deadline_not_the_configured_timeout(
@@ -513,14 +519,7 @@ class TestFacetProbeSemaphore:
 
         monkeypatch.setattr(materialise_bridge, "FACET_PROBE_SEMAPHORE", _HeldSemaphore())
 
-        class _UnreachedGraphReader(FakeGraphReader):
-            def observation_facets_batch_many(
-                self, *, stat_vars, entities, needs_dates: bool = False, deadline=None
-            ):
-                raise AssertionError(
-                    "observation_facets_batch_many must not run: the permit wait times out first"
-                )
-
+        server = _FacetServer()
         deadline = time.monotonic() + 0.2
         with (
             request_deadline(deadline if bound == "request" else time.monotonic() + 60.0),
@@ -529,35 +528,30 @@ class TestFacetProbeSemaphore:
             observation_facets_via_materialise(
                 stat_vars=["sv/A"],
                 entities=["country/USA"],
-                materialise_graph=_UnreachedGraphReader(),
+                materialise_graph=server.client(),
                 deadline=deadline if bound == "caller" else None,
             )
         (wait,) = waits
         assert 0 < wait <= 0.2
+        assert server.asked == []
 
     def test_already_expired_deadline_raises_without_attempting_the_acquire(self, search_settings):
         """An expired deadline raises `GraphInfraError` before acquiring an available permit."""
         search_settings(graph_timeout_s=30.0)
 
-        class _UnreachedGraphReader(FakeGraphReader):
-            def observation_facets_batch_many(
-                self, *, stat_vars, entities, needs_dates: bool = False, deadline=None
-            ):
-                raise AssertionError(
-                    "observation_facets_batch_many must not run: the deadline has already passed"
-                )
-
+        server = _FacetServer()
         deadline = time.monotonic() - 1.0
         start = time.monotonic()
         with pytest.raises(GraphInfraError):
             observation_facets_via_materialise(
                 stat_vars=["sv/A"],
                 entities=["country/USA"],
-                materialise_graph=_UnreachedGraphReader(),
+                materialise_graph=server.client(),
                 deadline=deadline,
             )
         elapsed = time.monotonic() - start
         assert elapsed < 0.05
+        assert server.asked == []
 
 
 @pytest.mark.parametrize(

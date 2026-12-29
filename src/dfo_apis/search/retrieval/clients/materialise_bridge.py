@@ -13,8 +13,9 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 import httpx
 
@@ -26,10 +27,12 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from dfo_data_tools.datacommons.graph.reads.observations import DATED_PART_ENTITIES
+from dfo_data_tools.datacommons.graph.reads.observations import (
+    dated_part_size,
+    permitting_requests,
+)
 from dfo_data_tools.datacommons.graph.wire.facets import (
     Facet,
-    described_as,
 )
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
@@ -94,7 +97,8 @@ FACET_PROBE_MAX_PAIRS_PER_POST = 25_000
 FACET_PROBE_SEMAPHORE = threading.BoundedSemaphore(config.settings().facet_probe_total_concurrency)
 """Process-wide limit for concurrent ``/v2/observation`` facet probes.
 
-Each chunk holds a permit only during its POST. Acquisition waits up to
+Each request holds a permit only while it is sent and read (``permitting_requests``), so a read
+the client cuts into several requests takes one for each. Acquisition waits up to
 ``graph_timeout_s`` or, with a deadline (the caller's narrowed by the bound request
 deadline, ``bounded_deadline``), the smaller of that timeout and the remaining budget.
 Deadline expiry raises ``GraphDeadlineExceededError``. Other wait timeouts raise ``GraphReadError``. Tests can replace this
@@ -102,23 +106,34 @@ attribute because ``BoundedSemaphore`` has no resize method.
 """
 
 
-def _join_part(
-    joined: dict[str, dict[str, list[Facet]]],
-    first_of: dict[tuple[str, str], Facet],
-    part: Mapping[str, Mapping[str, list[Facet]]],
-) -> None:
-    """Add the entities of `part` to `joined`. `first_of` holds the first facet read of each
-    statistical variable and facet id, whose metadata every later one takes, as one reply for all
-    the entities gives them (`described_as`)."""
-    for stat_var, by_entity in part.items():
-        entities = joined.setdefault(stat_var, {})
-        for entity, facets in by_entity.items():
-            entities[entity] = [
-                facet
-                if facet.facet_id is None
-                else described_as(facet, first_of.setdefault((stat_var, facet.facet_id), facet))
-                for facet in facets
-            ]
+@contextmanager
+def _facet_probe_permit(deadline: float | None) -> Generator[None]:
+    """Hold one permit of ``FACET_PROBE_SEMAPHORE`` for one request."""
+    if deadline is None:
+        wait = config.settings().graph_timeout_s
+    else:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise GraphDeadlineExceededError(
+                "facet-probe deadline already passed before acquiring a permit"
+            )
+        wait = min(config.settings().graph_timeout_s, remaining)
+    semaphore = FACET_PROBE_SEMAPHORE
+    if not semaphore.acquire(timeout=wait):
+        if deadline is not None and deadline - time.monotonic() <= 0:
+            raise GraphDeadlineExceededError(
+                f"facet-probe permit not acquired within {wait}s "
+                "(process-wide semaphore held by other in-flight facet probes) "
+                "and the request deadline has passed"
+            )
+        raise GraphReadError(
+            f"facet-probe permit not acquired within {wait}s "
+            "(process-wide semaphore held by other in-flight facet probes)"
+        )
+    try:
+        yield
+    finally:
+        semaphore.release()
 
 
 def observation_facets_via_materialise(
@@ -133,13 +148,12 @@ def observation_facets_via_materialise(
     and values under ``needs_dates``.
 
     Empty axes return ``{}``. The reader has no pair cap, so statistical variables are
-    chunked by ``max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(entities))``. Under
-    ``needs_dates`` the entities are cut at ``DATED_PART_ENTITIES`` first: the reader sends a
-    larger dated read as several requests, and each POST here takes its own permit. A facet id
-    keeps the metadata its first part gives it for a statistical variable (`_join_part`).
+    chunked so that no request names more than ``FACET_PROBE_MAX_PAIRS_PER_POST`` pairs, or
+    names one statistical variable. Under ``needs_dates`` the reader cuts a large chunk by
+    entity and joins the replies itself (``dated_part_size``).
     Chunks submit concurrently. Results are consumed in submission order, and
-    the first failure in that order wins. Each POST has the shared semaphore
-    for its duration.
+    the first failure in that order wins. Each request holds the shared semaphore
+    for its duration (``_facet_probe_permit``).
     The absolute monotonic ``deadline``, narrowed by the bound request deadline
     (``bounded_deadline``), reaches every read and permit wait.
 
@@ -154,57 +168,29 @@ def observation_facets_via_materialise(
         return {}
 
     deadline = bounded_deadline(deadline)
-    part_size = DATED_PART_ENTITIES if needs_dates else len(entities_list)
-    parts = [entities_list[i : i + part_size] for i in range(0, len(entities_list), part_size)]
-    chunk_size = max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(parts[0]))
-    chunks = [
-        (stat_vars_list[i : i + chunk_size], part)
-        for i in range(0, len(stat_vars_list), chunk_size)
-        for part in parts
-    ]
+    per_request = dated_part_size(len(entities_list)) if needs_dates else len(entities_list)
+    chunk_size = max(1, FACET_PROBE_MAX_PAIRS_PER_POST // per_request)
+    chunks = [stat_vars_list[i : i + chunk_size] for i in range(0, len(stat_vars_list), chunk_size)]
 
-    def _fetch_chunk(chunk: list[str], places: list[str]) -> dict[str, dict[str, list[Facet]]]:
-        if deadline is None:
-            wait = config.settings().graph_timeout_s
-        else:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise GraphDeadlineExceededError(
-                    "facet-probe deadline already passed before acquiring a permit"
-                )
-            wait = min(config.settings().graph_timeout_s, remaining)
-        if not FACET_PROBE_SEMAPHORE.acquire(timeout=wait):
-            if deadline is not None and deadline - time.monotonic() <= 0:
-                raise GraphDeadlineExceededError(
-                    f"facet-probe permit not acquired within {wait}s "
-                    "(process-wide semaphore held by other in-flight facet probes) "
-                    "and the request deadline has passed"
-                )
-            raise GraphReadError(
-                f"facet-probe permit not acquired within {wait}s "
-                "(process-wide semaphore held by other in-flight facet probes)"
-            )
-        try:
+    def _fetch_chunk(chunk: list[str]) -> dict[str, dict[str, list[Facet]]]:
+        with permitting_requests(_facet_probe_permit):
             return materialise_graph.observation_facets_batch_many(
-                stat_vars=chunk, entities=places, needs_dates=needs_dates, deadline=deadline
+                stat_vars=chunk, entities=entities_list, needs_dates=needs_dates, deadline=deadline
             )
-        finally:
-            FACET_PROBE_SEMAPHORE.release()
 
     try:
         if len(chunks) == 1:
-            by_stat_var = _fetch_chunk(*chunks[0])
+            by_stat_var = _fetch_chunk(chunks[0])
         else:
             by_stat_var = {}
-            first_of: dict[tuple[str, str], Facet] = {}
             max_workers = min(len(chunks), config.settings().facet_probe_total_concurrency)
             pool = ThreadPoolExecutor(max_workers=max_workers)
             try:
-                futures = [submit_with_context(pool, _fetch_chunk, *chunk) for chunk in chunks]
+                futures = [submit_with_context(pool, _fetch_chunk, chunk) for chunk in chunks]
                 for future in futures:
-                    _join_part(by_stat_var, first_of, future.result())
+                    by_stat_var.update(future.result())
             finally:
-                # Cancel queued POSTs after failure. Wait for running POSTs to finish.
+                # Cancel queued chunks after failure. Wait for running ones to finish.
                 pool.shutdown(wait=True, cancel_futures=True)
     except GraphReadError as exc:
         if isinstance(exc, GraphDeadlineExceededError):
