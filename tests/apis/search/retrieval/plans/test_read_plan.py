@@ -7,12 +7,15 @@ import functools
 import itertools
 from contextvars import copy_context
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
 import dfo_apis.search.retrieval.plans.read_plan as read_plan
 from dfo_apis.search.families.series.facts import FiveTuple
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.values.measure_election import SeriesRows, ServedRows, served_rows
 from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
@@ -49,11 +52,13 @@ from dfo_apis.search.retrieval.plans.read_plan import (
     unserved_entities,
     window_gap,
 )
+from dfo_apis.search.retrieval.units.conversion import UNDECIDED, CountedConversion
 from dfo_apis.search.retrieval.units.unit_refs import unit_prices
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
@@ -71,11 +76,13 @@ from dfo_data_tools.materialise.facets.group_facets import group_served
 from search.engine.app import _note_breadth_fallback
 from search.engine.region.convertibility import _served_keys
 from search.engine.region.facets import FacetAdmission, answer_facets, filter_answer
+from search.engine.region.observations import party_totals
 from search.engine.region.observations.bulk_role_series import (
     _bulk_role_series,
     _plan_role_bulk_fetch,
 )
 from search.engine.region.observations.fetch import _dispatched_series, _dispatches
+from search.engine.region.observations.party_totals import LeftOutTotals
 from search.engine.region.option_coverage import RoleServedFilter
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient, plan_observations
@@ -680,6 +687,135 @@ def test_a_latest_headline_and_download_count_the_year_the_held_series_elect(
         series,
         TimeWindow(start_year=year, end_year=year),
     )
+
+
+_AID = "TEST/Count_Aid"
+_GRANTS = "TEST/Count_Grants"
+_LOANS = "TEST/Count_Loans"
+_DEBT = "TEST/Count_Debt"
+_COUNT_DATASET = "provenance/TestCount"
+_COUNT_TOTAL = "DACTotal"
+_COUNT_FRANCE = "country/FRA"
+_COUNT_KENYA = "country/KEN"
+_COUNT_ROWS = [
+    (_AID, "dollars", _COUNT_TOTAL, _COUNT_KENYA, [2020, 2021]),
+    (_AID, "dollars", _COUNT_FRANCE, _COUNT_KENYA, [2021, 2022]),
+    (_GRANTS, "dollars", _COUNT_FRANCE, _COUNT_KENYA, [2020]),
+    (_GRANTS, "projections", _COUNT_FRANCE, _COUNT_KENYA, [2023]),
+    (_LOANS, "euros", _COUNT_FRANCE, _COUNT_KENYA, [2021]),
+    (_DEBT, "dollars", ABSENT_ENTITY, _COUNT_KENYA, [2021]),
+]
+_COUNT_ROLES = RoleNames(donor="provider", recipient="recipient")
+_COUNT_CONVERSION = CountedConversion(
+    tables=cast(Any, None),
+    recipe=cast(Any, None),
+    natives=frozenset({"USD"}),
+    base_year=None,
+    deflator_role=None,
+    target_role="provider",
+    named=frozenset({_COUNT_FRANCE}),
+)
+_COUNT_CUT = LeftOutTotals.of_identity({"entities": {"destination": [_COUNT_KENYA]}})
+
+
+@pytest.mark.parametrize(
+    ("members", "read", "cut_rows", "counted"),
+    [
+        pytest.param([_AID, _GRANTS], {}, None, (5, True), id="all-years"),
+        pytest.param([_AID, _GRANTS, _DEBT], {}, None, (6, True), id="two-role-classes"),
+        pytest.param(
+            [_AID, _GRANTS],
+            {"years": TimeWindow(start_year=2021, end_year=2023)},
+            None,
+            (3, True),
+            id="range",
+        ),
+        pytest.param(
+            [_AID, _GRANTS],
+            {"years": TimeWindow(start_year=2021, end_year=2023, include=["projected"])},
+            None,
+            (4, True),
+            id="range-opt-in",
+        ),
+        # One group has 2022 and two have 2021, so 2022 has enough of them to be elected.
+        pytest.param([_AID, _GRANTS], {"years": "latest"}, None, (1, True), id="latest"),
+        pytest.param([_AID], {"facets_pinned": True}, None, (4, False), id="pinned-facet"),
+        pytest.param([_AID, _GRANTS], {"bulk_read": True}, None, (5, True), id="bulk-one-facet"),
+        pytest.param([_AID, _LOANS], {"bulk_read": True}, None, (5, False), id="bulk-two-facets"),
+        pytest.param([_AID, _LOANS], {}, None, (5, True), id="pairs-two-facets"),
+        # The conversion's target role leaves out the total, which no single currency names.
+        pytest.param([_AID], {"conversion": _COUNT_CONVERSION}, None, (2, True), id="converted"),
+        pytest.param(
+            [_AID, _LOANS], {"conversion": _COUNT_CONVERSION}, None, (3, False), id="other-unit"
+        ),
+        pytest.param([_AID], {"conversion": UNDECIDED}, None, (4, False), id="undecided-unit"),
+        # The cut empties the total's group, whose cell France is in too.
+        pytest.param([_AID, _GRANTS], {"party_totals": _COUNT_CUT}, None, (3, True), id="cut"),
+        pytest.param(
+            [_AID, _GRANTS], {"party_totals": _COUNT_CUT}, 1, (5, False), id="cut-over-the-limit"
+        ),
+        pytest.param([], {}, None, (0, True), id="no-members"),
+    ],
+)
+def test_a_count_from_arrays_states_what_the_served_groups_sum_to(
+    monkeypatch, members, read, cut_rows, counted
+) -> None:
+    """`RoleServedFilter.count` states the rows and exactness `served_rows` sums from the
+    groups `RoleServedFilter.served` lists, and builds none of those groups."""
+    parties = {
+        _COUNT_TOTAL: PartyRow(
+            dcid=_COUNT_TOTAL, kind="total", published=((_COUNT_DATASET, "origin"),)
+        ),
+        _COUNT_FRANCE: PartyRow(
+            dcid=_COUNT_FRANCE, kind="party", published=((_COUNT_DATASET, "origin"),)
+        ),
+    }
+    monkeypatch.setattr(
+        party_totals,
+        "get_index",
+        lambda: SimpleNamespace(parties=parties, dataset_of=lambda provenance: provenance),
+    )
+    if cut_rows is not None:
+        monkeypatch.setattr(party_totals, "SAMPLED_CUT_ROWS", cut_rows)
+    served_filter = RoleServedFilter(
+        **{
+            "probe_entities": {"recipient": [_COUNT_KENYA]},
+            "open_axes": frozenset({"origin"}),
+            "years": None,
+            "coverage": build_coverage_index(
+                _COUNT_ROWS,
+                role_names={
+                    **dict.fromkeys((_AID, _GRANTS, _LOANS), _COUNT_ROLES),
+                    _DEBT: RoleNames(donor=None, recipient="recipient"),
+                },
+                facet_metadata={
+                    facet: FacetMetadata(
+                        provenance_id=_COUNT_DATASET, observation_period="P1Y", unit=unit
+                    )
+                    for facet, unit in (("dollars", "USDollar"), ("euros", "Euro"))
+                }
+                | {
+                    "projections": FacetMetadata(
+                        provenance_id=_IDS,
+                        observation_period="P1Y",
+                        unit="USDollar",
+                        measurement_method="Estimated",
+                    )
+                },
+            ),
+            **read,
+        }
+    )
+    facts = {sv: _Constraints() for sv in members}
+    groups = served_filter.served(facts)
+    summed = served_rows({key: rows for held in groups.values() for key, rows in held.items()})
+
+    def refuse(self, **_fields: object) -> None:
+        raise AssertionError("the count builds an observation group")
+
+    monkeypatch.setattr(SeriesRows, "__init__", refuse)
+
+    assert served_filter.count(facts) == summed == ServedRows(*counted)
 
 
 @pytest.mark.parametrize("bulk", [False, True], ids=["per_pair", "bulk"])
