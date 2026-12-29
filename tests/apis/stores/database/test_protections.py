@@ -71,6 +71,7 @@ _BY_MIGRATION = {
         "lock_version",
         "withdrawals_of",
     },
+    "datasets/serving/builds/refused_reads.py": {"get_withdrawal"},
     "datasets/serving/builds/share_holds.py": {"end_keeps"},
     "datasets/serving/builds/staleness.py": {"get_withdrawal"},
     "datasets/serving/builds/takedown.py": {
@@ -82,6 +83,7 @@ _BY_MIGRATION = {
         "revoked_unwithdrawn",
         "set_blocks",
         "takedown_ids",
+        "takedown_reason",
         "unpurged",
         "withdrawals_of",
     },
@@ -133,11 +135,12 @@ _BY_MIGRATION = {
 """The names that read a marker, by the module that uses them, which the check knows by the
 marker's migration (`V2_STATE`). Add one only when it ships with the migration that creates what it
 reads, or when it guards a write of its own module alone, which an image without the module does not
-make (`amounts_check.py`), or when it decides only whether a new version may be built
-(`has_version`), whose rows the reads of its build and its publication check, or when an image
-without the module makes the same read in another one (`admission.py` and `staleness.py`, in
-`publication.py` and `v2/versions.py`, `component_page.py`, in `components.py`, and
-`component_edits.py`, in `component_writes.py`). Any other new read of an older marker goes in
+make (`amounts_check.py`), or when an operator's command only prints it (`takedown_reason`), or
+when it decides only whether a new version may be built
+(`has_version`, `refused_reads.py`), whose rows the reads of its build and its publication check, or
+when an image without the module makes the same read in another one (`admission.py` and
+`staleness.py`, in `publication.py` and `v2/versions.py`, `component_page.py`, in `components.py`,
+and `component_edits.py`, in `component_writes.py`). Any other new read of an older marker goes in
 `_BY_STATEMENT`, since an image can hold the migration and lack the read."""
 
 _BY_STATEMENT = {
