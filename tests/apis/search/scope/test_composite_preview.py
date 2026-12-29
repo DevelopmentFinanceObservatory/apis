@@ -31,7 +31,6 @@ from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.withheld_previews import read_failed
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 
@@ -124,12 +123,12 @@ _TIMED_OUT = omitted_observations("observations_timed_out", "late")
 
 
 @pytest.mark.parametrize(
-    ("served", "reads", "lost"),
+    ("served", "reads", "incomplete"),
     [
         pytest.param(_SPLICED, [_NET, _GE], False, id="whole"),
         pytest.param(_SPLICED, [_NET, None], True, id="no-read"),
         pytest.param(_SPLICED, [_NET, _TIMED_OUT], True, id="failed-read"),
-        pytest.param(_SPLICED, [_NET.stating_lost(True), _GE], True, id="partial-read"),
+        pytest.param(_SPLICED, [_NET.stating_incomplete(True), _GE], True, id="partial-read"),
         pytest.param(_SPLICED, [_TOO_LARGE, _TIMED_OUT], True, id="too-large-before-failed"),
         pytest.param(_SPLICED, [_NET, _TOO_LARGE], False, id="too-large"),
         pytest.param(
@@ -137,15 +136,15 @@ _TIMED_OUT = omitted_observations("observations_timed_out", "late")
         ),
     ],
 )
-def test_a_composite_states_a_lost_read_of_any_table(
-    served: list[ServedComponent], reads: list[SpecObservations | None], lost: bool
+def test_a_composite_is_incomplete_with_any_table(
+    served: list[ServedComponent], reads: list[SpecObservations | None], incomplete: bool
 ) -> None:
     composed = compose_observations(served, reads)
 
-    assert read_failed(composed) is lost
+    assert composed.incomplete is incomplete
     # The mark stays on a copy, and neither the wire form nor equality has it.
-    assert composed.model_copy().lost is lost
-    unmarked = composed.stating_lost(False)
+    assert composed.model_copy().incomplete is incomplete
+    unmarked = composed.stating_incomplete(False)
     assert composed == unmarked
     assert composed.model_dump_json() == unmarked.model_dump_json()
 

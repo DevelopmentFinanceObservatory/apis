@@ -27,12 +27,6 @@ def shows_one(observations: SpecObservations | None, rows: Collection[WithheldRo
     return any(_is_of(series, each) for series in observations.series for each in rows)
 
 
-def read_failed(observations: SpecObservations) -> bool:
-    """Whether a read of a preview failed, the only one or one of several, so that nothing says
-    what all its points are (`SpecObservations.lost`)."""
-    return observations.lost
-
-
 def could_show_one(resolved: ResolvedSpec, rows: Collection[WithheldRows]) -> bool:
     """Whether the data of `resolved` can have one of `rows`: the Spec serves a variable of theirs,
     or does not state its variables."""
@@ -72,4 +66,4 @@ def _bare(ref: str) -> str:
     return ref.removeprefix("dcid:")
 
 
-__all__ = ["could_show_one", "named_variables", "read_failed", "serves_one", "shows_one"]
+__all__ = ["could_show_one", "named_variables", "serves_one", "shows_one"]

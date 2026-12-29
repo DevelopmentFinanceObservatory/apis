@@ -73,7 +73,9 @@ def _new_cache() -> ResponseCache:
     return ResponseCache(max_bytes=10_000_000, max_entry_bytes=10_000_000, ttl_s=60)
 
 
-def _make_scope(cache: ResponseCache | None, *, deadline: float | None = None) -> CacheScope:
+def _make_scope(
+    cache: ResponseCache | None, *, deadline: float | None = None, trailing: bool = False
+) -> CacheScope:
     return CacheScope(
         cache,
         identity_version="spec1",
@@ -89,7 +91,7 @@ def _make_scope(cache: ResponseCache | None, *, deadline: float | None = None) -
         max_candidates=_MAX_CANDIDATES,
         seam_default=_SEAM_DEFAULT,
         coverage=empty_coverage_snapshot(),
-        trailing=False,
+        trailing=trailing,
         skills_index_incomplete=False,
         mixer_verified=True,
     )

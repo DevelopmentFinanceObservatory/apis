@@ -254,15 +254,19 @@ WITHHELD_REASONS: frozenset[ObservationsOmissionReason] = frozenset(
 """The omission reasons of an answer that shows no figure of its dataset at all: the dataset's
 current stored version is withdrawn, or the answer could not learn whether it is. Every other
 reason leaves out the preview alone."""
-LOST_READ_REASONS: frozenset[ObservationsOmissionReason] = frozenset(
+SETTLED_OMISSION_REASONS: frozenset[ObservationsOmissionReason] = frozenset(
     {
-        "observations_bulk_fetch_failed",
-        "observations_clients_unavailable",
-        "observations_probe_failed",
-        "observations_timed_out",
+        *WITHHELD_REASONS,
+        "observations_preview_too_large",
+        "observations_windowed_scope_unsupported",
+        "observations_nothing_to_probe",
+        "observations_no_points",
     }
 )
-"""The omission reasons of a preview whose read failed, so that nothing says what its points are."""
+"""The omission reasons that alone leave no doubt about the data behind an answer: a limit left the
+preview out, there is no point to preview, or the answer shows no figure already. Every other
+reason, one added to the vocabulary included, leaves data that was not read
+(`SpecObservations.incomplete`)."""
 NoDataGate = Literal[
     "no_member_has_data_at_place",
     "no_member_asserts_bound_properties",

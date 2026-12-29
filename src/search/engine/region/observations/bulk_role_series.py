@@ -1054,7 +1054,9 @@ def _read_and_assemble(
     conversion: BulkConversion | None,
     left_out: LeftOutTotals | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
-    """`_bulk_role_series`'s read of `fetch_plan`, its conversion and its assembly."""
+    """`_bulk_role_series`'s read of `fetch_plan`, its conversion and its assembly. The preview is
+    incomplete (`SpecObservations.incomplete`) when the conversion left out a point or a `latest`
+    read found a dispatched pair with no point in the read's period."""
     latest = plan.years == "latest"
     include = None if latest else opt_in(plan.years)
     # A dispatched pair names every role its variable declares, an open origin's creditor
@@ -1254,6 +1256,10 @@ def _read_and_assemble(
     # it did not dispatch keep the coverage index's dating. Otherwise the kept pairs are
     # dispatched ones, so equal counts mean the read served every pair it dispatched.
     everything = bool(fell_back or widened)
+    unserved = latest and not everything and bool(dispatched_pairs - pair_points.keys())
+    observations = observations.stating_incomplete(
+        unserved or (converted is not None and converted.incomplete)
+    )
     read_pairs = None if everything else dispatched_pairs
     as_planned = not everything and len(kept) == len(dispatched_pairs)
     if (counted := served_latest(plan, kept, read=read_pairs, as_planned=as_planned)) is not None:

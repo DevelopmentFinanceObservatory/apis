@@ -175,22 +175,37 @@ class ConvertedPairs:
     read's facet's unit, else the refusal's code and cause (`rate_coverage_gap: rate_missing`).
     `omitted` maps each pair of a converted `StatVar` whose every row the conversion left out
     to the code of the record's omission naming its entity (`ConversionRecord.omitted_entities`
-    or `deflator_omitted`): `currency_unmapped_omitted` or `deflator_missing_omitted`."""
+    or `deflator_omitted`): `currency_unmapped_omitted` or `deflator_missing_omitted`.
+    `omits_rows` says whether a conversion left out any row, of a pair that keeps others too."""
 
     points: dict[Pair, Points]
     conversions: dict[Pair, SeriesConversion]
     left_out: dict[str, str]
     omitted: dict[Pair, str]
+    omits_rows: bool = False
 
     @property
     def leaves_out(self) -> bool:
         """Whether the conversion left out a `StatVar` or a pair that stored points."""
         return bool(self.left_out or self.omitted)
 
+    @property
+    def incomplete(self) -> bool:
+        """Whether the conversion left out a point that was read
+        (`SpecObservations.incomplete`)."""
+        return self.leaves_out or self.omits_rows
+
     def left_out_pairs(self, pairs: Iterable[Pair]) -> set[Pair]:
         """The pairs among `pairs` the conversion left out, with their `StatVar` or one at a
         time: pairs that contain data the preview does not show."""
         return {pair for pair in pairs if pair[0] in self.left_out or pair in self.omitted}
+
+
+def omits_rows(record: ConversionRecord | None) -> bool:
+    """Whether the conversion of `record` left out a row, because no single currency names its
+    entity (`ConversionRecord.omitted_entities`) or the deflator table lacks its value
+    (`ConversionRecord.deflator_omitted`)."""
+    return record is not None and bool(record.omitted_entities or record.deflator_omitted)
 
 
 def convert_pairs(
@@ -218,6 +233,7 @@ def convert_pairs(
     conversions: dict[Pair, SeriesConversion] = {}
     left_out: dict[str, str] = {}
     omitted: dict[Pair, str] = {}
+    short = False
     for stat_var, pairs in by_stat_var.items():
         selections = facet_selections(
             conversion.elected.get(stat_var, ()), (facet.unit, provenance_axis(facet))
@@ -245,11 +261,16 @@ def convert_pairs(
             left_out[stat_var] = f"{exc.code}: {cause}" if cause else exc.code
             continue
         points.update(converted)
+        short = short or omits_rows(record)
         if record is not None:
             conversions.update(dict.fromkeys(converted, SeriesConversion.from_record(record)))
             omitted.update(_omitted_pairs(pairs, converted, record))
     return ConvertedPairs(
-        points=points, conversions=conversions, left_out=left_out, omitted=omitted
+        points=points,
+        conversions=conversions,
+        left_out=left_out,
+        omitted=omitted,
+        omits_rows=short,
     )
 
 

@@ -52,7 +52,11 @@ from dfo_apis.search.models.spec.spec import NearestRealSpec, Relaxation, Spec
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.grammar import GraphRef, SlotValue, TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityBindingAbsent
-from dfo_apis.search.models.terms.vocab import DepartureCode, NoDataGate
+from dfo_apis.search.models.terms.vocab import (
+    DepartureCode,
+    NoDataGate,
+    ObservationsOmissionReason,
+)
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.axes.provider_options import basis_conflicts, scope_option
 from dfo_apis.search.scope.compile import Compiled
@@ -116,6 +120,7 @@ from tests.apis.search.test_minted_sources import (
     _extender_release,  # noqa: F401  # fixture
     listing,  # noqa: F401  # fixture
 )
+from tests.apis.search.test_response_cache_concurrency import _make_scope
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
 from tests.apis.v2.answer.test_projection import PANEL
 from tests.fixtures import make_resolver
@@ -1070,7 +1075,7 @@ _WHOLE = SpecObservations(series=[], total_obs=0, truncated=False)
     [
         pytest.param("sv/named", None, False, id="not-read"),
         pytest.param(None, None, False, id="unknown-variables"),
-        pytest.param("sv/named", _WHOLE.stating_lost(True), False, id="lost-a-read"),
+        pytest.param("sv/named", _WHOLE.stating_incomplete(True), False, id="incomplete"),
         pytest.param("sv/unrelated", None, True, id="another-variable"),
         pytest.param("sv/named", _WHOLE, True, id="read-whole"),
         pytest.param(
@@ -1084,23 +1089,22 @@ _WHOLE = SpecObservations(series=[], total_obs=0, truncated=False)
 def test_a_spec_shows_figures_beside_a_named_row_only_by_a_preview_without_it(
     place: str, variable: str | None, preview: SpecObservations | None, kept: bool
 ) -> None:
-    """Wherever a part holds it, computed or restored from the cache, which keeps no answer that
-    lost a read."""
+    """Wherever a part holds it, computed or restored from the cache, which hands on an answer it
+    does not keep to the requests that wait for it."""
     (recorded,) = _recorded("weo-005").parts
     assert isinstance(recorded, CandidatesPart)
     spec = _serving(recorded.candidates.specs[0], variable, preview)
     computed = _answer_of(_PLACES[place](spec))
-    responses: list[ResolveResponse] = [computed]
-    if preview is None or not preview.lost:
-        entry = to_entry(computed)[0]
-        responses.append(
-            from_entry(entry, query=None, extract_skipped=False, start_ms=0, llm_usage=None)
-        )
+    entry = to_entry(computed)[0]
+    restored = from_entry(entry, query=None, extract_skipped=False, start_ms=0, llm_usage=None)
+    responses: list[ResolveResponse] = [computed, restored]
     rows = frozenset({WithheldRows(version_id="cv_other", stat_var="sv/named")})
     for response in responses:
         answer = withhold(response, frozenset(), rows=rows)
 
-        assert answer.reasons == ({} if kept else {spec.spec_id: "withdrawal_check_failed"})
+        assert {key: why.code for key, why in answer.reasons.items()} == (
+            {} if kept else {spec.spec_id: "withdrawal_check_failed"}
+        )
         assert (answer.shown is response) == kept
         assert withhold(response, frozenset()).shown is response
         if not kept:
@@ -1113,6 +1117,89 @@ def test_a_spec_shows_figures_beside_a_named_row_only_by_a_preview_without_it(
             assert (held.headline, held.stat_vars.member_count) == (None, 0)
             assert held.observations is not None and held.observations.omitted is not None
             assert held.observations.omitted.reason == "withdrawal_check_failed"
+            # An unread set of withdrawn datasets is another cause, with another text.
+            unread = withhold(response, None, rows=rows).reasons[spec.spec_id]
+            assert unread.code == "withdrawal_check_failed"
+            assert unread.message != held.observations.omitted.message
+
+
+def test_every_omission_reason_says_whether_a_preview_leaves_data_unread() -> None:
+    """A reason added to the vocabulary counts as unread until it is ruled on here and in
+    `SETTLED_OMISSION_REASONS`."""
+    settled = {
+        "observations_no_points",
+        "observations_nothing_to_probe",
+        "observations_preview_too_large",
+        "observations_windowed_scope_unsupported",
+        "observations_withdrawn",
+        "withdrawal_check_failed",
+    }
+    unread = {
+        "observations_bulk_fetch_failed",
+        "observations_clients_unavailable",
+        "observations_converted_scope_unsupported",
+        "observations_no_dispatchable_facet",
+        "observations_no_matching_source",
+        "observations_probe_failed",
+        "observations_timed_out",
+    }
+    reasons = get_args(ObservationsOmissionReason)
+    assert settled | unread == set(reasons)
+    assert {
+        reason for reason in reasons if omitted_observations(reason, "left out").incomplete
+    } == unread
+
+
+@pytest.mark.parametrize("streamed", [False, True], ids=["buffered", "streamed"])
+def test_a_request_that_waits_on_an_identical_one_shows_no_figure_that_one_hides(
+    streamed: bool,
+) -> None:
+    """The first request's read timed out, so the cache keeps no answer, and hands it to the
+    request that waits. Neither form it is sent in says that the preview is incomplete."""
+    (recorded,) = _recorded("weo-005").parts
+    assert isinstance(recorded, CandidatesPart)
+    partial_read = _WHOLE.stating_incomplete(True)
+    spec = _serving(recorded.candidates.specs[0], "sv/named", None if streamed else partial_read)
+    response = _answer_of(_definite(spec))
+    events: list[Event] = [
+        ResponseEvent(response=response),
+        *([ObservationsEvent(spec_id=spec.spec_id, observations=partial_read)] if streamed else []),
+        DoneEvent(
+            elapsed_ms=1,
+            timed_out=True,
+            degraded_leg=False,
+            trace_id="t",
+            telemetry=DoneTelemetry(),
+        ),
+    ]
+    rows = [WithheldRows(version_id="cv_other", stat_var="sv/named")]
+
+    async def shown(sent: AsyncGenerator[Event]) -> list[Event]:
+        through = withholding(sent, _Reader((), rows=rows), previews_asked=streamed)
+        return [event async for event in through]
+
+    async def both() -> tuple[list[Event], list[Event]]:
+        cache = ResponseCache()
+        first, second = (_make_scope(cache, trailing=streamed) for _ in range(2))
+        assert await first.lookup_raw("q", reader="r") is None
+        waiting = asyncio.create_task(second.lookup_raw("q", reader="r"))
+        await asyncio.sleep(0)
+        first.note_health(timed_out=True)
+        for event in events:
+            await first.observe(event)
+        handed = await waiting
+        assert handed is not None and second.served_unstored
+        wire = [event.model_dump_json() for event in events]
+        assert not any("incomplete" in event for event in wire)
+        hit = second.hit_events(handed, start_ms=now_ms())
+        return await shown(_replay(events)), await shown(hit)
+
+    for sent in asyncio.run(both()):
+        (answer,) = [event.response for event in sent if isinstance(event, ResponseEvent)]
+        (held,) = [each.resolved for each in iter_response_specs(answer.parts)]
+        assert (held.headline, held.stat_vars.member_count) == (None, 0)
+        assert held.observations is not None and held.observations.omitted is not None
+        assert held.observations.omitted.reason == "withdrawal_check_failed"
 
 
 @pytest.mark.parametrize("streamed", [False, True], ids=["buffered", "streamed"])

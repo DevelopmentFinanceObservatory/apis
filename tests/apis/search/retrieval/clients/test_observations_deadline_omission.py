@@ -212,7 +212,7 @@ def test_per_pair_partial_timeout_warns_beside_delivered_series(monkeypatch) -> 
     assert warn is not None
     assert warn.code == OBSERVATIONS_TIMED_OUT
     assert "1" in warn.message
-    assert observations.lost
+    assert observations.incomplete
 
 
 def test_bulk_role_series_narrowed_read_timeout_degrades_to_timed_out_omission(monkeypatch) -> None:

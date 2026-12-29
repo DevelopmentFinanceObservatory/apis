@@ -1622,6 +1622,34 @@ def test_a_role_conversion_names_the_pairs_whose_deflator_it_lacks(monkeypatch, 
     assert warn.code == OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
     for _sv, role_tuple in omitted:
         assert f"{_DONOR} / {role_tuple[1][1]} (deflator_missing_omitted)" in warn.message
+    assert observations.incomplete
+
+
+@pytest.mark.parametrize("omits_rows", [True, False])
+def test_a_role_conversion_that_leaves_out_some_rows_of_a_pair_is_incomplete(
+    monkeypatch, omits_rows: bool
+):
+    recipients = ["country/BRPart_1"]
+    coverage = _patch_role_coverage(monkeypatch, [("F1", _DONOR, r, [2020]) for r in recipients])
+    monkeypatch.setattr(
+        bulk_role_series,
+        "convert_pairs",
+        lambda points, **_read: ConvertedPairs(dict(points), {}, {}, {}, omits_rows=omits_rows),
+    )
+    observations, warn = bulk_role_series_planned(
+        [_SV],
+        _obs_entities(recipients),
+        sdmx=FakeSdmxClient(
+            observations={_SV: {_role_tuple(r): [_facet(dates=["2020"])] for r in recipients}}
+        ),
+        graph=_GRAPH,
+        facet_filter=None,
+        coverage=coverage,
+        conversion=SimpleNamespace(target_unit_ref=None, converts_under=lambda _sv, _facet: True),
+    )
+
+    assert warn is None
+    assert observations.incomplete is omits_rows
 
 
 def test_no_coverage_rows_at_all_returns_no_dispatchable_facet(monkeypatch):

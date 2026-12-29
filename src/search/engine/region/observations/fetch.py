@@ -176,6 +176,7 @@ from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_CO
 from search.engine.region.observations.bulk_conversion import (
     BulkConversion,
     any_combination_converts,
+    omits_rows,
 )
 from search.engine.region.observations.bulk_pair_reads import BulkPairSdmx, PlannedRead
 from search.engine.region.observations.bulk_role_series import _bulk_role_series
@@ -951,15 +952,8 @@ def _no_points_in_years(years: frozenset[int]) -> tuple[SpecObservations, None]:
 
 
 def _every_row_omitted(read: _SeriesRead) -> bool:
-    """Whether a conversion left out every row returned by `read`, because no single currency names
-    its entity (`ConversionRecord.omitted_entities`) or the deflator table lacks its values
-    (`ConversionRecord.deflator_omitted`)."""
-    record = read.conversion_record
-    return (
-        read.total_rows == 0
-        and record is not None
-        and bool(record.omitted_entities or record.deflator_omitted)
-    )
+    """Whether a conversion left out every row returned by `read` (`bulk_conversion.omits_rows`)."""
+    return read.total_rows == 0 and omits_rows(read.conversion_record)
 
 
 def _frame_points(
@@ -1270,6 +1264,23 @@ class _PairFetchOutcome:
     # The groups of every dispatch that read and succeeded, served or not. A group outside
     # it was not read: its dispatch failed, timed out, was refused or mismatched its plan.
     read_series: frozenset[_SeriesKey] = frozenset()
+    # The groups that no planned facet serves in the unit requested, among `facet_rejected_pairs`.
+    # A group the request's own facet filter leaves out is not of the answer.
+    unit_refused_pairs: int = 0
+    # Whether a conversion left out a row of a group, served or not.
+    omits_rows: bool = False
+
+    @property
+    def incomplete(self) -> bool:
+        """Whether a group of the answer was not read or not served, or lost rows to a conversion
+        (`SpecObservations.incomplete`)."""
+        return self.omits_rows or bool(
+            self.hard_failed_pairs
+            + self.timed_out_pairs
+            + self.conversion_rejected_pairs
+            + self.unit_refused_pairs
+            + self.short_of_latest_pairs
+        )
 
 
 def _collect_pair_results(
@@ -1312,6 +1323,7 @@ def _collect_pair_results(
     omitted is left out uncounted, since the answer's `currency_unmapped_omitted` warning
     already names its entities, and so is one whose rows a missing deflator all omitted,
     which the answer's `deflator_missing_omitted` warning names (`_every_row_omitted`).
+    `omits_rows` records that a conversion left out some row.
 
     Under `latest` every read is prepared first, then every read is finalised at the read's
     one period, as a mint of the answer's Spec serves it
@@ -1329,6 +1341,8 @@ def _collect_pair_results(
     conversion_rejected_pairs = 0
     conversion_rejected_cause: str | None = None
     unfiltered_empty_pairs = 0
+    unit_refused_pairs = 0
+    rows_omitted = False
     plan_mismatched_pairs = 0
     read_series: set[_SeriesKey] = set()
     prepared_reads: list[tuple[_Dispatch, PreparedPreview]] = []
@@ -1356,12 +1370,14 @@ def _collect_pair_results(
         except FacetNotAvailableError:
             if facet_filter or unit_request is not None:
                 facet_rejected_pairs += count
+                unit_refused_pairs += count if unit_request is not None else 0
             else:
                 unfiltered_empty_pairs += count
             continue
         except DefaultFacetUndefinedError:
             if unit_request is not None:
                 facet_rejected_pairs += count
+                unit_refused_pairs += count
             else:
                 logger.warning(
                     "observation preview read sv=%r role_tuple=%r found no "
@@ -1443,10 +1459,10 @@ def _collect_pair_results(
             )
             continue
         read_series.update((s.stat_var, s.role_tuple) for s in dispatch.series)
+        reads = _split_series(dispatch, result)
+        rows_omitted |= any(omits_rows(read.conversion_record) for read in reads.values())
         pair_results.update(
-            (key, read)
-            for key, read in _split_series(dispatch, result).items()
-            if not _every_row_omitted(read)
+            (key, read) for key, read in reads.items() if not _every_row_omitted(read)
         )
 
     if prepared_reads:
@@ -1493,10 +1509,10 @@ def _collect_pair_results(
                 plan_mismatched_pairs += count
                 continue
             read_series.update((s.stat_var, s.role_tuple) for s in dispatch.series)
+            reads = _split_series(dispatch, result)
+            rows_omitted |= any(omits_rows(read.conversion_record) for read in reads.values())
             pair_results.update(
-                (key, read)
-                for key, read in _split_series(dispatch, result).items()
-                if not _every_row_omitted(read)
+                (key, read) for key, read in reads.items() if not _every_row_omitted(read)
             )
 
     return _PairFetchOutcome(
@@ -1510,6 +1526,8 @@ def _collect_pair_results(
         unfiltered_empty_pairs=unfiltered_empty_pairs,
         plan_mismatched_pairs=plan_mismatched_pairs,
         read_series=frozenset(read_series),
+        unit_refused_pairs=unit_refused_pairs,
+        omits_rows=rows_omitted,
     )
 
 
@@ -1720,8 +1738,7 @@ def _assemble_pair_series(
     (`party_totals.without_party_totals`), cutting their frame when every group has all its
     rows. When a row limit cut one, it keeps the years the build's cut keeps where coverage
     decided them (`kept`), and counts its rows less those the cut leaves out, else drops every
-    declared total. The result states a read that failed upstream, crossed the deadline, or
-    came back from facets outside its plan (`SpecObservations.lost`). A series with no dispatchable facet lost no read.
+    declared total.
     """
     pair_results = outcome.pair_results
     reads = {key: _series_read(read) for key, read in pair_results.items()}
@@ -1745,8 +1762,6 @@ def _assemble_pair_series(
         member_constraints=member_constraints,
         target_currency_ref=target_currency_ref,
     )
-    if outcome.hard_failed_reads or outcome.timed_out_pairs or outcome.plan_mismatched_pairs:
-        observations = observations.stating_lost(True)
 
     if unserved := outcome.hard_failed_pairs + outcome.short_of_latest_pairs:
         # Covers upstream failures, pairs with no dispatchable facet and groups a
@@ -1919,6 +1934,10 @@ def _fetch_pair_observations(
     and converts the planned group's rows. The caller narrows `plan` to the elected units
     first (`region.facets.FacetAdmission`), so a `StatVar` with no election does not keep any
     candidate and its groups count as rejected.
+
+    The preview, one omitted whole included, is incomplete (`SpecObservations.incomplete`) when
+    a group of the answer was not read or not served, or lost rows to its conversion
+    (`_PairFetchOutcome.incomplete`).
     """
     elected_mode = unit_request is not None and elected is not None
     translated_unit_request = None
@@ -2001,13 +2020,14 @@ def _fetch_pair_observations(
     )
 
     if not outcome.pair_results:
-        return _no_pairs_succeeded_omission(
+        omission, warning = _no_pairs_succeeded_omission(
             requested,
             outcome,
             facet_filter=facet_filter,
             elected_mode=elected_mode,
             served_years=None if plan.served_years is None else plan.served_years.years,
         )
+        return omission.stating_incomplete(outcome.incomplete), warning
     observations, warning = _assemble_pair_series(
         outcome,
         requested,
@@ -2023,6 +2043,7 @@ def _fetch_pair_observations(
             else None
         ),
     )
+    observations = observations.stating_incomplete(outcome.incomplete)
     # Restate the headline if the read falls back or finds that a group has no data in the year.
     read_series = outcome.read_series
     counted = served_latest(

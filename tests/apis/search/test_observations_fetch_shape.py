@@ -5,6 +5,7 @@ handling in `_build_observations`.
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 from unittest.mock import patch
 
 import pytest
@@ -18,6 +19,8 @@ from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.materialise.conversion.convert import ConversionRecord
+from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     UpstreamResponseError,
@@ -180,20 +183,19 @@ def test_build_observations_only_planned_series_are_fetched():
 
 
 @pytest.mark.parametrize(
-    ("failure", "lost"),
+    "failure",
     [
-        pytest.param(UpstreamResponseError("role divergence"), True, id="failed-read"),
-        pytest.param(None, True, id="outside-its-plan"),
-        pytest.param(DefaultFacetUndefinedError(), False, id="no-source-to-dispatch"),
+        pytest.param(UpstreamResponseError("role divergence"), id="failed-read"),
+        pytest.param(None, id="outside-its-plan"),
+        pytest.param(DefaultFacetUndefinedError(), id="no-source-to-dispatch"),
     ],
 )
 def test_build_observations_one_failed_series_still_serves_the_others_and_warns(
-    failure: Exception | None, lost: bool
+    failure: Exception | None,
 ):
     """An individual fetch error leaves the other planned series served and produces
-    `OBSERVATIONS_PROBE_FAILED`. The preview states a lost read, a result from facets outside
-    the plan among them, and nothing of a series that no source can serve, though the warning
-    is the same.
+    `OBSERVATIONS_PROBE_FAILED`. The preview is incomplete, also for a result from facets outside
+    the plan and a series that no source can serve.
     """
 
     def _spy(
@@ -235,7 +237,55 @@ def test_build_observations_one_failed_series_still_serves_the_others_and_warns(
     assert {s.entities[0].ref for s in observations.series} == {"country/GOOD"}
     assert warn is not None
     assert warn.code == OBSERVATIONS_PROBE_FAILED
-    assert observations.lost is lost
+    assert observations.incomplete
+
+
+_NO_PRICE_2020 = ConversionRecord(
+    recipe_id="ConversionRecipeDAC",
+    exchange_rate_table_version="1",
+    deflator_table_version="1",
+    native_currency="CurrencyKES",
+    native_unit_ref="CurrencyKES",
+    table_provenance_id="dc/base/Src",
+    table_refresh_date=None,
+    fallback_count=0,
+    fallback_examples=(),
+    projected_count=0,
+    projected_examples=(),
+    deflator_omitted=(("country/KEN", (2020,)),),
+)
+
+
+@pytest.mark.parametrize("rate_missing", [False, True], ids=["rows-left-out", "refused"])
+@pytest.mark.parametrize("rows", [(("2021", 5.0),), ()], ids=["some-rows", "no-row"])
+def test_a_conversion_that_leaves_data_out_makes_the_preview_incomplete(
+    rate_missing: bool, rows: tuple[tuple[str, float], ...]
+):
+    """Kenya's conversion refuses, or leaves out its 2020 row and keeps `rows`. A preview without a
+    series is incomplete too, though its reason is that it has no point. The same reads with
+    nothing left out are whole."""
+
+    def read(request, *, omits: bool, **_unread):
+        if omits and rate_missing:
+            raise RateCoverageGapError("no rate", cause="rate_missing", entities=["KES"])
+        entity = next(iter(request.role_bindings["observationAbout"]))
+        record = _NO_PRICE_2020 if omits else replace(_NO_PRICE_2020, deflator_omitted=())
+        return replace(
+            stub_preview_result(sv="Count_Person", entity=entity, rows=rows),
+            conversion_record=record,
+        )
+
+    for omits in (True, False):
+        with patch.object(region_fetch, "materialise_preview", partial(read, omits=omits)):
+            observations, _ = build_observations_planned(
+                ["Count_Person"],
+                {"observationAbout": ["country/KEN"]},
+                graph=FakeGraph(),
+                materialise_graph=harness_reader(["country/KEN"]),
+                materialise_sdmx=sdmx_double(),
+                coverage=empty_coverage_snapshot(),
+            )
+        assert observations.incomplete is omits
 
 
 def test_build_observations_complete_under_threshold():

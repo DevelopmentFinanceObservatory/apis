@@ -17,11 +17,12 @@ A dataset outside the set can still preview a wrong source row that an operator 
 (`admin withhold-rows`), since the row is in every dataset over its place and year. Its build is
 refused, so a Spec whose preview has such a row (`withheld_previews.shows_one`) is shown without
 figures too, with `observations_withdrawn`. Every other Spec that can have such a row
-(`withheld_previews.could_show_one`) keeps its figures only by a preview that lost no read. One with
-no preview, such as a candidate or a near match, or whose preview never comes or lost a read, has
-`withdrawal_check_failed`. A preview that a limit cut short or left out lost no read. `_reason`
-decides this for each Spec of a response. A stream sends a preview after the answer, so
-`withholding` keeps the answer back until the preview is read, and one decision holds for both.
+(`withheld_previews.could_show_one`) keeps its figures only by a preview that has all of its data, or
+that a limit alone cut short or left out. One with no preview, such as a candidate or a near match,
+or whose preview never comes or is incomplete (`SpecObservations.incomplete`), has
+`withdrawal_check_failed`. `_reason` decides this for each Spec of a response. A stream sends a
+preview after the answer, so `withholding` keeps the answer back until the preview is read, and one
+decision holds for both.
 
 A part that keeps its figures can name another dataset beside them: a source with its years, a
 measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
@@ -115,7 +116,6 @@ from search.engine.withheld_fields import (
 from search.engine.withheld_options import MENU_EVENTS, Content, OptionAxis, Picks, states_figures
 from search.engine.withheld_previews import (
     could_show_one,
-    read_failed,
     shows_one,
 )
 
@@ -123,18 +123,37 @@ if TYPE_CHECKING:
     # Search loads no database module when its own stores are off.
     from dfo_apis.stores.database.withheld_rows import WithheldRows
 
-_MESSAGES: Final[Mapping[ObservationsOmissionReason, str]] = {
-    OBSERVATIONS_WITHDRAWN: (
-        "The published figures of this dataset are withdrawn, so the answer shows none of them."
-    ),
-    WITHDRAWAL_CHECK_FAILED: (
-        "We could not check whether this data has been withdrawn, so its figures are left out. "
-        "Ask for this data on its own with a preview, or try again in a minute."
-    ),
-}
+
+@dataclass(frozen=True, slots=True)
+class Reason:
+    """Why figures are left out: the `code` of the omission and its warning, and the `message` a
+    reader gets, since one code has several causes."""
+
+    code: ObservationsOmissionReason
+    message: str
+
+
+_WITHDRAWN: Final = Reason(
+    OBSERVATIONS_WITHDRAWN,
+    "The published figures of this dataset are withdrawn, so the answer shows none of them.",
+)
+_UNCHECKED: Final = Reason(
+    WITHDRAWAL_CHECK_FAILED,
+    "We could not check whether this data has been withdrawn, so its figures are left out. "
+    "Try again in a minute.",
+)
+"""No set of withdrawn datasets can be had, or the dataset's content cannot be told."""
+_NOT_COMPARED: Final = Reason(
+    WITHDRAWAL_CHECK_FAILED,
+    "Some published figures are withdrawn, and not all of this data was checked for them, so its "
+    "figures are left out.",
+)
+"""A source row is withdrawn, and the preview of data that can have it was not read or is
+incomplete. Asking again need not help."""
 
 _FAULT: Final = "The figures of this answer are left out because of a fault on our side."
 """What a part says that could not be rebuilt."""
+_FAULTED: Final = Reason(WITHDRAWAL_CHECK_FAILED, _FAULT)
 
 _OPTIONS_FAULT: Final = (
     "Some options beside this answer are shown without their rows and years because of a fault on "
@@ -142,12 +161,14 @@ _OPTIONS_FAULT: Final = (
 )
 """What a part says whose options' datasets could not be told."""
 
-_LIST_WITHDRAWN: Final = (
-    "The published figures of this dataset are withdrawn, so this list shows none of them."
+_LIST_WITHDRAWN: Final = Reason(
+    OBSERVATIONS_WITHDRAWN,
+    "The published figures of this dataset are withdrawn, so this list shows none of them.",
 )
-_LIST_UNCHECKED: Final = (
+_LIST_UNCHECKED: Final = Reason(
+    WITHDRAWAL_CHECK_FAILED,
     "We could not check whether this data has been withdrawn, so this list shows none of its "
-    "figures. Try again in a minute."
+    "figures. Try again in a minute.",
 )
 _LIST_FAULT: Final = (
     "Some options are shown without their rows and years because of a fault on our side."
@@ -155,7 +176,7 @@ _LIST_FAULT: Final = (
 """The three texts of a list of options, which has no answer beside it."""
 
 
-type Reasons = Mapping[str, ObservationsOmissionReason]
+type Reasons = Mapping[str, Reason]
 
 type Rows = frozenset[WithheldRows]
 type Previews = Mapping[str, SpecObservations | None]
@@ -184,7 +205,7 @@ class Withheld[T: (Part, ResolveResponse)]:
     datasets its options read when picked."""
 
     shown: T
-    reasons: Mapping[str, ObservationsOmissionReason]
+    reasons: Reasons
     parts: frozenset[int]
     picks: Picks = field(default_factory=Picks)
 
@@ -195,23 +216,22 @@ def _reason(
     picks: Picks,
     rows: Rows,
     previews: Previews,
-) -> ObservationsOmissionReason | None:
+) -> Reason | None:
     """Why `spec` is shown without figures, and None where it keeps them. With no row named,
     neither its preview nor its variables are read."""
     if withdrawn is None:
-        return WITHDRAWAL_CHECK_FAILED
+        return _UNCHECKED
     preview = spec.resolved.observations
     if preview is None:
         preview = previews.get(spec.spec_id)
     if shows_one(preview, rows):
-        return OBSERVATIONS_WITHDRAWN
-    unchecked = could_show_one(spec.resolved, rows) and (preview is None or read_failed(preview))
-    if withdrawn:
-        names = picks.names_of(spec)
-        if not withdrawn.isdisjoint({spec.spec_id, *names}):
-            return OBSERVATIONS_WITHDRAWN
-        unchecked = unchecked or not names
-    return WITHDRAWAL_CHECK_FAILED if unchecked else None
+        return _WITHDRAWN
+    names = picks.names_of(spec) if withdrawn else frozenset()
+    if withdrawn and not withdrawn.isdisjoint({spec.spec_id, *names}):
+        return _WITHDRAWN
+    if could_show_one(spec.resolved, rows) and (preview is None or preview.incomplete):
+        return _NOT_COMPARED
+    return _UNCHECKED if withdrawn and not names else None
 
 
 def _reasons(
@@ -229,9 +249,9 @@ def _reasons(
     }
 
 
-def withheld_observations(reason: ObservationsOmissionReason) -> SpecObservations:
+def withheld_observations(reason: Reason) -> SpecObservations:
     """The preview of a Spec shown without figures."""
-    return omitted_observations(reason, _MESSAGES[reason])
+    return omitted_observations(reason.code, reason.message)
 
 
 def _asked_slots(spec: Spec) -> list[Slot]:
@@ -291,7 +311,7 @@ def _shown_spec[S: Spec](spec: S, reasons: Reasons) -> S:
 
 def _kept_warnings(
     warnings: Sequence[Warning],
-    reasons: Mapping[str, ObservationsOmissionReason],
+    reasons: Reasons,
     clean: Sequence[Warning] = (),
 ) -> list[Warning]:
     """`warnings` of an answer or part showing the Specs of `reasons` without figures, less
@@ -393,27 +413,19 @@ def _no_data(
     }
 
 
-def _omission_warning(
-    reason: ObservationsOmissionReason, spec_id: str | None, message: str | None = None
-) -> Warning:
-    """The warning of a part whose figures are left out for `reason`, in the reason's words or
-    those of `message`."""
-    message = message or _MESSAGES[reason]
-    if reason == OBSERVATIONS_WITHDRAWN:
+def _omission_warning(reason: Reason, spec_id: str | None) -> Warning:
+    """The warning of a part whose figures are left out for `reason`."""
+    message = reason.message
+    if reason.code == OBSERVATIONS_WITHDRAWN:
         return Warning(
             code=OBSERVATIONS_WITHDRAWN, severity="warn", message=message, spec_id=spec_id
         )
     return Warning(code=WITHDRAWAL_CHECK_FAILED, severity="warn", message=message, spec_id=spec_id)
 
 
-def _bare_message(reason: ObservationsOmissionReason) -> str:
-    """Why a bare part has no figures of a dataset: its withdrawal, or else the fault."""
-    return _MESSAGES[reason] if reason == OBSERVATIONS_WITHDRAWN else _FAULT
-
-
-def _bare_spec(spec: Spec, reason: ObservationsOmissionReason) -> Spec:
+def _bare_spec(spec: Spec, reason: Reason) -> Spec:
     """The id, the definition and the shape of `spec`, built without its other facts."""
-    message = _bare_message(reason)
+    message = reason.message
     return Spec(
         spec_id=spec.spec_id,
         definition=spec.definition,
@@ -424,7 +436,7 @@ def _bare_spec(spec: Spec, reason: ObservationsOmissionReason) -> Spec:
             entities=[],
             coverage=CoverageBare(has_data=spec.resolved.coverage.has_data),
             trace=ResolutionTrace(resolved_entities=[], resolved_sources=[], slot_filters=[]),
-            observations=omitted_observations(reason, message),
+            observations=withheld_observations(reason),
             rendered_sentence=message,
             sentence_plan=[SentenceToken(kind="text", text=message)],
         ),
@@ -442,7 +454,9 @@ def _bare_part(
     else. A Spec outside `withdrawn` loses its figures too, with the code of one that was not
     checked and the words of a fault (`_FAULT`)."""
     reasons = {
-        spec.spec_id: _reason(spec, withdrawn, picks, rows, previews) or WITHDRAWAL_CHECK_FAILED
+        spec.spec_id: _WITHDRAWN
+        if _reason(spec, withdrawn, picks, rows, previews) is _WITHDRAWN
+        else _FAULTED
         for spec in iter_response_specs([part])
     }
 
@@ -451,9 +465,7 @@ def _bare_part(
 
     question = part.variable_text
     warnings = [
-        _omission_warning(reason, spec.spec_id, _bare_message(reason))
-        for spec in _answering_specs(part)
-        for reason in (reasons[spec.spec_id],)
+        _omission_warning(reasons[spec.spec_id], spec.spec_id) for spec in _answering_specs(part)
     ]
     plan = [SentenceToken(kind="text", text=_FAULT)]
     shown: Part
@@ -482,7 +494,7 @@ def _bare_part(
             status="no_data",
             variable_text=question,
             # A refusal can name no dataset, and says why it is bare all the same.
-            warnings=warnings or [_omission_warning(WITHDRAWAL_CHECK_FAILED, None, _FAULT)],
+            warnings=warnings or [_omission_warning(_FAULTED, None)],
             rendered_sentence=_FAULT,
             sentence_plan=plan,
             no_data=NoData(
@@ -529,7 +541,7 @@ def withhold_part(
 
 def _options_fault(message: str = _OPTIONS_FAULT) -> Warning:
     """The warning that names no dataset, since the part's own figures are not left out."""
-    return _omission_warning(WITHDRAWAL_CHECK_FAILED, None, message)
+    return _omission_warning(Reason(WITHDRAWAL_CHECK_FAILED, message), None)
 
 
 def _without_total_years(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Part:
@@ -689,7 +701,7 @@ def _bare_answer(response: Resolution, parts: list[Part]) -> Resolution:
 def _answer(
     response: Resolution,
     parts: list[Part],
-    reasons: Mapping[str, ObservationsOmissionReason],
+    reasons: Reasons,
     withheld: frozenset[int],
 ) -> Resolution:
     """`response` answering with `parts`, of which `withheld` state no figure."""
@@ -760,15 +772,14 @@ def withhold_options(
             log_failure(exc, "options_without_figures", options=len(options))
         spec_id = dataset_id or (unrecorded_spec_id(content.identity) if names else None)
         reason = (
-            WITHDRAWAL_CHECK_FAILED
+            _LIST_UNCHECKED
             if withdrawn is None
-            else OBSERVATIONS_WITHDRAWN
+            else _LIST_WITHDRAWN
             if not withdrawn.isdisjoint({dataset_id, *names} - {None})
             else None
         )
         if reason is not None:
-            message = _LIST_WITHDRAWN if reason == OBSERVATIONS_WITHDRAWN else _LIST_UNCHECKED
-            return WithheldOptions(bare, True, [_omission_warning(reason, spec_id, message)])
+            return WithheldOptions(bare, True, [_omission_warning(reason, spec_id)])
         fault = _options_fault(_LIST_FAULT)
         if not names or spec_id is None:
             return WithheldOptions(bare, True, [fault])
@@ -821,7 +832,7 @@ def _trailing_event(
 ) -> Event:
     event = without_others(event, withdrawn)
     if isinstance(event, ObservationsEvent) and shows_one(event.observations, rows):
-        return without_data(event, observations=withheld_observations(OBSERVATIONS_WITHDRAWN))
+        return without_data(event, observations=withheld_observations(_WITHDRAWN))
     if withdrawn != frozenset():
         if isinstance(event, MENU_EVENTS):
             event = answer.picks.shown_menu(event, event.spec_id, withdrawn)
