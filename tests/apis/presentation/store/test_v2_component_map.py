@@ -917,6 +917,11 @@ _SHOWS_MORE = (
     {**_ARRANGED, "theme": {**_HOUSE_THEME, "overrides": {"card": "#ffffff"}}},
     {"widgets": [*_NAMED["widgets"], {"id": "c2", "kind": "bar", "turn": 1, "rows": []}]},
     {"widgets": [*_NAMED["widgets"], {"id": "n1", "kind": "text", "turn": 1, "slot": 1}]},
+    {
+        "widgets": [{**card, "rows": [_LONG]} for card in _NAMED["widgets"]],
+        "textCards": [{"id": "n1", "kind": "text", "body": _LONG}],
+        **{name: {"c1": _LONG} for name in ("notes", "titles", "views", "messages")},
+    },
 )
 
 
@@ -946,6 +951,14 @@ def test_a_page_states_its_code_only_where_it_holds_all_its_share_shows(
         for index, old_id in enumerate(payloads)
     }
     assert stated() == expected
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all("SELECT id, current_revision FROM presentation.v2_component")
+        read = v2_component_reads.component_revisions(
+            tx, [(row["id"], row["current_revision"]) for row in rows]
+        )
+    shares = [page.code_share for page in read.values() if page.code_share is not None]
+    assert len(shares) >= len(_SHOWS_MORE)
+    assert _LONG not in json.dumps(shares)
     # An edit to the page leaves the share's content out of it, so the code stays with the share.
     with presentation.transaction() as tx:
         tx.execute("UPDATE presentation.v2_component_map SET authority = 'v2'")

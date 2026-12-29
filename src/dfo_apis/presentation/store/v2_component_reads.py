@@ -105,8 +105,8 @@ MAX_SLOT_DRAWINGS = 200
 
 # The part of a share's payload that `share_layout.shows_more` reads. A payload can be megabytes long
 # and a listing reads up to 500 of them, so a card keeps what identifies it and leaves out its rows,
-# and a note, title or view keeps the id of its card alone. A field `shows_more` or `shown_cards`
-# starts to read is added here.
+# and a note, title or view keeps the id of its card alone. When `shows_more` or `shown_cards` reads
+# another field of the payload, or of a card, this list or the card's needs it too.
 _SHOWN_PAYLOAD = """(
     SELECT jsonb_object_agg(field.key, CASE
         WHEN field.key IN ('widgets', 'textCards') THEN (
