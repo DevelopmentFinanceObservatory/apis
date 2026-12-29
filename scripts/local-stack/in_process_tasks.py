@@ -19,7 +19,7 @@ from dfo_apis.datasets.execution.v2_jobs import JOB_RUNNERS
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
-from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, TaskQueue
+from dfo_apis.datasets.serving.operations.task_client import TaskQueue
 from dfo_apis.presentation.shares.slot_pass import LiveSlotPass
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database.provider import shared_pool
@@ -48,7 +48,6 @@ class InProcessTaskClient:
         *,
         operation_id: str,
         submission_count: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
     ) -> None:
         with self._lock:
@@ -63,7 +62,6 @@ class InProcessTaskClient:
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> bool:
         with self._lock:
             return (operation_id, submission_count) in self._waiting
