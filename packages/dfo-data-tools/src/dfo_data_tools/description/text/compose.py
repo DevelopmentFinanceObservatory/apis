@@ -686,7 +686,7 @@ def _numbered(record: DescriptionRecord, *, card: Sequence[Step] = ()) -> _Numbe
 def _renumbered(steps: Sequence[Step], *, first: int) -> tuple[list[Step], dict[str, str]]:
     """`steps` under the ids `s<first>`, `s<first + 1>` and on, each input that names a step
     renamed to match, and the map from each step's id to its new one. Each input names
-    an earlier step, as the publish door and the mint ensure."""
+    an earlier step, as the analysis runner and the mint ensure."""
     ids: dict[str, str] = {}
     renumbered = []
     for n, step in enumerate(steps, start=first):
