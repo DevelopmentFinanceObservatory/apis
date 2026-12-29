@@ -17,6 +17,7 @@ import pytest
 import dfo_apis.datasets.execution.definition as definition_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.wire.records.versions import BuildStart
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -153,11 +154,8 @@ class _RaisingVersionRecordWriter:
     def write_inventory(self, entries, *, subject_id, content_version) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
-    def refuse_blocked(self, subject_id: str) -> datetime:
-        return datetime.now(UTC)
-
-    def withheld_rows(self, *, read_at: datetime):
-        return {}
+    def refuse_blocked(self, subject_id: str) -> BuildStart:
+        return BuildStart(read_at=datetime.now(UTC))
 
     def write_version(self, write, *, trace_id: str | None = None) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")

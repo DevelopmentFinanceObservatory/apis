@@ -8,7 +8,7 @@ import time
 import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import timedelta
 from io import BytesIO
 
 import pytest
@@ -29,6 +29,7 @@ from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
+    BuildStart,
     SubjectHead,
     VersionRecord,
     VersionWrite,
@@ -624,11 +625,8 @@ class _RivalLinksAfterTheCollapsedInsert:
             entries, subject_id=subject_id, content_version=content_version
         )
 
-    def refuse_blocked(self, subject_id: str) -> datetime:
+    def refuse_blocked(self, subject_id: str) -> BuildStart:
         return self._delegate.refuse_blocked(subject_id)
-
-    def withheld_rows(self, *, read_at: datetime):
-        return self._delegate.withheld_rows(read_at=read_at)
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         return self._delegate.write_version(write, trace_id=trace_id)

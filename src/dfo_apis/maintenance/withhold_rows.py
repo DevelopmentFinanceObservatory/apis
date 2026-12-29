@@ -68,8 +68,10 @@ def named_rows(value: str) -> NamedRows:
         raise argparse.ArgumentTypeError("periods=.. leaves both ends open")
     try:
         rows.of("")
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(str(exc)) from None
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{given['periods']!r} is not a year, month or day such as 2021-03, or a range of them"
+        ) from None
     return rows
 
 

@@ -155,11 +155,12 @@ def test_a_v1_write_obeys_the_named_rows_until_the_lift(store):
     _name(store)
 
     def write(*, known: bool) -> None:
-        read_at = writer.refuse_blocked(dataset)
-        entries = writer.withheld_rows(read_at=read_at) if known else {}
-        checked = checked_rows(entries, [frozenset({_STAT_VAR})])
+        start = writer.refuse_blocked(dataset)
+        checked = checked_rows(start.withheld if known else (), [frozenset({_STAT_VAR})])
         writer.write_version(
-            VersionWrite(record=_v1_record(dataset, _V1), read_at=read_at, rows_checked=checked)
+            VersionWrite(
+                record=_v1_record(dataset, _V1), read_at=start.read_at, rows_checked=checked
+            )
         )
 
     with pytest.raises(SnapshotRevoked) as refused:
@@ -170,7 +171,7 @@ def test_a_v1_write_obeys_the_named_rows_until_the_lift(store):
     write(known=True)
     assert _sql("SELECT count(*) FROM datasets.version_record") == [(1,)]
     _lift(store)
-    assert not writer.withheld_rows(read_at=writer.refuse_blocked(dataset))
+    assert not writer.refuse_blocked(dataset).withheld
 
 
 def test_the_command_replaces_the_rows_of_a_blocked_version(store, monkeypatch):
