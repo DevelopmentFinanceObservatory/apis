@@ -139,7 +139,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.executor import holding_threads
-from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline, until_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import (
     log_event,
     withholding_exception_messages,
@@ -231,7 +231,7 @@ async def answer_events(
     yield await emit("accepted", {"release": release, "trace_id": get_trace_id()})
     if isinstance(request, BaseRequest):
         with spending(spend):
-            async with _within(budget):
+            async with until_deadline(budget.hard):
                 projected = await base_answer(
                     request,
                     deps=deps,
@@ -372,15 +372,6 @@ async def _by_deadline[T](work: Coroutine[Any, Any, T], deadline: float) -> T:
         return await work
 
 
-@contextlib.asynccontextmanager
-async def _within(budget: RequestBudget) -> AsyncGenerator[None]:
-    """End the work inside at the budget's hard deadline with `TimeoutError`, every graph
-    and SDMX read it makes bounded by the same deadline (`request_deadline`)."""
-    with request_deadline(budget.hard):
-        async with asyncio.timeout(budget.hard - time.monotonic()):
-            yield
-
-
 async def emitted(
     kind: str,
     data: Mapping[str, Any],
@@ -489,7 +480,7 @@ async def _engine_answer(
             )
         ),
     ):
-        async with _within(budget):
+        async with until_deadline(budget.hard):
             response = await resolve_async(
                 request,
                 identity_version=2,
