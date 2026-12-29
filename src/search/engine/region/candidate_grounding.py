@@ -404,7 +404,8 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
             )
         except (FacetNotAvailableError, FacetBindingUnsupportedError) as exc:
             if _is_elected(state, cand_index):
-                _failed, _failed_refusal = cand, exc
+                # The traceback refers to this frame, and so to the state.
+                _failed, _failed_refusal = cand, exc.with_traceback(None)
             else:
                 logger.info(
                     "alternate %r over %r dropped: its unit filtering refused: %s",

@@ -465,7 +465,8 @@ async def _read_denominators(state: ResolveState, shapes: list[ShapeDraft]) -> N
         if graph_read_cut(exc):
             note_lost_read("quantity denominators", exc)
         state.denominator_reads = {}
-        state.denominator_read_failure = exc
+        # The traceback refers to this frame, and so to the state.
+        state.denominator_read_failure = exc.with_traceback(None)
         return
     if state.quantity_requirement.named:
         state.denominator_kinds = _kinds_of(state.denominator_reads)
