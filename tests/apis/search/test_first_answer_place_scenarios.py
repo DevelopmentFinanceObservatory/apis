@@ -34,7 +34,8 @@ for it, and only with an answer that differs from the baseline's, stored as `bas
 its status and a hash of the series it serves (`_answer_record`), or by the steps
 `_SERIAL_STEPS_ADDED_FOR_A_SHAPE_THE_BASELINE_DROPS` lists for a shape the baseline leaves
 out of the election. A scenario `_SERIAL_STEPS_SAVED` lists is shallower by those steps,
-with or without a changed answer, and one in `_SCOPE_TYPES_READ_BESIDE_LABELS` by one more.
+with or without a changed answer, and one in `_SCOPE_TYPES_READ_BESIDE_LABELS` or
+`_SCOPE_READ_BESIDE_GROUNDING` by one more for each.
 A scenario in no table takes the baseline's depth, so a
 read added in series fails it until a table names the step.
 
@@ -1461,6 +1462,32 @@ _SCOPE_TYPES_READ_BESIDE_LABELS = frozenset(
 )
 
 
+# The scenarios that save one further step: one definite answer, whose scope members' labels and
+# types are read beside its grounding (`phase_answer._scope_beside_grounding`), where the
+# baseline reads them once grounding and the options are done.
+_SCOPE_READ_BESIDE_GROUNDING = frozenset(
+    {
+        "income-discovered-recipients-subject-alternate-at-recipient",
+        "placeless-definite-beside-index-sourced-sibling",
+        "placeless-definite-beside-sibling",
+        "placeless-definite-countries",
+        "placeless-definite-earth",
+        "placeless-definite-earth-and-country",
+        "placeless-definite-observations",
+        "placeless-definite-one-country",
+        "placeless-flagged-alternate-empty",
+        "placeless-index-sourced-flagged-alternate-elsewhere",
+        "placeless-index-sourced-flagged-alternate-empty",
+        "placeless-reelect-adopt",
+        "placeless-reelect-adopt-earth",
+        "placeless-reelect-adopt-observations",
+        "placeless-reelect-flagged-alternate-empty",
+        "placeless-reelect-one-of-two-siblings",
+        "placeless-role-bearing-definite",
+    }
+)
+
+
 # The scenarios beside an index-sourced shape whose answer the baseline gives as well: the
 # dropped shape holds nothing the baseline's answer rests on.
 _ANSWERS_AS_THE_BASELINE_BESIDE_AN_INDEX_SOURCED_SHAPE = (
@@ -1476,7 +1503,8 @@ def test_every_serial_step_table_entry_names_one_scenario_and_a_step() -> None:
         _SERIAL_STEPS_SAVED,
     )
     named = [scenario_id for table in tables for scenario_id in table]
-    assert set(named) | _SCOPE_TYPES_READ_BESIDE_LABELS <= set(SCENARIOS)
+    beside = _SCOPE_TYPES_READ_BESIDE_LABELS | _SCOPE_READ_BESIDE_GROUNDING
+    assert set(named) | beside <= set(SCENARIOS)
     assert len(named) == len(set(named))
     assert all(steps > 0 for table in tables for steps in table.values())
 
@@ -1488,7 +1516,8 @@ def test_first_answer_keeps_its_serial_depth(scenario_id, monkeypatch, search_se
     `_SERIAL_STEPS_ADDED` is deeper by its steps and gives an answer the baseline does not;
     one in `_SERIAL_STEPS_ADDED_FOR_A_SHAPE_THE_BASELINE_DROPS` is deeper by its steps; one
     in `_SERIAL_STEPS_SAVED` is shallower by its steps, and one in
-    `_SCOPE_TYPES_READ_BESIDE_LABELS` by one more. The requests a Spec's facet options
+    `_SCOPE_TYPES_READ_BESIDE_LABELS` or `_SCOPE_READ_BESIDE_GROUNDING` by one more for each.
+    The requests a Spec's facet options
     make (`_maybe_build_facet_options`) are left out of the chain when the scenario sets no
     option coverage, since the baseline engine built them only under it; every other
     request counts."""
@@ -1529,8 +1558,10 @@ def test_first_answer_keeps_its_serial_depth(scenario_id, monkeypatch, search_se
     baseline = _stored(scenario_id, "baseline_serial_depth", _RECORD_BASELINE_ENV)
     added = _SERIAL_STEPS_ADDED.get(scenario_id, 0)
     dropped = _SERIAL_STEPS_ADDED_FOR_A_SHAPE_THE_BASELINE_DROPS.get(scenario_id, 0)
-    saved = _SERIAL_STEPS_SAVED.get(scenario_id, 0) + (
-        scenario_id in _SCOPE_TYPES_READ_BESIDE_LABELS
+    saved = (
+        _SERIAL_STEPS_SAVED.get(scenario_id, 0)
+        + (scenario_id in _SCOPE_TYPES_READ_BESIDE_LABELS)
+        + (scenario_id in _SCOPE_READ_BESIDE_GROUNDING)
     )
     assert depth == baseline + added + dropped - saved, (
         baseline,

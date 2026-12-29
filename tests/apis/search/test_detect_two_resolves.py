@@ -336,7 +336,9 @@ def test_both_resolves_run_at_once(monkeypatch, bind_catalogue) -> None:
     assert [c.dcid for c in detection.un.result() or ()] == [_UN_MORTALITY]
 
 
-def test_a_un_timeout_answers_from_ours_and_is_not_cached(monkeypatch, bind_catalogue) -> None:
+def test_a_un_timeout_answers_from_ours_and_only_the_un_is_asked_again(
+    monkeypatch, bind_catalogue
+) -> None:
     bind_catalogue(_catalogue())
     resolves = _Resolves(
         ours=_body((_BASE_MORTALITY, 0.7)), un=GraphDeadlineFailure("deadline exceeded")
@@ -345,11 +347,13 @@ def test_a_un_timeout_answers_from_ours_and_is_not_cached(monkeypatch, bind_cata
 
     before = time.monotonic()
     first = client.detect_svs("under-five mortality")
+    assert first.un.result() is None
     second = client.detect_svs("under-five mortality")
 
-    assert first.un.result() is None and second.un.result() is None
+    assert second.un.result() is None
     assert [c.dcid for c in first.candidates] == [_BASE_MORTALITY]
-    assert resolves.hosts().count(_OURS_HOST) == 2, "a detection with a failed UN leg is cached"
+    assert (second.candidates, second.hits) == (first.candidates, first.hits)
+    assert resolves.hosts().count(_UN_HOST) == 2, "a detection with a failed UN leg is cached"
     un_deadline = next(d for host, _, d in resolves.calls if host == _UN_HOST)
     ours_deadline = next(d for host, _, d in resolves.calls if host == _OURS_HOST)
     assert un_deadline is not None and before < un_deadline <= time.monotonic() + 1.5
@@ -357,10 +361,11 @@ def test_a_un_timeout_answers_from_ours_and_is_not_cached(monkeypatch, bind_cata
 
     resolves.un = _body((_UN_MORTALITY, 0.8))
     recovered = client.detect_svs("under-five mortality")
-    assert recovered.un.result() is not None
+    assert [c.dcid for c in recovered.un.result() or ()] == [_UN_MORTALITY]
     client.detect_svs("under-five mortality")
 
-    assert resolves.hosts().count(_OURS_HOST) == 3
+    assert resolves.hosts().count(_UN_HOST) == 3
+    assert resolves.hosts().count(_OURS_HOST) == 1
 
 
 def test_detect_returns_before_the_un_resolve_and_caches_once_it_succeeds(
@@ -438,7 +443,7 @@ def test_concurrent_detections_of_one_query_share_one_un_resolve(
     assert [c.dcid for c in first.un.result(timeout=5) or ()] == [_UN_MORTALITY]
     assert [c.dcid for c in second.un.result(timeout=5) or ()] == [_UN_MORTALITY]
     assert resolves.hosts().count(_UN_HOST) == 1
-    assert resolves.hosts().count(_OURS_HOST) == 2
+    assert resolves.hosts().count(_OURS_HOST) == 1
 
 
 def test_un_resolves_past_the_pool_bound_queue_on_its_threads(monkeypatch, bind_catalogue) -> None:

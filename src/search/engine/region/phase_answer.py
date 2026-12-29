@@ -128,6 +128,7 @@ from search.engine.region.facets import (
     narrow_facets_by_sv_to_filter,
 )
 from search.engine.region.grounding import (
+    EntityRoles,
     _build_entity,
     _ground_answer,
     _place_confidence,
@@ -135,6 +136,7 @@ from search.engine.region.grounding import (
     check_breakdown_settled,
     requested_window_from_date_request,
     restate_role_scope_warnings,
+    role_bindings,
 )
 from search.engine.region.headline_word import (
     providers_with_the_headline,
@@ -204,6 +206,7 @@ from search.engine.region.reading import (
     named_entity_data,
     roles_read,
 )
+from search.engine.region.refs import side_by_side
 from search.engine.region.related_read import (
     cancel_related_reads,
     start_answer_related_read,
@@ -617,6 +620,25 @@ def _runs_unit_conversion(
     return gate.reason is None
 
 
+def _scope_beside_grounding(
+    state: ResolveState, mat_result: Materialised, roles: EntityRoles
+) -> list[str]:
+    """The answer's scope members (`stated_scope_members`), when their labels and types can be
+    read beside grounding, else none, which leaves the read to `_build_definite_spec`.
+
+    The members come from the filtered plan, which is settled before grounding. They are read
+    early only for an answer sure to build a Spec: a bound unit can still refuse at the gate,
+    and a read within a composite's population can fail closed. A member that is also in
+    `roles` waits too, since grounding reads its label and type and the later read takes them
+    from the graph client's cache."""
+    if state.bound_unit_outcome is not None or (
+        state.reading is not None and state.reading.table is not None
+    ):
+        return []
+    members = stated_scope_members(mat_result, state.elected_plan) or []
+    return members if {dcid for dcid, _role in role_bindings(roles)}.isdisjoint(members) else []
+
+
 async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     """Check bound-unit convertibility, then ground facets, slots, refs, and entities.
 
@@ -718,14 +740,15 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
 
     # The preview converts by the unit request once units are elected per `StatVar`.
     _converted_by = state.unit_request if state.unit_elected_selections is not None else None
-    grounding_result = await asyncio.to_thread(
+    # The answer lists the totals its read bound on axes the part leaves out, as a resubmit
+    # of its composite lists them, and its identity leaves them out.
+    _roles = roles_read(state.place.roles.roles, state.reading)
+    _ground = functools.partial(
         _ground_answer,
         state.shape_draft,
         state.bindings,
         mat_result.sv_dcids,
-        # The answer lists the totals its read bound on axes the part leaves out, as a
-        # resubmit of its composite lists them, and its identity leaves them out.
-        roles_read(state.place.roles.roles, state.reading),
+        _roles,
         state.graph,
         # The filtered plan names the sources: under a unit request, the facets it serves
         # in the elected units. A conversion preview may read facets outside it.
@@ -735,6 +758,12 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
         member_facts=mat_result.member_facts,
         open_axes=state.place.roles.open_axes,
     )
+    if _scope := _scope_beside_grounding(state, mat_result, _roles):
+        state.scope_names, grounding_result = await asyncio.to_thread(
+            side_by_side, functools.partial(fetch_scope_members, _scope, graph=state.graph), _ground
+        )
+    else:
+        grounding_result = await asyncio.to_thread(_ground)
 
     (
         five_tuple_refs,
@@ -1385,7 +1414,11 @@ def _build_definite_spec(
     scope = None
     scope_member_dcids = stated_scope_members(mat_result, state.elected_plan)
     if scope_member_dcids is not None:
-        scope_labels, scope_types = fetch_scope_members(scope_member_dcids, graph=state.graph)
+        scope_labels, scope_types = (
+            state.scope_names
+            if state.scope_names is not None
+            else fetch_scope_members(scope_member_dcids, graph=state.graph)
+        )
         scope = build_scope(
             scope_axis(mat_result),
             scope_member_dcids,
@@ -1823,7 +1856,8 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
         option_axis_facts=coverage.counted.facts,
     )
 
-    # The scope's label and type reads run off the event loop so the request deadline can fire.
+    # The scope's label and type reads, where grounding did not make them, run off the event
+    # loop so the request deadline can fire.
     definite_spec = await asyncio.to_thread(
         _build_definite_spec, state, mat_result, slots, setup, coverage
     )

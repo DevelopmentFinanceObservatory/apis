@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,7 +15,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import ENTITY_LABEL_UNRESOLVED
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingUnbound, BindingValue
-from search.engine.region import grounding, refs
+from search.engine.region import grounding, phase_answer, refs
 from search.engine.region.grounding import _build_entity, _ground_answer
 from search.engine.region.scope import fetch_scope_members
 from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE
@@ -124,6 +125,35 @@ def test_scope_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyPa
 
     assert graph.first_label_read_saw_types_requested is True
     assert (labels, types) == ({"country/USA": "United States"}, {"country/USA": "Country"})
+
+
+@pytest.mark.parametrize(
+    ("bound_unit", "reading", "named", "early"),
+    [
+        pytest.param(None, None, "country/USA", True, id="sure-to-build-a-spec"),
+        pytest.param(None, SimpleNamespace(table=None), "country/USA", True, id="reads-a-table"),
+        pytest.param(object(), None, "country/USA", False, id="a-bound-unit-can-refuse"),
+        pytest.param(
+            None, SimpleNamespace(table=object()), "country/USA", False, id="a-composite-can-fail"
+        ),
+        pytest.param(None, None, "country/GHA", False, id="grounding-reads-a-member"),
+    ],
+)
+def test_a_scope_is_read_beside_grounding_only_where_that_adds_no_request(
+    bound_unit, reading, named, early
+):
+    """An answer that can still refuse, or that names one of its scope's members, leaves the
+    scope read to the Spec's build."""
+    state = SimpleNamespace(bound_unit_outcome=bound_unit, reading=reading, elected_plan=None)
+    mat_result = SimpleNamespace(
+        scope_member_dcids=["country/GHA", "country/KEN"], coverage_form=None
+    )
+
+    members = phase_answer._scope_beside_grounding(
+        state, mat_result, {named: "DevelopmentFinanceRecipient"}
+    )
+
+    assert members == (["country/GHA", "country/KEN"] if early else [])
 
 
 def test_label_miss_keeps_every_served_stat_var_with_a_dcid_echo_label():
