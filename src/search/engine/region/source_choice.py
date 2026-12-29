@@ -109,7 +109,10 @@ def scope_records(scope: SourceScope) -> tuple[ResolvedQualifier, ...]:
 
 
 def with_idle_exclusions(
-    scope: SourceScope | None, shapes: Sequence[ShapeDraft]
+    scope: SourceScope | None,
+    shapes: Sequence[ShapeDraft],
+    *,
+    left_out: AbstractSet[str] = frozenset(),
 ) -> SourceScope | None:
     """`scope` with each excluding mention that removes nothing from a part that recalled
     `shapes` marked idle (`SourceScope.idle`). One mark decides both the warning that the
@@ -120,8 +123,10 @@ def with_idle_exclusions(
     removes nothing. Any other mention removes nothing when the provenances it stands for
     (`SourceScope.expansions`) may publish none of `shapes` (`_may_publish`): candidacy
     then keeps every shape it would keep without the mention, and no read of them meets a
-    facet of those provenances. The mark stands unless the mention withholds a composite
-    the part is offered (`with_withheld_composites`), which only the answer's scope shows."""
+    facet of those provenances. A mention that stands for a dataset of `left_out`
+    (`SeriesCodeMembers.left_out`) chose the variable the part's code names, so it is applied.
+    The mark stands unless the mention withholds a composite the part is offered
+    (`with_withheld_composites`), which only the answer's scope shows."""
     if scope is None:
         return None
     index = get_index()
@@ -132,6 +137,7 @@ def with_idle_exclusions(
             zip(scope.mentions, scope.expansions, strict=True)
         )
         if mention.polarity == "exclude"
+        and expansion.isdisjoint(left_out)
         and not any(_may_publish(shape, expansion, index, catalogue) for shape in shapes)
     )
     return dataclasses.replace(scope, idle=idle)

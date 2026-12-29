@@ -21,6 +21,15 @@ unit the part states that names another currency refuses `source_code_not_held` 
 later, from the part's pipeline (`ResolveState.no_data`). Each `source_code_not_held` names
 its cause (`NotHeldCause`).
 
+With `SearchSettings.world_bank_series_codes`, a code that no allowed dataset of the index
+contains is also read as a World Development Indicators code. The graph gives those variables no
+`sourceIndicatorCode` arc, and their dcids write the code (`writes_world_bank_code`), so it is
+looked up among the variables the origin catalogue lists under the World Bank. Each measures a
+property of its own dcid, so an identity on that property serves that variable alone
+(`bound_values.elects_within`). A part that names or excludes the World Development Indicators
+beside such a code means the source these variables are listed under too
+(`with_world_bank_tables`).
+
 On the raw-text door the reading posts each part's code (`parser_contract`) as a parsed
 client would.
 """
@@ -29,7 +38,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.families.values.bound_values import elects_within
@@ -39,12 +48,22 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
     IdentityFacetValueNationalCurrency,
 )
-from dfo_apis.search.scope.sources import SourceReference, SourceScope, source_label
+from dfo_apis.search.scope.sources import (
+    SourceReference,
+    SourceScope,
+    source_label,
+)
+from dfo_data_tools.description.words.world_bank import (
+    WDI_PROVENANCE,
+    WORLD_BANK_PROVENANCE,
+    writes_world_bank_code,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency, UnitPin
 
 if TYPE_CHECKING:
     from dfo_apis.search.models.terms.identity import BaseIdentity
+    from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 
 type SourceCodeRefusalReason = Literal[
     "source_code_not_held", "source_code_ambiguous", "source_code_shares_variable"
@@ -62,12 +81,15 @@ than the one the code names (`unit`)."""
 class SeriesCodeMembers:
     """Variables `dcids`, sorted, for upper-case `code` in dataset `provenance`.
     `CodeIndex.dataset_of` maps each provenance that files the code to its dataset.
-    `unit` is the code's pinned unit (`CodeIndex.source_code_unit`), if any."""
+    `unit` is the code's pinned unit (`CodeIndex.source_code_unit`), if any. `left_out` has the
+    index's datasets that file the code and that the part's sources leave out, where a World
+    Bank variable answers in their place."""
 
     code: str
     provenance: str
     dcids: tuple[str, ...]
     unit: UnitPin | None = None
+    left_out: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,14 +122,21 @@ def _provenance_reference(provenance: str) -> SourceReference:
     return SourceReference(ref=provenance, label=source_label(provenance), kind="provenance")
 
 
-def not_held(code: str, *, cause: NotHeldCause, index: CodeIndex) -> SourceCodeRefusal:
+def not_held(
+    code: str, *, cause: NotHeldCause, index: CodeIndex, holder: str | None = None
+) -> SourceCodeRefusal:
     """The `source_code_not_held` refusal of `code` for `cause`, naming the datasets
-    `SourceCodeRefusal.sources` describes (`CodeIndex.source_code_members`)."""
+    `SourceCodeRefusal.sources` describes (`CodeIndex.source_code_members`), and `holder`,
+    a provenance that files the code outside the index. A part that read `holder`'s variable
+    read no other, so a refusal of what it served names `holder` alone."""
     provenances = (
         sorted(index.source_code_provenances)
         if cause == "unknown"
         else list(index.source_code_members(code))
     )
+    if holder is not None and holder not in provenances:
+        read_alone = cause in ("not_served", "unanswerable")
+        provenances = [holder] if read_alone else [*provenances, holder]
     return SourceCodeRefusal(
         reason="source_code_not_held",
         code=code,
@@ -116,19 +145,71 @@ def not_held(code: str, *, cause: NotHeldCause, index: CodeIndex) -> SourceCodeR
     )
 
 
-def compile_part_code(code: str, *, scope: SourceScope | None, index: CodeIndex) -> PartCode:
+def _world_bank_members(code: str, catalogue: Catalogue) -> SeriesCodeMembers | None:
+    """The World Development Indicators variable `code` names, or `None` when `catalogue` lists
+    none that the World Bank publishes."""
+    for dcid in catalogue.provenance_variables(WORLD_BANK_PROVENANCE):
+        if writes_world_bank_code(dcid, code):
+            return SeriesCodeMembers(code=code, provenance=WORLD_BANK_PROVENANCE, dcids=(dcid,))
+    return None
+
+
+def with_world_bank_tables(scope: SourceScope, *, code: str, catalogue: Catalogue) -> SourceScope:
+    """`scope`, where `code` is a World Bank code, with each mention that stands for
+    `WDI_PROVENANCE` standing for `WORLD_BANK_PROVENANCE` too. The catalogue gives the World
+    Development Indicators two rows, and "WDI" names the one without the code's variable. An
+    exclusion of either row leaves the variable out, as `compile_sources` applies exclusions
+    after inclusions."""
+    if _world_bank_members(code, catalogue) is None:
+        return scope
+
+    def widened(refs: frozenset[str]) -> frozenset[str]:
+        return refs | {WORLD_BANK_PROVENANCE} if WDI_PROVENANCE in refs else refs
+
+    removals = tuple(map(widened, scope.removals))
+    allowed = widened(scope.allowed)
+    if any(WORLD_BANK_PROVENANCE in removed for removed in removals):
+        allowed -= {WORLD_BANK_PROVENANCE}
+    return replace(
+        scope,
+        allowed=allowed,
+        expansions=tuple(map(widened, scope.expansions)),
+        removals=removals,
+    )
+
+
+def compile_part_code(
+    code: str,
+    *,
+    scope: SourceScope | None,
+    index: CodeIndex,
+    base_catalogue: Catalogue | None = None,
+) -> PartCode:
     """The statistical variables the publisher code `code` names under the one dataset with it that
     `scope` allows (every dataset when `scope` is `None`), or the refusal the module
     docstring describes. The holders are datasets (`CodeIndex.source_code_members`), so two
-    members of one declared dataset with the code are one holder."""
+    members of one declared dataset with the code are one holder. A code that no allowed dataset
+    contains is read as a World Bank code where `base_catalogue` is given
+    (`_world_bank_members`)."""
     holding = {
         dataset: dcids
         for dataset, dcids in index.source_code_members(code).items()
         if scope is None or dataset in scope.allowed
     }
     if not holding:
-        cause = "excluded" if index.source_code_members(code) else "unknown"
-        return not_held(code, cause=cause, index=index)
+        world_bank = None if base_catalogue is None else _world_bank_members(code, base_catalogue)
+        if world_bank is not None and (scope is None or world_bank.provenance in scope.allowed):
+            return replace(world_bank, left_out=frozenset(index.source_code_members(code)))
+        cause = "excluded" if world_bank or index.source_code_members(code) else "unknown"
+        names_world_bank = world_bank is not None or (
+            cause == "unknown" and base_catalogue is not None
+        )
+        return not_held(
+            code,
+            cause=cause,
+            index=index,
+            holder=WORLD_BANK_PROVENANCE if names_world_bank else None,
+        )
     if len(holding) > 1:
         return SourceCodeRefusal(
             reason="source_code_ambiguous",

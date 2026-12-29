@@ -198,7 +198,13 @@ def served_members(identity: BaseIdentity) -> frozenset[str] | None:
 def elects_within(identity: BaseIdentity, dcids: Collection[str]) -> bool:
     """Whether the statistical variables a Datasets mint of `identity` serves (`served_members`) are
     known and all among `dcids`. False for members the graph walk decides and for a mint
-    that refuses, so a mint of `identity` may serve a `StatVar` outside `dcids`."""
+    that refuses, so a mint of `identity` may serve a `StatVar` outside `dcids`.
+
+    An identity measuring the property one of `dcids` names serves that `StatVar` alone: a World
+    Development Indicators `StatVar` measures a property of its own dcid."""
+    shape = identity.shape
+    if isinstance(shape, IdentityShapeSchema) and shape.measured_property in dcids:
+        return True
     try:
         served = served_members(identity)
     except (

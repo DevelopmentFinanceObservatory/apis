@@ -18,7 +18,12 @@ from contextlib import aclosing
 
 from pydantic import ValidationError
 
-from dfo_apis.search.binding.source_code import PartCode, compile_part_code, without_code_words
+from dfo_apis.search.binding.source_code import (
+    PartCode,
+    compile_part_code,
+    with_world_bank_tables,
+    without_code_words,
+)
 from dfo_apis.search.models.doors.request import (
     ParsedInput,
     ParsedPart,
@@ -80,6 +85,7 @@ from dfo_apis.search.runtime.budgets.deadline import (
     cancel_trailing_tasks,
 )
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, sum_usage
+from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_words_read
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import (
@@ -454,6 +460,14 @@ def interpret_parts(
         else None
         for p, prefix, left_out in zip(parts, pointer_prefixes, exclusions.sources, strict=True)
     ]
+    base_catalogue = current_catalogue() if settings().world_bank_series_codes else None
+    if base_catalogue is not None:
+        source_scopes = [
+            with_world_bank_tables(scope, code=p.source_code, catalogue=base_catalogue)
+            if isinstance(scope, SourceScope) and p.source_code is not None
+            else scope
+            for p, scope in zip(parts, source_scopes, strict=True)
+        ]
     open_axes = [
         _open_axes_for_part(p, pointer_prefix=prefix) | reading.open_axes
         for p, prefix, reading in zip(parts, pointer_prefixes, qualifier_readings, strict=True)
@@ -469,6 +483,7 @@ def interpret_parts(
             p.source_code,
             scope=scope if isinstance(scope, SourceScope) else None,
             index=index,
+            base_catalogue=base_catalogue,
         )
         if p.source_code is not None
         else None

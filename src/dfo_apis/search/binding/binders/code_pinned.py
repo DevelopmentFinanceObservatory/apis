@@ -58,7 +58,10 @@ def members_agree(members: Collection[str]) -> bool:
     of the code's shape is then one the members fix, which `walked_members.bind_member_values`
     binds to their value over any draft, or one every member leaves open, which the bind
     leaves unbound unless a qualifier match or a one-member taxonomy fixes it. The code covers variables across every value of an open slot. For example,
-    DT.DOD.DECT.CD leaves the debtor type and maturity open."""
+    DT.DOD.DECT.CD leaves the debtor type and maturity open. One `StatVar` agrees with itself,
+    in the index or outside it."""
+    if len(members) == 1:
+        return True
     rows = member_constraint_values(members)
     return rows is not None and all(row == rows[0] for row in rows[1:])
 

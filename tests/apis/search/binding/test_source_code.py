@@ -35,6 +35,7 @@ from dfo_apis.search.binding.source_code import (
     SeriesCodeMembers,
     SourceCodeRefusal,
     compile_part_code,
+    not_held,
     stands_for_code,
     without_code_words,
 )
@@ -88,6 +89,7 @@ from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.description.words.world_bank import WDI_PROVENANCE, WORLD_BANK_PROVENANCE
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
@@ -100,10 +102,15 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.code_index.views.ratio_twins import ratio_twins
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    CatalogueSnapshot,
+    DatasetRef,
+    ProvenanceRow,
+    SourceRef,
+)
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import admit_facets
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
-from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine import fanout
@@ -127,7 +134,10 @@ from tests.apis.search.support._harness import member_walk_reader
 from tests.apis.search.support._reading import entity, target
 from tests.apis.search.support._replies import NO_RATING
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
-from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    restrictive_catalogue,
+)
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -2956,3 +2966,240 @@ def test_a_unit_pin_judges_emptied_places_by_the_candidate_it_answers_for(
         judged = ResolveState.emptied_by_unit_pin(cast(ResolveState, state), cast(Any, candidate))
 
     assert judged is emptied
+
+
+_FERTILITY = "SP.DYN.TFRT.IN"
+_FERTILITY_VARIABLE = "worldBank/SP_DYN_TFRT_IN"
+_POVERTY_VARIABLE = "worldBank/5_51_01_01_poverty"
+_WDI_ROW = ProvenanceRow(
+    id=WORLD_BANK_PROVENANCE,
+    data_commons=BASE,
+    source=SourceRef(ref="dc/s/WorldBank", label="World Bank"),
+    name="World Bank Datasets",
+    url="https://datacatalog.worldbank.org",
+)
+_CENSUS_ROW = replace(_WDI_ROW, id="dc/base/Census", name="Census")
+# The provenance "WDI" names, which lists none of the `worldBank/` variables.
+_NAMED_WDI_ROW = replace(
+    _WDI_ROW,
+    id=WDI_PROVENANCE,
+    name="World Development Indicators",
+    dataset=DatasetRef(ref="dc/d/WDI", label="World Development Indicators"),
+)
+
+
+def _wdi_catalogue(**changes: Any) -> CatalogueSnapshot:
+    """A catalogue of two World Bank variables, one of which a census publishes too, and a
+    third that only the census publishes."""
+    held: dict[str, Any] = {
+        "provenances": [_WDI_ROW, _CENSUS_ROW, _NAMED_WDI_ROW],
+        "base_variables": {
+            _FERTILITY_VARIABLE: ([_CENSUS_ROW.id, WORLD_BANK_PROVENANCE], [_KEN]),
+            _POVERTY_VARIABLE: ([WORLD_BANK_PROVENANCE], [_KEN]),
+            "worldBank/SP_ONLY_CENSUS": ([_CENSUS_ROW.id], [_KEN]),
+        },
+        "scan_places": [_KEN],
+    }
+    return restrictive_catalogue(**(held | changes))
+
+
+def _wdi_answer(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    source_code: str | None = _FERTILITY,
+    variable: str = _FERTILITY_VARIABLE,
+    sources: Sequence[SourceMention] = (),
+    llm: _BindLLM | None = None,
+):
+    """The answer to a part naming `_FERTILITY` for Kenya, whose variable the graph describes
+    as the World Bank import does: it measures a property of its own dcid."""
+    facet = {
+        "earliestDate": "2020",
+        "latestDate": "2022",
+        "obsCount": 3,
+        "provenanceId": WORLD_BANK_PROVENANCE,
+    }
+    graph = FakeGraph(
+        nodes={
+            variable: {
+                "label": "Fertility rate, total (births per woman)",
+                "arcs": {
+                    "name": {"nodes": [{"value": "Fertility rate, total (births per woman)"}]},
+                    "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
+                    "populationType": {"nodes": [{"dcid": "Person"}]},
+                    "measuredProperty": {"nodes": [{"dcid": variable}]},
+                    "statType": {"nodes": [{"dcid": "measuredValue"}]},
+                },
+            },
+            _KEN: {"label": "Kenya", "type": "Country"},
+        },
+        obs={f"{variable}|{_KEN}": [facet]},
+        resolve={"Kenya": _KEN},
+        detect={_FERTILITY: {"svs": [variable]}},
+    )
+    patch_coverage(monkeypatch, [], role_names={}, facet_metadata={})
+    response = asyncio.run(
+        resolve_async(
+            ResolveRequest(
+                input=ParsedInput(
+                    parts=[
+                        ParsedPart(
+                            variable_text=source_code or _FERTILITY,
+                            entities=[ParsedEntity(text="Kenya")],
+                            source_code=source_code,
+                            sources=list(sources),
+                        )
+                    ]
+                )
+            ),
+            graph=graph,
+            resolver=make_resolver(graph),
+            llm=llm or _BindLLM(),
+            sdmx=FakeSdmxClient(observations={}),
+        )
+    )
+    (answer,) = response.parts
+    return answer
+
+
+def test_a_world_bank_code_answers_from_its_variable_without_a_model_call(
+    monkeypatch, search_settings, bind_catalogue
+):
+    """With `world_bank_series_codes` on, a WDI code answers from the variable whose dcid
+    writes it, reads the World Bank alone, and needs no model to choose."""
+    search_settings(world_bank_series_codes=True)
+    bind_catalogue(_wdi_catalogue())
+    llm = _BindLLM(ask="Variable does not match any candidate shape.")
+
+    answer = _wdi_answer(monkeypatch, llm=llm)
+
+    assert answer.status == "definite", answer.no_data
+    identity = answer.spec.definition.identity
+    assert identity.shape.measured_property == _FERTILITY_VARIABLE
+    assert identity.facets["provenance"].ref == WORLD_BANK_PROVENANCE
+    assert llm.prompts == []
+    assert [d.code for d in answer.departures if d.code == "closest_match"] == []
+
+
+def test_a_world_bank_code_refuses_while_the_setting_is_off(monkeypatch, bind_catalogue):
+    bind_catalogue(_wdi_catalogue())
+
+    answer = _wdi_answer(monkeypatch)
+
+    assert (answer.status, answer.no_data.reason) == ("no_data", "source_code_not_held")
+
+
+@pytest.mark.parametrize("words", ["WDI", "World Development Indicators"])
+def test_wdi_beside_a_world_bank_code_means_the_provenance_listing_its_variable(
+    monkeypatch, search_settings, bind_catalogue, words
+):
+    search_settings(world_bank_series_codes=True)
+    bind_catalogue(_wdi_catalogue())
+
+    named = _wdi_answer(monkeypatch, sources=[SourceMention(text=words)])
+    left_out = _wdi_answer(monkeypatch, sources=[SourceMention(text=words, polarity="exclude")])
+
+    assert named.status == "definite", named.no_data
+    assert named.spec.definition.identity.facets["provenance"].ref == WORLD_BANK_PROVENANCE
+    assert (left_out.status, left_out.no_data.reason) == ("no_data", "source_code_not_held")
+
+
+@pytest.mark.parametrize(
+    ("included", "excluded", "reason"),
+    [
+        ("WDI", "World Bank Datasets", "source_code_not_held"),
+        # The exclusion leaves the part no source at all.
+        ("World Bank Datasets", "WDI", "qualifier_not_bound"),
+    ],
+)
+def test_a_code_left_no_source_by_two_wdi_names_refuses_its_part(
+    monkeypatch, search_settings, bind_catalogue, included, excluded, reason
+):
+    """The catalogue lists the two names as separate sources, so naming one and excluding
+    the other refuses the part and not the request."""
+    search_settings(world_bank_series_codes=True)
+    bind_catalogue(_wdi_catalogue())
+
+    answer = _wdi_answer(
+        monkeypatch,
+        sources=[SourceMention(text=included), SourceMention(text=excluded, polarity="exclude")],
+    )
+
+    assert (answer.status, answer.no_data.reason) == ("no_data", reason)
+
+
+def test_an_exclusion_that_moves_a_code_to_the_world_bank_is_applied(
+    monkeypatch, search_settings, bind_catalogue
+):
+    """IDS and the World Bank list `_DEGG` here. Excluding IDS changes the variable that
+    answers, so no warning says that the exclusion was not applied."""
+    search_settings(world_bank_series_codes=True)
+    ids_row = replace(_WDI_ROW, id=_IDS, data_commons=DFO, name="IDS")
+    variable = "worldBank/DT_TDS_DEGG_CD"
+    bind_catalogue(
+        _wdi_catalogue(
+            provenances=[_WDI_ROW, _NAMED_WDI_ROW, ids_row],
+            base_variables={variable: ([WORLD_BANK_PROVENANCE], [_KEN])},
+        )
+    )
+
+    answer = _wdi_answer(
+        monkeypatch,
+        source_code=_DEGG,
+        variable=variable,
+        sources=[SourceMention(ref=_IDS, polarity="exclude")],
+    )
+
+    assert answer.status == "definite", answer.no_data
+    assert answer.spec.definition.identity.shape.measured_property == variable
+    assert "query_qualifier_dropped" not in [w.code for w in answer.warnings]
+
+
+@pytest.mark.parametrize("read", [False, True])
+def test_a_world_bank_code_left_in_the_words_is_no_closest_match_only_where_codes_are_read(
+    monkeypatch, search_settings, bind_catalogue, read
+):
+    """A part whose words are the code, with no `source_code`, recalls the variable by them."""
+    search_settings(world_bank_series_codes=read)
+    bind_catalogue(_wdi_catalogue())
+
+    answer = _wdi_answer(monkeypatch, source_code=None)
+
+    assert answer.status == "definite", answer.no_data
+    assert ("closest_match" in [d.code for d in answer.departures]) is not read
+
+
+@pytest.mark.parametrize(
+    ("code", "allowed", "outcome"),
+    [
+        pytest.param(_FERTILITY, None, _FERTILITY_VARIABLE, id="held"),
+        pytest.param("sp.dyn.tfrt.in", None, _FERTILITY_VARIABLE, id="any-case"),
+        pytest.param("5.51.01.01.poverty", None, _POVERTY_VARIABLE, id="lower-case-dcid"),
+        pytest.param("SP_DYN_TFRT_IN", None, _FERTILITY_VARIABLE, id="written-as-the-dcid"),
+        pytest.param(_FERTILITY, {WORLD_BANK_PROVENANCE}, _FERTILITY_VARIABLE, id="named"),
+        pytest.param(_FERTILITY, {_CENSUS_ROW.id}, "excluded", id="its-source-left-out"),
+        pytest.param("SP.DYN.TFRT", None, "unknown", id="a-part-of-a-code"),
+        pytest.param("SP.ONLY.CENSUS", None, "unknown", id="not-published-by-the-world-bank"),
+        pytest.param(_DEGG, None, _AGGREGATE, id="the-index-holds-it"),
+    ],
+)
+def test_a_world_bank_code_compiles_to_the_variable_its_dcid_writes(code, allowed, outcome):
+    scope = None if allowed is None else SourceScope(allowed=frozenset(allowed), named=True)
+
+    compiled = compile_part_code(
+        code, scope=scope, index=get_index(), base_catalogue=_wdi_catalogue()
+    )
+
+    if isinstance(compiled, SourceCodeRefusal):
+        assert compiled.cause == outcome
+        # Both refusals tell the reader that the World Bank's codes are read.
+        assert WORLD_BANK_PROVENANCE in [source.ref for source in compiled.sources]
+    else:
+        assert outcome in compiled.dcids
+
+
+def test_a_refusal_of_a_world_bank_variable_names_the_world_bank_alone():
+    """The index lists `_DEGG` under IDS too, which a part reading the World Bank did not read."""
+    refusal = not_held(_DEGG, cause="not_served", index=get_index(), holder=WORLD_BANK_PROVENANCE)
+
+    assert [source.ref for source in refusal.sources] == [WORLD_BANK_PROVENANCE]

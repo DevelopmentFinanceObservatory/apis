@@ -418,6 +418,12 @@ class SearchSettings(BaseSettings):
     # doubted its answer runs it over the UN shapes the menu did not select.
     un_on_first_menu: bool = False
 
+    # Whether a part's publisher code that the code index holds under none of the part's sources
+    # is also read as a World Development Indicators code, naming the base variable whose dcid
+    # writes it
+    # (`source_code.compile_part_code`).
+    world_bank_series_codes: bool = False
+
     # Timeout in seconds for a definite answer's related-measures reads (`related`), which
     # start beside the answer's other post-election reads. Past it the answer states
     # related_measures as null. Three graph reads, two of them side by side, measured

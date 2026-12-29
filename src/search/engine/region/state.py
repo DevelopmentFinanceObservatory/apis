@@ -2223,6 +2223,7 @@ class ResolveState:
             self.source_code.code,
             cause="unanswerable" if self.shapes_found else "not_served",
             index=get_index(),
+            holder=self.source_code.provenance,
         )
         return source_code_refusal_result(
             self.variable,
