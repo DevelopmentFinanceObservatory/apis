@@ -1301,7 +1301,10 @@ def test_index_sourced_group_with_differing_unit_serves_the_broader_unit_and_nam
 
     assert group.election.selections["unit"].ref == "UNIT_USD"
     assert group.dispatch_ids == (("facetA",), ())
-    assert group.unserved == (1,)
+    unserved = group.unserved
+    assert unserved == (1,)
+    # A mint asks once for each member, and the election works the members out once.
+    assert group.unserved is unserved
 
 
 def _facet_of(facet_id: str, *, obs_count: int, provenance: str = "PROV") -> Facet:
