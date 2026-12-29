@@ -694,7 +694,7 @@ def test_a_cut_dated_read_equals_the_whole_read(monkeypatch: pytest.MonkeyPatch)
 
     cut_server = _PlacesServer()
     cut = read(cut_server)
-    monkeypatch.setattr(observations, "_DATED_PART_ENTITIES", len(places))
+    monkeypatch.setattr(observations, "DATED_PART_ENTITIES", len(places))
     whole_server = _PlacesServer()
     whole = read(whole_server)
 

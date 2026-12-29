@@ -78,6 +78,31 @@ def test_a_read_of_types_alone_names_more_dcids_a_request(
     assert sorted(map(len, sent), reverse=True) == sizes
 
 
+def test_a_large_types_read_that_cannot_be_paged_is_halved() -> None:
+    """The mixer repeats one token for each page of more than 100 dcids, which holds no more
+    than the first 100."""
+    dcids = [f"place/{i}" for i in range(250)]
+    sent: list[int] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        sent.append(len(nodes))
+        body = _fake_arcs_body(nodes[:100])
+        if len(nodes) > 100:
+            body["data"].update({dcid: {} for dcid in nodes[100:]})
+            body["nextToken"] = "same"
+        return httpx.Response(200, json=body)
+
+    reader = GraphClient(
+        base_url="https://graph.example.org/core/api", transport=httpx.MockTransport(answer)
+    )
+
+    found = reader.node_arcs_many(dcids, properties=("typeOf",))
+
+    assert all(found[dcid] for dcid in dcids)
+    assert sorted(sent, reverse=True) == [250, 125, 125, 63, 63, 62, 62]
+
+
 def test_call_concurrency_bounded_and_saturated(monkeypatch) -> None:
     """The per-call cap stays at 3 and reaches 3 concurrent chunks across 5 chunks."""
     cap = 3

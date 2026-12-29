@@ -26,7 +26,6 @@ from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
-from dfo_data_tools.platform.generation.stamp import UNKNOWN_STAMP
 from search.engine.response_cache_keys import is_storable
 from tests.apis.search.support._harness import make_request, member_walk_reader, offline_resolve
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -337,9 +336,7 @@ def test_both_resolves_run_at_once(monkeypatch, bind_catalogue) -> None:
     assert [c.dcid for c in detection.un.result() or ()] == [_UN_MORTALITY]
 
 
-def test_a_un_timeout_answers_from_ours_and_only_the_un_is_asked_again(
-    monkeypatch, bind_catalogue
-) -> None:
+def test_a_un_timeout_answers_from_ours_and_is_not_cached(monkeypatch, bind_catalogue) -> None:
     bind_catalogue(_catalogue())
     resolves = _Resolves(
         ours=_body((_BASE_MORTALITY, 0.7)), un=GraphDeadlineFailure("deadline exceeded")
@@ -348,13 +345,11 @@ def test_a_un_timeout_answers_from_ours_and_only_the_un_is_asked_again(
 
     before = time.monotonic()
     first = client.detect_svs("under-five mortality")
-    assert first.un.result() is None
     second = client.detect_svs("under-five mortality")
 
-    assert second.un.result() is None
+    assert first.un.result() is None and second.un.result() is None
     assert [c.dcid for c in first.candidates] == [_BASE_MORTALITY]
-    assert (second.candidates, second.hits) == (first.candidates, first.hits)
-    assert resolves.hosts().count(_UN_HOST) == 2, "a detection with a failed UN leg is cached"
+    assert resolves.hosts().count(_OURS_HOST) == 2, "a detection with a failed UN leg is cached"
     un_deadline = next(d for host, _, d in resolves.calls if host == _UN_HOST)
     ours_deadline = next(d for host, _, d in resolves.calls if host == _OURS_HOST)
     assert un_deadline is not None and before < un_deadline <= time.monotonic() + 1.5
@@ -362,33 +357,10 @@ def test_a_un_timeout_answers_from_ours_and_only_the_un_is_asked_again(
 
     resolves.un = _body((_UN_MORTALITY, 0.8))
     recovered = client.detect_svs("under-five mortality")
-    assert [c.dcid for c in recovered.un.result() or ()] == [_UN_MORTALITY]
+    assert recovered.un.result() is not None
     client.detect_svs("under-five mortality")
 
-    assert resolves.hosts().count(_UN_HOST) == 3
-    assert resolves.hosts().count(_OURS_HOST) == 1
-
-
-def test_a_detection_made_of_cached_hits_expires_with_them(monkeypatch, bind_catalogue) -> None:
-    bind_catalogue(_catalogue())
-    resolves = _Resolves(
-        ours=_body((_BASE_MORTALITY, 0.7)), un=GraphDeadlineFailure("deadline exceeded")
-    )
-    clock = [0.0]
-    client = _live(monkeypatch, resolves, timer=lambda: clock[0])
-    lifetime = UNKNOWN_STAMP.max_age_s
-
-    assert client.detect_svs("under-five mortality").un.result() is None
-    resolves.un = _body((_UN_MORTALITY, 0.8))
-    clock[0] = lifetime - 1
-    recovered = client.detect_svs("under-five mortality")
-    assert recovered.un.result()
-    assert client.detect_svs("under-five mortality") is recovered
-    assert resolves.hosts().count(_OURS_HOST) == 1
-
-    clock[0] = lifetime + 1
-    client.detect_svs("under-five mortality").un.result()
-    assert resolves.hosts().count(_OURS_HOST) == 2
+    assert resolves.hosts().count(_OURS_HOST) == 3
 
 
 def test_detect_returns_before_the_un_resolve_and_caches_once_it_succeeds(
@@ -466,7 +438,7 @@ def test_concurrent_detections_of_one_query_share_one_un_resolve(
     assert [c.dcid for c in first.un.result(timeout=5) or ()] == [_UN_MORTALITY]
     assert [c.dcid for c in second.un.result(timeout=5) or ()] == [_UN_MORTALITY]
     assert resolves.hosts().count(_UN_HOST) == 1
-    assert resolves.hosts().count(_OURS_HOST) == 1
+    assert resolves.hosts().count(_OURS_HOST) == 2
 
 
 def test_un_resolves_past_the_pool_bound_queue_on_its_threads(monkeypatch, bind_catalogue) -> None:

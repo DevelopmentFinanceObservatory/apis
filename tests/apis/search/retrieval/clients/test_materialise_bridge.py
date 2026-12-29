@@ -4,6 +4,7 @@ No network access is required."""
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -18,6 +19,7 @@ from dfo_apis.search.retrieval.clients.materialise_bridge import (
 )
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
@@ -419,6 +421,49 @@ class TestFacetProbeSemaphore:
         assert graph.calls["observation_facets_batch_many"] == 6
         assert set(result) == set(stat_vars)
         assert max_in_flight == cap
+
+    def test_each_request_of_a_large_dated_probe_holds_a_permit(self, monkeypatch):
+        """The probe goes through the client that cuts a large dated read into requests."""
+        cap = 2
+        monkeypatch.setattr(
+            materialise_bridge, "FACET_PROBE_SEMAPHORE", threading.BoundedSemaphore(cap)
+        )
+        places = [f"place/{n}" for n in range(2_647)]
+        lock = threading.Lock()
+        in_flight = peak = 0
+        never_set = threading.Event()
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            nonlocal in_flight, peak
+            asked = json.loads(request.content)
+            with lock:
+                in_flight += 1
+                peak = max(peak, in_flight)
+            never_set.wait(timeout=0.1)
+            with lock:
+                in_flight -= 1
+            block = {"facetId": "f", "obsCount": 1, "observations": [{"date": "2020", "value": 1}]}
+            by_entity = {place: {"orderedFacets": [block]} for place in asked["entity"]["dcids"]}
+            variables = asked["variable"]["dcids"]
+            return httpx.Response(
+                200,
+                json={
+                    "byVariable": {each: {"byEntity": by_entity} for each in variables},
+                    "facets": {"f": {"provenanceId": "p"}},
+                },
+            )
+
+        graph = GraphClient(
+            base_url="https://graph.example.org", transport=httpx.MockTransport(answer)
+        )
+        found = observation_facets_via_materialise(
+            stat_vars=["sv/A", "sv/B"], entities=places, materialise_graph=graph, needs_dates=True
+        )
+
+        assert peak == cap
+        assert list(found) == ["sv/A", "sv/B"]
+        assert all(list(by_entity) == places for by_entity in found.values())
+        assert all(facets[0].dates == ("2020",) for facets in found["sv/B"].values())
 
     def test_exhausted_semaphore_raises_graph_infra_error_past_timeout(
         self, monkeypatch, search_settings

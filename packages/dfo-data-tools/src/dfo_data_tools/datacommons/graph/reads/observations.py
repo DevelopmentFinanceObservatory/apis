@@ -23,9 +23,10 @@ logger = logging.getLogger(__name__)
 
 _OBSERVATION_PATH = "/v2/observation"
 
-_DATED_PART_ENTITIES: Final = 500
+DATED_PART_ENTITIES: Final = 500
 """The most entities a dated POST read names in one request while it fits in
-`_DATED_MAX_PARTS` parts. Past that, the parts grow."""
+`_DATED_MAX_PARTS` parts. Past that, the parts grow. A read of no more goes as one request, so a
+caller that counts its own requests cuts its entities at this size."""
 
 _DATED_MAX_PARTS: Final = 4
 """The most requests one dated POST read is cut into."""
@@ -233,7 +234,7 @@ class ObservationReads:
             domains=domains,
         )
         by_post = self._observation_get_url_budget_bytes is None
-        if with_dates and by_post and max_bytes is None and len(entities) > _DATED_PART_ENTITIES:
+        if with_dates and by_post and max_bytes is None and len(entities) > DATED_PART_ENTITIES:
             body = self._read_dated_parts(read, entities)
         else:
             body = read(entities)
@@ -482,9 +483,9 @@ class ObservationReads:
 
 
 def _entity_parts(entities: Sequence[str]) -> list[Sequence[str]]:
-    """`entities` in order, in the fewest even parts of at most `_DATED_PART_ENTITIES`, and at
+    """`entities` in order, in the fewest even parts of at most `DATED_PART_ENTITIES`, and at
     most `_DATED_MAX_PARTS` parts."""
-    count = min(_DATED_MAX_PARTS, math.ceil(len(entities) / _DATED_PART_ENTITIES))
+    count = min(_DATED_MAX_PARTS, math.ceil(len(entities) / DATED_PART_ENTITIES))
     size = math.ceil(len(entities) / count)
     return [entities[start : start + size] for start in range(0, len(entities), size)]
 

@@ -1050,12 +1050,20 @@ class NodeArcReads:
         chunks = list(_chunked(dcids, chunk_size))
         if len(chunks) <= 1:
             return self._post_node_arcs(
-                dcids, properties=properties, deadline=deadline, max_bytes=max_bytes
+                dcids,
+                properties=properties,
+                deadline=deadline,
+                max_bytes=max_bytes,
+                halve_continued=types_alone,
             )
 
         def _read_chunk(chunk: Sequence[str]) -> dict:
             return self._post_node_arcs(
-                chunk, properties=properties, deadline=deadline, max_bytes=max_bytes
+                chunk,
+                properties=properties,
+                deadline=deadline,
+                max_bytes=max_bytes,
+                halve_continued=types_alone,
             )
 
         merged: dict = {}
@@ -1079,8 +1087,12 @@ class NodeArcReads:
         properties: Sequence[str],
         deadline: float | None = None,
         max_bytes: int | None = None,
+        halve_continued: bool = False,
     ) -> dict:
-        """Page the arcs of `dcids` until exhaustion, each page capped at `max_bytes`. A
+        """Page the arcs of `dcids` until exhaustion, each page capped at `max_bytes`. The mixer
+        can repeat its continuation token for a page of types alone, so under `halve_continued` a
+        continuation for more than `node_arc_chunk_size` dcids discards the reply and reads the
+        dcids again as two halves. A
         front-door refusal on any page reads the dcids again as two halves
         (`read_refused_halves`), and a malformed page raises the read error
         (`_checked_node_page`). A dcid with an arc is recorded as a node of the graph once every
@@ -1100,11 +1112,29 @@ class NodeArcReads:
                 return self._transport.read_refused_halves(
                     dcids,
                     lambda part: self._post_node_arcs(
-                        part, properties=properties, deadline=deadline, max_bytes=max_bytes
+                        part,
+                        properties=properties,
+                        deadline=deadline,
+                        max_bytes=max_bytes,
+                        halve_continued=halve_continued,
                     ),
                 )
-            merge_node_arcs_page(merged, self._checked_node_page(body, dcids))
+            page = self._checked_node_page(body, dcids)
             next_token = body.get("nextToken")
+            if (
+                halve_continued
+                and next_token is not None
+                and len(dcids) > self._node_arc_chunk_size
+            ):
+                middle = len(dcids) // 2
+                halves = [
+                    self._post_node_arcs(
+                        part, properties=properties, deadline=deadline, halve_continued=True
+                    )
+                    for part in (dcids[:middle], dcids[middle:])
+                ]
+                return halves[0] | halves[1]
+            merge_node_arcs_page(merged, page)
             if next_token is not None and next_token == token:
                 stuck = GraphNotAdvancingError(
                     f"graph repeated the same nextToken paging arcs for {list(dcids)!r} "

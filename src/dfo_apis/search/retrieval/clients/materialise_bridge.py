@@ -26,6 +26,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphReadError,
 )
+from dfo_data_tools.datacommons.graph.reads.observations import DATED_PART_ENTITIES
 from dfo_data_tools.datacommons.graph.wire.facets import (
     Facet,
 )
@@ -112,7 +113,9 @@ def observation_facets_via_materialise(
     and values under ``needs_dates``.
 
     Empty axes return ``{}``. The reader has no pair cap, so statistical variables are
-    chunked by ``max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(entities))``.
+    chunked by ``max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(entities))``. Under
+    ``needs_dates`` the entities are cut at ``DATED_PART_ENTITIES`` first: the reader sends a
+    larger dated read as several requests, and each POST here takes its own permit.
     Chunks submit concurrently. Results are consumed in submission order, and
     the first failure in that order wins. Each POST has the shared semaphore
     for its duration.
@@ -130,10 +133,16 @@ def observation_facets_via_materialise(
         return {}
 
     deadline = bounded_deadline(deadline)
-    chunk_size = max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(entities_list))
-    chunks = [stat_vars_list[i : i + chunk_size] for i in range(0, len(stat_vars_list), chunk_size)]
+    part_size = DATED_PART_ENTITIES if needs_dates else len(entities_list)
+    parts = [entities_list[i : i + part_size] for i in range(0, len(entities_list), part_size)]
+    chunk_size = max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(parts[0]))
+    chunks = [
+        (stat_vars_list[i : i + chunk_size], part)
+        for i in range(0, len(stat_vars_list), chunk_size)
+        for part in parts
+    ]
 
-    def _fetch_chunk(chunk: list[str]) -> dict[str, dict[str, list[Facet]]]:
+    def _fetch_chunk(chunk: list[str], places: list[str]) -> dict[str, dict[str, list[Facet]]]:
         if deadline is None:
             wait = config.settings().graph_timeout_s
         else:
@@ -156,22 +165,23 @@ def observation_facets_via_materialise(
             )
         try:
             return materialise_graph.observation_facets_batch_many(
-                stat_vars=chunk, entities=entities_list, needs_dates=needs_dates, deadline=deadline
+                stat_vars=chunk, entities=places, needs_dates=needs_dates, deadline=deadline
             )
         finally:
             FACET_PROBE_SEMAPHORE.release()
 
     try:
         if len(chunks) == 1:
-            by_stat_var = _fetch_chunk(chunks[0])
+            by_stat_var = _fetch_chunk(*chunks[0])
         else:
             by_stat_var = {}
             max_workers = min(len(chunks), config.settings().facet_probe_total_concurrency)
             pool = ThreadPoolExecutor(max_workers=max_workers)
             try:
-                futures = [submit_with_context(pool, _fetch_chunk, chunk) for chunk in chunks]
+                futures = [submit_with_context(pool, _fetch_chunk, *chunk) for chunk in chunks]
                 for future in futures:
-                    by_stat_var.update(future.result())
+                    for stat_var, by_entity in future.result().items():
+                        by_stat_var.setdefault(stat_var, {}).update(by_entity)
             finally:
                 # Cancel queued POSTs after failure. Wait for running POSTs to finish.
                 pool.shutdown(wait=True, cancel_futures=True)

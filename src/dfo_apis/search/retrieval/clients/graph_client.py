@@ -87,17 +87,6 @@ logger = logging.getLogger(__name__)
 
 _ttu_from_stamp_key = ttu_from_stamp_key
 
-type _DetectKey = tuple[str, str, bool, frozenset[str] | None, str | None, str, str, int]
-"""What a detection is cached under (`LiveGraphClient.detect_svs`)."""
-
-
-def _ttu_from_read_at(key: _DetectKey, value: tuple[object, float], now: float) -> float:
-    """The expiry of a cached `(value, read_at)`, counted from when our resolve returned
-    (`read_at`), so that a detection expires with the hits it is made of."""
-    _, read_at = value
-    return ttu_from_stamp_key(key, value, read_at)
-
-
 _SUBJECTS_CACHE_MAXSIZE: Final[int] = ARCS_CACHE_SIZE
 """Complete subject pages kept, by lead, property and cap, the size of the default arcs cache.
 A resubmit checks each posted group's members against one, so a warm resubmit reads none."""
@@ -248,16 +237,10 @@ class LiveGraphClient:
             node_arc_total_concurrency=node_arc_total_concurrency,
             node_arc_call_concurrency=node_arc_call_concurrency,
         )
-        self._detect_cache: cachetools.TLRUCache[_DetectKey, tuple[Detection, float]] = (
-            cachetools.TLRUCache(
-                maxsize=detect_cache_size, ttu=_ttu_from_read_at, timer=self._timer
-            )
-        )
-        # Our resolve's hits (`recall_hits`), whatever became of the UN resolve beside it.
-        self._hits_cache: cachetools.TLRUCache[_DetectKey, tuple[tuple[DetectedSV, ...], float]] = (
-            cachetools.TLRUCache(
-                maxsize=detect_cache_size, ttu=_ttu_from_read_at, timer=self._timer
-            )
+        self._detect_cache: cachetools.TLRUCache[
+            tuple[str, str, bool, frozenset[str] | None, str | None, str, str, int], Detection
+        ] = cachetools.TLRUCache(
+            maxsize=detect_cache_size, ttu=_ttu_from_stamp_key, timer=self._timer
         )
         self._subjects_cache: cachetools.TLRUCache[tuple[str, str, int, str], SubjectsPage] = (
             cachetools.TLRUCache(
@@ -493,9 +476,7 @@ class LiveGraphClient:
         (`with_rival_families`), and on the served code index's content hash, since the rival
         rows come from the bound release's index. A
         detection enters the cache when its UN resolve succeeds, before `Detection.un` settles,
-        so a failed or unfinished one is never served from it. Our resolve's hits are cached
-        under the same key as soon as they return, so a later detection of the query asks the
-        UN alone. A detection expires with its hits.
+        so a failed or unfinished one is never served from it.
         """
         catalogue = current_catalogue()
         stamp = self._generation.stamp()
@@ -513,24 +494,17 @@ class LiveGraphClient:
         with self._cache_lock:
             if cache_key in self._detect_cache:
                 self._detect_hits += 1
-                return self._detect_cache[cache_key][0]
+                return self._detect_cache[cache_key]
             self._detect_misses += 1
-            held = self._hits_cache.get(cache_key)
 
         resolved = self._start_un(query)
         # A running future cannot be cancelled, so a waiter that gives up (`asyncio.wrap_future`
         # cancels its source) leaves it for `settle` to finish.
         un: Future[UnResolve] = Future()
         un.set_running_or_notify_cancel()
-        if held is None:
-            ours = self._resolve_ours(query)
-            held = (
-                recall_hits(ours, catalogue=catalogue, detect_k=self._detect_k, index=index),
-                self._timer(),
-            )
-            with self._cache_lock:
-                self._hits_cache[cache_key] = held
-        hits, read_at = held
+        hits = recall_hits(
+            self._resolve_ours(query), catalogue=catalogue, detect_k=self._detect_k, index=index
+        )
         detection = Detection(
             candidates=stand_candidates(hits, catalogue=catalogue), un=un, hits=hits
         )
@@ -545,7 +519,7 @@ class LiveGraphClient:
                 admitted = UN_REFUSED
             if isinstance(admitted, tuple):
                 with self._cache_lock:
-                    self._detect_cache[cache_key] = (detection, read_at)
+                    self._detect_cache[cache_key] = detection
             un.set_result(admitted)
 
         resolved.add_done_callback(settle)
@@ -703,6 +677,5 @@ class LiveGraphClient:
     def clear(self) -> None:
         with self._cache_lock:
             self._detect_cache.clear()
-            self._hits_cache.clear()
             self._subjects_cache.clear()
         self._client.clear()
