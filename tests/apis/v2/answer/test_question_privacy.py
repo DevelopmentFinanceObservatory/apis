@@ -13,9 +13,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
+from dfo_apis.v2.mount import mount_v2
+from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
+from dfo_data_tools.platform.web.app import Surface, create_app
 from tests.apis.search.support._reading import target
 from tests.apis.v2.answer import offline, recorded_questions
 from tests.apis.v2.answer.recorded_questions import QuestionLLM
@@ -95,3 +99,38 @@ def test_a_question_whose_answer_fails_is_in_no_log_line(monkeypatch, stored_log
     assert "in generate_structured" in failure["message"]
     assert "builtins.RuntimeError" in failure["message"]
     _assert_unquoted(stored_log)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "headers", "body", "status"),
+    [
+        ("POST", "/v2/search/resolve", {}, {"question": f"{_MARK} rate in Kenya"}, 200),
+        ("POST", "/v2/search/resolve", {}, {"question": 7, "note": _MARK}, 400),
+        ("POST", "/v2/search/resolve", {"content-type": _MARK}, {"question": _MARK}, 415),
+        ("GET", f"/v2/datasets/spec2_none/options?axis={_MARK}&q={_MARK}", {}, None, 404),
+        ("GET", f"/v2/unknown?question={_MARK}", {}, None, 404),
+        ("POST", "/v2/search/resolve", {"x-api-key": f"dfo_k_{_MARK}"}, {"question": "x"}, 400),
+        ("GET", "/v2", {"authorization": f"Bearer dfo_k_{_MARK}"}, None, 200),
+    ],
+    ids=["question", "invalid", "not-json", "option-text", "query", "x-api-key", "bearer-key"],
+)
+def test_the_whole_service_logs_no_question_body_query_or_key(
+    monkeypatch, stored_log, method, path, headers, body, status
+):
+    """Through the platform's own layers, which log every request the public address takes."""
+    question = f"{_MARK} rate in Kenya"
+    monkeypatch.setitem(recorded_questions.READINGS, question, _READINGS[question])
+    with offline.offline_app() as v2:
+        other = Surface(
+            name="t", prefix="/api/t", router=APIRouter(), capability_version="1", codes={}
+        )
+        app = create_app([other], caller_settings=CallerSettings())
+        mount_v2(app, v2)
+        client = TestClient(app, raise_server_exceptions=False)
+        content = None if body is None else json.dumps(body)
+        sent = {"content-type": "application/json", **headers}
+        answered = client.request(method, path, content=content, headers=sent)
+    assert answered.status_code == status, answered.text
+    lines = stored_log.getvalue().splitlines()
+    assert any(json.loads(line)["message"] == "request" for line in lines)
+    assert [line for line in lines if _MARK.casefold() in line.casefold()] == []

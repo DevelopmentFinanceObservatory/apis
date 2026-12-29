@@ -564,6 +564,11 @@ browser vendors' own preload list. A header value alone does not register
 it, and the browser ignores an unsubmitted `preload` flag, so it stays
 off."""
 
+ROBOTS_HEADER = "X-Robots-Tag"
+ROBOTS_VALUE = "noindex"
+"""Keeps every address of an API out of search engines, on errors and redirects too. `robots.txt`
+alone would not, since an engine can list a URL it may not fetch when another page links to it."""
+
 COMMIT_HEADER = "x-dfo-commit"
 """Response header carrying the running image's own build commit (see
 `dfo_data_tools.platform.runtime.build.build_commit`), on every response including one marked
@@ -624,8 +629,8 @@ async def trace_id_dispatch(
     and SDK client (`dfo_data_tools.platform.wire.caller`).
 
     This outermost layer also runs on CORS preflights. Only non-cacheable
-    responses receive the request's trace ID. HSTS and build commit stamp
-    every response. Server timing is added around `call_next` when the
+    responses receive the request's trace ID. HSTS, `noindex` and build commit
+    stamp every response. Server timing is added around `call_next` when the
     response has no timing header and is neither shared-cacheable nor an
     event stream.
 
@@ -659,6 +664,7 @@ async def trace_id_dispatch(
         status = response.status_code
         elapsed_ms = (time.perf_counter() - start) * 1000
         response.headers[HSTS_HEADER] = HSTS_VALUE
+        response.headers[ROBOTS_HEADER] = ROBOTS_VALUE
         response.headers[COMMIT_HEADER] = commit
         if not _is_shared_cacheable(response):
             response.headers[TRACE_ID_HEADER] = trace_id

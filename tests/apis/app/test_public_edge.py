@@ -115,9 +115,12 @@ def composed(monkeypatch: pytest.MonkeyPatch, verify_accounts) -> None:
 def test_the_service_answers_outsiders_on_v2_and_the_probes_alone(composed) -> None:
     client = TestClient(service.create_app())
     assert client.get("/v2").status_code == 200
+    robots = client.get("/robots.txt")
+    assert (robots.status_code, robots.text) == (200, "User-agent: *\nDisallow: /\n")
     assert client.get("/internal/refresh").status_code != 404
     for path in ("/openapi.json", "/codes/not_found", "/api/search", "/internal/graph/names"):
-        assert client.get(path).status_code == 404, path
+        refused = client.get(path)
+        assert (refused.status_code, refused.headers["x-robots-tag"]) == (404, "noindex"), path
     assert client.get("/codes/not_found", headers=_SITE).status_code == 200
 
 

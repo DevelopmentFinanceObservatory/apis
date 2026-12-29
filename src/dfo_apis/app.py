@@ -34,6 +34,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import PlainTextResponse
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -423,6 +424,14 @@ def _install_readiness(app: FastAPI) -> None:
         return Response(status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
+def _install_robots(app: FastAPI) -> None:
+    @app.get("/robots.txt", include_in_schema=False)
+    async def robots() -> Response:
+        return PlainTextResponse(
+            "User-agent: *\nDisallow: /\n", headers={"Cache-Control": "public, max-age=3600"}
+        )
+
+
 def create_v2_app(*, task_client: TaskClient | None = None) -> FastAPI:
     """Zero-argument server factory for an image built without the public v1 packages.
     `task_client` is `create_app`'s."""
@@ -595,6 +604,7 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
 
             install_class_admission(app)
         install_serving_refresh(app)
+        _install_robots(app)
         if graph_deps is not None and flags.v2_mount_service and flags.v2_mount_search:
             from dfo_apis.readiness import install_readiness_probes
 

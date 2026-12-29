@@ -12,7 +12,7 @@ move here:
 - A header that names a caller for somebody else (`x-dfo-caller`, `x-dfo-caller-principal` and
   `x-dfo-end-caller`) is dropped unless a verified service account with a grant sent the
   request. A leaked relay secret then names nobody.
-- Every path outside `/v2`, `/v` and the probes needs such a service account. A request that
+- Every path outside `/v2`, `/v`, `/robots.txt` and the probes needs such a service account. A request that
   shows none is answered as an unknown path.
 
 The service refuses to start with the setting on and without what those checks need
@@ -45,8 +45,9 @@ CLIENT_ADDRESS_HEADER = "cf-connecting-ip"
 RELAY_HEADERS = frozenset({CALLER_HEADER, CALLER_PRINCIPAL_HEADER, END_CALLER_HEADER})
 """The headers that name a caller other than the sender."""
 PUBLIC_PREFIXES = ("/v2", "/v")
-_PUBLIC_PATHS = frozenset({REFRESH_PATH, "/readyz"})
-"""The paths Cloud Run probes, which can send no credential. None of them answers data."""
+_PUBLIC_PATHS = frozenset({REFRESH_PATH, "/readyz", "/robots.txt"})
+"""The paths Cloud Run probes and `robots.txt`, whose readers send no credential. None of them
+answers data."""
 
 
 def check_settings(*, principals: PrincipalSettings | None, caller: CallerSettings) -> None:

@@ -56,6 +56,7 @@ _ANY_RESPONSE_HEADERS = COMPOSED_HEADERS | {
     "transfer-encoding",
     "vary",
     "x-accel-buffering",
+    "x-robots-tag",
 }
 # `create_app` replaces the app's `build_middleware_stack` with this function's closure, which
 # adds the layer that sets `COMPOSED_HEADERS`.
