@@ -174,7 +174,9 @@ class _Files:
         )
 
     @contextmanager
-    def open(self, tier: StorageTier, object_name: str) -> Iterator[BinaryIO]:
+    def open(
+        self, tier: StorageTier, object_name: str, size: int | None = None
+    ) -> Iterator[BinaryIO]:
         path = self._root(tier) / object_name
         if not path.exists():
             raise ObjectMissing(bucket=tier.value, object_name=object_name)

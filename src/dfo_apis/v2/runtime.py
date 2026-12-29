@@ -94,9 +94,12 @@ class VersionFiles(Protocol):
         """
         ...
 
-    def open(self, tier: StorageTier, object_name: str) -> AbstractContextManager[BinaryIO]:
+    def open(
+        self, tier: StorageTier, object_name: str, size: int | None = None
+    ) -> AbstractContextManager[BinaryIO]:
         """A seekable reader of the object for the block, which reads only the bytes asked
-        for.
+        for, or a small object whole at once when its recorded `size` is given
+        (`dfo_apis.stores.artifacts.named.GcsNamedObjects.open_reader`).
 
         Raises:
             ObjectMissing: The bucket has no object under the name
@@ -338,8 +341,10 @@ class _GcsVersionFiles:
             raise ObjectMissing(bucket=named.bucket, object_name=object_name)
         return signing.result()
 
-    def open(self, tier: StorageTier, object_name: str) -> AbstractContextManager[BinaryIO]:
-        return self._store.named_objects(tier).open_reader(object_name)
+    def open(
+        self, tier: StorageTier, object_name: str, size: int | None = None
+    ) -> AbstractContextManager[BinaryIO]:
+        return self._store.named_objects(tier).open_reader(object_name, size=size)
 
 
 @asynccontextmanager
