@@ -53,7 +53,7 @@ from dfo_analysis_engine.kernel.common import BREAKDOWN_PREFIX, party_classes
 from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.kernel.party_totals import PartyCells, totals_over
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
-from dfo_analysis_engine.run.summary import facts_json
+from dfo_analysis_engine.run.facts_json import facts_json
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.verbs.growth import GrowthResult
 from dfo_analysis_engine.vocabulary.place_type import (

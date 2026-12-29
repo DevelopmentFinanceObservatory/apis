@@ -8,7 +8,6 @@ from datetime import timedelta
 from typing import Any
 
 import rfc8785
-from dfo_client_contract.analysis_summary import envelope_kind
 
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_analysis_engine.run.calls import CarriedFacts
@@ -72,8 +71,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     logger,
     request_policy,
     resolved_periods,
-    served_exclusions,
-    wire_summary,
 )
 from dfo_apis.datasets.models.manifest import (
     DERIVED_JUDGED,
@@ -137,17 +134,6 @@ def evaluation_recipe(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> 
             ceiling_kind="analysis_recipe_bytes", count=size, cap=MAX_RECIPE_BYTES
         )
     return Recipe(**fields, left_out=left_out_of(evaluation, max_bytes=MAX_RECIPE_BYTES - size))
-
-
-def with_record(summary: Mapping[str, Any], record: RecordRead | None) -> dict[str, Any]:
-    """Replace `summary`'s move facts with the derived frame's record read from its link.
-    Omit move facts for an empty or unread record. A minimal envelope stays as it is."""
-    if envelope_kind(summary) == "minimal":
-        return dict(summary)
-    if record is None or record.facts is None:
-        return {key: value for key, value in summary.items() if key != "move_facts"}
-    # In place, so the summary's members keep their order.
-    return {**summary, "move_facts": dict(record.facts)}
 
 
 def _keyed_tree(node: object) -> object:
@@ -305,11 +291,8 @@ def stored_heads(prepared: PreparedAnalysis) -> list[StoredHead]:
 
 @dataclass(frozen=True)
 class Answered:
-    """An answer body and the record of its frame's move facts its summary states, read once,
-    so a response embedding the derived manifest states the same record there
-    (`doors.analysis._ready`); `None` for a record this build does not read, and for a summary
-    cut to its minimal envelope, which states none, whether or not the body has the summary
-    (`MINIMAL_SUMMARY`). `recheck` says that a stored answer's check of what its sums count twice
+    """An answer body and the record of its frame's move facts, `None` for a record this build
+    does not read. `recheck` says that a stored answer's check of what its sums count twice
     failed `UNCHECKED_FOR` ago or longer, so a caller runs the tree again, and serves this answer
     where that run cannot start or fails."""
 
@@ -322,7 +305,6 @@ def stored_answer(
     prepared: PreparedAnalysis,
     *,
     stores: AnalysisStores,
-    summary: bool = True,
     on_hit: Callable[[str, str, StoredArtifactLocation], None] | None = None,
 ) -> dict[str, Any] | None:
     """The body of `stored_answered`, else `None`. One due a new check is served as it is.
@@ -330,7 +312,7 @@ def stored_answer(
     Raises:
         As `stored_answered`.
     """
-    answered = stored_answered(prepared, stores=stores, summary=summary, on_hit=on_hit)
+    answered = stored_answered(prepared, stores=stores, on_hit=on_hit)
     return None if answered is None else answered.body
 
 
@@ -338,18 +320,15 @@ def stored_answered(
     prepared: PreparedAnalysis,
     *,
     stores: AnalysisStores,
-    summary: bool = True,
     on_hit: Callable[[str, str, StoredArtifactLocation], None] | None = None,
 ) -> Answered | None:
-    """The body stored under `prepared`'s key, with the record its summary states (`Answered`),
+    """The body stored under `prepared`'s key, with the record of its frame's move facts (`Answered`),
     while its frame file is still served at the digest the body's ref names, its ref names the recipe hashes stored with the pair, and the record
     of the frame's move facts on that file's link, read under the serving stamp
     (`manifest_models.derived_frame_facts`), stands against the request's roots
     (`record_stands`), else `None`. An answer whose check of what its sums count twice failed says
     so once it is `UNCHECKED_FOR` old (`Answered.recheck`). A record that does not stand, unread or
-    read, is a miss with or without the summary, logged with its reason. A hit's summary states the record's
-    facts (`with_record`). With `summary` false the body is read without its `summary`
-    (`RecipeStore.read_answer`). A hit calls `on_hit` with the pair the body names and its
+    read, is a miss, logged with its reason. A hit calls `on_hit` with the pair the body names and its
     frame file's location, which the door hands to the renewal of a file near the end of its
     working-tier retention (`operations.renewal.renew_if_expiring`). The read, the file check
     and `on_hit` time under the `stored_answer` phase.
@@ -358,7 +337,7 @@ def stored_answered(
         SnapshotRevoked: The pair the body names is taken down.
     """
     with phase("stored_answer"):
-        stored = stores.recipe_store.read_answer(request_key=prepared.key, summary=summary)
+        stored = stores.recipe_store.read_answer(request_key=prepared.key)
         if stored is None:
             return None
         basis = dict(stored.facts_basis or {})
@@ -397,13 +376,9 @@ def stored_answered(
                 stored.content_version,
             )
             return None
-        if "summary" in body:
-            body["summary"] = wire_summary(with_record(body["summary"], record))
-            body |= served_exclusions(body["summary"], body["exclusions"])
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
-        stated = None if basis.get(MINIMAL_SUMMARY) else record
-        return Answered(body=body, record=stated, recheck=recheck)
+        return Answered(body=body, record=record, recheck=recheck)
 
 
 def run_prepared(
@@ -461,7 +436,7 @@ def answered_prepared(
     permit: Permit = nullcontext,
     trace_id: str | None = None,
 ) -> Answered:
-    """`answer_prepared`'s body with the record its summary states (`AnalysisResult.record`).
+    """`answer_prepared`'s body with the record of its frame's move facts (`AnalysisResult.record`).
 
     Raises:
         As `run_prepared`.
@@ -469,7 +444,7 @@ def answered_prepared(
     result, body = _run_prepared(
         prepared, source=source, stores=stores, bounds=bounds, permit=permit, trace_id=trace_id
     )
-    return Answered(body=body, record=None if _states_minimal(body) else result.record)
+    return Answered(body=body, record=result.record)
 
 
 def _run_prepared(
@@ -485,9 +460,9 @@ def _run_prepared(
     stores its frame under `permit` of its price (`run_price`), which refuses past the
     caller's class cap before it reserves, and hands on no frame (`_stored_run`). Every record
     it reads and writes it reads and writes with nothing: the frame and recipe
-    (`record_run`), then the record of the frame's move facts (`_recorded_facts`). The body's
-    summary states that record as the link has it after the write, so a response states what
-    the link has, also when a concurrent run of the same pair wrote last. It stores the body
+    (`record_run`), then the record of the frame's move facts (`_recorded_facts`). The record is
+    the one the link has after the write, also when a concurrent run of the same pair wrote
+    last. It stores the body
     under the request key last, with its facts basis (`_stored_basis`)."""
     with phase("locate_roots"):
         located = locate_roots(prepared.resolved, source=source, cap=bounds.max_root_rows)
@@ -508,11 +483,6 @@ def _run_prepared(
                 "frame_content_version": stored.frame_content_version,
             }
         ),
-        summary={
-            **with_record(facts.evaluation.summary, record),
-            **pair(stored.ref),
-            "frame_content_version": stored.frame_content_version,
-        },
     )
     result = AnalysisResult(
         evaluation=evaluation,
@@ -539,7 +509,7 @@ def _run_prepared(
                 spec_id=stored.ref.spec_id,
                 content_version=stored.ref.content_version,
                 body=body,
-                facts_basis=_stored_basis(facts, record, minimal=_states_minimal(body)),
+                facts_basis=_stored_basis(facts, record),
             )
         )
     return result, body
@@ -597,39 +567,25 @@ def _stored_run(
     )
 
 
-MINIMAL_SUMMARY = "minimal_summary"
-"""The member of an answer's facts basis a run sets when the answer's summary is cut to its
-minimal envelope, which states no move facts, so a hit read without its summary embeds a
-derived manifest stating none as one read with it does (`Answered`)."""
-
-
 OVERLAP_UNCHECKED = "overlap_unchecked"
 """The member of an answer's facts basis a run sets when its check of what its sums count twice
 failed, as when the graph did not answer. It is the one member of the basis of an answer whose
-summary states no move facts."""
+result states no move facts."""
 
 UNCHECKED_FOR = timedelta(minutes=15)
 """How long an answer marked `OVERLAP_UNCHECKED` is served before a request runs its tree again
 (`Answered.recheck`)."""
 
 
-def _states_minimal(body: Mapping[str, Any]) -> bool:
-    """Whether `body`, an answer as computed, contains a summary reduced to its minimal envelope."""
-    return envelope_kind(body["summary"]) == "minimal"
-
-
-def _stored_basis(
-    computed: ComputedFacts, record: RecordRead | None, *, minimal: bool
-) -> Mapping[str, Any] | None:
-    """`computed`'s facts basis, marked `OVERLAP_UNCHECKED` when its check failed,
-    `MINIMAL_SUMMARY` when `minimal`, and
+def _stored_basis(computed: ComputedFacts, record: RecordRead | None) -> Mapping[str, Any] | None:
+    """`computed`'s facts basis, marked `OVERLAP_UNCHECKED` when its check failed and
     `UNREADABLE_RECORD` with what its result copied from its roots when `record`, its
     record read back, is one this build cannot read."""
     unchecked = {OVERLAP_UNCHECKED: True} if computed.overlap_check == "failed" else {}
     basis = computed.facts_basis
     if basis is None:
         return unchecked or None
-    marked = {**basis, **unchecked, **({MINIMAL_SUMMARY: True} if minimal else {})}
+    marked = {**basis, **unchecked}
     if record is None or record.readable:
         return marked
     carried = carried_through(
@@ -642,7 +598,7 @@ def _stored_basis(
 def _recorded_facts(
     computed: ComputedFacts, stored: AnsweredFrame, stores: AnalysisStores
 ) -> RecordRead | None:
-    """Write the record of the move facts of `computed`'s frame, its top step's summary facts,
+    """Write the record of the move facts of `computed`'s frame, its top step's facts,
     for the frame file `stored` names, under the derived stamp, in place of the record under
     that stamp, a read of none for a result stating none
     (`VersionRecordWriter.store_derived_facts`). Return the record as stored after the write
@@ -669,7 +625,9 @@ def _recorded_facts(
             move_facts=facts_row(
                 artifact_digest=stored.artifact_digest,
                 key=FactsKey(stamp=stores.facts_stamp, judged=DERIVED_JUDGED),
-                facts=computed.evaluation.summary.get("move_facts"),
+                facts=computed.evaluation.shape.model_dump(mode="json", include={"move_facts"}).get(
+                    "move_facts"
+                ),
             ),
         )
     except DatasetsStoreUnavailable:

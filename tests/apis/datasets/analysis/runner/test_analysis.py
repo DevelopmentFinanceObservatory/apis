@@ -19,7 +19,6 @@ import jsonschema
 import pyarrow as pa
 import pytest
 import rfc8785
-from dfo_client_contract.analysis_summary import check_wire_summary
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.identity import execution_identity
@@ -190,7 +189,6 @@ def test_a_two_sided_tree_pairs_roles_by_column_and_stores_its_frame() -> None:
     assert stored is not None
     assert stored.normal_form_hash == member["spec"]["recipe"]["normal_form_hash"]
     assert stored.replay_key == member["spec"]["recipe"]["replay_key"]
-    assert result.body()["summary"]["verb"] == "quotient_of"
 
 
 def test_a_derived_record_names_each_step_and_the_inputs_its_roots_retrieve() -> None:
@@ -285,7 +283,7 @@ def test_compare_gives_data_minus_other() -> None:
         _stored_frame_of(stores, result.evaluation.ref).table.column("value").to_pylist()
     )
     assert values == [10.0, 12.0, 20.0, 30.0]
-    assert result.evaluation.summary["sides"] == {"data": "right", "other": "left"}
+    assert result.evaluation.steps[0].sides == {"data": "right", "other": "left"}
 
 
 def test_latest_and_exact_roots_run_one_path() -> None:
@@ -387,7 +385,7 @@ def _with_column(frame: Frame, column: str, cells: list) -> Frame:
 def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]:
     """Make every later run compute `ref`, as one does whose root pairs a later derivation of
     `analysis_roots.frame_ref_for` names apart from the stored run's. Its minted rows name
-    `ref`, as a minting step's rows name its pair, and its shape and summary name `ref` and that
+    `ref`, as a minting step's rows name its pair, and its shape names `ref` and that
     frame's `cv_`, which the list returned collects."""
     evaluated = computing.evaluated
     moved_cvs: list[str] = []
@@ -411,7 +409,6 @@ def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]
             shape=evaluation.shape.model_copy(
                 update={**pair(ref), "frame_content_version": moved_cvs[-1]}
             ),
-            summary={**evaluation.summary, **pair(ref), "frame_content_version": moved_cvs[-1]},
         )
         return dataclasses.replace(computed, evaluation=moved)
 
@@ -423,7 +420,7 @@ def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]
 def _computed_apart(monkeypatch: pytest.MonkeyPatch, ref: FrameRef | None = None) -> list[str]:
     """Make every later run compute other values, under `ref` when given, else under its own
     pair, as one does whose root cells changed format under unchanged root pairs: each value
-    doubled, the shape and summary naming that frame's `cv_`, which the list returned collects,
+    doubled, the shape naming that frame's `cv_`, which the list returned collects,
     and another output digest."""
     if ref is not None:
         _computed_under(monkeypatch, ref)
@@ -440,7 +437,6 @@ def _computed_apart(monkeypatch: pytest.MonkeyPatch, ref: FrameRef | None = None
             evaluation,
             frame=frame,
             shape=evaluation.shape.model_copy(update={"frame_content_version": apart_cvs[-1]}),
-            summary={**evaluation.summary, "frame_content_version": apart_cvs[-1]},
         )
         return dataclasses.replace(computed, evaluation=moved, output_digest="out_" + "0" * 32)
 
@@ -498,7 +494,6 @@ def test_a_run_of_a_stored_replay_key_answers_the_stored_frame_in_every_field(
     assert body["ref"] == first.ref()
     assert body["frame_content_version"] == first.frame_content_version
     assert moved_cvs and first.frame_content_version not in moved_cvs
-    assert body["summary"] == first.body()["summary"]
     prepared = prepare_analysis(
         AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=source(stores)
     )
@@ -869,14 +864,15 @@ class _StatingRootSource(_NamedRootSource):
     )
 
 
-def test_the_summary_states_move_facts_carried_from_the_root_file() -> None:
+def test_a_result_records_move_facts_carried_from_the_root_file() -> None:
     stores = Stores()
     root = {"spec_id": AID, "content_version": AID_V1, "rendering": {"columns": ["party_kind"]}}
     tree = step("aggregate", root, aggregation="sum", group_by=["time_period"])
 
     result = _run(stores, tree, root_source=_StatingRootSource(**_frames_of(stores)))
 
-    facts = result.body()["summary"]["move_facts"]
+    assert result.record is not None and result.record.facts is not None
+    facts = result.record.facts
     assert facts["additive_across_entities"] is True
     assert facts["dimensionless"] is False
     assert facts["periods"] == {
@@ -2043,62 +2039,6 @@ def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> Non
     assert ranked.key != summed.key
 
 
-def _long_keyed_totals(*, totals: int = 21, length: int = 220_000) -> Frame:
-    """ODA from three providers to Kenya beside `totals` party totals whose dcids run to
-    `length` characters, so a rank's exclusions alone pass `SUMMARY_MAX_BYTES`."""
-    providers = [
-        *((f"country/P{index}", "party", float(10 + index)) for index in range(3)),
-        *((f"dcid:T{index:02d}" + "x" * length, "total", 1.0) for index in range(totals)),
-    ]
-    return build_frame(
-        role_keys=["financingRecipient", "financingProvider", "financingProvider_party_kind"],
-        rows=[
-            {
-                "stat_var": "dcid:Amount_ODA",
-                "financingRecipient": "country/KEN",
-                "financingProvider": provider,
-                "financingProvider_party_kind": kind,
-                "time_period": "2024",
-                "value": value,
-                "unit": "USDollar",
-            }
-            for provider, kind, value in providers
-        ],
-    )
-
-
-@pytest.mark.parametrize(
-    "carried",
-    [
-        # 2024 completes, so `complete_through` moves, as it does under a full summary.
-        CarriedFacts(complete_through="2024"),
-        # Only `additive_across_entities` moves, which a full summary states again in place.
-        CarriedFacts(additive_across_entities=True),
-    ],
-)
-def test_a_stored_minimal_envelope_is_a_miss_when_its_roots_facts_move(
-    carried: CarriedFacts,
-) -> None:
-    """A minimal envelope states no move facts, so the stored answer keeps them beside its
-    body: a request whose roots' facts move them computes again, while one under the facts
-    the answer read answers the stored body."""
-    stores = Stores()
-    roots = source(stores, frames={(AID, AID_V1): _long_keyed_totals()}, newest={AID: AID_V1})
-    request = AnalysisRequest.model_validate(
-        {"tree": step("rank", dataset(AID, AID_V1), rank_by=["financingProvider"])}
-    )
-    prepared = prepare_analysis(request, source=roots)
-    fresh = run_prepared(prepared, source=roots, stores=stores.analysis()).body()
-    moved = dataclasses.replace(
-        prepared,
-        resolved=tuple(dataclasses.replace(root, carried=carried) for root in prepared.resolved),
-    )
-
-    assert check_wire_summary(fresh["summary"]) == "minimal"
-    assert stored_answer(prepared, stores=stores.analysis()) == fresh
-    assert stored_answer(moved, stores=stores.analysis()) is None
-
-
 def _long_unmatched_members(*, members: int = 21, length: int = 220_000) -> Frame:
     """CRS flows to Kenya and to `members` destinations whose dcids run to `length`
     characters, which a net ODA frame holding Kenya alone leaves unmatched."""
@@ -2120,8 +2060,7 @@ def _long_unmatched_members(*, members: int = 21, length: int = 220_000) -> Fram
 
 def test_a_nested_compare_names_the_input_it_left_a_series_out_of_by_its_typed_sides() -> None:
     """A compare's `data` is its right side. The nested compare below leaves out 21 right-side
-    members whose dcids pass `SUMMARY_MAX_BYTES`, so a summary of it would be its minimal
-    envelope, which states no `sides`; each series it left out is still named on `data`."""
+    members, and each series it left out is still named on `data`."""
     net = build_frame(
         role_keys=["observationAbout"],
         rows=[

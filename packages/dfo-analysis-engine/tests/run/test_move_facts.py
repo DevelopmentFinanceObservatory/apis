@@ -4,7 +4,7 @@ Differential over frames that refuse for every reason the checks name, and contr
 pass: each case calls `call_verb` in the shapes `move_facts` describes, as dfo-ai renders
 them, and compares the call's refusal code with the fact's, and runs every call the facts
 state, with exactly its arguments. The same differential runs over the `move_facts` of a
-verb call's summary, against the call over its result.
+verb call's shape, against the call over its result.
 """
 
 from __future__ import annotations
@@ -471,8 +471,8 @@ def _called(
     return call_verb(build_op_spec({**arguments, **slots}), inputs)
 
 
-def _summary_facts(call: VerbCall) -> MoveFacts:
-    return _FACTS.validate_python(call.summary()["move_facts"])
+def _stated_facts(call: VerbCall) -> MoveFacts:
+    return _FACTS.validate_python(call.shape.model_dump(mode="json")["move_facts"])
 
 
 # Each case: a call and the refusal code each shape's call gives over its result, which
@@ -548,10 +548,10 @@ _CALLS: dict[str, tuple[Callable[[], VerbCall], dict[str, RefusalCode | None]]] 
 
 
 @pytest.mark.parametrize("case", list(_CALLS))
-def test_a_call_summary_states_the_codes_the_calls_give_over_its_result(case: str) -> None:
+def test_a_calls_facts_state_the_codes_the_calls_give_over_its_result(case: str) -> None:
     run, expected = _CALLS[case]
     call = run()
-    facts = _summary_facts(call)
+    facts = _stated_facts(call)
 
     called = _call_codes(
         call.as_input(),
@@ -581,7 +581,7 @@ def test_a_call_asked_for_no_move_facts_states_none() -> None:
         {"frame_ref": admit(frame, content_version=_FRAME_REF["content_version"])},
         with_move_facts=False,
     )
-    assert "move_facts" not in call.summary()
+    assert call.shape.move_facts is None
 
 
 @pytest.mark.parametrize("bound", ["cells", "budget"])
@@ -594,7 +594,7 @@ def test_a_result_past_its_cell_cap_or_budget_states_its_unchecked_move_facts(
     its columns give: those same facts, with `checked` false, no calls and no sum's code, and
     no growth runs for them."""
     arguments = {"verb": "aggregate", "group_by": [_PLACE, "time_period"], "aggregation": "sum"}
-    within = _called(arguments, _places(_COUNTRIES)).summary()["move_facts"]
+    within = _called(arguments, _places(_COUNTRIES)).shape.model_dump(mode="json")["move_facts"]
     call_growth = checked_calls.growth
     growths: list[object] = []
 
@@ -614,7 +614,7 @@ def test_a_result_past_its_cell_cap_or_budget_states_its_unchecked_move_facts(
     assert call.frame.num_rows == 6
     assert "checked" not in within
     assert [entry["verb"] for entry in within["calls"]] == ["rank", "growth"]
-    assert call.summary()["move_facts"] == {
+    assert call.shape.model_dump(mode="json")["move_facts"] == {
         **within,
         "sum_all": None,
         "roles": [{**role, "sum_over": None} for role in within["roles"]],
@@ -703,7 +703,7 @@ def test_a_root_whose_stored_bound_is_no_period_leaves_its_periods_incomplete(
             {"frame_ref": frame},
         )
 
-    facts = _summary_facts(call)
+    facts = _stated_facts(call)
     assert call.carried.complete_through is None
     assert facts.periods.complete_through is None
     assert facts.additive_across_entities is _ROOT_FACTS.additive_across_entities
@@ -728,7 +728,7 @@ def test_an_absolute_growth_keeps_additivity_and_a_relative_one_drops_it(
     )
 
     assert call.carried.additive_across_entities is additive
-    assert _summary_facts(call).additive_across_entities is additive
+    assert _stated_facts(call).additive_across_entities is additive
 
 
 def test_a_sum_carries_additivity_and_a_share_drops_it() -> None:
@@ -741,7 +741,7 @@ def test_a_sum_carries_additivity_and_a_share_drops_it() -> None:
         {"frame_ref": summed.as_input()},
     )
 
-    summed_facts, share_facts = _summary_facts(summed), _summary_facts(share)
+    summed_facts, share_facts = _stated_facts(summed), _stated_facts(share)
     assert (summed_facts.additive_across_entities, summed_facts.dimensionless) == (True, False)
     assert (share_facts.additive_across_entities, share_facts.dimensionless) == (False, True)
     assert summed_facts.periods.complete_through == share_facts.periods.complete_through == "2022"
@@ -756,9 +756,9 @@ def test_a_mean_and_rank_positions_are_not_additive() -> None:
         {"verb": "rank", "rank_by": [_PLACE], "per_period": True}, _places(_COUNTRIES)
     )
 
-    assert _summary_facts(mean).additive_across_entities is False
-    assert _summary_facts(positions).ordinal is True
-    assert _summary_facts(positions).additive_across_entities is False
+    assert _stated_facts(mean).additive_across_entities is False
+    assert _stated_facts(positions).ordinal is True
+    assert _stated_facts(positions).additive_across_entities is False
 
 
 def _rates(additive: bool | None) -> tuple[MoveFacts, Input]:

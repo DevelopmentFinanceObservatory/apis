@@ -100,4 +100,3 @@ def test_evaluate_matches_the_engine(record: dict[str, Any], tree: dict[str, Any
     else:
         expected = outcome["result"]["frame"]["frame_sha256"]
     assert frame_sha256(evaluation.frame) == expected
-    assert json.loads(json.dumps(evaluation.summary)) == evaluation.summary

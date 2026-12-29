@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import json
 
 import jsonschema
 from dfo_frame_grammar import Frame
@@ -106,8 +105,8 @@ def test_observed_shape_of_an_empty_frame_reports_zero_measures() -> None:
     assert stat_var_count == 0
 
 
-def test_a_call_summary_conforms_to_the_output_schema_with_its_move_facts() -> None:
-    """The summary's `VerbResult` fields validate against the declared schema, and its
+def test_a_calls_shape_conforms_to_the_output_schema_with_its_move_facts() -> None:
+    """The call's `VerbResult` fields validate against the declared schema, and its
     `move_facts` name every `MoveFacts` field, nulls kept, but `checked`, which is true."""
     frame = Frame.build(
         role_keys=["reporter"],
@@ -128,7 +127,7 @@ def test_a_call_summary_conforms_to_the_output_schema_with_its_move_facts() -> N
         ),
         {"frame_ref": admit(frame, content_version="cv_" + "1" * 32)},
     )
-    summary = json.loads(json.dumps(call.summary()))
+    summary = call.shape.model_dump(mode="json")
     declared = {name: summary[name] for name in VERB_OUTPUT_SCHEMA["properties"] if name in summary}
 
     jsonschema.validate(declared, VERB_OUTPUT_SCHEMA)

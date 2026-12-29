@@ -28,7 +28,6 @@ RULES = (
     "operation-outputs",
     "rolling-composition",
     "publication",
-    "analysis-summary",
 )
 
 
@@ -152,34 +151,6 @@ def provenance_schema() -> dict[str, Any]:
 def rules_schema() -> dict[str, Any]:
     """`rules/rules.schema.json`: the shape of every rule file."""
     return _load("rules/rules.schema.json")
-
-
-def bounded_summary_schema() -> dict[str, Any]:
-    """The three bounded envelopes of an analysis summary as one JSON Schema with no
-    `$ref`: `$defs/bounded_summary` of `rules/rules.schema.json` with every definition
-    it names written in place, so a document with other definitions, such as an
-    OpenAPI component, can embed it whole."""
-    definitions = rules_schema()["$defs"]
-    return _inlined(definitions["bounded_summary"], definitions)
-
-
-def _inlined(schema: Any, definitions: dict[str, Any]) -> Any:
-    """`schema` with each `#/$defs/<name>` reference replaced by its definition. A
-    reference with sibling keywords keeps them beside an `allOf` of the definition."""
-    if isinstance(schema, list):
-        return [_inlined(item, definitions) for item in schema]
-    if not isinstance(schema, dict):
-        return schema
-    inlined = {
-        key: _inlined(value, definitions)
-        for key, value in schema.items()
-        if key != "$ref"
-    }
-    if "$ref" not in schema:
-        return inlined
-    name = schema["$ref"].removeprefix("#/$defs/")
-    target = _inlined(definitions[name], definitions)
-    return {"allOf": [target], **inlined} if inlined else target
 
 
 def scenarios() -> list[dict[str, Any]]:

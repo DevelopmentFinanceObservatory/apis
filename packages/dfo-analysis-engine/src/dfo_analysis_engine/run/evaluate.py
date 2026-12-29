@@ -516,8 +516,7 @@ class Evaluation[Known]:
 
     `ref` and `frame` are the top node's `{ops_, ocv_}` pair and frame, and
     `exclusions`, `execution_identity` and `shape` (`calls.VerbCall.shape`) its
-    call's. `summary` is the top call's summary in its normal envelope
-    (`calls.VerbCall.summary`), the only node's summary `evaluate` builds.
+    call's.
     `resolved_periods` is the latest period the rolling op-specs
     count from, `None` for a tree of fixed periods. `tree` is the tree as
     computed: each derived node with its `frame` pair and its canonical op-spec
@@ -551,7 +550,6 @@ class Evaluation[Known]:
     exclusions: tuple[Exclusion, ...]
     execution_identity: ExecutionIdentity
     shape: VerbResult = field(repr=False)
-    summary: dict[str, Any] = field(repr=False)
     tree: dict[str, Any] = field(repr=False)
     known: Known = field(default=_NOT_ASKED, repr=False)
     counted_twice: Checked[CountedTwice]
@@ -630,7 +628,6 @@ def evaluate[Known](
         exclusions=call.exclusions,
         execution_identity=call.execution_identity,
         shape=call.shape,
-        summary=call.summary(),
         tree=tree,
         known=known,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),

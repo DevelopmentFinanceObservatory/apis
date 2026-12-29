@@ -1243,7 +1243,7 @@ def evaluation_recipe_hashes(
     return {"normal_form_hash": normal_hash, "replay_key": key}
 
 
-# The call's word for each engine side a two-input verb names, where its summary states no
+# The call's word for each engine side a two-input verb names, where it names no
 # `sides`: `join` and the keyed verbs read `data` on the left or the numerator.
 _CALLER_SIDES: Mapping[str, Literal["data", "other"]] = {
     "left": "data",

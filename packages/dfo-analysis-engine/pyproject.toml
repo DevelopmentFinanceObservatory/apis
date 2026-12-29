@@ -14,7 +14,7 @@ dependencies = [
     "dfo-spec-kit-frame-grammar[arrow]",
     # identity.py canonicalizes an op-spec with `dfo_spec_kit.identity.canonicalize`.
     "dfo-spec-kit",
-    # summary.py bounds a verb call's summary by `dfo_client_contract.analysis_summary`.
+    # compare.py names at most `dfo_client_contract.analysis_summary.NAMED_CAP` variables.
     "dfo-spec-kit-client-contract",
 ]
 

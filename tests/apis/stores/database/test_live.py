@@ -1330,7 +1330,7 @@ def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version
             request_key=key,
             spec_id=subject_id,
             content_version="ocv1",
-            body={"rows": 2, "summary": {}},
+            body={"rows": 2},
             facts_basis=basis,
         )
     )
@@ -1339,14 +1339,6 @@ def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version
     # An unchecked answer expires by this time, so a replacement renews it.
     assert second.recorded_at > first.recorded_at
     assert replace(second, recorded_at=None) == AnswerRecord(
-        request_key=key,
-        spec_id=subject_id,
-        content_version="ocv1",
-        body={"rows": 2, "summary": {}},
-        facts_basis=basis,
-    )
-    bare = answers.read_answer(request_key=key, summary=False)
-    assert replace(bare, recorded_at=None) == AnswerRecord(
         request_key=key,
         spec_id=subject_id,
         content_version="ocv1",

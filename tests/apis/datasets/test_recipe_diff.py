@@ -812,7 +812,7 @@ def test_a_root_reads_the_file_of_the_format_its_frame_names_with_both_held(
 
     differs, lines = _diff(stores)
 
-    assert stored.evaluation.summary["rows"] == 1
+    assert stored.evaluation.shape.rows == 1
     assert (differs, lines) == (0, [])
     assert _counts(capsys)["equal"] == 1
 
@@ -831,7 +831,7 @@ def test_a_root_named_under_an_earlier_format_reads_the_file_of_that_format(
 
     differs, lines = _diff(stores)
 
-    assert stored.evaluation.summary["rows"] == 1
+    assert stored.evaluation.shape.rows == 1
     assert (differs, lines) == (0, [])
     assert _counts(capsys)["equal"] == 1
 
@@ -904,7 +904,7 @@ def test_a_digest_named_root_reads_the_file_of_its_digest_with_both_held(
 
     differs, lines = _diff(stores)
 
-    assert stored.evaluation.summary["rows"] == 1
+    assert stored.evaluation.shape.rows == 1
     assert (differs, lines) == (0, [])
     assert _counts(capsys)["equal"] == 1
 

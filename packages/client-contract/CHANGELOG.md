@@ -4,6 +4,11 @@ All notable changes to the `dfo-spec-kit-client-contract` Python package will be
 
 ## [Unreleased]
 
+### Removed
+
+- The `analysis-summary` rule and its vectors, and everything `analysis_summary` built or checked with them: `bounded_summary`, `check_wire_summary`, `bounded_summary_schema` and the summary tables. No `/v2` answer states a bounded summary. The module keeps the list limits `LIST_CAP` (20) and `NAMED_CAP` (5).
+
+
 ### Changed
 
 - `stored-versions.schema.json` takes `format_version` 2, a check of `/v2`, whose heads can name a calculation by its `ops_` id. Format 1 keeps `spec_` ids only.

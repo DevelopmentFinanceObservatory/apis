@@ -65,9 +65,8 @@ An analysis answer (`AnswerRecord`) is the 200 body of `POST /api/datasets/analy
 `datasets.analysis_answer` under the run's request key (`dfo_apis.datasets.analysis.runner.answers.request_key`)
 beside the frame pair it names and its facts basis (`dfo_apis.datasets.analysis.runner.computing.facts_basis`).
 `write_answer` replaces the key's row, so a recomputed answer stands in for one whose frame
-file is not served. `read_answer` with `summary` false reads the body without its
-`summary`, removed by the query, for a request that does not ask for it, and the facts basis
-either way, since a hit checks the frame's move facts record against it.
+file is not served. `read_answer` reads the body and the facts basis, since a hit checks the frame's move
+facts record against it.
 
 Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 
@@ -296,7 +295,7 @@ class RecipeWritten:
 class AnswerRecord:
     """An analysis run's 200 body under its request key, the frame pair it names, and the
     facts basis a hit checks the record of its frame's move facts against
-    (`dfo_apis.datasets.analysis.runner.computing.facts_basis`), `None` for a body whose summary states none. A read
+    (`dfo_apis.datasets.analysis.runner.computing.facts_basis`), `None` for a body whose result states none. A read
     also gives `recipe`, the `normal_form_hash` and `replay_key` of the pair's stored recipe
     now, `None` when the pair has none, and `recorded_at`, when the row was written; a write
     leaves both unset."""
@@ -493,10 +492,8 @@ class RecipeStore(RecipeReader, Protocol):
         when the pair does not have the key."""
         ...
 
-    def read_answer(self, *, request_key: str, summary: bool = True) -> AnswerRecord | None:
-        """Return the analysis answer stored under `request_key`, or `None`. With `summary`
-        false the body leaves out its `summary` member, which the store never sends; the facts
-        basis is read either way."""
+    def read_answer(self, *, request_key: str) -> AnswerRecord | None:
+        """Return the analysis answer stored under `request_key`, or `None`."""
         ...
 
     def write_answer(self, record: AnswerRecord) -> None:
@@ -1002,11 +999,7 @@ class LiveRecipeStore:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
-    def read_answer(self, *, request_key: str, summary: bool = True) -> AnswerRecord | None:
-        # A top-step summary runs to 4 MiB of JSON (`SUMMARY_MAX_BYTES` of the client
-        # contract's `analysis_summary`), so a lean read drops it in the database and neither
-        # sends nor parses it.
-        body = "body" if summary else "body - 'summary' AS body"
+    def read_answer(self, *, request_key: str) -> AnswerRecord | None:
         # The pair's recipe hashes ride in the same read. A body whose hashes differ from its
         # pair is distinguished without another round trip.
         held = (
@@ -1015,7 +1008,7 @@ class LiveRecipeStore:
             "AND recipe.content_version = answer.content_version) AS recipe_{column}"
         )
         row = self._fetch_one(
-            f"SELECT subject_id, content_version, {body}, facts_basis, recorded_at, "
+            f"SELECT subject_id, content_version, body, facts_basis, recorded_at, "
             f"{held.format(column='normal_form_hash')}, {held.format(column='replay_key')} "
             "FROM datasets.analysis_answer AS answer WHERE request_key = %s",
             (request_key,),

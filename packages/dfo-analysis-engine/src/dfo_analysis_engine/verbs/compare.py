@@ -185,8 +185,7 @@ class CompareFacetMismatchError(Exception):
     `CompareUnitMismatchError` already applies to `unit`.
 
     `stat_vars` names the first `NAMED_CAP` statistical variables of those cells in sorted
-    order and `stat_var_count` counts them all, as the bounded summary names
-    a list, so a refusal over hundreds of statistical variables stays small.
+    order and `stat_var_count` counts them all, so a refusal over hundreds of statistical variables stays small.
     """
 
     def __init__(
