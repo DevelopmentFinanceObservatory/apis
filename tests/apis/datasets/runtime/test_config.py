@@ -142,22 +142,6 @@ def test_datasets_graph_token_env_override(monkeypatch: pytest.MonkeyPatch) -> N
     assert DatasetsBuildSettings().graph_token == "shh-secret"
 
 
-@pytest.mark.parametrize(("principal", "refused"), [("probe-secret", True), ("", False)])
-def test_a_verify_grant_with_one_analysis_thread_fails_fast_naming_the_variable(
-    monkeypatch: pytest.MonkeyPatch, principal: str, refused: bool
-) -> None:
-    """A verification leaves one analysis thread free, so with one it could never run."""
-    monkeypatch.setenv("VERIFY_PRINCIPAL", principal)
-    monkeypatch.setenv("DATASETS_ANALYSIS_MAX_CONCURRENCY", "1")
-    if not refused:
-        assert DatasetsBuildSettings.from_env().analysis_max_concurrency == 1
-        return
-    with pytest.raises(
-        DatasetsConfigError, match=r"DATASETS_ANALYSIS_MAX_CONCURRENCY.*VERIFY_PRINCIPAL"
-    ):
-        DatasetsBuildSettings.from_env()
-
-
 _MIB = 2**20
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _BUDGET = "DATASETS_MATERIALISE_BUDGET_BYTES"
@@ -732,7 +716,7 @@ def test_settings_with_derives_again_only_a_bound_its_base_left_unset(
     ("variable", "env_name"),
     [
         ("DATASET_STORE_POOL_SIZE", "DATASET_STORE_POOL_SIZE"),
-        ("DATASETS_ANALYSIS_MAX_CONCURRENCY", "DATASETS_ANALYSIS_MAX_CONCURRENCY"),
+        ("DATASETS_OPERATION_BACKLOG_MAX", "DATASETS_OPERATION_BACKLOG_MAX"),
     ],
 )
 def test_an_invalid_setting_is_reported_under_the_variable_it_is_read_from(

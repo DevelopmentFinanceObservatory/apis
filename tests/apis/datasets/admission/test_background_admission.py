@@ -14,7 +14,7 @@ from typing import cast
 import pytest
 
 from dfo_apis.datasets.admission import pricing
-from dfo_apis.datasets.admission.admission import RebuildFlights, bounded_materialise_slot
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.background_admission import HeadroomSemaphore
 from dfo_apis.datasets.admission.class_executor import ClassSeats, build_class_executor
 from dfo_apis.datasets.admission.ledger import CallerClass, admitting_as
@@ -146,28 +146,3 @@ def test_a_replaced_release_declines_a_background_mint(swapped_after, looks):
         pytest.fail("entered under a replaced release")
     assert len(release.looks) == looks
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
-
-
-_SUBJECT = "spec_" + "b" * 32
-
-
-def test_a_background_mint_declines_at_once_while_another_rebuild_of_the_subject_runs():
-    """A background mint waits for no rebuild: while one runs it is declined at once although
-    its deadline is ten seconds out, and the running rebuild remains the one a foreground
-    caller joins. With no rebuild running it takes the turn as any caller does."""
-    flights = RebuildFlights()
-    with flights.turn(_SUBJECT, deadline=None, wait_seconds=10):
-        started = time.monotonic()
-        with (
-            admitting_as(CallerClass.background),
-            pytest.raises(MintBackgroundDeclined),
-            flights.turn(_SUBJECT, deadline=time.monotonic() + 10, wait_seconds=10),
-        ):
-            pytest.fail("entered while the rebuild ran")
-        assert time.monotonic() - started < 1.0
-        assert flights._running[_SUBJECT] is not None
-    with (
-        admitting_as(CallerClass.background),
-        flights.turn(_SUBJECT, deadline=None, wait_seconds=10) as waited,
-    ):
-        assert waited is False

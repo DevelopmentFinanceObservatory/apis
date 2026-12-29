@@ -50,7 +50,6 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import (
-    ENQUEUE_TIMEOUT_SECONDS,
     FakeTaskClient,
 )
 from dfo_apis.datasets.serving.reads import other_amounts, served_definition
@@ -58,7 +57,7 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.served_definition import rehydrate_stored
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests import excluded_series
-from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry, MalformedSidecarIdentity
+from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable, ExcludedByRegistry
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database import definition_rows
@@ -1235,27 +1234,24 @@ def test_a_full_instance_answers_both_waits_at_once(store, tmp_path):
 
 @dataclass
 class _SlowEnqueue:
-    """A Cloud Tasks create that takes `seconds`, or times out at the timeout it is given."""
+    """A Cloud Tasks create that takes a while. `calls` counts the creates and `running` those
+    still running."""
 
-    seconds: float
-    timeouts: list[float]
+    calls: int = 0
     running: int = 0
 
 
 def _slow_enqueue(
     monkeypatch: pytest.MonkeyPatch, tasks: FakeTaskClient, seconds: float
 ) -> _SlowEnqueue:
-    slow = _SlowEnqueue(seconds=seconds, timeouts=[])
+    slow = _SlowEnqueue()
     enqueue = tasks.enqueue
 
     def slowed(**kwargs):
-        timeout = kwargs.get("timeout", ENQUEUE_TIMEOUT_SECONDS)
-        slow.timeouts.append(timeout)
+        slow.calls += 1
         slow.running += 1
         try:
-            time.sleep(min(seconds, timeout))
-            if timeout < seconds:
-                raise TimeoutError("the task create timed out")
+            time.sleep(seconds)
             return enqueue(**kwargs)
         finally:
             slow.running -= 1
@@ -1268,7 +1264,7 @@ def test_a_job_read_whose_recovery_outlasts_the_wait_answers_after_it_with_no_wa
     store, tmp_path, monkeypatch: pytest.MonkeyPatch
 ):
     """The job's task create was lost, so the read recovers it, and the create takes 1.3 s:
-    the recovery runs once under the full enqueue timeout and has ended when the route
+    the recovery runs once and has ended when the route
     answers, which, past the wait, claims none."""
     rig = _rig(store, tmp_path, sync_budget_rows=1)
     job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
@@ -1289,8 +1285,7 @@ def test_a_job_read_whose_recovery_outlasts_the_wait_answers_after_it_with_no_wa
     assert read.json()["status"] == "queued"
     assert "preference-applied" not in read.headers
     assert running == 0
-    # One create, given the client's own timeout, well past the wait.
-    assert slow.timeouts == [ENQUEUE_TIMEOUT_SECONDS]
+    assert slow.calls == 1
     # The route 8 dispatch, then the recovery's create of the same submission.
     assert enqueued == [(job["id"], 0), (job["id"], 0)]
 
@@ -3260,7 +3255,7 @@ def test_a_failed_job_renders_its_problem_from_the_registry(store, tmp_path):
     ("exc", "status", "code", "pointer"),
     [
         pytest.param(
-            MalformedSidecarIdentity(detail="no identity", pointer="/input/definition"),
+            CapabilityUnavailable(detail="no unit", pointer="/input/definition"),
             400,
             "request_invalid",
             "/input/definition",

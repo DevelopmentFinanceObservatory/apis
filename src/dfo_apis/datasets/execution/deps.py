@@ -421,7 +421,7 @@ async def open_deps(
         # frame a reservation covers. A request that has a reservation confirmed at admission
         # that the service still serves its bound release (`admission.bounded_materialise_slot`),
         # so it builds its frame beside the one release the service serves. A request waiting
-        # for bytes or a rebuild turn refuses within one wait slice of the swap
+        # for bytes refuses within one wait slice of the swap
         # (`admission.STALE_CHECK_SECONDS`). Before it waits, a request can have a replaced
         # release for as long as its head checks, its graph reads, member resolution, the
         # estimate and the budget decision take, beside the frames other requests build.

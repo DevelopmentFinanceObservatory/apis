@@ -12,12 +12,8 @@ its cap:
 - `CallerClass.background`, a background mint, has at most its cap, never waits, and is
   refused while any caller is queued.
 
-Waiters are granted in arrival order within their class. A waiting ask can move to the Studio class
-in its place while its `lift` answers true, and back once it answers false
-(`ByteLedger.reserve`), as a shared rebuild does while a Studio caller waits on it
-(`admission.RebuildFlights.turn`). A grant stays in its caller class until the caller returns it, except that a lifted ask granted as Studio moves back to its class once its lift
-lapses, when its bytes fit there then (`Reservation.unlift`); one that does not fit keeps
-Studio's bytes until it ends. An outside waiter that cannot have its bytes blocks only the
+Waiters are granted in arrival order within their class, and a grant stays in its class until
+the caller returns it. An outside waiter that cannot have its bytes blocks only the
 outside asks behind it, so a Studio ask passes it. A Studio waiter blocks every ask behind it, since
 any later grant would take from the bytes it waits on. An ask above its class's cap raises
 `AskAboveCap`: no holder may have more than its class may, so a caller prices its work
@@ -200,8 +196,6 @@ class Waiter:
     caller: CallerClass
     exclusive: bool
     granted: bool = False
-    # The class a lifted waiter returns to when its lift lapses (`ByteLedger._set_lift`).
-    lifted_from: CallerClass | None = None
     # `_grant` puts to it once it grants the waiter, which blocks on it outside the lock.
     wake: queue.SimpleQueue[bool] = field(default_factory=queue.SimpleQueue)
 
@@ -221,8 +215,7 @@ class _Return:
     given back, so the give-back itself only queues it."""
 
     kind: _ReturnKind
-    # A release reads the reservation's bytes when it applies, since a move between classes
-    # (`Reservation.unlift`) may change them until then.
+    # A release reads the reservation's bytes when it applies.
     reservation: Reservation
 
 
@@ -281,18 +274,15 @@ class Reservation:
 
     `ask` is the granted byte count minus any bytes returned by shrinking (`shrink_to`). `kind` names
     the holder it was priced for (`pricing.PriceKind`), as the slot that took it records it
-    (`admission.bounded_materialise_slot`), for the log. `lifted_from` is the class a lifted
-    request was made, even when it uses Studio's budget (`unlift`).
+    (`admission.bounded_materialise_slot`), for the log.
 
-    A move between classes (`unlift`) runs on another thread than the holder's, so every change
-    to the class, the reserved bytes or the holder count runs under the ledger's lock."""
+    Every change to the reserved bytes or the holder count runs under the ledger's lock."""
 
     ledger: ByteLedger
     ask: int
     caller: CallerClass
     exclusive: bool
     kind: str = "bytes"
-    lifted_from: CallerClass | None = None
     _released: bool = field(default=False, init=False)
     _token: Token[Reservation | None] | None = field(default=None, init=False)
     # Set once handed over, when the reservation leaves the holders `most_holders` counts.
@@ -346,15 +336,6 @@ class Reservation:
         the ledger applies at once or as the thread inside it leaves (`ByteLedger._give_back`).
         A second release is skipped and logged (`LEDGER_RELEASED_TWICE`)."""
         self.ledger._give_back(self._release_item())
-
-    def unlift(self) -> bool:
-        """Move a reservation granted as Studio for a lifted ask back to the class it was asked
-        as (`lifted_from`), its bytes and its holder with it, when they
-        fit that class now alongside its other reservations (`ByteLedger.reserve`'s `lift`), and return
-        whether it has its class's bytes now. One that does not fit keeps Studio's bytes
-        and its work runs on: nothing is taken from a running holder. A reservation never
-        lifted, or released, answers true and changes nothing."""
-        return self.ledger._unlift(self)
 
     def shrink_to(self, kept: int) -> None:
         """Keep `kept` reserved bytes and return the rest immediately, granting
@@ -747,31 +728,7 @@ class ByteLedger:
             ask=waiter.ask,
             caller=waiter.caller,
             exclusive=waiter.exclusive,
-            lifted_from=waiter.lifted_from,
         )
-
-    def _unlift(self, reservation: Reservation) -> bool:
-        """`Reservation.unlift`: move `reservation`'s bytes and holder from Studio back to the
-        class it was asked as when they fit there as a grant of that class would
-        (`_bytes_fit`, the holders other than Studio's). The move frees no byte."""
-        with self._section():
-            own = reservation.lifted_from
-            if own is None or reservation._released:
-                return True
-            held = reservation.ask
-            self._held[CallerClass.studio] -= held
-            fits = self._bytes_fit(held, own) and (
-                reservation._handed is not None
-                or self._non_studio_holders < self._non_studio_holder_cap
-            )
-            if not fits:
-                self._held[CallerClass.studio] += held
-                return False
-            self._held[own] += held
-            if reservation._handed is None:
-                self._non_studio_holders += 1
-            reservation.caller, reservation.lifted_from = own, None
-            return True
 
     def try_reserve(self, ask: int, *, caller: CallerClass) -> Reservation | None:
         """Reserve `ask` bytes without waiting, only while no ask is queued, and return the
@@ -796,7 +753,6 @@ class ByteLedger:
         caller: CallerClass,
         timeout: float | None,
         keep_waiting: Callable[[], bool] | None = None,
-        lift: Callable[[], bool] | None = None,
         poll_seconds: float = 0.1,
     ) -> Reservation | None:
         """Reserve `ask` bytes for `caller`, waiting in arrival order up to `timeout` seconds
@@ -807,11 +763,7 @@ class ByteLedger:
 
         `keep_waiting` is asked before the wait and every `poll_seconds` of it, outside the
         ledger's lock, since it may read a store or take another lock. A false answer ends the
-        wait with nothing reserved. `lift` is asked before the ask is queued and every
-        `poll_seconds` of the wait, after `keep_waiting`. A true answer moves the waiting ask to
-        the Studio class in its place in the queue and a false one moves it back to `caller`
-        (`_set_lift`), so the reservation is charged to Studio when `lift` answered true at the
-        last look before the grant. With neither, the wait looks at nothing until its deadline.
+        wait with nothing reserved. Without it, the wait looks at nothing until its deadline.
 
         Raises:
             AskAboveCap: `ask` is above `caller`'s class's cap.
@@ -824,9 +776,6 @@ class ByteLedger:
         waiter = self._waiter(ask, caller)
         if keep_waiting is not None and not keep_waiting():
             return None
-        if lift is not None and lift():
-            self._lift_class(waiter, lifted=True)
-        looks = keep_waiting is not None or lift is not None
         ends = None if timeout is None else time.monotonic() + timeout
         with self._section():
             self._queue.append(waiter)
@@ -836,15 +785,13 @@ class ByteLedger:
                 if remaining is not None and remaining <= 0:
                     break
                 wait = remaining
-                if looks:
+                if keep_waiting is not None:
                     wait = poll_seconds if remaining is None else min(remaining, poll_seconds)
                 if self._await_grant(waiter, wait):
                     break
                 if keep_waiting is not None and not keep_waiting():
                     self._withdraw(waiter)
                     return None
-                if lift is not None:
-                    self._set_lift(waiter, lifted=lift())
         except BaseException:
             # A raising `keep_waiting` or an interrupted wait does not leave any ask queued and no
             # bytes granted to nobody.
@@ -861,27 +808,6 @@ class ByteLedger:
         except queue.Empty:
             return False
         return True
-
-    def _set_lift(self, waiter: Waiter, *, lifted: bool) -> None:
-        """Move `waiter`, still waiting, to the Studio class in its place in the queue, or back
-        to its class, and grant what that frees as the section ends. Its ask is within its
-        class's cap, so within Studio's, the whole budget. A granted waiter keeps its
-        class."""
-        with self._section():
-            if waiter.granted or lifted is (waiter.lifted_from is not None):
-                return
-            self._lift_class(waiter, lifted=lifted)
-
-    @staticmethod
-    def _lift_class(waiter: Waiter, *, lifted: bool) -> None:
-        """Charge `waiter` to Studio, or back to the class it asked as. Called with the lock
-        or before `waiter` is queued."""
-        if lifted:
-            if waiter.caller is CallerClass.studio:
-                return
-            waiter.lifted_from, waiter.caller = waiter.caller, CallerClass.studio
-        elif waiter.lifted_from is not None:
-            waiter.caller, waiter.lifted_from = waiter.lifted_from, None
 
     def _settle(self, waiter: Waiter) -> bool:
         """Whether `waiter` ends its wait granted. One that was not leaves the queue, and the
