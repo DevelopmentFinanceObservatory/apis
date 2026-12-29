@@ -46,7 +46,9 @@ it or after it:
    A build also compares its source rows with those that an operator named
    (`withheld.refused_rows`) and is refused here when it read one, with the `410` of the version
    taken down (`refuse_withdrawn`). One named since then refuses a build of the same variable
-   (`withheld_rows.set_since`). The head stays, and the next build is due a window later.
+   (`withheld_rows.set_since`). The head stays, and the next build is due a window later. The
+   job a base build fails keeps what the build had read, so that a dataset with no version to
+   serve does not read its source again on each request (`refused_reads.standing_refusal`).
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
@@ -147,6 +149,7 @@ from dfo_apis.datasets.serving.builds.admission import (
     rows_refusal,
 )
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
+from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
@@ -579,6 +582,7 @@ def refuse_withdrawn(
     sources: Sequence[VersionSource],
     inputs: Sequence[str] = (),
     rows: WithheldRows | None = None,
+    read: RefusedRead | None = None,
 ) -> Publication:
     """Refuse `version_id`, withdrawn itself or through one of `inputs`, or read from the source
     `rows` that an operator named, for the attempt of
@@ -586,7 +590,8 @@ def refuse_withdrawn(
     before the build uploads its files. A withdrawal that another build ended since the caller read
     it is read from the history. The version rows are locked after the fence and
     before `_refuse` touches the dataset row, the order `publish_version` takes, since moving
-    the head locks the version row it names through the foreign key. A build at the countries
+    the head locks the version row it names through the foreign key. `read` is what a base build had
+    read, which the failed job keeps. A build at the countries
     fallback keeps a head that has the full list of places in place of refusing."""
     input_ids = sorted(set(inputs) - {version_id})
     with store.transaction(deadline=bounded_deadline(None)) as tx:
@@ -609,6 +614,7 @@ def refuse_withdrawn(
             observation=observation,
             sources=sources,
             refusal=refusal,
+            read=read,
         )
 
 
@@ -631,6 +637,7 @@ def _refuse(
     observation: v2_versions.Observation,
     sources: Sequence[VersionSource],
     refusal: BuildRefusal,
+    read: RefusedRead | None = None,
 ) -> Refused | Published:
     """Fail the job with the problem of `refusal`. A `latest` build refused for the `cv_`'s own
     withdrawal observes the head, and counts as the dataset's check when the head moved
@@ -667,7 +674,13 @@ def _refuse(
             v2_versions.keep_head(tx, dataset_id=dataset_id)
         else:
             _space_withdrawn_head(tx, dataset_id)
-    fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=refusal.problem)
+    fail_job(
+        tx,
+        job_id=job.id,
+        attempt=job.attempt_count,
+        problem=refusal.problem,
+        refused=None if read is None else read.document,
+    )
     return Refused(version_id=version_id, problem=refusal.problem)
 
 

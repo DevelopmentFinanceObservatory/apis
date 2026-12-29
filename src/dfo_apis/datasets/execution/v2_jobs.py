@@ -9,7 +9,9 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 
 `run_build_job` first reads whether the dataset, or one it is derived from, is blocked
 (`admission.build_refusal`). A blocked one fails the job with `410 version_withdrawn`,
-before any graph read, and publication checks it again under the retention lock. It
+before any graph read, and publication checks it again under the retention lock. A dataset with no
+version to serve, whose last build was refused for what it read, fails with that problem and reads
+no source (`refused_reads.standing_refusal`), which also spares a calculation that follows it. It
 then resolves the job's dataset to its definition and requests
 (`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
 to its served definition as a retrieval does (`heads.served_spec`). A version 2 dataset
@@ -202,6 +204,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     keep_after_failure,
 )
 from dfo_apis.datasets.serving.builds.refusals import Refusal
+from dfo_apis.datasets.serving.builds.refused_reads import standing_refusal
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     VersionReads,
@@ -707,8 +710,19 @@ def _run_build(
             # Waits for a mark that is not committed yet, whose time can be before this claim.
             v2_versions.lock_dataset(tx, job.dataset)
         refusal = build_refusal(tx, job.dataset, read_at=job.claimed_at)
-    if refusal is not None:
-        job_store.fail(job.id, attempt=job.attempt_count, problem=refusal.problem)
+        problem = (
+            standing_refusal(
+                tx,
+                job.dataset,
+                mode=job.mode,
+                build_rule=job.build_rule,
+                activation=current_release().activation,
+            )
+            if refusal is None
+            else refusal.problem
+        )
+    if problem is not None:
+        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return
     recorded: v2_versions.Version | None = None
     if job.mode.startswith(REBUILD_MODE_PREFIX):

@@ -58,6 +58,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     NotBlocked,
     NotClosed,
     Reconciled,
+    RowsInForceAgain,
     Takedown,
     TakedownLockTimeout,
     TakedownRefused,
@@ -68,6 +69,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     planned_closure,
     planned_ids,
     reconcile_withdrawn,
+    rows_in_force_again,
     take_down,
     take_down_api,
     unwithdrawn_revocations,
@@ -3009,14 +3011,18 @@ def _plan_takedown(
         with store.transaction() as tx:
             api = takedown_closure.api_versions(tx, closure, linked=dataset_ids)
             closed_now = set(closure) - (set() if again else takedown_causes.closed(tx, closure))
+            to_block = blocked_pairs(tx, closure, api, closed_now=closed_now)
             would_block = (
                 []
                 if source_corrected
-                else dataset_blocks.would_block(
-                    tx,
-                    blocked_pairs(tx, closure, api, closed_now=closed_now),
-                    closed_now=closed_now,
-                )
+                else dataset_blocks.would_block(tx, to_block, closed_now=closed_now)
+            )
+            rows_again = rows_in_force_again(
+                tx,
+                to_block,
+                closed_now=closed_now,
+                source_corrected=source_corrected,
+                reason=next_run.reason,
             )
             pairs = set().union(*(each.pairs for each in api.values()))
             refused_in_v2, found = takedown_closure.standing_versions(tx, api, linked=dataset_ids)
@@ -3114,6 +3120,7 @@ def _plan_takedown(
         **next_run.image.fields,
         versions=closure,
         would_block=would_block,
+        **_rows_again_fields(rows_again),
         would_revoke=sorted(f"{dataset}@{old}" for dataset, old in would_revoke),
         refused_in_v2=refused_in_v2,
         **not_closed.fields,
@@ -3137,8 +3144,9 @@ def _plan_takedown(
 def _block_fields(outcome: Takedown) -> dict[str, object]:
     """`fields` for the takedown's own line: the datasets of the versions it reached that are
     blocked now, under any of their ids, those open because a block was lifted or never needed,
-    the versions whose dataset no row names, for which no block could be set, and the datasets whose
-    earlier block got the names of their content from this run."""
+    the versions whose dataset no row names, for which no block could be set, the datasets whose
+    earlier block got the names of their content from this run, and the named source rows it puts
+    back in force."""
     blocks, blocked = outcome.blocks, outcome.blocked_datasets
     versions = {*outcome.withdrawn, *outcome.already}
     return {
@@ -3146,6 +3154,7 @@ def _block_fields(outcome: Takedown) -> dict[str, object]:
         "open_datasets": sorted({block.dataset_id for block in blocks} - blocked),
         "versions_without_dataset": sorted(versions - {block.version_id for block in blocks}),
         "names_added": list(outcome.names_added),
+        **_rows_again_fields(outcome.rows_again),
         "block_limits": _BLOCK_LIMITS,
     }
 
@@ -3178,6 +3187,35 @@ def rows_left(tx: Transaction, lifted: Collection[DatasetBlock]) -> dict[str, di
         if blocked:
             left[version] = {"rows": stated_rows(rows), "blocked": blocked}
     return left
+
+
+def emit_lock_timeout(exc: TakedownLockTimeout, *, task: str, version: str) -> None:
+    """The failure line of a run of `task` for `version` whose transaction passed its time limit."""
+    emit(
+        "datasets_maintenance_failed",
+        severity="ERROR",
+        task=task,
+        version=version,
+        error=failure_text(exc),
+        waited_on=exc.waited_on,
+        action="the run wrote nothing; repeat this command",
+    )
+
+
+def _rows_again_fields(found: Sequence[RowsInForceAgain]) -> dict[str, object]:
+    """`fields` that name, by the version they were named for, the source rows a takedown puts back
+    in force, with the `datasets` it blocks again for that version and the `reason` the version was
+    taken down for."""
+    return {
+        "rows_in_force_again": {
+            each.version_id: {
+                "datasets": list(each.datasets),
+                "rows": stated_rows(each.rows),
+                "reason": each.reason,
+            }
+            for each in found
+        }
+    }
 
 
 def stated_rows(rows: Collection[WithheldRows]) -> list[dict[str, object]]:
@@ -3419,6 +3457,17 @@ def _take_down_api(
                 if source_corrected or not dry_run
                 else dataset_blocks.would_block(tx, family.blocked, closed_now=closed_now)
             )
+            rows_again = (
+                rows_in_force_again(
+                    tx,
+                    family.blocked,
+                    closed_now=closed_now,
+                    source_corrected=source_corrected,
+                    reason=reason,
+                )
+                if outcome is None
+                else outcome.rows_again
+            )
         withdrawn = overlaps.read_withdrawn(store, artifacts, [family.root])
         cards = _report_old_cards(store, version, family.reached.references())
         shares = _report_shares(
@@ -3491,6 +3540,7 @@ def _take_down_api(
         **not_closed.fields,
         **standing.fields,
         "dataset_ids": _id_effects(family, blocks=not source_corrected),
+        **_rows_again_fields(rows_again),
         **not_covered.fields,
         **cards.fields,
         **shares.fields,
@@ -3942,15 +3992,7 @@ def _take_down(
         with store.transaction() as tx:
             ids = takedown_causes.takedown_ids(tx, version, outcome.ids)
     except TakedownLockTimeout as exc:
-        emit(
-            "datasets_maintenance_failed",
-            severity="ERROR",
-            task="takedown",
-            version=version,
-            error=failure_text(exc),
-            waited_on=exc.waited_on,
-            action="the run wrote nothing; repeat this command",
-        )
+        emit_lock_timeout(exc, task="takedown", version=version)
         return 1
     except TakedownRefused as exc:
         emit(

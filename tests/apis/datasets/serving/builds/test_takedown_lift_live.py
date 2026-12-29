@@ -18,8 +18,9 @@ from dfo_apis.datasets.serving.builds.takedown import (
     take_down_api,
 )
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.stores.database import dataset_blocks, takedown_causes, v2_versions
+from dfo_apis.stores.database import dataset_blocks, takedown_causes, v2_versions, withheld_rows
 from dfo_apis.stores.database.version_id import base_version_id
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from tests.apis.datasets.serving.builds._support import build_deps, register_definition
 from tests.apis.datasets.serving.builds.test_build_live import _sql
 from tests.apis.datasets.serving.builds.test_dataset_block_live import (
@@ -222,13 +223,18 @@ def test_a_second_takedown_closes_and_blocks_as_the_first_did(
     store, buckets, command, lift, family, path, issued
 ):
     """A repeated command is refused, since it can be an old one, and writes nothing. With `again`
-    the version is withdrawn or stays so, its dataset is blocked, and nothing of it is free."""
+    the version is withdrawn or stays so, its dataset is blocked, and nothing of it is free. The
+    rows named for it before the lift are in force again, which both runs say."""
     named = family.root if path == "v2" else f"{family.dataset}@{_OLD}"
     if path == "api":
         _leave_only_api_versions()
     ids = {family.root, *family.same_rows, *family.cuts}
     command(buckets, named)
     first = _standing(store, *ids)
+    version = named.rpartition("@")[2]
+    rows = WithheldRows(version_id=version, stat_var="SV", first_period="2016")
+    with store.transaction() as tx:
+        withheld_rows.replace_rows(tx, version, [rows], set_by="ops")
     lift(family.dataset, "--reissue", named, "--apply")
     if issued:
         assert _end(store, *ids) == {named, *family.cuts}
@@ -246,6 +252,16 @@ def test_a_second_takedown_closes_and_blocks_as_the_first_did(
     )
     assert "--again" in planned["command"]
     _, lines = command(buckets, named, again=True, components=False)
+    done = next(line for line in lines if line["event"] == "datasets_version_taken_down")
+    for line in (planned, done):
+        ((of_version, back),) = line["rows_in_force_again"].items()
+        assert (of_version, back["reason"]) == (version, "licence withdrawn")
+        assert family.dataset in back["datasets"]
+        assert [(row["variable"], row["periods"]) for row in back["rows"]] == [
+            ("SV", ["2016", None])
+        ]
+    with store.transaction() as tx:
+        assert withheld_rows.standing(tx) == {rows}
 
     assert "--again" not in lines[-1]["command"]
     assert _closed(store, *ids) == ids

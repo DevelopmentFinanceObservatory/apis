@@ -60,7 +60,7 @@ the full list of places, and when the build rule 6 asked for fails
 
 A head whose version is withdrawn answers nothing, so a build of it is also due once
 `SCOPE_RETRY` has passed since its build began reading and since the last one that failed
-(`_withdrawn_head_due`), whatever the release and the head's age: a source read live can be
+(`withdrawn_head_due`), whatever the release and the head's age: a source read live can be
 corrected with no new release. A build that finds the withdrawn rows again moves `head_read_at`, and
 one that fails sets `head_kept_at`, so either is the only one of its window.
 
@@ -283,7 +283,7 @@ def check_due(dataset: Dataset, version: Version, *, now: datetime) -> bool:
     )
 
 
-def _withdrawn_head_due(dataset: Dataset, *, now: datetime) -> bool:
+def withdrawn_head_due(dataset: Dataset, *, now: datetime) -> bool:
     """Whether a build of `dataset`, whose latest version is withdrawn and which no block
     refuses, is due: `SCOPE_RETRY` has passed since the build that established the head
     began reading, and since the last build that failed (`Dataset.head_kept_at`)."""
@@ -371,7 +371,7 @@ def judge(
         due = recheck if found.check else None
         return replace(found, due=due, refusal=refusal, problem=refusal.problem)
     waits = reason is None or reason in ANSWERING_REASONS
-    if withdrawal is not None and waits and not _withdrawn_head_due(dataset, now=now):
+    if withdrawal is not None and waits and not withdrawn_head_due(dataset, now=now):
         problem = job_withdrawal_problem(tx, withdrawal, subject=withdrawal.version_id)
         return replace(found, problem=problem)
     return replace(found, due=recheck if readable and reason in AMOUNTS_REASONS else "latest")
@@ -765,4 +765,5 @@ __all__ = [
     "release_moved",
     "serves_excluded_head",
     "stale_reason",
+    "withdrawn_head_due",
 ]

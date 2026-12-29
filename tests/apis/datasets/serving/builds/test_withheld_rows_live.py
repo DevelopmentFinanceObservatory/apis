@@ -8,7 +8,7 @@ import hashlib
 import io
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -20,7 +20,7 @@ from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.versions.storage import version_store
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite
-from dfo_apis.maintenance import cli, withhold_rows
+from dfo_apis.maintenance import cli, upkeep, withhold_rows
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import dataset_blocks, v2_versions, withheld_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
@@ -51,6 +51,7 @@ from tests.apis.datasets.serving.builds.test_dataset_block_live import (
 )
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
+    connect_live,
     live_database,  # noqa: F401 (fixture)
 )
 
@@ -313,9 +314,8 @@ def test_the_command_replaces_the_rows_of_a_blocked_version(store, monkeypatch):
     monkeypatch.setattr(withhold_rows, "shared_pool", lambda: None)
     monkeypatch.setattr(withhold_rows, "close_shared_pool", lambda: None)
     monkeypatch.setattr(withhold_rows, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(
-        withhold_rows, "emit", lambda event, **fields: emitted.append((event, fields))
-    )
+    for module in (withhold_rows, upkeep):
+        monkeypatch.setattr(module, "emit", lambda event, **fields: emitted.append((event, fields)))
 
     def run(*options: str) -> tuple[int, str]:
         status = cli.main(["admin", "withhold-rows", _TAKEN_DOWN, *options, "--by", "Ada"])
@@ -336,6 +336,20 @@ def test_the_command_replaces_the_rows_of_a_blocked_version(store, monkeypatch):
     with store.transaction() as tx:
         assert withheld_rows.standing(tx) == withheld_rows.of_version(tx, _TAKEN_DOWN)
     assert [each["periods"] for each in emitted[-1][1]["replaces"]] == [["2015", "2015"]]
+    # A publication that has not ended holds the lock.
+    monkeypatch.setattr(withhold_rows, "TAKEDOWN_TIME_LIMIT", timedelta(milliseconds=200))
+    holder = connect_live()
+    try:
+        holder.cursor().execute(
+            f"SELECT pg_advisory_xact_lock_shared({v2_versions._RETENTION_KEY})"
+        )
+        assert run("--clear", "--apply") == (1, "datasets_maintenance_failed")
+    finally:
+        holder.rollback()
+        holder.close()
+    assert emitted[-1][1]["waited_on"] == "the retention lock"
+    assert stored() == [("SV", "2016", "Ada")]
+    monkeypatch.setattr(withhold_rows, "TAKEDOWN_TIME_LIMIT", timedelta(seconds=25))
     assert run("--clear", "--apply") == (0, "datasets_rows_withheld")
     assert stored() == []
 

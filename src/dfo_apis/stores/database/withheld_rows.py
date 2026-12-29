@@ -12,10 +12,10 @@ Every function runs inside a caller's `Transaction`."""
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping
+from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Any, cast
+from typing import Any
 
 from dfo_apis.stores.database.store import Transaction
 
@@ -34,6 +34,17 @@ class WithheldRows:
     nodes: frozenset[str] = frozenset()
     first_period: str | None = None
     last_period: str | None = None
+
+    @classmethod
+    def of(cls, stored: Mapping[str, Any]) -> WithheldRows:
+        """The rows of a table row or of a `document`."""
+        fields: dict[str, Any] = {**stored, "nodes": frozenset(stored["nodes"])}
+        return cls(**fields)
+
+    @property
+    def document(self) -> dict[str, object]:
+        """These rows as JSON holds them."""
+        return {**asdict(self), "nodes": sorted(self.nodes)}
 
     def __post_init__(self) -> None:
         for period in (self.first_period, self.last_period):
@@ -142,10 +153,7 @@ def _read(tx: Transaction, where: str, param: object) -> frozenset[WithheldRows]
         f"FROM datasets.withheld_rows w WHERE {where}",
         (param,),
     )
-    return frozenset(
-        WithheldRows(**cast("dict[str, Any]", {**row, "nodes": frozenset(row["nodes"])}))
-        for row in cast("list[dict[str, Any]]", rows)
-    )
+    return frozenset(WithheldRows.of(row) for row in rows)
 
 
 __all__ = [

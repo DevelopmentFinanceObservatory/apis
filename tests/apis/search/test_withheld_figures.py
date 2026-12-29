@@ -10,6 +10,7 @@ import re
 from collections import Counter
 from collections.abc import AsyncGenerator, Collection, Iterable, Iterator
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, TypeAliasType, cast, get_args
 
@@ -1448,6 +1449,24 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
             rows = [row for entry in event.sources or () for row in entry.sources]
             assert {(row.years, row.series) for row in rows} <= {(None, None)}
 
+
+def test_a_stream_whose_preview_has_a_named_row_states_no_figure_in_any_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The preview comes last, and the answer before it is withheld as a buffered one is."""
+    dac2a.patched_coverage(monkeypatch, dac2a.HELD)
+    graph, sdmx = dac2a.materialise()
+    request = dac2a.SCENARIOS["H1"]()
+    events = offline_events(
+        request.model_copy(update={"response_options": ResolveOptions(include_observations=True)}),
+        graph=dac2a.graph_with_parties(),
+        llm=dac2a.ScriptedLLM(dac2a.VARIABLE),
+        sdmx=dac2a.fake_sdmx(),
+        materialise_graph=graph,
+        materialise_sdmx=sdmx,
+        stream_slot_options=True,
+    )
+    (answered,) = [e for e in events if isinstance(e, ResponseEvent)]
     (preview,) = [e for e in events if isinstance(e, ObservationsEvent)]
     series = preview.observations.series[0]
     row = WithheldRows(
@@ -1456,15 +1475,58 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
         nodes=frozenset(entity.ref for entity in series.entities),
         first_period=series.points[-1].date,
     )
-    reader = _Reader((), rows=[row])
-    named = asyncio.run(through())
-    assert [a is b for a, b in zip(named, events, strict=True)] == [
-        e is not preview for e in events
-    ]
-    (left,) = [e for e in named if isinstance(e, ObservationsEvent)]
-    assert (left.observations.series, left.headline) == ([], None)
-    assert left.observations.omitted is not None
-    assert left.observations.omitted.reason == "observations_withdrawn"
+
+    async def through(rows: WithheldRows, *, asked: bool = True) -> tuple[list[Event], int]:
+        """What is sent, and how many events were read when the response went out."""
+        read: list[Event] = []
+
+        async def reading() -> AsyncGenerator[Event]:
+            for event in events:
+                read.append(event)
+                yield event
+
+        sent, at_response = [], 0
+        stream = withholding(reading(), _Reader((), rows=[rows]), previews_asked=asked)
+        async for event in stream:
+            sent.append(event)
+            if isinstance(event, ResponseEvent):
+                at_response = len(read)
+        return sent, at_response
+
+    sent, at_response = asyncio.run(through(row))
+
+    # The same answer with the preview embedded, as a buffered request gets it.
+    (part,) = answered.response.parts
+    assert isinstance(part, DefinitePart)
+    resolved = part.spec.resolved.model_copy(update={"observations": preview.observations})
+    spec = part.spec.model_copy(update={"resolved": resolved})
+    embedded = answered.response.model_copy(
+        update={"parts": [part.model_copy(update={"spec": spec})]}
+    )
+    (shown,) = [e.response for e in sent if isinstance(e, ResponseEvent)]
+    assert shown == withhold(embedded, frozenset(), rows=frozenset({row})).shown
+    assert [e.kind for e in sent] == [e.kind for e in events]
+    asked = {"2019", "2021"}
+    assert _digits(_stated(shown.parts[0])) <= asked
+    for event in sent:
+        if isinstance(event, SentenceEvent):
+            assert _digits("".join(token.text for token in event.sentence_plan)) <= asked
+        elif isinstance(event, EntityOptionsEvent | SlotOptionsEvent):
+            assert {(o.served_rows, o.member_count) for o in event.options} <= {(None, None)}
+        elif isinstance(event, ObservationsEvent):
+            assert (event.observations.series, event.headline) == ([], None)
+
+    # A response waits for its preview only where that one can have the row.
+    response_first = events.index(answered) + 1
+    assert at_response > response_first
+    for rows, previews in ((replace(row, stat_var="another"), True), (row, False)):
+        sent, at_response = asyncio.run(through(rows, asked=previews))
+        assert at_response == response_first
+        assert [e.kind for e in sent] == [e.kind for e in events]
+    # One read back from a cache does not state its variables, so it waits.
+    cached = type(answered.response).model_validate_json(answered.response.model_dump_json())
+    events[response_first - 1] = ResponseEvent(response=cached)
+    assert asyncio.run(through(replace(row, stat_var="another")))[1] > response_first
 
 
 def test_a_stream_that_names_no_withdrawn_dataset_passes_unchanged(

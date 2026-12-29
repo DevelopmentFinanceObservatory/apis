@@ -9,7 +9,12 @@ from dataclasses import replace
 from typing import cast
 
 from dfo_apis.datasets.frames.groupby import bare_dcid
-from dfo_apis.maintenance.upkeep import stated_rows
+from dfo_apis.datasets.serving.builds.takedown import (
+    TAKEDOWN_TIME_LIMIT,
+    TakedownLockTimeout,
+    limited_transaction,
+)
+from dfo_apis.maintenance.upkeep import emit_lock_timeout, stated_rows
 from dfo_apis.stores.database import dataset_blocks, v2_versions, withheld_rows
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -69,11 +74,18 @@ def withhold_rows_command(
     (`composites.can_be_from`), with a `WARNING`. The graph release that serves tells which
     tables a declared dataset is made of; `release_unread` has the error when it cannot be read.
     A version with no block that stands writes one `datasets_maintenance_failed` line and
-    exits 1, since its rows would refuse nothing."""
+    exits 1, since its rows would refuse nothing. So does a run whose transaction takes longer than
+    `takedown.TAKEDOWN_TIME_LIMIT`, its wait for the retention lock included, with the lock in
+    `waited_on` (`takedown.limited_transaction`)."""
     named = {replace(each, version_id=version) for each in rows}
     store = LiveDatasetStore(connections=shared_pool())
     try:
-        with store.transaction() as tx:
+        with limited_transaction(
+            store,
+            ["the retention lock"],
+            run=f"naming the rows of {version}",
+            time_limit=TAKEDOWN_TIME_LIMIT,
+        ) as tx:
             v2_versions.lock_retention(tx, exclusive=apply)
             block = dataset_blocks.block_of_version(tx, version)
             standing = block is not None and block.lifted_at is None
@@ -82,6 +94,9 @@ def withhold_rows_command(
             traces = [trace for _, trace in v2_versions.recorded_traces(tx, pairs)]
             if apply and (standing or clear):
                 withheld_rows.replace_rows(tx, version, named, set_by=by)
+    except TakedownLockTimeout as exc:
+        emit_lock_timeout(exc, task="withhold-rows", version=version)
+        return 1
     finally:
         close_shared_pool()
     if not standing and not clear:

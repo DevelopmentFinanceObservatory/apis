@@ -287,6 +287,34 @@ def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig)
     assert taken_down in refused.json()["detail"]
 
 
+def test_a_calculation_reads_the_source_of_a_refused_input_once(rig, monkeypatch):
+    """The input has no version, since its own build reads a named row."""
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    taken_down = "cv_" + "7" * 32
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        "spec_" + "7" * 32,
+        taken_down,
+    )
+    _withhold(rig, taken_down, _STAT_VAR)
+    reads: list[str] = []
+    build = v2_jobs.build_and_publish
+    monkeypatch.setattr(
+        v2_jobs,
+        "build_and_publish",
+        lambda **given: reads.append(given["job"].dataset) or build(**given),
+    )
+
+    refused = [_build(rig, following) for _ in range(2)]
+
+    assert [(each.status_code, each.json()["code"]) for each in refused] == [
+        (410, "version_withdrawn")
+    ] * 2
+    assert reads == [base]
+
+
 def _withhold(rig, version_id: str, variable: str, **parts: str) -> None:
     value = ";".join([f"variable={variable}", *(f"{name}={each}" for name, each in parts.items())])
     rows = replace(named_rows(value), version_id=version_id)

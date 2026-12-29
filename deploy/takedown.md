@@ -372,7 +372,7 @@ Write each as one word, with `=`, since the job refuses a line in which the same
 
 Read `rows` on the `datasets_rows_withhold_planned` line. A name in `variables_not_read` or `sources_not_read` is not in the version you took down, so look for a spelling mistake. If `release_unread` is on the line, the run could not read which tables a source is made of, and can list a right name in `sources_not_read`. Then run the same command with `--apply` at the end. The line `datasets_rows_withheld` confirms it.
 
-The rows count while the version's block stands, and [lifting the block](#lift-the-block) ends them. `--clear` in place of the `--rows=` words removes them. The command exits 1 when no block of the version stands, as after a takedown with `--source-corrected`. Then name no rows, since the source is right.
+The rows count while the version's block stands, and [lifting the block](#lift-the-block) ends them. `--clear` in place of the `--rows=` words removes them. The command exits 1 when no block of the version stands, as after a takedown with `--source-corrected`. Then name no rows, since the source is right. It also exits 1 when it waited 25 seconds for another job: its line has `waited_on`, and nothing was written, so run it again.
 
 A question can have published the row between your takedown and this command. If step 5 ended with `exit 0`, run the takedown command of step 5 once more, so that it looks for such a version. If it ends with `exit 0` again, go to step 9. In every other case go on with step 7: the repeat in step 8 finds it.
 
@@ -383,7 +383,7 @@ The rows are compared as the source publishes them, which has these limits:
 - A calculation from a version whose rows are no longer stored is refused while a row of its variable and source is named, since the rows cannot be compared.
 - Versions already stored stay public. Take down each one that has the figure, as in [step 7](#7-read-the-versions-that-the-run-lists).
 - `admin migrate-pins` and `admin backfill-cited-frames` compare no rows. They can copy an old `/api` table that has the row to a `/v2` address, unless its dataset has a block. That table was public on `/api` before. Until the block is lifted, take down each table with the row before you run either command.
-- Search shows no preview that has one of the rows, within 30 seconds of the command. A preview that stops short of the row stays, and the build of its question is refused.
+- Search shows no preview that has one of the rows, and no figure in the answer beside it, within 30 seconds of the command. A preview that stops short of the row stays, with its answer, and the build of its question is refused.
 
 ### 7. Read the versions that the run lists
 
@@ -652,7 +652,7 @@ A version comes back under its old id in two steps: you free the id, and then a 
 
 A version that was cut or made from the one you took down is in `freed` without being named. A build can still refuse it with a 410 when it cannot tell which table its rows were cut from. Name it with `--reissue` if its rows are right. If the 410 stays, name every id in `stays_closed` with the rows it was cut from too: those rows can be closed under several ids. Naming them says that they are right, so it frees each selection of them as well, now and later. `--reissue` also works after the blocks are lifted.
 
-If a freed version must stay closed, or one that came back must go again, add `--again` to the takedown command. Without it a run that names the version refuses, so that an old command from a log cannot close it by accident. A run that names another version leaves this one as it is, names it in `not_closed`, and ends with [exit 4](#read-each-version-that-is-not-closed).
+If a freed version must stay closed, or one that came back must go again, add `--again` to the takedown command. Without it a run that names the version refuses, so that an old command from a log cannot close it by accident. It also puts the [rows you named](#6-name-the-wrong-rows) for that version back in force. `rows_in_force_again` has them, in the dry run too: if they are right in the source now, [clear them](#6-name-the-wrong-rows) after the run. A run that names another version leaves this one as it is, names it in `not_closed`, and ends with [exit 4](#read-each-version-that-is-not-closed).
 
 | | After the lift and the build |
 | --- | --- |

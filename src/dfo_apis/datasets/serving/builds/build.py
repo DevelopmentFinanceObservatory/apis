@@ -117,6 +117,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     publish_version,
     refuse_withdrawn,
 )
+from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.wrong_figures import (
     FiguresKnownWrong,
@@ -379,6 +380,14 @@ def build_and_publish(
                 *built.uncut_versions,
             ],
             rows=built.rows,
+            read=RefusedRead(
+                version_id=built.version_id,
+                uncut=built.uncut_versions,
+                knows_source=built.knows_source,
+                rows=built.rows,
+                activation=release.activation,
+                read_at=read_at,
+            ),
         )
     # Read after the last heartbeat, so a release that flips while it writes reaches the
     # publication's revision comparison.
@@ -419,12 +428,13 @@ def build_charge(
 class _Withdrawn:
     """A build whose `cv_` is withdrawn: it uploads nothing and publication refuses it.
     `scope_unsettled` and `uncut_versions` are `BuiltVersion`'s. `rows` are source rows it read
-    that an operator named, where those refuse it."""
+    that an operator named, where those refuse it. `knows_source` is `takedown_causes.Build`'s."""
 
     version_id: str
     sources: tuple[VersionSource, ...]
     scope_unsettled: bool
     uncut_versions: tuple[str, ...] = ()
+    knows_source: bool = False
     rows: WithheldRows | None = None
 
 
@@ -520,6 +530,7 @@ def _build_version(
             sources=sources,
             scope_unsettled=result.dependencies.scope_unsettled,
             uncut_versions=() if withdrawn is None else uncut_versions,
+            knows_source=build.knows_source,
         )
     left_out_refs = _left_out_refs(left_out or ())
     late = {

@@ -173,7 +173,9 @@ line, with the commands that close them, and exits 4 until `--accept-standing` n
 that is public already, that holds the rows of the version, or that a lift freed.
 `not_closed_accepted` gives the option that accepted each. A run that names a version freed by a lift or
 issued again is refused unless `--again` is given, and then closes it and blocks its dataset as a
-first run does. `/api` quotes
+first run does. That puts the source rows named for the version before back in force:
+`rows_in_force_again` has, by version, those `rows`, the `datasets` blocked again, and the `reason`
+the version was taken down for. The dry run has it too. `/api` quotes
 the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in
 `reason_is_public`.
 
@@ -232,7 +234,9 @@ lift-block` ends it. A run replaces all the rows named for the version before, a
 none. Its `datasets_rows_withheld` line, or `datasets_rows_withhold_planned` without `--apply`, has
 `variables_not_read` and `sources_not_read`, those the version's own record does not name, and
 `release_unread` when the graph release that tells the tables of a declared dataset could not be
-read. A version with no block that stands exits 1.
+read. A version with no block that stands exits 1. So does a run that takes longer than the 25
+seconds a takedown has by default, its wait for the lock included: it wrote nothing, and its line
+has the lock in `waited_on`.
 
 `admin list-excluded-versions` runs by hand, once an exclusion of the origin registry is deployed
 and before the takedowns (`dfo_apis.maintenance.excluded_versions`). It writes nothing to a store
@@ -1601,7 +1605,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--again",
         action="store_true",
         help="take down a version that a lift freed or a build issued again since an earlier "
-        "takedown; without this the run refuses one",
+        "takedown, and put the rows named for it back in force; without this the run refuses one",
     )
     takedown.add_argument(
         "--time-limit",

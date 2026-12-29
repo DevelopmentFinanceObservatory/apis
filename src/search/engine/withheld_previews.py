@@ -11,6 +11,8 @@ from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
+from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
+from dfo_apis.search.models.spec.spec import ResolvedSpec
 from dfo_data_tools.indexes.code_index.model.composites import can_be_from
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
@@ -24,6 +26,18 @@ def shows_one(observations: SpecObservations | None, rows: Collection[WithheldRo
     if not rows or observations is None:
         return False
     return any(_is_of(series, each) for series in observations.series for each in rows)
+
+
+def could_show_one(resolved: ResolvedSpec, rows: Collection[WithheldRows]) -> bool:
+    """Whether a preview of `resolved` that is still to come can have one of `rows`: the Spec serves
+    a variable of theirs, or was read back from its wire form, which does not state its variables."""
+    if not rows:
+        return False
+    try:
+        served = {_bare(member.ref.ref) for member in resolved.members}
+    except MembersNotStated:
+        return True
+    return any(row.stat_var in served for row in rows)
 
 
 def _is_of(series: ObservationSeries, row: WithheldRows) -> bool:
@@ -46,4 +60,4 @@ def _bare(ref: str) -> str:
     return ref.removeprefix("dcid:")
 
 
-__all__ = ["shows_one"]
+__all__ = ["could_show_one", "shows_one"]
