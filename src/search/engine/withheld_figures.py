@@ -16,10 +16,12 @@ says why in `resolved.observations.omitted`, and has the `Warning` of the same c
 A dataset outside the set can still preview a wrong source row that an operator named
 (`admin withhold-rows`), since the row is in every dataset over its place and year. Its build is
 refused, so a Spec whose preview has such a row (`withheld_previews.shows_one`) is shown without
-figures too, with `observations_withdrawn`. A stream sends the preview after the answer, so where a
-preview can have such a row (`withheld_previews.could_show_one`) `withholding` keeps the answer back
-until the preview is read, and one decision holds for both. A preview that never comes, or whose read
-failed, compared nothing, so the Spec has no figures and `withdrawal_check_failed`.
+figures too, with `observations_withdrawn`. Every other Spec that can have such a row
+(`withheld_previews.could_show_one`) keeps its figures only by a preview that lost no read. One with
+no preview, such as a candidate or a near match, or whose preview never comes or lost a read, has
+`withdrawal_check_failed`. A preview that a limit cut short or left out lost no read. `_reason`
+decides this for each Spec of a response. A stream sends a preview after the answer, so
+`withholding` keeps the answer back until the preview is read, and one decision holds for both.
 
 A part that keeps its figures can name another dataset beside them: a source with its years, a
 measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
@@ -113,7 +115,6 @@ from search.engine.withheld_fields import (
 from search.engine.withheld_options import MENU_EVENTS, Content, OptionAxis, Picks, states_figures
 from search.engine.withheld_previews import (
     could_show_one,
-    named_variables,
     read_failed,
     shows_one,
 )
@@ -128,7 +129,7 @@ _MESSAGES: Final[Mapping[ObservationsOmissionReason, str]] = {
     ),
     WITHDRAWAL_CHECK_FAILED: (
         "We could not check whether this data has been withdrawn, so its figures are left out. "
-        "Try again in a minute."
+        "Ask for this data on its own with a preview, or try again in a minute."
     ),
 }
 
@@ -144,18 +145,22 @@ _OPTIONS_FAULT: Final = (
 _LIST_WITHDRAWN: Final = (
     "The published figures of this dataset are withdrawn, so this list shows none of them."
 )
+_LIST_UNCHECKED: Final = (
+    "We could not check whether this data has been withdrawn, so this list shows none of its "
+    "figures. Try again in a minute."
+)
 _LIST_FAULT: Final = (
     "Some options are shown without their rows and years because of a fault on our side."
 )
-"""The two texts of a list of options, which has no answer beside it."""
+"""The three texts of a list of options, which has no answer beside it."""
 
 
 type Reasons = Mapping[str, ObservationsOmissionReason]
 
 type Rows = frozenset[WithheldRows]
 type Previews = Mapping[str, SpecObservations | None]
-"""The previews a stream read for an answer that does not embed them, by `spec_id`, `None` for one
-that was due and never came."""
+"""The previews read for the Specs of an answer that do not embed one, by `spec_id`, `None` for one
+that was due on a stream and never came."""
 
 _NO_ROWS: Final[Rows] = frozenset()
 _NO_PREVIEWS: Final[Previews] = {}
@@ -191,16 +196,16 @@ def _reason(
     rows: Rows,
     previews: Previews,
 ) -> ObservationsOmissionReason | None:
-    """Why `spec` is shown without figures, and None where it keeps them."""
+    """Why `spec` is shown without figures, and None where it keeps them. With no row named,
+    neither its preview nor its variables are read."""
     if withdrawn is None:
         return WITHDRAWAL_CHECK_FAILED
-    preview = previews.get(spec.spec_id, spec.resolved.observations)
+    preview = spec.resolved.observations
+    if preview is None:
+        preview = previews.get(spec.spec_id)
     if shows_one(preview, rows):
         return OBSERVATIONS_WITHDRAWN
-    if preview is None:
-        unchecked = spec.spec_id in previews
-    else:
-        unchecked = read_failed(preview) and could_show_one(spec.resolved, rows)
+    unchecked = could_show_one(spec.resolved, rows) and (preview is None or read_failed(preview))
     if withdrawn:
         names = picks.names_of(spec)
         if not withdrawn.isdisjoint({spec.spec_id, *names}):
@@ -604,21 +609,6 @@ def _unchecked_refusal(part: NoDataPart) -> Withheld[Part]:
     return Withheld(shown, {}, frozenset({0}))
 
 
-def uncompared(parts: Sequence[Part], rows: Rows, compared: Sequence[str]) -> Previews:
-    """The previews missing from `parts`, answers that read one for the variables `compared` alone
-    where they leave the unshown out (`AnswerProfile.compared_variables`). There are some only where
-    `rows` has a variable named since."""
-    if set(named_variables(rows)) <= set(compared):
-        return _NO_PREVIEWS
-    return {
-        part.spec.spec_id: None
-        for part in parts
-        if isinstance(part, DefinitePart)
-        and part.spec.resolved.observations is None
-        and could_show_one(part.spec.resolved, rows)
-    }
-
-
 def withhold(
     response: ResolveResponse,
     withdrawn: frozenset[str] | None,
@@ -635,6 +625,15 @@ def withhold(
             return withhold(response, withdrawn, picks, rows=rows, previews=previews)
     if not isinstance(response, Resolution):
         return Withheld(response, {}, frozenset())
+    if rows:
+        # A Spec can answer one part and be a candidate of another, which embeds no preview. A
+        # stream has the preview by its id, and so does this.
+        embedded = {
+            spec.spec_id: spec.resolved.observations
+            for spec in iter_response_specs(response.parts)
+            if spec.resolved.observations is not None
+        }
+        previews = {**embedded, **previews}
     outcomes = [
         withhold_part(part, withdrawn, picks, rows=rows, previews=previews)
         for part in response.parts
@@ -768,7 +767,7 @@ def withhold_options(
             else None
         )
         if reason is not None:
-            message = _LIST_WITHDRAWN if reason == OBSERVATIONS_WITHDRAWN else None
+            message = _LIST_WITHDRAWN if reason == OBSERVATIONS_WITHDRAWN else _LIST_UNCHECKED
             return WithheldOptions(bare, True, [_omission_warning(reason, spec_id, message)])
         fault = _options_fault(_LIST_FAULT)
         if not names or spec_id is None:
@@ -938,9 +937,9 @@ async def withholding(
     While an operator has named wrong source rows, a response whose preview can have one waits for
     that preview, and the events in between with it, since the counts, the years and the sentence
     it states are of the same rows. No other response waits, and none does where the request asked
-    for no preview (`previews_asked`). A Spec whose preview does not come is shown without figures. An
-    error in that wait, or the cancellation by the hard deadline, is raised once the response and
-    those events are sent."""
+    for no preview (`previews_asked`). A Spec that can have such a row and whose preview does not
+    come is shown without figures. An error in that wait, or the cancellation by the hard deadline,
+    is raised once the response and those events are sent."""
     datasets.begin()
     held: list[SentenceEvent] = []
     answer: Withheld[ResolveResponse] | None = None
@@ -997,7 +996,6 @@ __all__ = [
     "log_failure",
     "off_the_loop",
     "states_figures",
-    "uncompared",
     "withheld_observations",
     "withhold",
     "withhold_options",

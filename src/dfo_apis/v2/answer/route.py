@@ -513,7 +513,6 @@ async def _engine_answer(
                         expanded,
                         withdrawn,
                         rows=deps.withdrawn_datasets.rows(),
-                        compared=compared,
                     ),
                     withdrawn,
                 )

@@ -19,6 +19,7 @@ import pytest
 from pydantic import BaseModel
 
 from dfo_apis.search.families.dataset_content import lookup_names
+from dfo_apis.search.models.outcomes import NoData
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.request import (
     ParsedInput,
@@ -47,11 +48,11 @@ from dfo_apis.search.models.spec.scope import (
     SideBinding,
     SlotBinding,
 )
-from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.spec.spec import NearestRealSpec, Relaxation, Spec
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.grammar import GraphRef, SlotValue, TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityBindingAbsent
-from dfo_apis.search.models.terms.vocab import DepartureCode
+from dfo_apis.search.models.terms.vocab import DepartureCode, NoDataGate
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.axes.provider_options import basis_conflicts, scope_option
 from dfo_apis.search.scope.compile import Compiled
@@ -978,6 +979,166 @@ def _answer_of(part: Part) -> Resolution:
     return _recorded("crs-001").model_copy(update={"parts": [part]})
 
 
+def _serving(spec: Spec, variable: str | None, preview: SpecObservations | None = None) -> Spec:
+    """`spec` serving `variable`, or not saying what it serves, with `preview`."""
+    resolved = spec.resolved.model_copy(update={"observations": preview})
+    served = None if variable is None else frozenset({variable})
+    return spec.model_copy(update={"resolved": resolved.stating_served_variables(served)})
+
+
+def _unnamed() -> Spec:
+    """A Spec of a variable that no row names."""
+    (part,) = _recorded("weo-005").parts
+    assert isinstance(part, CandidatesPart)
+    return _serving(part.candidates.specs[1], "sv/other")
+
+
+def _candidates_of(spec: Spec) -> Part:
+    (part,) = _recorded("weo-005").parts
+    assert isinstance(part, CandidatesPart)
+    held = part.candidates.model_copy(update={"specs": [spec, _unnamed()]})
+    return part.model_copy(update={"candidates": held})
+
+
+def _refusal(gate: NoDataGate, **near: object) -> Part:
+    return NoDataPart(
+        status="no_data",
+        variable_text="v",
+        no_data=NoData(reason="no_observations", gate=gate, message="No data.", **cast(Any, near)),
+    )
+
+
+def _definite(spec: Spec) -> Part:
+    return DefinitePart(status="definite", variable_text="v", spec=spec)
+
+
+def _beside_its_reading(spec: Spec) -> Part:
+    own = _unnamed()
+    resolved = own.resolved.model_copy(update={"equivalent_readings": [spec]})
+    return _definite(own.model_copy(update={"resolved": resolved}))
+
+
+_PLACES: dict[str, Callable[[Spec], Part]] = {
+    "DefinitePart.spec": _definite,
+    "ResolvedSpec.equivalent_readings": _beside_its_reading,
+    "CandidateSet.specs": _candidates_of,
+    "NoData.flagged_match": lambda spec: _refusal(
+        "no_member_has_data_at_place", flagged_match=spec
+    ),
+    "NoData.alternate_match": lambda spec: _refusal(
+        "only_alternate_has_data", alternate_match=spec
+    ),
+    "NoData.nearest_real": lambda spec: _refusal(
+        "no_member_has_data_at_place",
+        flagged_match=_unnamed(),
+        nearest_real=[
+            NearestRealSpec(
+                spec_id=spec.spec_id,
+                definition=spec.definition,
+                resolved=spec.resolved,
+                relaxation=Relaxation(axis="where", dropped_value_dcids=[]),
+            )
+        ],
+    ),
+}
+"""A part that holds a Spec in each field of a part that can."""
+
+
+def test_every_field_that_holds_a_spec_is_one_a_named_row_is_tested_in() -> None:
+    """`iter_response_specs` alone says which Specs are withheld. A field added for a Spec fails
+    here until `_PLACES` has it, and the next test then fails until that function yields it."""
+    unread, seen, holding = list(models_in(Part)), set(), set()
+    while unread:
+        model = unread.pop()
+        if model in seen:
+            continue
+        seen.add(model)
+        for name, info in model.model_fields.items():
+            inner = list(models_in(info.annotation))
+            if any(issubclass(each, Spec) for each in inner):
+                holding.add(f"{model.__name__}.{name}")
+            unread += inner
+    assert holding == _PLACES.keys()
+
+
+_WHOLE = SpecObservations(series=[], total_obs=0, truncated=False)
+
+
+@pytest.mark.parametrize("place", _PLACES)
+@pytest.mark.parametrize(
+    ("variable", "preview", "kept"),
+    [
+        pytest.param("sv/named", None, False, id="not-read"),
+        pytest.param(None, None, False, id="unknown-variables"),
+        pytest.param("sv/named", _WHOLE.stating_lost(True), False, id="lost-a-read"),
+        pytest.param("sv/unrelated", None, True, id="another-variable"),
+        pytest.param("sv/named", _WHOLE, True, id="read-whole"),
+        pytest.param(
+            "sv/named",
+            omitted_observations("observations_preview_too_large", "too large"),
+            True,
+            id="left-out-by-a-limit",
+        ),
+    ],
+)
+def test_a_spec_shows_figures_beside_a_named_row_only_by_a_preview_without_it(
+    place: str, variable: str | None, preview: SpecObservations | None, kept: bool
+) -> None:
+    """Wherever a part holds it, computed or restored from the cache, which keeps no answer that
+    lost a read."""
+    (recorded,) = _recorded("weo-005").parts
+    assert isinstance(recorded, CandidatesPart)
+    spec = _serving(recorded.candidates.specs[0], variable, preview)
+    computed = _answer_of(_PLACES[place](spec))
+    responses: list[ResolveResponse] = [computed]
+    if preview is None or not preview.lost:
+        entry = to_entry(computed)[0]
+        responses.append(
+            from_entry(entry, query=None, extract_skipped=False, start_ms=0, llm_usage=None)
+        )
+    rows = frozenset({WithheldRows(version_id="cv_other", stat_var="sv/named")})
+    for response in responses:
+        answer = withhold(response, frozenset(), rows=rows)
+
+        assert answer.reasons == ({} if kept else {spec.spec_id: "withdrawal_check_failed"})
+        assert (answer.shown is response) == kept
+        assert withhold(response, frozenset()).shown is response
+        if not kept:
+            (shown,) = [
+                each
+                for each in iter_response_specs(answer.shown.parts)
+                if each.spec_id == spec.spec_id
+            ]
+            held = shown.resolved
+            assert (held.headline, held.stat_vars.member_count) == (None, 0)
+            assert held.observations is not None and held.observations.omitted is not None
+            assert held.observations.omitted.reason == "withdrawal_check_failed"
+
+
+@pytest.mark.parametrize("streamed", [False, True], ids=["buffered", "streamed"])
+def test_a_candidate_is_compared_by_the_preview_another_part_reads_of_it(streamed: bool) -> None:
+    """A question of two parts can answer one with a dataset that the other has as a candidate."""
+    (recorded,) = _recorded("weo-005").parts
+    assert isinstance(recorded, CandidatesPart)
+    spec = _serving(recorded.candidates.specs[0], "sv/named")
+    read = _serving(spec, "sv/named", _WHOLE)
+    parts = [_definite(spec if streamed else read), _candidates_of(spec)]
+    response = _recorded("weo-005").model_copy(update={"parts": parts})
+    rows = [WithheldRows(version_id="cv_other", stat_var="sv/named")]
+    events: list[Event] = [
+        ResponseEvent(response=response),
+        *([ObservationsEvent(spec_id=spec.spec_id, observations=_WHOLE)] if streamed else []),
+    ]
+
+    async def through() -> list[Event]:
+        reader = _Reader((), rows=rows)
+        return [event async for event in withholding(_replay(events), reader, previews_asked=True)]
+
+    assert [a is b for a, b in zip(asyncio.run(through()), events, strict=True)] == [
+        True for _ in events
+    ]
+
+
 def test_a_switch_that_moves_a_default_of_another_axis_reads_the_moved_dataset() -> None:
     """The inclusive scope conflicts with the active measure basis, a default, so a switch to
     it compiles with another basis."""
@@ -1622,7 +1783,10 @@ def test_a_stream_whose_preview_has_a_named_row_states_no_figure_in_any_event(
         sent, at_response = asyncio.run(through(rows, asked=previews))
         assert at_response == response_first
         assert [e.kind for e in sent] == [e.kind for e in events]
-    # One read back from a cache does not state its variables, so it waits.
+        # The request that asked for no preview compares nothing, so its answer has no figures.
+        (shown,) = [e.response for e in sent if isinstance(e, ResponseEvent)]
+        assert (_digits(_stated(shown.parts[0])) <= asked) is not previews
+    # One that does not state its variables waits.
     cached = type(answered.response).model_validate_json(answered.response.model_dump_json())
     events[response_first - 1] = ResponseEvent(response=cached)
     assert asyncio.run(through(replace(row, stat_var="another")))[1] > response_first

@@ -34,8 +34,8 @@ def read_failed(observations: SpecObservations) -> bool:
 
 
 def could_show_one(resolved: ResolvedSpec, rows: Collection[WithheldRows]) -> bool:
-    """Whether a preview of `resolved` that is still to come can have one of `rows`: the Spec serves
-    a variable of theirs, or does not state its variables."""
+    """Whether the data of `resolved` can have one of `rows`: the Spec serves a variable of theirs,
+    or does not state its variables."""
     return serves_one(resolved, named_variables(rows))
 
 

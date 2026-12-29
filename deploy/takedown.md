@@ -383,7 +383,7 @@ The rows are compared as the source publishes them, which has these limits:
 - A calculation from a version whose rows are no longer stored is refused while a row of its variable and source is named, since the rows cannot be compared.
 - Versions already stored stay public. Take down each one that has the figure, as in [step 7](#7-read-the-versions-that-the-run-lists).
 - `admin migrate-pins` and `admin backfill-cited-frames` compare no rows. They can copy an old `/api` table that has the row to a `/v2` address, unless its dataset has a block. That table was public on `/api` before. Until the block is lifted, take down each table with the row before you run either command.
-- Search shows no preview that has one of the rows, and no figure in the answer beside it, within 30 seconds of the command. A preview that stops short of the row stays, with its answer, and the build of its question is refused.
+- Within 30 seconds of the command, Search shows no preview that has one of the rows. An answer, suggestion, or candidate that serves the variable shows no count or year from the data either, even for another place, unless its whole preview was read and has none of the rows. A preview that a limit cut short of the row or left out stays, with its answer, and the build of its question is refused. Lists of options, sources, and other measures can still count the row in their rows, series, and years, but show no value. A refusal can still say which years the data covers.
 
 ### 7. Read the versions that the run lists
 

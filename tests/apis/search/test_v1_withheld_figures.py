@@ -151,11 +151,19 @@ def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
         part["spec"]["resolved"] for part in before
     ]
 
-    # A request that asks for no preview has none to compare with a named row, and keeps its figures.
-    named = WithheldRows(
-        version_id="cv_other", stat_var=dac2a.DAC2A_MEMBER, nodes=frozenset(), first_period="2021"
-    )
-    reader._rows = frozenset({named})
-    assert [part["spec"]["resolved"] for part in ask()["parts"]] == [
-        part["spec"]["resolved"] for part in before
-    ]
+    # A request that asks for no preview has none to compare with a named row, so it gets no figure
+    # of the row's variable, which both parts serve.
+    for variable, kept in ((dac2a.DAC2A_MEMBER, False), ("another", True)):
+        named = WithheldRows(version_id="cv_other", stat_var=variable, first_period="2021")
+        reader._rows = frozenset({named})
+        parts = ask()["parts"]
+        omitted = [
+            part["spec"]["resolved"].get("observations", {}).get("omitted") for part in parts
+        ]
+        assert [each and each["reason"] for each in omitted] == (
+            [None, None] if kept else ["withdrawal_check_failed"] * 2
+        )
+        assert [
+            part["spec"]["resolved"] == held["spec"]["resolved"]
+            for part, held in zip(parts, before, strict=True)
+        ] == [kept, kept]

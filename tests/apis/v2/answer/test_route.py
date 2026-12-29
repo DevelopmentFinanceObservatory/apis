@@ -430,6 +430,11 @@ def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its
     known = held != "unchecked"
     response, first, second = _two_definite_parts()
     response = _previewing(response, 1)
+    (own, beside) = response.parts
+    assert isinstance(own, DefinitePart)
+    resolved = own.spec.resolved.stating_served_variables(frozenset({"another"}))
+    own = own.model_copy(update={"spec": own.spec.model_copy(update={"resolved": resolved})})
+    response = response.model_copy(update={"parts": [own, beside]})
     rows = frozenset({_ROW}) if held == "row" else frozenset()
     services = lambda: _services(Definitions(), Ledger())  # noqa: E731
     with _recorded({"main": response}):
