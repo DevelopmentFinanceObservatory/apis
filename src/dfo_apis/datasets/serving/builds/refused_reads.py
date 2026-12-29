@@ -17,7 +17,7 @@ so do a later graph release and a stale mark. A source can change with no new re
 due `staleness.SCOPE_RETRY` after the last refusal in any case, the wait of a withdrawn latest
 version. The refusal of a calculation stands only while a build would read the same versions again: each
 dataset that it follows, and those under them, has the latest version it had, with no build of it due
-(`staleness.judge`).
+(`staleness.judge`), or with one that is refused in turn.
 """
 
 from __future__ import annotations
@@ -82,13 +82,21 @@ class RefusedRead:
         }
 
     def still_refused(
-        self, tx: Transaction, dataset_id: str, *, serving: ServingRelease, now: datetime
+        self,
+        tx: Transaction,
+        dataset_id: str,
+        *,
+        build_rule: str,
+        serving: ServingRelease,
+        now: datetime,
     ) -> bool:
-        """Whether a build of `dataset_id` that begins at `now` under `serving` and reads the same is
-        refused."""
+        """Whether a build of `dataset_id` that begins at `now` under `build_rule` and `serving` and
+        reads the same is refused."""
         if self.rows is not None:
             return self.rows in withheld_rows.refusing(tx, read_at=None) and all(
-                _reads_again(tx, followed, version_id, serving=serving, now=now)
+                _reads_again(
+                    tx, followed, version_id, build_rule=build_rule, serving=serving, now=now
+                )
                 for followed, version_id in self.followed.items()
             )
         refusal = build_refusal(
@@ -130,19 +138,29 @@ def standing_refusal(
                 return None
         elif not _withdrawal_answers(tx, dataset, now=now):
             return None
-    return job.problem if read.still_refused(tx, dataset_id, serving=serving, now=now) else None
+    stands = read.still_refused(tx, dataset_id, build_rule=build_rule, serving=serving, now=now)
+    return job.problem if stands else None
 
 
 def _reads_again(
-    tx: Transaction, dataset_id: str, version_id: str, *, serving: ServingRelease, now: datetime
+    tx: Transaction,
+    dataset_id: str,
+    version_id: str,
+    *,
+    build_rule: str,
+    serving: ServingRelease,
+    now: datetime,
 ) -> bool:
-    """Whether a calculation that follows `dataset_id` would read `version_id` as it stands: it is the
-    latest version, and no build of the dataset is due."""
+    """Whether a calculation that follows `dataset_id` would get nothing but `version_id`: it is the
+    latest version, and no build of the dataset is due, or the one that is due is refused as well."""
     head = v2_versions.get_head(tx, dataset_id)
     if head is None or head.dataset.latest_version != version_id:
         return False
-    judged = judge(tx, head, serving=serving, now=now)
-    return judged.answers and judged.due is None
+    due = judge(tx, head, serving=serving, now=now).due
+    return due is None or (
+        standing_refusal(tx, dataset_id, mode=due, build_rule=build_rule, serving=serving)
+        is not None
+    )
 
 
 def _withdrawal_answers(tx: Transaction, dataset: v2_versions.Dataset, *, now: datetime) -> bool:

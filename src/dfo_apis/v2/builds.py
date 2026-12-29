@@ -39,7 +39,8 @@
    is none to serve once a named row refused its next build. The latest version of a base dataset
    without such a row is given again where only newer data are due, and the next build is due 15
    minutes later (`publication.sound_head`). A calculation refused for a named row answers the `410`,
-   and is built again once an input it follows has another version or is due a build.
+   and is built again once an input it follows has another version, or is due a build
+   that is not refused itself.
    While a source is down, a build that only newer data ask for gives the latest version again, with
    the warning `not_refreshed` (`staleness.not_refreshed`), and the next is due 15 minutes later.
 
