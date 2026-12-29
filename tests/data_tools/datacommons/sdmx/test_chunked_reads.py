@@ -75,11 +75,11 @@ def test_controller_result_returns_a_future_that_completes_at_the_poll_boundary(
         controller.finish(aborted=False)
 
 
-@pytest.mark.parametrize("case", ["head", "later", "stopped", "byte_cap", "late"])
+@pytest.mark.parametrize("case", ["head", "later", "stopped", "bytes", "rows", "late"])
 def test_a_failed_read_is_freed_without_a_garbage_collection(case):
-    """Chunk 0 is the plan head. It fails alone (`head`, `byte_cap`), or chunk 1 fails while
-    chunk 0 is still running (`later`), stops for it (`stopped`), or fails too, after the read
-    has finished (`late`)."""
+    """Chunk 0 is the plan head. It fails alone, passes a cap or not (`head`, `bytes`,
+    `rows`), or chunk 1 fails while chunk 0 is still running (`later`), stops for it
+    (`stopped`), or fails too, after the read has finished (`late`)."""
     client = SdmxClient(
         base_url=BASE_URL,
         transport=httpx.MockTransport(lambda _request: httpx.Response(200)),
@@ -89,8 +89,8 @@ def test_a_failed_read_is_freed_without_a_garbage_collection(case):
     finished = threading.Event()
 
     def fetch(chunk, _slot):
-        if case == "byte_cap":
-            raise SdmxCapExceededError("over", cap_kind="bytes", cap=1, observed=2)
+        if case in {"bytes", "rows"}:
+            raise SdmxCapExceededError("over", cap_kind=case, cap=1, observed=2)
         if case == "head":
             raise RuntimeError("chunk 0 failed")
         if chunk == ("1",):
@@ -107,7 +107,7 @@ def test_a_failed_read_is_freed_without_a_garbage_collection(case):
         controller = ConcurrentChunkRead(
             client._requests, client._total_semaphore, guard, max_workers=2
         )
-        chunks = [("0",)] if case in {"head", "byte_cap"} else [("0",), ("1",)]
+        chunks = [("0",)] if case in {"head", "bytes", "rows"} else [("0",), ("1",)]
         try:
             controller.run(chunks, fetch=fetch, land=lambda _result, landed: landed)
         except (RuntimeError, SdmxCapExceededError):

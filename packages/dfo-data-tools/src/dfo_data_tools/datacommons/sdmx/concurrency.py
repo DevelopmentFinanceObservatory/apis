@@ -338,6 +338,8 @@ class ConcurrentChunkRead:
                 try:
                     result = self.result(future)
                 except SdmxCapExceededError as exc:
+                    if exc.cap_kind != "bytes":
+                        raise
                     # Add bytes from earlier chunks to this worker's byte-cap count.
                     raise rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far) from exc
                 except ReadStoppedError:
