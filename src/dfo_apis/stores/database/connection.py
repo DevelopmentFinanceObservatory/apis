@@ -402,7 +402,7 @@ class ConnectionSettings(BaseConnectionSettings):
     `pool_size` defaults to 10. It is smaller than the threads that can
     borrow: one instance runs a work executor
     (`DatasetsBuildSettings.work_max_concurrency`, 6) beside the threads
-    its routes read on. The default holds because a borrow lasts
+    its routes read on. The default is enough because a borrow lasts
     one read or one write transaction and a borrower that finds the pool
     empty waits: `ConnectionPool.borrow` waits up to 30 seconds for a
     connection, then raises `PoolTimeoutError`, which doors answer as a

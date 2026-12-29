@@ -40,9 +40,9 @@ waits on it (`waiters`), as does a settle of its lapsed lease that fails it
 (`dispatch.claim_and_dispatch_job`, the worker's claim), and the `recover` task's re-dispatch
 of a queued job stays the fallback.
 
-A worker job counts against v1's backlog cap (`DATASETS_OPERATION_BACKLOG_MAX`): its insert takes
-the v1 backlog lock and counts every live row, v1 and v2, and every v2 row, inline ones
-included, is a live row in the counts v1 takes. An inline insert is not refused on the worker
+A worker job counts against the backlog cap (`DATASETS_OPERATION_BACKLOG_MAX`): its insert takes
+the backlog lock and counts every live build, inline ones included (`store.live_at`). A row v1
+left behind takes no place, since nothing runs it. An inline insert is not refused on the worker
 backlog, since it runs in the API. A worker insert for a caller also meets two limits on the
 caller's queued jobs (`CallerQueueFull`), counted under the same lock (`_caller_queue_full`):
 `CALLER_QUEUED_MAX` on those the new build does not wait on, and `CALLER_QUEUED_TOTAL_MAX` on
@@ -52,7 +52,7 @@ count leaves out none. Only an insert meets the caps: a request that joins a liv
 refused by them, and a worker request reads its key again once it has the lock, so one that
 lost the race to a same-key insert joins that job. The hand-off of an inline job to the worker
 (`hand_off`) meets the same caps by the same counts, and fails the job at its attempt when it
-is over one. Jobs started for anonymous callers (`guest_options`) share half of the backlog, counted in builds alone: an
+is over one. Jobs started for anonymous callers (`guest_options`) share half of the backlog: an
 insert or a hand-off of one is refused unless `1 / GUEST_HEADROOM_SHARE` of the places stay
 free. Such a caller's queued jobs also count by its address, whichever subjects they were
 asked under. The caller's limits are the starting caller's, so a job failed at it reads as that
@@ -80,7 +80,7 @@ at all, or whose newest job failed with action `retry` at `JOB_MAX_ATTEMPTS` att
 `FILE_RESTART_BACKOFF` ago (`insert_missing_file_jobs`). Both write a file job only for a
 file its version can make (`v2_versions.can_make`). A file job's
 mode is `file:<cv>`. It has no caller and
-`background` priority, and v1's backlog count leaves it out (`store.live_at`), so it stays out
+`background` priority, and the backlog count leaves it out (`store.live_at`), so it stays out
 of the caller cap, the backlog cap and `foreground_waiting`. The worker claims it,
 renews its lease and fences its writes exactly as a build's, and the recovery of a lapsed or
 lost row is the same.
@@ -1234,24 +1234,21 @@ class LiveJobStore:
         """Raises `OperationBacklogFull` at the cap, under the backlog lock (`_lock_backlog`),
         which the caller has already taken. `already_counted` live rows are the caller's own
         and are left out of the count, each a build. A job of `options` started for an anonymous
-        caller also leaves `1 / GUEST_HEADROOM_SHARE` of the places free of builds. Other live
-        rows, such as the checks v1 queues itself, do not count towards that share."""
+        caller also leaves `1 / GUEST_HEADROOM_SHARE` of the places free."""
         live = live_at(
             _NOW,
             now_minus(UNTRACKED_LEASE.total_seconds()),
             now_minus(self._deadline_seconds),
         )
         row = tx.fetch_one(
-            "SELECT count(*) AS n, count(*) FILTER (WHERE kind = 'build') AS builds "
-            f"FROM datasets.operation, {_CLOCK} WHERE {live}",
+            f"SELECT count(*) AS n FROM datasets.operation, {_CLOCK} WHERE {live}",
             (clock,),
         )
         assert row is not None
         in_flight = cast(int, row["n"]) - already_counted
-        builds = cast(int, row["builds"]) - already_counted
         headroom = self._backlog_max // GUEST_HEADROOM_SHARE
         if in_flight >= self._backlog_max or (
-            started_for_guest(options) and builds + headroom >= self._backlog_max
+            started_for_guest(options) and in_flight + headroom >= self._backlog_max
         ):
             raise OperationBacklogFull(in_flight=in_flight, limit=self._backlog_max)
 

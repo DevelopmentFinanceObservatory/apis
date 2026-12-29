@@ -101,16 +101,13 @@ def _cutoff(seconds: float) -> str:
 
 
 def live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
-    """Rows the backlog counts at `now`: everything in flight except an abandoned row, a v2
-    file job (`jobs.insert_file_jobs`) and a v2 pass job (`jobs.insert_pass_job`). A file job
-    prepares a file of a published version, and a pass job moves live share slots to a
-    published version. Neither takes a caller's place. `IS NOT TRUE` counts a row whose lease
-    columns are NULL."""
+    """Rows the backlog counts at `now`: the builds in flight, except an abandoned one. A file
+    job (`jobs.insert_file_jobs`) prepares a file of a published version, and a pass job
+    (`jobs.insert_pass_job`) moves live share slots to one, so neither takes a caller's place.
+    Nor does a row v1 left behind, which has no `kind` and which nothing runs. `IS NOT TRUE`
+    counts a row whose lease columns are NULL."""
     abandoned = _abandoned_at(now, untracked_cutoff, deadline_cutoff)
-    return (
-        f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE "
-        "AND (kind IS NULL OR kind = 'build'))"
-    )
+    return f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE AND kind = 'build')"
 
 
 # How long a running row with no `claimed_at` stays claimed after its last `updated_at`.

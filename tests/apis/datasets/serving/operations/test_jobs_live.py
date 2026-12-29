@@ -19,11 +19,13 @@ from google.api_core.exceptions import (
     ServiceUnavailable,
 )
 
+from dfo_apis.datasets.serving.operations import dispatch
 from dfo_apis.datasets.serving.operations.dispatch import (
     ENQUEUE_RECOVERY_SECONDS,
     QUEUE_FAILURES_MAX,
     RECOVER_JOBS_BATCH,
     RECOVER_PERIOD,
+    SLOW_CALL_SECONDS,
     WAITERS_PER_RECOVERY,
     RecoveredJobs,
     claim_and_dispatch_job,
@@ -391,7 +393,7 @@ def test_recover_settles_a_lapsed_lease_behind_a_full_batch_of_queue_waiting_job
 ):
     """More than `RECOVER_JOBS_BATCH` jobs waiting in a queue, all older than a lapsed lease,
     leave the lease to be settled in the same run. The run reports its lookups, stops asking a
-    queue after `QUEUE_FAILURES_MAX` fail in a row, and fails when every lookup fails."""
+    queue after `QUEUE_FAILURES_MAX` fail, and fails when every lookup fails."""
     tasks = _LookupFails() if lookup_fails else FakeTaskClient()
     _dispatched_file_jobs(store, jobs, clock, tasks, count=RECOVER_JOBS_BATCH + 1)
     clock.advance(1)
@@ -585,9 +587,17 @@ def test_file_jobs_behind_a_failing_queue_are_undispatched_and_dispatched_by_a_l
     assert recover_jobs(job_store=jobs, task_client=healthy).dispatched == len(restarted)
 
 
-def test_a_success_between_failures_keeps_the_queue_open(store, jobs, clock):
-    """Only failures in a row stop a queue: one whose every other create fails is still called
-    for each lost create."""
+def _lost_creates(store, clock, *, count: int) -> None:
+    with store.transaction() as tx:
+        for i in range(count):
+            insert_file_job(
+                tx, dataset=_DATASET, version_id=f"cv_{i:032x}", kind="xlsx", at=clock()
+            )
+    clock.advance(ENQUEUE_RECOVERY_SECONDS + 1)
+
+
+def test_successes_between_failures_do_not_keep_a_failing_queue_open(store, jobs, clock):
+    """A queue whose every other create fails is stopped at its third failure."""
 
     class _EveryOtherFails(FakeTaskClient):
         calls = 0
@@ -599,17 +609,48 @@ def test_a_success_between_failures_keeps_the_queue_open(store, jobs, clock):
             super().enqueue(**kwargs)
 
     tasks = _EveryOtherFails()
-    count = 4 * QUEUE_FAILURES_MAX
-    with store.transaction() as tx:
-        for i in range(count):
-            insert_file_job(
-                tx, dataset=_DATASET, version_id=f"cv_{i:032x}", kind="xlsx", at=clock()
-            )
-    clock.advance(ENQUEUE_RECOVERY_SECONDS + 1)
+    _lost_creates(store, clock, count=4 * QUEUE_FAILURES_MAX)
 
     run = recover_jobs(job_store=jobs, task_client=tasks)
 
-    assert (tasks.calls, run.dispatched, run.undispatched) == (count, count // 2, count // 2)
+    assert tasks.calls == 2 * QUEUE_FAILURES_MAX - 1
+    assert run.dispatched == QUEUE_FAILURES_MAX - 1
+
+
+@pytest.mark.parametrize(
+    ("seconds", "creates"),
+    [(SLOW_CALL_SECONDS / 2, 3 * QUEUE_FAILURES_MAX), (9.0, QUEUE_FAILURES_MAX)],
+    ids=["quick", "slow"],
+)
+def test_slow_creates_that_succeed_stop_their_queue(
+    store, jobs, clock, monkeypatch, seconds, creates
+):
+    """A create that takes nearly its whole timeout succeeds, so its job is dispatched, and
+    three of them stop the queue as three failures would."""
+    ticks = [0.0]
+    monkeypatch.setattr(dispatch, "monotonic", lambda: ticks[0])
+
+    class _Slow(FakeTaskClient):
+        def enqueue(self, **kwargs) -> None:
+            ticks[0] += seconds
+            super().enqueue(**kwargs)
+
+    tasks = _Slow()
+    _lost_creates(store, clock, count=3 * QUEUE_FAILURES_MAX)
+
+    run = recover_jobs(job_store=jobs, task_client=tasks)
+
+    assert (len(tasks.enqueued), run.dispatched) == (creates, creates)
+
+
+def test_a_recover_run_makes_a_fixed_count_of_calls_to_a_healthy_queue(
+    store, jobs, clock, monkeypatch
+):
+    monkeypatch.setattr(dispatch, "QUEUE_CALLS_MAX", 4)
+    tasks = FakeTaskClient()
+    _lost_creates(store, clock, count=6)
+
+    assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 4
 
 
 def test_a_lost_create_is_dispatched_again_under_the_same_name(jobs, clock):
@@ -757,13 +798,12 @@ def test_a_job_succeeds_with_its_v2_version(jobs, store):
     assert (done.status, done.result_version) == ("succeeded", version_id)
 
 
-def test_a_v1_row_takes_a_backlog_place_and_callers_count_their_queue(store, clock):
+def test_callers_count_their_queue_and_an_inline_build_meets_no_backlog(store, clock):
     capped = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
     _create(capped, inline=False, caller="key_1")
     _create(capped, inline=True, caller="key_1", mode=rebuild_mode("cv_" + "1" * 32))
     with pytest.raises(OperationBacklogFull):
         _create(capped, inline=False, caller="key_1", mode=rebuild_mode("cv_" + "2" * 32))
-    _insert_v1(store, "x", at=clock())
     # An inline build runs in the API, so the worker backlog does not refuse it.
     _create(capped, inline=True, caller="key_1", mode=rebuild_mode("cv_" + "3" * 32))
 
@@ -771,13 +811,16 @@ def test_a_v1_row_takes_a_backlog_place_and_callers_count_their_queue(store, clo
     assert capped.queued_jobs("key_2") == 0
 
 
-def test_v1_operations_and_v2_builds_together_refuse_a_v2_build_at_the_cap(store, clock):
+def test_v1_operations_take_no_backlog_place(store, clock):
+    """Nothing runs a row v1 left behind, so any number of them refuses no build."""
     capped = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
-    _insert_v1(store, "x", at=clock())
-    _insert_v1(store, "y", at=clock())
+    for key in ("x", "y", "z"):
+        _insert_v1(store, key, at=clock())
 
+    _create(capped, inline=False, caller="key_1")
+    _create(capped, inline=False, caller="key_1", mode=rebuild_mode("cv_" + "1" * 32))
     with pytest.raises(OperationBacklogFull):
-        _create(capped, inline=False, caller="key_1")
+        _create(capped, inline=False, caller="key_2", mode=rebuild_mode("cv_" + "2" * 32))
 
 
 def test_abandonment_reads_both_row_kinds_by_their_lease(store, jobs, clock):
@@ -1223,14 +1266,21 @@ def test_a_denied_lookup_redispatches_nothing_and_fails_the_run(
     assert failures == 1
 
 
-def test_a_recovery_dispatches_a_fixed_count_of_the_waiters_of_a_job_it_fails(store, clock):
-    """A settle that fails a job dispatches `WAITERS_PER_RECOVERY` of the jobs waiting on it.
+@pytest.mark.parametrize(
+    ("by_recover", "woken"), [(False, 1), (True, WAITERS_PER_RECOVERY)], ids=["read", "recover"]
+)
+def test_a_recovery_dispatches_a_fixed_count_of_the_waiters_of_a_job_it_fails(
+    store, clock, by_recover, woken
+):
+    """A read's settle that fails a job dispatches one of the jobs waiting on it, so the read
+    waits out one Cloud Tasks call at most. A `recover` run's dispatches `WAITERS_PER_RECOVERY`.
     The rest are lost creates that the next `recover` run dispatches."""
     jobs = LiveJobStore(store=store, now=clock, backlog_max=60, deadline_seconds=_DEADLINE_SECONDS)
     tasks = FakeTaskClient()
     job, _ = _create(jobs, inline=False)
     first = _run_attempt(jobs, clock, job, memory=0.9)
     settled = _recover(first, jobs=jobs, tasks=tasks)
+    second = _run_attempt(jobs, clock, settled, memory=0.9)
     waiting = []
     for i in range(WAITERS_PER_RECOVERY + 5):
         parent, _ = _create(jobs, inline=False, mode=rebuild_mode(f"cv_{i:032x}"))
@@ -1239,13 +1289,14 @@ def test_a_recovery_dispatches_a_fixed_count_of_the_waiters_of_a_job_it_fails(st
         deferred = jobs.defer(parent.id, attempt=claimed.attempt_count, waiting_on=job.id)
         assert deferred is not None
         waiting.append(deferred)
-    second = _run_attempt(jobs, clock, settled, memory=0.9)
     waking = FakeTaskClient()
 
-    failed = _recover(second, jobs=jobs, tasks=waking)
+    if by_recover:
+        assert recover_jobs(job_store=jobs, task_client=waking).failed == 1
+    else:
+        assert _recover(second, jobs=jobs, tasks=waking).status == "failed"
 
-    assert failed.status == "failed"
-    assert len(waking.enqueued) == WAITERS_PER_RECOVERY
+    assert len(waking.enqueued) == woken
     clock.advance(ENQUEUE_RECOVERY_SECONDS + 1)
     recover_jobs(job_store=jobs, task_client=waking)
     assert {job_id for job_id, _ in waking.enqueued} == {waiter.id for waiter in waiting}

@@ -159,10 +159,12 @@ from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import SnapshotReader
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import (
+    TRANSIENT_FRAME_REASONS,
     EditConflict,
     FrameRef,
     FrameStore,
     FrameUnavailable,
+    FrameUnavailableReason,
     ReleaseRegistry,
     RevisionStore,
     VocabularySource,
@@ -901,15 +903,14 @@ async def post_share_snapshot(
         if current.mode == "live":
             caller = resolve_caller(request, deps.caller)
             frames: dict[int, FrameRef] = {}
-            pins: dict[tuple[str, FrameRef], None] = {}
+            pinned: dict[tuple[str, FrameRef], FrameRef] = {}
             for slot in current.slots:
                 if slot.card is None or slot.card.frame is None:
                     continue
                 frame = serving_frame(share=current, slot=slot.slot, card=slot.card, deps=deps)
-                frames[slot.slot] = frame
-                pins[(slot.card.component_id, frame)] = None
-            for component_id, frame in pins:
-                deps.frame_store.pin(frame_ref=frame, component_id=component_id, caller=caller)
+                frames[slot.slot] = _pin_for_snapshot(
+                    frame, card=slot.card, pinned=pinned, caller=caller, deps=deps
+                )
             current = deps.share_store.snapshot_share(
                 share_id=share_id,
                 revision=current.revision,
@@ -920,6 +921,53 @@ async def post_share_snapshot(
         return write_response(current, site=None if private_reply else deps.site.public_site_url)
 
     return await run_share_job(deps, job)
+
+
+# The reasons a frame cannot be pinned now that a later pin may clear: a store that did not
+# answer, and a derived frame whose recipe is still to be written.
+_PIN_MAY_PASS: frozenset[FrameUnavailableReason] = frozenset(
+    {*TRANSIENT_FRAME_REASONS, "recipe_pending"}
+)
+
+
+def _pin_for_snapshot(
+    frame: FrameRef,
+    *,
+    card: ShareCard,
+    pinned: dict[tuple[str, FrameRef], FrameRef],
+    caller: Caller,
+    deps: SharesDeps,
+) -> FrameRef:
+    """Pins `frame`, which a live slot showing `card` serves now, for the card, and returns the
+    frame pinned. Where `frame` is gone for good, as when it expired or was withdrawn, that is
+    the card's own frame, which reads of the slot serve in its place (`serve_on_slot_frame`).
+    `pinned` has the result for each card and frame already pinned. `card.frame` must be set.
+
+    Raises:
+        FrameUnavailable: The card's own frame cannot be pinned, or `frame` cannot be pinned yet
+            (`_PIN_MAY_PASS`).
+    """
+    assert card.frame is not None
+    key = (card.component_id, frame)
+    if key in pinned:
+        return pinned[key]
+    try:
+        deps.frame_store.pin(frame_ref=frame, component_id=card.component_id, caller=caller)
+    except FrameUnavailable as exc:
+        if frame == card.frame or exc.reason in _PIN_MAY_PASS:
+            raise
+        logger.warning(
+            "Snapshot of component digest %s cannot pin %s (%s); keeping its own frame",
+            key_digest("component", card.component_id),
+            frame,
+            exc.reason,
+        )
+        pinned[key] = _pin_for_snapshot(
+            card.frame, card=card, pinned=pinned, caller=caller, deps=deps
+        )
+        return pinned[key]
+    pinned[key] = frame
+    return frame
 
 
 async def read_share_history(

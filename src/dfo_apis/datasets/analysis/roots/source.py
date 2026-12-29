@@ -19,7 +19,7 @@ and `groupby` when it reads the frame summed.
 Every root is planned from records (`LiveRootSource._planned`) to the version it reads, the
 options it is read with and its statistical variables (`RootPlan`), or to the fact the records
 leave open (`Needs`): statistical variables only the version's stored frame names, or a rendering
-no stored file serves. The source says how that fact is acquired (`LiveRootSource._acquire`) and
+no stored file serves. The source acquires that fact (`LiveRootSource._acquire`) and
 plans the root again once it is, at most `MOST_PLANS` times. A root refused for its pin reads
 nothing more, since its pin is checked first (`planning._pin_verdict`).
 
@@ -194,11 +194,11 @@ class LiveRootSource:
 
         Raises:
             QueryOptionsInvalid: As `check_options_supported` refuses `root`'s rendering.
-            StatVarsNeeded: The root's options wait on its version's statistical variables; its
+            StatVarsNeeded: The root's options wait on its version's statistical variables. Its
                 `read` reads them and resolves the root again.
-            RenderNeeded: No stored file serves the root's rendering; its `read` makes it.
-            TypeError: `root` names no version, or `latest` asks for another than it names. A
-                stored recipe names a version for every root, and `AnalysisRequest` refuses a
+            RenderNeeded: No stored file serves the root's rendering. Its `read` makes it.
+            TypeError: `root` names no version, or `latest` asks for another than it names. Every
+                root of a stored recipe has a version, and `AnalysisRequest` refuses a
                 verification that asks for `latest`.
         """
         if latest is not False or not isinstance(root, DatasetRoot):

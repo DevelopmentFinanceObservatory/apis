@@ -571,7 +571,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # header.
     graph_token: str = Field(default="")
 
-    # Maximum live pending/running rows. `create_or_get` refuses a new operation at the limit.
+    # Maximum live pending and running builds. `LiveJobStore` refuses a new worker build at it.
     operation_backlog_max: int = Field(default=20, ge=1)
 
     # Whether background builds have a separate queue, read from the task client's
