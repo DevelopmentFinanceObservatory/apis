@@ -4790,7 +4790,7 @@ def test_a_page_of_many_cards_runs_the_statements_of_a_page_of_few(
     reader = _drawing_client(presentation, named)
     ran = derived._statements(monkeypatch)
     for path, headers, statements in (
-        (f"{_PATH}/{{}}", {}, 25),
+        (f"{_PATH}/{{}}", {}, 23),
         (DRAWING_PATH.replace("component_id", ""), _FIRST_PARTY, 23),
     ):
         counts = {}

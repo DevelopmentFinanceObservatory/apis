@@ -610,7 +610,7 @@ def test_every_read_is_admitted_as_read_heavy_by_the_minute_and_by_the_day(rig: 
     def refuse(*_: object, **__: object) -> None:
         raise exhausted
 
-    rig.ledger.count = refuse  # type: ignore[method-assign]
+    rig.ledger.take = refuse  # type: ignore[method-assign]
     describes = len(rig.describes)
     with rig.v2() as v2:
         refused = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE)

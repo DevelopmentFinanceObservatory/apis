@@ -208,7 +208,7 @@ def _client(
             caller_of=lambda request: v2_caller(request, principals=principals, caller=settings),
             address_of=lambda request: address_caller(request, settings),
             buckets=MinuteBuckets(clock=lambda: 0),
-            ledger=lambda: SimpleNamespace(count=lambda *_, **__: None),
+            ledger=lambda: SimpleNamespace(take=lambda *_, **__: None),
         ),
     )
     inner = build_v2_app(
