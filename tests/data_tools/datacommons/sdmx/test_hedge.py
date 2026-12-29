@@ -300,7 +300,9 @@ def test_a_read_whose_two_sends_fail_raises_the_first_requests_error():
 def test_a_failed_send_is_freed_without_a_garbage_collection(sends):
     """The request fails at once and alone, or after its duplicate has failed."""
     sender = HedgedSender(
-        hedge_after=_HEDGE_AFTER, timeout=5, requests=concurrency.ActiveRequests(lambda: None)
+        hedge_after=None if sends == 1 else _HEDGE_AFTER,
+        timeout=5,
+        requests=concurrency.ActiveRequests(lambda: None),
     )
     slot = concurrency.TotalSlot(threading.BoundedSemaphore(1)).lease()
 
