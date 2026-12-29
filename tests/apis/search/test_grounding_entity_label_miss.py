@@ -15,6 +15,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import ENTITY_LABEL_UNRESOLVED
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingUnbound, BindingValue
+from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine.region import grounding, phase_answer, refs
 from search.engine.region.grounding import _build_entity, _ground_answer
 from search.engine.region.scope import fetch_scope_members
@@ -154,6 +155,14 @@ def test_a_scope_is_read_beside_grounding_only_where_that_adds_no_request(
     )
 
     assert members == (["country/GHA", "country/KEN"] if early else [])
+
+
+def test_a_failed_early_scope_read_leaves_the_read_to_the_specs_build():
+    class _Failing(FakeGraph):
+        def node_types_batch(self, dcids):
+            raise GraphInfraError("simulated 503", upstream_status=503)
+
+    assert phase_answer._early_scope_names(["country/USA"], graph=_Failing(nodes={})) is None
 
 
 def test_label_miss_keeps_every_served_stat_var_with_a_dcid_echo_label():

@@ -1791,7 +1791,8 @@ class ResolveState:
     stat_vars: list[StatVar] = field(default_factory=list)
     entity_objects: list[Entity] = field(default_factory=list)
     # The labels and first types of the answer's scope members, when they are read beside
-    # grounding (`phase_answer._scope_beside_grounding`). None leaves them to the Spec's build.
+    # grounding (`phase_answer._scope_beside_grounding`). None leaves them to the Spec's build,
+    # as when that read failed.
     scope_names: tuple[dict[str, str], dict[str, str]] | None = None
     # Grounded entities used for spec identity hashing.
     identity_entities: list[Entity] = field(default_factory=list)

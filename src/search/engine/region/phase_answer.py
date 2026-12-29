@@ -86,7 +86,7 @@ from dfo_apis.search.retrieval.units.conversion import (
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
 from dfo_apis.search.runtime import answer_profile
-from dfo_apis.search.runtime.errors import EngineInfraError
+from dfo_apis.search.runtime.errors import EngineInfraError, GraphInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -257,6 +257,7 @@ from search.engine.spec_build import (
 )
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
     from dfo_apis.search.scope.composite import CompositeMint
     from search.engine.region.candidates import _Candidate
 
@@ -639,6 +640,18 @@ def _scope_beside_grounding(
     return members if {dcid for dcid, _role in role_bindings(roles)}.isdisjoint(members) else []
 
 
+def _early_scope_names(
+    members: list[str], *, graph: EngineGraphClient
+) -> tuple[dict[str, str], dict[str, str]] | None:
+    """`fetch_scope_members`, or `None` when the graph fails it, since the Spec's build reads
+    them again and decides what a failure costs the answer."""
+    try:
+        return fetch_scope_members(members, graph=graph)
+    except GraphInfraError:
+        logger.warning("the scope read beside grounding failed", exc_info=True)
+        return None
+
+
 async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     """Check bound-unit convertibility, then ground facets, slots, refs, and entities.
 
@@ -760,9 +773,10 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     )
     if _scope := _scope_beside_grounding(state, mat_result, _roles):
         state.scope_names, grounding_result = await asyncio.to_thread(
-            side_by_side, functools.partial(fetch_scope_members, _scope, graph=state.graph), _ground
+            side_by_side, functools.partial(_early_scope_names, _scope, graph=state.graph), _ground
         )
     else:
+        state.scope_names = None
         grounding_result = await asyncio.to_thread(_ground)
 
     (

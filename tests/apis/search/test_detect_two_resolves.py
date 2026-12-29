@@ -26,6 +26,7 @@ from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_STAMP
 from search.engine.response_cache_keys import is_storable
 from tests.apis.search.support._harness import make_request, member_walk_reader, offline_resolve
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -366,6 +367,28 @@ def test_a_un_timeout_answers_from_ours_and_only_the_un_is_asked_again(
 
     assert resolves.hosts().count(_UN_HOST) == 3
     assert resolves.hosts().count(_OURS_HOST) == 1
+
+
+def test_a_detection_made_of_cached_hits_expires_with_them(monkeypatch, bind_catalogue) -> None:
+    bind_catalogue(_catalogue())
+    resolves = _Resolves(
+        ours=_body((_BASE_MORTALITY, 0.7)), un=GraphDeadlineFailure("deadline exceeded")
+    )
+    clock = [0.0]
+    client = _live(monkeypatch, resolves, timer=lambda: clock[0])
+    lifetime = UNKNOWN_STAMP.max_age_s
+
+    assert client.detect_svs("under-five mortality").un.result() is None
+    resolves.un = _body((_UN_MORTALITY, 0.8))
+    clock[0] = lifetime - 1
+    recovered = client.detect_svs("under-five mortality")
+    assert recovered.un.result()
+    assert client.detect_svs("under-five mortality") is recovered
+    assert resolves.hosts().count(_OURS_HOST) == 1
+
+    clock[0] = lifetime + 1
+    client.detect_svs("under-five mortality").un.result()
+    assert resolves.hosts().count(_OURS_HOST) == 2
 
 
 def test_detect_returns_before_the_un_resolve_and_caches_once_it_succeeds(

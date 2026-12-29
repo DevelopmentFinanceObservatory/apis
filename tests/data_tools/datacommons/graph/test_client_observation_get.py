@@ -779,3 +779,27 @@ def test_a_failed_part_fails_the_dated_read(late: bool):
 
     assert isinstance(failed.value, GraphDeadlineExceededError) is late
     assert failed.value.upstream_status == (None if late else 400)
+
+
+def test_a_refused_part_fails_the_dated_read_before_the_others_answer():
+    answered = threading.Event()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        entities = payload["entity"]["dcids"]
+        if "place/1000" in entities:
+            return httpx.Response(400)
+        answered.wait(5)
+        return httpx.Response(200, json=_answer(["A"], entities, payload["select"]))
+
+    client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler))
+    began = time.monotonic()
+
+    with pytest.raises(GraphReadError) as failed:
+        client.observation_facets_batch(
+            ["A"], [f"place/{n}" for n in range(2_000)], needs_dates=True
+        )
+    took = time.monotonic() - began
+    answered.set()
+
+    assert (failed.value.upstream_status, took < 4) == (400, True)

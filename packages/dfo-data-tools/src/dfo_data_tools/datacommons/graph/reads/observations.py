@@ -4,7 +4,7 @@ import logging
 import math
 import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import partial
 from typing import Final
 
@@ -259,7 +259,8 @@ class ObservationReads:
     ) -> dict:
         """The body `read` gives for `entities`, from up to `_DATED_MAX_PARTS` requests run side
         by side. Each follows the transport's limits on requests in flight and `read`'s
-        absolute deadline. A failed part fails the read.
+        absolute deadline. The first part to fail fails the read at once, and the parts still
+        running are left to finish unread.
 
         The mixer states every block per variable and entity, so the parts' `byEntity` entries
         join unchanged. The `facets` map alone spans entities. A facet id leaves the
@@ -267,13 +268,14 @@ class ObservationReads:
         them for all its entities. When the parts disagree on an id, `entities` are read whole.
         """
         parts = _entity_parts(entities)
-        with ThreadPoolExecutor(
-            max_workers=len(parts), thread_name_prefix="graph-observations"
-        ) as pool:
-            bodies = [
-                future.result()
-                for future in [submit_with_context(pool, read, part) for part in parts]
-            ]
+        pool = ThreadPoolExecutor(max_workers=len(parts), thread_name_prefix="graph-observations")
+        try:
+            reads = [submit_with_context(pool, read, part) for part in parts]
+            for done in as_completed(reads):
+                done.result()
+            bodies = [each.result() for each in reads]
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
         merged = _merge_parts(bodies)
         if merged is None:
             logger.info(
