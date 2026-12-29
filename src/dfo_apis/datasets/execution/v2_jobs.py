@@ -915,8 +915,9 @@ def _base_outcome(
 
 class InputBuildFailed(Exception):
     """An input's build ended without a version the derived build can read. `problem` is the
-    problem the derived job fails with. `dataset_id` is the dataset whose build was refused with it,
-    and `read_at` when that build began to read, both `None` where none was."""
+    problem the derived job fails with. `dataset_id` is the dataset refused with it, `None` where none
+    was. `read_at` is when the refused build of it began to read, `None` where no build ran, so the
+    refusal dates from the derived job."""
 
     def __init__(
         self,
