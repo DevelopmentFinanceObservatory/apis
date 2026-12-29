@@ -14,9 +14,11 @@ unit, measurement method, provenance and value are. A place counts with its colu
 tables have the same place columns, and without it when they differ.
 
 No equal row is little proof: a sum can hold a withdrawn figure, and a converted, rounded or
-rescaled copy shows it as another value. `compare` says `none` of a base version only by the one
-rule of `_doubt`, and of a v2 version made of others only when that rule proves it of every base
-version under it (`Origins`). It gives the reason for each other one, so none is left out unsaid.
+rescaled copy shows it as another value. A table with other place columns can hold it under other
+places, so only its variables tell the two apart. `compare` says `none` of a base version only by
+the one rule of `_doubt`, and of a v2 version made of others only when that rule proves it of every
+base version under it (`Origins`). It gives the reason for each other one, so none is left out
+unsaid.
 
 A takedown overwrites the files of what it withdraws, so `read_withdrawn` runs before that, and
 after the withdrawal is committed.
@@ -114,7 +116,8 @@ class WithdrawnRows:
     the `variables` in them as bare dcids. `read` has the versions read in full, and `unread`
     each version whose rows are missing here, with the reason. `bases` are those of the versions
     that a record says are made of no other, `derived` those it says are, and `subjects` what the
-    rows of `bases` are for (`_subject`), by their place columns."""
+    rows of `bases` are for (`_subject`), by their place columns. `base_variables` are the variables
+    of those rows, with `None` for a row that names none."""
 
     rows: dict[Places, set[Row]] = field(default_factory=dict)
     variables: set[str] = field(default_factory=set)
@@ -123,6 +126,7 @@ class WithdrawnRows:
     bases: set[str] = field(default_factory=set)
     derived: set[str] = field(default_factory=set)
     subjects: dict[Places, set[Row]] = field(default_factory=dict)
+    base_variables: set[object] = field(default_factory=set)
     _placed: dict[Places, set[Row]] = field(default_factory=dict)
 
     @property
@@ -231,6 +235,7 @@ def read_withdrawn(
                 held.add(row_key := key(row))
                 if subjects is not None:
                     subjects.add(_subject(row_key))
+                    withdrawn.base_variables.add(row_key[0])
                 if len(held) > room:
                     raise _Unread("row_limit")
         except Exception as exc:
@@ -385,12 +390,13 @@ def compare(
 
 @dataclass(frozen=True)
 class _Shared:
-    """How many withdrawn rows a frame holds, how many rows it has, whether its place columns are
-    those of every withdrawn base version, and `Compared.other_values`."""
+    """How many withdrawn rows a frame holds, how many rows it has, whether it has a variable of the
+    withdrawn base versions, or may have one, while one of them has other place columns
+    (`_doubt`), and `Compared.other_values`."""
 
     shared: int
     rows: int
-    same_columns: bool
+    under_other_columns: bool
     other_values: int
 
 
@@ -410,9 +416,11 @@ def _doubt(withdrawn: WithdrawnRows, found: _Shared, *, alone: bool) -> str | No
 
     - it is a base version, and no version taken down was made from it (`alone`)
     - the versions taken down can clear one (`_unprovable`)
-    - it has the place columns of each base version taken down, and no row for the variable, places
-      and period of one of theirs. With one, whatever its unit, method, provenance and value, it can
-      hold the withdrawn figure in another form
+    - it has the place columns of each base version taken down, or no row for a variable of theirs.
+      Under other columns the places do not compare, so a row for one of their variables can hold the
+      withdrawn figure. So can any row when a row on either side names no variable
+    - it has no row for the variable, places and period of one of theirs. With one, whatever its
+      unit, method, provenance and value, it can hold the withdrawn figure in another form
 
     A v2 version made of others computes each figure from the rows of its inputs, and its id hashes
     the id of each. So it holds no withdrawn figure when this proves it of every base version under
@@ -421,7 +429,7 @@ def _doubt(withdrawn: WithdrawnRows, found: _Shared, *, alone: bool) -> str | No
         return reason
     if not alone:
         return MADE_OF_OTHERS
-    if not found.same_columns:
+    if found.under_other_columns:
         return "different_columns"
     return "same_series_and_period" if found.other_values else None
 
@@ -437,16 +445,21 @@ def _shared(withdrawn: WithdrawnRows, frame: tuple[bytes, str, str]) -> _Shared:
     same_columns = withdrawn.rows.get(places, set())
     others = withdrawn.under_other_columns(places)
     subjects = withdrawn.subjects.get(places, set())
+    variables: set[object] = set()
     found: set[Row] = set()
     count = other_values = 0
     for row in rows:
         count += 1
         row_key = key(row)
+        variables.add(row_key[0])
         if row_key in same_columns or (others and _without_columns(row_key) in others):
             found.add(row_key)
         elif _subject(row_key) in subjects:
             other_values += 1
-    return _Shared(len(found), count, withdrawn.subjects.keys() <= {places}, other_values)
+    theirs = withdrawn.base_variables
+    may_have_one = None in variables | theirs or not variables.isdisjoint(theirs)
+    under_other_columns = may_have_one and not withdrawn.subjects.keys() <= {places}
+    return _Shared(len(found), count, under_other_columns, other_values)
 
 
 def _rows(data: bytes, media_type: str, digest: str) -> tuple[tuple[str, ...], Iterable[Row]]:

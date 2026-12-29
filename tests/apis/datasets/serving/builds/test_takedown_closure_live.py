@@ -33,6 +33,7 @@ from tests.apis.datasets.serving.builds.test_dataset_block_live import (
     _v1_record,
 )
 from tests.apis.datasets.serving.builds.test_takedown_live import (
+    _COMMIT,
     _publish,
     buckets,  # noqa: F401 (fixture)
     command,  # noqa: F401 (fixture)
@@ -290,7 +291,9 @@ def test_an_equal_sum_closes_nothing_and_is_named(
         for step in _line(lines, "datasets_takedown_unfinished")["next"]
         if step.startswith(analysis)
     ]
-    assert "None" not in step
+    assert f"It was computed from {good_base}." in step
+    [line] = [line for line in lines if line.get("other_version") == analysis.partition("@")[2]]
+    assert (line["computed_from"], line["computed_from_in_full"]) == ([good_base], True)
     assert command(buckets, down, accept_standing=sorted(standing))[0] == 0
 
 
@@ -803,6 +806,12 @@ def test_a_public_version_of_another_dataset_is_cleared_only_on_its_own_figures(
         assert why[derived] == {"version": part, "reason": "no_record"}
         assert why[late] == {"version": expired, "reason": "expired"}
         assert why[both] == {"version": revised, "reason": "same_series_and_period"}
+        inputs = {
+            line["other_version"]: (line["computed_from"], line["computed_from_in_full"])
+            for line in lines
+            if "computed_from" in line
+        }
+        assert inputs == {analysis.partition("@")[2]: (["@".join(unlisted)], True)}
 
     # The command it prints runs as printed, whatever kind of version it names.
     assert _accepted(_line(lines, "datasets_takedown_unfinished")) == {sound, apart}
@@ -813,6 +822,55 @@ def test_a_public_version_of_another_dataset_is_cleared_only_on_its_own_figures(
     assert (status, _accepted(unfinished)) == (4, {sound, apart, *standing})
     monkeypatch.setattr(upkeep, "old_cards_on", lambda store, versions: [])
     assert _run(shlex.split(unfinished["command"])) == 0
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_the_takedown_of_an_analysis_names_the_versions_it_was_computed_from(
+    store, buckets, command, publish, monkeypatch: pytest.MonkeyPatch, dry_run
+):
+    """One is computed from a v2 version and from the analysis of a sum behind `/api`. Another is
+    computed from an analysis that the store has no record of, and the last from one stored without
+    a recipe, whose version record can leave an input out."""
+    base = _record(store, _posted(store, _OPEN), _ROWS)
+    dataset = base.partition("@")[0]
+    summed = _record(store, dataset, _SUM, base=_V1, frame_summed=True)
+    current = publish("spec_" + "7" * 32, "7" * 64, version="cv_" + "7" * 32)
+    inner = _analysis(store, "ocv_" + "1" * 32, tuple(summed.split("@")))
+    outer = _analysis(store, "ocv_" + "2" * 32, tuple(inner.split("@")))
+    _sql(
+        "UPDATE datasets.frame_recipe SET recipe = jsonb_insert(recipe, '{roots,0}', %s::jsonb) "
+        "WHERE content_version = %s",
+        json.dumps({"dataset": {"spec_id": "spec_" + "7" * 32, "content_version": current}}),
+        outer.partition("@")[2],
+    )
+    lost = _analysis(store, "ocv_" + "3" * 32, (_ANALYSIS, "ocv_" + "4" * 32))
+    bare = _analysis(store, "ocv_" + "5" * 32, tuple(base.split("@")))
+    over_bare = _analysis(store, "ocv_" + "6" * 32, tuple(bare.split("@")))
+    _sql("DELETE FROM datasets.frame_recipe WHERE content_version = %s", bare.partition("@")[2])
+    # Set the command's stores up with a run that is refused, then ask through the parser.
+    assert command(buckets, "cv_" + "0" * 32, dry_run=True)[0] == 1
+    before = (_revoked(), _sql("SELECT version_id FROM datasets.withdrawal"))
+    said: list[dict[str, Any]] = []
+    monkeypatch.setattr(upkeep, "emit", lambda event, **line: said.append(line | {"event": event}))
+
+    for name, expected, in_full in (
+        (outer, [current, base], True),
+        (lost, [], False),
+        (bare, [base], False),
+        (over_bare, [base], False),
+    ):
+        printed = upkeep._command_line(
+            "admin", "takedown", name, reason="r", by="ops", serving=_COMMIT, dry_run=dry_run
+        )
+        said.clear()
+        assert _run(shlex.split(printed)) == 1
+        [line] = said
+        assert line["event"] == "datasets_maintenance_failed"
+        assert (line["computed_from"], line["computed_from_in_full"]) == (expected, in_full)
+        assert [shlex.split(each)[3] for each in line["next"]] == expected
+        assert all("--dry-run" in each for each in line["next"])
+
+    assert (_revoked(), _sql("SELECT version_id FROM datasets.withdrawal")) == before
 
 
 def test_a_derived_version_taken_down_without_its_base_clears_nothing(
