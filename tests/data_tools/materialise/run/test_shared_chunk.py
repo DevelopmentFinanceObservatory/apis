@@ -21,7 +21,6 @@ from dfo_data_tools.materialise.facets.candidates import CoverageAdmission, Face
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.run import generation as generation_module
 from dfo_data_tools.materialise.run import served_rows
-from dfo_data_tools.materialise.run import served_rows as served_rows_module
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MembersNotHeldError, OverCeilingError
@@ -530,7 +529,7 @@ def test_members_alike_are_filtered_together_and_keep_their_own_rows(
     member has the served rows, and the rows of 2019 counted for a share, that masking it alone
     gives, in the batch's order, members in order."""
     monkeypatch.setattr(
-        served_rows_module,
+        served_rows,
         "_share_mask",
         lambda table: generation_module.columnar.year_mask(table, year=2019),
     )
@@ -584,7 +583,7 @@ def test_members_alike_are_filtered_together_and_keep_their_own_rows(
 
 @pytest.mark.parametrize("owners", [[0] * 900 + [1] * 100, [0, 1] * 500], ids=["sorted", "mixed"])
 def test_a_member_holds_the_memory_of_its_own_rows_alone(owners: list[int]):
-    """A member's rows outlive the batch until the member is built, so they keep no other's."""
+    """A member's rows outlive the batch, so they keep no other's."""
     rows = pa.record_batch({"value": pa.array(range(len(owners)), pa.float64())})
     split = generation_module._rows_by_member(rows, pa.array(owners, pa.int64()), members=[0, 1])
     for member, own in split.items():

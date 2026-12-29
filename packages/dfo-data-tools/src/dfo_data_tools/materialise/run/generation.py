@@ -1338,7 +1338,7 @@ def generate_chunk(
 
 
 # Rows routed together (`BatchRouter`). The SDMX parser yields one batch per 64 KiB read
-# block, about 240 rows, and routing pays a fixed cost per batch for each member's masks.
+# block, about 240 rows, and routing pays a fixed cost per batch for the masks and each member's copy.
 ROUTE_BATCH_ROWS = 1 << 14
 
 
