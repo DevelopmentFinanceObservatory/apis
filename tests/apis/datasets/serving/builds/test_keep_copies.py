@@ -1,5 +1,5 @@
-"""The copies of a keep (`keeping._copy_files`): side by side, all ended before one failure is
-raised, with a taken name ahead of the other failures."""
+"""The copies of a keep (`keeping._copy_files`): side by side, all that ran ended before one failure
+is raised, with a taken name ahead of the other failures."""
 
 from __future__ import annotations
 
@@ -88,9 +88,11 @@ def test_a_copy_runs_in_the_context_of_its_caller():
     ],
 )
 def test_one_failure_is_raised_once_every_copy_ended(second_error, raised):
+    all_run = threading.Barrier(3, timeout=5)
     second_failed = threading.Event()
 
     def on_copy(name: str) -> None:
+        all_run.wait()
         if name == "data":
             second_failed.set()
             raise second_error
@@ -106,6 +108,26 @@ def test_one_failure_is_raised_once_every_copy_ended(second_error, raised):
 
     assert failure.value is raised
     assert sorted(copies.ended) == ["csv", "data", "parquet"]
+
+
+def test_a_failed_copy_lets_none_start_after_it_and_the_prepared_files_come_last():
+    """With a required file gone, a prepared one copied after it would stay in the bucket."""
+    others_run = threading.Barrier(4, timeout=5)
+    failed = threading.Event()
+
+    def on_copy(name: str) -> None:
+        others_run.wait()
+        if name == "csv":
+            failed.set()
+            raise SourceObjectMissing(bucket="working", object_name=name)
+        assert failed.wait(5)
+        time.sleep(0.05)
+
+    copies = _Copies(on_copy)
+    with pytest.raises(SourceObjectMissing):
+        _copy(copies, "xlsx", "csv", "bundle", "data", "codes", "parquet")
+
+    assert sorted(copies.ended) == ["codes", "csv", "data", "parquet"]
 
 
 @pytest.mark.parametrize(("gone", "lost"), [("xlsx", True), ("bundle", True), ("csv", False)])

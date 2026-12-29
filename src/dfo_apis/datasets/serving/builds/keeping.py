@@ -94,6 +94,7 @@ readable and its `hold` rows end after the setting is turned off.
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -737,13 +738,29 @@ def _copy_files(
     copies: NamedCopies, version: Version, *, grant: write_grants.WriteGrant
 ) -> tuple[int, dict[FileKind, RecordedFile]]:
     """Copy the version's files to the pinned bucket through `grant`, up to `_COPIES_AT_ONCE` at
-    once, each under a copy of the caller's context. Return how many objects this call copied, and
-    the prepared files (`jobs.FILE_KINDS`) whose source object has gone.
+    once, each under a copy of the caller's context, and the prepared files (`jobs.FILE_KINDS`)
+    last. Return how many objects this call copied, and the prepared files whose source object has
+    gone.
 
-    Every copy ends before this returns or raises, so a failed copy stops no other. The failure
-    raised is an `ObjectNameTaken` where there is one, since `_finish` then looks for a withdrawal,
-    which can also be why another copy failed: a tombstoned source raises `CopyDiffers`. Otherwise
-    it is the first failure in file order. The phase `copy_files` times the copies."""
+    A failed copy lets none start after it, and every copy that runs ends before this returns or
+    raises. The failure raised is an `ObjectNameTaken` where there is one, since `_finish` then
+    looks for a withdrawal, which can also be why another copy failed: a tombstoned source raises
+    `CopyDiffers`. Otherwise it is the first failure in file order. The phase `copy_files` times
+    the copies."""
+    stopped = threading.Event()
+
+    def copy(format_: str, recorded: RecordedFile) -> bool:
+        if stopped.is_set():
+            return False
+        try:
+            return copies.copy(
+                recorded.object_name, grant=grant, size=recorded.bytes, sha256=recorded.sha256
+            )
+        except BaseException as failed:
+            if not _is_lost(format_, failed):
+                stopped.set()
+            raise
+
     # Leaving the pool's block waits for every copy, whatever ends the block.
     with (
         phase("copy_files"),
@@ -751,29 +768,19 @@ def _copy_files(
             max_workers=_COPIES_AT_ONCE, thread_name_prefix="copy-files"
         ) as pool,
     ):
-        copying = [
-            (
-                format_,
-                recorded,
-                pool.submit(
-                    copies.copy,
-                    recorded.object_name,
-                    grant=grant,
-                    size=recorded.bytes,
-                    sha256=recorded.sha256,
-                ),
-            )
-            for format_, recorded in version.files.items()
-        ]
+        required_first = sorted(version.files.items(), key=lambda file: file[0] in FILE_KINDS)
+        copying = {
+            format_: pool.submit(copy, format_, recorded) for format_, recorded in required_first
+        }
     copied = 0
     lost: dict[FileKind, RecordedFile] = {}
     failures: list[BaseException] = []
-    for format_, recorded, copy in copying:
-        failed = copy.exception()
+    for format_, recorded in version.files.items():
+        failed = copying[format_].exception()
         if failed is None:
-            copied += copy.result()
-        elif isinstance(failed, SourceObjectMissing) and format_ in FILE_KINDS:
-            lost[format_] = recorded
+            copied += copying[format_].result()
+        elif _is_lost(format_, failed):
+            lost[cast("FileKind", format_)] = recorded
         else:
             logger.warning("Copying %s failed", recorded.object_name, exc_info=failed)
             failures.append(failed)
@@ -781,6 +788,12 @@ def _copy_files(
         taken = (failure for failure in failures if isinstance(failure, ObjectNameTaken))
         raise next(taken, failures[0])
     return copied, lost
+
+
+def _is_lost(format_: str, failed: BaseException) -> bool:
+    """Whether `failed` says that the source object of a prepared file has gone, which a keep goes
+    on without."""
+    return format_ in FILE_KINDS and isinstance(failed, SourceObjectMissing)
 
 
 def _withdrawn(version_id: str, withdrawal: v2_versions.Withdrawal) -> VersionWithdrawn:
