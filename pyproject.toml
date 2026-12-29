@@ -53,7 +53,7 @@ eval = [
 # request (tests/data_tools/platform/web/test_route_table_race.py). The upper bound holds the private
 # `fastapi._compat` API that src/dfo_apis/datasets/doors/computed/publish.py's publish route imports
 # (`ModelField`, `get_missing_field_error`); raise it after checking that route on the new minor.
-api = ["fastapi>=0.165.0,<0.166", "starlette", "uvicorn[standard]"]
+api = ["fastapi>=0.165.0,<0.169", "starlette", "uvicorn[standard]"]
 # dfo_data_tools.datacommons.sdmx's and materialise's own dependency (httpx, pyarrow), with none of
 # engine's other dependencies -- sdmx-live.yml syncs with this extra and
 # `coverage` (no `api`/`engine`) so that dfo_data_tools.datacommons.sdmx's and dfo_data_tools.materialise.reads.graph's own
