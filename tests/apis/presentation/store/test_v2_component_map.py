@@ -7,6 +7,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from threading import Event
 from urllib.parse import urlsplit
 
@@ -19,6 +20,7 @@ from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.presentation.components import mapping, withdraw
 from dfo_apis.presentation.components.component_pass import PassDeps, switch_component
+from dfo_apis.presentation.components.share_layout import shows_more
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
@@ -61,6 +63,7 @@ from tests.apis.datasets.test_component_retention_live import (
 )
 from tests.apis.maintenance._holder_guide import holder_queries
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
+from tests.apis.presentation.components import test_share_slots as share_slot_cases
 from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 from tests.apis.presentation.shares.operation_support import serving_shares
 from tests.apis.stores.database.live_database import (
@@ -887,6 +890,7 @@ def test_the_deploy_guide_finds_a_share_a_card_and_a_page_from_their_digests(
     ]
 
 
+_LONG = "Not read with a page. " * 50
 _HOUSE_THEME = {"preset": "default", "overrides": {}}
 _SHOWS_WHAT_ITS_PAGE_DOES = (
     None,
@@ -948,6 +952,43 @@ def test_a_page_states_its_code_only_where_it_holds_all_its_share_shows(
     assert stated() == expected
     # Its old id still finds the page.
     assert client.get("/v2/components/share006", follow_redirects=False).status_code == 308
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_page_read_leaves_out_the_rows_of_its_share_and_decides_the_same(presentation):
+    """The payload a read takes from the store decides as the whole one does, on each case of
+    `share_slots.json` with a note on one card at a time, and holds no card's rows or note."""
+    cases = json.loads(Path(share_slot_cases.__file__).with_name("share_slots.json").read_text())
+    payloads = [*_SHOWS_WHAT_ITS_PAGE_DOES, *_SHOWS_MORE, [], "text", 3]
+    payloads += [{"widgets": wrong, "notes": wrong, "textCards": wrong} for wrong in (None, 1, "c")]
+    for case in cases:
+        payload = case["payload"]
+        payloads.append(payload)
+        widgets = payload.get("widgets") if isinstance(payload, dict) else None
+        ids = [
+            w["id"] for w in widgets or () if isinstance(w, dict) and isinstance(w.get("id"), str)
+        ]
+        payloads += [{**payload, "notes": {card_id: _LONG}} for card_id in ids]
+        if ids:
+            rows = [{**w, "rows": [_LONG]} if isinstance(w, dict) else w for w in widgets]
+            payloads.append({**payload, "widgets": rows, "messages": [_LONG]})
+    with presentation.transaction() as tx:
+        read = [
+            tx.fetch_one(
+                f"SELECT {v2_component_reads._SHOWN_PAYLOAD} AS part "
+                "FROM (SELECT %s::jsonb AS payload) AS s",
+                (json.dumps(payload),),
+            )["part"]
+            for payload in payloads
+        ]
+    decided = [[shows_more(kind, part) for kind in ("canvas", "card")] for part in read]
+    assert decided == [
+        [shows_more(kind, whole) for kind in ("canvas", "card")] for whole in payloads
+    ]
+    assert {True, False} <= {decision for pair in decided for decision in pair}
+    assert _LONG not in json.dumps(read)
 
 
 @pytest.mark.live
