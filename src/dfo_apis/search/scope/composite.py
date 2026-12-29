@@ -550,7 +550,9 @@ def compose_observations(
     truncated, and keep `order` if the contributing previews agree. It serves a continuation
     (`SpecObservations.continued`) when a component's read does, serves none when every
     component previewing a year read and serves none, and states nothing of one otherwise,
-    when a read is lost and no other states one.
+    when a read is lost and no other states one. It states a lost read
+    (`SpecObservations.lost`), whichever reason an omission gives, when a component previewing
+    a year has no read or its read lost one.
 
     An empty `series` list omits the preview with `observations_no_points` when every component
     serving a year read and did not find any point in the years it serves. Else the first omission
@@ -577,13 +579,15 @@ def compose_observations(
         if all(read is not None and read.continued is False for read in previewed)
         else None
     )
+    lost = any(read is None or read.lost for read in previewed)
     if series:
         order = next(iter(orders)) if len(orders) == 1 else None
         composed = SpecObservations(
             series=series, total_obs=total, truncated=truncated, order=order
         )
-        return composed.stating_continued(continued)
-    return _composite_omission(previewed).stating_continued(continued)
+    else:
+        composed = _composite_omission(previewed)
+    return composed.stating_continued(continued).stating_lost(lost)
 
 
 def component_spec_id(item: ServedComponent) -> str:
@@ -673,10 +677,13 @@ class CompositeMint:
     provenance facet and download licence read (`ComponentReads.catalogue`), else the bound
     one.
 
-    Each method returns the value of one field the composite states in place of the table
-    identity's answer (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), from that answer's value
-    where the field derives from it. Every other field, the slots and entities among them, is
-    the table identity's: the composite reads the same statistical variables and places."""
+    Each method that `build_spec` reads a field from returns the composite's value of it in
+    place of the table identity's answer (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), from that
+    answer's value where the field derives from it. Of the slots only the when slot changes
+    (`slots`). Every other field, the entities and the stated members among them, is the
+    table identity's. The composite reads the same places, and the statistical variables of
+    every component (`variables`), where the table identity's answer names its own table's
+    alone."""
 
     identity: BaseIdentity
     spec_id: str

@@ -1600,8 +1600,10 @@ def build_spec(
             composite. The Spec is then minted under the composite's identity and spec_id,
             and each field the composite states is the mint's (`CompositeMint`): coverage
             in place of ``coverage``, headline, open role axes, `StatVar` counts, when slot,
-            download, measure label, published tables and sources, provenance facet and
-            data years, with no observation preview and ``ResolvedSpec.continued``
+            download, measure label, published tables and sources, provenance facet, data
+            years, ``ResolvedSpec.years_with_data``, ``ResolvedSpec.components`` and
+            ``ResolvedSpec.served_variables``, with no observation preview, no
+            ``ResolvedSpec.shared_year`` or ``held_members``, and ``ResolvedSpec.continued``
             false, since the table identity's plan reads none of the components a composite
             stacks or splices and its component reads state their continuation
             (``SpecObservations.continued``). A component whose preview resolves the read

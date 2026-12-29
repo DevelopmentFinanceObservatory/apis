@@ -4,6 +4,7 @@ handling in `_build_observations`.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
@@ -17,7 +18,10 @@ from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    UpstreamResponseError,
+)
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     ObsFacetFixture,
@@ -175,9 +179,21 @@ def test_build_observations_only_planned_series_are_fetched():
     assert fetched_entities == set(has_data)
 
 
-def test_build_observations_one_failed_series_still_serves_the_others_and_warns():
+@pytest.mark.parametrize(
+    ("failure", "lost"),
+    [
+        pytest.param(UpstreamResponseError("role divergence"), True, id="failed-read"),
+        pytest.param(None, True, id="outside-its-plan"),
+        pytest.param(DefaultFacetUndefinedError(), False, id="no-source-to-dispatch"),
+    ],
+)
+def test_build_observations_one_failed_series_still_serves_the_others_and_warns(
+    failure: Exception | None, lost: bool
+):
     """An individual fetch error leaves the other planned series served and produces
-    `OBSERVATIONS_PROBE_FAILED`.
+    `OBSERVATIONS_PROBE_FAILED`. The preview states a lost read, a result from facets outside
+    the plan among them, and nothing of a series that no source can serve, though the warning
+    is the same.
     """
 
     def _spy(
@@ -197,9 +213,13 @@ def test_build_observations_one_failed_series_still_serves_the_others_and_warns(
         span=None,
     ):
         entity = next(iter(request.role_bindings["observationAbout"]))
+        if entity == "country/BAD" and failure is not None:
+            raise failure
+        result = stub_preview_result(sv="Count_Person", entity=entity)
         if entity == "country/BAD":
-            raise UpstreamResponseError("role divergence")
-        return stub_preview_result(sv="Count_Person", entity=entity)
+            outside = replace(result.selections["provenance"], dispatch_facet_id="unplanned")
+            return replace(result, selections={"provenance": outside})
+        return result
 
     with patch.object(region_fetch, "materialise_preview", _spy):
         observations, warn = build_observations_planned(
@@ -215,6 +235,7 @@ def test_build_observations_one_failed_series_still_serves_the_others_and_warns(
     assert {s.entities[0].ref for s in observations.series} == {"country/GOOD"}
     assert warn is not None
     assert warn.code == OBSERVATIONS_PROBE_FAILED
+    assert observations.lost is lost
 
 
 def test_build_observations_complete_under_threshold():

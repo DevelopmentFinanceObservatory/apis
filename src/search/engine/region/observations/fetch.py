@@ -1720,7 +1720,8 @@ def _assemble_pair_series(
     (`party_totals.without_party_totals`), cutting their frame when every group has all its
     rows. When a row limit cut one, it keeps the years the build's cut keeps where coverage
     decided them (`kept`), and counts its rows less those the cut leaves out, else drops every
-    declared total.
+    declared total. The result states a read that failed upstream, crossed the deadline, or
+    came back from facets outside its plan (`SpecObservations.lost`). A series with no dispatchable facet lost no read.
     """
     pair_results = outcome.pair_results
     reads = {key: _series_read(read) for key, read in pair_results.items()}
@@ -1744,6 +1745,8 @@ def _assemble_pair_series(
         member_constraints=member_constraints,
         target_currency_ref=target_currency_ref,
     )
+    if outcome.hard_failed_reads or outcome.timed_out_pairs or outcome.plan_mismatched_pairs:
+        observations = observations.stating_lost(True)
 
     if unserved := outcome.hard_failed_pairs + outcome.short_of_latest_pairs:
         # Covers upstream failures, pairs with no dispatchable facet and groups a

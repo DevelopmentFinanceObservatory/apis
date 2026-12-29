@@ -8,33 +8,16 @@ converted figure is found too."""
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.parts.warning_codes import (
-    OBSERVATIONS_BULK_FETCH_FAILED,
-    OBSERVATIONS_CLIENTS_UNAVAILABLE,
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_TIMED_OUT,
-)
 from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
 from dfo_apis.search.models.spec.spec import ResolvedSpec
-from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
 from dfo_data_tools.indexes.code_index.model.composites import can_be_from
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 if TYPE_CHECKING:
     # Search loads no database module when its own stores are off.
     from dfo_apis.stores.database.withheld_rows import WithheldRows
-
-
-_READ_FAILED: Final[frozenset[ObservationsOmissionReason]] = frozenset(
-    {
-        OBSERVATIONS_BULK_FETCH_FAILED,
-        OBSERVATIONS_CLIENTS_UNAVAILABLE,
-        OBSERVATIONS_PROBE_FAILED,
-        OBSERVATIONS_TIMED_OUT,
-    }
-)
 
 
 def shows_one(observations: SpecObservations | None, rows: Collection[WithheldRows]) -> bool:
@@ -45,8 +28,9 @@ def shows_one(observations: SpecObservations | None, rows: Collection[WithheldRo
 
 
 def read_failed(observations: SpecObservations) -> bool:
-    """Whether the read of a preview failed, so that nothing says what its points are."""
-    return observations.omitted is not None and observations.omitted.reason in _READ_FAILED
+    """Whether a read of a preview failed, the only one or one of several, so that nothing says
+    what all its points are (`SpecObservations.lost`)."""
+    return observations.lost
 
 
 def could_show_one(resolved: ResolvedSpec, rows: Collection[WithheldRows]) -> bool:

@@ -31,6 +31,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from search.engine.withheld_previews import read_failed
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 
@@ -115,6 +116,38 @@ def test_a_missing_read_omits_probe_failed() -> None:
     composed = compose_observations(_SPLICED, [None, _read()])
     assert composed.omitted is not None
     assert composed.omitted.reason == "observations_probe_failed"
+
+
+_NET, _GE = _read(_series("net", 2015)), _read(_series("ge", 2018))
+_TOO_LARGE = omitted_observations("observations_preview_too_large", "large")
+_TIMED_OUT = omitted_observations("observations_timed_out", "late")
+
+
+@pytest.mark.parametrize(
+    ("served", "reads", "lost"),
+    [
+        pytest.param(_SPLICED, [_NET, _GE], False, id="whole"),
+        pytest.param(_SPLICED, [_NET, None], True, id="no-read"),
+        pytest.param(_SPLICED, [_NET, _TIMED_OUT], True, id="failed-read"),
+        pytest.param(_SPLICED, [_NET.stating_lost(True), _GE], True, id="partial-read"),
+        pytest.param(_SPLICED, [_TOO_LARGE, _TIMED_OUT], True, id="too-large-before-failed"),
+        pytest.param(_SPLICED, [_NET, _TOO_LARGE], False, id="too-large"),
+        pytest.param(
+            _served(_HEADLINE, range(2015, 2018), range(0)), [_NET, None], False, id="no-year"
+        ),
+    ],
+)
+def test_a_composite_states_a_lost_read_of_any_table(
+    served: list[ServedComponent], reads: list[SpecObservations | None], lost: bool
+) -> None:
+    composed = compose_observations(served, reads)
+
+    assert read_failed(composed) is lost
+    # The mark stays on a copy, and neither the wire form nor equality has it.
+    assert composed.model_copy().lost is lost
+    unmarked = composed.stating_lost(False)
+    assert composed == unmarked
+    assert composed.model_dump_json() == unmarked.model_dump_json()
 
 
 _USA, _KEN, _UGA = "country/USA", "country/KEN", "country/UGA"
