@@ -821,7 +821,7 @@ def materialise_and_record(
     source is read (`VersionRecordWriter.refuse_blocked`). The writes check the block again, for
     a takedown that commits during the build."""
     with phase("block_read"):
-        read_at = deps.version_writer.refuse_blocked(stored.spec_id)
+        start = deps.version_writer.refuse_blocked(stored.spec_id)
     if not readable:
         refuse_relabelled(stored, requests)
     try:
@@ -840,7 +840,7 @@ def materialise_and_record(
                 requests=requests,
                 deps=serve_deps(deps),
                 trigger=trigger,
-                read_at=read_at,
+                start=start,
                 trace_id=trace_id,
                 expected_head=expected_head,
                 ceiling=ceiling,

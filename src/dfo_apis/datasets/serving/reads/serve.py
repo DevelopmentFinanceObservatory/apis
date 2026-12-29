@@ -140,6 +140,7 @@ from dfo_apis.datasets.versions.manifests.origin import (
 from dfo_apis.datasets.versions.manifests.version_descriptions import mint_describers
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
+    BuildStart,
     MaterialisationRecord,
     SubjectHead,
     Trigger,
@@ -153,9 +154,8 @@ from dfo_apis.stores.artifacts.errors import ArtifactStoreError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import utc_now
-from dfo_apis.stores.database.withheld_rows import RowsChecked, WithheldRows
+from dfo_apis.stores.database.withheld_rows import RowsChecked
 from dfo_apis.stores.dataset_records.snapshot import (
-    BuildBlocked,
     ManifestFacts,
     Revocation,
     SnapshotRevoked,
@@ -769,8 +769,7 @@ def build_version(
     requests: Sequence[MaterialisationRequest],
     deps: ServeDeps,
     ceiling: int,
-    read_at: datetime,
-    withheld: Mapping[WithheldRows, BuildBlocked],
+    start: BuildStart,
     precomputed_probe: CollectionFacetProbe | None = None,
     coverage_index: CoverageIndex | None = None,
     progress: RowProgress | None = None,
@@ -810,8 +809,8 @@ def build_version(
     `deferred` view of the artefact store, whose inventory rows the caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
     is checked before either write. A build that read source rows an operator named is refused
-    before both (`refused_rows`). `withheld` is those rows, each with its refusal, read before the
-    build takes its reservation (`VersionRecordWriter.withheld_rows`).
+    before both (`refused_rows`). `start` has those rows, read before the build takes its
+    reservation, under which no transaction may run.
 
     Raises:
         BuildBlocked: The build read such rows.
@@ -828,15 +827,15 @@ def build_version(
     result = materialised.result
     un_blocked = materialised.un_blocked
     runs = materialised.component_runs
-    if withheld:
+    if start.withheld:
         read = refused_rows(
             (chunk.table for chunk in result.frame_chunks()),
-            withheld,
+            start.withheld,
             trace=result.trace,
             index=deps.code_index,
         )
         if read is not None:
-            raise withheld[read]
+            raise start.withheld[read]
     record_elapsed("profile", result.output_profile_seconds)
     # Beside the SDMX rows the fetch read (`sdmx_rows`), so the timings line states how many of
     # the rows a build fetched it kept.
@@ -883,8 +882,8 @@ def build_version(
         statistics_artifact=statistics_artifact,
         inventory=tuple(batch.entries),
         reporter_policy_key=reporters.policy_key,
-        read_at=read_at,
-        rows_checked=checked_rows(withheld, [result.output_profile.stat_vars]),
+        read_at=start.read_at,
+        rows_checked=checked_rows(start.withheld, [result.output_profile.stat_vars]),
     )
 
 
@@ -1081,7 +1080,7 @@ def serve_definition(
     requests: Sequence[MaterialisationRequest],
     deps: ServeDeps,
     trigger: Trigger,
-    read_at: datetime,
+    start: BuildStart,
     trace_id: str | None = None,
     expected_head: SubjectHead | None = None,
     precomputed_probe: CollectionFacetProbe | None = None,
@@ -1098,7 +1097,7 @@ def serve_definition(
     (`persisted_manifest`) when the version is on record. The caller reads the head and passes
     it as `expected_head` (`None` for no head). The head advances only while it names the run
     `expected_head` names, and the describe stage reads the stored version only when that head
-    names the result. `read_at`, `precomputed_probe` and `progress` are forwarded.
+    names the result. `start`, `precomputed_probe` and `progress` are forwarded.
 
     `ceiling` overrides the raw-fetch guard. `None` uses `deps.ceiling`. `coverage_stamp` adds
     manifest lineage, while `coverage_index` feeds materialisation.
@@ -1118,8 +1117,6 @@ def serve_definition(
             (`Dependencies.scope_unsettled`) and `keep_head`, asked only then, says the head
             stays. No version or run is recorded.
     """
-    # The reservation below allows no transaction while it is held.
-    withheld = deps.version_writer.withheld_rows(read_at=read_at)
     with bounded_materialise_slot(
         deps.materialise_ledger,
         charge=pricing.build(deps.settings.materialise_build_charge_bytes),
@@ -1131,8 +1128,7 @@ def serve_definition(
             requests=requests,
             deps=deps,
             ceiling=ceiling if ceiling is not None else deps.ceiling,
-            read_at=read_at,
-            withheld=withheld,
+            start=start,
             precomputed_probe=precomputed_probe,
             coverage_index=coverage_index,
             progress=progress,

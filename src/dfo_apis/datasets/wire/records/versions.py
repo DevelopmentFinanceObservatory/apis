@@ -397,6 +397,17 @@ class DerivedRecordWrite:
     stored: Mapping[str, object] | None
 
 
+@dataclass(frozen=True)
+class BuildStart:
+    """What a build reads before it starts (`VersionRecordWriter.refuse_blocked`). `read_at` is the
+    store's clock, which stamps a lift too, as the time it begins reading (`VersionWrite.read_at`).
+    `withheld` has the source rows that it may not have read
+    (`stores.database.withheld_rows.refusing`), each with the refusal of a build that did."""
+
+    read_at: datetime
+    withheld: Mapping[WithheldRows, BuildBlocked] = field(default_factory=dict)
+
+
 class VersionRecordWriter(Protocol):
     def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
         """Insert the immutable record once. Return `True` only when this call creates the
@@ -477,20 +488,12 @@ class VersionRecordWriter(Protocol):
         """
         ...
 
-    def refuse_blocked(self, subject_id: str) -> datetime:
-        """Refuse a build of `subject_id` before it starts, in one read. Return the store's clock,
-        which stamps a lift too, as the time the build begins reading (`VersionWrite.read_at`).
+    def refuse_blocked(self, subject_id: str) -> BuildStart:
+        """Refuse a build of `subject_id` before it starts, and say when it begins reading and which
+        source rows it may not read, in one transaction.
 
         Raises:
             BuildBlocked: A block stands on the dataset, or on one it is derived from.
-            DatasetsStoreUnavailable: The store could not be read."""
-        ...
-
-    def withheld_rows(self, *, read_at: datetime) -> Mapping[WithheldRows, BuildBlocked]:
-        """The source rows that a build which began reading at `read_at` may not have read
-        (`stores.database.withheld_rows.refusing`), each with the refusal of one that did.
-
-        Raises:
             DatasetsStoreUnavailable: The store could not be read."""
         ...
 
@@ -561,12 +564,9 @@ class NullVersionRecordWriter:
     ) -> None:
         pass
 
-    def refuse_blocked(self, subject_id: str) -> datetime:
+    def refuse_blocked(self, subject_id: str) -> BuildStart:
         # No store has a block to read.
-        return datetime.now(UTC)
-
-    def withheld_rows(self, *, read_at: datetime) -> Mapping[WithheldRows, BuildBlocked]:
-        return {}
+        return BuildStart(read_at=datetime.now(UTC))
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.

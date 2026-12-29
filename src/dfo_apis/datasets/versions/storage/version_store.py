@@ -129,6 +129,7 @@ from dfo_apis.datasets.wire.records.versions import (
     RENDER_FORMAT,
     SUM_RULE,
     ArtifactRecord,
+    BuildStart,
     DerivedRecordWrite,
     DescriptionDiverges,
     LateFields,
@@ -1171,29 +1172,23 @@ class LiveVersionRecordWriter:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
-    def refuse_blocked(self, subject_id: str) -> datetime:
+    def refuse_blocked(self, subject_id: str) -> BuildStart:
         try:
             with self._store.transaction() as tx:
                 refuse_blocked_build(tx, subject_id, read_at=None)
-                return v2_versions.database_now(tx)
+                return BuildStart(
+                    read_at=v2_versions.database_now(tx),
+                    withheld={
+                        each: _rows_blocked(tx, each)
+                        for each in withheld_rows.refusing(tx, read_at=None)
+                    },
+                )
         except SnapshotRevoked:
             raise
         except Exception as exc:
             failure = (
                 f"reading the blocks of subject_id {subject_id!r} failed: {safe_diagnostics(exc)}"
             )
-            sqlstate = extract_sqlstate(exc)
-        raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-
-    def withheld_rows(self, *, read_at: datetime) -> Mapping[WithheldRows, BuildBlocked]:
-        try:
-            with self._store.transaction() as tx:
-                return {
-                    each: _rows_blocked(tx, each)
-                    for each in withheld_rows.refusing(tx, read_at=read_at)
-                }
-        except Exception as exc:
-            failure = f"reading the withheld source rows failed: {safe_diagnostics(exc)}"
             sqlstate = extract_sqlstate(exc)
         raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
