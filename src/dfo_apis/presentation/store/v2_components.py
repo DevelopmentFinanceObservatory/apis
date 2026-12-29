@@ -386,13 +386,21 @@ def mint_share_code(tx: Transaction) -> str:
 
 
 def component_of_share_code(tx: Transaction, code: str) -> str | None:
-    """The page whose address has `code`, withdrawn or not."""
-    row = tx.fetch_one("SELECT id FROM presentation.v2_component WHERE share_code = %s", (code,))
+    """The page that `code` was minted for, withdrawn or not.
+
+    A page made from a v1 share has the share's id as its code. That id names the share, which leads
+    to the page only through the map, so it finds no page here."""
+    row = tx.fetch_one(
+        "SELECT c.id FROM presentation.v2_component c WHERE c.share_code = %s AND NOT EXISTS ("
+        "SELECT 1 FROM presentation.v2_component_map m "
+        "WHERE m.old_id = c.share_code AND m.kind = 'share')",
+        (code,),
+    )
     return cast(str, row["id"]) if row else None
 
 
 def share_code_taken(tx: Transaction, share_id: str) -> bool:
-    """Whether a page has `share_id` as its code, so that no v1 share may take it."""
+    """Whether `share_id` was minted as a page's code, so that no v1 share may take it."""
     if (
         tx.fetch_one(
             "SELECT 1 WHERE to_regclass('presentation.v2_component_share_code') IS NOT NULL"

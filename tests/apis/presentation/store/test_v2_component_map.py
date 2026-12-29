@@ -221,8 +221,7 @@ def test_saved_pages_keep_two_exact_revisions_and_frames(presentation, store, co
     assert _map(presentation, store, copies).deferred == 0
     first = mapping.mapped_component_id(presentation, "oldOneAb")
     assert first
-    first_codes = _share_codes(presentation)
-    assert first_codes.keys() == {first}
+    assert _share_codes(presentation) == {first: "oldOneAb"}
 
     _card_revision(presentation, 2, _OTHER)
     _share(presentation, "oldTwoAb", card_revision=2, version=_OTHER)
@@ -264,7 +263,7 @@ def test_saved_pages_keep_two_exact_revisions_and_frames(presentation, store, co
     assert ("component", first) in _holders(store, _DERIVED)
     assert ("component", second) in _holders(store, _OTHER)
     codes = _share_codes(presentation)
-    assert codes.keys() == {first, second} and codes.items() > first_codes.items()
+    assert codes == {first: "oldOneAb", second: "oldTwoAb"}
     assert _map(presentation, store, copies).mapped == 0
     assert _share_codes(presentation) == codes
 
@@ -898,6 +897,7 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
     first = mapping.mapped_component_id(presentation, "oldOneAb")
     assert first
     codes = _share_codes(presentation)
+    assert codes == {first: "oldOneAb"}
     client = _client(presentation)
     old = "/v2/components/oldOneAb"
     alias = client.get(old + "?revision=1&expand=items", follow_redirects=False)

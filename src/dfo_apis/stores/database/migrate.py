@@ -432,9 +432,10 @@ _ROLLBACK_SAFE = {
         "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d"
     ),
     # One new nullable column with a unique index. The earlier image stores pages without a code, and
-    # they keep the address of their component id. It answers 404 to the codes of the pages stored before.
+    # they keep the address of their component id. A page made from a v1 share has that share's id as its
+    # code, which the earlier image answers. It answers 404 to the codes of other pages stored before.
     (_PRESENTATION_TABLE, "1010_v2_share_code.sql"): RollbackApproval(
-        "61afb062eece8f20083f39aa7382ec3e3dd718ecb9039cea80f1326f4fcb6230"
+        "ff8266aef2bd584be622b8c31eb6c33b9f2927818f0d27c2c76c576e733b3e3c"
     ),
 }
 
