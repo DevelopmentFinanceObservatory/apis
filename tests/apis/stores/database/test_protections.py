@@ -65,6 +65,7 @@ _BY_MIGRATION = {
         "lock_version",
         "revoke_pinned_pairs",
         "unkept_versions",
+        "withdrawals_of",
     },
     "datasets/serving/builds/publication.py": {
         "get_withdrawal",

@@ -283,18 +283,24 @@ def test_a_keep_of_a_withdrawn_version_raises_version_withdrawn_and_leaves_no_ho
 
 class _HookedCopies:
     """`DirectoryCopies` that runs `before` once, ahead of the first copy. The other copies wait for
-    it to end, and a `before` that raises fails that first copy alone."""
+    it to end, and a `before` that raises fails every copy, so none lands beside the failure."""
 
     def __init__(self, copies: DirectoryCopies, before: Callable[[], None]) -> None:
         self._copies = copies
         self._before: Callable[[], None] | None = before
         self._running_before = threading.Lock()
+        self._failure: Exception | None = None
 
     def copy(self, object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
         with self._running_before:
             before, self._before = self._before, None
             if before is not None:
-                before()
+                try:
+                    before()
+                except Exception as exc:
+                    self._failure = exc
+            if self._failure is not None:
+                raise self._failure
         return self._copies.copy(object_name, grant=grant, size=size, sha256=sha256)
 
 
@@ -533,7 +539,7 @@ def test_a_rebuild_during_the_copy_leaves_the_keep_to_recover_the_new_files(
     store, working, copies, old_objects
 ):
     old = _publish(store, working)
-    old_input = "cv_" + "4" * 32
+    old_input = _INPUT
     if old_objects == "tombstoned":
         _read_by_the_version(store, old_input)
     rebuilt: dict[str, v2.RecordedFile] = {}
@@ -565,9 +571,9 @@ def test_a_rebuild_during_the_copy_leaves_the_keep_to_recover_the_new_files(
     assert _pinned_bytes(copies, version) == _FILES
 
 
-def _withdraw(store: LiveDatasetStore) -> None:
+def _withdraw(store: LiveDatasetStore, version_id: str = _VERSION) -> None:
     with store.transaction() as tx:
-        v2.insert_withdrawal(tx, version_id=_VERSION, withdrawn_by="ops", reason="takedown")
+        v2.insert_withdrawal(tx, version_id=version_id, withdrawn_by="ops", reason="takedown")
 
 
 def test_a_withdrawal_during_the_copy_leaves_the_keep_unrecorded(store, working, copies):
@@ -603,23 +609,38 @@ class _RecordingStore:
         return getattr(self._store, name)
 
 
+_INPUT = "cv_" + "4" * 32
+
+
 @pytest.mark.parametrize(
-    "found_at",
+    ("found_at", "withdrawn"),
     [
-        "register",
-        ObjectNameTaken(bucket="pinned", object_name="taken"),
-        CopyDiffers(bucket="working", object_name="tombstoned"),
-        SourceObjectMissing(bucket="working", object_name="deleted"),
+        pytest.param("register", _VERSION, id="register"),
+        pytest.param(ObjectNameTaken(bucket="pinned", object_name="taken"), _VERSION, id="copy"),
+        pytest.param(
+            CopyDiffers(bucket="working", object_name="tombstoned"), _VERSION, id="source"
+        ),
+        pytest.param(
+            SourceObjectMissing(bucket="working", object_name="deleted"),
+            _VERSION,
+            id="deleted-source",
+        ),
+        pytest.param(
+            CopyDiffers(bucket="working", object_name="tombstoned"),
+            _INPUT,
+            id="input-of-the-source",
+        ),
     ],
-    ids=["register", "copy", "source", "deleted-source"],
 )
 def test_a_keep_that_meets_a_withdrawal_ends_its_holds_under_the_version_lock(
-    found_at: str | Exception, store, working, copies, monkeypatch
+    found_at: str | Exception, withdrawn: str, store, working, copies, monkeypatch
 ):
-    """The keep's copy finds the withdrawal in its write registration, or as a tombstone under the
-    name of a copy or of its source, or as a deleted source, and ends the version's unkept `hold` rows in a transaction that locks the version row
+    """The keep's copy finds the withdrawal, of the version or of an input, in its write
+    registration, or as a tombstone under the name of a copy or of its source, or as a deleted
+    source. It ends the version's unkept `hold` rows in a transaction that locks the version row
     first, so no transaction of the keep locks a `hold` row out of order."""
     _publish(store, working)
+    _read_by_the_version(store, _INPUT)
     copying = copies
     if isinstance(found_at, str):
         register = write_grants.register
@@ -635,7 +656,7 @@ def test_a_keep_that_meets_a_withdrawal_ends_its_holds_under_the_version_lock(
     else:
 
         def meet_tombstone() -> None:
-            _withdraw(store)
+            _withdraw(store, withdrawn)
             raise found_at
 
         copying = _HookedCopies(copies, meet_tombstone)

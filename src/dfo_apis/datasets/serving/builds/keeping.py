@@ -743,9 +743,10 @@ def _copy_files(
     gone.
 
     A failed copy or an interrupt lets none start after it, and every copy that runs ends before
-    this returns or raises. The failure raised is an `ObjectNameTaken` where there is one, since `_finish` leaves such a keep to
-    `recover` and ends the holds of one that failed otherwise. Without one it is the first failure
-    in file order. The phase `copy_files` times the copies."""
+    this returns or raises. The failure raised is an `ObjectNameTaken` where there is one, since
+    `_finish` leaves such a keep to `recover` and ends the holds of one that failed otherwise.
+    Without one it is the first failure in file order. The phase `copy_files` times the
+    copies."""
     stopped = threading.Event()
 
     def copy(format_: str, recorded: RecordedFile) -> bool:

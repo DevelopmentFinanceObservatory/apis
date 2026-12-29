@@ -111,29 +111,42 @@ def test_one_failure_is_raised_once_every_copy_ended(second_error, raised):
     assert sorted(copies.ended) == ["csv", "data", "parquet"]
 
 
-def test_a_failed_copy_lets_none_start_after_it_and_the_prepared_files_come_last():
+def test_a_failed_copy_lets_none_start_after_it_and_the_prepared_files_come_last(monkeypatch):
     """With a required file gone, a prepared one copied after it would stay in the bucket."""
     all_run = threading.Barrier(4, timeout=5)
-    failing: list[threading.Thread] = []
-    failed = threading.Event()
+    lock = threading.Lock()
+    done = 0
+    queue_taken = threading.Event()
+
+    def end_one(_copying: object) -> None:
+        nonlocal done
+        with lock:
+            done += 1
+            # The failed copy and the two files queued behind it. The other three are held.
+            if done == 3:
+                queue_taken.set()
+
+    class Pool(ContextCarryingExecutor):
+        def submit(self, fn, /, *args, **kwargs):
+            future = super().submit(fn, *args, **kwargs)
+            future.add_done_callback(end_one)
+            return future
 
     def on_copy(name: str) -> None:
         if name in ("xlsx", "bundle"):
             return
         all_run.wait()
         if name == "csv":
-            failing.append(threading.current_thread())
-            failed.set()
             raise SourceObjectMissing(bucket="working", object_name=name)
-        # The thread whose copy failed ends once it has taken every file still queued.
-        assert failed.wait(5)
-        failing[0].join(5)
-        assert not failing[0].is_alive()
+        in_time.append(queue_taken.wait(5))
 
+    monkeypatch.setattr(keeping, "ContextCarryingExecutor", Pool)
+    in_time: list[bool] = []
     copies = _Copies(on_copy)
     with pytest.raises(SourceObjectMissing):
         _copy(copies, "xlsx", "csv", "bundle", "data", "codes", "parquet")
 
+    assert in_time == [True] * 3
     assert sorted(copies.ended) == ["codes", "csv", "data", "parquet"]
 
 
