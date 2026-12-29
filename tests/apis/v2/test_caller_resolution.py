@@ -1368,6 +1368,25 @@ def test_each_credential_resolves_as_it_does_today(tmp_path, monkeypatch, source
     assert _outcome(site, request, _PRINCIPALS[source]) == _EXPECTED[source, site][case]
 
 
+@pytest.mark.parametrize("source", list(PrincipalSource))
+@pytest.mark.parametrize(
+    ("relay", "refusal"),
+    [
+        ({"x-dfo-caller-principal": "caller-secret"}, (400, "request_invalid")),
+        (
+            {"x-dfo-caller-principal": "wrong", "x-dfo-caller": ADDRESS},
+            (401, "unauthenticated"),
+        ),
+    ],
+    ids=["no-caller", "wrong-secret"],
+)
+def test_a_relay_that_misnames_its_caller_is_not_served_as_its_grant(source, relay, refusal):
+    granted = {"x-dfo-principal": "first-party", "x-dfo-service-token": caller_cases.SERVICE_TOKEN}
+    headers = [(name.encode(), value.encode()) for name, value in {**granted, **relay}.items()]
+    request = Request({"type": "http", "headers": headers})
+    assert _outcome(Site.ROUTE, request, _PRINCIPALS[source]) == refusal
+
+
 @pytest.mark.parametrize("operation", ["restore", "share"])
 def test_website_grant_admits_the_operation_but_each_visitor_has_a_bucket(monkeypatch, operation):
     from dfo_apis.v2.limits.minute import MinuteBuckets
