@@ -117,38 +117,6 @@ def test_a_missing_read_omits_probe_failed() -> None:
     assert composed.omitted.reason == "observations_probe_failed"
 
 
-_NET, _GE = _read(_series("net", 2015)), _read(_series("ge", 2018))
-_TOO_LARGE = omitted_observations("observations_preview_too_large", "large")
-_TIMED_OUT = omitted_observations("observations_timed_out", "late")
-
-
-@pytest.mark.parametrize(
-    ("served", "reads", "incomplete"),
-    [
-        pytest.param(_SPLICED, [_NET, _GE], False, id="whole"),
-        pytest.param(_SPLICED, [_NET, None], True, id="no-read"),
-        pytest.param(_SPLICED, [_NET, _TIMED_OUT], True, id="failed-read"),
-        pytest.param(_SPLICED, [_NET.stating_incomplete(True), _GE], True, id="partial-read"),
-        pytest.param(_SPLICED, [_TOO_LARGE, _TIMED_OUT], True, id="too-large-before-failed"),
-        pytest.param(_SPLICED, [_NET, _TOO_LARGE], False, id="too-large"),
-        pytest.param(
-            _served(_HEADLINE, range(2015, 2018), range(0)), [_NET, None], False, id="no-year"
-        ),
-    ],
-)
-def test_a_composite_is_incomplete_with_any_table(
-    served: list[ServedComponent], reads: list[SpecObservations | None], incomplete: bool
-) -> None:
-    composed = compose_observations(served, reads)
-
-    assert composed.incomplete is incomplete
-    # The mark stays on a copy, and neither the wire form nor equality has it.
-    assert composed.model_copy().incomplete is incomplete
-    unmarked = composed.stating_incomplete(False)
-    assert composed == unmarked
-    assert composed.model_dump_json() == unmarked.model_dump_json()
-
-
 _USA, _KEN, _UGA = "country/USA", "country/KEN", "country/UGA"
 
 

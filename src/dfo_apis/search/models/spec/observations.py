@@ -15,7 +15,6 @@ from dfo_apis.search.models.spec.coverage import Headline
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.grammar import DataCommonsRef, ProvenanceRef, SourceRef
 from dfo_apis.search.models.terms.vocab import (
-    SETTLED_OMISSION_REASONS,
     EntityRoleKey,
     ObservationsOmissionReason,
     PartyKind,
@@ -474,10 +473,6 @@ class SpecObservations(StrictModel):
     # the buffered path replaces the Spec's with it (`dispatch._attach_observations`) and the
     # streamed path sends it with the trailing event (`ObservationsEvent.headline`).
     _headline: Headline | None = PrivateAttr(default=None)
-    # Whether the preview leaves out data of the answer for a reason other than a limit, whatever
-    # `omitted` says (`SpecObservations.incomplete`). The wire form does not state it. A cache
-    # entry does, beside the wire form (`response_cache_keys`).
-    _incomplete: bool = PrivateAttr(default=False)
 
     @property
     def served_latest(self) -> ServedLatest | None:
@@ -513,26 +508,9 @@ class SpecObservations(StrictModel):
         stated._continued = continued
         return stated
 
-    @property
-    def incomplete(self) -> bool:
-        """Whether the answer can have a point that the preview leaves out for a reason other than
-        a limit: a series was not read or could not be served, or a conversion left rows out. The
-        reason of a preview omitted whole says so (every one outside `SETTLED_OMISSION_REASONS`),
-        or the read that built the preview does (`stating_incomplete`)."""
-        return self._incomplete or (
-            self.omitted is not None and self.omitted.reason not in SETTLED_OMISSION_REASONS
-        )
-
-    def stating_incomplete(self, incomplete: bool) -> SpecObservations:
-        """A copy stating whether the read left out data for a reason other than a limit."""
-        stated = self.model_copy()
-        stated._incomplete = incomplete
-        return stated
-
     def __eq__(self, other: object) -> bool:
         """Equal when the wire state is equal, since `continued` is an input to the part's
-        departures, which a cached response includes already written, and `incomplete` only
-        decides whether the answer shows its figures."""
+        departures, which a cached response includes already written."""
         if not isinstance(other, SpecObservations):
             return NotImplemented
         return self.__dict__ == other.__dict__

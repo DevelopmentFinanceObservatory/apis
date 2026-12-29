@@ -12,7 +12,6 @@ import httpx
 import pytest
 
 import search.engine.region.observations.bulk_conversion as bulk_conversion
-import search.engine.region.observations.bulk_scope as bulk_scope
 import search.engine.region.observations.fetch as region_fetch
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.parts.warning_codes import (
@@ -170,7 +169,6 @@ def test_happy_path_five_countries_one_shared_facet():
     assert warn is None
     assert observations is not None
     assert len(observations.series) == 5
-    assert not observations.incomplete
     assert observations.truncated is True
     # `total_obs` sums the five probe counts.
     assert observations.total_obs == 50
@@ -410,8 +408,6 @@ def test_dispatched_fetch_returning_no_rows_at_all_is_no_points():
     assert observations.series == []
     assert observations.omitted is not None
     assert observations.omitted.reason == OBSERVATIONS_NO_POINTS
-    # The probe has data at each place, so an empty read leaves it out.
-    assert observations.incomplete
     assert warn is None
 
 
@@ -1600,7 +1596,7 @@ def test_a_scope_conversion_names_the_statvars_it_leaves_out(
         assert observations.omitted.reason == OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
 
 
-def test_a_scope_conversion_names_a_place_whose_deflator_it_lacks(monkeypatch):
+def test_a_scope_conversion_names_a_place_whose_deflator_it_lacks():
     """At constant 2020 dollars the deflator table holds every place's 2020 value but
     BLK3's, so the conversion leaves out BLK3's one point. BLK3 holds data: the conversion's
     warning names it under `deflator_missing_omitted`, and no scope-partial note counts it as
@@ -1640,13 +1636,6 @@ def test_a_scope_conversion_names_a_place_whose_deflator_it_lacks(monkeypatch):
         ),
         fallback=lambda request: httpx.Response(404),
     )
-    conversions: list[bulk_conversion.ConvertedPairs] = []
-
-    def convert(*args, **kwargs):
-        conversions.append(bulk_conversion.convert_pairs(*args, **kwargs))
-        return conversions[-1]
-
-    monkeypatch.setattr(bulk_scope, "convert_pairs", convert)
     observations, warn = build_observations_planned(
         [_SV],
         {"observationAbout": _COUNTRIES},
@@ -1674,8 +1663,6 @@ def test_a_scope_conversion_names_a_place_whose_deflator_it_lacks(monkeypatch):
     assert warn is not None
     assert warn.code == OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
     assert f"{omitted_place} (deflator_missing_omitted)" in warn.message
-    assert [each.omits_rows for each in conversions] == [True]
-    assert observations.incomplete
     assert "no data" not in warn.message
 
 

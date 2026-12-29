@@ -1049,7 +1049,6 @@ def test_a_bulk_read_serves_one_period_across_its_statvars(
     observations = spec.resolved.observations
     assert observations is not None and observations.omitted is None
     assert answer.recorder.counts()["sdmx.role_series"] == 1
-    assert observations.incomplete is (aland_indexed_to == 2023)
     dropped = [r for r in caplog.records if "the bulk role read disagree" in r.getMessage()]
     assert [r.args for r in dropped] == (
         [(1, [(flow_a, (("creditor", CREDITOR), ("debtor", ALAND)))])]

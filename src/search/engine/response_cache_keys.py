@@ -53,7 +53,7 @@ from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, key_members
 from dfo_apis.stores.specs.issued import IdentityVersion
 from search.engine.envelope import iter_response_specs, make_diagnostics, make_query_echo, now_ms
-from search.engine.events import DoneEvent, Event, LateDepartures, ObservationsEvent, ResponseEvent
+from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
 from search.engine.region.result import RegionResult
 
 if TYPE_CHECKING:
@@ -361,17 +361,14 @@ class _RendererFacts(BaseModel):
     """What the engine reads of one Spec of a restored answer and the wire leaves out: the facts
     of the sentence renderer (`ResolvedSpec.sentence_facts`,
     `ResolvedSpec.measure_label_named_values`), and in `variables`, sorted, every variable the
-    Spec serves (`ResolvedSpec.served_variables`), by which `withheld_previews.serves_one` tells
+    Spec serves (`ResolvedSpec.served_variables`), by which `withheld_previews.can_have_one` tells
     whether a withheld source row can be in it. `variables` is None where they are not known, as
-    in an entry that does not state them. `incomplete` is that of the preview the Spec embeds
-    (`SpecObservations.incomplete`). An entry that does not state it is read as whole, since most
-    are and their answers keep their figures. A field this model does not name is ignored, so an
+    in an entry that does not state them. A field this model does not name is ignored, so an
     entry with more facts loads."""
 
     sentence: SentenceFacts | None = None
     named_values: tuple[tuple[str, str], ...] = ()
     variables: tuple[str, ...] | None = None
-    incomplete: bool = False
 
 
 _RENDERER_FACTS: TypeAdapter[list[_RendererFacts]] = TypeAdapter(list[_RendererFacts])
@@ -395,13 +392,11 @@ def _with_renderer_facts(encoded: bytes, response: ResolveResponse) -> bytes:
         if stated is not None and len(stated.members) > _STORED_MEMBERS:
             stated = stated.model_copy(update={"members": stated.members[:_STORED_MEMBERS]})
         served = spec.resolved.served_variables
-        preview = spec.resolved.observations
         facts.append(
             _RendererFacts(
                 sentence=stated,
                 named_values=spec.resolved.measure_label_named_values,
                 variables=None if served is None else tuple(sorted(served)),
-                incomplete=preview is not None and preview.incomplete,
             )
         )
     return encoded + b"\n" + _RENDERER_FACTS.dump_json(facts) if facts else encoded
@@ -419,9 +414,6 @@ def _restate_renderer_facts(response: ResolveResponse, line: bytes) -> None:
             resolved = resolved.stating_sentence_facts(stated.sentence)
         if stated.variables is not None:
             resolved = resolved.stating_served_variables(frozenset(stated.variables))
-        if stated.incomplete and resolved.observations is not None:
-            preview = resolved.observations.stating_incomplete(True)
-            resolved = resolved.model_copy(update={"observations": preview})
         spec.resolved = resolved
 
 
@@ -505,13 +497,10 @@ class _StoredDone(BaseModel):
 
 
 class _Bundle(BaseModel):
-    """A stored stream: its `response` event and the trailing events after it, then its `done`.
-    `incomplete` has the position in `events` of each `observations` event whose preview is
-    incomplete (`SpecObservations.incomplete`), and is None where none is."""
+    """A stored stream: its `response` event and the trailing events after it, then its `done`."""
 
     events: list[Event]
     done: _StoredDone
-    incomplete: list[int] | None = None
 
 
 def to_bundle(events: Sequence[Event], *, row_identities: bool = False) -> tuple[bytes, int]:
@@ -520,8 +509,7 @@ def to_bundle(events: Sequence[Event], *, row_identities: bool = False) -> tuple
     The bytes use the SSE surface (`serialize_sse`'s context and null rule), so a restored
     event serialises to the frame the first run sent. With `row_identities` they keep every
     source row's `identity` and the other fields `ROW_IDENTITY` names, which that frame omits. A
-    second line holds what the wire leaves out of the response's Specs (`_with_renderer_facts`),
-    and `_Bundle.incomplete` what it leaves out of the `observations` events.
+    second line holds what the wire leaves out of the response's Specs (`_with_renderer_facts`).
     """
     *streamed, done = events
     assert isinstance(done, DoneEvent)
@@ -530,12 +518,6 @@ def to_bundle(events: Sequence[Event], *, row_identities: bool = False) -> tuple
     bundle = _Bundle(
         events=streamed,
         done=_StoredDone(warnings=done.warnings, late_departures=done.late_departures),
-        incomplete=[
-            at
-            for at, event in enumerate(streamed)
-            if isinstance(event, ObservationsEvent) and event.observations.incomplete
-        ]
-        or None,
     )
     context: dict[str, object] = {"surface": "sse"}
     if row_identities:
@@ -562,11 +544,6 @@ def from_bundle(entry: bytes) -> StoredBundle:
     response = bundle.events[0]
     assert isinstance(response, ResponseEvent)
     _restate_renderer_facts(response.response, facts)
-    for at in bundle.incomplete or ():
-        event = bundle.events[at]
-        assert isinstance(event, ObservationsEvent)
-        preview = event.observations.stating_incomplete(True)
-        bundle.events[at] = event.model_copy(update={"observations": preview})
     return StoredBundle(
         response=response,
         trailing=bundle.events[1:],

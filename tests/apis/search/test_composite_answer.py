@@ -9,7 +9,7 @@ import dataclasses
 import logging
 import threading
 import time
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -1788,12 +1788,11 @@ def _composite_region(
     converted: bool = False,
     pinned: bool = False,
     held: bool = False,
-    variables: Collection[str] = (),
 ) -> RegionResult:
     """The composite answer `first` with `series` series, before its plans settle. It serves
     its bilateral component, which binds no facet, with its imputed one, which pins its
     provenance, where `pinned`, and binds a unit request where `converted`. Its Spec states
-    the bilateral component's plan where `held`, and serves `variables`."""
+    the bilateral component's plan where `held`."""
     served = composite_served(first.definition.identity, reads=reads)
     served = served if pinned else served[:1]
     if converted:
@@ -1816,20 +1815,14 @@ def _composite_region(
     facets = dict(first.resolved.facets)
     if per_series:
         facets["unit"] = ResolvedFacet(selection="per_series", basis="fallback")
-    resolved = (
-        first.resolved.stating_served_variables(frozenset(variables))
-        .model_copy(
-            update={
-                "download": first.resolved.download.model_copy(update={"series": series}),
-                "facets": facets,
-                "observations": None,
-            }
-        )
-        .stating_component_continued(
-            [(composite.component_spec_id(served[0]), served[0].preview_years, False)]
-            if held
-            else []
-        )
+    resolved = first.resolved.model_copy(
+        update={
+            "download": first.resolved.download.model_copy(update={"series": series}),
+            "facets": facets,
+            "observations": None,
+        }
+    ).stating_component_continued(
+        [(composite.component_spec_id(served[0]), served[0].preview_years, False)] if held else []
     )
     spec = first.model_copy(update={"resolved": resolved})
     return RegionResult(
@@ -1865,8 +1858,6 @@ _PLAN, _PREVIEW = ("bilateral", False), ("bilateral", True)
         pytest.param({"series": 1}, _PLAIN, True, [_PREVIEW], id="one-series"),
         pytest.param({"per_series": True}, _PLAIN, True, [_PREVIEW], id="per-series-facet"),
         pytest.param({"converted": True}, _PLAIN, True, [_PREVIEW], id="converted"),
-        pytest.param({"variables": ["named"]}, _PLAIN, True, [_PREVIEW], id="compared"),
-        pytest.param({"variables": ["another"]}, _PLAIN, True, [_PLAN], id="not-compared"),
         pytest.param({"pinned": True}, _PLAIN, True, [_PREVIEW, ("imputed", True)], id="filtered"),
         pytest.param({}, _modelled(), True, [_PLAN, _PREVIEW], id="modelled-plan"),
         pytest.param({}, None, True, [_PLAN, _PREVIEW], id="unknown-plan"),
@@ -1902,7 +1893,7 @@ def test_a_composite_leaving_the_unshown_out_reads_only_a_preview_its_part_state
 
     settled = _settled(
         _composite_region(_reads(_coverage(monkeypatch)), first, **stated),
-        AnswerProfile(unshown_left_out=left_out, compared_variables=("named",)),
+        AnswerProfile(unshown_left_out=left_out),
     )
 
     calls = [

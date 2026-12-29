@@ -17,7 +17,7 @@ from itertools import permutations
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
-from dfo_apis.search.models.spec.spec import ResolvedSpec, Spec
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_data_tools.indexes.code_index.model.composites import can_be_from
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import declared_role_for
@@ -88,19 +88,6 @@ def _declared_roles(
     return (_OBSERVATION_ABOUT,) if set(entities) == {_OBSERVATION_ABOUT} else None
 
 
-def named_variables(rows: Collection[WithheldRows]) -> tuple[str, ...]:
-    """The variables of `rows`, as `AnswerProfile.compared_variables` has them."""
-    return tuple(sorted({row.stat_var for row in rows}))
-
-
-def serves_one(resolved: ResolvedSpec, variables: Collection[str]) -> bool:
-    """Whether `resolved` serves one of `variables`, bare dcids, or does not state what it serves."""
-    if not variables:
-        return False
-    served = resolved.served_variables
-    return served is None or any(_bare(ref) in variables for ref in served)
-
-
 def _is_of(series: ObservationSeries, row: WithheldRows) -> bool:
     return (
         _bare(series.stat_var.ref) == row.stat_var
@@ -121,4 +108,4 @@ def _bare(ref: str) -> str:
     return ref.removeprefix("dcid:")
 
 
-__all__ = ["can_have_one", "named_variables", "serves_one", "shows_one"]
+__all__ = ["can_have_one", "shows_one"]

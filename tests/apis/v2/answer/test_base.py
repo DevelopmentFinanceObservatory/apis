@@ -157,9 +157,8 @@ def test_a_total_of_every_donor_says_how_the_answers_own_edit_lists_each(
 
 
 def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig: Rig):
-    """The describe is kept from before the takedown, and the answer follows the set. A part kept
-    before a row of its variable was named can lack the preview it is compared by, so it is
-    described again."""
+    """The describe is kept from before the takedown or the naming of a row, and serves the answer
+    that follows it."""
     dataset_id = GERMANY_TO_GUATEMALA.spec_id
     app = _app(rig, Definitions(), Ledger())
     before = asyncio.run(call(app, _base(dataset_id))).json()
@@ -182,8 +181,7 @@ def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig:
     deps = replace(deps, withdrawn_datasets=Withdrawn(rows=rows))
     rig.cell.set(deps, request_scope=nullcontext)
     named = asyncio.run(call(app, _base(dataset_id))).json()
-    assert rig.describes == [False, False]
-    # Its variables and places are the row's, whatever becomes of its preview.
+    assert rig.describes == [False]
     assert "observations_withdrawn" in {w["code"] for w in named["parts"][0]["warnings"]}
 
 

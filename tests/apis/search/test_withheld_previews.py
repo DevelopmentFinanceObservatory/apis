@@ -18,12 +18,12 @@ from dfo_apis.search.models.spec.observations import (
     SeriesStatVarRef,
     SpecObservations,
 )
-from dfo_apis.search.models.spec.spec import ResolvedSpec, Spec
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE, DAC1
 from search.engine import withheld_previews
-from search.engine.withheld_previews import can_have_one, serves_one, shows_one
+from search.engine.withheld_previews import can_have_one, shows_one
 from tests.apis.search import test_dac2a_destination_populations as dac2a
 from tests.apis.search.support import _place_set_world as world
 from tests.apis.search.support._harness import offline_resolve
@@ -77,23 +77,6 @@ def test_a_preview_shows_a_row_by_variable_places_period_and_source(
     row = WithheldRows(**{"version_id": "cv_a", "stat_var": "SV", **named, "nodes": nodes})
 
     assert shows_one(_preview(), [row]) is shown
-
-
-@pytest.mark.parametrize(
-    ("served", "variables", "serves"),
-    [
-        ({"dcid:SV"}, ("SV",), True),
-        ({"dcid:SV"}, ("OTHER",), False),
-        (None, ("OTHER",), True),
-        (None, (), False),
-    ],
-)
-def test_an_answer_whose_variables_are_not_known_can_serve_any(
-    served: set[str] | None, variables: tuple[str, ...], serves: bool
-) -> None:
-    resolved = SimpleNamespace(served_variables=served)
-
-    assert serves_one(cast(ResolvedSpec, resolved), variables) is serves
 
 
 @pytest.mark.parametrize(

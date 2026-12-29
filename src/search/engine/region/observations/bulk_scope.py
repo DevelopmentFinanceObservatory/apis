@@ -216,9 +216,7 @@ def _bulk_scope_series(
     when nothing converts. A read the conversion makes that fails or crosses the deadline
     omits the preview (`bulk_conversion.conversion_failed_omission`). Places with no data
     are omitted, with `OBSERVATIONS_SCOPE_PARTIAL`; a place whose served point the conversion
-    left out contains data and is not counted there. The preview is incomplete
-    (`SpecObservations.incomplete`) when the conversion left out a point or a pair the plan
-    serves came back with no point to serve.
+    left out contains data and is not counted there.
 
     `member_constraints` supplies row labels, falling back to the resolved `StatVar` label,
     and `stated_units` the unit each member's rows with none are in, by bare dcid
@@ -330,8 +328,6 @@ def _bulk_scope_series(
             len(short_of_latest),
             short_of_latest,
         )
-    planned = sum(sv in sv_dcids and entity in entity_dcids for sv, entity in obs_by_pair)
-    incomplete = len(served) < planned
     converted = None
     left_out_places: set[str] = set()
     if conversion is not None:
@@ -341,7 +337,6 @@ def _bulk_scope_series(
             return conversion_failed_omission(exc)
         left_out_places = {entity for _sv, ((_role, entity),) in converted.left_out_pairs(served)}
         served = converted.points
-        incomplete = incomplete or converted.incomplete
     conversions = converted.conversions if converted is not None else {}
     reads = {
         pair: SeriesRead(
@@ -369,7 +364,7 @@ def _bulk_scope_series(
                 "on this facet.",
                 dispatched=len(entity_dcids),
                 empty=len(entity_dcids),
-            ).stating_incomplete(incomplete),
+            ),
             None,
         )
     observations = assemble_scope_bulk(
@@ -398,4 +393,4 @@ def _bulk_scope_series(
                 + (" in its latest period." if latest else ".")
             ),
         )
-    return observations.stating_incomplete(incomplete), left_out_warning(converted, also=warn)
+    return observations, left_out_warning(converted, also=warn)

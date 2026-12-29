@@ -550,9 +550,7 @@ def compose_observations(
     truncated, and keep `order` if the contributing previews agree. It serves a continuation
     (`SpecObservations.continued`) when a component's read does, serves none when every
     component previewing a year read and serves none, and states nothing of one otherwise,
-    when a read is lost and no other states one. It is incomplete
-    (`SpecObservations.incomplete`), whichever reason an omission gives, when a component
-    previewing a year has no read or an incomplete one.
+    when a read is lost and no other states one.
 
     An empty `series` list omits the preview with `observations_no_points` when every component
     serving a year read and did not find any point in the years it serves. Else the first omission
@@ -579,15 +577,13 @@ def compose_observations(
         if all(read is not None and read.continued is False for read in previewed)
         else None
     )
-    incomplete = any(read is None or read.incomplete for read in previewed)
     if series:
         order = next(iter(orders)) if len(orders) == 1 else None
         composed = SpecObservations(
             series=series, total_obs=total, truncated=truncated, order=order
         )
-    else:
-        composed = _composite_omission(previewed)
-    return composed.stating_continued(continued).stating_incomplete(incomplete)
+        return composed.stating_continued(continued)
+    return _composite_omission(previewed).stating_continued(continued)
 
 
 def component_spec_id(item: ServedComponent) -> str:

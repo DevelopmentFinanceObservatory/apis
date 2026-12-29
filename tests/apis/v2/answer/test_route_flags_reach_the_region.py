@@ -15,16 +15,10 @@ from fastapi.testclient import TestClient
 
 import search.engine.region.observations.dispatch as dispatch
 import search.engine.region.option_coverage as option_coverage
-from dfo_apis.search.models.spec.observations import (
-    ObservationPoint,
-    ObservationSeries,
-    SeriesEntityRef,
-    SeriesStatVarRef,
-    SpecObservations,
-)
 from dfo_apis.search.runtime import answer_profile
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from tests.apis.v2.answer.offline import offline_app
+from tests.apis.v2.answer.test_route import Withdrawn
 
 _REGION = "search.engine.region."
 
@@ -73,50 +67,22 @@ def test_a_question_answer_reads_its_flags_set_in_the_region_code(
     assert real() == answer_profile.API
 
 
-class _Named:
-    """No withdrawn dataset, and `row` named as wrong, by `named` calls of `rows`."""
-
-    def __init__(self, row: WithheldRows, *, named: int) -> None:
-        self._row, self._left = row, named
-
-    def begin(self) -> None: ...
-
-    async def current(self) -> frozenset[str]:
-        return frozenset()
-
-    def rows(self) -> frozenset[WithheldRows]:
-        self._left -= 1
-        return frozenset() if self._left >= 0 else frozenset({self._row})
-
-
 @pytest.mark.parametrize(
-    ("variable", "named", "code"),
-    [
-        pytest.param("Count_Person_Urban", 0, "observations_withdrawn", id="before the run"),
-        pytest.param("Count_Person_Urban", 1, "observations_withdrawn", id="during the run"),
-        pytest.param("Count_Person", 0, None, id="another variable"),
-    ],
+    ("variable", "withheld"), [("Count_Person_Urban", True), ("Count_Person", False)]
 )
-def test_an_answer_of_many_series_states_no_count_read_from_a_named_row(
-    monkeypatch: pytest.MonkeyPatch, variable: str, named: int, code: str | None
+def test_an_answer_that_can_have_a_named_row_states_no_count_and_reads_no_preview(
+    monkeypatch: pytest.MonkeyPatch, variable: str, withheld: bool
 ) -> None:
-    """The answer shows no preview. It is judged by what it covers, so a row named while it runs
-    counts as one named before."""
-    series = ObservationSeries(
-        stat_var=SeriesStatVarRef(ref="Count_Person_Urban"),
-        entities=[SeriesEntityRef(role="observationAbout", ref="country/KEN")],
-        points=[ObservationPoint(date="2021", value=1.0)],
-        total_obs=1,
-    )
-    preview = SpecObservations(series=[series], total_obs=1, truncated=False)
-    read: list[object] = []
-    monkeypatch.setattr(dispatch, "_build_observations", lambda *a, **_: (preview, read.append(a)))
-    withdrawn = _Named(WithheldRows(version_id="cv_a", stat_var=variable), named=named)
+    """The answer of four series shows no preview, and reads none for a row of its variable."""
+    previews: list[object] = []
+    monkeypatch.setattr(dispatch, "_build_observations", lambda *a, **_: previews.append(a))
+    withdrawn = Withdrawn(rows=frozenset({WithheldRows(version_id="cv_a", stat_var=variable)}))
     with offline_app(withdrawn=withdrawn) as app, TestClient(app) as client:
         reply = client.post("/v2/search/resolve", json={"question": "urban population"})
 
     (part,) = reply.json()["parts"]
-    codes = {w["code"] for w in part["warnings"]}
-    assert codes & {"observations_withdrawn", "withdrawal_check_failed"} == ({code} - {None})
-    assert ("series" in part.get("coverage", {})) is (code is None)
-    assert bool(read) is (code is not None and not named)
+    codes = {warning["code"] for warning in part["warnings"]}
+    assert ("observations_withdrawn" in codes) is withheld
+    assert "withdrawal_check_failed" not in codes
+    assert ("series" in part.get("coverage", {})) is not withheld
+    assert previews == []
