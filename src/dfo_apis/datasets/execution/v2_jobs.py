@@ -11,8 +11,8 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 (`admission.build_refusal`). A blocked one fails the job with `410 version_withdrawn`,
 before any graph read, and publication checks it again under the retention lock. A dataset
 whose last build was refused for what it read fails with that problem while the refusal stands, and
-reads no source (`refused_reads.standing_refusal`), which also spares a calculation that follows it. It
-then resolves the job's dataset to its definition and requests
+reads no source (`refused_reads.standing_refusal`), which also spares a calculation that follows it.
+It then resolves the job's dataset to its definition and requests
 (`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
 to its served definition as a retrieval does (`heads.served_spec`). A version 2 dataset
 resolves to its registered definition, whose members the build core reads through the
@@ -90,7 +90,8 @@ well.
 A `rebuild:cv_...` job takes each input
 version the named version recorded the same way, as a fixed input of its recorded dataset. An input that names a dataset is that
 dataset's latest version while no build of it is due (`staleness.judge`) and the
-version has not expired, else the version a build of it returns. Each input build is the
+version has not expired, else the version a build of it returns. One that does not answer and has no
+`latest` build due fails the job with what a request for it is refused with. Each input build is the
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
 derived job's slot, under the derived job's `InlineStop`: an input build stopped with the
 request hands its own job off, and the derived job, which then finds that job live, hands
@@ -914,8 +915,9 @@ def _base_outcome(
 
 class InputBuildFailed(Exception):
     """An input's build ended without a version the derived build can read. `problem` is the
-    problem the derived job fails with. `dataset_id` is the dataset whose job failed with it, and
-    `read_at` when that job began to read, both `None` where no job of the input did."""
+    problem the derived job fails with. `dataset_id` is the dataset refused with it, `None` where none
+    was. `read_at` is when the refused build of it began to read, `None` where no build ran, so the
+    refusal dates from the derived job."""
 
     def __init__(
         self,
@@ -1440,21 +1442,26 @@ def _check_due(tx: Transaction, row: v2_versions.Version, *, follows: bool, now:
 
 def _latest_to_read(
     dataset_id: str, *, store: DatasetStore
-) -> tuple[v2_versions.Version | None, str | None]:
-    """The latest version of `dataset_id`, and the mode of the build that a calculation following
-    the dataset runs first. The mode is `None` for a version read as it stands, unexpired, not
-    withdrawn, and with no build of it due, and `latest` when it asks for a new one."""
+) -> tuple[v2_versions.Version | None, str | None, InputBuildFailed | None]:
+    """The latest version of `dataset_id`, the mode of the build that a calculation following the
+    dataset runs first, and why the calculation fails in its place. The mode is `None` where no build
+    runs, and `latest` when it asks for a new version. The calculation fails where the version does
+    not answer and no `latest` build is due, so a request for the dataset is refused too."""
     serving = ServingRelease.of(current_release())
     with store.transaction() as tx:
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
-            return None, "latest"
+            return None, "latest", None
         judged = judge(tx, head, serving=serving, now=v2_versions.database_now(tx))
-    if judged.version is None or not judged.answers:
-        return judged.version, "latest"
+    if not judged.answers:
+        if judged.due == "latest" or judged.problem is None:
+            return judged.version, "latest", None
+        # The problem holds now, whenever the build that met it read. The calculation's refusal
+        # dates from its own job, so a mark on the calculation alone is spent by one job.
+        return judged.version, None, InputBuildFailed(judged.problem, dataset_id=dataset_id)
     # A first check that is queued makes no build due, and a calculation waits for it.
-    waits = rebuild_mode(judged.version.version_id) if judged.check else None
-    return judged.version, judged.due or waits
+    waits = rebuild_mode(judged.version.version_id) if judged.version and judged.check else None
+    return judged.version, judged.due or waits, None
 
 
 def _followed_version(
@@ -1466,7 +1473,9 @@ def _followed_version(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> InputVersion:
-    latest, mode = _latest_to_read(dataset_id, store=services.store)
+    latest, mode, failed = _latest_to_read(dataset_id, store=services.store)
+    if failed is not None:
+        raise failed
     build = partial(
         _input_build,
         dataset_id,
@@ -1678,7 +1687,7 @@ def input_builds(
                 if value in followed:
                     continue
                 followed.add(value)
-                latest, mode = _latest_to_read(value, store=store)
+                latest, mode, _ = _latest_to_read(value, store=store)
                 if mode is None:
                     continue
                 build, row = (value, mode), None if mode == "latest" else latest

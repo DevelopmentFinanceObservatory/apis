@@ -319,8 +319,8 @@ def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig,
         # still gives the row and that build is refused too.
         _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", base)
         assert refused_twice() == 3
-        # An input that is withdrawn is asked for as well, though its own next build is spaced, once
-        # nothing recorded refuses that build.
+        # A withdrawn input is not asked for while its own next build is spaced, also where nothing
+        # recorded refuses that build.
         _sql(
             "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
             "VALUES (%s, 'ops', 'licence withdrawn')",
@@ -336,7 +336,22 @@ def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig,
             "WHERE dataset = %s",
             base,
         )
-        assert refused_twice() == 4
+        [(asked,)] = _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", base)
+        assert refused_twice() == 3
+        # The same for a calculation with no refusal of its own, whose job fails before it builds.
+        _sql("DELETE FROM datasets.operation WHERE dataset = %s", refused_id)
+        for _ in range(2):
+            refused = _build(rig, refused_id)
+            assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+        assert _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", base) == [
+            (asked,)
+        ]
+        # A mark, which a lift sets as well, ends the wait of the input.
+        _sql(
+            "UPDATE datasets.v2_dataset SET stale_at = now(), head_kept_at = NULL "
+            "WHERE dataset_id = %s",
+            base,
+        )
 
     assert allowed.status_code == 201, allowed.text
     assert computed == []
@@ -344,7 +359,8 @@ def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig,
         "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
         "lift_reason = 'corrected'"
     )
-    assert _build(rig, refused_id).status_code == 201
+    answered = _build(rig, refused_id)
+    assert answered.status_code == 201, answered.text
 
 
 def test_a_calculation_reads_the_source_of_a_refused_input_once(rig, monkeypatch):
@@ -2840,6 +2856,13 @@ def test_a_calculation_over_a_refused_one_keeps_its_version_for_the_same_cause(r
     assert again.json()["pointer"].endswith("/inputs/totals")
     assert _refusal_of(over)["inputs"] == {"totals": None}
     assert _builds_of(over) == builds
+
+    # A mark on the calculation alone, later than the refusal of its input, takes one job.
+    input_builds = _builds_of(faulty)
+    with rig.store.transaction() as tx:
+        v2_versions.mark_stale(tx, over)
+    assert [_build(rig, over).status_code for _ in range(2)] == [422, 422]
+    assert (_builds_of(over), _builds_of(faulty)) == (builds + 1, input_builds)
 
 
 @pytest.mark.parametrize(
