@@ -680,15 +680,16 @@ def _finish(
         raise _withdrawn(version.version_id, grant)
     try:
         copied, lost = _copy_files(copies, version, grant=grant)
-    except ObjectNameTaken as exc:
+    except (ObjectNameTaken, SourceObjectMissing, CopyDiffers) as exc:
+        # A takedown's tombstones take the names of its version's working and pinned objects.
         withdrawal = fenced_withdrawal(store, version.version_id, inputs=inputs)
-        if withdrawal is None:
+        if withdrawal is not None:
+            with store.transaction(deadline=deadline) as tx:
+                v2_versions.lock_version(tx, version.version_id)
+                v2_versions.release_unkept_holds(tx, version.version_id)
+            raise _withdrawn(version.version_id, withdrawal) from exc
+        if isinstance(exc, ObjectNameTaken):
             raise KeepUnfinished(version.version_id) from exc
-        with store.transaction(deadline=deadline) as tx:
-            v2_versions.lock_version(tx, version.version_id)
-            v2_versions.release_unkept_holds(tx, version.version_id)
-        raise _withdrawn(version.version_id, withdrawal) from exc
-    except (SourceObjectMissing, CopyDiffers) as exc:
         if isinstance(exc, CopyDiffers):
             logger.error(
                 "the keep of version %s found gs://%s/%s holding other bytes than its files "
@@ -742,11 +743,11 @@ def _copy_files(
     last. Return how many objects this call copied, and the prepared files whose source object has
     gone.
 
-    A failed copy lets none start after it, and every copy that runs ends before this returns or
-    raises. The failure raised is an `ObjectNameTaken` where there is one, since `_finish` then
-    looks for a withdrawal, which can also be why another copy failed: a tombstoned source raises
-    `CopyDiffers`. Otherwise it is the first failure in file order. The phase `copy_files` times
-    the copies."""
+    A failed copy or an interrupt lets none start after it. Every copy that runs ends before this
+    returns or raises, except that an interrupt leaves them to end by themselves. The failure
+    raised is an `ObjectNameTaken` where there is one, since `_finish` leaves such a keep to
+    `recover` and ends the holds of one that failed otherwise. Without one it is the first failure
+    in file order. The phase `copy_files` times the copies."""
     stopped = threading.Event()
 
     def copy(format_: str, recorded: RecordedFile) -> bool:
@@ -761,17 +762,22 @@ def _copy_files(
                 stopped.set()
             raise
 
-    # Leaving the pool's block waits for every copy, whatever ends the block.
-    with (
-        phase("copy_files"),
-        ContextCarryingExecutor(
-            max_workers=_COPIES_AT_ONCE, thread_name_prefix="copy-files"
-        ) as pool,
-    ):
-        required_first = sorted(version.files.items(), key=lambda file: file[0] in FILE_KINDS)
-        copying = {
-            format_: pool.submit(copy, format_, recorded) for format_, recorded in required_first
-        }
+    required_first = sorted(version.files.items(), key=lambda file: file[0] in FILE_KINDS)
+    try:
+        # Leaving the pool's block waits for every copy.
+        with (
+            phase("copy_files"),
+            ContextCarryingExecutor(
+                max_workers=_COPIES_AT_ONCE, thread_name_prefix="copy-files"
+            ) as pool,
+        ):
+            copying = {
+                format_: pool.submit(copy, format_, recorded)
+                for format_, recorded in required_first
+            }
+    except BaseException:
+        stopped.set()
+        raise
     copied = 0
     lost: dict[FileKind, RecordedFile] = {}
     failures: list[BaseException] = []

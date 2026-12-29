@@ -35,7 +35,7 @@ from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.maintenance import references
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
-from dfo_apis.stores.artifacts.named import ObjectNameTaken
+from dfo_apis.stores.artifacts.named import CopyDiffers, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
@@ -574,16 +574,24 @@ class _RecordingStore:
         return getattr(self._store, name)
 
 
-@pytest.mark.parametrize("found_at", ["register", "copy"])
+@pytest.mark.parametrize(
+    "found_at",
+    [
+        "register",
+        ObjectNameTaken(bucket="pinned", object_name="taken"),
+        CopyDiffers(bucket="working", object_name="tombstoned"),
+    ],
+    ids=["register", "copy", "source"],
+)
 def test_a_keep_that_meets_a_withdrawal_ends_its_holds_under_the_version_lock(
-    found_at: str, store, working, copies, monkeypatch
+    found_at: str | Exception, store, working, copies, monkeypatch
 ):
-    """The keep's copy finds the withdrawal in its write registration, or as a name a tombstone
-    took, and ends the version's unkept `hold` rows in a transaction that locks the version row
+    """The keep's copy finds the withdrawal in its write registration, or as a tombstone under the
+    name of a copy or of its source, and ends the version's unkept `hold` rows in a transaction that locks the version row
     first, so no transaction of the keep locks a `hold` row out of order."""
     _publish(store, working)
     copying = copies
-    if found_at == "register":
+    if isinstance(found_at, str):
         register = write_grants.register
 
         def withdrawn_first(tx: Transaction, *args: object, **kwargs: object) -> object:
@@ -596,11 +604,11 @@ def test_a_keep_that_meets_a_withdrawal_ends_its_holds_under_the_version_lock(
         monkeypatch.setattr(write_grants, "register", withdrawn_first)
     else:
 
-        def name_taken() -> None:
+        def meet_tombstone() -> None:
             _withdraw(store)
-            raise ObjectNameTaken(bucket="pinned", object_name="taken")
+            raise found_at
 
-        copying = _HookedCopies(copies, name_taken)
+        copying = _HookedCopies(copies, meet_tombstone)
     recording = _RecordingStore(store)
 
     with pytest.raises(keeping.VersionWithdrawn):
