@@ -97,8 +97,8 @@ class Picks:
 
     An option whose pick is about other places, years or measures than every withdrawn dataset
     (`shares_no_subject`) keeps its figures, and its names are not worked out. An option
-    loses them where its pick gives no identity, as a pick of another measure does when no one
-    dataset family holds it."""
+    loses them where its pick gives no identity, as a pick of another measure of a version 2
+    identity does when no one dataset family holds it."""
 
     def __init__(self) -> None:
         self._contents: dict[str, Content] = {}
