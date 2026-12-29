@@ -16,7 +16,7 @@ move here:
 - Every path outside `/v2`, `/v`, `/robots.txt` and the probes needs such a service account. A
   request that shows none is answered as an unknown path, and so is a probe that came through
   Cloudflare. A service token this service does not admit answers 401 on every path.
-- Every response carries `X-Robots-Tag: noindex`, errors, redirects and preflights included, and
+- Every response has `X-Robots-Tag: noindex`, errors, redirects and preflights included, and
   `/robots.txt` asks crawlers to fetch nothing.
 - The request log leaves out the `email` and `aud` of the caller's ID token, which nothing has
   checked. `service_account` names the verified account.
