@@ -22,15 +22,17 @@ _BACK = {"donor": "UGA", "recipient": "KEN", "value": 0.0}
 
 
 _LATER = {**_TOTAL, "period": "2016"}
+_GDP = {"variable": "Amount_EconomicActivity"}
+_UNNAMED = {"variable": "Unnamed"}
 _CONVERTED = {**_TOTAL, "unit": "dcid:EUR_Constant_2022"}
 
 
 def _stored(rows):
     """The stored frame of `rows`, which give a value and the places it is for."""
-    places = [column for column in rows[0] if column not in ("value", "unit", "period")]
+    places = [column for column in rows[0] if column not in ("value", "unit", "period", "variable")]
     built = [
         {
-            "stat_var": "dcid:Count_Person",
+            "stat_var": f"dcid:{row.get('variable', 'Count_Person')}",
             "time_period": row.get("period", "2015"),
             "unit": row.get("unit", "dcid:Person"),
             "measurementMethod": "dcid:Census",
@@ -65,6 +67,7 @@ def _stored(rows):
             ("may_overlap", 0, "different_columns"),
             id="columns-of-one-table-of-two",
         ),
+        pytest.param([[_BY_SEX]], [{**_TOTAL, **_GDP}], ("none", 0, None), id="other-variable"),
         pytest.param([[_BY_SEX], [_TOTAL]], [_TOTAL], ("overlaps", 1, None), id="derived-rows"),
         pytest.param(
             [[_TOTAL]],
@@ -86,6 +89,41 @@ def test_a_version_is_cleared_only_against_every_withdrawn_table(
     assert (found.verdict, found.shared, found.reason) == expected
     assert found.rows == len(candidate)
     assert found.other_values == (found.reason in ("same_series_and_period", "different_columns"))
+
+
+@pytest.mark.parametrize("missing", ["cell", "column"])
+@pytest.mark.parametrize(
+    ("down", "candidate"),
+    [
+        ([_BY_SEX, {**_BY_SEX, **_UNNAMED}], [{**_TOTAL, **_GDP}]),
+        ([_BY_SEX], [{**_TOTAL, **_GDP}, {**_TOTAL, **_UNNAMED}]),
+        ([{**_TOTAL, **_UNNAMED}], [{**_TOTAL, **_GDP}]),
+    ],
+    ids=["withdrawn-unnamed", "candidate-unnamed", "same-columns"],
+)
+def test_no_table_is_cleared_when_a_row_names_no_variable(monkeypatch, down, candidate, missing):
+    """A stored frame of another writer can leave the variable of a row, or its column, out."""
+    read = overlaps._rows
+
+    def without_names(*frame):
+        columns, rows = read(*frame)
+        at, rows = columns.index("stat_var"), list(rows)
+        if not any("Unnamed" in str(row[at]) for row in rows):
+            return columns, rows
+        if missing == "column":
+            return tuple(c for c in columns if c != "stat_var"), [
+                (*row[:at], *row[at + 1 :]) for row in rows
+            ]
+        return columns, [
+            tuple(None if "Unnamed" in str(cell) else cell for cell in row) for row in rows
+        ]
+
+    monkeypatch.setattr(overlaps, "_rows", without_names)
+
+    withdrawn, found = _compared(monkeypatch, [down], candidate)
+
+    assert not withdrawn.unread
+    assert (found.verdict, found.reason) == ("may_overlap", "no_variable")
 
 
 @pytest.mark.parametrize(
@@ -120,6 +158,7 @@ _UNKNOWN, _EXPIRED = {"input1": "no_record"}, {"input1": "expired"}
         ([[_LATER], [_CONVERTED]], {}, ("made_of_others", "input1", "same_series_and_period")),
         ([[_LATER], [_TOTAL]], {}, ("made_of_others", "input1", "some_rows")),
         ([[_LATER], [_BY_SEX]], {}, ("made_of_others", "input1", "different_columns")),
+        ([[_LATER], [{**_BY_SEX, **_GDP}]], {}, ("none", None, None)),
         ([[_LATER], None], {}, ("made_of_others", "input1", "no_file")),
         ([[_LATER], [_LATER]], {"unusable": _UNKNOWN}, ("made_of_others", "input1", "no_record")),
         ([[_LATER], [_LATER]], {"unusable": _EXPIRED}, ("made_of_others", "input1", "expired")),
@@ -132,7 +171,8 @@ _UNKNOWN, _EXPIRED = {"input1": "no_record"}, {"input1": "expired"}
         ([[_LATER]] * 4, {}, ("version_limit", "input3", "version_limit")),
     ],
     ids=[
-        *("clean", "two-clean", "converted", "shares-a-row", "other-columns", "no-file"),
+        *("clean", "two-clean", "converted", "shares-a-row", "other-columns"),
+        *("other-variable", "no-file"),
         *("no-record", "expired", "source-of-withdrawn", "limit"),
     ],
 )

@@ -221,6 +221,8 @@ def test_saved_pages_keep_two_exact_revisions_and_frames(presentation, store, co
     assert _map(presentation, store, copies).deferred == 0
     first = mapping.mapped_component_id(presentation, "oldOneAb")
     assert first
+    first_codes = _share_codes(presentation)
+    assert first_codes.keys() == {first}
 
     _card_revision(presentation, 2, _OTHER)
     _share(presentation, "oldTwoAb", card_revision=2, version=_OTHER)
@@ -261,7 +263,17 @@ def test_saved_pages_keep_two_exact_revisions_and_frames(presentation, store, co
     assert [row["drawn_version"] for row in stored] == [_DERIVED, _OTHER]
     assert ("component", first) in _holders(store, _DERIVED)
     assert ("component", second) in _holders(store, _OTHER)
+    codes = _share_codes(presentation)
+    assert codes.keys() == {first, second} and codes.items() > first_codes.items()
     assert _map(presentation, store, copies).mapped == 0
+    assert _share_codes(presentation) == codes
+
+
+def _share_codes(presentation):
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all("SELECT id, kind, share_code FROM presentation.v2_component")
+    assert all((row["share_code"] is None) == (row["kind"] != "page") for row in rows)
+    return {row["id"]: row["share_code"] for row in rows if row["kind"] == "page"}
 
 
 def _states(presentation):
@@ -885,6 +897,7 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
     assert _map(presentation, store, copies).deferred == 0
     first = mapping.mapped_component_id(presentation, "oldOneAb")
     assert first
+    codes = _share_codes(presentation)
     client = _client(presentation)
     old = "/v2/components/oldOneAb"
     alias = client.get(old + "?revision=1&expand=items", follow_redirects=False)
@@ -902,6 +915,7 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
     assert client.get(old, follow_redirects=False).status_code == 404
     assert _map(presentation, store, copies).deferred == 0
     assert mapping.mapped_component_id(presentation, "oldOneAb") == first
+    assert _share_codes(presentation) == codes
     assert (
         client.get(old + "?revision=1", follow_redirects=False).headers["location"]
         == f"/v2/components/{first}?revision=1"
