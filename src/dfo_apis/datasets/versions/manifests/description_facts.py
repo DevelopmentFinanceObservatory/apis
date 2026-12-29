@@ -10,7 +10,6 @@ import pyarrow.compute as pc
 from dfo_frame_grammar import TIME_PERIOD_COLUMN, Frame, collation_sort_keys
 from pydantic import MISSING
 
-from dfo_apis.stores.dataset_records.snapshot import FrameLineage
 from dfo_data_tools.description.records.facts import (
     DimensionFacts,
     DimensionValue,
@@ -39,7 +38,6 @@ from dfo_data_tools.materialise.frames.statistics import (
 )
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
-    continued_series_of_entries,
 )
 from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -49,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 
 FIGURES_UNORDERED_EVENT = "datasets_figures_frame_unordered"
-"""The `event` of the line logged when `frame_figures` folds a frame in which a group
+"""The `event` of the line logged when `series_figures` folds a frame in which a group
 appears in more than one run in one pass; it carries the frame's `rows`. It fires only for
 frames longer than `FIGURES_SLICE_ROWS`: a shorter frame folds in one pass before group
 detection runs."""
@@ -502,7 +500,7 @@ def series_facts(
 
 
 FIGURES_SLICE_ROWS = 5_000
-"""The rows `frame_figures` computes statistics over at once: a slice holds at most this many
+"""The rows `series_figures` computes statistics over at once: a slice holds at most this many
 unless one `(stat_var, role cells)` group alone holds more, and a short slice may precede a
 group longer than the bound. Two cases defeat the bound: a frame in which a group appears in
 more than one run is folded in one pass, and group detection reads the `stat_var` and role
@@ -510,23 +508,18 @@ columns of the whole frame. Smaller slices lower the peak memory of the record b
 per-slice time."""
 
 
-def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
-    """The statistics by observation group for an `ops_` version's frame, folded as a mint folds its statistics
-    tables, an observation group and the estimates continuing it counting once under the continuations its
-    `lineage` stores (`FrameLineage.continuations`), as Presentation groups them.
+def series_figures(frame: Frame, *, continuing: Sequence[ContinuedSeries]) -> SeriesFigures:
+    """The statistics by observation group for a version's `frame`, folded as a mint folds its
+    statistics tables. An observation group and the estimates continuing it count once under the
+    continuations `continuing`, as Presentation groups them.
 
     The statistics are computed over `series_slices` of the frame and folded with no
-    Parquet file, so one pass has at most one slice's rows in working memory; the numbers
+    Parquet file, so one pass has at most one slice's rows in working memory. The numbers
     equal one pass over the whole frame. Two cases defeat the slicing: a frame in which a
     group appears in more than one run is folded in one pass (logged as
     `FIGURES_UNORDERED_EVENT`, only for a frame longer than `FIGURES_SLICE_ROWS`; a shorter
     frame folds in one pass before group detection runs), and group detection reads the
     `stat_var` and role columns of the whole frame."""
-    return series_figures(frame, continuing=continued_series_of_entries(lineage.continuations))
-
-
-def series_figures(frame: Frame, *, continuing: Sequence[ContinuedSeries]) -> SeriesFigures:
-    """`frame_figures` of any version's frame, under the continuations `continuing`."""
     return fold_series_figures(
         (
             compute_series_statistics_table(part)
@@ -538,8 +531,8 @@ def series_figures(frame: Frame, *, continuing: Sequence[ContinuedSeries]) -> Se
 
 def frame_summary(frame: Frame) -> SeriesSummary:
     """The summary by observation group for an `ops_` version's frame (`dfo_data_tools.materialise.frames.statistics.SeriesSummary`),
-    computed over the slices `frame_figures` folds, so `frame_summary(frame).counted(continuing)`
-    gives the numbers `frame_figures` gives under the lineage storing those continuations."""
+    computed over the slices `series_figures` folds, so `frame_summary(frame).counted(continuing)`
+    gives the numbers `series_figures` gives under the lineage storing those continuations."""
     return summarise_series(
         compute_series_statistics_table(part)
         for part in series_slices(frame, rows=FIGURES_SLICE_ROWS)

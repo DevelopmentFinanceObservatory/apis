@@ -699,7 +699,7 @@ def refresh_rebuilt_warnings(tx: Transaction, record: VersionRecord) -> None:
     key = (record.subject_id, record.content_version)
     lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
     # The row lock blocks every other writer of the warnings between this read and the
-    # write below, since a writer may take no link lock.
+    # write below, since a writer may skip the link lock.
     row = tx.fetch_one(
         "SELECT reporter_policy_key, warnings, immutable_body -> 'warnings' AS body_warnings "
         "FROM datasets.version_record WHERE subject_id = %s AND content_version = %s "

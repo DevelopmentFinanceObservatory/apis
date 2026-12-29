@@ -119,9 +119,7 @@ class DescriptionReads:
                 statistics=None
                 if frame is None
                 else series_figures(frame, continuing=continued_series_of_trace(facts.trace)),
-                frame=None,
                 code_index=self.code_index,
-                recorded_at=version.built_at,
                 backfilled_at=version.built_at,
             ).record
         except (KeyError, TypeError, ValueError) as exc:

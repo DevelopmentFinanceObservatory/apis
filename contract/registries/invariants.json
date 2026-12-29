@@ -337,7 +337,7 @@
     "id": "I-43",
     "statement": "Trace each figure in the facts to stored rows or a recorded computation.",
     "tests": [
-      "tests/apis/datasets/doors/stored/test_description_backfill.py::test_series_facts_come_from_the_series_statistics_while_they_are_held",
+      "tests/apis/datasets/versions/manifests/test_description_from_manifest.py::test_series_facts_come_from_the_rows_where_they_are_read",
       "tests/data_tools/materialise/rates/test_accept_estimates_past_series.py::test_the_mints_figures_count_estimated_values_from_each_rows_method"
     ]
   },

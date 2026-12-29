@@ -115,8 +115,8 @@ WRITTEN: tuple[FileFormat, ...] = ("data", "csv", "codes")
 
 
 class GraphReadSettings(BaseSettings):
-    """The graph token and SDMX timeout a build reads with, under the API's own names.
-    `DatasetsBuildSettings` holds both but also reads `DFO_PUBLIC_SITE_URL`, which the job does
+    """The graph token and SDMX timeout a build reads with, under the API's names.
+    `DatasetsBuildSettings` has both but also reads `DFO_PUBLIC_SITE_URL`, which the job does
     not set."""
 
     model_config = SettingsConfigDict(env_prefix="DATASETS_")
