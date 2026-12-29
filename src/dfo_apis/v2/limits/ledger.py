@@ -66,7 +66,7 @@ refuse a reservation, one whose spent total alone refuses it is reported, with i
 
 A call made with an API key is also counted in the account's `call` row, and in a row of the key
 when the key has a daily cap (`count_call`). `caller_daily_limit` gives the limits of an account
-whose daily limit is above the published one. Its keys' requests have class rows of their own
+whose daily limit is above the published one. Its keys' requests have separate class rows
 (`class_count_keys`), so they use nothing of what its website token may do. The keys and the
 website token of any other account share their class rows.
 
@@ -242,8 +242,8 @@ def caller_daily_limit(caller: V2Caller, metered_class: str) -> int | None:
 
 def class_count_keys(caller: V2Caller) -> tuple[str, ...]:
     """The caller keys of the daily rows that count `caller`'s classes other than `call`. An API
-    key of an account with a raised daily limit counts in a row of its own: the account's website
-    token has the published limit, which one shared row would hold it to."""
+    key of an account with a raised daily limit counts in a separate row, because the published
+    limit still applies to the account's website token and to the row that token counts in."""
     if caller.keyed is not None:
         published = tier_limits()[caller.tier.value][CALL_CLASS]["day"]
         if account_limit(caller, published, window="day") > published:
@@ -803,7 +803,7 @@ class SpendLedger:
 
     def reset_calls(self, caller_keys: Sequence[str], *, now: datetime | None = None) -> None:
         """Set the `call` count of each of `caller_keys` to zero for this UTC day, and an
-        account's counts of every other class, its keys' own rows (`class_count_keys`) included.
+        account's counts of every other class, the separate rows of its keys (`class_count_keys`) included.
         Model spend stays.
 
         Raises:
