@@ -531,7 +531,9 @@ class GroupRowStreamer:
             )
         family_year = self._family_year
         outcomes: dict[int, _ConvertedMember] = {}
-        for index, fetch_result in fetch_results.items():
+        for index in list(fetch_results):
+            # A member's raw rows are freed once it is built, before the chunk ends.
+            fetch_result = fetch_results.pop(index)
             request = self._dcid_requests[index][1]
             plan = self._dcid_plans[index]
             reads = ReadLog(fetch_result.read_year) if fetch_result.read_year is not None else None
