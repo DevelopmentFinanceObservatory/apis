@@ -10,7 +10,7 @@ wrote), and the op-spec identifies its input frames. An input with an `ops_` id 
 derived and is followed to its trace. An input with a `spec_` id is a root,
 described by its mint record. An op-spec is read as the parsed JSON object.
 
-The recipe is the JSON object the apis service's publish door stores:
+The recipe is the JSON object the apis service's analysis runner stores:
 
 - `tree`: a node per frame. A derived node is `{"frame", "op_spec", "inputs"}`,
   where `op_spec` is the parsed canonical op-spec and `inputs` maps each of its
