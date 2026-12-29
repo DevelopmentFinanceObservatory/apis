@@ -289,7 +289,7 @@ def _resolve(request: Request, site: Site, inputs: _Inputs) -> V2Caller:
             case Source.DATASETS_GRANT:
                 # A service that relays a request sends the caller it relays for. The proof of
                 # that caller is checked below, and the caller is charged in place of the service.
-                # This holds with `DFO_PUBLIC_EDGE` off too: a rule that waited for it would make
+                # This applies with `DFO_PUBLIC_EDGE` off too: a rule that waited for it would make
                 # every relayed visitor first-party while the relays already send a service token.
                 if request.headers.getlist(CALLER_PRINCIPAL_HEADER):
                     continue

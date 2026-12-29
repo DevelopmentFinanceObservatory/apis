@@ -78,7 +78,8 @@ def check_settings(*, principals: PrincipalSettings | None, caller: CallerSettin
 
 
 def _is_probe(path: str) -> bool:
-    """Whether Cloud Run probes `path`. It sends no credential, and none of them answers data."""
+    """Whether Cloud Run probes `path`. The probe is made without a credential, and no probe path
+    answers with data."""
     return path == REFRESH_PATH or within_prefix(path, "/readyz")
 
 
@@ -124,8 +125,8 @@ class RequireServiceAccount:
     relay headers aside.
 
     `principals` counts every grant, `records` included (`Principals.resolve` with
-    `record_reads`). The routes resolve their own, so admission here makes nobody first-party
-    there. `caller` is the settings the platform names each request's delivery identity under.
+    `record_reads`). The routes resolve the caller themselves, so admission here makes nobody
+    first-party there. `caller` is the settings the platform names each request's delivery identity under.
     That identity is bound again here, since the platform's layer runs before the account is
     known."""
 
