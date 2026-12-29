@@ -5,7 +5,10 @@ The caller resolves the version of every input (`doors.worker.v2_jobs`) and reco
 job. A build then does this, in order:
 
 1. It reads the versions under the calculation and the lines of each input (`stored_inputs`), and
-   refuses a step that adds ratios of different wholes (`tree.refuse_added_wholes`).
+   refuses a step that adds ratios of different wholes (`tree.refuse_added_wholes`). A stored input
+   can have source rows that an operator named since it was built (`withheld_inputs.refused_input`),
+   and the build is refused for them here, before it computes anything or reads a label. The failed
+   job keeps the versions it followed (`refused_reads.RefusedRead`), so a repeat starts no job.
 2. It computes a derived input again where the build must know what its rows add up
    (`inputs_again`).
 3. It picks the start of each `growth` that states none (`growth_starts`).
@@ -149,6 +152,7 @@ from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, AnalysisR
 from dfo_apis.datasets.frames.groupby import (
     bare_dcid,
 )
+from dfo_apis.datasets.frames.withheld import checked_rows
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
@@ -176,6 +180,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     publish_version,
     refuse_withdrawn,
 )
+from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import Job
@@ -183,8 +188,9 @@ from dfo_apis.datasets.serving.reads.changed_sums import changes_a_sum
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.other_amounts import names_under
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
+from dfo_apis.datasets.versions.storage.withheld_inputs import refused_input, v2_base
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
-from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
+from dfo_apis.stores.database import takedown_causes, v2_versions, withheld_rows, write_grants
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
@@ -198,6 +204,7 @@ from dfo_apis.stores.database.v2_versions import (
     VersionSource,
 )
 from dfo_apis.stores.database.version_id import derived_version_id
+from dfo_apis.stores.database.withheld_rows import RowsChecked
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.series_relations import SeriesDefinition
@@ -250,9 +257,44 @@ def build_derived(
     release = current_release()
     read_at = began_reading_at(services.store, job)
     stored_inputs.read(version.version_id for version in versions.values())
+    with services.store.transaction() as tx:
+        named = withheld_rows.refusing(tx, read_at=read_at)
+    bases = [
+        v2_base(each)
+        for version_id in sorted({version.version_id for version in versions.values()})
+        for each in stored_inputs.under(version_id)
+        if not each.inputs
+    ]
     lines = stored_inputs.lines(versions)
     if stored_fault is None:
         refuse_added_wholes(definition, lines=lines)
+    rows = refused_input(bases, named, reads=services.reads, index=deps.code_index)
+    if rows is not None:
+        if progress is not None:
+            progress.stop()
+        return refuse_withdrawn(
+            services.store,
+            job=job,
+            dataset_id=job.dataset,
+            version_id=None,
+            observation=release_observation(release, read_at=read_at),
+            sources=(),
+            inputs=[version.version_id for version in versions.values()],
+            read=RefusedRead(
+                version_id=None,
+                uncut=(),
+                knows_source=True,
+                rows=rows,
+                activation=release.activation,
+                read_at=read_at,
+                # A rebuild reads the versions that its own version recorded.
+                followed={
+                    version.dataset_id: version.version_id
+                    for name, version in versions.items()
+                    if job.mode == "latest" and isinstance(definition["inputs"][name], str)
+                },
+            ),
+        )
     source = StoredVersions(
         stored_inputs=stored_inputs,
         reads=services.reads,
@@ -292,6 +334,7 @@ def build_derived(
         progress=progress,
         release=release,
         read_at=read_at,
+        rows_checked=checked_rows(named, [base.variables for base in bases]),
     )
     request = derived_request(
         definition,
@@ -395,8 +438,8 @@ def _leaves_out_places(definition: Mapping[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class _Withdrawn:
-    """A build whose `cv_` or an input is withdrawn: it uploads nothing more and publication
-    refuses it (`publication.refuse_withdrawn`)."""
+    """A build whose `cv_` or an input is withdrawn: it uploads nothing more and publication refuses
+    it (`publication.refuse_withdrawn`)."""
 
     version_id: str
     sources: tuple[VersionSource, ...]
@@ -433,6 +476,7 @@ class DerivedBuild:
     progress: JobProgress | None
     release: Release
     read_at: datetime
+    rows_checked: RowsChecked
 
     @property
     def stored_inputs(self) -> StoredInputs:
@@ -565,6 +609,7 @@ class DerivedBuild:
             window_end=None,
             resolved_periods=made.resolved,
             inputs=self.inputs,
+            rows_checked=self.rows_checked,
             inputs_built_at={each: self.source.version(each).built_at for each in self.input_ids},
             manifest=None,
             description=self._description(

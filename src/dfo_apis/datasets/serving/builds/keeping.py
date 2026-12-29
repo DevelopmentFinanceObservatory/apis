@@ -120,7 +120,7 @@ from dfo_apis.stores.artifacts.named import (
     ObjectNameTaken,
     SourceObjectMissing,
 )
-from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.artifacts.store import Tier, file_location
 from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.pinned_map import PinnedMapping
@@ -612,17 +612,6 @@ def recover_keeps(
         else:
             finished += 1
     return RecoveredKeeps(finished=finished, expired=expired, failed=failed)
-
-
-def file_location(version: Version, format_: FileFormat) -> tuple[Tier, str]:
-    """The bucket tier and object name to read the version's `format_` file from: the pinned
-    bucket for a kept version, else the working bucket, under the name `files` records.
-
-    Raises:
-        KeyError: The version has no `format_` file.
-    """
-    tier = Tier.pinned if version.kept_at is not None else Tier.working
-    return tier, version.files[format_].object_name
 
 
 def lost_files(

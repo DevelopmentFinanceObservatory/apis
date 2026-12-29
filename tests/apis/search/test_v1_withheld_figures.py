@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.spec.resolved_facts import DownloadLicence
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from search.engine.deps import SEARCH_DEPS_SLOT
 from tests.apis.search import test_dac2a_destination_populations as dac2a
 from tests.apis.search.support._harness import (
@@ -146,6 +147,15 @@ def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
         "withdrawal_check_failed" in {w["code"] for w in part["warnings"]} for part in unchecked
     )
     reader.ids = frozenset()
+    assert [part["spec"]["resolved"] for part in ask()["parts"]] == [
+        part["spec"]["resolved"] for part in before
+    ]
+
+    # A request that asks for no preview has none to compare with a named row, and keeps its figures.
+    named = WithheldRows(
+        version_id="cv_other", stat_var=dac2a.DAC2A_MEMBER, nodes=frozenset(), first_period="2021"
+    )
+    reader._rows = frozenset({named})
     assert [part["spec"]["resolved"] for part in ask()["parts"]] == [
         part["spec"]["resolved"] for part in before
     ]

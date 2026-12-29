@@ -582,7 +582,8 @@ def test_a_v1_write_waits_for_a_takedown_that_began_first_and_is_refused(
         (block,) = dataset_blocks.blocks_of(tx, dataset)
     with pytest.raises(SnapshotRevoked):
         write(store, dataset, read_at=block.lifted_at)
-    write(store, dataset, read_at=LiveVersionRecordWriter(store=store).refuse_blocked(dataset))
+    start = LiveVersionRecordWriter(store=store).refuse_blocked(dataset)
+    write(store, dataset, read_at=start.read_at)
     assert _v1_written(dataset) == written
 
 

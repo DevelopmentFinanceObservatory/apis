@@ -506,6 +506,7 @@ _CALLER = "a keyed digest of a caller's address or key"
 _TOKEN = "a digest of a write token or of the request made with one"
 _SERIES = "a series of the graph and the deployment that lists it, which name no dataset"
 _CONTENT = "digests of what a definition says and of the sources its rows were read from"
+_ROWS = "names of the graph and years, which name no dataset"
 _MIGRATIONS = "the names and checksums of applied migration files"
 
 UNREAD = _declared(
@@ -668,6 +669,9 @@ UNREAD = _declared(
     ("datasets.withdrawal_ended", "trace_id ended_by", _OWN),
     ("datasets.withdrawal_purge", "version_id", _VERSION),
     ("datasets.withdrawal_purge", "verified_by", _OPERATOR),
+    ("datasets.withheld_rows", "version_id", _VERSION),
+    ("datasets.withheld_rows", "stat_var source nodes first_period last_period", _ROWS),
+    ("datasets.withheld_rows", "set_by", _OPERATOR),
     ("presentation.component", "component_id composition_id", _COMPONENT),
     ("presentation.component", "write_token_sha256 create_request_sha256", _TOKEN),
     ("presentation.component_mapping_cursor", "resume_after", _COMPONENT),

@@ -347,12 +347,13 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
         "1037_v2_version_description.sql",
         "1038_v2_takedown_indexes.sql",
         "1039_v2_version_facts_form.sql",
+        "1040_v2_withheld_rows.sql",
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):
-    # The state checks of 1029 read these tables; nothing is blocked or withdrawn.
+    # The state checks of 1029 and 1040 read these tables; nothing is blocked or withdrawn.
     setup = (
-        "CREATE TABLE datasets.dataset_block (dataset_id text, lifted_at text);"
+        "CREATE TABLE datasets.dataset_block (dataset_id text, version_id text, lifted_at text);"
         "CREATE TABLE datasets.withdrawal (version_id text);"
         "CREATE TABLE datasets.v2_version (id text, dataset_id text);"
         "CREATE TABLE datasets.v2_dataset (dataset_id text, latest_version text);"
@@ -363,6 +364,7 @@ def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path,
         "CREATE TABLE datasets.spec_alias (posted_spec_id text, served_spec_id text);"
         "CREATE TABLE datasets.version_record (subject_id text, content_version text, "
         "base_content_version text, recorded_at text);"
+        "CREATE TABLE datasets.withheld_rows (version_id text);"
     )
     assert _rollback_across(tmp_path, name, setup) == []
 

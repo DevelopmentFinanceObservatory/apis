@@ -25,10 +25,10 @@ You need `gcloud`, signed in with `gcloud auth login`, and `python3`, `curl`, `g
 | Read the API, which refuses anonymous callers | `roles/run.invoker` on `...-apis` |
 | Read the job's output | `roles/logging.viewer` on the project |
 | Point the job at another image (step 3) | `run.jobs.get` and `run.jobs.update` on the job, and `iam.serviceAccounts.actAs` on its account. A project owner has these |
-| Run the maintenance job: lift a block, move old charts, list excluded versions | `roles/run.jobsExecutorWithOverrides` on `...-datasets-maintenance` |
+| Run the maintenance job: name the wrong rows, lift a block, move old charts, list excluded versions | `roles/run.jobsExecutorWithOverrides` on `...-datasets-maintenance` |
 | Read a figure from the graph, before a block is lifted | `roles/run.invoker` on the graph's service |
 
-The first four are for the takedown itself, and the last two for the work after it. If you lack any of these, find a person who has it now. Nothing but your own check in steps 2 and 4 stops a takedown of the wrong version.
+The first four are for the takedown itself. The maintenance job is for step 6 and the work after the takedown, and the last one for that work alone. If you lack any of these, find a person who has it now. Nothing but your own check in steps 2 and 4 stops a takedown of the wrong version.
 
 Open the terminal at the root of the checkout. Take the values for your environment from this table. The host of the link that was reported tells you which one:
 
@@ -237,7 +237,7 @@ The command shows the start of the table. The first line names the columns. Find
 grep country/KEN "$INCIDENT/rows-$VERSION.txt" | grep ,2021,
 ```
 
-Write down the variable, place, period, and value, since step 6 looks for them in other versions. Keep the file: after the takedown the API no longer gives these rows.
+Write down the variable, place, period, and value, since step 7 looks for them in other versions. Keep the file: after the takedown the API no longer gives these rows.
 
 - If the figure is right in this version, you have the wrong one. Go through the table again.
 - If the reply has `file_pending`, wait as long as `retry_after` says and repeat.
@@ -296,13 +296,13 @@ REASON='The 2021 figure for Kenya is wrong at the source'
 datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON" --serving "${SERVING:?}" --dry-run
 ```
 
-A good answer has the line `== datasets_takedown_planned` and ends with `exit 0` or `exit 4`. Exit 4 is common: the run lists other versions for you to read in step 6, or something in `not_done` will be left after the run. Exit 0 means that the reports found nothing that the run would leave, though a write that fails during the run can still change its exit. Exit 1 with `live share slots` in `not_done` means that the run would refuse until you [choose](#live-charts-that-a-takedown-withdraws). For any other exit, go to [its section](#what-each-exit-status-means).
+A good answer has the line `== datasets_takedown_planned` and ends with `exit 0` or `exit 4`. Exit 4 is common: the run lists other versions for you to read in step 7, or something in `not_done` will be left after the run. Exit 0 means that the reports found nothing that the run would leave, though a write that fails during the run can still change its exit. Exit 1 with `live share slots` in `not_done` means that the run would refuse until you [choose](#live-charts-that-a-takedown-withdraws). For any other exit, go to [its section](#what-each-exit-status-means).
 
 Read these fields of `datasets_takedown_planned`, in this order:
 
 1. What goes. For a `cv_...`, `versions` lists it and each version made from it. For a `spec_...@cv_...`, `would_revoke` lists them, and a sum closes with the version it was made from. `would_block` names the datasets that cannot be rebuilt until you [lift the block](#correct-the-source-and-lift-the-block). If something there must stay public, stop and settle that first.
 2. Where the figure came from. If a `datasets_takedown_other_version` line has `why: input`, your version was made from the `other_version` it names. Read that one with `rows`. If the figure is wrong there too, start again at step 2 with it. Your version closes with it.
-3. `versions_not_reached`. When it is above 0, the run stopped before it had compared every version. Paste the `command` of the same line, which is the dry run again. Add `--accept-standing=NAME` for each version in `standing_versions` that you have read as step 6 describes and that can stay. Repeat until it is 0, or go on if the figure cannot wait.
+3. `versions_not_reached`. When it is above 0, the run stopped before it had compared every version. Paste the `command` of the same line, which is the dry run again. Add `--accept-standing=NAME` for each version in `standing_versions` that you have read as step 7 describes and that can stay. Repeat until it is 0, or go on if the figure cannot wait.
 4. `live_slots_unscheduled` and `live_slots_lost`, for a `cv_...` only. These count live charts in shares that the takedown withdraws for good. If the first is above 0, the run refuses until you [choose](#live-charts-that-a-takedown-withdraws). To keep those in `live_slots_lost`, a corrected version has to be public first. When the figure must go now, accept the loss and go on.
 5. `old_cards`. When it is above 0, old charts (`cmp_...`) draw on the version. Run this now, so that the takedown withdraws them and you need no extra repeat. Then do the dry run again, since its lists can change:
 
@@ -341,9 +341,51 @@ rows "$VERSION"
 
 The reply names `version_withdrawn`, `version_replaced`, or `snapshot_revoked`. If it still shows figures, or the run printed no `datasets_version_taken_down` line, go to [Exit 1](#exit-1-refused-or-partly-done).
 
-If the run ends with `exit 0`, go to step 8.
+Whatever the exit status is, name the wrong rows next. If the version is not closed, do [Exit 1](#exit-1-refused-or-partly-done) first.
 
-### 6. Read the versions that the run lists
+### 6. Name the wrong rows
+
+The block covers what the taken down datasets hold. Another question can read the same wrong row for another list of places or other years, and publish it. So name the row now, before you read other versions. From then on every build that reads it is refused, on `/api` and on `/v2`, whatever its dataset, unit, or price basis. The request answers 410. A dataset that is not a calculation gives its stored version instead, where that one can still be served. On `/v2` that is so only where nothing but newer data are due and the stored version does not have the row. A calculation made from a table with that row, or from a dataset whose build is refused, answers 410.
+
+Do this once, for the first version you take down. Do it again for another version only if that one has a wrong row that you have not named. If you may not run the maintenance job, ask a person who can, and go on with step 7.
+
+Take the names from the rows you saved in step 2: `stat_var`, the place or the two parties, the period, and the source in `provenance`. Leave out a `dcid:` in front of a name. The first command changes nothing:
+
+```sh
+ROWS='variable=Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal;nodes=AfricanDevelopmentBank+country/KEN;periods=2021'
+JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin withhold-rows "${VERSION#*@}" "--rows=$ROWS" --by "$OPERATOR"
+```
+
+- `variable` is required. Leave out `nodes`, `periods`, or `source` to name every place, every period, or every source of it. Each part left out refuses more builds, the sound ones too.
+- `nodes` joins names with `+`, and a row has to have all of them. They match in any column, so `country/FRA+country/KEN` names what France gave Kenya and what Kenya gave France. One name alone matches the place as giver and as receiver.
+- `periods` is one year, month, or day, or a range such as `2019..2021`. `2019..` has no end.
+- `source` is an id as `provenance` shows it. Some tables are put together from others and show an id of their own. That id names every table they are made from.
+
+To name more rows, such as the same figure for another place, give one `--rows=` for each in the same command:
+
+```sh
+ROWS2='variable=Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal;nodes=AfricanDevelopmentBank+country/UGA;periods=2021'
+JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin withhold-rows "${VERSION#*@}" "--rows=$ROWS" "--rows=$ROWS2" --by "$OPERATOR"
+```
+
+Write each as one word, with `=`, since the job refuses a line in which the same word comes twice. Each run replaces the rows named for this version before, so give all of them in one command.
+
+Read `rows` on the `datasets_rows_withhold_planned` line. A name in `variables_not_read` or `sources_not_read` is not in the version you took down, so look for a spelling mistake. If `release_unread` is on the line, the run could not read which tables a source is made of, and can list a right name in `sources_not_read`. Then run the same command with `--apply` at the end. The line `datasets_rows_withheld` confirms it.
+
+The rows count while the version's block stands, and [lifting the block](#lift-the-block) ends them. `--clear` in place of the `--rows=` words removes them. The command exits 1 when no block of the version stands, as after a takedown with `--source-corrected`. Then name no rows, since the source is right. It also exits 1 when it waited 25 seconds for another job: its line has `waited_on`, and nothing was written, so run it again.
+
+A question can have published the row between your takedown and this command. If step 5 ended with `exit 0`, run the takedown command of step 5 once more, so that it looks for such a version. If it ends with `exit 0` again, go to step 9. In every other case go on with step 7: the repeat in step 8 finds it.
+
+The rows are compared as the source publishes them, which has these limits:
+
+- A total that the source publishes for a region or a group is a row of its own, and so is the same figure under another variable. Name each of them that is wrong.
+- An exchange rate or a price index that a conversion uses is not compared.
+- A calculation from a version whose rows are no longer stored is refused while a row of its variable and source is named, since the rows cannot be compared.
+- Versions already stored stay public. Take down each one that has the figure, as in [step 7](#7-read-the-versions-that-the-run-lists).
+- `admin migrate-pins` and `admin backfill-cited-frames` compare no rows. They can copy an old `/api` table that has the row to a `/v2` address, unless its dataset has a block. That table was public on `/api` before. Until the block is lifted, take down each table with the row before you run either command.
+- Search shows no preview that has one of the rows, and no figure in the answer beside it, within 30 seconds of the command. A preview that stops short of the row stays, with its answer, and the build of its question is refused.
+
+### 7. Read the versions that the run lists
 
 `standing_versions` lists each version that can hold the wrong figure and is still public, with a word that says why. A long list is normal, and corrected versions are in it too.
 
@@ -363,9 +405,9 @@ Take the names in `standing_versions` one by one, the bare `cv_...` ones first, 
    api /v2/datasets/spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b
    ```
 
-   In `definition`, `family` and `shape` say what it measures, `roles` which places, and `window` which years. A role that is missing covers every place, and a `window` of `all` or `latest` can cover any year. If the definition leaves out the wrong figure, accept the version in step 7. If it can include the figure, take the version down, since a rebuild would publish its rows again. If the reply is `service_unavailable`, repeat.
+   In `definition`, `family` and `shape` say what it measures, `roles` which places, and `window` which years. A role that is missing covers every place, and a `window` of `all` or `latest` can cover any year. If the definition leaves out the wrong figure, accept the version in step 8. If it can include the figure, take the version down, since a rebuild would publish its rows again. If the reply is `service_unavailable`, repeat.
 3. If it has the wrong figure, take it down. That includes the figure rounded, in another unit or currency, or inside a total.
-4. If it does not, write down its name and your reason, and accept it in step 7.
+4. If it does not, write down its name and your reason, and accept it in step 8.
 
 To take one down, set `VERSION` to its name and do steps 4 and 5 for it. If it is a sum or a total, take down the version it was made from. Where the run could judge a `/v2` one by the versions it was made from, its `datasets_takedown_overlap` or `datasets_takedown_other_version` line names the first that it could not clear, and why, in `input_not_cleared`. If that is empty, `not_compared` on the line says why the run could not judge. Then come back to this list.
 
@@ -374,7 +416,7 @@ Some names cannot be read with `rows`. Their entries in `next` say what to do, a
 > [!WARNING]
 > `--accept-standing` with the id of a dataset (`spec_...` with no `@`) accepts every listed version of it that can be sound, **also those that nobody has looked at**. Read each version first.
 
-### 7. Repeat until exit 0
+### 8. Repeat until exit 0
 
 Go back to the first version. Paste the `command` of its last `datasets_takedown_unfinished` line, and add one `--accept-standing=NAME` for each version that you have read and that can stay. Write it as one word, with `=`, since the job refuses a line in which the same word comes twice. The end of the line then looks like this:
 
@@ -384,8 +426,9 @@ Go back to the first version. Paste the `command` of its last `datasets_takedown
 
 A repeat is safe: it changes nothing that is already done. It does not close a version that a lift freed or a build published again since. It names each one and ends with [exit 4](#read-each-version-that-is-not-closed).
 
-Two things can look new after a repeat:
+Three things can look new after a repeat:
 
+- A version that a question published after the first run and before you [named the rows](#6-name-the-wrong-rows). Read it as in step 7.
 - A sound `/v2` version, listed for the first time as `not_compared:rows`. The repeat cannot read the withdrawn rows any more, so it cannot tell. To save another repeat, read the versions in `versions_cleared` of your other takedowns now, and accept them here too.
 - A version named as `freed`, if a block was lifted before the repeat. It is a sum or a selection that `/api` made after the lift from a version that came back. Nobody had taken it down before, so the repeat closes it, and it answers 410 until the next question for it builds it again.
 
@@ -393,7 +436,7 @@ A version is done when its last run ends with `exit 0`. Check each version you t
 
 Logs can be late, so read the last run once more with `show` and its name. If it is not done, find your exit status and `next` entry [below](#what-each-exit-status-means).
 
-### 8. Look at the public pages
+### 9. Look at the public pages
 
 The shares to look at are those on `datasets_takedown_shares` lines, in `share_ids`. Skip those on `..._draws` lines, which show another version. Print the website's address, then set `SHARE_ID` to one share at a time:
 
@@ -425,9 +468,9 @@ ask 'German food aid to Kenya in 2021'
 
 If it prints `New questions are not answered now`, put the same question to `ask-api`. Each line has a status, a dataset, warnings, and a sentence. `observations_withdrawn` is a good answer, and can take 30 seconds to appear. Without it, Search shows figures from that dataset, so list its versions with `ids "/v2/datasets/spec_.../versions"`, or `ids "/api/datasets/spec_.../versions"` after `ask-api`, and read them with `rows`. If one has the figure, start at step 2 with it.
 
-### 9. Hand over the source
+### 10. Hand over the source
 
-The figure is still wrong in the graph, and a question with another period or set of places can publish it again. [Have the source corrected](#have-the-source-corrected), [look for new versions by hand](#what-exit-0-does-not-prove), and [lift the block](#correct-the-source-and-lift-the-block) when the API serves the correction. If DFO cannot correct the source and the whole series is wrong, [exclude the series](#exclude-a-series-that-dfo-cannot-correct).
+The figure is still wrong in the graph, and a question with another period or set of places can publish it again unless you [named the rows](#6-name-the-wrong-rows). [Have the source corrected](#have-the-source-corrected), [look for new versions by hand](#what-exit-0-does-not-prove), and [lift the block](#correct-the-source-and-lift-the-block) when the API serves the correction. If DFO cannot correct the source and the whole series is wrong, [exclude the series](#exclude-a-series-that-dfo-cannot-correct).
 
 Until then an API image from before `HONOURS = "withdrawn_contents_in_every_unit"` is no way back. It can show a withdrawn figure again under another id or in another unit, so the deploy refuses a rollback to one (`withheld_contents_present`), and no override passes that. If the API has a fault meanwhile, roll back to a release that has the protection, or roll forward. Without such a release, the only other way is to correct the source, lift every block, and build the datasets first. The refusal names the datasets and the next step for each.
 
@@ -435,7 +478,7 @@ Keep the incident folder, with the versions you took down, those you accepted an
 
 ### Answer the person who reported it
 
-The card stays hidden while its version is closed, after the correction too, and no command puts the right figure on it. It shows again, with its old title and words, if the version itself [comes back](#if-the-takedown-was-a-mistake). That can also happen without `--reissue` to a card on a sound selection of the withdrawn rows, once a build makes it from the corrected source. If the title or the words are wrong, remove the share for good with `take-down-share`, as in step 8. Only a live chart named in `components_moving` on the `datasets_version_taken_down` line moves to the corrected version by itself.
+The card stays hidden while its version is closed, after the correction too, and no command puts the right figure on it. It shows again, with its old title and words, if the version itself [comes back](#if-the-takedown-was-a-mistake). That can also happen without `--reissue` to a card on a sound selection of the withdrawn rows, once a build makes it from the corrected source. If the title or the words are wrong, remove the share for good with `take-down-share`, as in step 9. Only a live chart named in `components_moving` on the `datasets_version_taken_down` line moves to the corrected version by itself.
 
 Once the dataset is built again, make a new link on the website. Anyone can do it: put the question to the search page, `/data`, check the figure, press Share, and copy the link, which has the form `/s/...`. For a chart, make it in Studio and press Share there. Open the link before you send it:
 
@@ -449,7 +492,7 @@ When causes combine, 1 comes before 3, and 3 before 4.
 
 ### Exit 0: nothing left that the run knows of
 
-Go to step 8. Exit 0 has [limits](#what-exit-0-does-not-prove).
+[Name the wrong rows](#6-name-the-wrong-rows) if you have not, and go to step 9. Exit 0 has [limits](#what-exit-0-does-not-prove).
 
 ### Exit 1: refused or partly done
 
@@ -501,11 +544,11 @@ The version is closed. The last line, `datasets_takedown_unfinished`, has `not_d
 
 #### `--accept-standing=DATASET accepts the N versions of it`
 
-The run lists several versions of one dataset. Do step 6 for each.
+The run lists several versions of one dataset. Do step 7 for each.
 
 #### `take down NAME as well`
 
-Do step 6 for that version. The entry offers `accept it with` only when the version can be sound.
+Do step 7 for that version. The entry offers `accept it with` only when the version can be sound.
 
 #### `read each version that is not closed`
 
@@ -521,7 +564,7 @@ The run left them as they are, because it cannot tell a mistake from a version t
 
 #### `NAME is an analysis (...) and has no takedown of its own`
 
-An analysis is a table computed from versions. The entry names them, and so does `computed_from` on the `datasets_takedown_overlap` or `datasets_takedown_other_version` line of the analysis. Read each one as in step 6, and take down any with the wrong figure. The analysis closes with it. If none has the figure, accept the analysis by its name.
+An analysis is a table computed from versions. The entry names them, and so does `computed_from` on the `datasets_takedown_overlap` or `datasets_takedown_other_version` line of the analysis. Read each one as in step 7, and take down any with the wrong figure. The analysis closes with it. If none has the figure, accept the analysis by its name.
 
 If the entry says that they `cannot be named in full`, a version that it does not name can have the figure. Read the analysis itself too, with its two ids in place of the example:
 
@@ -539,7 +582,7 @@ These lines name what shows an analysis. Open each page they give:
 - `datasets_takedown_other_version_draws` and `datasets_takedown_overlap_draws`, with its `ocv_...` in `other_version`: shares and charts.
 - `datasets_takedown_share_still_public`, with its name in `frames`: a share that no takedown can hide.
 
-Remove a share that shows the figure with `take-down-share`, as in step 8, and a chart as [component withdrawal](withdraw.md) describes. If you started from the analysis, there are no such lines: do this for the share or chart that you have.
+Remove a share that shows the figure with `take-down-share`, as in step 9, and a chart as [component withdrawal](withdraw.md) describes. If you started from the analysis, there are no such lines: do this for the share or chart that you have.
 
 #### `no digest of the rows of NAME is recorded`
 
@@ -551,7 +594,7 @@ The run does not know which dataset the version belonged to, so it looked for no
 
 #### `no record has the rows of NAME`
 
-A share or a chart shows a version that is no longer stored. The `datasets_takedown_other_version_draws` or `datasets_takedown_overlap_draws` line with that name gives the ids that show it. Open each page. Remove a share that shows the figure with `take-down-share`, as in step 8, and a chart as [component withdrawal](withdraw.md) describes. Then accept the name.
+A share or a chart shows a version that is no longer stored. The `datasets_takedown_other_version_draws` or `datasets_takedown_overlap_draws` line with that name gives the ids that show it. Open each page. Remove a share that shows the figure with `take-down-share`, as in step 9, and a chart as [component withdrawal](withdraw.md) describes. Then accept the name.
 
 #### `no block covers spec_... on /v2`
 
@@ -609,13 +652,13 @@ A version comes back under its old id in two steps: you free the id, and then a 
 
 A version that was cut or made from the one you took down is in `freed` without being named. A build can still refuse it with a 410 when it cannot tell which table its rows were cut from. Name it with `--reissue` if its rows are right. If the 410 stays, name every id in `stays_closed` with the rows it was cut from too: those rows can be closed under several ids. Naming them says that they are right, so it frees each selection of them as well, now and later. `--reissue` also works after the blocks are lifted.
 
-If a freed version must stay closed, or one that came back must go again, add `--again` to the takedown command. Without it a run that names the version refuses, so that an old command from a log cannot close it by accident. A run that names another version leaves this one as it is, names it in `not_closed`, and ends with [exit 4](#read-each-version-that-is-not-closed).
+If a freed version must stay closed, or one that came back must go again, add `--again` to the takedown command. Without it a run that names the version refuses, so that an old command from a log cannot close it by accident. It also puts the [rows you named](#6-name-the-wrong-rows) for that version back in force. `rows_in_force_again` has them, in the dry run too: if they are right in the source now, [clear them](#6-name-the-wrong-rows) after the run. A run that names another version leaves this one as it is, names it in `not_closed`, and ends with [exit 4](#read-each-version-that-is-not-closed).
 
 | | After the lift and the build |
 | --- | --- |
 | The version, its files, and its links | Public again if you freed its id and the source gives the same rows. Otherwise they stay withdrawn |
 | Charts drawn on it, their later revisions too | Stay withdrawn if `DFO_TAKEDOWN_COMPONENTS` was on when the takedown ran. Make a new chart from a public version. With the setting off no chart was withdrawn, so they show again |
-| Cards on it in shares | Show again, with their old titles and words. Remove a share whose words are wrong with `take-down-share`, as in step 8 |
+| Cards on it in shares | Show again, with their old titles and words. Remove a share whose words are wrong with `take-down-share`, as in step 9 |
 | Shares you removed | Stay removed |
 | The dataset | Builds again. While the rows are those of a version that is still closed, it answers 410 |
 | Search | Shows figures again when a public version is the latest under every id of the dataset. `figures_withheld_by` on the line of the lift [names the ids left](#build-the-datasets-again) |
@@ -628,7 +671,7 @@ A takedown blocks the dataset of each version it closes, named in `blocked_datas
 
 The `provenance` column of the rows you saved names the source. The [pipelines repository](https://github.com/DevelopmentFinanceObservatory/pipelines) has a page for each dataset that DFO loads, in [`docs/`](https://github.com/DevelopmentFinanceObservatory/pipelines/tree/main/docs).
 
-If the source has no page there, Data Commons loads it from the publisher, and DFO cannot correct it. Report the figure to the publisher, keep the block, and lift it when the graph has the right figure. The block covers what the datasets you took down hold, and a question with another place or year is still open. If the variable is wrong for many places or years, [exclude the series](#exclude-a-series-that-dfo-cannot-correct) as well.
+If the source has no page there, Data Commons loads it from the publisher, and DFO cannot correct it. Report the figure to the publisher, keep the block, and lift it when the graph has the right figure. The block covers what the datasets you took down hold. For a question with another place or year, [name the wrong rows](#6-name-the-wrong-rows). If the variable is wrong for many places or years, [exclude the series](#exclude-a-series-that-dfo-cannot-correct) as well.
 
 If it has a page, first note the release that the API serves now:
 
@@ -645,7 +688,7 @@ Then open an issue in that repository with the variable, place, period, wrong va
 
 ### Exclude a series that DFO cannot correct
 
-A takedown closes stored tables, one at a time, and the next question with another place or year publishes the wrong figure again. An exclusion closes the series itself. Use it when both of these hold:
+A takedown closes stored tables, one at a time, and [naming the rows](#6-name-the-wrong-rows) refuses every build that reads them. An exclusion closes the series itself. Use it when both of these hold:
 
 - Data Commons loads the variable, not DFO: the provenance's id starts with `dc/base/`. Data that DFO loads is corrected in its pipeline. A series of the UN System Data Commons, whose provenance starts with `undata/p/`, cannot go on this list. For one of those, keep to takedowns and tell the people who maintain the API.
 - The variable is wrong as a whole. **An exclusion takes away every place and every year of it from that source**, the right figures too. For one wrong figure in a sound series, keep to takedowns.
@@ -716,6 +759,8 @@ Search and the builds of both APIs compare what two datasets say, and this compa
 - It does not tell one unit or price basis from another, since a figure that is wrong in the source is wrong in each. So Search hides the table in every currency and in current and constant prices, and no build makes one of them, until the block is lifted. This holds also when the conversion alone was wrong.
 - It sees two definitions that say the same thing in different words as two datasets: a region beside the list of its members. Only the search of the rows in the takedown finds such a dataset, so take down each version that it names.
 
+Lifting the block also ends the refusal of the [rows named for its version](#6-name-the-wrong-rows), unless another block of that version stands. `rows_still_withheld` on the line of the lift then has those rows, and `blocked` in it the datasets to lift too. Rows named for another version still refuse a build, with a 410 that names that version.
+
 The reason of a lift is stored and not public. It replaces the public one in `REASON`, so set that again before another takedown. The first command changes nothing:
 
 ```sh
@@ -761,7 +806,7 @@ A good answer names a `cv_...` that is not withdrawn: `content_version` on `/api
 A 410 has two possible causes:
 
 - On `/api`, `snapshot_revoked` can mean that no build has run. `/api` checks the source again only after 15 minutes. Wait that long and send the command again. If the second answer is a 410 too, a build ran and found the withdrawn rows again.
-- On `/v2`, the lift makes the next request build. `version_withdrawn` after a lift means that the build found the withdrawn rows again, or that a block on another dataset still refuses them. Repeat the dry run of the lift with `--reissue` for the id you expect. If `blocked_by` names that id, its rows can be sound: wait for the lift of the dataset it gives.
+- On `/v2`, the lift makes the next request build. `version_withdrawn` after a lift means that the build found the withdrawn rows again, or that a block on another dataset still refuses them. If you lifted several blocks and someone asked between two lifts, `/v2` can also keep its answer for up to 15 minutes: wait that long and send the command again. If it is still a 410, repeat the dry run of the lift with `--reissue` for the id you expect. If `blocked_by` names that id, its rows can be sound: wait for the lift of the dataset it gives.
 
 When `blocked_by` is empty and a build found the withdrawn rows, the source that the API serves is not corrected. Correct it, wait 15 minutes, and send the command again.
 
@@ -795,7 +840,7 @@ Exit 0 means that the run knows of no other version that can hold the figure, ap
 3. Read each version with `rows`, and look for the place and period.
 4. Take down each version that has the figure, from step 4.
 
-While the source is wrong, a question that nobody has asked before publishes the figure when you ask it. Then take that version down too, or do this after the correction.
+While the source is wrong, a question that nobody has asked before publishes the figure when you ask it, unless you [named its row](#6-name-the-wrong-rows). Then take that version down too, or do this after the correction.
 
 ## Recover an interrupted run
 
@@ -903,7 +948,7 @@ resource.type="cloud_run_revision" AND resource.labels.service_name="SERVICE_API
 
 A Library page shows a share under the website's `/library/`. Only a Library admin can change one, an account whose email is in the website's `ADMIN_EMAILS` setting. On the page, the admin uses Edit to correct its text, or Edit and then "Delete from Library" when its data is gone.
 
-The command in step 8 finds a page only while the Library is public. If `$SITE_URL/library` answers 404, ask an admin, who sees it all the same, to look there for the share's title. A person who can read the website's database can also run this:
+The command in step 9 finds a page only while the Library is public. If `$SITE_URL/library` answers 404, ask an admin, who sees it all the same, to look there for the share's title. A person who can read the website's database can also run this:
 
 ```sql
 SELECT slug, title FROM library_artifact WHERE share_id = 'aB3dE6gH' AND withdrawn_at IS NULL;
@@ -938,7 +983,7 @@ A takedown leaves the words of an `/api` card (`cmp_...`) in the presentation da
 
 Erase them only when the law or a person's private data requires it. **This ends the way back for the card**, and for each removed share that showed it. Do not free the version with `--reissue` afterwards, because the card would then open empty.
 
-1. Finish the takedown first, with `old_cards` at 0. Then remove each share in `share_ids` that shows the card, with `take-down-share` as in step 8. The API hides a share's copy of a card's title by comparing the two, so a share that stays would show the title again. The statements skip what a public share still shows.
+1. Finish the takedown first, with `old_cards` at 0. Then remove each share in `share_ids` that shows the card, with `take-down-share` as in step 9. The API hides a share's copy of a card's title by comparing the two, so a share that stays would show the title again. The statements skip what a public share still shows.
 2. Ask a project owner to run the statements. They need the owner of the tables, the database user `$NAMESPACE-presentation-migrator`. Its password is the secret `$NAMESPACE-presentation-migrator-password`, and the instance has no public address, so the session must come from inside the project's network. The takedown job's own user is refused.
 3. In the `presentation` database, list the cards that drew the version, and how many of their revisions did:
 
