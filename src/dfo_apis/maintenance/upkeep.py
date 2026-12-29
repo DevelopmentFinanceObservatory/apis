@@ -58,6 +58,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     NotBlocked,
     NotClosed,
     Reconciled,
+    RowsInForceAgain,
     Takedown,
     TakedownLockTimeout,
     TakedownRefused,
@@ -68,6 +69,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     planned_closure,
     planned_ids,
     reconcile_withdrawn,
+    rows_in_force_again,
     take_down,
     take_down_api,
     unwithdrawn_revocations,
@@ -171,6 +173,7 @@ from dfo_apis.stores.database import (
     takedown_closure,
     v2_versions,
     withdrawals,
+    withheld_rows,
 )
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock, refused_among
@@ -187,6 +190,7 @@ from dfo_apis.stores.database.v2_versions import (
     put_held_id,
     registered_identity_version,
 )
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
@@ -2345,8 +2349,8 @@ _FIGURES_HIDDEN = (
 _BLOCK_LIMITS = (
     "a block stops new versions of the datasets named and of those derived from them. While the "
     "graph still has the figures, a new question can reach them in another dataset, with another "
-    "period or set of places. Correct the graph first, and take down each version listed that "
-    "has them. A dataset with no stored version is not blocked, and neither is an old id that "
+    "period or set of places. Name the wrong rows with `admin withhold-rows`, or correct the graph "
+    "first, and take down each version listed that has them. A dataset with no stored version is not blocked, and neither is an old id that "
     "neither the id map nor a stored alias binds to a blocked dataset"
 )
 
@@ -3007,14 +3011,18 @@ def _plan_takedown(
         with store.transaction() as tx:
             api = takedown_closure.api_versions(tx, closure, linked=dataset_ids)
             closed_now = set(closure) - (set() if again else takedown_causes.closed(tx, closure))
+            to_block = blocked_pairs(tx, closure, api, closed_now=closed_now)
             would_block = (
                 []
                 if source_corrected
-                else dataset_blocks.would_block(
-                    tx,
-                    blocked_pairs(tx, closure, api, closed_now=closed_now),
-                    closed_now=closed_now,
-                )
+                else dataset_blocks.would_block(tx, to_block, closed_now=closed_now)
+            )
+            rows_again = rows_in_force_again(
+                tx,
+                to_block,
+                closed_now=closed_now,
+                source_corrected=source_corrected,
+                reason=next_run.reason,
             )
             pairs = set().union(*(each.pairs for each in api.values()))
             refused_in_v2, found = takedown_closure.standing_versions(tx, api, linked=dataset_ids)
@@ -3112,6 +3120,7 @@ def _plan_takedown(
         **next_run.image.fields,
         versions=closure,
         would_block=would_block,
+        **_rows_again_fields(rows_again),
         would_revoke=sorted(f"{dataset}@{old}" for dataset, old in would_revoke),
         refused_in_v2=refused_in_v2,
         **not_closed.fields,
@@ -3135,8 +3144,9 @@ def _plan_takedown(
 def _block_fields(outcome: Takedown) -> dict[str, object]:
     """`fields` for the takedown's own line: the datasets of the versions it reached that are
     blocked now, under any of their ids, those open because a block was lifted or never needed,
-    the versions whose dataset no row names, for which no block could be set, and the datasets whose
-    earlier block got the names of their content from this run."""
+    the versions whose dataset no row names, for which no block could be set, the datasets whose
+    earlier block got the names of their content from this run, and the named source rows it puts
+    back in force."""
     blocks, blocked = outcome.blocks, outcome.blocked_datasets
     versions = {*outcome.withdrawn, *outcome.already}
     return {
@@ -3144,6 +3154,7 @@ def _block_fields(outcome: Takedown) -> dict[str, object]:
         "open_datasets": sorted({block.dataset_id for block in blocks} - blocked),
         "versions_without_dataset": sorted(versions - {block.version_id for block in blocks}),
         "names_added": list(outcome.names_added),
+        **_rows_again_fields(outcome.rows_again),
         "block_limits": _BLOCK_LIMITS,
     }
 
@@ -3154,6 +3165,69 @@ def _figures_fields(figures: FiguresWithheld) -> dict[str, object]:
         "figures_of_other_sources": list(figures.other_sources),
         "figures_not_told": list(figures.not_told),
     }
+
+
+def rows_left(tx: Transaction, lifted: Collection[DatasetBlock]) -> dict[str, dict[str, object]]:
+    """The named rows that no build may read once the blocks `lifted` have ended, by the version
+    they are named for: its `rows`, and `blocked`, the datasets whose own block for that version
+    stands."""
+    left: dict[str, dict[str, object]] = {}
+    ended = {(each.dataset_id, each.version_id) for each in lifted}
+    for version in sorted({each.version_id for each in lifted}):
+        if not (rows := withheld_rows.of_version(tx, version)):
+            continue
+        standing = tx.fetch_all(
+            "SELECT dataset_id FROM datasets.dataset_block "
+            "WHERE version_id = %s AND lifted_at IS NULL ORDER BY dataset_id",
+            (version,),
+        )
+        blocked = [
+            each["dataset_id"] for each in standing if (each["dataset_id"], version) not in ended
+        ]
+        if blocked:
+            left[version] = {"rows": stated_rows(rows), "blocked": blocked}
+    return left
+
+
+def emit_lock_timeout(exc: TakedownLockTimeout, *, task: str, version: str) -> None:
+    """The failure line of a run of `task` for `version` whose transaction passed its time limit."""
+    emit(
+        "datasets_maintenance_failed",
+        severity="ERROR",
+        task=task,
+        version=version,
+        error=failure_text(exc),
+        waited_on=exc.waited_on,
+        action="the run wrote nothing; repeat this command",
+    )
+
+
+def _rows_again_fields(found: Sequence[RowsInForceAgain]) -> dict[str, object]:
+    """`fields` that name, by the version they were named for, the source rows a takedown puts back
+    in force, with the `datasets` it blocks again for that version and the `reason` the version was
+    taken down for."""
+    return {
+        "rows_in_force_again": {
+            each.version_id: {
+                "datasets": list(each.datasets),
+                "rows": stated_rows(each.rows),
+                "reason": each.reason,
+            }
+            for each in found
+        }
+    }
+
+
+def stated_rows(rows: Collection[WithheldRows]) -> list[dict[str, object]]:
+    return [
+        {
+            "variable": each.stat_var,
+            "nodes": sorted(each.nodes),
+            "periods": [each.first_period, each.last_period],
+            "source": each.source,
+        }
+        for each in sorted(rows, key=lambda each: (each.stat_var, sorted(each.nodes)))
+    ]
 
 
 def lift_block_command(
@@ -3167,16 +3241,18 @@ def lift_block_command(
     `freed` lists the ids that a build may issue again, those `reissue` names among them, and
     `stays_closed` each other id the dataset's takedowns closed, with the versions that keep it
     closed and why. `blocked_by` has each freed id that no build may issue yet, with the datasets
-    whose block refuses it. `figures_withheld_by` names every dataset of the same content that keeps
+    whose block refuses it. `rows_still_withheld` has the rows that `admin withhold-rows` named for a
+    version of these blocks and that another block of it keeps in force (`rows_left`).
+    `figures_withheld_by` names every dataset of the same content that keeps
     Search from showing the figures, listed by the operator or not, with what each waits for
     (`v2_versions.WithheldUntil`), `figures_of_other_sources` those of them whose block is for
     another source, and `figures_not_told` the ids whose content could not be worked
     out. The failure line of a dataset with nothing to lift has these too, so the command can be
     run again after a build.
     The line is a `WARNING` when a build would make a version again that stays closed, or is still
-    refused. A release that cannot be read leaves `next_build` `not_known`, with the error in
-    `release_unread`. A dataset with nothing to lift or free, or an id of `reissue` that no takedown
-    of it keeps closed, writes one `datasets_maintenance_failed` line and exits 1."""
+    refused, or when named rows stay in force. A release that cannot be read leaves `next_build`
+    `not_known`, with the error in `release_unread`. A dataset with nothing to
+    lift or free, or an id of `reissue` that no takedown of it keeps closed, writes one `datasets_maintenance_failed` line and exits 1."""
     fields: dict[str, object] = {}
     serving: ServingRelease | None = None
     release: Release | None = None
@@ -3197,6 +3273,8 @@ def lift_block_command(
                 apply=apply,
                 reissue=reissue,
             )
+        with store.transaction() as tx:
+            rows = rows_left(tx, (*lifted.blocks, *lifted.derived))
     except (NotBlocked, NotClosed) as exc:
         if isinstance(exc, NotBlocked):
             fields |= _figures_fields(exc.figures)
@@ -3228,7 +3306,7 @@ def lift_block_command(
     emit(
         "datasets_block_lifted" if apply else "datasets_block_lift_planned",
         severity="WARNING"
-        if refused is not None or lifted.blocked_by or made_again - set(lifted.freed)
+        if refused is not None or lifted.blocked_by or rows or made_again - set(lifted.freed)
         else "INFO",
         dataset=dataset,
         dry_run=not apply,
@@ -3240,6 +3318,7 @@ def lift_block_command(
         still_refused_by=None if refused is None else described(refused),
         freed=lifted.freed,
         blocked_by=lifted.blocked_by,
+        rows_still_withheld=rows,
         **_figures_fields(lifted.figures),
         stays_closed={
             each: [f"{cause.why}: {cause.root}" for cause in causes]
@@ -3378,6 +3457,17 @@ def _take_down_api(
                 if source_corrected or not dry_run
                 else dataset_blocks.would_block(tx, family.blocked, closed_now=closed_now)
             )
+            rows_again = (
+                rows_in_force_again(
+                    tx,
+                    family.blocked,
+                    closed_now=closed_now,
+                    source_corrected=source_corrected,
+                    reason=reason,
+                )
+                if outcome is None
+                else outcome.rows_again
+            )
         withdrawn = overlaps.read_withdrawn(store, artifacts, [family.root])
         cards = _report_old_cards(store, version, family.reached.references())
         shares = _report_shares(
@@ -3450,6 +3540,7 @@ def _take_down_api(
         **not_closed.fields,
         **standing.fields,
         "dataset_ids": _id_effects(family, blocks=not source_corrected),
+        **_rows_again_fields(rows_again),
         **not_covered.fields,
         **cards.fields,
         **shares.fields,
@@ -3901,15 +3992,7 @@ def _take_down(
         with store.transaction() as tx:
             ids = takedown_causes.takedown_ids(tx, version, outcome.ids)
     except TakedownLockTimeout as exc:
-        emit(
-            "datasets_maintenance_failed",
-            severity="ERROR",
-            task="takedown",
-            version=version,
-            error=failure_text(exc),
-            waited_on=exc.waited_on,
-            action="the run wrote nothing; repeat this command",
-        )
+        emit_lock_timeout(exc, task="takedown", version=version)
         return 1
     except TakedownRefused as exc:
         emit(

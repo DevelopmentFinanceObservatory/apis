@@ -15,15 +15,18 @@ from datetime import datetime
 from dfo_apis.datasets.identities.dataset_ids import build_block
 from dfo_apis.stores.database import dataset_blocks, takedown_causes, v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 
 
 @dataclass(frozen=True, slots=True)
 class BuildRefusal:
     """The `problem` a refused build fails with. `own` is the withdrawal of the version it gives,
-    `None` where it has none or an input is what refuses the build."""
+    `None` where it has none or an input is what refuses the build. `rows` says that the build read
+    source rows that an operator named (`withheld_rows`), which its next one reads again."""
 
     problem: Mapping[str, object]
     own: v2_versions.Withdrawal | None = None
+    rows: bool = False
 
 
 def build_refusal(
@@ -76,6 +79,11 @@ def build_refusal(
     )
 
 
+def rows_refusal(rows: WithheldRows) -> BuildRefusal:
+    """The refusal of a build that read `rows`, naming the version taken down that showed them."""
+    return BuildRefusal(_withdrawn_problem(rows.version_id), rows=True)
+
+
 def job_withdrawal_problem(
     tx: Transaction, withdrawal: v2_versions.Withdrawal, *, subject: str
 ) -> Mapping[str, object]:
@@ -111,4 +119,4 @@ def _withdrawn_problem(subject: str) -> Mapping[str, object]:
     }
 
 
-__all__ = ["BuildRefusal", "build_refusal", "job_withdrawal_problem"]
+__all__ = ["BuildRefusal", "build_refusal", "job_withdrawal_problem", "rows_refusal"]

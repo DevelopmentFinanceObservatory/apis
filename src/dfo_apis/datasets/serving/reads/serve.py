@@ -80,6 +80,7 @@ from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.frames.withheld import checked_rows, refused_rows
 from dfo_apis.datasets.identities.adapter import (
     composite_components,
     family_basis,
@@ -139,6 +140,7 @@ from dfo_apis.datasets.versions.manifests.origin import (
 from dfo_apis.datasets.versions.manifests.version_descriptions import mint_describers
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
+    BuildStart,
     MaterialisationRecord,
     SubjectHead,
     Trigger,
@@ -152,6 +154,7 @@ from dfo_apis.stores.artifacts.errors import ArtifactStoreError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database.withheld_rows import RowsChecked, WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     Revocation,
@@ -287,6 +290,7 @@ class _BuildFacts:
     inventory: tuple[InventoryEntry, ...]
     reporter_policy_key: str
     read_at: datetime
+    rows_checked: RowsChecked
 
 
 @dataclass(frozen=True)
@@ -310,7 +314,8 @@ class BuiltVersion(_BuildFacts):
     observation groups the `latest` read served while the build had them, so no served table outlives
     the build. `read_at` is when the build began reading its sources, by the store's clock
     (`VersionRecordWriter.refuse_blocked`), which a takedown's block is
-    compared with when the version and the run are recorded (`VersionWrite.read_at`).
+    compared with when the version and the run are recorded (`VersionWrite.read_at`), and
+    `rows_checked` what the build compared its rows with (`VersionWrite.rows_checked`).
     """
 
     output_profile: MeasuredProfile
@@ -764,7 +769,7 @@ def build_version(
     requests: Sequence[MaterialisationRequest],
     deps: ServeDeps,
     ceiling: int,
-    read_at: datetime,
+    start: BuildStart,
     precomputed_probe: CollectionFacetProbe | None = None,
     coverage_index: CoverageIndex | None = None,
     progress: RowProgress | None = None,
@@ -803,7 +808,12 @@ def build_version(
     to adds `unit_not_as_stated` (`_unit_warnings`). Then the statistics are stored, both through a
     `deferred` view of the artefact store, whose inventory rows the caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
-    is checked before either write.
+    is checked before either write. A build that read source rows an operator named is refused
+    before both (`refused_rows`). `start` has those rows, read before the build takes its
+    reservation, under which no transaction may run.
+
+    Raises:
+        RowsWithheld: The build read such rows.
     """
     materialised = materialise_definition(
         stored=stored,
@@ -817,6 +827,16 @@ def build_version(
     result = materialised.result
     un_blocked = materialised.un_blocked
     runs = materialised.component_runs
+    if start.withheld:
+        read = refused_rows(
+            (chunk.table for chunk in result.frame_chunks()),
+            start.withheld,
+            trace=result.trace,
+            index=deps.code_index,
+            variables=result.output_profile.stat_vars,
+        )
+        if read is not None:
+            raise RowsWithheld(read)
     record_elapsed("profile", result.output_profile_seconds)
     # Beside the SDMX rows the fetch read (`sdmx_rows`), so the timings line states how many of
     # the rows a build fetched it kept.
@@ -863,7 +883,8 @@ def build_version(
         statistics_artifact=statistics_artifact,
         inventory=tuple(batch.entries),
         reporter_policy_key=reporters.policy_key,
-        read_at=read_at,
+        read_at=start.read_at,
+        rows_checked=checked_rows(start.withheld, [result.output_profile.stat_vars]),
     )
 
 
@@ -1048,6 +1069,16 @@ class ServedDefinition:
     content_version: str
 
 
+class RowsWithheld(Exception):
+    """A build read `rows`, which an operator named as wrong. It leaves the build's reservation,
+    under which no transaction may run, before the refusal that names the version taken down is
+    read (`VersionRecordWriter.rows_refusal`)."""
+
+    def __init__(self, rows: WithheldRows) -> None:
+        super().__init__(rows)
+        self.rows = rows
+
+
 class ScopeFellBack(Exception):
     """A rebuild took the countries with data because a read of the full list of places timed
     out or failed, and the head it would replace has the full list and can answer, so nothing
@@ -1060,7 +1091,7 @@ def serve_definition(
     requests: Sequence[MaterialisationRequest],
     deps: ServeDeps,
     trigger: Trigger,
-    read_at: datetime,
+    start: BuildStart,
     trace_id: str | None = None,
     expected_head: SubjectHead | None = None,
     precomputed_probe: CollectionFacetProbe | None = None,
@@ -1077,7 +1108,7 @@ def serve_definition(
     (`persisted_manifest`) when the version is on record. The caller reads the head and passes
     it as `expected_head` (`None` for no head). The head advances only while it names the run
     `expected_head` names, and the describe stage reads the stored version only when that head
-    names the result. `read_at`, `precomputed_probe` and `progress` are forwarded.
+    names the result. `start`, `precomputed_probe` and `progress` are forwarded.
 
     `ceiling` overrides the raw-fetch guard. `None` uses `deps.ceiling`. `coverage_stamp` adds
     manifest lineage, while `coverage_index` feeds materialisation.
@@ -1096,6 +1127,7 @@ def serve_definition(
         ScopeFellBack: The run's default place scope was the countries fallback
             (`Dependencies.scope_unsettled`) and `keep_head`, asked only then, says the head
             stays. No version or run is recorded.
+        RowsWithheld: The build read source rows an operator named. Nothing is stored.
     """
     with bounded_materialise_slot(
         deps.materialise_ledger,
@@ -1108,7 +1140,7 @@ def serve_definition(
             requests=requests,
             deps=deps,
             ceiling=ceiling if ceiling is not None else deps.ceiling,
-            read_at=read_at,
+            start=start,
             precomputed_probe=precomputed_probe,
             coverage_index=coverage_index,
             progress=progress,
@@ -1281,6 +1313,7 @@ def record_version(
                 ),
                 judged_built_at=None if described.judged is None else described.judged.built_at,
                 read_at=built.read_at,
+                rows_checked=built.rows_checked,
             ),
             trace_id=trace_id,
         )

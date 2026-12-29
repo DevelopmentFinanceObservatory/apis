@@ -33,6 +33,15 @@
    takedown set no block, or it is lifted, a build of the same bytes is refused, observes the
    head, clears the mark and answers that `410` (`builds.publication.publish_version`), so a
    stale mark costs one build, and a withdrawn version one build in 15 minutes at most.
+   A dataset with no version to serve whose build was refused once it had read its source, for a
+   withdrawn version or for a source row that an operator named, answers the same `410` for 15
+   minutes with no build, unless the refusal ends or a newer graph release serves before that
+   (`refused_reads.standing_refusal`). A latest version that is withdrawn or has a named row itself
+   is none to serve once a named row refused its next build. The latest version of a base dataset
+   without such a row is given again where only newer data are due, and the next build is due 15
+   minutes later (`publication.sound_head`). A calculation refused for a named row answers the `410`,
+   and is built again once an input it follows has another version, or is due a build
+   that is not refused itself.
    While a source is down, a build that only newer data ask for gives the latest version again, with
    the warning `not_refreshed` (`staleness.not_refreshed`), and the next is due 15 minutes later.
 
@@ -194,6 +203,7 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
 )
 from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
+from dfo_apis.datasets.serving.builds.refused_reads import standing_refusal
 from dfo_apis.datasets.serving.builds.staleness import (
     Judgement,
     ServingRelease,
@@ -785,15 +795,27 @@ def _admitted_job(
     queue: bool,
 ) -> Served | tuple[Job, InlineRun | None]:
     """Admit the build and create or join its job (`_job_for`), or serve the stored version while a
-    source that the estimate reads is down (`_kept_through_outage`). A blocked dataset answers first,
-    from the store alone, so its requests read no graph and leave no job. `cost` is the one an
+    source that the estimate reads is down (`_kept_through_outage`). A blocked dataset, and one whose
+    last build was refused for what it read while that refusal stands (`standing_refusal`), answer
+    first, from the store alone, so their requests read no graph and leave no job. `cost` is the one an
     earlier try of the request was admitted at, `None` on its first, and `queue` is as `_job_for`
     takes it."""
     with runtime.request_scope():
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             refusal = build_refusal(tx, dataset_id)
-        if refusal is not None:
-            raise stored_problem(refusal.problem)
+            problem = (
+                standing_refusal(
+                    tx,
+                    dataset_id,
+                    mode=mode,
+                    build_rule=runtime.build_rule,
+                    serving=ServingRelease.of(current_release()),
+                )
+                if refusal is None
+                else refusal.problem
+            )
+        if problem is not None:
+            raise stored_problem(problem)
         if cost is None:
             try:
                 cost = _estimate(runtime, dataset_id, recorded)
