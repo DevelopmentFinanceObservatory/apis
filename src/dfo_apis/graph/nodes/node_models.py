@@ -25,9 +25,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PRO
 from dfo_data_tools.indexes.unit_words.unit_class import UnitKind
 from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_in_schema
 
-"""The most dcids one `POST /api/graph/nodes` request names. Above it the request refuses
-`request_invalid` (400)."""
-
 LinkRelation = Literal[
     "codes", "children", "members", "countries", "datasets", "variables", "facets"
 ]
@@ -425,9 +422,6 @@ class NotHeldEntry(ResponseModel):
 
 
 NodesEntry = NodeResponse | NotHeldEntry
-
-"""A node dcid as a request body names it, in the node route's `{dcid}` path syntax and with
-its 512-character ceiling."""
 
 
 class NodesResponse(ResponseModel):

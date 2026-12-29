@@ -26,7 +26,8 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
 )
 from tests.apis.datasets._deps_doubles import fake_deps_cell
-from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_door
+from tests.apis.datasets._published_frames import PUBLISH_PATH, publish_frame, publisher_door
+from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
 from tests.apis.datasets._snapshot_doubles import make_client_for_door
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
@@ -240,6 +241,25 @@ def test_republish_with_a_different_normal_form_hash_refuses_and_keeps_the_first
     assert response.json()["code"] == "publish_conflict"
     assert response.json()["constraint_id"] == "recipe_requires_matching_normal_form_hash"
     assert deps.stored_recipe() == _canonical()
+
+
+def test_publish_with_a_recipe_and_no_recipe_store_refuses_before_any_write(deps: _Deps) -> None:
+    with pytest.raises(ValueError, match="recipe_store"):
+        publish_frame(
+            spec_id=_SPEC_ID,
+            content_version=_CONTENT_VERSION,
+            role_keys=("recipient",),
+            rows=_ROWS,
+            input_content_versions=("cv_00000000000000000000000000abc123",),
+            artifact_store=deps.artifact_store,
+            snapshot_reader=deps.snapshot_reader,
+            version_writer=deps.version_writer,
+            recipe=Recipe.model_validate(_recipe()),
+            site=SITE,
+            prepared_at=PREPARED_AT,
+        )
+
+    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
 
 
 @pytest.mark.parametrize("version", [True, 1.0, 2.0, "2", 3])

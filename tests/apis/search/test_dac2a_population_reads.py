@@ -1,7 +1,6 @@
 """Search reads a role a DAC2a composite binds to its bilateral population as the open role
 the caller posted, within the population's members: at the resubmit door's role-scope
-discovery and whole totals, in each component's preview, in the part memo key, and at the
-options door. A posted identity binding the composite to an agency or the total spanning
+discovery and whole totals, in each component's preview, and at the options door. A posted identity binding the composite to an agency or the total spanning
 both sides refuses, naming the dataset whose total ODA reads it. Search's SDMX reads key a
 population filter (`dfo_data_tools.datacommons.sdmx.query.Among`) by its members.
 

@@ -103,11 +103,11 @@ Presentation components door spends, so it must be applied before the image
 that spends it takes traffic.
 
 Derived-frame recipes live in `datasets.frame_recipe`, which migration
-`0023_frame_recipe.sql` creates. The publish door writes to it when a publish
-carries a recipe, the recipe routes read and write it, and the Presentation
-frame store reads it over the datasets pool, so the migration must be applied
-before the image that serves those routes takes traffic. The Deploy dev
-workflow does that in order (see "Running migrations").
+`0023_frame_recipe.sql` creates. The analysis runner writes to it when it
+stores a computed frame with its recipe, and the Presentation frame store reads
+it over the datasets pool, so the migration must be applied before an image
+that uses it takes traffic. The Deploy dev workflow does that in order (see
+"Running migrations").
 
 Migration `0053_frame_recipe_preimage.sql` creates
 `datasets.frame_recipe_preimage`, where `datasets-maintenance normalise-recipes` and

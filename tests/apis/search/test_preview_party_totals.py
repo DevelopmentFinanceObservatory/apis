@@ -297,7 +297,7 @@ def test_a_cut_group_counts_only_the_rows_it_keeps():
 
 def test_route_4_fresh_answers_key_apart_from_version_1_answers():
     """A route 4 run previews without totals (`AnswerProfile.party_totals_left_out`), so its cached
-    answers and part-memo entries never serve a version 1 request, whose keys are unchanged."""
+    answers never serve a version 1 request, whose keys are unchanged."""
 
     def scope() -> dict:
         return response_cache_keys.scope_document(

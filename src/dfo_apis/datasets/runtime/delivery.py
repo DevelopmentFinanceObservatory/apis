@@ -8,13 +8,13 @@ The line includes the request's `dfo_data_tools.platform.wire.caller.DeliveryIde
 structured fields (`dfo_data_tools.platform.telemetry.cloud_logging.JSON_FIELDS_ATTR`) and a short message:
 
 - `door`, `trace_id`, and `admission`, `caller`, `caller_source`, `upstream`, `surface`,
-  `client`, `user_agent`, `turn_id`, `mcp_client` from the identity;
-- `spec_id` and `content_version`;
+  `client`, `user_agent`, `turn_id`, `mcp_client` from the identity.
+- `spec_id` and `content_version`.
 - `measures`, the sorted bare `StatVar` dcids of the version's `resolved_stat_vars` where the door
   reads them, else `None`, cut to `MEASURES_CAP` with `measures_truncated` set. `measure_count`
   wherever the statistical variables are known.
 - `series_count`, `rows_available` (the version's `coverage.rows`) and `rows_served`, the rows that
-  left, `None` where the door records none;
+  left, `None` where the door records none.
 - `revalidated`, true on a read answered 304 to a matching `If-None-Match`, which
   does not send any body and so can be left out of a count of deliveries, and false otherwise.
 """
@@ -39,7 +39,7 @@ MEASURES_CAP = 200
 
 @dataclass
 class Delivery:
-    """What one door call served, filled as the door comes to each fact. A call that sets no
+    """What one door call served, filled as the door comes to each fact. A call that does not set
     `rows_served` logs null."""
 
     spec_id: str | None = None
