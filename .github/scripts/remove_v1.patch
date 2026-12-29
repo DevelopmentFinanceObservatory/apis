@@ -2001,7 +2001,7 @@
          61,
      )
 -    assert varies["values"].endswith("/description/values?property=financingProvider")
-+    assert varies["values"].endswith("/options?axis=provider")
++    assert varies["values"].rpartition("/")[0].endswith("/versions")
 
 
 --- a/tests/apis/graph/conftest.py
