@@ -19,13 +19,12 @@ makes the read the one `GET` that writes.
 `Prefer: wait=N` (at most 60) reads the row every 250 ms until the job ends or the wait runs
 out. The wait runs to one monotonic deadline taken as the request arrives, and that deadline
 bounds the polls; admission, the first read's recovery and the body read after the wait have
-their own timeouts. The first read recovers the job once, before the wait starts. The Cloud
-Tasks calls a recovery makes, one for the job, or for a settle that fails it, one for each of
-up to `dispatch.WAITERS_PER_RECOVERY` jobs waiting on it, each wait at most the enqueue timeout
-(`task_client.ENQUEUE_TIMEOUT_SECONDS`), and a queue whose call timed out gets no other. A poll reads the row (`wait_for_job`), and when the row is due a recovery
+their own timeouts. The first read recovers the job once, before the wait starts. A
+recovery makes at most one Cloud Tasks call, for the job or, when its settle fails the job, for
+the first job waiting on it, and that call waits at most the enqueue timeout
+(`task_client.ENQUEUE_TIMEOUT_SECONDS`). A poll reads the row (`wait_for_job`), and when the row is due a recovery
 (`dispatch.recovery_due`, the test the first read applies) and a full enqueue timeout plus
-`RECOVERY_MARGIN_SECONDS` fits before the deadline, it recovers the job once more, under its own
-call limits, and waits for it at most the time left less the margin, so a recovery whose store
+`RECOVERY_MARGIN_SECONDS` fits before the deadline, it recovers the job once more, and waits for it at most the time left less the margin, so a recovery whose store
 statements stall never carries the answer past the deadline. A row that falls due later in the
 wait is left to the client's next request, or to the `recover` task when nobody asks. A healthy poll writes nothing, and no poll asks a queue
 whether a task exists. Polls start only before the deadline, and one still reading at it leaves
@@ -186,8 +185,8 @@ def _readable(runtime: DatasetsRuntime, job_id: str) -> Job | None:
 
 
 async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
-    """The job row after its recovery (`claim_and_dispatch_job`), which runs once, each of its
-    Cloud Tasks calls bounded by the enqueue timeout, or `None` for an id that names no
+    """The job row after its recovery (`claim_and_dispatch_job`), which runs once and makes at
+    most one Cloud Tasks call, bounded by the enqueue timeout, or `None` for an id that names no
     readable job (`_readable`)."""
     job = await blocking(_readable, runtime, job_id)
     if job is None:

@@ -490,8 +490,8 @@ leaves that queue's jobs of that step to the next run, goes on one
 `datasets_job_listings_failed` `ERROR` line, and fails the run; the other queue's jobs are
 still recovered. Reads and joins never look a task up, so this run is what
 recovers a lost task. A queue whose create or lookup
-times out, or that fails `dispatch.QUEUE_FAILURES_MAX` calls in a row, gets no further call in that
-step, and each Cloud Tasks call makes one attempt. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
+times out, or that has `dispatch.QUEUE_FAILURES_MAX` calls fail or take longer than
+`dispatch.SLOW_CALL_SECONDS`, is not called again in that step, and each Cloud Tasks call makes one attempt. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
 the newest of its file, failed with action `retry` after fewer than `jobs.JOB_MAX_ATTEMPTS`
 attempts, and inserts a job for up to as many files of live versions that have no file job, or
 whose newest job failed with action `retry` at that cap at least `jobs.FILE_RESTART_BACKOFF` (a

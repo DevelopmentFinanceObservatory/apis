@@ -36,15 +36,18 @@ leaves the job for a later run, and the run fails only when every lookup it made
 (`RecoveredJobs.lookups_unavailable`).
 
 Every Cloud Tasks call waits at most `ENQUEUE_TIMEOUT_SECONDS` and makes one attempt
-(`task_client.LiveTaskClient`). Fixed counts bound a recovery (`QueueCalls`): a queue whose call
-timed out (`TaskCallTimedOut`), or that failed `QUEUE_FAILURES_MAX` calls in a row, gets no
-further call from it, and a recovery that fails a job dispatches at most `WAITERS_PER_RECOVERY`
-of the jobs waiting on it. The rest are lost creates that a later `recover` run dispatches.
+(`task_client.LiveTaskClient`). A recovery that a job read or a join runs makes one such call: it
+dispatches the job, or, when its settle fails the job, the first of the jobs waiting on it. The
+rest are lost creates that `recover` dispatches. Fixed counts bound a `recover` run
+(`QueueCalls`). It stops calling a queue after one timeout (`TaskCallTimedOut`), after
+`QUEUE_FAILURES_MAX` calls that failed or took longer than `SLOW_CALL_SECONDS`, whatever the
+calls between them did, or after `QUEUE_CALLS_MAX` calls. It dispatches at most
+`WAITERS_PER_RECOVERY` of the jobs waiting on each job it fails.
 
 `recover_jobs` works through three recovery classes in order of need: lapsed leases and lost
 creates, then the jobs waiting in a queue, then the file jobs no publication left live. Each
-class has its own limit of `RECOVER_JOBS_BATCH` jobs and its own `QueueCalls`, so a backlog or a
-failing queue in one class never starves the next. The first two classes list each queue apart and
+class has a separate limit of `RECOVER_JOBS_BATCH` jobs and a separate `QueueCalls`, so a backlog
+or a failing queue in one class never starves the next. The first two classes list each queue apart and
 take their jobs in turn. A queue that denies a lookup is asked nothing more in the run. A stopped
 queue stops Cloud Tasks calls only: a lapsed lease on it is still settled. Each list rotates
 across runs: the store orders it by `updated_at`, which a claim, a settle and a lookup each move,
@@ -63,10 +66,12 @@ foreground join raised (`LiveJobStore.create_or_join`) moves to the default queu
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 from itertools import islice, zip_longest
+from time import monotonic
 from typing import Literal
 
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -90,24 +95,30 @@ logger = logging.getLogger(__name__)
 ENQUEUE_RECOVERY_SECONDS = 3 * ENQUEUE_TIMEOUT_SECONDS
 _RECOVERY = timedelta(seconds=ENQUEUE_RECOVERY_SECONDS)
 
-# The failed calls in a row after which a recovery stops calling a queue. A call that timed out
-# stops it at once. The slowest run waits out this many timeouts on each queue in each of the
-# three classes, 3 x 2 x 3 x 10 = 180 seconds, inside `RECOVER_PERIOD`.
+# The calls to one queue that may fail or run slow before a class of a `recover` run stops calling
+# it. A call that timed out stops it at once. Successes do not reset the count, so a queue that
+# fails some of its calls costs a run this many of them and no more.
 QUEUE_FAILURES_MAX = 3
 
-# The most jobs waiting on a job that its recovery dispatches when it fails it. A read runs that
-# recovery, so the count bounds the calls one read makes.
+# How long a call that succeeds may take before it counts as one of `QUEUE_FAILURES_MAX`. Cloud
+# Tasks answers in well under this, and a full class of calls each just inside the timeout would
+# run for many times `RECOVER_PERIOD`.
+SLOW_CALL_SECONDS = 1.0
+
+# The most jobs waiting on a job that a `recover` run dispatches when it fails that job.
 WAITERS_PER_RECOVERY = 10
 
 
 @dataclass
 class QueueCalls:
     """The queues one recovery still calls. A queue stops being `open` once a call to it timed
-    out or was refused (`stop`), or `QUEUE_FAILURES_MAX` calls to it failed in a row (`failed`),
-    so a failing queue costs a fixed number of calls and leaves the other queue its own."""
+    out or was refused (`stop`), `QUEUE_FAILURES_MAX` calls to it failed or took longer than
+    `SLOW_CALL_SECONDS`, or `QUEUE_CALLS_MAX` calls went to it. A failing queue so costs a fixed
+    number of calls and takes none from the other queue."""
 
     stopped: set[TaskQueue] = field(default_factory=set)
-    _failures: dict[TaskQueue, int] = field(default_factory=dict)
+    _calls: Counter[TaskQueue] = field(default_factory=Counter)
+    _failures: Counter[TaskQueue] = field(default_factory=Counter)
 
     def open(self, queue: TaskQueue) -> bool:
         return queue not in self.stopped
@@ -116,13 +127,20 @@ class QueueCalls:
         """Allows no further call to `queue`."""
         self.stopped.add(queue)
 
-    def answered(self, queue: TaskQueue) -> None:
-        self._failures[queue] = 0
+    def answered(self, queue: TaskQueue, *, seconds: float) -> None:
+        """Counts a call to `queue` that succeeded after `seconds`."""
+        self._count(queue, failed=seconds > SLOW_CALL_SECONDS)
 
     def failed(self, queue: TaskQueue, *, timed_out: bool) -> None:
         """Counts a failed call to `queue`."""
-        self._failures[queue] = self._failures.get(queue, 0) + 1
-        if timed_out or self._failures[queue] >= QUEUE_FAILURES_MAX:
+        self._count(queue, failed=True)
+        if timed_out:
+            self.stop(queue)
+
+    def _count(self, queue: TaskQueue, *, failed: bool) -> None:
+        self._calls[queue] += 1
+        self._failures[queue] += failed
+        if self._failures[queue] >= QUEUE_FAILURES_MAX or self._calls[queue] >= QUEUE_CALLS_MAX:
             self.stop(queue)
 
 
@@ -132,14 +150,16 @@ def claim_and_dispatch_job(
     job_store: LiveJobStore,
     task_client: TaskClient,
     calls: QueueCalls | None = None,
+    waiters: int = 1,
 ) -> Job:
     """Recovers `job` as a read or join found it, when it is due (`recovery_due`): settles a
     lapsed lease and dispatches the job again when the settle leaves it queued, or dispatches
     the jobs waiting on it when the settle fails it (`dispatch_waiters`). A queued job whose
     create was lost is claimed for re-dispatch (`LiveJobStore.claim_dispatch_retry`) and
     dispatched under the same name. A job with a recorded dispatch is its queue's
-    (`recover_jobs`). At most `WAITERS_PER_RECOVERY` waiting jobs are dispatched, and none on a
-    queue `calls` has stopped. Returns the row as it now stands, or `job` when there was nothing
+    (`recover_jobs`). At most `waiters` waiting jobs are dispatched, and none on a queue `calls`
+    has stopped, so a read or a join, which leaves `waiters` at one, makes at most one Cloud
+    Tasks call. Returns the row as it now stands, or `job` when there was nothing
     to recover or another caller won the claim. A store that cannot answer is logged and leaves
     the job to the next caller."""
     if calls is None:
@@ -171,7 +191,7 @@ def claim_and_dispatch_job(
             dispatch=lambda waiter: dispatch_job_if_due(
                 waiter, job_store=job_store, task_client=task_client, calls=calls
             ),
-            limit=WAITERS_PER_RECOVERY,
+            limit=waiters,
         )
     return dispatch_job_if_due(recovered, job_store=job_store, task_client=task_client, calls=calls)
 
@@ -229,6 +249,7 @@ def _look_up_task(job: Job, *, task_client: TaskClient, calls: QueueCalls) -> _L
     `timed_out` when the lookup ran past its timeout (`TaskCallTimedOut`) and `failed` when the
     queue could not answer otherwise. Every failure is logged, and `calls` records the outcome."""
     queue = job_queue(job)
+    started = monotonic()
     try:
         queued = task_client.exists(
             operation_id=job.id,
@@ -265,7 +286,7 @@ def _look_up_task(job: Job, *, task_client: TaskClient, calls: QueueCalls) -> _L
         )
         calls.failed(queue, timed_out=False)
         return "failed"
-    calls.answered(queue)
+    calls.answered(queue, seconds=monotonic() - started)
     return "queued" if queued else "gone"
 
 
@@ -337,6 +358,7 @@ def dispatch_job_if_due(
         calls = QueueCalls()
     if not calls.open(queue):
         return job
+    started = monotonic()
     try:
         task_client.enqueue(
             operation_id=job.id,
@@ -353,7 +375,7 @@ def dispatch_job_if_due(
         )
         calls.failed(queue, timed_out=isinstance(exc, TaskCallTimedOut))
         return job
-    calls.answered(queue)
+    calls.answered(queue, seconds=monotonic() - started)
     try:
         marked = job_store.mark_dispatched(job.id, submission_count=job.submission_count)
     except DatasetsStoreUnavailable:
@@ -371,6 +393,10 @@ def dispatch_job_if_due(
 # for its lookups, the most lookups it makes across both queues, and the most file jobs it
 # restarts and inserts.
 RECOVER_JOBS_BATCH = 100
+
+# The most calls one class of a run makes to one queue: a whole batch to look up or restart, and a
+# whole batch to dispatch.
+QUEUE_CALLS_MAX = 2 * RECOVER_JOBS_BATCH
 
 # How often the `recover` maintenance task runs: dfo-infra's schedule for it, `*/5 * * * *`,
 # behind `datasets_recover_schedule_enabled`. Route 11 asks a caller to wait this long for a
@@ -455,18 +481,20 @@ _QUEUES: tuple[TaskQueue, ...] = ("default", "background")
 def recover_jobs(
     *, job_store: LiveJobStore, task_client: TaskClient, limit: int = RECOVER_JOBS_BATCH
 ) -> RecoveredJobs:
-    """Recovers three classes in this order: up to `limit` v2 jobs per queue whose lease lapsed
-    or whose create was lost (`LiveJobStore.recoverable_jobs`), through `claim_and_dispatch_job`
-    as a job read would; then up to `limit` jobs per queue left unclaimed
-    (`LiveJobStore.unclaimed_jobs`, least recently asked first), each looked up
-    (`TaskClient.exists`) and recorded (`LiveJobStore.note_lookup`), left on its submission while
-    its task is there or the lookup fails, and re-dispatched on a new submission once the task is
-    gone, with at most `limit` lookups a run; then up to `limit` failed file jobs restarted
-    (`LiveJobStore.retry_failed_file_jobs`) and up to `limit` missing or replaced ones inserted
-    (`LiveJobStore.insert_missing_file_jobs`), each dispatched.
+    """Recovers three classes, in this order:
+
+    - up to `limit` v2 jobs per queue whose lease lapsed or whose create was lost
+      (`LiveJobStore.recoverable_jobs`), through `claim_and_dispatch_job`.
+    - up to `limit` jobs per queue left unclaimed (`LiveJobStore.unclaimed_jobs`, least recently
+      asked first), with at most `limit` lookups a run. Each is looked up (`TaskClient.exists`)
+      and recorded (`LiveJobStore.note_lookup`). It stays on its submission while its task is
+      there or the lookup fails, and is re-dispatched on a new submission once the task is gone.
+    - up to `limit` failed file jobs restarted (`LiveJobStore.retry_failed_file_jobs`) and up to
+      `limit` missing or replaced ones inserted (`LiveJobStore.insert_missing_file_jobs`), each
+      dispatched.
 
     The first two classes list each queue apart and take the queues' jobs in turn (`_by_queue`),
-    so a backlog on one queue never hides the other queue's jobs. Each class has its own
+    so a backlog on one queue never hides the other queue's jobs. Each class has a new
     `QueueCalls`, so a queue that fails in one class gets its calls again in the next. A stopped
     queue stops Cloud Tasks calls only: the first class still settles the lapsed leases on it,
     fails those at their attempt cap and dispatches their waiters, and counts a job it could not
@@ -497,7 +525,11 @@ def recover_jobs(
     calls = QueueCalls()
     for job in recoverable:
         recovered = claim_and_dispatch_job(
-            job, job_store=job_store, task_client=task_client, calls=calls
+            job,
+            job_store=job_store,
+            task_client=task_client,
+            calls=calls,
+            waiters=WAITERS_PER_RECOVERY,
         )
         if recovered is not job:
             count(recovered)
@@ -557,9 +589,11 @@ def recover_jobs(
 
 __all__ = [
     "ENQUEUE_RECOVERY_SECONDS",
+    "QUEUE_CALLS_MAX",
     "QUEUE_FAILURES_MAX",
     "RECOVER_JOBS_BATCH",
     "RECOVER_PERIOD",
+    "SLOW_CALL_SECONDS",
     "WAITERS_PER_RECOVERY",
     "QueueCalls",
     "RecoveredJobs",

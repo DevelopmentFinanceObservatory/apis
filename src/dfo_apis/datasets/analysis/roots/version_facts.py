@@ -3,7 +3,7 @@ the statistical variables its sums count and the sums the fold refused.
 
 When the sum a root is read with refuses `rollup_not_summable` the root is read unsummed and
 records the refusal (`ResolvedRoot.sum_refused`). A root whose groupby summed statistical variables
-names them (`ResolvedRoot.stat_vars_summed`). A version's records may hold a refusal an earlier run
+names them (`ResolvedRoot.stat_vars_summed`). A version's records may have a refusal an earlier run
 met (`VersionLister.read_sum_refused`), keyed by the root's mint options, the code index and render
 format it was folded under, the version of the fold
 (`dfo_data_tools.materialise.output.reshape.SUM_FOLD_VERSION`) and the measurement-method
