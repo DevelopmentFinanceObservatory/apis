@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Literal
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import array_kernel
@@ -1450,9 +1451,10 @@ def batch_survivors(
     otherwise pass on the group's shared `selections` alone.
 
     The masks read each row alone, so the observed-value mask, and the selection and window
-    masks of each distinct selection and window, run once over the batch, and each member
-    filters the batch once for its rows and once for its survivors. The admission mask, which
-    refuses malformed rows, runs on the member's dispatched rows as `member_survivors` runs it.
+    masks of each distinct selection and window, run once over the batch, and members alike in
+    dispatch ids and admission too are filtered together (`survivors_by_member`). The admission
+    mask, which refuses malformed rows, runs on their dispatched rows as `member_survivors`
+    runs it on one member's.
     When any mask refuses, the members are masked one at a time instead, so the refusal, and
     any ceiling the caller checks between members first, is the one a member-by-member pass
     meets."""
@@ -1498,24 +1500,39 @@ def survivors_by_member(
     latest: Collection[int],
     schema: pa.Schema,
 ) -> dict[int, _PassedRows]:
-    """`batch_survivors` with the batch-wide masks, `members` in order."""
+    """`batch_survivors` with the batch-wide masks, `members` in order. Members alike in
+    dispatch ids, admission, selections and window pass the same masks, so their rows are
+    masked and filtered together, then split by member (`_rows_by_member`)."""
     table = pa.Table.from_batches([batch], schema=schema)
     targets = columnar.member_indices(batch, index_by_bare_stat_var=index_by_bare_stat_var)
+    alike: list[tuple[tuple[object, ...], list[int]]] = []
+    for index in members:
+        plan = plans[index]
+        key = (
+            index in latest,
+            plan.dispatch_ids,
+            plan.admission,
+            plan.selections,
+            requests[index].window,
+        )
+        found = next((held for held_key, held in alike if held_key == key), None)
+        if found is None:
+            alike.append((key, [index]))
+        else:
+            found.append(index)
     observed: pa.BooleanArray | None = None
     shared: list[tuple[tuple[object, ...], tuple[pa.BooleanArray, pa.BooleanArray | None]]] = []
     survivors: dict[int, _PassedRows] = {}
-    for index in members:
-        plan, request = plans[index], requests[index]
-        mine = array_kernel(
-            "fill_null", array_kernel("equal", targets, pa.scalar(index, pa.int64())), False
+    for _key, group in alike:
+        plan, request = plans[group[0]], requests[group[0]]
+        selected = pc.and_(
+            array_kernel("is_in", targets, value_set=pa.array(group, pa.int64())),
+            columnar.dispatched_mask(batch, facet_ids=plan.dispatch_ids, admission=plan.admission),
         )
-        dispatched = columnar.dispatched_mask(
-            batch, facet_ids=plan.dispatch_ids, admission=plan.admission
-        )
-        selected = pc.and_(mine, dispatched)
-        rows = batch.filter(selected)
-        if index in latest:
-            survivors[index] = _PassedRows([rows])
+        rows, owners = batch.filter(selected), targets.filter(selected)
+        if group[0] in latest:
+            raw = _rows_by_member(rows, owners, members=group)
+            survivors |= {index: _PassedRows([own]) for index, own in raw.items()}
             continue
         key = (plan.selections, request.window)
         masks = next((found for shared_key, found in shared if shared_key == key), None)
@@ -1526,17 +1543,42 @@ def survivors_by_member(
                 table, selections=plan.selections, window=request.window, observed=observed
             )
             shared.append((key, masks))
-        served, share_only = masks
         admitted = columnar.admission_mask(
             pa.Table.from_batches([rows], schema=schema), admission=plan.admission
         )
-        survivors[index] = _PassedRows(
-            [rows.filter(pc.and_(served.filter(selected), admitted))],
-            [rows.filter(pc.and_(share_only.filter(selected), admitted))]
-            if share_only is not None
-            else [],
-        )
-    return survivors
+        passed = [
+            _rows_by_member(
+                rows, owners, members=group, mask=pc.and_(mask.filter(selected), admitted)
+            )
+            for mask in masks
+            if mask is not None
+        ]
+        for index in group:
+            survivors[index] = _PassedRows(*([kept[index]] for kept in passed))
+    return {index: survivors[index] for index in members}
+
+
+def _rows_by_member(
+    rows: pa.RecordBatch,
+    owners: pa.Array,
+    *,
+    members: Sequence[int],
+    mask: pa.BooleanArray | None = None,
+) -> dict[int, pa.RecordBatch]:
+    """Each of `members`' rows that `mask` keeps, every row with no mask, in the order `rows`
+    has them. `owners` names each row's member."""
+    if mask is not None:
+        rows, owners = rows.filter(mask), owners.filter(mask)
+    owned = owners.to_numpy()
+    if np.any(owned[1:] < owned[:-1]):
+        order = np.argsort(owned, kind="stable")
+        rows, owned = rows.take(pa.array(order, pa.int64())), owned[order]
+    starts = np.searchsorted(owned, members, side="left").tolist()
+    stops = np.searchsorted(owned, members, side="right").tolist()
+    return {
+        member: rows.slice(start, stop - start)
+        for member, start, stop in zip(members, starts, stops, strict=True)
+    }
 
 
 def member_survivors(
