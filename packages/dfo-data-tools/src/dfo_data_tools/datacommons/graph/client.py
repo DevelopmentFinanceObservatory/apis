@@ -107,8 +107,8 @@ class GraphClient:
 
     A dated facet read by POST naming more than 500 entities with no byte cap goes as up to four
     requests side by side, merged into the reply one request gives
-    (`ObservationReads._read_dated_parts`). `observation_facets_batch_many` is one request
-    whatever it names.
+    (`ObservationReads._read_dated_parts`), with at most 16 such requests in flight in the
+    process. `observation_facets_batch_many` is one request whatever it names.
 
     Facet reads take `domains`, sent as `filter.domains`: the mixer then returns only facets whose
     provenance URL hostname ends with one of them. Presence reads select no facet, and the mixer
@@ -258,6 +258,7 @@ class GraphClient:
             obs_cache_size=obs_cache_size,
             observation_get_url_budget_bytes=observation_get_url_budget_bytes,
             entities_with_data_variable_chunk_size=entities_with_data_variable_chunk_size,
+            deadline_error_cls=deadline_error_cls,
         )
 
     def close(self) -> None:

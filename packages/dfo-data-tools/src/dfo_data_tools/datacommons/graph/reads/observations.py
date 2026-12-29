@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import math
 import threading
+import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import partial
@@ -11,13 +12,19 @@ from typing import Final
 import cachetools
 import httpx
 
+from dfo_data_tools.datacommons.graph.errors import ReadErrorFactory
 from dfo_data_tools.datacommons.graph.reads.caches import CacheCounters, stamped_cache
 from dfo_data_tools.datacommons.graph.request_facets import request_facets
-from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused, GraphTransport
+from dfo_data_tools.datacommons.graph.transport import (
+    DEADLINE_EXCEEDED_DETAIL,
+    FrontDoorRefused,
+    GraphTransport,
+)
 from dfo_data_tools.datacommons.graph.wire.facets import Facet, parse_ordered_facets
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +36,10 @@ _DATED_PART_ENTITIES: Final = 500
 
 _DATED_MAX_PARTS: Final = 4
 """The most requests one dated POST read is cut into."""
+
+_DATED_PARTS: Final = ThreadPoolExecutor(max_workers=16, thread_name_prefix="graph-observations")
+"""Runs the requests of every client's cut reads, so that no more than 16 of them are in flight in
+the process. A request submits nothing to this pool, so its workers cannot wait on each other."""
 
 
 class ObservationReads:
@@ -46,11 +57,13 @@ class ObservationReads:
         obs_cache_size: int,
         observation_get_url_budget_bytes: int | None,
         entities_with_data_variable_chunk_size: int,
+        deadline_error_cls: ReadErrorFactory,
     ) -> None:
         self._transport = transport
         self._generation = generation
         self._cache_lock = cache_lock
         self._entities_with_data_variable_chunk_size = entities_with_data_variable_chunk_size
+        self._deadline_error_cls = deadline_error_cls
         self._observation_get_url_budget_bytes = observation_get_url_budget_bytes
         self._obs_cache: (
             cachetools.TLRUCache[tuple[str, str, str, bool, tuple[str, ...] | None], list[Facet]]
@@ -237,7 +250,7 @@ class ObservationReads:
         )
         whole = whole or max_bytes is not None or self._observation_get_url_budget_bytes is not None
         if with_dates and not whole and len(entities) > _DATED_PART_ENTITIES:
-            body = self._read_dated_parts(read, entities)
+            body = self._read_dated_parts(read, entities, deadline=bounded_deadline(deadline))
         else:
             body = read(entities)
         top_facets_map: dict = body.get("facets", {})
@@ -258,12 +271,16 @@ class ObservationReads:
         }
 
     def _read_dated_parts(
-        self, read: Callable[[Sequence[str]], dict], entities: Sequence[str]
+        self,
+        read: Callable[[Sequence[str]], dict],
+        entities: Sequence[str],
+        *,
+        deadline: float | None,
     ) -> dict:
         """The body `read` gives for `entities`, from up to `_DATED_MAX_PARTS` requests run side
-        by side. Each follows the transport's limits on requests in flight and `read`'s
-        absolute deadline. The first part to fail fails the read at once, and the parts still
-        running are left to finish unread.
+        by side on `_DATED_PARTS`. The absolute `deadline` bounds the wait for them, as it bounds
+        each in `read`. The first part to fail fails the read at once: the parts still queued are
+        cancelled, and those running are left to finish unread.
 
         The mixer states every block per variable and entity, so the parts' `byEntity` entries
         join unchanged. The `facets` map alone spans entities. A facet id leaves the
@@ -271,14 +288,17 @@ class ObservationReads:
         them for all its entities. Here the first part that has the id names it.
         """
         parts = _entity_parts(entities)
-        pool = ThreadPoolExecutor(max_workers=len(parts), thread_name_prefix="graph-observations")
+        reads = [submit_with_context(_DATED_PARTS, read, part) for part in parts]
+        timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
         try:
-            reads = [submit_with_context(pool, read, part) for part in parts]
-            for done in as_completed(reads):
+            for done in as_completed(reads, timeout=timeout):
                 done.result()
-            return _merge_parts([each.result() for each in reads])
+        except TimeoutError as exc:
+            raise self._deadline_error_cls(DEADLINE_EXCEEDED_DETAIL) from exc
         finally:
-            pool.shutdown(wait=False, cancel_futures=True)
+            for each in reads:
+                each.cancel()
+        return _merge_parts([each.result() for each in reads])
 
     def _read_observations(
         self,

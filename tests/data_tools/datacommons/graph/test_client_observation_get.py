@@ -6,6 +6,7 @@ import json
 import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -817,3 +818,41 @@ def test_a_refused_part_fails_the_dated_read_before_the_others_answer():
     answered.set()
 
     assert (failed.value.upstream_status, took < 4) == (400, True)
+
+
+def test_cut_reads_share_sixteen_requests_in_flight_and_a_queued_one_keeps_its_deadline():
+    """Four reads fill the pool, so a fifth has no request in flight until one of them ends."""
+    lock = threading.Lock()
+    in_flight = peak = 0
+    full, release = threading.Event(), threading.Event()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight, peak
+        payload = json.loads(request.content)
+        with lock:
+            in_flight += 1
+            peak = max(peak, in_flight)
+            if in_flight == 16:
+                full.set()
+        assert release.wait(5)
+        with lock:
+            in_flight -= 1
+        entities = payload["entity"]["dcids"]
+        return httpx.Response(200, json=_answer(["A"], entities, payload["select"]))
+
+    client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler))
+
+    def read(deadline: float | None = None) -> dict:
+        return client.observation_facets_batch(
+            ["A"], [f"place/{n}" for n in range(2_000)], needs_dates=True, deadline=deadline
+        )
+
+    with ThreadPoolExecutor(max_workers=4) as callers:
+        filling = [callers.submit(read) for _ in range(4)]
+        assert full.wait(5)
+        with pytest.raises(GraphDeadlineExceededError):
+            read(time.monotonic() + 0.05)
+        release.set()
+        assert all(len(each.result()["A"]) == 2_000 for each in filling)
+
+    assert peak == 16

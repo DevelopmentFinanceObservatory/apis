@@ -79,8 +79,7 @@ def test_a_read_of_types_alone_names_more_dcids_a_request(
 
 
 def test_a_large_types_read_that_cannot_be_paged_is_halved() -> None:
-    """The mixer repeats one token for each page of more than 100 dcids, which holds no more
-    than the first 100."""
+    """This mixer continues a page of more than 100 dcids with a token it then repeats."""
     dcids = [f"place/{i}" for i in range(250)]
     sent: list[int] = []
 
