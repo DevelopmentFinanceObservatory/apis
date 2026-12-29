@@ -394,6 +394,8 @@ If `setting` finds nothing, set `SITE_URL` to the start of the share link that w
    datasets-maintenance take-down-share "$SHARE_ID"
    ```
 
+   The command refuses the code of a v2 page and names the page's `comp_` id. Withdraw that page as [component withdrawal](withdraw.md) describes.
+
 3. If the last command printed an address with `/library/` in it, the share is a [Library page](#library-pages). Ask a Library admin to correct or delete it.
 
 Each `comp_...` in `pages_affected` is a page with a withdrawn chart. Open `$SITE_URL/s/comp_...` for it and read its text in the same way. Remove one that states the figure by [component withdrawal](withdraw.md).

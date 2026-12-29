@@ -46,6 +46,7 @@ class ComponentRevision(BaseModel):
     history: list[dict[str, Any]]
     created_at: datetime
     withdrawn_at: datetime | None
+    share_code: str | None = None
     revision: int
     editing_state: dict[str, Any]
     drawn_version: str | None

@@ -41,7 +41,7 @@ Each ULID contains a 48-bit big-endian millisecond timestamp and 80 bits of cryp
 
 - Component IDs (`mint_component_id`): `cmp_` prefix (e.g. `cmp_01ARYZ6S41YYYYYYYYYYYYYYYY`).
 - Composition IDs (`mint_composition_id`): `cps_` prefix (e.g. `cps_01ARYZ6S41ZZZZZZZZZZZZZZZZ`).
-- Share IDs (`mint_share_id`): 8 characters drawn uniformly from the case-sensitive `[A-Za-z0-9]` alphabet with `secrets.choice` (e.g. `k3Qx8vTa`), the shape of the website's `/s/<id>` links. Shares imported from the website keep their ids in the same space, and `presentation.share`'s primary key is the collision check (see Shares below).
+- Share IDs (`mint_share_id`): 8 characters drawn uniformly from the case-sensitive `[A-Za-z0-9]` alphabet with `secrets.choice` (e.g. `k3Qx8vTa`), the shape of the website's `/s/<id>` links. Shares imported from the website keep their ids in the same space, and `presentation.share`'s primary key is the collision check (see Shares below). `v2_components.mint_share_code` gives each v2 page a code of the same shape (`v2_component.share_code`), unique by its index and checked against `presentation.share`.
 
 An id grants read of its draft. The 80 random bits keep ids from being guessed or enumerated. An id that names no row raises `dfo_data_tools.assembler.core.ports.DraftNotFound`.
 

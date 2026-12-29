@@ -3581,7 +3581,7 @@
      "components"
     ],
     "summary": "A component drawn on its data",
-    "description": "A v1 component or share id answers 308 to the component mapped from it. A page mapped from a live v1 share follows the share's revisions. When a takedown withdraws an item, the item stays withdrawn on the page until the share's next revision, even after the share's v1 slot moves to a version that was not taken down.",
+    "description": "A v1 component or share id answers 308 to the component mapped from it, and a page's share_code to the page. A page mapped from a live v1 share follows the share's revisions. When a takedown withdraws an item, the item stays withdrawn on the page until the share's next revision, even after the share's v1 slot moves to a version that was not taken down.",
     "x-route": 18,
     "x-cache-class": [
      {
@@ -20276,6 +20276,11 @@
      "live": {
       "type": "boolean",
       "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A fix with require_snapshot true succeeds only when the page it saves reads false."
+     },
+     "share_code": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{8}$",
+      "description": "The short code of a page's address on the website, /s/{share_code} and /embed/{share_code}. It never changes. Absent on every other kind, and on a page stored before pages had codes, whose address has its id."
      },
      "revisions": {
       "type": "array",

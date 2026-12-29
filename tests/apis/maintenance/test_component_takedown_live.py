@@ -161,6 +161,14 @@ def test_operator_can_take_down_a_share_after_a_v2_edit(presentation, store, cop
     monkeypatch.setattr(provider, "close_shared_pool", lambda: None)
     monkeypatch.setattr(references, "shared_pool", lambda: store.connections)
     monkeypatch.setattr(references, "close_shared_pool", lambda: None)
+    with presentation.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT share_code FROM presentation.v2_component WHERE id = %s", (page,)
+        )
+    assert row and row["share_code"] != old_id
+    # The page's own code names no v1 share, so the command refuses it and takes nothing down.
+    assert references.take_down_share(row["share_code"]) == 1
+    assert legacy.read_share(share_id=old_id).id == old_id
     for _ in range(2):
         assert references.take_down_share(old_id) == 0
         with pytest.raises(ShareNotFound):
