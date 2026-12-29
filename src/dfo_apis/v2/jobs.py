@@ -255,7 +255,7 @@ def _reader(runtime: DatasetsRuntime, request: Request) -> V2Caller | None:
     `callers` has no resolver that does not refuse, and a job read without a wait refuses no
     visitor token or relay that fails to resolve, so a refusal here, or a principal check the
     certificate service cannot make, reads as no caller: the view of a caller other than the
-    job's own."""
+    one of the job."""
     try:
         return v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
     except (ProblemError, OidcUnavailable):
