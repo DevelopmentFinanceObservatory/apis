@@ -5,9 +5,7 @@ A route binds the request's hard deadline with `request_deadline`. The graph and
 narrow each read's explicit deadline with `bounded_deadline`, so an explicit deadline still
 applies as the tighter bound. Outside a bound request no deadline is added.
 
-A route whose event loop does the work ends it there too, with `until_deadline`. Code that the
-end cancels asks `deadline_ended` whether the deadline did it or the client that left. A clock
-cannot tell: uvloop's timers can fire a millisecond or so early.
+A route whose event loop does the work ends it there too, with `until_deadline`.
 
 The value is a `ContextVar`. It reaches tasks and `asyncio.to_thread` workers, which copy the
 caller's context, and pool threads only through `submit_with_context` or
@@ -41,9 +39,6 @@ from dfo_data_tools.platform.runtime.executor import hold_submitted
 _deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar(
     "dfo_request_deadline", default=None
 )
-_end: contextvars.ContextVar[asyncio.Timeout | None] = contextvars.ContextVar(
-    "dfo_request_end", default=None
-)
 
 
 @contextmanager
@@ -61,19 +56,8 @@ async def until_deadline(deadline: float) -> AsyncGenerator[None]:
     """Run the block under `request_deadline`, and cancel it at `deadline`, which leaves it as
     `TimeoutError`."""
     with request_deadline(deadline):
-        async with asyncio.timeout(deadline - time.monotonic()) as end:
-            token = _end.set(end)
-            try:
-                yield
-            finally:
-                _end.reset(token)
-
-
-def deadline_ended() -> bool:
-    """Whether the `until_deadline` block around the caller has reached its deadline and is
-    being cancelled for it."""
-    end = _end.get()
-    return end is not None and end.expired()
+        async with asyncio.timeout(deadline - time.monotonic()):
+            yield
 
 
 def bounded_deadline(deadline: float | None) -> float | None:
@@ -92,7 +76,6 @@ def detached_context(*, deadline: float | None = None) -> contextvars.Context:
     (`dfo_data_tools.platform.runtime.executor`) includes it."""
     context = contextvars.copy_context()
     context.run(_deadline.set, deadline)
-    context.run(_end.set, None)
     return context
 
 

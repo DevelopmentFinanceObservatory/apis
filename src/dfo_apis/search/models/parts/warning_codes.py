@@ -48,8 +48,8 @@ OBSERVATIONS_CLIENTS_UNAVAILABLE = "observations_clients_unavailable"
 # the omission. Coverage may report observations for the same selection, so
 # an empty preview can coexist with a non-empty data slice.
 OBSERVATIONS_NO_POINTS = "observations_no_points"
-# The dataset's current stored version is withdrawn, or its preview has a source row that an
-# operator named as wrong, so the answer shows no figure from it
+# The dataset's current stored version is withdrawn, or the dataset can have a source row that
+# an operator named as wrong, so the answer shows no figure from it
 # (`engine.withheld_figures`).
 OBSERVATIONS_WITHDRAWN = "observations_withdrawn"
 # The answer could not learn which datasets are withdrawn, so it shows no figure from any.

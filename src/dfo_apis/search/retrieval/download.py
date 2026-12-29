@@ -399,7 +399,7 @@ def composite_years(
     (`YearCounts.settled`), and when no component has a year."""
     if conversion == UNDECIDED:
         return None
-    served = composite.served_in_every_year()
+    served = composite.served_in_every_year
     if not all(item.years.settled for item in served):
         return None
     held = {year for item in served for year in item.served}

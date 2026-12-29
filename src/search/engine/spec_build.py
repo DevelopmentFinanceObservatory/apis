@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from dfo_apis.search.binding.bind import slot_label
@@ -1600,8 +1601,10 @@ def build_spec(
             composite. The Spec is then minted under the composite's identity and spec_id,
             and each field the composite states is the mint's (`CompositeMint`): coverage
             in place of ``coverage``, headline, open role axes, `StatVar` counts, when slot,
-            download, measure label, published tables and sources, provenance facet and
-            data years, with no observation preview and ``ResolvedSpec.continued``
+            download, measure label, published tables and sources, provenance facet, data
+            years, ``ResolvedSpec.years_with_data``, ``ResolvedSpec.components`` and
+            ``ResolvedSpec.served_variables``, with no observation preview, no
+            ``ResolvedSpec.shared_year`` or ``held_members``, and ``ResolvedSpec.continued``
             false, since the table identity's plan reads none of the components a composite
             stacks or splices and its component reads state their continuation
             (``SpecObservations.continued``). A component whose preview resolves the read
@@ -1988,7 +1991,12 @@ def build_spec(
         .stating_components(composite.components() if composite is not None else ())
         .stating_held_members(stat_vars_with_points(plan) if composite is None else frozenset())
         .stating_served_variables(
-            frozenset(member.ref.ref for member in stat_vars)
+            frozenset(
+                chain(
+                    (member.ref.ref for member in stat_vars),
+                    *(each.members for each in (plan, *member_plans) if each is not None),
+                )
+            )
             if composite is None
             else composite.variables()
         )

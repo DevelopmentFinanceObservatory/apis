@@ -42,7 +42,6 @@ async def describe_resolution(
     context: SearchDeps,
     option_coverage: bool = False,
     answer: bool = False,
-    compared: tuple[str, ...] = (),
     budget: RequestBudget | None = None,
 ) -> Resolution:
     """The whole buffered resolution `describe` takes its one part from, with the
@@ -53,7 +52,6 @@ async def describe_resolution(
     coverage. `answer` sets `include_observations` and `include_skills`, the reads a route 4 answer
     shows: the part's preview and the departures its observations raise, and the answer's `guides`.
     The run answers under `answer_profile.description`, which says what it counts and leaves out.
-    `compared` is its `compared_variables`.
     `budget` is the caller's request budget, whose deadlines the run keeps. Without one the run
     starts a budget. Raises as `describe` does.
     """
@@ -69,10 +67,7 @@ async def describe_resolution(
     request = DescribeRequest(
         input=DescribeInput(entry=describe_entry(stored)), response_options=options
     )
-    profile = description(
-        option_coverage=option_coverage, answer=answer, compared_variables=compared
-    )
-    with answering(profile):
+    with answering(description(option_coverage=option_coverage, answer=answer)):
         response = await resolve_async(
             request, identity_version=2, budget=budget, **pipeline_deps(context)
         )
