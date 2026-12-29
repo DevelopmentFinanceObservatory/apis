@@ -93,7 +93,7 @@ class GraphReader(Protocol):
         needs_dates: bool = False,
         deadline: float | None = None,
     ) -> dict[str, list[Facet]]:
-        """Returns facets per entity from one POST. Empty entities return `{}`.
+        """Returns facets per entity from one read. Empty entities return `{}`.
 
         An entity without observations maps to `[]`. `needs_dates` adds each facet's
         per-observation dates and values (`Facet.dates`). Without it they are empty.
@@ -111,7 +111,8 @@ class GraphReader(Protocol):
         needs_dates: bool = False,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Returns facets for each `StatVar`/entity pair in one POST.
+        """Returns facets for each `StatVar`/entity pair in one read, which can take several
+        requests side by side when `needs_dates` names many entities.
 
         Pairs without observations map to `[]`. Empty `stat_vars` or `entities`
         returns `{}`. `needs_dates` follows `variable_facets_batch`.

@@ -266,7 +266,7 @@ class ObservationReads:
         The mixer states every block per variable and entity, so the parts' `byEntity` entries
         join unchanged. The `facets` map alone spans entities. A facet id leaves the
         provenance out of its hash, so two provenances can share one, and a reply names one of
-        any one of them for all its entities. Here the first part that has the id names it.
+        them for all its entities. Here the first part that has the id names it.
         """
         parts = _entity_parts(entities)
         pool = ThreadPoolExecutor(max_workers=len(parts), thread_name_prefix="graph-observations")
