@@ -20,7 +20,7 @@ from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.search.reading.words.dates import DateRequest, TrailingSpan
-from dfo_apis.search.retrieval.download import download_facts
+from dfo_apis.search.retrieval.download import download_facts, pair_extent
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_resolve import elect_admitted_role_class, role_plan
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope, pair_series
@@ -2810,6 +2810,104 @@ def test_a_plan_serves_what_each_scope_and_build_serves_and_counts_it_once(monke
         ),
     ):
         assert read() == ((ledger,), (ledger,), "2025")
+
+
+def test_an_answer_reads_each_group_s_dates_once_per_window(monkeypatch) -> None:
+    """The served dates, the download extent, the data's years and the continuation check of one
+    plan, and of a plan derived from it, read each facet once under the plan's window and once
+    under every date."""
+    reads: list[tuple[str | None, object]] = []
+    facet_dates = plan_series.facet_dates
+
+    def counted(facet: Facet, years: plan_series.PlanYears) -> plan_series.ServedDates | None:
+        reads.append((facet.facet_id, years))
+        return facet_dates(facet, years)
+
+    monkeypatch.setattr(plan_series, "facet_dates", counted)
+    monkeypatch.setattr(read_plan, "facet_dates", counted)
+    window = TimeWindow(start_year=2020, end_year=2022)
+    plan = plan_standard(
+        {
+            ("sv", "country/KEN"): [_facet("f-a", range(2010, 2025))],
+            ("sv", "country/NOR"): [_facet("f-b", range(2015, 2022))],
+        },
+        share_latest_year=False,
+        members=["sv"],
+        years=window,
+        declared=NO_DECLARED_POLICIES,
+    )
+    reads.clear()
+
+    for each in (plan, replace(plan, request_filtered=True)):
+        assert served_dates(each) == {"sv": ("2020", "2022")}
+        assert pair_extent(each, window).window == window
+        assert read_plan.data_years(each) == (2010, 2024)
+        assert not read_plan.serves_continuation(each)
+
+    assert sorted(reads, key=str) == sorted(
+        [("f-a", window), ("f-b", window), ("f-a", None), ("f-b", None)], key=str
+    )
+
+
+_MONTHS = ("2023-11", "2023-12", "2024-01", "2024-02", "2024-03")
+_QUARTERS = ("2023-Q3", "2023-Q4", "2024-Q1")
+
+
+@pytest.mark.parametrize(
+    ("dates", "span", "years", "mark", "expected"),
+    [
+        (("2019", "2021", "2023"), None, (2020, 2022), None, ("2021", "2021")),
+        (("2019", "2023"), None, (2020, 2022), None, None),
+        (("2023", "2019", "2021"), None, (2020, None), None, ("2021", "2023")),
+        (("2019", "2021", "2023"), None, (None, 2021), None, ("2019", "2021")),
+        (_MONTHS, None, (2024, 2024), None, ("2024-01", "2024-03")),
+        (_MONTHS, None, (2024, 2024), "2024-03", ("2024-01", "2024-02")),
+        (_MONTHS, None, (2024, 2024, "partial"), "2024-03", ("2024-01", "2024-03")),
+        (_MONTHS, None, "latest", "2024-03", ("2023-11", "2024-02")),
+        (_MONTHS, None, None, None, ("2023-11", "2024-03")),
+        (_QUARTERS, None, (None, 2023), None, ("2023-Q3", "2023-Q4")),
+        (("2019", "undated"), None, (2020, 2022), None, ("undated", "undated")),
+        (("2023",), None, (2023, 2023), "2023", None),
+        ((), ("2010", "2030"), (2020, 2022), None, ("2020", "2022")),
+        ((), ("2010-05", "2021-06"), (2010, None), None, ("2010-05", "2021-06")),
+        ((), (None, "2021"), (2020, 2022), None, ("2020", "2021")),
+        ((), (None, None), (2020, None), None, ("2020", None)),
+        ((), ("undated", "undated"), (2020, 2022), None, ("2020", "2022")),
+        ((), ("2010", "2015"), (2020, 2022), None, None),
+        ((), (None, None), None, None, (None, None)),
+    ],
+)
+def test_a_facet_s_dates_in_a_window(dates, span, years, mark, expected) -> None:
+    """Years, months, quarters, dates with no year and unknown bounds, under ranges, `latest` and
+    every date, with a source's partial mark and the opt-in to it."""
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
+
+    source = "provenance/SomeSource"
+    earliest, latest = span or (min(dates), max(dates))
+    facet = Facet(
+        obs_count=len(dates) or 5,
+        earliest_date=earliest,
+        latest_date=latest,
+        facet_id="f",
+        provenance_id=source,
+        dates=dates,
+        values=(1.0,) * len(dates),
+    )
+    if isinstance(years, tuple):
+        start, end, *include = years
+        years = TimeWindow(start_year=start, end_year=end, include=include or None)
+    facts = {"lastDataRefreshDate": ("2026-10-29",)}
+    if mark is not None:
+        facts["partialObservationDate"] = (mark,)
+
+    with bound_catalogue(documenting({source: facts})):
+        assert plan_series.facet_dates(facet, years) == expected
+        assert plan_series.facet_dates(replace(facet, obs_count=0), years) is None
+        if dates:
+            short = replace(facet, obs_count=len(dates) + 1, dates_complete=False)
+            unlisted = replace(short, dates=(), values=())
+            assert plan_series.facet_dates(short, years) == plan_series.facet_dates(unlisted, years)
 
 
 def test_no_dates_need_no_catalogue() -> None:
