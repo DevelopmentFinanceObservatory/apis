@@ -86,7 +86,11 @@ from dfo_apis.search.retrieval.units.conversion import (
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
 from dfo_apis.search.runtime import answer_profile
-from dfo_apis.search.runtime.errors import EngineInfraError, GraphInfraError
+from dfo_apis.search.runtime.errors import (
+    EngineInfraError,
+    GraphDeadlineFailure,
+    GraphInfraError,
+)
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -644,9 +648,12 @@ def _early_scope_names(
     members: list[str], *, graph: EngineGraphClient
 ) -> tuple[dict[str, str], dict[str, str]] | None:
     """`fetch_scope_members`, or `None` when the graph fails it, since the Spec's build reads
-    them again and decides what a failure costs the answer."""
+    them again and decides what a failure costs the answer. A read that ran out of time raises,
+    so that no answer waits for it twice."""
     try:
         return fetch_scope_members(members, graph=graph)
+    except GraphDeadlineFailure:
+        raise
     except GraphInfraError:
         logger.warning("the scope read beside grounding failed", exc_info=True)
         return None

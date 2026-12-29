@@ -15,7 +15,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import ENTITY_LABEL_UNRESOLVED
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingUnbound, BindingValue
-from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from search.engine.region import grounding, phase_answer, refs
 from search.engine.region.grounding import _build_entity, _ground_answer
 from search.engine.region.scope import fetch_scope_members
@@ -163,6 +163,30 @@ def test_a_failed_early_scope_read_leaves_the_read_to_the_specs_build():
             raise GraphInfraError("simulated 503", upstream_status=503)
 
     assert phase_answer._early_scope_names(["country/USA"], graph=_Failing(nodes={})) is None
+
+
+def test_an_early_scope_read_past_its_deadline_raises():
+    class _Late(FakeGraph):
+        def node_types_batch(self, dcids):
+            raise GraphDeadlineFailure("deadline exceeded")
+
+    with pytest.raises(GraphDeadlineFailure):
+        phase_answer._early_scope_names(["country/USA"], graph=_Late(nodes={}))
+
+
+def test_a_read_still_queued_when_the_one_beside_it_fails_is_not_sent(monkeypatch):
+    release, sent = threading.Event(), threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        monkeypatch.setattr(refs, "_LABEL_POOL", pool)
+        pool.submit(release.wait, 5)
+        with pytest.raises(GraphInfraError):
+            refs.side_by_side(sent.set, _raise_infra)
+        release.set()
+    assert not sent.is_set()
+
+
+def _raise_infra() -> None:
+    raise GraphInfraError("simulated 503", upstream_status=503)
 
 
 def test_label_miss_keeps_every_served_stat_var_with_a_dcid_echo_label():

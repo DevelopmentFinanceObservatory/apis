@@ -255,6 +255,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
     UN_OBSERVATION_GET_URL_BUDGET_BYTES,
+    UN_TYPE_ARC_CHUNK_SIZE,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import (
     ArcTables,
@@ -1688,6 +1689,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         timeout=settings.graph_timeout_seconds,
         user_agent=USER_AGENT,
         observation_get_url_budget_bytes=UN_OBSERVATION_GET_URL_BUDGET_BYTES,
+        type_arc_chunk_size=UN_TYPE_ARC_CHUNK_SIZE,
         duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(
             UN_DUPLICATE_LONE_NODE_READS_ENV
         ),

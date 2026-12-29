@@ -54,9 +54,14 @@ def side_by_side[PooledT, HereT](
     """What `pooled` and `here` return, `pooled` run on `_LABEL_POOL` while the calling thread
     runs `here`. A `pooled` still queued when `here` returns is cancelled and run on the
     calling thread, so a busy pool costs no more than the two run one after the other, and a
-    `pooled` that itself calls this waits for no worker."""
+    `pooled` that itself calls this waits for no worker. When `here` raises, a `pooled` still
+    queued is dropped."""
     future = submit_with_context(_LABEL_POOL, pooled)
-    result = here()
+    try:
+        result = here()
+    except BaseException:
+        future.cancel()
+        raise
     return (pooled() if future.cancel() else future.result()), result
 
 

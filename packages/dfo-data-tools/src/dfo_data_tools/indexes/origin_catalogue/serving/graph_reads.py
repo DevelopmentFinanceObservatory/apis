@@ -34,6 +34,7 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 __all__ = [
     "UN_OBSERVATION_GET_URL_BUDGET_BYTES",
+    "UN_TYPE_ARC_CHUNK_SIZE",
     "UnAvailabilityClient",
     "UnGeneration",
     "admit_facets",
@@ -42,6 +43,10 @@ __all__ = [
     "mirrored_arcs",
 ]
 
+
+UN_TYPE_ARC_CHUNK_SIZE: Final[int] = 50
+"""Dcids in one `typeOf` read of the UN System Data Commons, whose front door refuses some
+batches. The halves of a refused batch are read in series, so a batch stays small."""
 
 UN_OBSERVATION_GET_URL_BUDGET_BYTES: Final[int] = 7_000
 """Query-string budget for UN observation GETs. The UN front door answers

@@ -265,7 +265,7 @@ class ObservationReads:
         The mixer states every block per variable and entity, so the parts' `byEntity` entries
         join unchanged. The `facets` map alone spans entities. A facet id leaves the
         provenance out of its hash, so two provenances can share one, and a reply names one of
-        them for all its entities. When the parts disagree on an id, `entities` are read whole.
+        any one of them for all its entities. Here the first part that has the id names it.
         """
         parts = _entity_parts(entities)
         pool = ThreadPoolExecutor(max_workers=len(parts), thread_name_prefix="graph-observations")
@@ -273,17 +273,9 @@ class ObservationReads:
             reads = [submit_with_context(pool, read, part) for part in parts]
             for done in as_completed(reads):
                 done.result()
-            bodies = [each.result() for each in reads]
+            return _merge_parts([each.result() for each in reads])
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
-        merged = _merge_parts(bodies)
-        if merged is None:
-            logger.info(
-                "observation parts name a facet id differently; reading %d entities whole",
-                len(entities),
-            )
-            return read(entities)
-        return merged
 
     def _read_observations(
         self,
@@ -497,15 +489,14 @@ def _entity_parts(entities: Sequence[str]) -> list[Sequence[str]]:
     return [entities[start : start + size] for start in range(0, len(entities), size)]
 
 
-def _merge_parts(bodies: Sequence[dict]) -> dict | None:
+def _merge_parts(bodies: Sequence[dict]) -> dict:
     """One observation body from the bodies of reads that name the same variables and different
-    entities, or `None` when two of them give a facet id different metadata."""
+    entities. The first body with a facet id gives its metadata."""
     by_variable: dict[str, dict] = {}
     facets: dict[str, dict] = {}
     for body in bodies:
         for facet_id, metadata in body.get("facets", {}).items():
-            if facets.setdefault(facet_id, metadata) != metadata:
-                return None
+            facets.setdefault(facet_id, metadata)
         for stat_var, entry in body.get("byVariable", {}).items():
             by_entity = by_variable.setdefault(stat_var, {"byEntity": {}})["byEntity"]
             by_entity.update(entry.get("byEntity", {}))

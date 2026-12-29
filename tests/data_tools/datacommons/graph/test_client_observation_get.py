@@ -681,18 +681,9 @@ class _PlacesServer:
         )
 
 
-@pytest.mark.parametrize(
-    ("two_provenances", "sizes"),
-    [
-        pytest.param(False, [500, 500, 500, 500], id="ids-agree"),
-        pytest.param(True, [500, 500, 500, 500, 2_000], id="an-id-names-two-provenances"),
-    ],
-)
-def test_a_cut_dated_read_equals_the_whole_read(
-    monkeypatch: pytest.MonkeyPatch, two_provenances: bool, sizes: list[int]
-):
+def test_a_cut_dated_read_equals_the_whole_read(monkeypatch: pytest.MonkeyPatch):
     """The cut read gives each place the facets, order, counts, dates and metadata one request
-    gives. Parts that name an id differently are read again whole."""
+    gives."""
     places = [f"place/{n}" for n in range(2_000)]
 
     def read(server: _PlacesServer) -> dict:
@@ -701,13 +692,13 @@ def test_a_cut_dated_read_equals_the_whole_read(
             stat_vars=["A", "B"], entities=places, needs_dates=True
         )
 
-    cut_server = _PlacesServer(two_provenances=two_provenances)
+    cut_server = _PlacesServer()
     cut = read(cut_server)
     monkeypatch.setattr(observations, "_DATED_PART_ENTITIES", len(places))
-    whole_server = _PlacesServer(two_provenances=two_provenances)
+    whole_server = _PlacesServer()
     whole = read(whole_server)
 
-    assert cut_server.sizes == sizes
+    assert cut_server.sizes == [500, 500, 500, 500]
     assert whole_server.sizes == [2_000]
     assert cut == whole
     assert list(cut["A"]) == places
@@ -717,6 +708,19 @@ def test_a_cut_dated_read_equals_the_whole_read(
         "undercounted",
         "late",
     ]
+
+
+def test_an_id_two_provenances_share_has_one_of_them_in_every_part_of_a_cut_read():
+    """As in one whole reply, whose `facets` map holds an id once."""
+    server = _PlacesServer(two_provenances=True)
+    client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(server.handler))
+
+    read = client.observation_facets_batch_many(
+        stat_vars=["A"], entities=[f"place/{n}" for n in range(2_000)], needs_dates=True
+    )
+
+    shared = {f.provenance_id for fs in read["A"].values() for f in fs if f.facet_id == "shared"}
+    assert (len(shared), server.sizes) == (1, [500] * 4)
 
 
 @pytest.mark.parametrize(
