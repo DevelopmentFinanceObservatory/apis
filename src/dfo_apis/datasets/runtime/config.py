@@ -40,7 +40,7 @@ from dfo_data_tools.platform.runtime.config import (
 
 # `DATASETS_OPERATION_DEADLINE_SECONDS` where the environment sets none, derived at
 # `DatasetsBuildSettings.operation_deadline_seconds`.
-DEFAULT_OPERATION_DEADLINE_SECONDS = 36_000
+DEFAULT_OPERATION_DEADLINE_SECONDS = 33_000
 DEFAULT_MATERIALISE_WAIT_SECONDS = 30
 _MIB = 2**20
 # The work threads Studio keeps when the outside seats are unset, and the most of the outside
@@ -618,11 +618,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # header.
     graph_token: str = Field(default="")
 
-    # The queue's `max_attempts`, which `infra` sets from the queue's `max_attempts` local
-    # (3). The worker marks the operation failed on its final transient attempt. It caps the
-    # runs of one submission across the queue's retries and the worker's retry tasks.
-    operation_max_attempts: int = Field(default=3, ge=1)
-
     # Maximum live pending/running rows. `create_or_get` refuses a new operation at the limit.
     operation_backlog_max: int = Field(default=20, ge=1)
 
@@ -643,7 +638,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # from the queue's locals as
     #   attempts x (ceil(backlog_max / dispatch_concurrency) x dispatch_deadline
     #     + dispatch_deadline) + (attempts - 1) x backoff + margin
-    # = 3 x (ceil(20 / 4) x 1,800 + 1,800) + 2 x 1,680 + 240 = 36,000 s.
+    # = 3 x (ceil(20 / 4) x 1,800 + 1,800) + 2 x 180 + 240 = 33,000 s.
     operation_deadline_seconds: int = Field(default=DEFAULT_OPERATION_DEADLINE_SECONDS, ge=1)
 
     # The website bundles link to, read from `DFO_PUBLIC_SITE_URL` (required) and

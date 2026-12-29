@@ -10,6 +10,7 @@ import pytest
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.jobs import JOB_LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import (
     delete_terminal_operations,
@@ -24,19 +25,19 @@ _STAMP = "cov_stamp_1"
 
 
 def test_the_operation_deadline_default_lets_every_delivery_wait_out_a_full_backlog_and_run():
-    """The queue's locals in `infra`: 3 attempts, a 1,680 s backoff (the lease plus 60 s
-    skew) and 4 concurrent dispatches. A change to the backlog max, the attempts, the lease or
-    the dispatch deadline moves the deadline, so this fails until the default follows."""
+    """The queue's locals in `infra`: 3 attempts, a 180 s backoff (a job's lease plus
+    60 s skew) and 4 concurrent dispatches. A change to the backlog max, the lease or the
+    dispatch deadline moves the deadline, so this fails until the default follows."""
     settings = DatasetsBuildSettings()
     dispatch_concurrency = 4
-    backoff = LEASE_SECONDS + 60
-    attempts = settings.operation_max_attempts
+    backoff = JOB_LEASE_SECONDS + 60
+    attempts = 3
     queue_wait = (
         math.ceil(settings.operation_backlog_max / dispatch_concurrency) * DISPATCH_DEADLINE_SECONDS
     )
     deliveries = attempts * (queue_wait + DISPATCH_DEADLINE_SECONDS)
 
-    assert (attempts, backoff, settings.operation_backlog_max) == (3, 1_680, 20)
+    assert (backoff, settings.operation_backlog_max) == (180, 20)
     assert settings.operation_deadline_seconds == deliveries + (attempts - 1) * backoff + 240
 
 

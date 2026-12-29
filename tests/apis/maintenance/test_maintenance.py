@@ -438,7 +438,7 @@ _JOB_ENV = {
     "DATASETS_ARTIFACT_BUCKET_PINNED": "pinned-bucket",
     "DATASET_STORE_INSTANCE_CONNECTION_NAME": "project:region:instance",
     "DATASET_STORE_RUNTIME_DB_USER": "runtime@project.iam",
-    "DATASETS_OPERATION_DEADLINE_SECONDS": "36000",
+    "DATASETS_OPERATION_DEADLINE_SECONDS": "33000",
     "DATASETS_SDMX_BASE_URL": "http://sdmx.test",
     "DFO_PUBLIC_SITE_URL": "https://site.example",
 }

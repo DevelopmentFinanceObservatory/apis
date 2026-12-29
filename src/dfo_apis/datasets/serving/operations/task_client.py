@@ -4,8 +4,7 @@ Tasks call the worker route with an OIDC token for `worker_url`. Their determini
 body include `operation_id` and `submission_count`. Enqueue recovery creates a task again under
 the same name, so `AlreadyExists` means an earlier create succeeded and counts as success. A
 new submission of a job increments `submission_count` and gets a new name. The default 10-second
-enqueue timeout is a third of `dfo_apis.datasets.serving.operations.dispatch.ENQUEUE_RECOVERY_SECONDS`. A
-caller with less time passes a shorter one (`dispatch.CallBudget`).
+enqueue timeout is a third of `dfo_apis.datasets.serving.operations.dispatch.ENQUEUE_RECOVERY_SECONDS`.
 
 A live client has two queues: the default queue, and the background queue
 (`DFO_TASKS_BACKGROUND_QUEUE`), which dispatches one task at a time. `enqueue` takes the
@@ -25,7 +24,7 @@ its run share that request's Cloud Trace ID.
 The live client makes one attempt per call: it passes `retry=None` to `get_task` and
 `create_task`, so a call never outlasts the `timeout` its caller gave it, and the caller's next
 run is the retry. A call that runs past its timeout raises `TaskCallTimedOut`, which
-`dispatch.recover_jobs` reads as a slow queue to skip for the rest of a recovery class.
+`dispatch.recover_jobs` reads as a slow queue to skip for the rest of a recovery step.
 """
 
 from __future__ import annotations

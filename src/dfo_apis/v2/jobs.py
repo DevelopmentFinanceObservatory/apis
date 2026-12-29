@@ -20,12 +20,12 @@ makes the read the one `GET` that writes.
 out. The wait runs to one monotonic deadline taken as the request arrives, and that deadline
 bounds the polls; admission, the first read's recovery and the body read after the wait have
 their own timeouts. The first read recovers the job once, before the wait starts. The Cloud
-Tasks calls a recovery makes, one for the job, or for a settle that fails it, one for each job
-waiting on it, share one budget of the enqueue timeout (`task_client.ENQUEUE_TIMEOUT_SECONDS`,
-`dispatch.CallBudget`). A poll reads the row (`wait_for_job`), and when the row is due a recovery
+Tasks calls a recovery makes, one for the job, or for a settle that fails it, one for each of
+up to `dispatch.WAITERS_PER_RECOVERY` jobs waiting on it, each wait at most the enqueue timeout
+(`task_client.ENQUEUE_TIMEOUT_SECONDS`), and a queue whose call timed out gets no other. A poll reads the row (`wait_for_job`), and when the row is due a recovery
 (`dispatch.recovery_due`, the test the first read applies) and a full enqueue timeout plus
 `RECOVERY_MARGIN_SECONDS` fits before the deadline, it recovers the job once more, under its own
-full budget, and waits for it at most the time left less the margin, so a recovery whose store
+call limits, and waits for it at most the time left less the margin, so a recovery whose store
 statements stall never carries the answer past the deadline. A row that falls due later in the
 wait is left to the client's next request, or to the `recover` task when nobody asks. A healthy poll writes nothing, and no poll asks a queue
 whether a task exists. Polls start only before the deadline, and one still reading at it leaves
