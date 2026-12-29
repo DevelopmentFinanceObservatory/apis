@@ -452,11 +452,6 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         pytest.param(
             "base_years_settled", _scope(base_years_settled=True), id="base_years_settled"
         ),
-        pytest.param(
-            "compared_variables",
-            _scope(AnswerProfile(compared_variables=("SV",))),
-            id="compared_variables",
-        ),
     ],
 )
 def test_a_request_without_a_switch_keys_as_without_its_member(member: str, on: dict) -> None:
@@ -464,7 +459,7 @@ def test_a_request_without_a_switch_keys_as_without_its_member(member: str, on: 
     one it had before the switch existed; a request that turns it on keys apart."""
     off = _scope()
     assert member not in off
-    value = {"identity_version": 2, "compared_variables": ("SV",)}.get(member, True)
+    value = 2 if member == "identity_version" else True
     assert on == {**off, member: value}
     assert layer1_key(reader=READER, query="gdp", scope=off) != layer1_key(
         reader=READER, query="gdp", scope=on

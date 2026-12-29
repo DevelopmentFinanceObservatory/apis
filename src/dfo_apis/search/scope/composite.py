@@ -673,10 +673,13 @@ class CompositeMint:
     provenance facet and download licence read (`ComponentReads.catalogue`), else the bound
     one.
 
-    Each method returns the value of one field the composite states in place of the table
-    identity's answer (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), from that answer's value
-    where the field derives from it. Every other field, the slots and entities among them, is
-    the table identity's: the composite reads the same statistical variables and places."""
+    Each method that `build_spec` reads a field from returns the composite's value of it in
+    place of the table identity's answer (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), from that
+    answer's value where the field derives from it. Of the slots only the when slot changes
+    (`slots`). Every other field, the entities and the stated members among them, is the
+    table identity's. The composite reads the same places, and the statistical variables of
+    every component (`variables`), where the table identity's answer names its own table's
+    alone."""
 
     identity: BaseIdentity
     spec_id: str
@@ -724,6 +727,7 @@ class CompositeMint:
         """The years some component serves, in order."""
         return sorted({year for item in self.served for year in item.served})
 
+    @cached_property
     def served_in_every_year(self) -> Sequence[ServedComponent]:
         """The components with the years each serves once the window is removed, read from the
         coverage snapshot in memory. `served` where the identity asks for every year."""
@@ -911,8 +915,10 @@ class CompositeMint:
 
     def variables(self) -> frozenset[str] | None:
         """The statistical variables of every component (`ResolvedSpec.served_variables`), None
-        where those of one are not settled."""
-        members = [item.members for item in self.served]
+        where those of one are not settled. A component whose periods the window does not reach is
+        among them, since the years with data are stated with the window removed
+        (`retrieval.download.composite_years`)."""
+        members = [item.members for item in (*self.served, *self.served_in_every_year)]
         if None in members:
             return None
         return frozenset[str]().union(*(each for each in members if each is not None))

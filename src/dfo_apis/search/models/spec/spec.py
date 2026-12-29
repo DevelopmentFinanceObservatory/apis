@@ -523,7 +523,8 @@ class ResolvedSpec(StrictModel):
     # The statistical variables the answer's read plan serves a point of in its years
     # (`ResolvedSpec.held_members`), which a `codes_summed` departure reads.
     _held_members: frozenset[str] = PrivateAttr(default=frozenset())
-    # Every statistical variable the answer's rows can be of (`ResolvedSpec.served_variables`).
+    # Every statistical variable the answer's rows and years with data can be of
+    # (`ResolvedSpec.served_variables`).
     _served_variables: frozenset[str] | None = PrivateAttr(default=None)
     # Whether served observations include points continuing past the last reported period
     # (`ResolvedSpec.continued`), which the part states in a `modelled_values` departure.
@@ -637,9 +638,9 @@ class ResolvedSpec(StrictModel):
 
     @property
     def served_variables(self) -> frozenset[str] | None:
-        """The dcids of the statistical variables the answer's rows can be of. For a composite
-        they are those of every component, where `members` has those of its table identity
-        alone. None where they are not known: for a Spec rebuilt from its wire form, and for a
+        """The dcids of the statistical variables the answer's rows and years with data can be of.
+        For a composite they are those of every component, one that its window does not reach
+        included, where `members` has those of its table identity alone. None where they are not known: for a Spec rebuilt from its wire form, and for a
         composite with a component whose variables the code index does not settle."""
         return self._served_variables
 

@@ -48,7 +48,7 @@ from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.projection import MAX_CANDIDATES, MAX_CANDIDATES_ALONE
 from search.engine.sector_choices import NamedChoice, sector_readings
-from search.engine.withheld_figures import Rows, renderable, uncompared, withhold, withhold_part
+from search.engine.withheld_figures import Rows, renderable, withhold, withhold_part
 from search.engine.withheld_options import Picks
 
 logger = logging.getLogger(__name__)
@@ -300,26 +300,20 @@ def withheld(
     withdrawn: frozenset[str] | None,
     *,
     rows: Rows = frozenset(),
-    compared: Sequence[str] = (),
 ) -> Expanded:
-    """`expanded` without the figures of the datasets `withdrawn` and of those that preview one of
-    `rows`, or of every dataset when `withdrawn` is None (`search.engine.withheld_figures.withhold`), its
-    readings included. `compared` is the variables it read its previews for (`uncompared`)."""
-    answered = expanded.response.parts if isinstance(expanded.response, Resolution) else ()
-    definite = [part for readings in expanded.readings.values() for part in readings.definite]
-    previews = uncompared([*answered, *definite], rows, compared)
+    """`expanded` without the figures of the datasets `withdrawn` and of those that can have one of
+    `rows`, or of every dataset when `withdrawn` is None (`search.engine.withheld_figures.withhold`),
+    its readings included."""
     with Picks() as picks:
         return Expanded(
-            withhold(expanded.response, withdrawn, picks, rows=rows, previews=previews).shown,
+            withhold(expanded.response, withdrawn, picks, rows=rows).shown,
             {
                 index: replace(
                     readings,
                     definite=tuple(
                         cast(
                             "DefinitePart",
-                            withhold_part(
-                                part, withdrawn, picks, rows=rows, previews=previews
-                            ).shown,
+                            withhold_part(part, withdrawn, picks, rows=rows).shown,
                         )
                         for part in readings.definite
                     ),
