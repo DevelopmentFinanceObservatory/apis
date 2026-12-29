@@ -319,6 +319,24 @@ def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig,
         # still gives the row and that build is refused too.
         _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", base)
         assert refused_twice() == 3
+        # An input that is withdrawn is asked for as well, though its own next build is spaced, once
+        # nothing recorded refuses that build.
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'ops', 'licence withdrawn')",
+            "cv_" + "6" * 32,
+        )
+        _sql(
+            "UPDATE datasets.v2_dataset SET stale_at = NULL, head_kept_at = now() "
+            "WHERE dataset_id = %s",
+            base,
+        )
+        _sql(
+            "UPDATE datasets.operation SET updated_at = updated_at - interval '1 hour' "
+            "WHERE dataset = %s",
+            base,
+        )
+        assert refused_twice() == 4
 
     assert allowed.status_code == 201, allowed.text
     assert computed == []
