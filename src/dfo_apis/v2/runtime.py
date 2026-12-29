@@ -20,7 +20,9 @@ import asyncio
 import threading
 from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, ExitStack, asynccontextmanager, contextmanager
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, BinaryIO, Protocol
@@ -72,6 +74,9 @@ PAGE_READS_PER_INSTANCE = PAGE_LIMIT
 # analysis thread (`analysis_routes.RUN_QUEUE_PER_THREAD`).
 SEAT_WAITS_PER_SEAT = 4
 SIGNED_URL_TTL = timedelta(minutes=5)
+# The links one instance signs at once: one for each thread of the shared pool of 40 the routes
+# run on, so no request waits for a signing thread.
+SIGNINGS_PER_INSTANCE = 40
 
 
 class VersionFiles(Protocol):
@@ -308,14 +313,19 @@ class _GcsVersionFiles:
 
         assert isinstance(artifact_store, LiveArtifactStore)
         self._store = artifact_store
+        self._signers = ThreadPoolExecutor(
+            max_workers=SIGNINGS_PER_INSTANCE, thread_name_prefix="v2-sign"
+        )
 
     def signed_url(
         self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
     ) -> str:
+        """The link is signed on another thread while this one reads the object's existence. A
+        missing object raises without waiting for the signature, whose result is dropped."""
         named = self._store.named_objects(tier)
-        if not named.exists(object_name):
-            raise ObjectMissing(bucket=named.bucket, object_name=object_name)
-        return self._store.signed_location_url(
+        signing = self._signers.submit(
+            copy_context().run,
+            self._store.signed_location_url,
             f"sha256:{sha256}",
             tier=tier,
             bucket=named.bucket,
@@ -324,6 +334,9 @@ class _GcsVersionFiles:
             response_type=content_type,
             response_disposition=f'attachment; filename="{filename}"',
         )
+        if not named.exists(object_name):
+            raise ObjectMissing(bucket=named.bucket, object_name=object_name)
+        return signing.result()
 
     def open(self, tier: StorageTier, object_name: str) -> AbstractContextManager[BinaryIO]:
         return self._store.named_objects(tier).open_reader(object_name)

@@ -1,8 +1,9 @@
 """Create V4 signed GET URLs through IAM `signBlob`.
 
 Cloud Run uses IAM-managed service-account credentials. ADC is discovered once
-per process and refreshed only when its token is missing or expired. Its
-access token and account email make `google-cloud-storage` use IAM signing.
+per process and refreshed only when its token is missing or expired.
+`google-cloud-storage` builds the URL and `google.auth.iam.Signer` signs it with
+that token, over connections kept for the process (`_signing_request`).
 The account needs `roles/iam.serviceAccountTokenCreator` on itself.
 
 This store caps URLs at one hour, below V4's seven-day maximum.
@@ -23,13 +24,22 @@ from __future__ import annotations
 import os
 import threading
 from datetime import timedelta
-from typing import Protocol, cast
+from functools import partial
+from http.cookiejar import DefaultCookiePolicy
+from typing import Protocol, cast, override
 from urllib.parse import quote, urlencode
 
 import google.auth
+import requests
 from google.api_core.exceptions import GoogleAPICallError
+from google.auth import iam
+from google.auth.credentials import Signing
 from google.auth.transport.requests import Request as _GoogleAuthRequest
 from google.cloud import storage
+from google.cloud.storage.retry import DEFAULT_RETRY
+from google.oauth2.credentials import Credentials as _TokenCredentials
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
 
 from dfo_apis.stores.artifacts.errors import ArtifactSigningError, StorageEmulatorRefused
 
@@ -55,6 +65,10 @@ STORAGE_EMULATOR_LINK_BASE_ENV = "STORAGE_EMULATOR_LINK_BASE"
 # Set to 1 by the local stack alone. It is the one setting under which the emulator's unsigned
 # links go out.
 LOCAL_STACK_ENV = "DFO_LOCAL_STACK"
+
+# Seconds one `signBlob` attempt waits to connect, and then for each read. A signature takes
+# about 0.1 s, and a kept connection whose peer has gone silently answers nothing.
+_SIGN_TIMEOUT_SECONDS = 10
 
 
 def emulator_host() -> str | None:
@@ -84,14 +98,69 @@ class _ServiceAccountCredentials(Protocol):
     def refresh(self, request: _GoogleAuthRequest) -> None: ...
 
 
+def _signing_request() -> _GoogleAuthRequest:
+    """A transport that keeps its connections open between calls, for any thread to use.
+
+    The connection pool under a `requests.Session` is thread-safe. The session's cookie jar is
+    the state a response could change, so the session accepts no cookies. A call whose kept
+    connection turns out closed is sent once more at once, on another connection: signing the
+    same bytes twice has no effect. Every HTTP status is returned to the caller.
+    """
+    session = requests.Session()
+    session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
+    resend_once = Retry(
+        total=1,
+        allowed_methods=None,
+        status_forcelist=(),
+        respect_retry_after_header=False,
+        backoff_factor=0,
+    )
+    session.mount("https://", HTTPAdapter(max_retries=resend_once))
+    return _GoogleAuthRequest(session)
+
+
+class _IamSigning(Signing):
+    """Signs as the service account `email` through IAM, with a fixed access `token`.
+
+    The token credentials have no expiry, so signing never refreshes them:
+    `ProcessCredentials.current` does, under its lock.
+    """
+
+    def __init__(
+        self, *, request: _GoogleAuthRequest, email: str, token: str | None, universe_domain: str
+    ) -> None:
+        self._email = email
+        self._signer = iam.Signer(
+            partial(request, timeout=_SIGN_TIMEOUT_SECONDS),
+            _TokenCredentials(token, universe_domain=universe_domain),
+            email,
+        )
+
+    @override
+    def sign_bytes(self, message: bytes) -> bytes:
+        return DEFAULT_RETRY(self._signer.sign)(message)
+
+    @property
+    @override
+    def signer_email(self) -> str:
+        return self._email
+
+    @property
+    @override
+    def signer(self) -> iam.Signer:
+        return self._signer
+
+
 class ProcessCredentials:
-    """This process's ADC, discovered on first use and refreshed only when invalid.
+    """This process's ADC, discovered on first use and refreshed only when invalid, and the
+    transport its signatures go over (`signing_request`).
 
     `google.auth` reports a credential invalid when it has no token or the token is
     within its refresh threshold of expiry.
     """
 
     def __init__(self) -> None:
+        self.signing_request = _signing_request()
         self._lock = threading.Lock()
         self._credentials: _ServiceAccountCredentials | None = None
 
@@ -159,8 +228,12 @@ def sign_get_url(
             version="v4",
             expiration=ttl,
             method="GET",
-            service_account_email=credentials.service_account_email,
-            access_token=credentials.token,
+            credentials=_IamSigning(
+                request=process_credentials.signing_request,
+                email=credentials.service_account_email,
+                token=credentials.token,
+                universe_domain=client.universe_domain,
+            ),
             response_type=response_type,
             response_disposition=response_disposition,
         )

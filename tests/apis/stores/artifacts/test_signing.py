@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 import base64
+import json
+import threading
+import time
+from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import google.auth
-import google.cloud.storage._signing as _signing
 import pytest
 from google.api_core.exceptions import PermissionDenied
+from google.auth import iam
 from google.auth.credentials import AnonymousCredentials
 from google.cloud import storage
 
+from dfo_apis.stores.artifacts import signing
 from dfo_apis.stores.artifacts.errors import ArtifactSigningError, StorageEmulatorRefused
 from dfo_apis.stores.artifacts.inventory import ArtifactInventory
 from dfo_apis.stores.artifacts.signing import (
@@ -52,6 +59,7 @@ class _FakeCredentials:
 
     def refresh(self, request) -> None:
         self.refresh_count += 1
+        time.sleep(0.02)  # long enough for signings on other threads to meet the refresh
         self.token = f"fake-access-token-{self.refresh_count}"
         self.expired = False
 
@@ -67,12 +75,100 @@ def stub_signing(monkeypatch):
     """Stub credential discovery and IAM signing, leaving GCS URL construction real."""
     fake_credentials = _FakeCredentials()
     monkeypatch.setattr(google.auth, "default", lambda: (fake_credentials, "dev-fin-observatory"))
-    monkeypatch.setattr(
-        _signing,
-        "_sign_message",
-        lambda *args, **kwargs: base64.b64encode(b"fake-signature-bytes").decode("ascii"),
-    )
+    monkeypatch.setattr(iam.Signer, "sign", lambda _signer, _message: b"fake-signature-bytes")
     return fake_credentials
+
+
+class _SignBlob(ThreadingHTTPServer):
+    """IAM's `signBlob` on a loopback port. It counts its connections and keeps each request's
+    `Authorization` header and payload. With `drop_reused` set it closes a connection's second
+    request unanswered."""
+
+    daemon_threads = True
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), _SignBlobHandler)
+        self.connections = 0
+        self.requests: list[tuple[str | None, bytes]] = []
+        self.drop_reused = False
+
+
+class _SignBlobHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server: _SignBlob
+
+    def setup(self) -> None:
+        super().setup()
+        self.server.connections += 1
+        self.answered = 0
+
+    def do_POST(self) -> None:
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.server.drop_reused and self.answered:
+            self.close_connection = True
+            return
+        self.server.requests.append(
+            (self.headers["Authorization"], base64.b64decode(body["payload"]))
+        )
+        answer = json.dumps({"signedBlob": base64.b64encode(b"signed").decode()}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+        self.answered += 1
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def sign_blob(monkeypatch) -> Generator[_SignBlob]:
+    """A loopback `signBlob` that `iam.Signer` calls, with credential discovery stubbed."""
+    monkeypatch.setattr(google.auth, "default", lambda: (_FakeCredentials(), "p"))
+    with _SignBlob() as server:
+        root = f"http://127.0.0.1:{server.server_port}"
+        monkeypatch.setattr(iam, "_IAM_SIGN_ENDPOINT", root + "/{}:signBlob")
+        # The kept transport is mounted for https; the loopback server speaks plain http.
+        session = signing.process_credentials.signing_request.session
+        session.mount(root, session.get_adapter("https://"))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        yield server
+        session.close()
+        server.shutdown()
+        thread.join()
+
+
+@pytest.mark.parametrize(
+    ("drop_reused", "connections"),
+    [pytest.param(False, 1, id="kept"), pytest.param(True, 2, id="closed-by-the-peer")],
+)
+def test_two_signatures_use_one_connection_while_the_peer_keeps_it(
+    gcs_client, sign_blob, monkeypatch, drop_reused, connections
+):
+    # Without the slower outer retry, a dropped connection is resent by the transport or fails.
+    monkeypatch.setattr(signing, "DEFAULT_RETRY", lambda call: call)
+    sign_blob.drop_reused = drop_reused
+
+    urls = [
+        sign_get_url(
+            client=gcs_client,
+            bucket="b",
+            object_name=name,
+            digest="sha256:deadbeef",
+            ttl=timedelta(minutes=5),
+            response_type="text/csv",
+            response_disposition="attachment",
+        )
+        for name in ("one", "two")
+    ]
+
+    assert sign_blob.connections == connections
+    assert [parse_qs(urlsplit(url).query)["X-Goog-Signature"] for url in urls] == [
+        [b"signed".hex()]
+    ] * 2
+    assert [token for token, _ in sign_blob.requests] == ["Bearer fake-access-token-1"] * 2
+    assert all(payload.startswith(b"GOOG4-RSA-SHA256\n") for _, payload in sign_blob.requests)
 
 
 def test_signed_url_is_v4_single_object_and_carries_the_expected_params(gcs_client, stub_signing):
@@ -239,7 +335,7 @@ def test_signing_failure_is_wrapped_without_chaining_the_driver_exception(
     def _boom(*args, **kwargs):
         raise RuntimeError("IAM signBlob call failed: ...&X-Goog-Signature=deadbeefcafebabe1234")
 
-    monkeypatch.setattr(_signing, "_sign_message", _boom)
+    monkeypatch.setattr(iam.Signer, "sign", _boom)
 
     with pytest.raises(ArtifactSigningError) as excinfo:
         sign_get_url(
@@ -266,7 +362,7 @@ def test_signing_failure_carries_the_failing_class_name_and_status_code(
     def _boom(*args, **kwargs):
         raise PermissionDenied("caller does not have permission to sign this exact url")
 
-    monkeypatch.setattr(_signing, "_sign_message", _boom)
+    monkeypatch.setattr(iam.Signer, "sign", _boom)
 
     with pytest.raises(ArtifactSigningError) as excinfo:
         sign_get_url(
@@ -292,7 +388,7 @@ def test_signing_failure_with_no_status_code_still_carries_the_class_name(
     def _boom(*args, **kwargs):
         raise RuntimeError("a plain programming defect, no status code at all")
 
-    monkeypatch.setattr(_signing, "_sign_message", _boom)
+    monkeypatch.setattr(iam.Signer, "sign", _boom)
 
     with pytest.raises(ArtifactSigningError) as excinfo:
         sign_get_url(
@@ -313,11 +409,7 @@ def test_signing_failure_with_no_status_code_still_carries_the_class_name(
 def test_signings_in_one_process_discover_adc_once_and_refresh_only_on_expiry(
     gcs_client, monkeypatch
 ):
-    monkeypatch.setattr(
-        _signing,
-        "_sign_message",
-        lambda *args, **kwargs: base64.b64encode(b"fake-signature-bytes").decode("ascii"),
-    )
+    monkeypatch.setattr(iam.Signer, "sign", lambda _signer, _message: b"fake-signature-bytes")
     credentials = _FakeCredentials()
     discoveries: list[None] = []
 
@@ -338,13 +430,16 @@ def test_signings_in_one_process_discover_adc_once_and_refresh_only_on_expiry(
             response_disposition='attachment; filename="deadbeef.csv"',
         )
 
-    for _ in range(5):
-        _sign()
+    def _sign_at_once(times: int) -> None:
+        with ThreadPoolExecutor(times) as pool:
+            for signed in [pool.submit(_sign) for _ in range(times)]:
+                signed.result()
+
+    _sign_at_once(5)
     assert (len(discoveries), credentials.refresh_count) == (1, 1)
 
     credentials.expired = True
-    for _ in range(3):
-        _sign()
+    _sign_at_once(3)
     assert (len(discoveries), credentials.refresh_count) == (1, 2)
 
 

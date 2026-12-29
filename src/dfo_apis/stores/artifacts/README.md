@@ -90,7 +90,7 @@ Cloud Run workloads execute under a service account without downloadable private
 
 1. Application Default Credentials, discovered once per process and refreshed only when the token is missing or expired, provide an OAuth access token and service account email.
 2. The `roles/iam.serviceAccountTokenCreator` role on the service account authorises the `iamcredentials.googleapis.com` `signBlob` RPC.
-3. `Blob.generate_signed_url` receives the access token and service account email, invoking the remote `signBlob` endpoint.
+3. `Blob.generate_signed_url` builds the URL and `google.auth.iam.Signer` signs it at the remote `signBlob` endpoint with that token. The process keeps its connections to the endpoint open between signatures, and a call whose kept connection has closed is sent once more at once.
 
 With `STORAGE_EMULATOR_HOST` set, which `google-cloud-storage` also reads to send every call to a GCS emulator, and `DFO_LOCAL_STACK=1`, which only the local stack sets, `sign_get_url` skips credentials and signing and returns the object's media link, with the `response-content-type` and `response-content-disposition` overrides in its query. The link is on `STORAGE_EMULATOR_LINK_BASE` when that is set and on the emulator otherwise. The local stack in `scripts/local-stack/` sets it to the API's origin, which serves the emulator's media path. `STORAGE_EMULATOR_HOST` set without `DFO_LOCAL_STACK=1` raises `StorageEmulatorRefused` when a `LiveArtifactStore` is built and on every signing, so a deployment that sets it by mistake fails at start-up.
 
