@@ -51,8 +51,7 @@ at most `MAX_RUN_WARNING_BYTES` of JSON as stored (`run_warnings_breach`). The a
 checks both before it stores anything, and the table's CHECKs refuse a row past either as the
 store's backstop: the write raises `RunWarningsRefused`, and nothing the call wrote is kept. The
 manifest validates each stored warning as a `WarningModel`, so a change of that model's shape
-needs a migration of this table's rows, as `dfo_apis.maintenance.warning_backfill` migrates the
-warnings of version rows. `read_recipe_with_warnings` reads a pair's recipe and every warning
+needs a migration of this table's rows. `read_recipe_with_warnings` reads a pair's recipe and every warning
 row of it in one transaction.
 
 `replay_key` hashes the recipe's normal form, what each member its sums leave out covered, its

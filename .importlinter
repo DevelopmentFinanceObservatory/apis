@@ -439,14 +439,13 @@ exhaustive = True
 layers =
     cli
     identity_snapshot
-    render_ahead | references | recipes | frame_facts_backfills | cited_frames | slot_holds | definition_repair | prove_ops | mark_stale | excluded_versions | named_files
+    render_ahead | references | recipes | cited_frames | slot_holds | definition_repair | prove_ops | mark_stale | excluded_versions | named_files
     cited_gate
     pin_migration
-    descriptions
-    frame1_backfill
+    job_budget
     upkeep
     overlaps
-    warning_backfill | reconciliation | conversation_export | edge | run_outcome | identity_parts | served_release | capped_place_lists | way_back
+    reconciliation | conversation_export | edge | run_outcome | identity_parts | served_release | capped_place_lists | way_back
 
 [importlinter:contract:maintenance-recipes-layers]
 name = Maintenance recipe tasks: restore above upgrades above the golden and replay checks

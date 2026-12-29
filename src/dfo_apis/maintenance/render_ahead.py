@@ -22,7 +22,7 @@ from dfo_apis.datasets.serving.heads.render_ahead import (
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.maintenance.frame1_backfill import check_one_holder
+from dfo_apis.maintenance.job_budget import check_one_holder
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool

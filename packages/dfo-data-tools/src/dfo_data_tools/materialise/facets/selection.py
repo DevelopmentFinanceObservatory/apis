@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Final, Literal, cast
+from typing import Final, Literal
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.facets.candidates import (
@@ -126,28 +126,6 @@ class FacetSelection:
             "selection_reason": self.selection_reason,
             "dispatch_facet_id": self.dispatch_facet_id,
         }
-
-    @classmethod
-    def of_trace_entry(
-        cls, entry: Mapping[str, object], *, continued_by: str | None = None
-    ) -> FacetSelection:
-        """The selection a stored `trace.facets` entry (`as_trace_entry`) records, with the
-        method `trace.continuations` names on its axis as `continued_by`. The entry has no
-        unit `request`, `national_currency` or `ranked_values`. Of those `admits` reads only
-        `national_currency`, which no group binds (`pipeline._refuse_group_national_currency`),
-        so a group's rebuilt selection admits what its stored one did."""
-        return cls(
-            axis=cast(str, entry["axis"]),
-            ref=cast("str | None", entry["ref"]),
-            basis=cast(
-                'Literal["bound", "declared_default", "deployment_fallback"]', entry["basis"]
-            ),
-            default_policy=cast("str | None", entry["default_policy"]),
-            default_policy_version=cast("str | None", entry["default_policy_version"]),
-            selection_reason=cast("str | None", entry["selection_reason"]),
-            dispatch_facet_id=cast(str, entry["dispatch_facet_id"]),
-            continued_by=continued_by,
-        )
 
     def choice_entry(self) -> dict[str, object] | None:
         """The trace's `choices` entry for a value chosen over disagreeing candidates: `axis`

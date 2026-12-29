@@ -23,8 +23,7 @@ a version was minted with. `reporters_summed` stays a warning, and the descripti
 version also states it as a caveat on the step that summed (`Step.reporters_summed`).
 `reporters_combined` stays a warning too, and a read of the description states it as a caveat
 naming the whole frame, with the count the stored warning has
-(`dfo_apis.datasets.versions.manifests.description_record.served_record`). A version minted before versions counted
-their reporters gets the warning from `datasets-maintenance backfill-reporters-combined`.
+(`dfo_apis.datasets.versions.manifests.description_record.served_record`).
 
 The `dfo_data_tools.materialise` package keeps its warning catalogue independent, except that
 `enrichment_unavailable` takes its title and detail from `dfo_data_tools.materialise.output.reshape`, which raises it.

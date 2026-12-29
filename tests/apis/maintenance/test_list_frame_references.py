@@ -21,7 +21,7 @@ from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord, recipe_hashes
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
-from dfo_apis.maintenance import descriptions, references, render_ahead, upkeep
+from dfo_apis.maintenance import references, render_ahead, upkeep
 from dfo_apis.maintenance.cited_gate import CitingReference
 from dfo_apis.maintenance.cli import (
     main,
@@ -998,12 +998,10 @@ def _wired(
     monkeypatch: pytest.MonkeyPatch, stores: Stores, presentation: FakePresentationStore
 ) -> None:
     """Point the task's pools at the doubles."""
-    monkeypatch.setattr(descriptions, "shared_pool", lambda: "datasets")
     monkeypatch.setattr(restore, "shared_pool", lambda: "datasets")
     monkeypatch.setattr(references, "shared_pool", lambda: "datasets")
     monkeypatch.setattr(render_ahead, "shared_pool", lambda: "datasets")
     monkeypatch.setattr(upkeep, "shared_pool", lambda: "datasets")
-    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
     monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
     monkeypatch.setattr(references, "close_shared_pool", lambda: None)
     monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
@@ -1012,9 +1010,6 @@ def _wired(
     monkeypatch.setattr(presentation_provider, "close_shared_pool", lambda: None)
     monkeypatch.setattr(references, "artifact_objects", lambda: gcs_object_held(stores.gcs))
     stores_by_pool = {"datasets": stores.store, "presentation": presentation}
-    monkeypatch.setattr(
-        descriptions, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
-    )
     monkeypatch.setattr(
         restore, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
     )

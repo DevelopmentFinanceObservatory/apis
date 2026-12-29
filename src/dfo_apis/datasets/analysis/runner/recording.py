@@ -639,7 +639,7 @@ def _replayed(
     that comparison completes. A read refused for capacity compares nothing, raises as it does
     and leaves the key with its pair: a read past the caller's class cap, bytes not free, or a
     pair whose only stored frame copy is a frame1 document past this process's decode bound
-    (`render.Frame1PastDecodeBound`), which `backfill-frame1` converts. The run then publishes
+    (`render.Frame1PastDecodeBound`). The run then publishes
     nothing, since its pair cannot take a key assigned to another pair
     (`recipe_store.ReplayKeyHeld`). A pair whose recorded frame hash names the run's `cv_`
     serves the same frame, so it answers from that record and reads no frame.

@@ -59,7 +59,7 @@ class FakeTrees:
         self.queued = False
         self.resets = 0
         self.imports = 0
-        self.tasks_listed = "{sweep,settle,age-operations,rewrite-warnings}"
+        self.tasks_listed = "{sweep,age-operations}"
         self.extra_refusal: str | None = None
         self.never_exit = 20
         self.calls: list[tuple[str, tuple[str, ...]]] = []
@@ -157,7 +157,7 @@ def test_every_leg_passes_over_compatible_trees(trees: FakeTrees, tmp_path: Path
     maintenance = [
         args[2] for tree, args in trees.calls if args[:2] == ("-m", "dfo_apis.maintenance.cli")
     ]
-    assert maintenance == ["--help", "settle", "age-operations", "rewrite-warnings"]
+    assert maintenance == ["--help", "age-operations"]
     checks = [args for tree, args in trees.calls if "verify-compatible" in args]
     assert checks
     assert all(args[-2:] == ("--direction", "rollback") for args in checks)
@@ -177,7 +177,7 @@ def test_an_unimportable_previous_tree_fails_the_control_before_any_migration(
 
 @pytest.mark.parametrize(
     ("tasks_listed", "smoke_shares_of_other_trees"),
-    [("{sweep,backfill-frame1}", 1), ("{settle}", 0)],
+    [("{sweep,render-ahead}", 1), ("{age-operations}", 0)],
     ids=["no-maintenance-task", "no-share-of-the-head"],
 )
 def test_a_leg_that_covers_no_item_fails(
@@ -296,7 +296,6 @@ def test_a_maintenance_task_the_previous_tree_lacks_is_named(
     skipped = [line for line in said if line.startswith("skipped maintenance task")]
     assert skipped == [
         "skipped maintenance task recover: the previous tree's CLI has no such task",
-        "skipped maintenance task backfill-warnings: the previous tree's CLI has no such task",
     ]
 
 

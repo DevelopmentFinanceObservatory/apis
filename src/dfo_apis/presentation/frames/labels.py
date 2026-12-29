@@ -33,7 +33,7 @@ takes the name of that step's output (`dfo_data_tools.description.text.steps_tex
 named by its title (`dfo_data_tools.description.text.compose.version_title`) as the card's description names it. A
 variable no step names takes the name `dfo_data_tools.description.text.steps_text.composed_names` words from the
 record's `computed.composed` entry, a body stored before steps named their variables. A
-version with no record, before the backfill describes it or after its publish could not,
+version with no record
 words the composed variables in its stored lineage (`composed_stat_vars`) the same way. A
 variable named by neither keeps its ref. The graph read leaves out the variables the record
 names and reads the variables of composed entries' sides first, so the entries' sides are

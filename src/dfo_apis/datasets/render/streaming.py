@@ -724,50 +724,6 @@ def decoded_code_systems(decode_plan: DecodePlan | None) -> tuple[str, ...]:
     return tuple(code_system for _entity_column, code_system in decode_plan.requests)
 
 
-def groupby_collapse_sha256(
-    frame_chunks: Callable[[], Iterator[Frame]],
-    *,
-    options: MintOptions,
-    code_index: CodeIndex,
-    entity_columns: Sequence[str],
-    resolved_stat_var_refs: Sequence[str],
-    provenance_refs: Sequence[str],
-    subject_id: str,
-    member_coverage: MemberCoverage | None = None,
-    applied_window: Mapping[str, object] | None = None,
-) -> str | None:
-    """The hash of the frame `options.groupby` collapses the frame `frame_chunks` passes over
-    to, folded as `render_and_store` folds it, or `None` when the groupby sums no `stat_var` or
-    its sum is no grammar frame. Reads no graph name and stores nothing. Raises
-    `RollupNotSummableError` as a render's groupby does."""
-    chunks = reslice_chunks(frame_chunks())
-    first_chunk = next(chunks, None)
-    if first_chunk is None:
-        return None
-    sums, decode_plan = probe_groupby_collapse(
-        first_chunk,
-        options=options,
-        code_index=code_index,
-        resolved_stat_var_refs=resolved_stat_var_refs,
-        provenance_refs=provenance_refs,
-    )
-    if not sums:
-        return None
-    outcome = reshape_groupby(
-        first_chunk,
-        decode_plan=decode_plan,
-        options=options,
-        code_index=code_index,
-        entity_columns=entity_columns,
-        provenance_refs=provenance_refs,
-        subject_id=subject_id,
-        frame_chunks=itertools.chain((first_chunk,), chunks),
-        member_coverage=member_coverage,
-        applied_window=applied_window,
-    )
-    return outcome.collapse.frame_sha256 if outcome.collapse is not None else None
-
-
 MOVE_FACTS_BUDGET_S = 8.0
 """The longest a render's move facts may take: the tap's reading of the row groups its writer
 hands it (`MoveFactsTap.reading_s`), which stops at it, and the steps once its file is written

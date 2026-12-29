@@ -212,19 +212,6 @@ def records_plain_file(renderings: Iterable[Mapping[str, object]]) -> bool:
     )
 
 
-def derived_version_sums(
-    trace: Mapping[str, object], renderings: Iterable[Mapping[str, object]]
-) -> bool:
-    """Whether a derived version with `trace`, linking files of `renderings`, is a collapse
-    that sums its definition's variables. A version whose trace names no party totals left out
-    is a collapse. One that names some is a cut, and a collapse of it when a file linked under
-    it records a groupby. A groupby that left the cut frame unchanged is recorded the same way
-    and reads as a collapse here."""
-    if TRACE_KEY not in trace:
-        return True
-    return any(minting.groupby is not None for minting in recorded_mintings(renderings))
-
-
 @dataclass(frozen=True)
 class ServingFrame:
     """A stored frame that can serve a version: the frame stored under `content_version`,
@@ -528,7 +515,6 @@ __all__ = [
     "RenderingNotRecorded",
     "ServingFrame",
     "StoredRendering",
-    "derived_version_sums",
     "frame_options",
     "ordered_mintings",
     "own_frame_mode",

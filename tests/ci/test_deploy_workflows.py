@@ -206,7 +206,7 @@ def test_every_name_comes_from_the_environment_variables():
     # Only one of the two maintenance updates runs per deployment. The compatibility check's
     # updates and executions run in deploy_compatibility.sh, and the artefact checks and the
     # search catalogue build in cloud_run_job.sh.
-    # Eleven job update sites, ten job executions, two service updates, two reads of the apis
+    # Eleven job update sites, six job executions, two service updates, two reads of the apis
     # service and four traffic updates.
     assert Counter(targets) == {
         **{
@@ -214,7 +214,7 @@ def test_every_name_comes_from_the_environment_variables():
             for name, count in {
                 "JOB_DATASETS_MIGRATE": 2,
                 "JOB_PRESENTATION_MIGRATE": 2,
-                "JOB_DATASETS_MAINTENANCE": 6,
+                "JOB_DATASETS_MAINTENANCE": 2,
                 "JOB_DATASETS_REFERENCE_GATE": 1,
                 "JOB_ORIGIN_CATALOGUE": 1,
                 "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
@@ -611,7 +611,7 @@ def test_a_build_step_builds_once_then_verifies(
 
 
 def test_maintenance_job_moves_to_the_new_image_after_both_migrations():
-    """Its next run, scheduled or the settle below, finds the schema the new image expects."""
+    """Its next run finds the schema the new image expects."""
     names = [step.get("name") for step in _steps()]
     update = "Point the datasets maintenance job at the new image"
     run = _named(update)["run"]
@@ -645,31 +645,15 @@ def test_v2_and_every_rollback_defer_maintenance_until_the_worker_step(
     assert calls == expected
 
 
-def test_the_maintenance_job_settles_then_backfills_once_both_services_run_the_new_image():
-    """The previous image writes rows in the old shape, and versions without a description
-    record, until both services move, so the settle, the warning rewrite, the warning backfill
-    and then the description backfill run after the apis service moves, and they are the
-    deploy's only maintenance executions. The settle runs first, so its pin repair waits on
-    none of the others."""
-    names = [step.get("name") for step in _steps()]
-    settle = "Settle rows the previous image wrote"
-    rewrite = "Rewrite warnings in an old format"
-    warnings = "Backfill warning counts"
-    backfill = "Backfill description records"
+def test_the_deploy_runs_no_task_of_the_maintenance_job():
+    """The maintenance job runs on its own Scheduler, so a deploy only moves its image."""
     executions = [
         step.get("name")
         for step in _steps()
         if 'jobs execute "${{ vars.JOB_DATASETS_MAINTENANCE }}"' in step.get("run", "")
     ]
 
-    assert executions == [settle, rewrite, warnings, backfill]
-    assert "--args=settle" in _named(settle)["run"]
-    assert "--args=rewrite-warnings" in _named(rewrite)["run"]
-    assert "--args=backfill-warnings" in _named(warnings)["run"]
-    assert "--args=backfill-descriptions" in _named(backfill)["run"]
-    for name in executions:
-        assert "--wait" in _named(name)["run"]
-    assert names.index("Move traffic to the candidate revision") < names.index(settle)
+    assert executions == []
 
 
 @pytest.mark.parametrize(
@@ -679,10 +663,6 @@ def test_the_maintenance_job_settles_then_backfills_once_both_services_run_the_n
             "JOB_DATASETS_MAINTENANCE",
             [
                 "Point the datasets maintenance job at the new image",
-                "Settle rows the previous image wrote",
-                "Rewrite warnings in an old format",
-                "Backfill warning counts",
-                "Backfill description records",
             ],
         ),
         (
@@ -732,11 +712,11 @@ _INDEX = json.dumps(
 
 def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
     """Every deploy runs one order, and each step after the stage acts on the revision it
-    named: probe the tag URL, move traffic to it by name, settle and backfill, follow the
+    named: probe the tag URL, move traffic to it by name, follow the
     latest revision again without the tag, then check the released image serves."""
     names = [step.get("name") for step in _steps()]
 
-    assert names[-18:] == [
+    assert names[-14:] == [
         "Check the store can still take the rollback target",
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
@@ -746,13 +726,9 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Point the datasets worker at the new image",
         "Move traffic to the candidate revision",
         "Point the scheduled jobs at the staged revision's image",
-        "Settle rows the previous image wrote",
-        "Rewrite warnings in an old format",
-        "Backfill warning counts",
-        "Backfill description records",
         "Follow the latest revision again",
         "Check the released image serves",
-        "Fail on a failed warning step",
+        "Fail on a failed scheduled jobs update",
         "Follow the latest revision after a failure",
         "Return every job and the worker to the serving image",
     ]
@@ -906,7 +882,7 @@ def test_traffic_moves_by_name_then_follows_the_latest_revision(
 
 
 def test_a_failure_after_the_move_makes_traffic_follow_the_latest_revision():
-    """Settle or backfill can fail after traffic is pinned by name, and an `infra` revision
+    """The follow step can fail after traffic is pinned by name, and an `infra` revision
     must still take traffic until the next deploy. A cancelled run leaves traffic as it is,
     since the move may not have reached Cloud Run."""
     step = _named("Follow the latest revision after a failure")
@@ -921,61 +897,33 @@ def test_a_failure_after_the_move_makes_traffic_follow_the_latest_revision():
 _SCHEDULED_JOB = "Point the scheduled jobs at the staged revision's image"
 
 
-@pytest.mark.parametrize(
-    ("scheduled", "rewrite", "backfill", "named"),
-    [
-        ("success", "success", "success", []),
-        ("success", "failure", "success", ["Rewrite warnings in an old format"]),
-        ("success", "success", "failure", ["Backfill warning counts"]),
-        (
-            "success",
-            "failure",
-            "failure",
-            ["Rewrite warnings in an old format", "Backfill warning counts"],
-        ),
-        ("failure", "success", "success", [_SCHEDULED_JOB]),
-    ],
-)
-def test_a_failed_warning_step_fails_the_run_once_the_release_is_checked(
-    scheduled: str, rewrite: str, backfill: str, named: list[str]
+@pytest.mark.parametrize(("scheduled", "exit_code"), [("success", 0), ("failure", 1)])
+def test_a_failed_scheduled_jobs_update_fails_the_run_once_the_release_is_checked(
+    scheduled: str, exit_code: int
 ):
-    """A warning step that fails leaves the description backfill, the follow step and the
-    release check to run, and the step after the release check fails the run naming it. The
-    follow step has succeeded by then, so the recovery step after a failure stays idle."""
-    rewrite_step = _step("rewrite_warnings")
-    backfill_step = _step("backfill_warnings")
-    assert rewrite_step["name"] == "Rewrite warnings in an old format"
-    assert backfill_step["name"] == "Backfill warning counts"
+    """A failed update of the scheduled jobs leaves the follow step and the release check to
+    run, and the step after the release check fails the run naming it. The follow step has
+    succeeded by then, so the recovery step after a failure stays idle."""
     scheduled_step = _step("scheduled_job")
     assert scheduled_step["name"] == _SCHEDULED_JOB
-    for step in (scheduled_step, rewrite_step, backfill_step):
-        assert step["continue-on-error"] is True
+    assert scheduled_step["continue-on-error"] is True
     names = [step.get("name") for step in _steps()]
-    last = _named("Fail on a failed warning step")
+    last = _named("Fail on a failed scheduled jobs update")
     assert names.index("Check the released image serves") + 1 == names.index(last["name"])
-    assert last["env"] == {
-        "REWRITE_WARNINGS": "${{ steps.rewrite_warnings.outcome }}",
-        "BACKFILL_WARNINGS": "${{ steps.backfill_warnings.outcome }}",
-        "SCHEDULED_JOB": "${{ steps.scheduled_job.outcome }}",
-    }
+    assert last["env"] == {"SCHEDULED_JOB": "${{ steps.scheduled_job.outcome }}"}
 
     check = subprocess.run(
         ["bash", "-c", last["run"]],
-        env={
-            "PATH": "/usr/bin:/bin",
-            "SCHEDULED_JOB": scheduled,
-            "REWRITE_WARNINGS": rewrite,
-            "BACKFILL_WARNINGS": backfill,
-        },
+        env={"PATH": "/usr/bin:/bin", "SCHEDULED_JOB": scheduled},
         capture_output=True,
         text=True,
         check=False,
     )
 
-    assert check.returncode == (1 if named else 0)
+    assert check.returncode == exit_code
     errors = [line for line in check.stdout.splitlines() if line.startswith("::error::")]
-    assert [name for name in named if any(f"'{name}'" in line for line in errors)] == named
-    assert len(errors) == len(named)
+    assert len(errors) == exit_code
+    assert all(f"'{_SCHEDULED_JOB}'" in line for line in errors)
 
 
 @pytest.mark.parametrize(
@@ -991,7 +939,7 @@ def test_a_failed_warning_step_fails_the_run_once_the_release_is_checked(
             "host/repo/dfo-apis@sha256:old",
             1,
         ),
-        # An `infra` apply that refreshed during settle pinned traffic by name again.
+        # An `infra` apply that refreshed after the move pinned traffic by name again.
         ({"percent": 100, "revisionName": "svc-00002-bbb"}, _PUSHED, 1),
         ({"percent": 50, "latestRevision": True, "revisionName": "svc-00002-bbb"}, _PUSHED, 1),
     ],
@@ -1079,7 +1027,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 38
+    assert len(later) == 34
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     forward = " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
     for step in later:

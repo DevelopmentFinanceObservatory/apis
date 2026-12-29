@@ -13,7 +13,7 @@ grouping runs over those codes. State follows distinct values and pivot keys.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from typing import Any, Literal, cast
 
 import pyarrow as pa
@@ -333,21 +333,16 @@ class OutputProfileFold:
     (`add`), so a caller already passing over the chunks folds the profile in that pass.
     `finish` runs the second pass, when one is needed, over `frame_chunks`, which yields the
     chunks `add` was given in the same order, and `measure` the same pass without the graph
-    read. Its enrichment entries follow the frame's column order. `party_kind_coverage` counts
-    the `party_kind` coverage alone, which reads no graph; a fold made with `party_kinds_only`
-    keeps only what that reads, the role columns' refs and the datasets serving them, and has
-    no `finish`."""
+    read. Its enrichment entries follow the frame's column order."""
 
     def __init__(
         self,
         *,
         role_columns: Sequence[str],
         parties: Mapping[str, PartyRow],
-        party_kinds_only: bool = False,
     ) -> None:
         self._role_columns = tuple(role_columns)
         self._parties = parties
-        self._pivots = not party_kinds_only
         # A party's kind depends on the dataset only where its row names dataset kinds.
         self._kinds_vary = any(party.dataset_kinds for party in parties.values())
         self._columns: tuple[str, ...] | None = None
@@ -369,10 +364,7 @@ class OutputProfileFold:
         self._role_columns = tuple(name for name in columns if name in self._role_column_set)
         role_columns = self._role_columns
         self._distinct_columns = tuple(
-            name
-            for name in columns
-            if name not in (_VALUE_COLUMN, _STATUS_COLUMN)
-            and (self._pivots or name in self._role_column_set or name == PROVENANCE_COLUMN)
+            name for name in columns if name not in (_VALUE_COLUMN, _STATUS_COLUMN)
         )
         self._books: dict[str, dict[object, int]] = {name: {} for name in self._distinct_columns}
         # Coded tables name columns by position, so aggregate outputs cannot clash.
@@ -390,8 +382,7 @@ class OutputProfileFold:
         self._candidate_sources = tuple(
             name
             for name in columns
-            if self._pivots
-            and _column_kind(
+            if _column_kind(
                 name, role_columns=self._role_column_set, classification=self._classification
             )
             in ("grain", "role")
@@ -446,12 +437,7 @@ class OutputProfileFold:
 
     def measure(self, frame_chunks: Callable[[], Iterator[TableLike]]) -> MeasuredProfile:
         """The profile of the chunks `add` was given, its role columns' graph fields not yet
-        read (`MeasuredProfile`). Raises `MaterialisationUsageError` when it was given none or
-        the fold counts party kinds alone (`party_kinds_only`)."""
-        if not self._pivots:
-            raise MaterialisationUsageError(
-                "a fold made with party_kinds_only counts party kinds alone and has no profile"
-            )
+        read (`MeasuredProfile`). Raises `MaterialisationUsageError` when it was given none."""
         self._check_started()
         assert self._columns is not None
         columns = self._columns
@@ -552,22 +538,6 @@ class OutputProfileFold:
                 else None
             ),
         )
-
-    def party_kind_coverage(
-        self, labels: Mapping[str, str]
-    ) -> dict[str, EnrichmentCoverage | None]:
-        """Each role column's `party_kind` coverage of the chunks `add` was given, as
-        `finish` counts it, `None` for a column whose parties do not take any kind. A missing ref is
-        named by its label in `labels`, else by none. Raises `MaterialisationUsageError` when
-        `add` was given no chunk."""
-        self._check_started()
-        resolved = {ref: {"label": label} for ref, label in labels.items()}
-        return {
-            role_column: next(
-                iter(self._coverage(role_column, resolved, (PARTY_KIND_FIELD,))), None
-            )
-            for role_column in self._role_columns
-        }
 
     def _check_started(self) -> None:
         if self._columns is None:
@@ -868,58 +838,6 @@ def _pivot_feasibility(
         width=width,
         cells=cells,
         varying=varying,
-    )
-
-
-def with_party_kind_coverage(
-    profile: OutputProfile,
-    frame_chunks: Callable[[], Iterator[TableLike]],
-    *,
-    parties: Mapping[str, PartyRow],
-) -> OutputProfile:
-    """`profile`, the profile of the frame `frame_chunks` yields, with each role column's
-    `party_kind` coverage counted again from `parties` by the mint's fold
-    (`OutputProfileFold` with `party_kinds_only`), every other entry kept. A role column is one
-    whose `ColumnProfile.kind` is `role`, taken in the profile's column order, the frame's, in
-    which a mint writes the entries. A recounted entry takes the place of the one it replaces.
-    a new one follows its column's graph fields, where a mint writes it, and a column whose
-    parties do not take any kind has none. A missing ref is named by the label another of the
-    profile's entries names it by, else by none: the graph is not read."""
-    role_columns = [column.name for column in profile.columns if column.kind == "role"]
-    fold = OutputProfileFold(role_columns=role_columns, parties=parties, party_kinds_only=True)
-    for chunk in frame_chunks():
-        fold.add(chunk)
-    labels = {ref: label for entry in profile.enrichments for ref, label in entry.missing if label}
-    kinds = fold.party_kind_coverage(labels)
-
-    enrichments: list[EnrichmentCoverage] = []
-    placed: set[str] = set()
-    for entry in profile.enrichments:
-        if entry.field == PARTY_KIND_FIELD and entry.column in kinds:
-            placed.add(entry.column)
-            if (recounted := kinds[entry.column]) is not None:
-                enrichments.append(recounted)
-            continue
-        enrichments.append(entry)
-    for column, recounted in kinds.items():
-        if column in placed or recounted is None:
-            continue
-        enrichments.insert(_new_entry_place(enrichments, column, role_columns), recounted)
-    return replace(profile, enrichments=tuple(enrichments))
-
-
-def _new_entry_place(
-    enrichments: Sequence[EnrichmentCoverage], column: str, role_columns: Sequence[str]
-) -> int:
-    """Where a new `party_kind` entry of `column` goes among `enrichments`: after the
-    column's last entry, `party_kind` being the last of `ENRICHMENT_FIELDS`, or, for a
-    column with none, before the first entry of a role column after it in `role_columns`."""
-    held = [at for at, entry in enumerate(enrichments) if entry.column == column]
-    if held:
-        return held[-1] + 1
-    later = set(role_columns[role_columns.index(column) + 1 :])
-    return next(
-        (at for at, entry in enumerate(enrichments) if entry.column in later), len(enrichments)
     )
 
 

@@ -31,9 +31,7 @@ version passes a `SeesWithdrawn` member, which names its reason, and checks the 
 
 `count_drawing_cards` counts the cards drawing one frame, for `datasets-maintenance
 normalise-recipes`.
-`described_heads` lists the head revisions that include a description, for
-`datasets-maintenance remint-card-descriptions`, and `frame_heads` the head revisions that draw a
-frame, for `datasets-maintenance list-frame-references`, which reads them in `read_snapshot`.
+`frame_heads` lists the head revisions that draw a frame, for `datasets-maintenance list-frame-references`, which reads them in `read_snapshot`.
 """
 
 from __future__ import annotations
@@ -75,7 +73,6 @@ from dfo_data_tools.assembler.core.ports import (
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 __all__ = [
-    "DescribedHead",
     "DrawnCards",
     "FrameCheck",
     "FrameHead",
@@ -84,7 +81,6 @@ __all__ = [
     "SeesWithdrawn",
     "SlotRevisionStore",
     "count_drawing_cards",
-    "described_heads",
     "frame_heads",
     "read_revision_under",
     "read_snapshot",
@@ -546,33 +542,6 @@ def count_drawing_cards(store: DatasetStore, *, spec_id: str, content_version: s
 
 
 @dataclass(frozen=True)
-class DescribedHead:
-    """A component's head revision that includes a description, and the frame it draws."""
-
-    component_id: str
-    revision: int
-    spec_id: str
-    content_version: str
-    created_at: datetime
-
-
-def described_heads(store: DatasetStore, *, page_size: int = 500) -> Iterator[DescribedHead]:
-    """Each component's head revision that includes a description and draws a frame, in
-    component id order, read `page_size` components to a transaction. A head without a
-    description, such as a note or a card minted before descriptions, is left out."""
-    for row in _head_rows(store, page_size=page_size):
-        frame_ref = cast("Mapping[str, str] | None", row["frame_ref"])
-        if row["described"] and frame_ref is not None:
-            yield DescribedHead(
-                component_id=cast(str, row["component_id"]),
-                revision=cast(int, row["revision"]),
-                spec_id=frame_ref["spec_id"],
-                content_version=frame_ref["content_version"],
-                created_at=cast(datetime, row["created_at"]),
-            )
-
-
-@dataclass(frozen=True)
 class FrameHead:
     """A component's head revision, its latest, and the frame it draws (`stored_intent ->
     'frame_ref'`)."""
@@ -615,26 +584,12 @@ def frame_heads(tx: Transaction, *, page_size: int = 500) -> Iterator[FrameHead]
         after = cast(str, rows[-1]["component_id"])
 
 
-def _head_rows(store: DatasetStore, *, page_size: int) -> Iterator[Mapping[str, object]]:
-    """Each component's head revision, in component id order, `page_size` components to a
-    transaction, with its `frame_ref`, `created_at` and whether it includes a description."""
-    after = ""
-    while True:
-        with store.transaction() as tx:
-            rows = _head_page(tx, after=after, page_size=page_size)
-        yield from rows
-        if len(rows) < page_size:
-            return
-        after = cast(str, rows[-1]["component_id"])
-
-
 def _head_page(tx: Transaction, *, after: str, page_size: int) -> list[Mapping[str, object]]:
     """The head revisions of the `page_size` components after `after`, in component id order."""
     return tx.fetch_all(
         "SELECT DISTINCT ON (component_id) component_id, revision, "
-        "stored_intent -> 'frame_ref' AS frame_ref, created_at, "
-        "COALESCE(jsonb_typeof(resolved_payload -> 'description') = 'object', false) "
-        "AS described FROM presentation.component_revision WHERE component_id > %s "
+        "stored_intent -> 'frame_ref' AS frame_ref "
+        "FROM presentation.component_revision WHERE component_id > %s "
         "ORDER BY component_id, revision DESC LIMIT %s",
         (after, page_size),
     )

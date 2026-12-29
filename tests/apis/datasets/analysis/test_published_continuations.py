@@ -1,8 +1,7 @@
 """A computed version's continuations: derived when it is published from the versions it was
 computed from, scoped to the series they continued in their root, carried unchanged through
-computed inputs, stored with its lineage, and filled by `backfill-descriptions` on versions
-recorded before versions stored them. Its description counts series as Presentation groups
-them."""
+computed inputs and stored with its lineage. Its description counts series as Presentation
+groups them."""
 
 from __future__ import annotations
 
@@ -12,7 +11,6 @@ from datetime import UTC, datetime
 import pytest
 
 from dfo_apis.datasets.versions.manifests.manifest import version_document
-from dfo_apis.maintenance.descriptions import run_backfill_descriptions
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
@@ -21,7 +19,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_data_tools.assembler.core.frame_view import (
     compute_structural_view,
-    continuation_known,
     frame_continuation,
 )
 from dfo_data_tools.assembler.testing.frames import build_frame_doc
@@ -32,7 +29,6 @@ from tests.apis.datasets._description_doubles import (
     publish_client,
     read_record,
 )
-from tests.apis.datasets._groupby_doubles import _code_index
 from tests.apis.datasets._rendering_store_doubles import _RenderableArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 
@@ -141,12 +137,6 @@ def _stored(store: FakeVersionRecordDatasetStore, version: tuple[str, str]) -> F
     return stored.facts
 
 
-def _document(store: FakeVersionRecordDatasetStore, version: tuple[str, str]) -> dict[str, object]:
-    stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(*version)
-    assert stored is not None
-    return version_document(stored)
-
-
 def _presentation_series(store: FakeVersionRecordDatasetStore, version: tuple[str, str]) -> int:
     """The series Presentation groups the version's rows into, from its stored manifest."""
     stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(*version)
@@ -185,39 +175,6 @@ def test_a_chain_of_computations_keeps_its_roots_continuation(
         assert record is not None
         assert record.series.series == series
         assert _presentation_series(store, version) == series
-
-
-def test_backfill_fills_the_continuations_of_versions_recorded_before_them() -> None:
-    """Versions recorded without continuations, the first with a record holding its steps and
-    the second with no record, are filled oldest first, and the second's backfilled record
-    counts one series."""
-    store, artifacts = _published_chain(continuations=[_ROOT_CONTINUATION])
-    with store.transaction() as tx:
-        tx.execute("UPDATE datasets.version_record SET continuations = NULL")
-        tx.execute(
-            "UPDATE datasets.version_record SET recorded_at = %s "
-            "WHERE subject_id = %s AND content_version = %s",
-            (datetime(2026, 2, 1, tzinfo=UTC), *_FIRST),
-        )
-    forget_record(store, subject_id=_SECOND[0], content_version=_SECOND[1])
-    unfilled = _document(store, _SECOND)
-
-    run_backfill_descriptions(
-        store=store,
-        artifact_store=artifacts,
-        code_index=_code_index(),
-        now=lambda: datetime(2026, 10, 12, tzinfo=UTC),
-    )
-
-    assert _stored(store, _FIRST).continuations == [_CONTINUED.as_entry()]
-    assert _stored(store, _SECOND).continuations == [_CONTINUED.as_entry()]
-    # Presentation reads the unfilled row's continuations as unknown, the filled one's as known.
-    assert (unfilled["continuations"], continuation_known(manifest=unfilled)) == (None, False)
-    assert continuation_known(manifest=_document(store, _SECOND))
-    assert _presentation_series(store, _SECOND) == 1
-    record = read_record(store, subject_id=_SECOND[0], content_version=_SECOND[1])
-    assert record is not None
-    assert (record.basis, record.series.series) == ("backfill", 1)
 
 
 def test_late_steps_replace_the_continuations_a_stepless_publish_stored() -> None:

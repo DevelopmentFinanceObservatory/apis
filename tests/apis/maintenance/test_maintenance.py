@@ -1,28 +1,20 @@
 """`datasets-maintenance` dispatches tasks by subcommand. Its daily sweep reports reconciliation
 counts per tier, `age-operations` fails abandoned operations and deletes terminal ones past
-the published retention, `backfill-frame1` converts pinned frame1 documents to canonical
-frames, `settle` labels the raw pin principals migration 0026 missed and counts the version
-rows holding no facts or the enrichment `kind`, and `rewrite-warnings` rewrites stored warnings
-in an old format, each reporting structured log lines."""
+the published retention, each reporting structured log lines."""
 
 from __future__ import annotations
 
 import json
 import os
-import re
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, get_args
 from unittest.mock import MagicMock
 
 import pytest
-from dfo_frame_grammar import frame_sha256
 
-from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.allowance import (
     BUDGET_KEY,
     AllowanceKind,
@@ -32,64 +24,32 @@ from dfo_apis.datasets.admission.allowance import (
     Spend,
 )
 from dfo_apis.datasets.admission.retention_admission import sweep_budget, sweep_copy_claims
-from dfo_apis.datasets.render.render_and_store import (
-    render_and_store_canonical_frame,
-)
-from dfo_apis.datasets.render.renditions import (
-    CANONICAL_FRAME_RENDERING,
-    linked_stored_frame,
-)
 from dfo_apis.datasets.runtime import config as config_module
 from dfo_apis.datasets.runtime.config import (
     DatasetsBuildSettings,
     LedgerPastMemory,
     WorkerFoldBelowAsyncRows,
-    stored_render_rows_fitting,
 )
 from dfo_apis.datasets.serving.builds.expiry import PinnedDeletes
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.maintenance import (
     capped_place_lists,
-    descriptions,
-    frame1_backfill,
-    frame_facts_backfills,
+    job_budget,
     render_ahead,
     upkeep,
 )
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance import references as maintenance_references
 from dfo_apis.maintenance.recipes import restore
-from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.presentation.store import provider
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
-from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
-from dfo_apis.stores.artifacts.store import ExistsRead, LiveArtifactStore, Tier
-from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
+from dfo_apis.stores.artifacts.store import ExistsRead, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
-    EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
-    FrameLineage,
-    LiveSnapshotReader,
-    StoredArtifactLocation,
 )
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_release_or_none
-from dfo_data_tools.materialise.frames.frame_build import build_frame
-from dfo_data_tools.materialise.output.formats import (
-    CANONICAL_FRAME_MEDIA_TYPE,
-    FRAME1_MEDIA_TYPE,
-    read_canonical_frame,
-    read_frame1,
-    write_frame1,
-)
-from dfo_data_tools.platform.wire.caller import (
-    CALLER_KEY_DIGEST_LENGTH,
-    CALLER_KEY_PREFIXES,
-    CallerKind,
-)
 from dfo_data_tools.release.serving.service import Release, get_release_service
 from dfo_data_tools.release.serving.service import singleton as release_singleton
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
@@ -411,13 +371,11 @@ def test_age_operations_fails_abandoned_rows_and_deletes_terminal_ones_past_rete
     assert [row["options_sha256"] for row in refusals] == ["new"]
 
 
-_TASKS = ["sweep", "age-operations", "backfill-frame1", "settle"]
+_TASKS = ["sweep", "age-operations"]
 # The `maintenance` function each task runs.
 _TASK_RUNS = {
     "sweep": "sweep_command",
     "age-operations": "age_operations",
-    "backfill-frame1": "backfill_frame1",
-    "settle": "settle",
 }
 
 
@@ -460,17 +418,14 @@ def job_env(monkeypatch):
 def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys):
     fake = FakeOperationDatasetStore()
     closed: list[bool] = []
-    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: fake)
-    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
     monkeypatch.setattr(restore, "shared_pool", lambda: object())
     monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
     monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
     monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
-    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(restore, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: closed.append(True))
@@ -516,17 +471,14 @@ def test_age_operations_counts_the_operations_it_aged_when_the_refusal_delete_fa
     def failing(**_: object) -> int:
         raise DatasetsStoreUnavailable("the delete lost its connection")
 
-    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: fake)
-    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
     monkeypatch.setattr(restore, "shared_pool", lambda: object())
     monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
     monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
     monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
-    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
     monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: None)
     monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
@@ -597,17 +549,14 @@ def test_sweep_runs_from_the_job_environment_alone(monkeypatch, capsys):
         opened.append(buckets)
         return FakeArtifactStore()
 
-    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: store)
     monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: store)
     monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: store)
     monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: store)
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
     monkeypatch.setattr(restore, "shared_pool", lambda: object())
     monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
     monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
     monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
-    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
     monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: None)
     monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
@@ -655,1198 +604,6 @@ def test_delete_expired_pinned_reports_work_left_for_a_rerun(
     assert report["failed_deletes"] == outcome.failed
 
 
-class _RecordingStore:
-    """A store that records each transaction's statements and answers every count with
-    `count`."""
-
-    def __init__(self, *, count: int = 0) -> None:
-        self.transactions: list[list[str]] = []
-        self._count = count
-
-    @contextmanager
-    def transaction(self, *, deadline: float | None = None):
-        statements: list[str] = []
-        self.transactions.append(statements)
-        yield _RecordingTransaction(statements, count=self._count)
-
-
-class _RecordingTransaction:
-    def __init__(self, statements: list[str], *, count: int) -> None:
-        self._statements = statements
-        self._count = count
-
-    def execute(self, sql: str, params: object = None) -> None:
-        self._statements.append(sql)
-
-    def fetch_one(self, sql: str, params: object = None) -> dict[str, object]:
-        self._statements.append(sql)
-        return {"count": self._count}
-
-
-@pytest.mark.usefixtures("job_env")
-@pytest.mark.parametrize(("left", "exit_code", "severity"), [(0, 0, "INFO"), (1, 1, "ERROR")])
-def test_settle_runs_from_the_job_environment_alone_and_fails_on_rows_left_unsettled(
-    monkeypatch, capsys, left, exit_code, severity
-):
-    """A version row holding no facts fails every read of it, a raw pin principal matches no
-    caller, and a profile naming the enrichment `kind` loses it from the options document, so
-    the deploy step running settle fails on any of them."""
-    store = _RecordingStore(count=left)
-    closed: list[bool] = []
-    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
-    monkeypatch.setattr(restore, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
-    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
-    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
-    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: closed.append(True))
-    monkeypatch.setattr(restore, "close_shared_pool", lambda: closed.append(True))
-    monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
-    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: closed.append(True))
-    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
-
-    assert maintenance.main(["settle"]) == exit_code
-
-    (statements,) = store.transactions
-    assert statements[: len(upkeep.SETTLE_STATEMENTS)] == list(upkeep.SETTLE_STATEMENTS)
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [
-        (
-            line["severity"],
-            line["factless_versions"],
-            line["raw_pin_principals"],
-            line["legacy_party_kind_profiles"],
-        )
-        for line in lines
-        if line["event"] == "datasets_settled"
-    ] == [(severity, left, left, left)]
-    assert closed == [True]
-
-
-@pytest.mark.usefixtures("job_env")
-def test_rewrite_warnings_runs_from_the_job_environment_alone(monkeypatch, capsys):
-    """`rewrite-warnings` counts each page once it has committed and closes the pool. A page
-    that raises fails the task after an `ERROR` line counting only the pages before it."""
-    committed = [2, 1]
-    failure = RuntimeError("lock timeout")
-
-    def pages(store, *, fail: bool):
-        yield committed[0]
-        if fail:
-            raise failure
-        yield committed[1]
-
-    closed: list[bool] = []
-    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: object())
-    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: object())
-    monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: object())
-    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: object())
-    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: object())
-    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
-    monkeypatch.setattr(restore, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
-    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
-    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
-    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: closed.append(True))
-    monkeypatch.setattr(restore, "close_shared_pool", lambda: closed.append(True))
-    monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
-    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: closed.append(True))
-    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
-
-    monkeypatch.setattr(upkeep, "rewrite_old_formats", partial(pages, fail=False))
-    assert maintenance.main(["rewrite-warnings"]) == 0
-    monkeypatch.setattr(upkeep, "rewrite_old_formats", partial(pages, fail=True))
-    assert maintenance.main(["rewrite-warnings"]) == 1
-
-    out, err = capsys.readouterr()
-    assert json.loads(err)["error"] == "RuntimeError step='rewrite-warnings': lock timeout"
-    lines = [json.loads(line) for line in out.splitlines()]
-    assert [
-        (line["severity"], line["rewritten_warning_rows"])
-        for line in lines
-        if line["event"] == "datasets_warnings_rewritten"
-    ] == [("INFO", 3), ("ERROR", 2)]
-    assert closed == [True, True]
-
-
-def _statements(sql: str) -> list[str]:
-    """`sql`'s statements with comments dropped and whitespace collapsed."""
-    code = "\n".join(line for line in sql.splitlines() if not line.lstrip().startswith("--"))
-    return [" ".join(statement.split()) for statement in code.split(";") if statement.strip()]
-
-
-def test_settle_repeats_the_statements_of_0026_for_raw_secrets_alone():
-    """After its lock, each settle statement is a statement of migration 0026, whose window it
-    closes, with the old shape narrowed from "not a label" to "neither a label nor a caller
-    key" (an address's `ip:`, an account's `user:` or a conversation's `conversation:`), so they
-    cannot drift apart otherwise. Version facts and the enrichment `kind` are counted only: the
-    insert triggers of migrations 0030 and 0033 repair them."""
-    migration = (MIGRATIONS_DIR / "0026_artifact_reference_principal_label.sql").read_text()
-    expected = [
-        statement.replace(
-            f"NOT starts_with({column}, 'secret-sha256:')",
-            f"{column} !~ '^(secret-sha256:[0-9a-f]{{16}}"
-            r"|account:[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com"
-            "|ip:[0-9a-f]{32}|user:[0-9a-f]{32}|conversation:[0-9a-f]{32})$'",
-        )
-        for statement, column in zip(
-            _statements(migration), ("raw.principal", "raw.principal", "principal"), strict=True
-        )
-    ]
-
-    lock, *statements = upkeep.SETTLE_STATEMENTS
-    assert lock == "LOCK TABLE datasets.artifact_reference IN SHARE ROW EXCLUSIVE MODE"
-    assert [" ".join(statement.split()) for statement in statements] == expected
-
-
-def test_settle_labels_cover_every_caller_kind_and_only_its_well_formed_keys():
-    """`_LABELLED` is built from `dfo_data_tools.platform.wire.caller.CALLER_KEY_PREFIXES`, which names a prefix
-    for every `CallerKind`, so a pin keyed by a caller of any kind, one added later included, is
-    left alone by `settle`, and a raw secret is still rewritten."""
-    assert set(CALLER_KEY_PREFIXES) == set(get_args(CallerKind.__value__))
-    labelled = re.compile(upkeep.LABELLED.removeprefix("'").removesuffix("'"))
-    for prefix in CALLER_KEY_PREFIXES.values():
-        # Spliced into a SQL literal and a regular expression, so it must need no escaping.
-        assert re.fullmatch(r"[a-z]+:", prefix)
-        assert labelled.fullmatch(prefix + "0f" * (CALLER_KEY_DIGEST_LENGTH // 2))
-        assert not labelled.fullmatch(prefix + "0" * (CALLER_KEY_DIGEST_LENGTH - 1))
-        assert not labelled.fullmatch(prefix + "F" * CALLER_KEY_DIGEST_LENGTH)
-    assert labelled.fullmatch("account:website@project.iam.gserviceaccount.com")
-    assert not labelled.fullmatch("account:website@project.example")
-    assert not labelled.fullmatch("website-secret")
-
-
-def _frame(value: float):
-    return build_frame(
-        role_keys=("recipient",),
-        rows=[
-            {
-                "stat_var": "dcid:MalariaGrantDisbursements",
-                "recipient": recipient,
-                "time_period": "2020",
-                "value": value,
-                "unit": {"currency": "EUR", "prices": "constant", "base_year": 2024},
-            }
-            for recipient in ("country/KEN", "country/TGO")
-        ],
-    )
-
-
-class _Sink:
-    def __init__(self) -> None:
-        self.data = b""
-
-    def write(self, data: bytes, /) -> int:
-        self.data += bytes(data)
-        return len(data)
-
-
-def _record_frame1_version(
-    store,
-    artifact_store,
-    *,
-    content_version: str,
-    value: float,
-    pinned: bool,
-    data: bytes | None = None,
-) -> str:
-    """A version of `spec_backfill` holding the frame1 document of `_frame(value)`, or `data`,
-    and the document's digest."""
-    if data is None:
-        sink = _Sink()
-        write_frame1((_frame(value),), sink=sink)
-        data = sink.data
-    stored = artifact_store.put(data, tier=Tier.working)
-    if pinned:
-        artifact_store.copy(stored.digest, from_tier=Tier.working, to_tier=Tier.pinned)
-    LiveVersionRecordWriter(store=store).record_version(
-        VersionRecord(
-            subject_id="spec_backfill",
-            subject_kind="spec",
-            content_version=content_version,
-            schema_version=1,
-            facts=FrameLineage(input_content_versions=[]),
-            artifacts=(
-                ArtifactRecord(
-                    artifact_digest=stored.digest,
-                    rendering={"format": "frame1"},
-                    media_type=FRAME1_MEDIA_TYPE,
-                ),
-            ),
-        )
-    )
-    return stored.digest
-
-
-def _backfill_counts(capsys) -> list[tuple[int, int]]:
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    return [
-        (line["converted"], line["failed"])
-        for line in lines
-        if line["event"] == "datasets_frame1_backfilled"
-    ]
-
-
-def test_backfill_links_each_frame1_only_version_as_a_canonical_frame_in_its_tier_once(capsys):
-    """A pinned frame1 document converts to a canonical frame in both tiers, and a working one
-    to a working canonical frame, each version recording its frame's hash. A second run
-    converts nothing."""
-    store = FakeVersionRecordDatasetStore()
-    try:
-        artifact_store = LiveArtifactStore(
-            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-            inventory=LiveArtifactInventory(store=store),
-            client=FakeGCSClient(),
-        )
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_pinned", value=1.0, pinned=True
-        )
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_working", value=2.0, pinned=False
-        )
-
-        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
-        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
-
-        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-
-        def canonical(content_version: str) -> list[StoredArtifactLocation]:
-            return [
-                location
-                for location in reader.read_artifact_locations("spec_backfill", content_version)
-                if location.rendering == CANONICAL_FRAME_RENDERING
-            ]
-
-        pinned, working = canonical("cv_pinned"), canonical("cv_working")
-        assert {(frame.media_type, frame.tier) for frame in pinned} == {
-            (CANONICAL_FRAME_MEDIA_TYPE, "working"),
-            (CANONICAL_FRAME_MEDIA_TYPE, "pinned"),
-        }
-        assert [(frame.media_type, frame.tier) for frame in working] == [
-            (CANONICAL_FRAME_MEDIA_TYPE, "working")
-        ]
-        data = artifact_store.get(artifact_digest=pinned[0].artifact_digest, tier=Tier.pinned)
-        assert read_canonical_frame(data) == _frame(1.0)
-        data = artifact_store.get(artifact_digest=working[0].artifact_digest, tier=Tier.working)
-        assert read_canonical_frame(data) == _frame(2.0)
-        hashes = {
-            content_version: reader.read_version("spec_backfill", content_version).frame_sha256
-            for content_version in ("cv_pinned", "cv_working")
-        }
-    finally:
-        store.close()
-
-    assert hashes == {
-        "cv_pinned": frame_sha256(_frame(1.0)),
-        "cv_working": frame_sha256(_frame(2.0)),
-    }
-    assert _backfill_counts(capsys) == [(2, 0), (0, 0)]
-
-
-def _link_canonical_frame(
-    store, artifact_store, *, content_version: str, value: float, beside: str | None = None
-) -> None:
-    """Link a working canonical frame of `_frame(value)` under the `spec_backfill` version,
-    recording the version when it links no frame1 document `beside`."""
-    record = render_and_store_canonical_frame(
-        frame_chunks=(_frame(value),),
-        subject_id="spec_backfill",
-        content_version=content_version,
-        artifact_store=artifact_store,
-    )
-    artifact = ArtifactRecord(
-        artifact_digest=record.artifact_digest,
-        rendering=record.rendering,
-        media_type=record.media_type,
-    )
-    writer = LiveVersionRecordWriter(store=store)
-    if beside is not None:
-        writer.record_replacement_artifact(
-            subject_id="spec_backfill",
-            content_version=content_version,
-            artifact=artifact,
-            replaces=beside,
-        )
-        return
-    writer.record_version(
-        VersionRecord(
-            subject_id="spec_backfill",
-            subject_kind="spec",
-            content_version=content_version,
-            schema_version=1,
-            facts=FrameLineage(input_content_versions=[]),
-            artifacts=(artifact,),
-        )
-    )
-
-
-def test_backfill_selects_frame1_only_versions_and_skips_those_a_canonical_frame_serves(
-    capsys,
-):
-    """The dry run counts and sizes the frame1 documents that alone serve their version, pinned
-    or working, and converts nothing. A version that also links a canonical frame is skipped by
-    the dry run and the run alike, as is a version holding a canonical frame alone."""
-    store = FakeVersionRecordDatasetStore()
-    try:
-        artifact_store = LiveArtifactStore(
-            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-            inventory=LiveArtifactInventory(store=store),
-            client=FakeGCSClient(),
-        )
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_pinned", value=1.0, pinned=True
-        )
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_working", value=2.0, pinned=False
-        )
-        both = _record_frame1_version(
-            store, artifact_store, content_version="cv_both", value=3.0, pinned=False
-        )
-        _link_canonical_frame(
-            store, artifact_store, content_version="cv_both", value=3.0, beside=both
-        )
-        _link_canonical_frame(store, artifact_store, content_version="cv_parquet", value=4.0)
-        sizes = sorted(len(_frame1_bytes(_frame(value))) for value in (1.0, 2.0))
-
-        frame1_backfill.run_backfill_frame1(
-            store=store, artifact_store=artifact_store, dry_run=True
-        )
-        dry = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-        unconverted = [
-            content_version
-            for content_version in ("cv_pinned", "cv_working")
-            if not any(
-                location.rendering == CANONICAL_FRAME_RENDERING
-                for location in reader.read_artifact_locations("spec_backfill", content_version)
-            )
-        ]
-        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
-    finally:
-        store.close()
-
-    (planned,) = [line for line in dry if line["event"] == "datasets_frame1_backfill_planned"]
-    assert {key: planned[key] for key in planned if key.endswith("bytes") or key == "versions"} == {
-        "versions": 2,
-        "total_bytes": sum(sizes),
-        "p50_bytes": sizes[0],
-        "p90_bytes": sizes[1],
-        "max_bytes": sizes[1],
-    }
-    assert not [line for line in dry if line["event"] == "datasets_frame1_backfilled"]
-    assert unconverted == ["cv_pinned", "cv_working"]
-    assert _backfill_counts(capsys) == [(2, 0)]
-
-
-def _set_working_stored_at(store, locations: list[StoredArtifactLocation], *, at: datetime) -> None:
-    """Move the working-tier `stored_at` of each of `locations` to `at`."""
-    with store.transaction() as tx:
-        for location in locations:
-            tx.execute(
-                "UPDATE datasets.artifact_location SET stored_at = %s "
-                "WHERE artifact_digest = %s AND tier = 'working'",
-                (at, location.artifact_digest),
-            )
-
-
-def _delete_working_objects(client: FakeGCSClient, locations: list[StoredArtifactLocation]) -> None:
-    """Delete the working-tier objects of `locations`, as the bucket's lifecycle rule does."""
-    for location in locations:
-        if location.tier == "working":
-            client.bucket("working-bucket").objects.pop(location.object_name, None)
-
-
-def _past_retention() -> datetime:
-    return datetime.now(UTC) - WORKING_TIER_RETENTION - timedelta(days=1)
-
-
-def _planned(lines: list[dict[str, Any]]) -> dict[str, Any]:
-    (planned,) = [line for line in lines if line["event"] == "datasets_frame1_backfill_planned"]
-    return {key: planned[key] for key in ("versions", "pinned", "working", "aged")}
-
-
-def test_backfill_pins_a_canonical_frame_for_a_pinned_frame1_beside_a_working_canonical_frame(
-    capsys,
-):
-    """A pinned frame1 document beside a working canonical frame serves once that working copy
-    expires. The dry run counts it, the run pins a canonical frame for it, and once the working
-    copies have expired and their objects are gone, a read capped below the document serves the
-    pinned canonical frame."""
-    store = FakeVersionRecordDatasetStore()
-    client = FakeGCSClient()
-    try:
-        artifact_store = LiveArtifactStore(
-            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-            inventory=LiveArtifactInventory(store=store),
-            client=client,
-        )
-        frame1 = _record_frame1_version(
-            store, artifact_store, content_version="cv_pinned", value=1.0, pinned=True
-        )
-        _link_canonical_frame(
-            store, artifact_store, content_version="cv_pinned", value=1.0, beside=frame1
-        )
-
-        frame1_backfill.run_backfill_frame1(
-            store=store, artifact_store=artifact_store, dry_run=True
-        )
-        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
-
-        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-        locations = reader.read_artifact_locations("spec_backfill", "cv_pinned")
-        _set_working_stored_at(store, locations, at=_past_retention())
-        _delete_working_objects(client, locations)
-        served = linked_stored_frame(
-            reader.read_artifact_locations("spec_backfill", "cv_pinned"),
-            artifact_store=artifact_store,
-            now=datetime.now(UTC),
-            frame1_max_bytes=1,
-        )
-    finally:
-        store.close()
-
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert _planned(lines) == {"versions": 1, "pinned": 1, "working": 0, "aged": 0}
-    assert [
-        (line["converted"], line["failed"])
-        for line in lines
-        if line["event"] == "datasets_frame1_backfilled"
-    ] == [(1, 0)]
-    assert served == _frame(1.0)
-
-
-def test_backfill_converts_an_aged_working_frame1_whose_object_survives(capsys):
-    """A working frame1 document past retention whose object is still in the bucket renews on
-    a read and then serves, so it is converted to a working canonical frame within retention.
-    One whose object is gone cannot serve and is left alone."""
-    store = FakeVersionRecordDatasetStore()
-    client = FakeGCSClient()
-    try:
-        artifact_store = LiveArtifactStore(
-            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-            inventory=LiveArtifactInventory(store=store),
-            client=client,
-        )
-        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-        for content_version, value in (("cv_aged", 1.0), ("cv_gone", 2.0)):
-            _record_frame1_version(
-                store, artifact_store, content_version=content_version, value=value, pinned=False
-            )
-            locations = reader.read_artifact_locations("spec_backfill", content_version)
-            _set_working_stored_at(store, locations, at=_past_retention())
-            if content_version == "cv_gone":
-                _delete_working_objects(client, locations)
-
-        frame1_backfill.run_backfill_frame1(
-            store=store, artifact_store=artifact_store, dry_run=True
-        )
-        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
-
-        now = datetime.now(UTC)
-        canonical = {
-            content_version: [
-                (location.tier, now - location.stored_at < WORKING_TIER_RETENTION)
-                for location in reader.read_artifact_locations("spec_backfill", content_version)
-                if location.rendering == CANONICAL_FRAME_RENDERING
-            ]
-            for content_version in ("cv_aged", "cv_gone")
-        }
-    finally:
-        store.close()
-
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert _planned(lines) == {"versions": 1, "pinned": 0, "working": 0, "aged": 1}
-    assert canonical == {"cv_aged": [("working", True)], "cv_gone": []}
-
-
-def _flat_charge_rows() -> int:
-    """The most rows of a canonical frame whose decode fits the flat charge a serving read
-    decodes within, one fewer than a version must record to need the job's own budget."""
-    return stored_render_rows_fitting(
-        DatasetsBuildSettings.from_env().materialise_flat_charge_bytes,
-        folds=False,
-        fold_max_rows=0,
-    )
-
-
-@pytest.mark.parametrize(
-    ("max_rows", "recorded_rows", "hashed"),
-    [
-        pytest.param(None, None, True, id="within"),
-        pytest.param(1, None, False, id="past"),
-        # Past the rows a decode within the flat charge holds and within those the job's
-        # one-holder ledger holds (`maintenance._job_decode_rows`).
-        pytest.param(None, "past_the_flat_charge", True, id="past_the_flat_charge"),
-    ],
-)
-def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_hash(
-    max_rows, recorded_rows, hashed, capsys
-):
-    """A version whose frame1 document an earlier run converted, recording no frame hash, is
-    counted `hashless` by the dry run and the verify, and the run records its canonical frame's
-    hash, after which the verify passes. A canonical frame past the decode's row bound is
-    refused before it is decoded, and the version stays hashless. The bound is the job's own
-    budget, so a version recording more rows than a decode within the flat charge holds is
-    hashed too."""
-    store = FakeVersionRecordDatasetStore()
-    try:
-        artifact_store = LiveArtifactStore(
-            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-            inventory=LiveArtifactInventory(store=store),
-            client=FakeGCSClient(),
-        )
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_earlier", value=1.0, pinned=True
-        )
-        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
-        with store.transaction() as tx:
-            tx.execute("UPDATE datasets.version_record SET frame_sha256 = NULL")
-        if recorded_rows is not None:
-            rows = _flat_charge_rows() + 1
-            assert rows <= frame1_backfill.job_decode_rows(frame1_backfill.job_budget_bytes())
-            with store.transaction() as tx:
-                # The facts of a minted version, whose coverage states `rows`.
-                tx.execute(
-                    "UPDATE datasets.version_record SET prepared_at = %s, definition = '{}', "
-                    "coverage = %s, citation = '{}', trace = '{}', "
-                    "input_content_versions = NULL WHERE content_version = 'cv_earlier'",
-                    ("2026-01-01T00:00:00+00:00", json.dumps({"rows": rows, "dimensions": []})),
-                )
-            reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-            assert frame1_backfill.recorded_rows(reader, "spec_backfill", "cv_earlier") == rows
-        capsys.readouterr()
-
-        def verify() -> int:
-            return frame1_backfill.run_backfill_frame1(
-                store=store, artifact_store=artifact_store, verify=True
-            )
-
-        before = verify()
-        frame1_backfill.run_backfill_frame1(
-            store=store, artifact_store=artifact_store, dry_run=True
-        )
-        failed = frame1_backfill.run_backfill_frame1(
-            store=store, artifact_store=artifact_store, max_rows=max_rows
-        )
-        after = verify()
-        recorded = (
-            LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-            .read_version("spec_backfill", "cv_earlier")
-            .frame_sha256
-        )
-    finally:
-        store.close()
-
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    (planned,) = [line for line in lines if line["event"] == "datasets_frame1_backfill_planned"]
-    (run,) = [line for line in lines if line["event"] == "datasets_frame1_backfilled"]
-    assert (planned["versions"], planned["hashless"]) == (0, 1)
-    assert [
-        line["content_version"]
-        for line in lines
-        if line["event"] == "datasets_frame1_backfill_hashless"
-    ] == ["cv_earlier"] * (1 if hashed else 2)
-    if hashed:
-        assert (before, failed, after) == (1, 0, 0)
-        assert (run["converted"], run["hashed"]) == (0, 1)
-        assert recorded == frame_sha256(_frame(1.0))
-    else:
-        assert (before, failed, after) == (1, 1, 1)
-        (refused,) = [line for line in lines if line["event"] == "datasets_frame1_backfill_failed"]
-        assert (refused["step"], refused["error"].split(":")[0]) == ("hash", "OverCeilingError")
-        assert recorded is None
-
-
-def test_backfill_verify_reports_apart_the_hashless_versions_no_run_can_hash(capsys):
-    """A hashless version whose canonical object is gone from its bucket, or whose record
-    states more rows than the decode holds (2 here), cannot be hashed by any run, so the
-    verify names it `unhashable` in a `WARNING` line and counts it apart, and it never fails
-    the verify. The dry run counts it apart the same way, and the run skips it with the same
-    line and exits 0. A version a run can hash still fails the verify until the run hashes it.
-    The dry run and the verify each list a bucket at most once."""
-    store = FakeVersionRecordDatasetStore()
-    client = FakeGCSClient()
-    try:
-        artifact_store = LiveArtifactStore(
-            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-            inventory=LiveArtifactInventory(store=store),
-            client=client,
-        )
-        for value, content_version in enumerate(("cv_hashable", "cv_missing")):
-            _record_frame1_version(
-                store,
-                artifact_store,
-                content_version=content_version,
-                value=float(value),
-                pinned=False,
-            )
-        # Three rows, one past the bound below, where the others hold two.
-        large = build_frame(
-            role_keys=("recipient",),
-            rows=[
-                {
-                    "stat_var": "dcid:MalariaGrantDisbursements",
-                    "recipient": recipient,
-                    "time_period": "2020",
-                    "value": 2.0,
-                    "unit": {"currency": "EUR", "prices": "constant", "base_year": 2024},
-                }
-                for recipient in ("country/KEN", "country/TGO", "country/UGA")
-            ],
-        )
-        _record_frame1_version(
-            store,
-            artifact_store,
-            content_version="cv_large",
-            value=2.0,
-            pinned=False,
-            data=_frame1_bytes(large),
-        )
-        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
-        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-        _delete_working_objects(
-            client,
-            [
-                location
-                for location in reader.read_artifact_locations("spec_backfill", "cv_missing")
-                if location.rendering == CANONICAL_FRAME_RENDERING
-            ],
-        )
-        with store.transaction() as tx:
-            tx.execute("UPDATE datasets.version_record SET frame_sha256 = NULL")
-            # The facts of a minted version, whose coverage states its frame's three rows.
-            tx.execute(
-                "UPDATE datasets.version_record SET prepared_at = %s, definition = '{}', "
-                "coverage = %s, citation = '{}', trace = '{}', input_content_versions = NULL "
-                "WHERE content_version = 'cv_large'",
-                ("2026-01-01T00:00:00+00:00", json.dumps({"rows": 3, "dimensions": []})),
-            )
-        capsys.readouterr()
-        listings: list[Tier] = []
-        list_bucket = artifact_store.list
-
-        def listing(*, tier: Tier) -> frozenset[str]:
-            listings.append(tier)
-            return list_bucket(tier=tier)
-
-        artifact_store.list = listing  # ty: ignore[invalid-assignment]
-
-        def listed_once(**options: Any) -> int:
-            listings.clear()
-            code = frame1_backfill.run_backfill_frame1(
-                store=store, artifact_store=artifact_store, max_rows=2, **options
-            )
-            assert sorted(listings) == sorted(set(listings))
-            return code
-
-        before = listed_once(verify=True)
-        listed_once(dry_run=True)
-        failed = frame1_backfill.run_backfill_frame1(
-            store=store, artifact_store=artifact_store, max_rows=2
-        )
-        after = listed_once(verify=True)
-    finally:
-        store.close()
-
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    verified = [
-        (line["hashless"], line["unhashable"])
-        for line in lines
-        if line["event"] == "datasets_frame1_backfill_verified"
-    ]
-    unhashable = [
-        (line["content_version"], line["reason"], line["severity"])
-        for line in lines
-        if line["event"] == "datasets_frame1_backfill_unhashable"
-    ]
-    (run,) = [line for line in lines if line["event"] == "datasets_frame1_backfilled"]
-    (planned,) = [line for line in lines if line["event"] == "datasets_frame1_backfill_planned"]
-    assert (before, failed, after) == (1, 0, 0)
-    assert verified == [(1, 2), (0, 2)]
-    assert (planned["hashless"], planned["unhashable"]) == verified[0]
-    assert (run["hashed"], run["unhashable"], run["failed"]) == (1, 2, 0)
-    assert (
-        unhashable
-        == [
-            ("cv_large", "past_decode_bound", "WARNING"),
-            ("cv_missing", "object_missing", "WARNING"),
-        ]
-        * 3
-    )
-    assert not [line for line in lines if line["event"] == "datasets_frame1_backfill_failed"]
-    assert [
-        line["content_version"]
-        for line in lines
-        if line["event"] == "datasets_frame1_backfill_hashless"
-    ] == ["cv_hashable"]
-
-
-@pytest.mark.usefixtures("job_env")
-def test_backfill_verify_fails_while_a_frame1_copy_outlives_its_canonical_copies(
-    monkeypatch, capsys
-):
-    """`--verify` names each version with a frame1 copy no canonical copy outlives, counts them
-    per exposure and exits 1, and after the run reports zero and exits 0. A working canonical
-    frame stored before its working frame1 document counts until the run renews it."""
-    store = FakeVersionRecordDatasetStore()
-    client = FakeGCSClient()
-    artifact_store = LiveArtifactStore(
-        buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-        inventory=LiveArtifactInventory(store=store),
-        client=client,
-    )
-    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
-    monkeypatch.setattr(restore, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
-    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
-    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
-    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(render_ahead, "LiveArtifactStore", lambda **_: artifact_store)
-    monkeypatch.setattr(upkeep, "LiveArtifactStore", lambda **_: artifact_store)
-    try:
-        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_pinned", value=1.0, pinned=True
-        )
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_working", value=2.0, pinned=False
-        )
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_aged", value=3.0, pinned=False
-        )
-        _set_working_stored_at(
-            store,
-            reader.read_artifact_locations("spec_backfill", "cv_aged"),
-            at=_past_retention(),
-        )
-        stale = _record_frame1_version(
-            store, artifact_store, content_version="cv_stale", value=4.0, pinned=False
-        )
-        _link_canonical_frame(
-            store, artifact_store, content_version="cv_stale", value=4.0, beside=stale
-        )
-        _set_working_stored_at(
-            store,
-            [
-                location
-                for location in reader.read_artifact_locations("spec_backfill", "cv_stale")
-                if location.rendering == CANONICAL_FRAME_RENDERING
-            ],
-            at=datetime.now(UTC) - timedelta(days=10),
-        )
-
-        before = maintenance.main(["backfill-frame1", "--verify"])
-        run = maintenance.main(["backfill-frame1"])
-        after = maintenance.main(["backfill-frame1", "--verify"])
-    finally:
-        store.close()
-
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert (before, run, after) == (1, 0, 0)
-    assert [
-        (line["content_version"], line["exposure"])
-        for line in lines
-        if line["event"] == "datasets_frame1_backfill_unconverted"
-    ] == [
-        ("cv_aged", "aged"),
-        ("cv_pinned", "pinned"),
-        ("cv_stale", "working"),
-        ("cv_working", "working"),
-    ]
-    assert [
-        {key: line[key] for key in ("versions", "pinned", "working", "aged", "hashless")}
-        for line in lines
-        if line["event"] == "datasets_frame1_backfill_verified"
-    ] == [
-        {"versions": 4, "pinned": 1, "working": 2, "aged": 1, "hashless": 0},
-        {"versions": 0, "pinned": 0, "working": 0, "aged": 0, "hashless": 0},
-    ]
-
-
-def test_backfill_gives_each_canonical_frame_the_references_of_the_frame1_it_replaces():
-    """The daily sweep counts a pinned digest referenced by its `artifact_reference` rows, so
-    every reference the frame1 held, live or removed, is copied to the canonical frame."""
-    store = FakeVersionRecordDatasetStore()
-    try:
-        artifact_store = LiveArtifactStore(
-            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-            inventory=LiveArtifactInventory(store=store),
-            client=FakeGCSClient(),
-        )
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_pinned", value=1.0, pinned=True
-        )
-        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-        (frame1,) = {
-            location.artifact_digest
-            for location in reader.read_artifact_locations("spec_backfill", "cv_pinned")
-        }
-        references = [
-            ("secret-sha256:aaaa", "pin", "2026-01-01T00:00:00+00:00", None),
-            (
-                "presentation:chart",
-                "presentation",
-                "2026-02-01T00:00:00+00:00",
-                "2026-03-01T00:00:00+00:00",
-            ),
-        ]
-        with store.transaction() as tx:
-            for principal, kind, created_at, removed_at in references:
-                tx.execute(
-                    "INSERT INTO datasets.artifact_reference (principal, artifact_digest, "
-                    "subject_id, content_version, reference_kind, created_at, removed_at) "
-                    "VALUES (%s, %s, 'spec_backfill', 'cv_pinned', %s, %s, %s)",
-                    (principal, frame1, kind, created_at, removed_at),
-                )
-
-        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
-
-        (frame,) = {
-            location.artifact_digest
-            for location in reader.read_artifact_locations("spec_backfill", "cv_pinned")
-            if location.rendering == CANONICAL_FRAME_RENDERING
-        }
-
-        def _references(digest: str) -> list[tuple[object, ...]]:
-            with store.transaction() as tx:
-                rows = tx.fetch_all(
-                    "SELECT principal, reference_kind, created_at, removed_at "
-                    "FROM datasets.artifact_reference WHERE artifact_digest = %s "
-                    "AND subject_id = 'spec_backfill' AND content_version = 'cv_pinned' "
-                    "ORDER BY principal",
-                    (digest,),
-                )
-            return [tuple(row.values()) for row in rows]
-
-        assert len(_references(frame1)) == 2
-        assert _references(frame) == _references(frame1)
-        pinned = sweep_tier(
-            store=store, artifact_store=artifact_store, tier=Tier.pinned, now=datetime.now(UTC)
-        )
-        assert pinned.unreferenced_pinned_digests == frozenset()
-    finally:
-        store.close()
-
-
-def _rendering_another_frame(**kwargs: object):
-    """`render_and_store_canonical_frame` storing another frame than the one it is given."""
-    return render_and_store_canonical_frame(**{**kwargs, "frame_chunks": (_frame(9.0),)})
-
-
-@pytest.mark.usefixtures("job_env")
-def test_backfill_exits_non_zero_when_a_version_cannot_be_converted(monkeypatch, capsys):
-    """A pinned frame1 whose canonical frame does not read back as its frame stays
-    unconverted, and the execution fails, so nothing gated on the backfill reads it as
-    complete."""
-    store = FakeVersionRecordDatasetStore()
-    artifact_store = LiveArtifactStore(
-        buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-        inventory=LiveArtifactInventory(store=store),
-        client=FakeGCSClient(),
-    )
-    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
-    monkeypatch.setattr(restore, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
-    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
-    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
-    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(render_ahead, "LiveArtifactStore", lambda **_: artifact_store)
-    monkeypatch.setattr(upkeep, "LiveArtifactStore", lambda **_: artifact_store)
-    try:
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_pinned", value=1.0, pinned=True
-        )
-        assert maintenance.main(["backfill-frame1"]) == 0
-
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_broken", value=2.0, pinned=True
-        )
-        monkeypatch.setattr(
-            frame1_backfill, "render_and_store_canonical_frame", _rendering_another_frame
-        )
-        assert maintenance.main(["backfill-frame1"]) == 1
-    finally:
-        store.close()
-
-    assert _backfill_counts(capsys) == [(1, 0), (0, 1)]
-
-
-def test_backfill_counts_an_unreadable_frame1_as_failed_and_converts_the_rest(capsys):
-    store = FakeVersionRecordDatasetStore()
-    try:
-        artifact_store = LiveArtifactStore(
-            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-            inventory=LiveArtifactInventory(store=store),
-            client=FakeGCSClient(),
-        )
-        unreadable = json.loads(_frame1_bytes(_frame(2.0)))
-        unreadable["rows"][0][unreadable["columns"].index("value")] = "abc"
-        for content_version, data in (
-            ("cv_a", None),
-            ("cv_b", json.dumps(unreadable).encode()),
-            ("cv_c", None),
-        ):
-            _record_frame1_version(
-                store,
-                artifact_store,
-                content_version=content_version,
-                value=1.0,
-                pinned=True,
-                data=data,
-            )
-
-        failed = frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
-
-        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-        converted = [
-            content_version
-            for content_version in ("cv_a", "cv_b", "cv_c")
-            if any(
-                location.rendering == CANONICAL_FRAME_RENDERING
-                for location in reader.read_artifact_locations("spec_backfill", content_version)
-            )
-        ]
-    finally:
-        store.close()
-
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert failed == 1
-    assert converted == ["cv_a", "cv_c"]
-    assert [
-        line["content_version"]
-        for line in lines
-        if line["event"] == "datasets_frame1_backfill_failed"
-    ] == ["cv_b"]
-
-
-def test_backfill_skips_a_frame1_whose_decode_passes_the_job_budget_and_blocks_the_verify(
-    capsys,
-):
-    """A frame1 document whose decode (`pricing.frame1_decode_bytes`) passes the job's budget is
-    priced from its recorded size and left unread with an `ERROR` line, and the run converts
-    the rest. No read can serve that version, so the run and the verify both fail on it, and
-    the dry run counts it apart as `unconvertible`."""
-    store = FakeVersionRecordDatasetStore()
-    try:
-        artifact_store = LiveArtifactStore(
-            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-            inventory=LiveArtifactInventory(store=store),
-            client=FakeGCSClient(),
-        )
-        large = build_frame(
-            role_keys=("recipient",),
-            rows=[
-                {
-                    "stat_var": "dcid:MalariaGrantDisbursements",
-                    "recipient": recipient,
-                    "time_period": "2020",
-                    "value": 1.0,
-                    "unit": {"currency": "EUR", "prices": "constant", "base_year": 2024},
-                }
-                for recipient in ("country/KEN", "country/TGO", "country/UGA")
-            ],
-        )
-        for content_version, data in (
-            ("cv_a", None),
-            ("cv_large", _frame1_bytes(large)),
-            ("cv_c", None),
-        ):
-            _record_frame1_version(
-                store,
-                artifact_store,
-                content_version=content_version,
-                value=1.0,
-                pinned=True,
-                data=data,
-            )
-        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-        decodes = {
-            content_version: pricing.frame1_decode_bytes(location)
-            for content_version in ("cv_a", "cv_large", "cv_c")
-            for location in reader.read_artifact_locations("spec_backfill", content_version)
-            if location.tier == Tier.working
-        }
-        budget = max(decodes["cv_a"], decodes["cv_c"])
-        assert decodes["cv_large"] > budget
-        backfill = partial(
-            frame1_backfill.run_backfill_frame1,
-            store=store,
-            artifact_store=artifact_store,
-            budget_bytes=budget,
-        )
-        before = backfill(verify=True)
-        backfill(dry_run=True)
-        failed = backfill()
-        after = backfill(verify=True)
-        converted = [
-            content_version
-            for content_version in ("cv_a", "cv_large", "cv_c")
-            if any(
-                location.rendering == CANONICAL_FRAME_RENDERING
-                for location in reader.read_artifact_locations("spec_backfill", content_version)
-            )
-        ]
-    finally:
-        store.close()
-
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert (before, failed, after) == (3, 1, 1)
-    assert converted == ["cv_a", "cv_c"]
-    assert [
-        (line["content_version"], line["severity"], line["decode_bytes"], line["budget_bytes"])
-        for line in lines
-        if line["event"] == "datasets_frame1_backfill_unconvertible"
-    ] == [("cv_large", "ERROR", decodes["cv_large"], budget)] * 3
-    assert [
-        (line["versions"], line["unconvertible"])
-        for line in lines
-        if line["event"]
-        in ("datasets_frame1_backfill_verified", "datasets_frame1_backfill_planned")
-    ] == [(2, 1), (2, 1), (0, 1)]
-    (run,) = [line for line in lines if line["event"] == "datasets_frame1_backfilled"]
-    assert (run["converted"], run["unconvertible"], run["failed"]) == (2, 1, 0)
-    assert not [line for line in lines if line["event"] == "datasets_frame1_backfill_failed"]
-
-
-def test_backfill_converts_a_frame1_past_the_serving_cap_within_the_job_budget(capsys):
-    """A 60 MB frame1 document is past the serving decode cap and its decode passes the flat
-    charge, but fits the job's own one-holder ledger (`single_holder_bytes`), so the run
-    converts it and the verify passes. Whitespace pads the document, so its decode stays cheap
-    while its recorded size is the one priced."""
-    store = FakeVersionRecordDatasetStore()
-    try:
-        artifact_store = LiveArtifactStore(
-            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-            inventory=LiveArtifactInventory(store=store),
-            client=FakeGCSClient(),
-        )
-        document = _frame1_bytes(_frame(1.0))
-        _record_frame1_version(
-            store,
-            artifact_store,
-            content_version="cv_large",
-            value=1.0,
-            pinned=True,
-            data=document + b" " * (60_000_000 - len(document)),
-        )
-        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-        (location,) = [
-            location
-            for location in reader.read_artifact_locations("spec_backfill", "cv_large")
-            if location.tier == Tier.working
-        ]
-        settings = DatasetsBuildSettings.from_env()
-        assert location.size_bytes > settings.frame1_decode_max_bytes
-        assert pricing.frame1_decode_bytes(location) > settings.materialise_flat_charge_bytes
-        backfill = partial(
-            frame1_backfill.run_backfill_frame1, store=store, artifact_store=artifact_store
-        )
-        before = backfill(verify=True)
-        failed = backfill()
-        after = backfill(verify=True)
-        converted = any(
-            location.rendering == CANONICAL_FRAME_RENDERING
-            for location in reader.read_artifact_locations("spec_backfill", "cv_large")
-        )
-    finally:
-        store.close()
-
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert (before, failed, after) == (1, 0, 0)
-    assert converted
-    assert not [line for line in lines if line["event"] == "datasets_frame1_backfill_unconvertible"]
-
-
-def _frame1_bytes(frame) -> bytes:
-    sink = _Sink()
-    write_frame1((frame,), sink=sink)
-    return sink.data
-
-
-def _without(column: str) -> Callable[[dict[str, Any]], None]:
-    def drop(document: dict[str, Any]) -> None:
-        index = document["columns"].index(column)
-        del document["columns"][index]
-        for row in document["rows"]:
-            del row[index]
-
-    return drop
-
-
-def _first_unit_recipe(document: dict[str, Any]) -> None:
-    index = document["columns"].index("unit")
-    document["rows"][0][index] = {**document["rows"][0][index], "recipe": "r1"}
-
-
-@pytest.mark.parametrize(
-    "older",
-    [
-        pytest.param(_without("unit"), id="no-unit"),
-        pytest.param(_without("measurementMethod"), id="no-measurement-method"),
-        pytest.param(_without("status"), id="no-status"),
-        pytest.param(_first_unit_recipe, id="a-unit-recipe"),
-    ],
-)
-def test_backfill_converts_a_frame1_whose_own_frame1_differs(older, capsys):
-    """A frame1 document written before a column it may lack, or holding a unit recipe, reads
-    as a frame whose own frame1 differs from it, and converts to the canonical frame of that
-    frame, in that frame's `unit` layout."""
-    document = json.loads(_frame1_bytes(_frame(1.0)))
-    older(document)
-    data = json.dumps(document).encode()
-    store = FakeVersionRecordDatasetStore()
-    try:
-        artifact_store = LiveArtifactStore(
-            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
-            inventory=LiveArtifactInventory(store=store),
-            client=FakeGCSClient(),
-        )
-        _record_frame1_version(
-            store, artifact_store, content_version="cv_older", value=1.0, pinned=True, data=data
-        )
-
-        failed = frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
-
-        (frame,) = {
-            location.artifact_digest
-            for location in LiveSnapshotReader(
-                store=store, facts_stamp=EVERY_FACTS_ROW
-            ).read_artifact_locations("spec_backfill", "cv_older")
-            if location.rendering == CANONICAL_FRAME_RENDERING
-        }
-        converted = read_canonical_frame(
-            artifact_store.get(artifact_digest=frame, tier=Tier.pinned)
-        )
-    finally:
-        store.close()
-
-    assert failed == 0
-    assert converted == read_frame1(data)
-    assert _backfill_counts(capsys) == [(1, 0)]
-
-
 def test_a_share_taken_down_twice_is_logged_once_taken_down_and_once_not_found(capsys):
     store = LiveShareStore(store=FakePresentationStore())
     share = store.create_share(
@@ -1886,7 +643,10 @@ def test_take_down_share_refuses_an_id_that_is_not_a_share_id_before_opening_a_s
     )
 
 
-@pytest.mark.parametrize("task", ["render-ahead", "backfill-frame1", "backfill-frame-summed"])
+@pytest.mark.parametrize(
+    ("task", "output"),
+    [("render-ahead", None), ("diff-recipes", "--report"), ("record-recipe-golden", "--out")],
+)
 @pytest.mark.parametrize(
     ("env", "memory_limit", "refusal", "carried"),
     [
@@ -1911,6 +671,7 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
     tmp_path,
     capsys,
     task: str,
+    output: str | None,
     env: dict[str, str],
     memory_limit: int | None,
     refusal: type[Exception],
@@ -1926,7 +687,7 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
     limit.write_text("max\n" if memory_limit is None else f"{memory_limit}\n")
     monkeypatch.setattr(config_module, "CGROUP_MEMORY_LIMITS", (limit,))
     checked: list[Exception] = []
-    check = frame1_backfill.check_one_holder
+    check = job_budget.check_one_holder
 
     def recording(build: DatasetsBuildSettings, *, task: str) -> None:
         try:
@@ -1938,19 +699,16 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
     def unopened(*_args: object, **_kwargs: object) -> object:
         raise AssertionError("opened before the check")
 
-    monkeypatch.setattr(frame1_backfill, "check_one_holder", recording)
-    monkeypatch.setattr(frame_facts_backfills, "check_one_holder", recording)
+    monkeypatch.setattr(job_budget, "check_one_holder", recording)
     monkeypatch.setattr(render_ahead, "check_one_holder", recording)
-    monkeypatch.setattr(descriptions, "shared_pool", unopened)
     monkeypatch.setattr(restore, "shared_pool", unopened)
     monkeypatch.setattr(maintenance_references, "shared_pool", unopened)
     monkeypatch.setattr(render_ahead, "shared_pool", unopened)
     monkeypatch.setattr(upkeep, "shared_pool", unopened)
-    monkeypatch.setattr(descriptions, "get_release_service", unopened)
-    monkeypatch.setattr(frame_facts_backfills, "get_release_service", unopened)
     monkeypatch.setattr(render_ahead, "get_release_service", unopened)
 
-    assert maintenance.main([task]) == 1
+    argv = [task] if output is None else [task, output, str(tmp_path / "out")]
+    assert maintenance.main(argv) == 1
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(line["event"], line["severity"], line["task"]) for line in lines] == [

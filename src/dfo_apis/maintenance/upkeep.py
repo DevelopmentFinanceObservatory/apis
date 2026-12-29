@@ -21,7 +21,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
-from dfo_apis.datasets.admission.principals import ACCOUNT_LABEL_PATTERN
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
 from dfo_apis.datasets.execution.build_rule import V2_BUILD_RULE
 from dfo_apis.datasets.identities.dataset_ids import dataset_ids, stored_alike
@@ -187,7 +186,6 @@ from dfo_apis.stores.database.v2_versions import (
     registered_identity_version,
 )
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
-from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
@@ -203,7 +201,6 @@ from dfo_data_tools.platform.telemetry.job_output import (
     failure_text,
     failure_trace,
 )
-from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 from dfo_data_tools.release.serving.service import Release, get_release_service
 
 
@@ -4339,135 +4336,3 @@ def load_id_map_command(
         **outcome._asdict(),
     )
     return 1 if refused else 0
-
-
-LABELLED = "'^({})$'".format(
-    "|".join(
-        (
-            "secret-sha256:[0-9a-f]{16}",
-            ACCOUNT_LABEL_PATTERN,
-            *(
-                f"{prefix}[0-9a-f]{{{CALLER_KEY_DIGEST_LENGTH}}}"
-                for prefix in CALLER_KEY_PREFIXES.values()
-            ),
-        )
-    )
-)
-"""Every principal the pin door writes, as a POSIX pattern: a `Principal.label` or a caller key
-of any kind in `dfo_data_tools.platform.wire.caller.CALLER_KEY_PREFIXES` (an address's `ip:` key, a vouched
-account's `user:` value or a vouched `conversation:` value), so a new caller kind is left alone
-without an edit here. A pin principal it does not match is the raw secret the image before
-migration 0026 stored."""
-
-
-SETTLE_STATEMENTS: tuple[str, ...] = (
-    "LOCK TABLE datasets.artifact_reference IN SHARE ROW EXCLUSIVE MODE",
-    f"""UPDATE datasets.artifact_reference AS labelled
-SET created_at = LEAST(labelled.created_at, raw.created_at),
-    removed_at = CASE
-        WHEN labelled.removed_at IS NULL OR raw.removed_at IS NULL THEN NULL
-        ELSE GREATEST(labelled.removed_at, raw.removed_at)
-    END
-FROM datasets.artifact_reference AS raw
-WHERE raw.reference_kind = 'pin'
-  AND raw.principal !~ {LABELLED}
-  AND labelled.principal
-      = 'secret-sha256:' || left(encode(sha256(convert_to(raw.principal, 'UTF8')), 'hex'), 16)
-  AND labelled.artifact_digest = raw.artifact_digest
-  AND labelled.subject_id = raw.subject_id
-  AND labelled.content_version = raw.content_version
-  AND labelled.reference_kind = raw.reference_kind""",
-    f"""DELETE FROM datasets.artifact_reference AS raw
-USING datasets.artifact_reference AS labelled
-WHERE raw.reference_kind = 'pin'
-  AND raw.principal !~ {LABELLED}
-  AND labelled.principal
-      = 'secret-sha256:' || left(encode(sha256(convert_to(raw.principal, 'UTF8')), 'hex'), 16)
-  AND labelled.artifact_digest = raw.artifact_digest
-  AND labelled.subject_id = raw.subject_id
-  AND labelled.content_version = raw.content_version
-  AND labelled.reference_kind = raw.reference_kind""",
-    f"""UPDATE datasets.artifact_reference
-SET principal = 'secret-sha256:' || left(encode(sha256(convert_to(principal, 'UTF8')), 'hex'), 16)
-WHERE reference_kind = 'pin'
-  AND principal !~ {LABELLED}""",
-)
-"""The statements of `0026_artifact_reference_principal_label.sql`, which the migration
-explains, matching only a principal `LABELLED` does not, so caller keys and verified service-account
-labels survive settle. The lock queues pins until the transaction
-ends: a pin landing between
-the fold and the rewrite would otherwise make the rewrite collide with its row, or leave a raw
-row the count reports."""
-
-
-def run_settle(*, store: DatasetStore) -> int:
-    """Run `SETTLE_STATEMENTS` in one transaction, emit the pin references with a raw
-    secret, the version rows with no facts and the version rows whose output profile still
-    names the enrichment `kind`, at `ERROR` when any exists, and return their number."""
-    with store.transaction() as tx:
-        for statement in SETTLE_STATEMENTS:
-            tx.execute(statement)
-        factless = _count(
-            tx,
-            "SELECT count(*) AS count FROM datasets.version_record "
-            "WHERE prepared_at IS NULL AND input_content_versions IS NULL",
-        )
-        raw = _count(
-            tx,
-            "SELECT count(*) AS count FROM datasets.artifact_reference "
-            f"WHERE reference_kind = 'pin' AND principal !~ {LABELLED}",
-        )
-        legacy_party_kind = _count(
-            tx,
-            "SELECT count(*) AS count FROM datasets.version_record "
-            "WHERE output_profile -> 'enrichments' @> '[{\"field\": \"kind\"}]' "
-            "OR immutable_body -> 'output_profile' -> 'enrichments' "
-            '@> \'[{"field": "kind"}]\'',
-        )
-    unsettled = factless + raw + legacy_party_kind
-    emit(
-        "datasets_settled",
-        severity="ERROR" if unsettled else "INFO",
-        factless_versions=factless,
-        raw_pin_principals=raw,
-        legacy_party_kind_profiles=legacy_party_kind,
-    )
-    return unsettled
-
-
-def run_rewrite_warnings(*, store: DatasetStore) -> None:
-    """Rewrite the stored warnings in an old format (`warning_formats.rewrite_old_formats`) and
-    emit one `datasets_warnings_rewritten` line counting the rows its committed pages rewrote,
-    each page's count added once it has committed. When a page raises, the line is at `ERROR`
-    and counts only the committed pages, and the exception propagates."""
-    rewritten = 0
-    try:
-        for page in rewrite_old_formats(store):
-            rewritten += page
-    except Exception:
-        emit("datasets_warnings_rewritten", severity="ERROR", rewritten_warning_rows=rewritten)
-        raise
-    emit("datasets_warnings_rewritten", severity="INFO", rewritten_warning_rows=rewritten)
-
-
-def _count(tx: Transaction, sql: str) -> int:
-    row = tx.fetch_one(sql)
-    # `count(*)` without `GROUP BY` returns exactly one row.
-    assert row is not None
-    return int(cast(int, row["count"]))
-
-
-def settle() -> int:
-    try:
-        unsettled = run_settle(store=LiveDatasetStore(connections=shared_pool()))
-    finally:
-        close_shared_pool()
-    return 1 if unsettled else 0
-
-
-def rewrite_warnings() -> int:
-    try:
-        run_rewrite_warnings(store=LiveDatasetStore(connections=shared_pool()))
-    finally:
-        close_shared_pool()
-    return 0

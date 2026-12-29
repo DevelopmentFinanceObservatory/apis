@@ -69,7 +69,7 @@ from dfo_apis.datasets.versions.storage.version_store import (
 )
 from dfo_apis.datasets.wire.records.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.maintenance import frame1_backfill
+from dfo_apis.maintenance import job_budget
 from dfo_apis.maintenance.cli import (
     main,
 )
@@ -354,7 +354,7 @@ def test_a_frame1_document_is_read_within_the_job_budget(
     outcome: str,
 ) -> None:
     """A root or stored frame held as a frame1 document is bounded by the largest document
-    whose decode fits the job's budget (`maintenance._job_budget_bytes`), so one past the
+    whose decode fits the job's budget (`maintenance.job_budget.job_budget_bytes`), so one past the
     serving decode cap replays. One past the job's bound refuses before it is requested: the
     replay compares nothing and reports `over_job_budget`, which every run refuses alike, so
     it fails nothing and the line is at `WARNING`."""
@@ -362,7 +362,7 @@ def test_a_frame1_document_is_read_within_the_job_budget(
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
     _analysed(stores, _PER_PERSON)
-    budget = frame1_backfill.job_budget_bytes()
+    budget = job_budget.job_budget_bytes()
     bound = frame1_decode_fitting(budget)
     assert bound >= FRAME1_PAST_DECODE_CAP
     [(spec_id, content_version)] = upgrades.stored_recipe_pairs(stores.store)
@@ -573,9 +573,6 @@ def test_the_command_exits_non_zero_when_a_recipe_differs(
         return 1
 
     monkeypatch.setattr("dfo_apis.maintenance.upkeep.run_over_artifacts", run)
-    monkeypatch.setattr("dfo_apis.maintenance.descriptions.run_over_artifacts", run)
-    monkeypatch.setattr("dfo_apis.maintenance.frame1_backfill.run_over_artifacts", run)
-    monkeypatch.setattr("dfo_apis.maintenance.frame_facts_backfills.run_over_artifacts", run)
     monkeypatch.setattr("dfo_apis.maintenance.recipes.upgrades.run_over_artifacts", run)
     report = tmp_path / "diff.jsonl"
 

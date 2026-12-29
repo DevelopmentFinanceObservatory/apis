@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import random
-from dataclasses import replace
 from typing import NamedTuple
 
 import httpx
@@ -30,7 +29,6 @@ from dfo_data_tools.materialise.output.profile import (
     OutputProfile,
     compute_output_profile,
     measure_output_profile_from_chunks,
-    with_party_kind_coverage,
 )
 from dfo_data_tools.materialise.output.reshape import (
     Table,
@@ -786,65 +784,3 @@ def test_a_party_whose_kind_differs_by_dataset_is_covered_where_every_layout_fil
     [coverage] = [entry for entry in profile.enrichments if entry.field == "party_kind"]
     assert (coverage.covered, coverage.missing) == ((2, ()) if covered else (1, (("org/X", ""),)))
     assert every_layout_fills is covered
-
-
-@pytest.mark.parametrize(
-    "columns",
-    [
-        pytest.param(
-            ("stat_var", "financingProvider", "financingRecipient", "time_period", "provenance"),
-            id="with-provenance",
-        ),
-        pytest.param(
-            ("stat_var", "financingProvider", "financingRecipient", "time_period"),
-            id="without-provenance",
-        ),
-    ],
-)
-def test_a_recount_that_changes_nothing_keeps_every_entry_where_it_stands(
-    columns: tuple[str, ...],
-):
-    """A mint writes a profile's entries in the frame's column order, whatever order its role
-    columns are given in, here the reverse. Recounting `party_kind` over the same frame and
-    party rows returns the profile unchanged, entry order included, with or without a
-    `provenance` column, and writes entries a profile lacked in that order."""
-    party = PartyRow(
-        dcid="org/X",
-        kind="party",
-        published=((_D1, "origin"), (_D2, "destination")),
-        dataset_kinds=((_D2, "total"),),
-    )
-    other = PartyRow(dcid="org/Y", kind="party", published=((_D1, "destination"),))
-    parties = {"org/X": party, "org/Y": other}
-    cells = {
-        "stat_var": _STAT_VAR,
-        "financingProvider": "org/X",
-        "financingRecipient": "org/Y",
-        "time_period": "2015",
-        "provenance": _D1,
-    }
-    table = Table(
-        columns=(*columns, "value"),
-        rows=(
-            (*(cells[column] for column in columns), 1.0),
-            (*(cells[column] for column in columns), 2.0),
-        ),
-    )
-    profile = compute_output_profile(
-        table,
-        role_columns=("financingRecipient", "financingProvider"),
-        enrichment=EnrichmentLookup(FakeGraphReader()),
-        parties=parties,
-    )
-    assert [entry.column for entry in profile.enrichments if entry.field == "party_kind"] == [
-        "financingProvider",
-        "financingRecipient",
-    ]
-
-    without_kinds = replace(
-        profile,
-        enrichments=tuple(entry for entry in profile.enrichments if entry.field != "party_kind"),
-    )
-
-    for stored in (profile, without_kinds):
-        assert with_party_kind_coverage(stored, lambda: iter((table,)), parties=parties) == profile

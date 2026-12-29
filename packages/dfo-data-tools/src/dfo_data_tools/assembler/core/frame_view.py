@@ -81,8 +81,8 @@ def frame_continuation(*, manifest: Mapping[str, object]) -> Continuation | None
 
 def continuation_known(*, manifest: Mapping[str, object]) -> bool:
     """Whether `manifest` states its frame's continuation. A computed version recorded before
-    versions stored continuations has `continuations: null` until the backfill fills it.
-    its `frame_continuation` reads as none meanwhile, and a reader that caches the frame reads
+    versions stored continuations has `continuations: null`:
+    its `frame_continuation` reads as none, and a reader that caches the frame reads
     the version again until it is known."""
     return "trace" in manifest or manifest.get("continuations", ()) is not None
 

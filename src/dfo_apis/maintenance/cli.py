@@ -465,7 +465,7 @@ versions without the file by the copy they are read from, `written`, the count o
 `dry_run`. It exits 1 when a version is left under one of those four, for unreadable settings and
 for a run that raised. A `withdrawn` version and one that `expired` during the run fail nothing.
 `--dry-run` reads the canonical Parquet files and no graph, writes nothing and counts what a run
-would write. It reads the graph, release and catalogue settings `backfill-warnings` reads and the
+would write. It reads the graph, release and catalogue settings a build reads and the
 two buckets.
 
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
@@ -565,311 +565,6 @@ the rest still run, and the task exits 1. It reads
 the runtime database settings, `DATASETS_SDMX_BASE_URL`, `UN_GRAPH_BASE_URL` and
 `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the API's settings.
 
-`backfill-frame1 [--dry-run | --verify]` runs once per environment, before the serving frame1
-decode cap (`DATASETS_FRAME1_DECODE_MAX_BYTES`) takes effect there. It selects every version with
-a frame1 copy that no canonical copy outlives (`_exposed_frame1`): a pinned copy with no pinned
-canonical copy, or a working copy, within retention or past it with its object still in the
-bucket, with no pinned canonical copy and no working one stored at or after it. A read prefers a
-canonical frame only while one serves, so each such copy would serve its frame1 document, and
-meet the cap, once the canonical copies beside it expire. A version whose frame Presentation's
-card load reads as a frame1 document but would refuse as a canonical frame, one of more than
-250,000 rows (`dfo_apis.presentation.frames.admission.frame_refusal`), is left unconverted with one
-`WARNING` `datasets_frame1_backfill_unpresentable` line, judged on the rows its record states or,
-for a version stating none, the rows its document has, since the card load prefers a
-canonical copy and would stop drawing the card. For each other version it reads the frame
-from the most durable such copy (`store_errors.read_stored_frame`), stores it as the canonical
-frame, checks the stored frame reads back as the same frame, and copies it to the pinned tier
-when that copy is pinned, or renews a working canonical copy stored before it. In one
-transaction it links the canonical frame under `render.CANONICAL_FRAME_RENDERING`, copies every
-`artifact_reference` row linked to the frame1 file under the version to it, so the sweep counts the
-canonical frame referenced exactly as the frame1 was, and records the frame's hash as the
-version's `frame_sha256` when it has none. It prices each document's decode from its
-recorded size before it reads it, against the job's one-holder ledger
-(`DatasetsBuildSettings.single_holder_bytes`, 3,341 MiB at the defaults), so it converts the
-documents past the serving cap that the cap exists to retire, and leaves one past that budget
-unread as `unconvertible`. It then records the frame hash of every other
-version recording none whose canonical frame a read could serve, such as one an earlier run
-converted, reading the frame only when its Parquet footer counts no more rows than a decode
-within the same budget has (`_job_decode_rows`). Last it records the
-statistical variables of every version whose trace counts no observations, whose statistical variables no read recorded,
-and whose stored frame a read could serve, reading that frame's `stat_var` column within the
-same row bound (`analysis_roots.frame_stat_vars`), so an analysis read takes them from records
-and never reads the frame for them. It skips every version `--verify` lists as unhashable or
-unreadable, below, with the same `WARNING` line, since no run changes them. Each version commits
-independently, so a run cut short resumes where it stopped, and a second run finds nothing to do.
-It writes one `datasets_frame1_backfill_failed` line, with `step` `convert`, `hash` or
-`stat_vars`, per version it cannot convert, hash or record and one `datasets_frame1_backfilled`
-line with the converted, unconvertible, unpresentable, hashed, statistical variables recorded, unhashable,
-statistical variables unreadable and failed counts, exits 1 when any version failed or is unconvertible, so exits 0 whenever the verify
-would pass, and reads the settings `sweep` reads and the Datasets build settings.
-`--dry-run` changes nothing and writes one `datasets_frame1_backfill_planned` line with the count
-of the versions it would convert, in all and per exposure (`pinned`, `working`, `aged`), the
-total, median, 90th-percentile and largest size of their frame1 copies, the count of those it
-would leave unpresentable (`unpresentable`), the count of the others it would hash (`hashless`) and would leave unread as unhashable (`unhashable`), and of
-the versions whose statistical variables it would read and record (`stat_vars_unrecorded`) and would leave
-unread (`stat_vars_unreadable`), each as the verify counts it. `--verify` changes nothing, writes one `ERROR`
-`datasets_frame1_backfill_unconverted`, `datasets_frame1_backfill_hashless` or
-`datasets_frame1_backfill_stat_vars_unrecorded` line per version still selected that a run can
-convert, hash or record, one `ERROR` `datasets_frame1_backfill_unconvertible` line per version
-whose decode passes the job's budget, which no read can serve and which is repaired by hand,
-one `WARNING` `datasets_frame1_backfill_unpresentable` line per version a run leaves
-unconverted for the card load, one `WARNING` `datasets_frame1_backfill_unhashable` or
-`datasets_frame1_backfill_stat_vars_unreadable` line per version a run cannot hash or record,
-because no stored copy a read could serve has its object in its bucket (`object_missing`) or its
-record states more rows than the decode budget permits (`past_decode_bound`), and one
-`datasets_frame1_backfill_verified` line with the same counts, `unpresentable`, `unhashable`
-and `stat_vars_unreadable`, and exits 1 when any version a run can convert, hash or record remains,
-or any is unconvertible.
-
-`settle` runs on every deploy, after the services move to the new image. Between the migration
-job and the service move the previous image can still write a pin reference with the raw
-shared secret, so `settle` repeats the statements of migration 0026 that turn the secret into
-its label (`SETTLE_STATEMENTS`). Each touches only a pin principal that is neither a label nor
-an open caller's `ip:`, `user:` or `conversation:` key, so a repeat run changes nothing, and the
-table lock blocks concurrent pins until the transaction finishes. It runs the statements in one transaction, then writes one
-`datasets_settled` line counting the pin references still with a raw secret, the version rows with no facts, and
-the version rows whose output profile, in the column or the body, still names the party-kind
-enrichment `kind`. Insert triggers repair the previous image's version rows, also for a request
-an old revision finishes after this task: migration 0030's fills the facts of a row written with
-only `immutable_body`, and migration 0033's renames the enrichment `party_kind`. The facts count
-is therefore above 0 only for a row whose body has neither `prepared_at` nor
-`input_content_versions`, which `settle` leaves as it is, and the enrichment count only when
-0033's trigger is missing. When any count is above 0 the line has `ERROR` severity and the task
-exits 1. It reads only the runtime database settings.
-
-`rewrite-warnings` runs on every deploy run whose target image serves, after `settle`. It
-rewrites the stored warnings that name refs in an old format
-(`dfo_apis.stores.dataset_records.warning_formats.rewrite_old_formats`), in the column and the body, each from its
-value. It scans `datasets.version_record` on every run, a page of rows per transaction, so
-a failure keeps the pages committed before it, and the next run, which scans from the start,
-finds only the rows still with an old format. It leaves the member sentences, which
-`backfill-warnings` rewrites, and any list the rewrite cannot parse, which stays as stored. It
-writes one `datasets_warnings_rewritten` line once its last page has committed, counting the
-rows it rewrote (`rewritten_warning_rows`), which does not set any exit code; the rows still with an
-old format are counted by `backfill-warnings`, which runs after it (`legacy_warning_refs`).
-When a page fails, the line is at `ERROR` with the rows its committed pages rewrote, and the
-task fails. It reads only the runtime database settings.
-
-`backfill-descriptions` runs on every deploy, after the services move and the code index they
-run is recorded. It first fills the `continuations` of every published frame's version row
-with none, recorded before versions stored them or by the previous image until the services
-move, oldest first, as a publish derives them (`run_backfill_continuations`), with one
-`datasets_continuations_backfill_failed` `ERROR` line per version it cannot fill, tried again on
-the next run, and one `datasets_continuations_backfilled` line counting the versions filled,
-failed and left for the next run. It then writes a description record
-with basis `backfill` for every dataset and frame version row that has none: those made before
-records existed, those the previous image writes until the services move, and those whose
-stored record, of this image's schema version or an earlier one, fails validation, which it
-replaces (`description_store.insert_description`). Collection versions are skipped, since a
-record names only a `spec_` or `ops_` version. Versions recorded last come first, so the previous image's versions, whose artefacts every tier still has, are
-described before older ones that may fail for want of them. It reads each
-version's stored facts, its observation-group statistics artefact while a tier has it, else its body's
-inline statistics, an `ops_` version's stored frame, and the image's code index
-(`dfo_data_tools.indexes.code_index.model.shared.get_index`). Status counts come from the statistics through the fold a mint
-uses, and a version's period count is unknown without a known grain. An `ops_` version whose
-frame no tier has gets a record whose observation-group facts are unknown. Each record is inserted with
-`ON CONFLICT DO NOTHING`, so a valid record a mint or publish wrote first stands and a second
-run writes nothing. Versions that collapse no other come first, so a multi-contributor collapse is
-derived from its base version's record (`backfill_record`), and from none when its base has
-no record. A stored warning code whose fact cannot be stated, a `withheld_by_registry` or
-`un_system_unavailable` warning with no `unserved_entities` or a `withheld_by_registry`
-one including no `withheld_members`, or a choice,
-conversion gap or projection the trace has no step for, is left out of the record, which
-serves its steps as a gap when the code was a step, with one
-`datasets_description_backfill_warning_unstated` line naming the version and code. A version it
-cannot backfill is skipped with one `ERROR` line `datasets_description_backfill_failed` naming
-it, with the traceback and saying whether the failure was transient, and is tried again on
-the next run (`run_backfill_descriptions` gives the rule). It starts no version once
-`BACKFILL_DESCRIPTIONS_BUDGET` has passed, so the run ends before the Job's timeout and the next
-run continues from the versions still without a record. The run ends with one
-`datasets_descriptions_backfilled` line counting the versions written, failed permanently,
-failed transiently and left for the next run. It exits 1 when the store is unreachable, or when
-it read no version and at least one failed for a cause a retry clears (`_clears_on_retry`).
-It reads the settings `sweep` reads.
-
-`backfill-warnings [--dry-run]` runs on every deploy run whose target image serves, after
-`rewrite-warnings`. It rewrites each stored
-`coverage_below_scope` member sentence that names members by ref into the counts and member
-fields a mint writes, in the `warnings` column and in `immutable_body`, each from its stored
-value, reading each row's members from the graph (`warning_backfill`), one row per transaction,
-starting none once `BACKFILL_DESCRIPTIONS_BUDGET` has passed. It writes one
-`datasets_warning_backfill_failed` line per row it leaves, at `ERROR` when a later run can get
-past the failure and at `WARNING` when the row is refused for good, and one
-`datasets_warnings_backfilled` line with the counts and the version rows still with a
-warning in any old format (`legacy_warning_refs`). It stops at a store outage
-(`_clears_on_retry`), and exits 1 when a row failed transiently, lost the compare, was left or
-failed with a defect, which the next run selects again until the code is fixed.
-A row refused for good is refused again on every run from what it stores, so it is reported each
-time and does not set any exit code, as `legacy_warning_refs` does. A count of those rows that fails or
-runs past five sixths of the store's socket bound, 25 s by default, leaves `legacy_warning_refs`
-null, puts the line at `ERROR` with `count_error`, and does not set any exit code, since the rows are
-already written. `--dry-run` writes nothing, adds one `datasets_warning_backfill_row` line per
-row, and compares its split with the stored one on rows a mint already split. When no row
-matches it opens no release and builds no client. It reads the runtime database settings,
-`DatasetsSettings`, `DATASETS_GRAPH_TOKEN`, `DATASETS_SDMX_TIMEOUT_SECONDS`, the served graph
-release and `ORIGIN_CATALOGUE_URI`.
-
-`backfill-frame-summed` runs by hand once the deploy that applies migration 0038 has moved the
-services to the new image, since the previous image records derived rows without `frame_summed`
-until then. A later run is safe and fills any row the previous image wrote after an earlier one.
-It fills `frame_summed` on each derived version row recorded without it whose record cannot say
-what its frame has (`recorded_rendering.own_frame_mode`): a party-totals cut minted with a
-groupby, which otherwise renders from its base frame alone. It reads the base version's stored
-frame from any tier with its bytes, cuts it as the version's trace recorded
-(`party_totals_left_out`, an entry without a `provenance` cutting its parties from the rows of
-every dataset, `PartyTotalsCut.of_trace_entries`) and hashes the cut frame. A frame matches the version's recorded frame when its hash
-equals the version's `frame_sha256`, or when the version minted from that hash
-(`mint_version_from_digest`) is the row's `content_version`, which a derived version mints from
-its frame hash alone, so a row recorded before versions stored the hash matches too. A match with the cut frame sets `frame_summed` false. Otherwise it collapses the cut frame by
-each groupby the version's files record, under the served graph release's code index, and a
-match with the collapsed frame sets it true. A row whose base frame no tier has, or which
-neither frame matches, as after a code index change, stays NULL. Rows are read
-`FRAME_SUMMED_PAGE` at a time, and the update matches rows with `frame_summed IS NULL`, so no
-run changes a value already set. It writes one `datasets_frame_summed_backfill_failed` `ERROR`
-line per version that fails and one `datasets_frame_summed_backfilled` line counting each
-`FrameSummedOutcome` and the failures, exits 1 when any version failed, and reads the settings
-`sweep` reads. No deploy runs it, since a row that stays NULL would be read and cut again on
-every deploy.
-
-`backfill-party-kind-coverage [--dry-run]` runs by hand once per environment after the services
-move to an image whose output profile counts a party in `party_kind` coverage where every
-layout fills its cells (`dfo_data_tools.materialise.output.profile`), with `--dry-run` first. A profile minted before
-counted a party read for no dataset and on any axis, so the options document can misstate a
-party column's kind coverage. For each version row with an output profile it reads the
-version's stored frame from any tier with its bytes and counts each role column's
-`party_kind` coverage again with the mint's fold under the served graph release's code index
-(`profile.with_party_kind_coverage`). A row whose count differs gets the new count in its
-`output_profile` column and in the `output_profile` of its `immutable_body`, written under the
-version's link lock (`version_store.lock_version_links`) and only over the profile it was
-counted from. The body's other keys and every other entry keep their place and value, and a new
-entry takes its place by the profile's role columns. A missing ref is named by a label the
-profile already lists, since the task reads no graph. A row whose frame no tier has stays as
-it is. A second run changes nothing. It writes one `datasets_party_kind_backfill_failed`
-`ERROR` line per version that fails and one `datasets_party_kind_backfilled` line counting each
-`PartyKindOutcome`, the failures and whether it was a dry run, exits 1 when any version failed,
-and reads the settings `sweep` reads. `--dry-run` reads and counts but writes nothing.
-
-`backfill-reporters-combined [--dry-run]` runs by hand once per environment after the services
-move to an image whose mint stores `reporters_combined`, with `--dry-run` first, and again after
-a release that changes which datasets are declared `members_report_overlapping_accounts`. A
-version minted before then states no `reporters_combined` warning, and a read serves the
-warnings a version stores, so until the task runs its manifest and description state none. It
-selects each raw version row whose warnings have `reporters_combined`, to count again under the
-current policy, or no reporter warning and whose stored output profile counts two or more
-`reporting_organisation` cells (`ColumnProfile.distinct`, which counts a null cell as a value),
-so most rows are passed over with no read. A row with `reporters_summed` is never selected. Its verdict is the count of the
-members of the served graph release's overlap policy that the `reporting_organisation` column of
-its stored frame names, read for that column alone from any tier with its bytes
-(`store_errors.stored_frame_distinct`), by the rule a mint counts by
-(`reporter_counts.FramedReporters`, `named_reporters`). A party-totals cut folds nothing and
-keeps every reporter cell, so a derived version recorded as one is counted as a raw version is.
-A version recorded as a collapse (`frame_summed`) is never selected, and one recorded without
-`frame_summed` whose record indicates it is a collapse, or cannot say, is left with no frame read and
-counted under `derived_left`: a collapse's stored frame nulls the reporter cell of a total
-adding two reporters, so it cannot give the verdict its mint stores, and a collapse whose stored
-warnings have no reporter verdict states none until it is minted again. A row whose verdict
-differs from its reporter warning gets the verdict in its place, added, restated or removed, in
-its `warnings` column and in the `warnings` of its `immutable_body`, each written only over the
-value it was read with, a NULL column read as no warning. A row whose frame no tier has, or
-whose decode passes the job's one-holder ledger (`_job_budget_bytes`), judged on its recorded
-rows, else its stored size before the fetch and its Parquet row count after it, or its frame1
-document's size, before any cell is decoded, is left as it is with one `WARNING`
-`datasets_reporters_combined_backfill_left` line naming the outcome. A row written states its
-verdict, so a second run changes nothing. It writes one `datasets_reporters_combined_backfill_row`
-line per row it changes, one `datasets_reporters_combined_backfill_failed` `ERROR` line per
-version that fails, and one `datasets_reporters_combined_backfilled` line counting each
-`ReportersCombinedOutcome`, `derived_left` among them, the failures and whether it was a dry
-run, exits 1 when any version failed, and reads the settings `sweep` reads and the Datasets
-build settings. `--dry-run` reads and counts but writes nothing. Run it as
-`backfill-within-sets` is run below, with `--args=backfill-reporters-combined,--dry-run` and then
-`--args=backfill-reporters-combined`, dev first.
-
-`backfill-within-sets [--apply]` runs by hand once per environment, after a deploy of this
-image has run `backfill-descriptions`. A record written before `DimensionFacts.within_set` treats a dimension restricted
-to a set as open, so its title leaves the set out ("Gross ODA" where a fresh mint says "Gross ODA for
-health and education"), and a computed version naming it as an input reads "X as a share of X".
-The task selects every `spec_` record whose stored definition binds a slot to a set of two or
-more codes while the record's dimension of that slot has neither `within` nor `within_set`
-(`run_backfill_within_sets`), and writes one `datasets_within_set_backfill_planned` line per
-record with its old and new titles and one `datasets_within_sets_backfilled` line with the
-counts. Without `--apply` it writes nothing to the store. With it each line is
-`datasets_within_set_backfill_filled` and the set is filled through `fill_late_fields` with
-basis `backfill`, so a second run selects nothing. Titles and computed versions' descriptions
-are composed on read, so they change once the record does. A card revision keeps the
-description it was issued with. A Presentation instance that cached the frame keeps the old
-record until it restarts. It exits 1 when any record failed, and reads the runtime database
-settings and the served graph release's code index, as `backfill-descriptions` does.
-
-To run it, execute the environment's maintenance job as the deploy workflow does, with the
-`JOB_DATASETS_MAINTENANCE`, `REGION` and `PROJECT_ID` variables of the repository's `dev` or
-production GitHub environment (`northamerica-northeast1` and `dev-fin-observatory` in dev,
-`europe-west1` in production), once the job runs this image. The dry run:
-
-    gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" \
-      --project="$PROJECT_ID" --args=backfill-within-sets --wait
-
-then read the `datasets_within_set_backfill_planned` lines in the execution's logs. The apply
-is the same command with `--args=backfill-within-sets,--apply`, and a dry run after it reports
-`selected=0`. Run dev first and compare its titles before prod.
-
-`remint-card-descriptions [--apply]` runs by hand once per environment, after
-`backfill-within-sets --apply` and a restart of the Presentation service. A card revision stores
-the description it was issued with, so a card drawn from a record that lacked its set keeps the
-old words: a title without the set, and "X as a share of X" in the `sources` labels, `cite.text`
-and step text of a card drawn from a computed version over such a record. A Presentation
-instance that cached a frame before the fill keeps composing new cards from the old record
-until it restarts. The task selects each component whose head revision includes a description
-and whose frame's version record, or one of the input records a computed version's record
-names (`frame_store.input_versions`), has a set the backfill filled
-(`DimensionFacts.within_set`, basis `backfill`), as `run_remint_card_descriptions` reads it. It reads no
-time, so a card written from a cached record after the fill is selected too. It revises each
-through the write path an owner's revise takes, with an empty patch and no write token
-(`dfo_data_tools.assembler.pipeline.write.remint_component`), so the description is composed again from today's
-records by the one description builder. A card already worded from today's records comes out
-unchanged in everything a reader sees and writes nothing (`presentation_card_remint_unchanged`).
-Without `--apply` each revision is minted in the write transaction and not appended, and each
-card that would change gets one `presentation_card_remint_planned` line with its component id,
-head revision, old and new `title`, `cite.text` and `about.measure.label`, and `changed`, the
-payload members the revision changes (`dfo_data_tools.assembler.pipeline.write.changed_members`). An empty
-`changed` means the payload is equal and the revision changes the stored intent or the observation-group
-coordinates. With `--apply`
-each line is `presentation_card_reminted` and names the new revision. A card in a composition
-moves the composition's head with it, as any revise does. Older revisions keep their
-descriptions, and a snapshot share keeps the frozen copy it took. A card whose v2 component is
-withdrawn, as a takedown leaves it, is skipped (`presentation_card_remint_skipped`). One
-`presentation_card_descriptions_reminted` line includes the counts, and the task exits 1 when
-any card failed.
-
-It reads both stores' runtime database settings, the served graph release and the origin
-catalogue, and loads each selected card's frame as the Presentation service does
-(`dfo_apis.presentation.reads.live.build_live_frame_store`), so it also needs the service's
-`DATASETS_GRAPH_BASE_URL`, `DATASETS_SDMX_BASE_URL` and `ORIGIN_CATALOGUE_URI`, which the job
-does not set. To run it:
-
-1. Apply `backfill-within-sets`, then restart the Presentation service, so no instance composes
-   from a record cached before the fill.
-2. Run the dry run, passing the three settings with the values the apis service includes:
-
-       gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" \
-         --project="$PROJECT_ID" --args=remint-card-descriptions --wait \
-         --update-env-vars="DATASETS_GRAPH_BASE_URL=$GRAPH,DATASETS_SDMX_BASE_URL=$SDMX,ORIGIN_CATALOGUE_URI=$CATALOGUE"
-
-   and read the `presentation_card_remint_planned` lines.
-3. Apply with the same command and `--args=remint-card-descriptions,--apply`.
-4. Run the dry run again. It succeeds with `revised=0`. `selected` stays above zero,
-   since every card over a filled record is selected and the revised ones are now no-ops.
-
-Run dev first and compare its lines before prod.
-
-`remint-card-descriptions --all [--apply]` selects every component whose head revision includes
-a description, reading no record. Run it after a release that raises
-`dfo_data_tools.description.words.vocabulary.COMPOSER_VERSION`, since a stored revision keeps the words it was issued
-with until it is revised: once the new image serves the Presentation service, run steps 2 to 4
-with `--args=remint-card-descriptions,--all` and then `--args=remint-card-descriptions,--all,--apply`.
-A card the change leaves as it was writes nothing, so the second dry run reports `revised=0`
-with `selected` equal to the number of described cards. Without `--all` the task keeps the
-backfill selection above.
-
 `diff-recipes --report PATH` runs by hand against an environment to check the analysis runner
 against its stored frames. It computes every recipe in `datasets.frame_recipe` again on its root versions through
 the analysis runner (`recipe_replay.replay_recipe`) and compares the result frame's `cv_` and
@@ -877,7 +572,7 @@ output digest with the stored frame's. It writes nothing to any store: roots are
 their version already has the frame or file (`recipe_replay.StoredRootSource`), nothing renders,
 and nothing is published, pinned or recorded. Each recipe's stored frame, roots and computed
 frame are read inside one reservation of the job's budget, the one-holder ledger it sizes from
-its instance (`_job_budget_bytes`, `DatasetsBuildSettings.single_holder_bytes`, 3,341 MiB
+its instance (`job_budget.job_budget_bytes`, `DatasetsBuildSettings.single_holder_bytes`, 3,341 MiB
 at the defaults), through `_frame_permit`, and `record-recipe-golden` reads each case inside
 one too. The task uses a separate ledger that admits one holder, and the task replays one recipe
 at a time, so the reservation never waits: the task has one recipe's frames at a time
@@ -1274,10 +969,8 @@ where the worker's rendering settings are set: `DFO_PUBLIC_SITE_URL` and
 and the worker's 6 GiB.
 
 Each task builds only what it uses from the environment the Job sets, so none reads a setting
-of the API surfaces, such as `DFO_PUBLIC_SITE_URL`. `remint-card-descriptions` and
-`render-ahead` are the exceptions: the first loads frames as the Presentation service does, and
-its execution passes the service's graph and catalogue settings, and the second renders as the
-worker does.
+of the API surfaces, such as `DFO_PUBLIC_SITE_URL`. `render-ahead` is
+the exception: it renders as the worker does.
 """
 
 from __future__ import annotations
@@ -1294,19 +987,7 @@ from dfo_apis.datasets.serving.builds.takedown import API_VERSION, TAKEDOWN_TIME
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
 from dfo_apis.maintenance.cited_gate import AcceptEntry, cited_frames_gate_command
 from dfo_apis.maintenance.definition_repair import repair_definition_rows_command
-from dfo_apis.maintenance.descriptions import (
-    backfill_descriptions,
-    backfill_warnings,
-    backfill_within_sets,
-    remint_card_descriptions,
-)
 from dfo_apis.maintenance.excluded_versions import list_excluded_versions_command
-from dfo_apis.maintenance.frame1_backfill import backfill_frame1
-from dfo_apis.maintenance.frame_facts_backfills import (
-    backfill_frame_summed,
-    backfill_party_kind_coverage,
-    backfill_reporters_combined,
-)
 from dfo_apis.maintenance.identity_snapshot import collect_identity_references_command
 from dfo_apis.maintenance.mark_stale import mark_stale_command
 from dfo_apis.maintenance.named_files import write_names_command
@@ -1343,8 +1024,6 @@ from dfo_apis.maintenance.upkeep import (
     purge_memo,
     recover_command,
     refresh_live_components_command,
-    rewrite_warnings,
-    settle,
     sweep_command,
     sweep_copy_claims_command,
     takedown_command,
@@ -1789,64 +1468,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     names.add_argument("--dry-run", action="store_true")
     names.set_defaults(run=write_names_command)
-    frame1 = tasks.add_parser(
-        "backfill-frame1",
-        help="link a canonical frame for every version a frame1 copy could serve once its "
-        "canonical copies expire",
-    )
-    frame1_mode = frame1.add_mutually_exclusive_group()
-    frame1_mode.add_argument("--dry-run", action="store_true")
-    frame1_mode.add_argument("--verify", action="store_true")
-    frame1.set_defaults(run=backfill_frame1)
-    tasks.add_parser(
-        "settle", help="label raw pin principals and count version rows holding no facts"
-    ).set_defaults(run=settle)
-    tasks.add_parser(
-        "rewrite-warnings",
-        help="rewrite stored warnings in an old format",
-    ).set_defaults(run=rewrite_warnings)
-    tasks.add_parser(
-        "backfill-descriptions",
-        help="write a description record for every version made before records existed",
-    ).set_defaults(run=backfill_descriptions)
-    warnings = tasks.add_parser(
-        "backfill-warnings",
-        help="rewrite stored member sentences into the counts and fields a mint writes",
-    )
-    warnings.add_argument("--dry-run", action="store_true")
-    warnings.set_defaults(run=backfill_warnings)
-    within_sets = tasks.add_parser(
-        "backfill-within-sets",
-        help="list, or with --apply fill, the sets records made before sets were recorded lack",
-    )
-    within_sets.add_argument("--apply", action="store_true")
-    within_sets.set_defaults(run=backfill_within_sets)
-    remint = tasks.add_parser(
-        "remint-card-descriptions",
-        help=(
-            "list, or with --apply revise, the cards described before backfill-within-sets, "
-            "or with --all every described card"
-        ),
-    )
-    remint.add_argument("--apply", action="store_true")
-    remint.add_argument("--all", action="store_true", dest="every")
-    remint.set_defaults(run=remint_card_descriptions)
-    tasks.add_parser(
-        "backfill-frame-summed",
-        help="record whether each derived version recorded without it stores its collapse",
-    ).set_defaults(run=backfill_frame_summed)
-    party_kind = tasks.add_parser(
-        "backfill-party-kind-coverage",
-        help="count each output profile's party_kind coverage again for each row's dataset",
-    )
-    party_kind.add_argument("--dry-run", action="store_true")
-    party_kind.set_defaults(run=backfill_party_kind_coverage)
-    reporters = tasks.add_parser(
-        "backfill-reporters-combined",
-        help="warn reporters_combined on each version recorded before versions counted reporters",
-    )
-    reporters.add_argument("--dry-run", action="store_true")
-    reporters.set_defaults(run=backfill_reporters_combined)
     diff = tasks.add_parser(
         "diff-recipes",
         help="compute every stored recipe again on its own roots and compare its output",

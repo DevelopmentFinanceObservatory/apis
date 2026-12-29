@@ -13,7 +13,6 @@ from dfo_apis.datasets.render.recorded_rendering import (
     RenderingNotRecorded,
     ServingFrame,
     StoredRendering,
-    derived_version_sums,
     recorded_mintings,
     records_plain_file,
     rendering_of,
@@ -76,23 +75,6 @@ def test_a_code_selection_is_a_minting_of_its_own_and_an_absent_one_records_as_b
     assert mintings[1].groupby is not None
     assert mintings[1].groupby.codes == {"recipient": ["A", "B"]}
     assert _GROUPBY.model_dump(mode="json") == {"by": ["recipient"], "op": "sum", "levels": None}
-
-
-@pytest.mark.parametrize(
-    ("trace", "renderings", "sums"),
-    [
-        ({}, [_SUMMED], True),
-        ({"party_totals_left_out": [{"role": "recipient", "entities": ["X"]}]}, [_CUT], False),
-        (
-            {"party_totals_left_out": [{"role": "recipient", "entities": ["X"]}]},
-            [_CUT_AND_SUMMED],
-            True,
-        ),
-    ],
-    ids=["collapse", "cut", "collapse-of-a-cut"],
-)
-def test_a_derived_version_sums_unless_it_is_a_cut_alone(trace, renderings, sums):
-    assert derived_version_sums(trace, renderings) is sums
 
 
 _PLAIN = {"format": "csv", "bundle": False}

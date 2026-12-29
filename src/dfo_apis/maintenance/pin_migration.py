@@ -63,7 +63,7 @@ party-totals cut, which the pinned map cannot place), a version with no manifest
 revoked version, an old id with no `spec_v1` mapping and no identity version 2 registration,
 a pin whose holders are all gone (no `presentation.component` row) or that has none, a
 canonical frame missing from the pinned bucket or with other bytes than its digest, a
-pinned frame1 document with no canonical frame (`backfill-frame1` converts it), rows that do
+pinned frame1 document with no canonical frame, rows that do
 not mint the old `cv_` or do not read as a canonical frame, a map row of the pair naming
 another target, an object under a kept file's name with other bytes, a version another keep is
 copying (`keep_in_flight`), and a keep that failed. A pin of a withdrawn kept `cv_` is counted and skipped as `withdrawn` with

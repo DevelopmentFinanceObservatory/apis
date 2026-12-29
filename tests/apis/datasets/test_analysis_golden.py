@@ -14,7 +14,7 @@ from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
 from dfo_apis.datasets.analysis.runner.answers import run_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_apis.datasets.runtime.config import frame1_decode_fitting
-from dfo_apis.maintenance.frame1_backfill import job_budget_bytes
+from dfo_apis.maintenance.job_budget import job_budget_bytes
 from dfo_apis.maintenance.recipes.golden import cases, recorded_facts, replay_case
 from dfo_apis.maintenance.recipes.replay import StoredRootSource
 from dfo_apis.maintenance.recipes.upgrades import run_record_recipe_golden
@@ -112,7 +112,7 @@ def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A root stored as a frame1 document recorded one byte past the largest document whose
-    decode fits the job's budget (`maintenance._job_budget_bytes`) is past the decode bound,
+    decode fits the job's budget (`maintenance.job_budget.job_budget_bytes`) is past the decode bound,
     and the recording locates every root before it reads one, so the case is skipped with its
     document never requested."""
     stores = Stores()

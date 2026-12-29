@@ -33,7 +33,7 @@ from dfo_data_tools.platform.vocabulary import roles
 logger = logging.getLogger(__name__)
 
 # Logs a description record that could not be built, with the version's id and content version.
-# The version is stored without a record, which `backfill-descriptions` fills once fixed.
+# The version is stored without a record.
 DESCRIPTION_BUILD_FAILED_MARKER = "description_record_build_failed"
 
 # The entry point a materialisation ran through, recorded on its `MaterialisationRecord` and

@@ -45,7 +45,7 @@ from dfo_apis.datasets.serving.reads.stored_reads import (
 )
 from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined
-from dfo_apis.maintenance.frame1_backfill import job_budget_bytes
+from dfo_apis.maintenance.job_budget import job_budget_bytes
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_apis.stores.specs.reader import LiveSpecReader

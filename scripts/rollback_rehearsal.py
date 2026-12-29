@@ -174,7 +174,7 @@ ROLES = {
 """The stores' roles, and whether each logs in."""
 
 
-MAINTENANCE_TASKS = ("settle", "age-operations", "recover", "rewrite-warnings", "backfill-warnings")
+MAINTENANCE_TASKS = ("age-operations", "recover")
 """The maintenance tasks a rollback runs, of which leg 5 runs those the previous tree has."""
 TASK_ERROR = re.compile(
     r'"severity": "(ERROR|CRITICAL)"|datasets_(memo_cleanup|maintenance)_failed'

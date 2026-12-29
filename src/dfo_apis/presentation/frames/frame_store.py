@@ -62,9 +62,8 @@ later do not change it. A computed version published without steps stores the co
 lineage gives, and the publish that fills its steps replaces them with those its retrieved
 versions give; its record has `steps: null` until then, so a cached frame of it is read again
 at most once per `RECHECK`, and a load that finds the stored continuations changed computes the
-structural view again. A computed version published before continuation storage marks them unknown (`continuations: null`, `dfo_data_tools.assembler.core.frame_view.continuation_known`) until the
-`backfill-descriptions` task fills them; it loads ungrouped meanwhile, and its cached frame is not
-final, so it is read again at most once per `RECHECK` and groups once the backfill lands.
+structural view again. A computed version published before continuation storage marks them unknown (`continuations: null`, `dfo_data_tools.assembler.core.frame_view.continuation_known`); it loads
+ungrouped, and its cached frame is not final, so it is read again at most once per `RECHECK`.
 
 `load()` states the frame's rendering as `ResolvedFrame.rendering`. A dataset frame's is read
 on every load from the version record and the files linked under it, the read the revocation
@@ -756,8 +755,7 @@ class LiveFrameStore:
         continuation = frame_continuation(manifest=document)
         if continuation != frame.continuation:
             # The late steps of a version published without them replace its stored
-            # continuations, in the write that fills its record's steps, and the backfill
-            # fills those of a version recorded before versions stored them.
+            # continuations, in the write that fills its record's steps.
             frame = replace(
                 frame,
                 structural_view=stored_structural_view(
@@ -927,9 +925,8 @@ class LiveFrameStore:
     ) -> tuple[tuple[DescriptionRecord, ...], bool]:
         """The records of the versions a computed version was computed from, in the order its
         record lists them, read in one batch, and whether that answer is final. An input
-        without an id is left out, finally. An input with no record yet is left out, not final,
-        since the backfill (`dfo_apis.maintenance.descriptions.run_backfill_descriptions`) can write one
-        later. An input record that is not settled (`_settled`) is kept for now, since a
+        without an id is left out, finally. An input with no record is left out, not final,
+        since a publish can write one later. An input record that is not settled (`_settled`) is kept for now, since a
         later publish fills its steps. A stored input record that fails validation is logged as an error and leaves
         none, finally. A failed read raises `DatasetsStoreUnavailable`."""
         versions = input_versions(record)
