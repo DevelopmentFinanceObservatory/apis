@@ -24,7 +24,7 @@ contain the measure's is the user's choice and contends as any named value does.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 
@@ -857,21 +857,31 @@ def _fitting_subsets(
     def fits(*more: Claim) -> bool:
         return _fits([*beside, *chosen, *more], reserved, search)
 
-    def walk(k: int) -> Iterator[list[Claim]]:
-        search.visit()
-        if k == len(claims):
-            if not maximal or not any(fits(c) for c in claims if c not in chosen):
-                yield list(chosen)
-            return
-        if fits(claims[k]):
-            chosen.append(claims[k])
-            yield from walk(k + 1)
-            chosen.pop()
-            if maximal and fits(claims[k], *(c for c in claims[k + 1 :] if fits(c))):
-                return
-        yield from walk(k + 1)
+    return _subsets_from(0, claims, chosen, fits, search, maximal=maximal)
 
-    return walk(0)
+
+def _subsets_from(
+    k: int,
+    claims: Sequence[Claim],
+    chosen: list[Claim],
+    fits: Callable[..., bool],
+    search: Search,
+    *,
+    maximal: bool,
+) -> Iterator[list[Claim]]:
+    """`_fitting_subsets` from the claim at `k` on, beside the claims `chosen` before it."""
+    search.visit()
+    if k == len(claims):
+        if not maximal or not any(fits(c) for c in claims if c not in chosen):
+            yield list(chosen)
+        return
+    if fits(claims[k]):
+        chosen.append(claims[k])
+        yield from _subsets_from(k + 1, claims, chosen, fits, search, maximal=maximal)
+        chosen.pop()
+        if maximal and fits(claims[k], *(c for c in claims[k + 1 :] if fits(c))):
+            return
+    yield from _subsets_from(k + 1, claims, chosen, fits, search, maximal=maximal)
 
 
 def _sort_key(claims: Sequence[Claim]) -> list[tuple[str, str]]:
