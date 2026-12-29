@@ -39,10 +39,10 @@ Every Cloud Tasks call waits at most `ENQUEUE_TIMEOUT_SECONDS` and makes one att
 (`task_client.LiveTaskClient`). A recovery that a job read or a join runs makes one such call: it
 dispatches the job, or, when its settle fails the job, the first of the jobs waiting on it. The
 rest are lost creates that `recover` dispatches. Fixed counts bound a `recover` run
-(`QueueCalls`). It stops calling a queue after one timeout (`TaskCallTimedOut`), after
+(`QueueCalls`). It stops calling a queue after one timeout (`TaskCallTimedOut`), or after
 `QUEUE_FAILURES_MAX` calls that failed or took longer than `SLOW_CALL_SECONDS`, whatever the
-calls between them did, or after `QUEUE_CALLS_MAX` calls. It dispatches at most
-`WAITERS_PER_RECOVERY` of the jobs waiting on each job it fails.
+calls between them did. It dispatches at most `WAITERS_PER_RECOVERY` of the jobs waiting on each
+job it fails.
 
 `recover_jobs` works through three recovery classes in order of need: lapsed leases and lost
 creates, then the jobs waiting in a queue, then the file jobs no publication left live. Each
@@ -112,12 +112,11 @@ WAITERS_PER_RECOVERY = 10
 @dataclass
 class QueueCalls:
     """The queues one recovery still calls. A queue stops being `open` once a call to it timed
-    out or was refused (`stop`), `QUEUE_FAILURES_MAX` calls to it failed or took longer than
-    `SLOW_CALL_SECONDS`, or `QUEUE_CALLS_MAX` calls went to it. A failing queue so costs a fixed
-    number of calls and takes none from the other queue."""
+    out or was refused (`stop`), or `QUEUE_FAILURES_MAX` calls to it failed or took longer than
+    `SLOW_CALL_SECONDS`. A failing queue so costs a fixed number of calls and takes none from the
+    other queue."""
 
     stopped: set[TaskQueue] = field(default_factory=set)
-    _calls: Counter[TaskQueue] = field(default_factory=Counter)
     _failures: Counter[TaskQueue] = field(default_factory=Counter)
 
     def open(self, queue: TaskQueue) -> bool:
@@ -138,9 +137,8 @@ class QueueCalls:
             self.stop(queue)
 
     def _count(self, queue: TaskQueue, *, failed: bool) -> None:
-        self._calls[queue] += 1
         self._failures[queue] += failed
-        if self._failures[queue] >= QUEUE_FAILURES_MAX or self._calls[queue] >= QUEUE_CALLS_MAX:
+        if self._failures[queue] >= QUEUE_FAILURES_MAX:
             self.stop(queue)
 
 
@@ -394,10 +392,6 @@ def dispatch_job_if_due(
 # restarts and inserts.
 RECOVER_JOBS_BATCH = 100
 
-# The most calls one class of a run makes to one queue: a whole batch to look up or restart, and a
-# whole batch to dispatch.
-QUEUE_CALLS_MAX = 2 * RECOVER_JOBS_BATCH
-
 # How often the `recover` maintenance task runs: dfo-infra's schedule for it, `*/5 * * * *`,
 # behind `datasets_recover_schedule_enabled`. Route 11 asks a caller to wait this long for a
 # file no live job prepares.
@@ -488,7 +482,8 @@ def recover_jobs(
     - up to `limit` jobs per queue left unclaimed (`LiveJobStore.unclaimed_jobs`, least recently
       asked first), with at most `limit` lookups a run. Each is looked up (`TaskClient.exists`)
       and recorded (`LiveJobStore.note_lookup`). It stays on its submission while its task is
-      there or the lookup fails, and is re-dispatched on a new submission once the task is gone.
+      there or the lookup fails, and is re-dispatched on a new submission once the task is gone,
+      unless that lookup stopped the queue.
     - up to `limit` failed file jobs restarted (`LiveJobStore.retry_failed_file_jobs`) and up to
       `limit` missing or replaced ones inserted (`LiveJobStore.insert_missing_file_jobs`), each
       dispatched.
@@ -501,6 +496,9 @@ def recover_jobs(
     dispatch as undispatched. The lookups skip a stopped queue's jobs and count them as `unasked`.
     A file job restarted but not dispatched is a lost create for the next run. A job left as it
     was, or another caller recovered first, counts in none of the job totals.
+
+    Two runs may overlap. One caller alone wins each settle, claim, restart and insert, and a task
+    is named by its submission, so an overlapping run starts no job twice.
 
     The run's lookups fail it (`RecoveredJobs.lookups_denied`,
     `RecoveredJobs.lookups_unavailable`) when a queue denied one, or when every lookup failed,
@@ -548,6 +546,10 @@ def recover_jobs(
             continue
         lookups += 1
         match _look_up_task(job, task_client=task_client, calls=calls):
+            case "gone" if not calls.open(job_queue(job)):
+                # That lookup stopped the queue. A new submission could not be dispatched, so the
+                # job keeps the one it has for the next run.
+                _note_lookup(job, job_store=job_store)
             case "gone":
                 recovered = _redispatch(
                     job, job_store=job_store, task_client=task_client, calls=calls
@@ -589,7 +591,6 @@ def recover_jobs(
 
 __all__ = [
     "ENQUEUE_RECOVERY_SECONDS",
-    "QUEUE_CALLS_MAX",
     "QUEUE_FAILURES_MAX",
     "RECOVER_JOBS_BATCH",
     "RECOVER_PERIOD",

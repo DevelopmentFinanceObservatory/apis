@@ -22,7 +22,7 @@ A task includes the `traceparent` of the request that creates it, so the worker'
 its run share that request's Cloud Trace ID.
 
 The live client makes one attempt per call: it passes `retry=None` to `get_task` and
-`create_task`, so a call never outlasts the `timeout` its caller gave it, and the caller's next
+`create_task`, so a call never outlasts `ENQUEUE_TIMEOUT_SECONDS`, and the caller's next
 run is the retry. A call that runs past its timeout raises `TaskCallTimedOut`, which
 `dispatch.recover_jobs` reads as a slow queue to skip for the rest of a recovery step.
 """
@@ -94,7 +94,7 @@ class TaskLookupDenied(Exception):
 
 class TaskCallTimedOut(Exception):
     """Raised by `TaskClient.enqueue` and `TaskClient.exists` when the call ran
-    past its timeout, so its outcome is unknown. `queue` names the queue."""
+    past `ENQUEUE_TIMEOUT_SECONDS`, so its outcome is unknown. `queue` names the queue."""
 
     def __init__(self, *, queue: str) -> None:
         super().__init__(f"the Cloud Tasks call on queue {queue!r} timed out")
@@ -108,16 +108,15 @@ class TaskClient(Protocol):
         *,
         operation_id: str,
         submission_count: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
     ) -> None:
         """Enqueues a task for this operation submission on `queue`, waiting at most
-        `timeout` seconds for the create.
+        `ENQUEUE_TIMEOUT_SECONDS` for the create.
 
         The worker reads request data from the store.
 
         Raises:
-            TaskCallTimedOut: the create ran past `timeout`.
+            TaskCallTimedOut: the create ran past `ENQUEUE_TIMEOUT_SECONDS`.
             Whatever else the create raises.
         """
         ...
@@ -128,13 +127,12 @@ class TaskClient(Protocol):
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> bool:
         """Whether the task `enqueue` names for this submission is still on `queue`.
 
         Raises:
             TaskLookupDenied: the queue refused the lookup to the caller's identity.
-            TaskCallTimedOut: the lookup ran past `timeout`.
+            TaskCallTimedOut: the lookup ran past `ENQUEUE_TIMEOUT_SECONDS`.
             Whatever else the lookup raises when the queue cannot answer.
         """
         ...
@@ -148,7 +146,6 @@ class NullTaskClient:
         *,
         operation_id: str,
         submission_count: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
     ) -> None:
         raise NotImplementedError(f"NullTaskClient cannot enqueue operation {operation_id!r}")
@@ -159,19 +156,17 @@ class NullTaskClient:
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> bool:
         raise NotImplementedError(f"NullTaskClient cannot look up operation {operation_id!r}")
 
 
 class FakeTaskClient:
-    """Records enqueues, the timeout and queue each was given, and can synchronously forward
+    """Records enqueues and the queue each was given, and can synchronously forward
     each task to a test worker. A task it enqueued exists (`exists`) until a test removes it
     from `queued` or a forward delivers it."""
 
     def __init__(self, *, on_enqueue: Callable[[str, int], None] | None = None) -> None:
         self.enqueued: list[tuple[str, int]] = []
-        self.timeouts: list[float] = []
         self.queues: list[TaskQueue] = []
         self.queued: set[tuple[str, int, TaskQueue]] = set()
         self.lookups: list[tuple[str, int, TaskQueue]] = []
@@ -182,10 +177,8 @@ class FakeTaskClient:
         *,
         operation_id: str,
         submission_count: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
     ) -> None:
-        self.timeouts.append(timeout)
         self.queues.append(queue)
         self.enqueued.append((operation_id, submission_count))
         if self._on_enqueue is not None:
@@ -199,7 +192,6 @@ class FakeTaskClient:
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> bool:
         """Records the lookup and answers whether the task is in `queued`."""
         key = (operation_id, submission_count, queue)
@@ -235,7 +227,6 @@ class LiveTaskClient:
         *,
         operation_id: str,
         submission_count: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
     ) -> None:
         self._create(
@@ -243,7 +234,6 @@ class LiveTaskClient:
             task_id=f"{operation_id}-{submission_count}",
             operation_id=operation_id,
             submission_count=submission_count,
-            timeout=timeout,
         )
 
     def exists(
@@ -252,7 +242,6 @@ class LiveTaskClient:
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> bool:
         from google.api_core.exceptions import (
             DeadlineExceeded,
@@ -263,7 +252,9 @@ class LiveTaskClient:
 
         name = f"{self._queues[queue]}/tasks/{operation_id}-{submission_count}"
         try:
-            self._client.get_task(request={"name": name}, timeout=timeout, retry=None)
+            self._client.get_task(
+                request={"name": name}, timeout=ENQUEUE_TIMEOUT_SECONDS, retry=None
+            )
         except NotFound:
             return False
         except (PermissionDenied, Unauthenticated) as exc:
@@ -279,7 +270,6 @@ class LiveTaskClient:
         task_id: str,
         operation_id: str,
         submission_count: int,
-        timeout: float,
     ) -> None:
         """Creates one task on `queue`."""
         from google.api_core.exceptions import AlreadyExists, DeadlineExceeded
@@ -305,7 +295,7 @@ class LiveTaskClient:
         }
         try:
             self._client.create_task(
-                request={"parent": queue, "task": task}, timeout=timeout, retry=None
+                request={"parent": queue, "task": task}, timeout=ENQUEUE_TIMEOUT_SECONDS, retry=None
             )
         except DeadlineExceeded as exc:
             raise TaskCallTimedOut(queue=queue) from exc

@@ -68,7 +68,8 @@ make any claim about the queue: Cloud Tasks may still contain the task. The defa
 delivery wait behind a full backlog and then run to its dispatch deadline, with the backoff
 between deliveries and a margin: `attempts x (ceil(backlog_max / dispatch_concurrency) x
 dispatch_deadline + dispatch_deadline) + (attempts - 1) x backoff + margin`, 3 x (5 x 1,800 +
-1,800) + 2 x 180 + 240 = 33,000 seconds. `infra` computes it from the queue's locals. The daily
+1,800) + 2 x 180 + 240 = 33,000 seconds. `infra` computes it from the queue's locals, and sets
+36,000 where the queue still waits 1,680 seconds between deliveries. The daily
 `datasets-maintenance age-operations` job fails every row past it
 (`operations.store.fail_abandoned_operations`) before it deletes aged terminal rows.
 
@@ -103,7 +104,10 @@ claims the job for the task's `submission_count` and runs the entry point of its
 - 500 when the run crashed. Its lease lapses, and a later delivery claims the job.
 
 Cloud Tasks retries every answer outside 2xx after 180 seconds, 60 more than the lease, so the
-retry of a delivery whose worker died finds the lease ended and restarts the job.
+retry of a delivery whose worker died finds the lease ended and restarts the job. An environment
+waits 180 seconds once `infra` sets `datasets_job_lease_seconds` to 120 there. Until then it waits
+1,680 seconds, sized for the 1,620-second lease of the v1 operations, and a job whose worker died
+is restarted by its next read or join, or by the `recover` task.
 
 The API needs `DFO_WORKER_URL`, `DFO_WORKER_INVOKER_SERVICE_ACCOUNT` and `DFO_TASKS_QUEUE` (Cloud
 Tasks' fully-qualified queue resource name) to enqueue. The worker needs the first two to verify,

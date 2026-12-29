@@ -583,7 +583,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # from the queue's locals as
     #   attempts x (ceil(backlog_max / dispatch_concurrency) x dispatch_deadline
     #     + dispatch_deadline) + (attempts - 1) x backoff + margin
-    # = 3 x (ceil(20 / 4) x 1,800 + 1,800) + 2 x 180 + 240 = 33,000 s.
+    # = 3 x (ceil(20 / 4) x 1,800 + 1,800) + 2 x 180 + 240 = 33,000 s, and sets 36,000 s where
+    # the queue still waits 1,680 s between deliveries.
     operation_deadline_seconds: int = Field(default=DEFAULT_OPERATION_DEADLINE_SECONDS, ge=1)
 
     # The website bundles link to, read from `DFO_PUBLIC_SITE_URL` (required) and

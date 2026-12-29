@@ -643,14 +643,32 @@ def test_slow_creates_that_succeed_stop_their_queue(
     assert (len(tasks.enqueued), run.dispatched) == (creates, creates)
 
 
-def test_a_recover_run_makes_a_fixed_count_of_calls_to_a_healthy_queue(
+def test_a_task_found_gone_by_the_lookup_that_stops_its_queue_keeps_its_submission(
     store, jobs, clock, monkeypatch
 ):
-    monkeypatch.setattr(dispatch, "QUEUE_CALLS_MAX", 4)
-    tasks = FakeTaskClient()
-    _lost_creates(store, clock, count=6)
+    """Slow lookups find each task gone. The last one the queue is allowed stops it, so its job
+    stays on its submission instead of moving to one the run cannot dispatch."""
+    ticks = [0.0]
+    monkeypatch.setattr(dispatch, "monotonic", lambda: ticks[0])
 
-    assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 4
+    class _SlowLookups(FakeTaskClient):
+        def exists(self, **kwargs) -> bool:
+            ticks[0] += 9.0
+            return super().exists(**kwargs)
+
+    tasks = _SlowLookups()
+    waiting = _dispatched_file_jobs(store, jobs, clock, tasks, count=QUEUE_FAILURES_MAX)
+    tasks.queued.clear()
+    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
+
+    run = recover_jobs(job_store=jobs, task_client=tasks)
+
+    assert (run.lookups, run.dispatched, run.undispatched) == (
+        QUEUE_FAILURES_MAX,
+        QUEUE_FAILURES_MAX - 1,
+        0,
+    )
+    assert [_row_unchanged(jobs, job) for job in waiting].count(True) == 1
 
 
 def test_a_lost_create_is_dispatched_again_under_the_same_name(jobs, clock):

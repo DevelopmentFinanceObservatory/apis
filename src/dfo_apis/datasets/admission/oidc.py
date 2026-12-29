@@ -18,7 +18,7 @@ _VERIFIED_MAX = 1_024
 _VERIFIED_SECONDS = 300
 _MAX_TOKEN_LENGTH = 16_384
 _CERT_TIMEOUT_SECONDS = 2.0
-# A failed Cloud Tasks delivery waits 28 minutes for another attempt. Give the
+# A failed Cloud Tasks delivery waits minutes for another attempt. Give the
 # worker more time to fetch certificates without delaying interactive callers.
 _WORKER_CERT_TIMEOUT_SECONDS = 10.0
 _CERT_RESPONSE_LIMIT = 128 * 1024

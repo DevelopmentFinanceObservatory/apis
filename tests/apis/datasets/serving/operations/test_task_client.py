@@ -164,12 +164,12 @@ class _StubChannel(grpc.Channel):
     [
         pytest.param(
             "GetTask",
-            lambda client: client.exists(operation_id="op_a", submission_count=0, timeout=0.5),
+            lambda client: client.exists(operation_id="op_a", submission_count=0),
             id="lookup",
         ),
         pytest.param(
             "CreateTask",
-            lambda client: client.enqueue(operation_id="op_a", submission_count=0, timeout=0.5),
+            lambda client: client.enqueue(operation_id="op_a", submission_count=0),
             id="create",
         ),
     ],
@@ -181,8 +181,8 @@ class _StubChannel(grpc.Channel):
 )
 def test_task_calls_make_one_attempt_inside_their_timeout(method, call, failure, raised) -> None:
     """Through the installed Cloud Tasks client, whose default retry repeats `get_task` on
-    both failures, a first attempt that fails retryably is the only attempt, under the
-    caller's timeout, and a deadline surfaces as `TaskCallTimedOut`."""
+    both failures, a first attempt that fails retryably is the only attempt, under
+    `ENQUEUE_TIMEOUT_SECONDS`, and a deadline surfaces as `TaskCallTimedOut`."""
     channel = _StubChannel(failure=failure)
     client = LiveTaskClient(
         client=tasks_v2.CloudTasksClient(transport=CloudTasksGrpcTransport(channel=channel)),
@@ -194,4 +194,6 @@ def test_task_calls_make_one_attempt_inside_their_timeout(method, call, failure,
     with pytest.raises(raised):
         call(client)
 
-    assert channel.attempts == [(f"/google.cloud.tasks.v2.CloudTasks/{method}", 0.5)]
+    assert channel.attempts == [
+        (f"/google.cloud.tasks.v2.CloudTasks/{method}", ENQUEUE_TIMEOUT_SECONDS)
+    ]
