@@ -168,7 +168,7 @@
     "id": "I-21",
     "statement": "Read one release per build. Refuse an inconsistent upstream read with upstream_version_changed. A later release may make a completed drawing stale.",
     "tests": [
-      "tests/apis/datasets/doors/worker/test_worker.py::test_a_definition_whose_members_changed_since_submission_fails_retryable_at_once",
+      "tests/data_tools/materialise/rates/test_rate_tables.py::test_refresh_date_still_moving_after_the_retry_refuses",
       "tests/apis/v2/test_derived_build_live.py::test_a_release_flip_during_a_derived_build_publishes_it_stale_and_the_next_request_rebuilds"
     ]
   },
