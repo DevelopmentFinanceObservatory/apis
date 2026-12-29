@@ -489,14 +489,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # request deadline (503).
     materialise_wait_seconds: float = Field(default=DEFAULT_MATERIALISE_WAIT_SECONDS, gt=0)
 
-    # Analysis executor threads (`dfo_apis.datasets.analysis.runner`): recipe trees the runner
-    # computes. A same-sized semaphore refuses retryable 503 when full. A run reads its root
-    # frames, computes and stores under one ledger reservation priced from its roots' records
-    # and its verbs (`pricing.analysis`), refused past its caller's class cap. A
-    # verification leaves one thread free and reserves as the outside class without waiting, so
-    # settings that set `verify_principal` refuse to load with fewer than 2 threads.
-    analysis_max_concurrency: int = Field(default=2, ge=1)
-
     # The maximum nodes in one tree, steps and roots, after each derived root is expanded into
     # its stored recipe.
     analysis_max_nodes: int = Field(default=64, ge=1)
@@ -601,27 +593,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # How a request's caller is named for its limits, read from `DFO_CALLER_PRINCIPAL`,
     # `DFO_CALLER_HMAC_KEY` and `DFO_TRUSTED_PROXY_HOPS` (`dfo_data_tools.platform.runtime.config.CallerSettings`).
     caller: CallerSettings = Field(default_factory=CallerSettings.from_env)
-
-    @model_validator(mode="after")
-    def _check_verify_leaves_capacity(self) -> DatasetsBuildSettings:
-        """Require two analysis threads when `verify` is granted, since a verification leaves
-        one free and could never run with one."""
-        verification_enabled = (
-            bool(self.verify_principal)
-            if self.principal_source is PrincipalSource.SECRET
-            else bool(self.service_token_audience and self.principal_accounts.get(Grant.verify))
-        )
-        if verification_enabled and self.analysis_max_concurrency < 2:
-            source = (
-                "VERIFY_PRINCIPAL"
-                if self.principal_source is PrincipalSource.SECRET
-                else "the verify service-account grant"
-            )
-            raise ValueError(
-                f"DATASETS_ANALYSIS_MAX_CONCURRENCY must be >= 2 when {source} is set, "
-                f"since a verification leaves one free, got {self.analysis_max_concurrency}"
-            )
-        return self
 
     @model_validator(mode="after")
     def _check_class_caps_cover_a_build(self) -> DatasetsBuildSettings:

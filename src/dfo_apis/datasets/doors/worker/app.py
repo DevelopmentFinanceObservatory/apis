@@ -484,8 +484,7 @@ def build_worker_app(
                     # confirms that the service still serves its bound release before and
                     # while it waits for its bytes and once it has them, so it builds its
                     # frame beside the one release the service serves and refuses within one
-                    # wait slice of the swap (`admission.STALE_CHECK_SECONDS`), as it does
-                    # while it waits its turn at a shared rebuild. Before it waits, a run can
+                    # wait slice of the swap (`admission.STALE_CHECK_SECONDS`). Before it waits, a run can
                     # have a replaced release for as long as its head checks, its graph reads,
                     # member resolution, the estimate and the budget decision take.
                     stack.callback(_release.register_swap_guard(materialise_ledger.exclusive))

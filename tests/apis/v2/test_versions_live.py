@@ -58,7 +58,7 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.served_definition import rehydrate_stored
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests import excluded_series
-from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry, MalformedSidecarIdentity
+from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable, ExcludedByRegistry
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database import definition_rows
@@ -3260,7 +3260,7 @@ def test_a_failed_job_renders_its_problem_from_the_registry(store, tmp_path):
     ("exc", "status", "code", "pointer"),
     [
         pytest.param(
-            MalformedSidecarIdentity(detail="no identity", pointer="/input/definition"),
+            CapabilityUnavailable(detail="no unit", pointer="/input/definition"),
             400,
             "request_invalid",
             "/input/definition",

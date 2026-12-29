@@ -26,11 +26,8 @@ from dfo_data_tools.platform.wire.validation import validation_problem
 
 __all__ = [
     "EXPIRED_FRAME_FIX",
-    "NEWEST_NOT_READY_OUTCOME",
-    "NewestNotReady",
     "binding_invalid_spec",
     "frame_unavailable_spec",
-    "newest_not_ready_spec",
     "request_validation_spec",
     "retry_after_headers",
     "retry_mode",
@@ -148,9 +145,6 @@ _LOGGED_REASONS: frozenset[str] = (
     - {"busy"}
 ) | {"digest_mismatch"}
 
-# The code and retryability of a bare `spec_id` whose newest version is not ready.
-NEWEST_NOT_READY_OUTCOME: tuple[str, bool] = ("service_unavailable", True)
-
 
 # An expired frame aged out of the working tier. A card made on it draws again from current
 # data, which a fetch of its ref with latest=True returns.
@@ -192,23 +186,3 @@ def request_validation_spec(exc: BaseException) -> ProblemSpec | None:
         return None
     spec = validation_problem(exc)
     return spec._replace(status=registered_status(spec.code))
-
-
-class NewestNotReady(Exception):
-    """A bare `spec_id`'s newest version is not ready to serve, and a retry after
-    `retry_after_s` seconds may find it. Maps to retryable `service_unavailable` with
-    `Retry-After` (`newest_not_ready_spec`)."""
-
-    def __init__(self, detail: str, *, retry_after_s: float) -> None:
-        self.retry_after_s = retry_after_s
-        super().__init__(detail)
-
-
-def newest_not_ready_spec(exc: NewestNotReady) -> ProblemSpec:
-    code, retryable = NEWEST_NOT_READY_OUTCOME
-    return refused(
-        code,
-        detail=str(exc),
-        retryable=retryable,
-        headers=retry_after_headers(exc.retry_after_s),
-    )
