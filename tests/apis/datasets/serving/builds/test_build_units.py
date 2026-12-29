@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import threading
 import time
 from collections.abc import Callable, Generator, Mapping
@@ -130,15 +131,18 @@ class _HookedSends:
             self._on_send(object_name.rsplit("/", 1)[1])
 
 
+_ATTEMPT_NAMES = attempt_names(version_id="cv_" + "a" * 32, job_id="job_1", attempt=1)
+_TAKEN = ObjectNameTaken(bucket="working", object_name="codes.json")
+
+
 def _write_attempt(objects, chunks=None, progress=None):
-    names = attempt_names(version_id="cv_" + "a" * 32, job_id="job_1", attempt=1)
     return write_version_files(
         chunks or frame_chunks_of(_COLUMNS, [_ROWS]),
         version_id="cv_" + "a" * 32,
         job_id="job_1",
         attempt=1,
         objects=objects,
-        grant=grant_for(objects, *names),
+        grant=grant_for(objects, *_ATTEMPT_NAMES),
         enrichment=CsvEnrichment(fields={}, code_index=get_index()),
         progress=progress,
     )
@@ -154,14 +158,38 @@ class TestSends:
 
         assert set(client.bucket("working").objects) == {f.object_name for f in files.values()}
 
-    def test_the_first_failure_in_file_order_is_raised_once_every_send_ended(self):
+    def test_a_file_is_sent_while_a_later_one_is_encoded(self):
+        client = FakeGCSClient()
+        sending = threading.Event()
+        chunks = frame_chunks_of(_COLUMNS, [_ROWS])
+        encoded = 0
+
+        def last_waits_for_a_send():
+            nonlocal encoded
+            encoded += 1
+            if encoded == 4:
+                assert sending.wait(1)
+            return chunks()
+
+        _write_attempt(_HookedSends(client, lambda _name: sending.set()), last_waits_for_a_send)
+
+    @pytest.mark.parametrize(
+        ("codes_error", "raised"),
+        [
+            pytest.param(RuntimeError("codes.json"), "data.parquet", id="first-in-file-order"),
+            pytest.param(_TAKEN, "codes.json", id="a-taken-name-first"),
+        ],
+    )
+    def test_every_failed_send_is_logged_and_one_raised_once_every_send_ended(
+        self, caplog, codes_error, raised
+    ):
         client = FakeGCSClient()
         codes_failed, data_failed = threading.Event(), threading.Event()
 
         def on_send(name: str) -> None:
             if name == "codes.json":
                 codes_failed.set()
-                raise RuntimeError(name)
+                raise codes_error
             if name == "data.parquet":
                 assert codes_failed.wait(5)
                 data_failed.set()
@@ -169,14 +197,50 @@ class TestSends:
             if name == "data.csv":
                 assert data_failed.wait(5)
 
-        with pytest.raises(RuntimeError, match=r"data\.parquet"):
+        with pytest.raises(RuntimeError, match=re.escape(raised)):
             _write_attempt(_HookedSends(client, on_send))
 
         stored = {name.rsplit("/", 1)[1] for name in client.bucket("working").objects}
         assert stored == {"canonical.parquet", "data.csv"}
+        assert [name in caplog.text for name in _ATTEMPT_NAMES] == [False, True, False, True]
+
+    @pytest.mark.parametrize(
+        ("send_error", "raised"),
+        [
+            pytest.param(None, ValueError, id="sent"),
+            pytest.param(RuntimeError("503"), ValueError, id="failed"),
+            pytest.param(_TAKEN, ObjectNameTaken, id="taken"),
+        ],
+    )
+    def test_a_failure_to_encode_waits_for_the_send_that_started(self, caplog, send_error, raised):
+        client = FakeGCSClient()
+        encoding_failed = threading.Event()
+        chunks = frame_chunks_of(_COLUMNS, [_ROWS])
+        encoded = 0
+
+        def second_fails():
+            nonlocal encoded
+            encoded += 1
+            if encoded == 2:
+                encoding_failed.set()
+                raise ValueError("a row the writer refuses")
+            return chunks()
+
+        def on_send(_name: str) -> None:
+            assert encoding_failed.wait(5)
+            time.sleep(0.05)  # a write that does not wait raises before the object is stored
+            if send_error is not None:
+                raise send_error
+
+        with pytest.raises(raised):
+            _write_attempt(_HookedSends(client, on_send), second_fails)
+
+        canonical, named, *_ = _ATTEMPT_NAMES
+        assert set(client.bucket("working").objects) == ({canonical} if not send_error else set())
+        assert (canonical in caplog.text, named in caplog.text) == (send_error is not None, True)
 
     @pytest.mark.parametrize("cancelled_in_file", [2, 4])
-    def test_a_cancelled_progress_sends_nothing(self, cancelled_in_file):
+    def test_a_cancelled_progress_sends_no_file_after_the_ones_encoded(self, cancelled_in_file):
         client = FakeGCSClient()
         progress = RowProgress()
         chunks = frame_chunks_of(_COLUMNS, [_ROWS])
@@ -193,7 +257,7 @@ class TestSends:
             _write_attempt(_HookedSends(client, lambda _name: None), cancelling, progress)
 
         assert encoded == cancelled_in_file
-        assert client.bucket("working").objects == {}
+        assert set(client.bucket("working").objects) == {*_ATTEMPT_NAMES[: cancelled_in_file - 1]}
 
 
 class TestFiles:

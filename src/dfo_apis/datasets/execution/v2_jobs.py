@@ -296,6 +296,9 @@ FILE_VERSION_GONE: Mapping[str, object] = {
 CEILING_ROWS, CEILING_REQUESTS = largest_build("first-party")
 ANONYMOUS_ROWS, ANONYMOUS_REQUESTS = largest_build("anonymous")
 
+LEFT_DISPATCHES = 3
+"""The jobs a publication left that one build dispatches at once (`_dispatch_left`)."""
+
 ANONYMOUS_TIER = GUEST_TIER
 """The tier (`V2Caller.tier`) of an anonymous caller, whom `limit_problem` holds to
 `ANONYMOUS_ROWS` and `ANONYMOUS_REQUESTS`."""
@@ -1778,9 +1781,11 @@ def _dispatch(job: Job, *, services: BuildServices) -> None:
 
 
 def _dispatch_left(published: Published, *, services: BuildServices) -> None:
-    """Create the task of each file job and of the pass job the publication left, side by side,
-    and return once every create has ended, since an inline attempt has CPU only while its request
-    is open. A failure is logged and leaves the job to the `recover` task."""
+    """Create the task of each file job and of the pass jobs the publication left, at most
+    `LEFT_DISPATCHES` side by side, and return once every create has ended, since an inline attempt
+    has CPU only while its request is open. Each create borrows a store connection to record its
+    dispatch, so the cap keeps builds that end together from taking the whole pool, 10 connections
+    by default. A failure is logged and leaves the job to the `recover` task."""
     dispatch = services.dispatch
     left = [
         job
@@ -1803,7 +1808,7 @@ def _dispatch_left(published: Published, *, services: BuildServices) -> None:
             )
 
     with ContextCarryingExecutor(
-        max_workers=len(left), thread_name_prefix="dispatch-left"
+        max_workers=min(len(left), LEFT_DISPATCHES), thread_name_prefix="dispatch-left"
     ) as creates:
         for created in [creates.submit(create, left_job) for left_job in left]:
             created.result()

@@ -82,15 +82,21 @@ def stub_signing(monkeypatch):
 class _SignBlob(ThreadingHTTPServer):
     """IAM's `signBlob` on a loopback port. It counts its connections and keeps each request's
     `Authorization` header and payload. With `drop_reused` set it closes a connection's second
-    request unanswered."""
+    request unanswered. With `together` set each request waits there before its answer."""
 
     daemon_threads = True
+    request_queue_size = 128  # a burst connects faster than the default queue of 5 empties
 
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), _SignBlobHandler)
         self.connections = 0
         self.requests: list[tuple[str | None, bytes]] = []
         self.drop_reused = False
+        self.together: threading.Barrier | None = None
+
+    def process_request(self, request, client_address) -> None:
+        self.connections += 1
+        super().process_request(request, client_address)
 
 
 class _SignBlobHandler(BaseHTTPRequestHandler):
@@ -99,7 +105,6 @@ class _SignBlobHandler(BaseHTTPRequestHandler):
 
     def setup(self) -> None:
         super().setup()
-        self.server.connections += 1
         self.answered = 0
 
     def do_POST(self) -> None:
@@ -107,6 +112,8 @@ class _SignBlobHandler(BaseHTTPRequestHandler):
         if self.server.drop_reused and self.answered:
             self.close_connection = True
             return
+        if self.server.together is not None:
+            self.server.together.wait()
         self.server.requests.append(
             (self.headers["Authorization"], base64.b64decode(body["payload"]))
         )
@@ -169,6 +176,28 @@ def test_two_signatures_use_one_connection_while_the_peer_keeps_it(
     ] * 2
     assert [token for token, _ in sign_blob.requests] == ["Bearer fake-access-token-1"] * 2
     assert all(payload.startswith(b"GOOG4-RSA-SHA256\n") for _, payload in sign_blob.requests)
+
+
+def test_a_second_burst_of_signatures_opens_no_connection(gcs_client, sign_blob):
+    burst = signing.SIGNINGS_PER_INSTANCE
+    sign_blob.together = threading.Barrier(burst, timeout=5)
+
+    def sign(name: str) -> str:
+        return sign_get_url(
+            client=gcs_client,
+            bucket="b",
+            object_name=name,
+            digest="sha256:deadbeef",
+            ttl=timedelta(minutes=5),
+            response_type="text/csv",
+            response_disposition="attachment",
+        )
+
+    with ThreadPoolExecutor(max_workers=burst) as signers:
+        for _ in range(2):
+            list(signers.map(sign, map(str, range(burst))))
+
+    assert sign_blob.connections == burst
 
 
 def test_signed_url_is_v4_single_object_and_carries_the_expected_params(gcs_client, stub_signing):

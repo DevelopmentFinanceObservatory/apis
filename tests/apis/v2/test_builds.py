@@ -379,22 +379,34 @@ def test_the_end_of_an_inline_build_wakes_the_request_that_waits_for_it(monkeypa
     assert reads == [True]
 
 
-def test_the_jobs_a_publication_left_are_dispatched_side_by_side_before_the_build_ends():
-    """Each create waits for the others to start, and one that fails stops none of them."""
+def test_the_jobs_a_publication_left_are_dispatched_three_at_a_time_before_the_build_ends():
+    """Three creates wait for each other to start, the fourth starts once one of them ends, and
+    one that fails stops none of them."""
     started = threading.Barrier(3, timeout=5)
+    fourth = threading.Event()
+    beside_the_fourth: list[bool] = []
     created: list[str] = []
 
     def dispatch(job) -> None:
-        started.wait()
+        if job.id == "components":
+            fourth.set()
+        else:
+            started.wait()
+            beside_the_fourth.append(fourth.wait(0.05))
+            started.wait()
         if job.id == "xlsx":
             raise RuntimeError("the queue did not answer")
         created.append(job.id)
 
     left = [SimpleNamespace(id=kind, kind=kind) for kind in ("xlsx", "bundle", "pass")]
     published = SimpleNamespace(
-        file_jobs=left[:2], pass_job=left[2], component_pass_job=None, job=SimpleNamespace(id="job")
+        file_jobs=left[:2],
+        pass_job=left[2],
+        component_pass_job=SimpleNamespace(id="components", kind="components"),
+        job=SimpleNamespace(id="job"),
     )
 
     _dispatch_left(cast(Any, published), services=cast(Any, SimpleNamespace(dispatch=dispatch)))
 
-    assert sorted(created) == ["bundle", "pass"]
+    assert beside_the_fourth == [False] * 3
+    assert sorted(created) == ["bundle", "components", "pass"]

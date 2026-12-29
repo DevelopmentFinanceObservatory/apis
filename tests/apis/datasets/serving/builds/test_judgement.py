@@ -16,6 +16,7 @@ from dfo_apis.datasets.serving.builds import admission, staleness
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.database import dataset_blocks, v2_versions
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, CheckFacts
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource, Withdrawal
 from dfo_apis.v2 import builds
@@ -236,6 +237,27 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
         "worker": {None: "reads", "latest": "builds"}.get(mode, "checks"),
         "upkeep": _NAMES[due[0][1]] if due else "-",
     } == {caller: does[at] for caller, does in _STATES[state].items()}
+
+
+@pytest.mark.parametrize("free", [0, 1])
+def test_a_full_pool_is_a_retryable_503_in_either_transaction_of_the_stored_state(
+    monkeypatch, free
+):
+    class _FullStore(_Store):
+        def transaction(self, **_: Any) -> Any:
+            if len(self.log) == free:
+                raise PoolTimeoutError("no free connection")
+            return self
+
+    monkeypatch.setattr(builds, "serving_release", lambda _runtime: None)
+    monkeypatch.setattr(builds, "_standing", lambda *_: None)
+    monkeypatch.setattr(builds, "_promoted", lambda *_: None)
+    runtime = cast(Any, SimpleNamespace(store=_FullStore(), request_scope=_Store))
+
+    with pytest.raises(ProblemError) as raised:
+        builds._stored_state(runtime, dataset_id=_DATASET, rebuild=None)
+
+    assert (raised.value.code, raised.value.retry_after is None) == ("service_unavailable", False)
 
 
 _NAMES = {"latest": "latest", f"rebuild:{_LATEST}": "check"}

@@ -70,6 +70,10 @@ LOCAL_STACK_ENV = "DFO_LOCAL_STACK"
 # about 0.1 s, and a kept connection whose peer has gone silently answers nothing.
 _SIGN_TIMEOUT_SECONDS = 10
 
+# The threads `/v2` signs links on in one instance (`dfo_apis.v2.runtime`), and the connections to
+# `signBlob` the process keeps open, so a burst on every thread leaves each connection for the next.
+SIGNINGS_PER_INSTANCE = 40
+
 
 def emulator_host() -> str | None:
     """The GCS emulator `STORAGE_EMULATOR_HOST` names, or `None` when it is unset.
@@ -104,7 +108,8 @@ def _signing_request() -> _GoogleAuthRequest:
     The connection pool under a `requests.Session` is thread-safe. The session's cookie jar is
     the state a response could change, so the session accepts no cookies. A call whose kept
     connection turns out closed is sent once more at once, on another connection: signing the
-    same bytes twice has no effect. Every HTTP status is returned to the caller.
+    same bytes twice has no effect. Every HTTP status is returned to the caller. It keeps up to
+    `SIGNINGS_PER_INSTANCE` connections. A call past those opens one that is closed after it.
     """
     session = requests.Session()
     session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
@@ -115,7 +120,9 @@ def _signing_request() -> _GoogleAuthRequest:
         respect_retry_after_header=False,
         backoff_factor=0,
     )
-    session.mount("https://", HTTPAdapter(max_retries=resend_once))
+    session.mount(
+        "https://", HTTPAdapter(max_retries=resend_once, pool_maxsize=SIGNINGS_PER_INSTANCE)
+    )
     return _GoogleAuthRequest(session)
 
 

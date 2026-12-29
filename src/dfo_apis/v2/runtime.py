@@ -46,6 +46,7 @@ from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.artifacts.named import ObjectMissing
+from dfo_apis.stores.artifacts.signing import SIGNINGS_PER_INSTANCE
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.held_digests import report_stale_holds
 from dfo_apis.v2.callers import Tier, V2Caller, address_caller, v2_caller
@@ -74,9 +75,6 @@ PAGE_READS_PER_INSTANCE = PAGE_LIMIT
 # analysis thread (`analysis_routes.RUN_QUEUE_PER_THREAD`).
 SEAT_WAITS_PER_SEAT = 4
 SIGNED_URL_TTL = timedelta(minutes=5)
-# The links one instance signs at once: one for each thread of the shared pool of 40 the routes
-# run on, so no request waits for a signing thread.
-SIGNINGS_PER_INSTANCE = 40
 
 
 class VersionFiles(Protocol):
@@ -313,6 +311,8 @@ class _GcsVersionFiles:
 
         assert isinstance(artifact_store, LiveArtifactStore)
         self._store = artifact_store
+        # One thread for each of the 40 of the shared pool the routes run on, so a request waits for
+        # one only while signatures of missing objects, which no request awaits, still run.
         self._signers = ThreadPoolExecutor(
             max_workers=SIGNINGS_PER_INSTANCE, thread_name_prefix="v2-sign"
         )

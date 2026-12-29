@@ -50,9 +50,10 @@ import hashlib
 import io
 import itertools
 import json
+import logging
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager, ExitStack
+from concurrent.futures import Future, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -64,7 +65,7 @@ from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, UnitCell
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis, unit_words
-from dfo_apis.stores.artifacts.named import NamedObjects, ObjectSink
+from dfo_apis.stores.artifacts.named import NamedObjects, ObjectNameTaken
 from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -91,10 +92,12 @@ from dfo_data_tools.materialise.output.reshape import (
 )
 from dfo_data_tools.materialise.output.unit_cells import unit_cell_text
 from dfo_data_tools.materialise.reads.enrichment import PARTY_KIND_FIELD, is_party_role
-from dfo_data_tools.materialise.vocabulary.progress import RowProgress
+from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
 from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+
+logger = logging.getLogger(__name__)
 
 PARQUET_FILE = "canonical.parquet"
 PARQUET_ROW_GROUP_ROWS = 10_000
@@ -532,43 +535,74 @@ def write_version_files(
     only, under the attempt's prefix, through `grant`, which registered `attempt_names`, and return
     each file's object name, size and SHA-256.
 
-    The files are encoded one after another, each into its open sink, and then every sink is
-    closed at the same time on its own thread, which sends the file. A file past the sink's
-    one-request size sends its full chunks while it is encoded. No more than four sinks are open,
-    and each holds less than one upload chunk (`stores.artifacts.named`): under 64 MiB in all,
-    and as much again for the request bodies of the sends.
+    The files are encoded one after another, each into its own sink, and each is sent on its own
+    thread as soon as it is encoded, while the next is encoded. A file past the sink's one-request
+    size also sends its full chunks while it is encoded. At most four sinks are open at once, one
+    being encoded and three being sent, and each holds less than one upload chunk of 16 MiB
+    (`stores.artifacts.named`): under 64 MiB in all, and as much again for the request bodies. A
+    sink is freed when its send ends.
 
-    A cancelled `progress` stops the write between files and before the sends
-    (`MaterialisationCancelled`). It and any failure to encode drop every file. Once the sends
-    start each runs to its end, and then the first failure in file order is raised; the files
-    that were stored are orphans. The phases `encode_files` and `send_files` time the two parts."""
+    A cancelled `progress` stops the write as soon as the file being encoded is done
+    (`MaterialisationCancelled`). It and a failure to encode drop that file and start no other.
+    Every send that started ends before this returns or raises, and the files stored by a write
+    that raises are orphans. Every failure is logged with its object name. The one raised is an
+    `ObjectNameTaken` where there is one, since its caller then looks for a withdrawal, else the
+    failure to encode or the cancellation, else the first failed send in file order.
+
+    The phase `encode_files` times the encoding of every file, with the chunks a large file sends
+    as it is encoded. `send_files` times the wait for the sends still running after that, so the
+    two never cover the same time and their sum is the time the write took."""
     prefix = attempt_prefix(version_id=version_id, job_id=job_id, attempt=attempt)
     files: dict[FileFormat, RecordedFile] = {}
-    uploads: list[AbstractContextManager[ObjectSink]] = []
-    with ExitStack() as opened:
+    sends: list[tuple[str, Future[None]]] = []
+    stopped: Exception | None = None
+    # Leaving the pool's block waits for every send, whatever ends the block.
+    with ThreadPoolExecutor(max_workers=len(_WRITERS), thread_name_prefix="send-files") as pool:
         with phase("encode_files"):
             for file_format, write in _WRITERS.items():
                 if formats is not None and file_format not in formats:
                     continue
-                if files and progress is not None:
-                    progress.raise_if_cancelled()
                 name = prefix + FILE_NAMES[file_format]
                 upload = objects.create(name, grant=grant, content_type=MEDIA_TYPES[file_format])
-                written = write(frame_chunks(), enrichment, opened.enter_context(upload))
-                uploads.append(upload)
+                try:
+                    with ExitStack() as opened:
+                        written = write(frame_chunks(), enrichment, opened.enter_context(upload))
+                        if progress is not None:
+                            progress.raise_if_cancelled()
+                        # From here the send closes the upload.
+                        send = opened.pop_all().close
+                except Exception as exc:
+                    if not isinstance(exc, MaterialisationCancelled):
+                        logger.warning("Encoding %s failed", name, exc_info=exc)
+                    stopped = exc
+                    break
+                sends.append((name, pool.submit(send)))
                 files[file_format] = _recorded(name, written)
-        if progress is not None:
-            progress.raise_if_cancelled()
-        # From here each upload is closed by its own send.
-        opened.pop_all()
-    with (
-        phase("send_files"),
-        ThreadPoolExecutor(max_workers=len(_WRITERS), thread_name_prefix="send-files") as pool,
-    ):
-        sends = [pool.submit(upload.__exit__, None, None, None) for upload in uploads]
-    for send in sends:
-        send.result()
-    return files
+        with phase("send_files"):
+            wait([sent for _, sent in sends])
+    failure = _failure_to_raise(sends, stopped)
+    if failure is None:
+        return files
+    try:
+        raise failure
+    finally:
+        # The failure's traceback holds this frame, so a reference back would keep the rows
+        # `frame_chunks` reads in memory until a garbage collection.
+        del failure, stopped, sends
+
+
+def _failure_to_raise(
+    sends: Sequence[tuple[str, Future[None]]], stopped: Exception | None
+) -> BaseException | None:
+    """The failure `write_version_files` raises, of its ended `sends`, by object name in file
+    order, and of `stopped`, what ended the encoding. Each failed send is logged."""
+    failures: list[BaseException] = [] if stopped is None else [stopped]
+    for name, sent in sends:
+        if (failed := sent.exception()) is not None:
+            logger.warning("Sending %s failed", name, exc_info=failed)
+            failures.append(failed)
+    taken = (failure for failure in failures if isinstance(failure, ObjectNameTaken))
+    return next(taken, failures[0] if failures else None)
 
 
 def _recorded(object_name: str, written: WrittenArtifact) -> RecordedFile:

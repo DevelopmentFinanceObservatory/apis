@@ -6,6 +6,7 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
+from google.api_core.exceptions import ServiceUnavailable
 from google.cloud.storage.exceptions import InvalidResponse
 
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing, ObjectNameTaken
@@ -16,6 +17,11 @@ _NAME = "cv_" + "a" * 32 + "/job_1.1/data.csv"
 _GRANT = WriteGrant(version_id=_NAME.split("/")[0], tier="working", names=frozenset({_NAME}))
 # The most the storage client sends in one request.
 _ONE_REQUEST = 8 * 1024 * 1024
+_UNREAD = ServiceUnavailable("the metadata read failed")
+
+
+def _unread(_name: str, **_options: object) -> None:
+    raise _UNREAD
 
 
 def _objects(tier: str | None = "working") -> tuple[FakeGCSClient, GcsNamedObjects]:
@@ -75,16 +81,17 @@ def test_an_object_past_8_mib_streams_and_a_smaller_one_is_one_request(extra, st
 
 
 @pytest.mark.parametrize(
-    ("data", "meanwhile", "taken"),
+    ("data", "meanwhile", "taken", "stored"),
     [
-        pytest.param(b"bytes", None, False, id="own-object"),
-        pytest.param(b"bytes", b"other", True, id="same-size-other-bytes"),
+        pytest.param(b"bytes", None, False, 1, id="own-object"),
+        pytest.param(b"bytes", b"other", True, 2, id="same-size-other-bytes"),
+        pytest.param(b"bytes", _UNREAD, True, 1, id="object-not-read"),
         # A tombstone has the size and the checksum of an empty file.
-        pytest.param(b"", "tombstone", True, id="tombstone"),
+        pytest.param(b"", "tombstone", True, 2, id="tombstone"),
     ],
 )
 def test_a_send_repeated_after_a_lost_response_meets_its_own_object(
-    monkeypatch, data, meanwhile, taken
+    monkeypatch, data, meanwhile, taken, stored
 ):
     client, objects = _objects()
     send = FakeGCSBlob.upload_from_string
@@ -94,6 +101,8 @@ def test_a_send_repeated_after_a_lost_response_meets_its_own_object(
         send(blob, *args, **kwargs)
         if meanwhile == "tombstone":
             objects.tombstone(_NAME)
+        elif meanwhile is _UNREAD:
+            monkeypatch.setattr(client.bucket("working"), "get_blob", _unread)
         elif meanwhile is not None:
             client.bucket("working")._land(_NAME, meanwhile)
         send(blob, *args, **kwargs)
@@ -101,12 +110,14 @@ def test_a_send_repeated_after_a_lost_response_meets_its_own_object(
     monkeypatch.setattr(FakeGCSBlob, "upload_from_string", sent_twice)
 
     with (
-        pytest.raises(ObjectNameTaken) if taken else nullcontext(),
+        pytest.raises(ObjectNameTaken) if taken else nullcontext() as raised,
         objects.create(_NAME, grant=_GRANT, content_type="text/csv") as sink,
     ):
         sink.write(data)
 
-    assert len(client.bucket("working").upload_log) == (2 if taken else 1)
+    assert len(client.bucket("working").upload_log) == stored
+    if raised is not None:
+        assert (raised.value.__cause__ is _UNREAD) is (meanwhile is _UNREAD)
 
 
 def test_a_tombstone_written_mid_upload_fails_the_upload_and_stays():

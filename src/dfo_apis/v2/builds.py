@@ -1018,7 +1018,8 @@ def _stored_state(
     whether the dataset is stored, judges its latest version and records its use
     (`_judged_use`), and a refusal is raised after it commits, so the use is recorded even for a
     request answered with a `410`. A dataset whose definition row this request promotes
-    (`_promoted`) is judged in a second one. The serving release is read before the store
+    (`_promoted`) is judged in a second one. A pool with no free connection for either is a
+    retryable `503`. The serving release is read before the store
     transaction opens, so no release binding runs while the transaction has a connection checked
     out."""
     if rebuild is not None:
@@ -1032,15 +1033,15 @@ def _stored_state(
             ):
                 standing = _standing(tx, dataset_id)
                 judged = None if standing is None else _judged_use(tx, dataset_id, serving=serving)
+            if standing is None:
+                _promoted(runtime.store, dataset_id)
+                with (
+                    phase("pg_version"),
+                    runtime.store.transaction(deadline=bounded_deadline(None)) as tx,
+                ):
+                    judged = _judged_use(tx, dataset_id, serving=serving)
         except PoolTimeoutError:
             raise _registry_unavailable() from None
-        if standing is None:
-            _promoted(runtime.store, dataset_id)
-            with (
-                phase("pg_version"),
-                runtime.store.transaction(deadline=bounded_deadline(None)) as tx,
-            ):
-                judged = _judged_use(tx, dataset_id, serving=serving)
     if judged is None:
         return None
     if judged.due is not None and (judged.answers or judged.problem is not None):

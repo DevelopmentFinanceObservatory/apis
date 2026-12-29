@@ -13,7 +13,8 @@ larger one streams through a resumable upload in chunks of `_CHUNK_BYTES`, the l
 exit. An open sink holds less than one chunk between writes, and its exit a second copy of that
 as the request body. The client sends a one-request upload again when its response is lost, and
 the repeat meets the object the first send stored: a refusal whose stored object has the size and
-CRC32C sent, and is no tombstone, is that object, and the create succeeds.
+CRC32C sent, and is no tombstone, is that object, and the create succeeds. Where that object cannot
+be read, the name is taken (`ObjectNameTaken`), with the read's error as the cause.
 
 Every create and copy names a `WriteGrant`, which only `write_grants.register` issues, and the
 store refuses a name or a bucket tier the grant does not list (`write_grants.WriteNotGranted`),
@@ -251,7 +252,11 @@ class GcsNamedObjects:
         except (PreconditionFailed, InvalidResponse) as exc:
             if not _precondition_failed(exc):
                 raise
-            if upload.stored_as(bucket.get_blob(object_name)):
+            try:
+                found = bucket.get_blob(object_name)
+            except Exception as unread:
+                raise ObjectNameTaken(bucket=self._bucket, object_name=object_name) from unread
+            if upload.stored_as(found):
                 return
             raise ObjectNameTaken(bucket=self._bucket, object_name=object_name) from exc
 
