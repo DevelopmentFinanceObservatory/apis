@@ -79,6 +79,7 @@ from dfo_apis.search.retrieval.units.unit_refs import (
     unit_currency,
     unit_prices,
 )
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
@@ -100,7 +101,11 @@ from search.engine.region.option_coverage import (
     merged_served_filter,
 )
 from search.engine.region.un_system import member_labels
-from search.engine.region.unshown_reads import shows_preview
+from search.engine.region.unshown_reads import (
+    composite_reads_early,
+    shows_composite_preview,
+    shows_preview,
+)
 from search.engine.region.whole_totals import (
     newer_year_warnings,
     official_donors_facts,
@@ -157,7 +162,7 @@ if TYPE_CHECKING:
     )
     from dfo_apis.search.models.terms.vocab import EntityRoleKey
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
-    from dfo_apis.search.scope.composite import CompositeMint
+    from dfo_apis.search.scope.composite import CompositeMint, ServedComponent
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.roles import (
         RoleAxis,
@@ -920,15 +925,17 @@ def collapse_same_shape(
 
     effective: list[RegionResult] = []
     residual_texts: list[tuple[str | None, int]] = []
-    # The merged regions whose members embed their previews, which read theirs here.
+    # The merged regions that embed their previews, which read theirs here: those whose
+    # members embed one, and a composite that reads one no member streams.
     buffered: list[RegionResult] = []
     for group in groups.values():
         group_effective, group_residual = _collapse_group(
             group, identity_version, set_ref_for, facet_options_for, scope_for, preview_reads
         )
         merged = group_effective[0]
-        if merged.observations_relaunch is not None and any(
-            r.spec.resolved.observations is not None for r in group
+        if merged.observations_relaunch is not None and (
+            any(r.spec.resolved.observations is not None for r in group)
+            or all(r.observations_relaunch is None for r in group)
         ):
             buffered.append(merged)
         effective.extend(group_effective)
@@ -1750,7 +1757,8 @@ def _with_merged_preview(
     (`unshown_reads.shows_preview`). Without it, it previews by one resubmit of its identity
     (`composite_answer.IdentityPreview`). Each reads through `reads`, the request's clients.
     Replace member preview warnings with the merged preview's warnings.
-    Where the members do not preview, the merged region reads no preview.
+    Where the members do not preview, the merged region reads no preview, except that a
+    merged composite leaving the unshown out decides by its own need (`_composite_previews`).
 
     Where the members stream their previews, `enrichment._reconcile_after_collapse` launches
     the relaunch and cancels the members' tasks. Where they embed them,
@@ -1813,12 +1821,35 @@ def _with_merged_preview(
     relaunch = CompositeRelaunch(
         spec=merged.spec, reads=reads, served=None if composite is None else composite.served
     )
+    if not streamed and answer_profile.current().unshown_left_out:
+        previews = _composite_previews(
+            merged.spec, group, served=() if composite is None else composite.served
+        )
     return dataclasses.replace(
         unread,
         warnings=warnings,
         slot_options_relaunch=None,
         place_options_relaunch=None,
         observations_relaunch=relaunch if previews else None,
+    )
+
+
+def _composite_previews(
+    spec: Spec, group: Sequence[RegionResult], *, served: Sequence[ServedComponent]
+) -> bool:
+    """Whether `spec`, the composite over `served` that `group` merged into, reads its preview
+    where the answer leaves the unshown out: by the merged Spec
+    (`unshown_reads.composite_reads_early`), else by the members' plans
+    (`unshown_reads.shows_composite_preview`). A member that embeds no preview settled
+    plans that state nothing more, and the members share the facet bindings the merged
+    components read under, so their union states nothing more. One that embeds its preview
+    counts as an unknown plan."""
+    # composite_answer reads through resubmit, which imports conjoin, which imports this module.
+    from search.engine.region.composite_answer import component_facets
+
+    facets = [component_facets(item) for item in served if item.preview_years]
+    return composite_reads_early(spec, facets) or shows_composite_preview(
+        None for region in group if region.spec.resolved.observations is not None
     )
 
 
