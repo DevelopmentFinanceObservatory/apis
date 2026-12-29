@@ -89,7 +89,7 @@ def _standing(tx: Transaction, dataset_id: str, version_id: str) -> None:
 
 
 def _inputs(runtime: DatasetsRuntime, dataset_id: str, version_id: str) -> dict[str, Any]:
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         if dataset_id.startswith("ops_") and version_id.startswith("ocv_"):
             _standing(tx, dataset_id, version_id)

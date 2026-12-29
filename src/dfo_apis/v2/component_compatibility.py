@@ -27,7 +27,6 @@ from dfo_data_tools.assembler.core.errors import ReleaseMismatch
 from dfo_data_tools.assembler.core.ports import RevisionRecord
 from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.describe_component import describe_revision
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 
 @cache
@@ -53,7 +52,7 @@ def _same_frame(datasets: DatasetStore, selected: ComponentRevision, stored_fram
         return False
     if not isinstance(source, Mapping):
         return False
-    with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+    with datasets.transaction() as tx:
         pin = pinned_version_under(tx, spec_id, version_id)
         dataset, version = (pin.dataset_id, pin.new_version) if pin else (spec_id, version_id)
         if (

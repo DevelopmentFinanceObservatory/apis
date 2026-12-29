@@ -70,7 +70,6 @@ from dfo_apis.v2.versions import (
     wire_time,
 )
 from dfo_apis.v2.work import blocking, wait_slot
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 JOB_READABLE_FOR = timedelta(days=30)
 POLL_SECONDS = 0.25
@@ -129,7 +128,7 @@ def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
         "href": version_href(job.dataset, job.result_version),
         "files": {},
     }
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         built = v2_versions.get_version(tx, job.result_version)
         if built is None:
             return result

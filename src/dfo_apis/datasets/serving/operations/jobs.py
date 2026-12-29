@@ -1102,8 +1102,11 @@ class LiveJobStore:
     def _one(
         self, action: str, run: Callable[[Transaction, datetime | None], Job | None]
     ) -> Job | None:
+        """One write of a job's row. No request deadline cuts it, since it renews the lease and
+        ends the attempts of a build that outlives its request."""
+
         def _run() -> Job | None:
-            with phase("pg_job"), self._store.transaction() as tx:
+            with phase("pg_job"), self._store.transaction(deadline=None) as tx:
                 return run(tx, self._clock())
 
         return _guarded(action, _run)

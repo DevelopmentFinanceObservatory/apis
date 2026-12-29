@@ -196,7 +196,6 @@ from dfo_apis.v2.versions import (
 from dfo_apis.v2.work import blocking, page_handler
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.timings import phase
 
 DEFAULT_WAIT_SECONDS = 25
@@ -242,7 +241,7 @@ def _registered_dataset(runtime: DatasetsRuntime, dataset_id: str) -> None:
     Raises:
         DatasetMoved: the id map has `dataset_id`.
     """
-    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         registered_dataset(tx, dataset_id)
 
 
@@ -267,7 +266,7 @@ def _check_dataset_id(
     if version_id is not None and re.fullmatch(_VERSION_ID, version_id):
         return
     if version_id is None or re.fullmatch(_DERIVED_VERSION_ID, version_id):
-        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             if version_id is None:
                 check_moved(tx, dataset_id)
             elif (moved := moved_derived_version(tx, dataset_id, version_id)) is not None:
@@ -298,7 +297,7 @@ def _version_response(
     withdrawn since the caller read it answers its `410`."""
     location = version_href(version.dataset_id, version.version_id)
     serving = serving_release(runtime) if latest else None
-    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         version = available_version(
             tx, dataset_id=version.dataset_id, version_id=version.version_id
         )
@@ -381,7 +380,7 @@ def version_request(body: object) -> tuple[str | None, bool]:
 
 
 def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None:
-    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         return v2_versions.get_version(tx, version_id)
 
 
@@ -436,7 +435,7 @@ def datasets_router(
         serving = serving_release(runtime)
         observed_between_parties = between_parties(runtime)
         event = Delivery(spec_id=dataset_id, rows_served=0)
-        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             body = dataset_body(
                 tx,
                 served_definition(tx, dataset_id),
@@ -584,7 +583,7 @@ def datasets_router(
                 after = VersionCursor(datetime.fromisoformat(decoded["b"]), str(decoded["v"]))
             except (KeyError, TypeError, ValueError):
                 raise _token_invalid() from None
-        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             # A dataset known only by its definition row has no version row, so its page
             # is empty. A quarantined dataset lists the versions it has.
             with contextlib.suppress(DefinitionQuarantined):
@@ -638,7 +637,7 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
-        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             offset = 0 if page_token is None else series_offset(page_token, found)
             body = _facts_body(tx, found, site=site, series_from=offset)
@@ -665,7 +664,7 @@ def datasets_router(
         caller = runtime.caller_of(request)
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
-        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             if format == "bundle":
                 _check_licences(tx, found)
@@ -749,7 +748,7 @@ def version_drawing(
     except Relocated as moved:
         raise version_unknown(version_id, dataset_id, moved_to=moved.new_dataset_id) from None
     _check_version_id(dataset_id, version_id)
-    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         body = _facts_body(tx, found, site=site)
         traces = read_traces(tx, found)
@@ -773,7 +772,7 @@ def drawing_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -
     def get_saved_reference(
         dataset_id: str, version_id: str, request: Request, expand: Literal["timing"] | None = None
     ) -> Response:
-        with cell.get().store.transaction(deadline=bounded_deadline(None)) as tx:
+        with cell.get().store.transaction() as tx:
             found = _certified_frame(tx, dataset_id, version_id)
             body: dict[str, object] = {"dataset": found.dataset, "version": found.version}
             if expand == "timing":
@@ -787,7 +786,7 @@ def drawing_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -
             _DERIVED_VERSION_ID, version_id
         ):
             raise ProblemError("version_unknown", detail="No saved frame is available.")
-        with cell.get().store.transaction(deadline=bounded_deadline(None)) as tx:
+        with cell.get().store.transaction() as tx:
             tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             _certified_frame(tx, dataset_id, version_id)
             recipe = read_saved_recipe(tx, dataset_id=dataset_id, version_id=version_id)
@@ -979,7 +978,7 @@ def _unwritten(
     replaces answers it with the wait until `recover` may (`jobs.file_restart_at`) plus the
     period, so the caller asks again once the file can be ready. A job that failed for good
     answers its problem."""
-    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         newest = later_files(tx, version).get(file_format)
     if newest is not None and newest.status in ("queued", "running"):
         return _file_pending(version, file_format, ready_in(newest))

@@ -158,18 +158,54 @@ def test_a_borrow_from_an_exhausted_pool_ends_at_the_given_deadline(left_s):
     assert took < max(left_s, 0) + 0.5
 
 
-@pytest.mark.parametrize("left_s", [0.5, -0.01], ids=["leaves-0.5s", "passed"])
-def test_a_bound_request_deadline_leaves_the_borrow_timeout_alone(left_s):
-    """A transaction given no deadline borrows for the configured timeout and commits, even
-    inside a bound request deadline that is close or has passed."""
+def test_a_transaction_ends_its_borrow_by_the_bound_request_deadline():
     conn = RecordingConnection()
     source = _RecordingConnectionSource(conn)
     store = LiveDatasetStore(connections=source, borrow_timeout=12.5)
 
-    with request_deadline(time.monotonic() + left_s), store.transaction() as tx:
+    with request_deadline(time.monotonic() + 0.5), store.transaction() as tx:
+        tx.execute("SELECT 1")
+    with (
+        pytest.raises(DeadlinePassed),
+        request_deadline(time.monotonic() - 0.01),
+        store.transaction(),
+    ):
+        pass
+
+    [timeout] = source.borrow_timeouts
+    assert timeout is not None and 0 < timeout <= 0.5
+    assert conn.commits == 1
+
+
+@pytest.mark.parametrize(
+    ("after_s", "borrowed"), [(None, 12.5), (2.0, 2.0)], ids=["lifted", "later"]
+)
+def test_a_named_deadline_replaces_the_bound_request_deadline(after_s, borrowed):
+    """A transaction that settles a charge or renews a lease borrows and commits after its
+    request's deadline has passed."""
+    conn = RecordingConnection()
+    source = _RecordingConnectionSource(conn)
+    store = LiveDatasetStore(connections=source, borrow_timeout=12.5)
+    deadline = None if after_s is None else time.monotonic() + after_s
+
+    with (
+        request_deadline(time.monotonic() - 0.01),
+        store.transaction(deadline=deadline) as tx,
+    ):
         tx.execute("SELECT 1")
 
-    assert source.borrow_timeouts == [12.5]
+    assert source.borrow_timeouts == [pytest.approx(borrowed, abs=0.1)]
+    assert conn.commits == 1
+
+
+def test_a_request_deadline_that_passes_inside_a_transaction_does_not_cut_its_commit():
+    conn = RecordingConnection()
+    store = LiveDatasetStore(connections=_RecordingConnectionSource(conn))
+
+    with request_deadline(time.monotonic() + 0.02), store.transaction() as tx:
+        tx.execute("SELECT 1")
+        time.sleep(0.03)
+
     assert conn.commits == 1
 
 

@@ -102,7 +102,6 @@ from dfo_apis.v2.versions import (
     version_problem,
     version_unknown,
 )
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
@@ -240,7 +239,7 @@ def _write_errors(
     except (keeping.VersionExpired, keeping.VersionWithdrawn) as exc:
         # A takedown that reaches the settlement of a stored change withdraws its component.
         stored.response = None
-        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with runtime.store.transaction() as tx:
             frames = [item_frame(item) for item in items]
             versions = saved_versions(tx, {frame for frame in frames if frame is not None})
             places = [
@@ -422,7 +421,6 @@ def _create_or_replay(
             datasets=runtime.store,
             copies=_copies(runtime),
             allowances=runtime.pin_allowances(),
-            deadline=bounded_deadline(None),
             actor_key=actor_key(caller),
             dedup_key=key,
             body_hash=body_hash,
@@ -450,7 +448,6 @@ def _create_or_replay(
             datasets=runtime.store,
             copies=_copies(runtime),
             allowances=runtime.pin_allowances(),
-            deadline=bounded_deadline(None),
             # The page's foreign keys refer to the items this batch inserts before it.
             edits=[*creates, root.model_copy(update=update)],
             on_commit=committed,
@@ -488,7 +485,6 @@ def _change(
                 datasets=runtime.store,
                 copies=_copies(runtime),
                 allowances=runtime.pin_allowances(),
-                deadline=bounded_deadline(None),
                 actor_key=actor_key(caller),
                 dedup_key=key,
                 component_id=component.id,
@@ -508,7 +504,6 @@ def _change(
                 datasets=runtime.store,
                 copies=_copies(runtime),
                 allowances=runtime.pin_allowances(),
-                deadline=bounded_deadline(None),
                 edits=batch,
                 on_commit=committed,
             )
@@ -592,7 +587,7 @@ def _revise(
         body = merged_state(component, payload)
         items = saved = ()
         if component.kind == "page":
-            with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            with presentation.transaction() as tx:
                 saved = saved_items(tx, component)
                 items = edited_items(
                     tx,
@@ -670,7 +665,7 @@ def _fix(
         item_edits: list[Edit] = []
         versions: tuple[str, ...] = ()
         if component.kind == "page":
-            with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            with presentation.transaction() as tx:
                 legacy_share = component.editing_state.get("legacy_share_id")
                 if (
                     strict
@@ -683,7 +678,7 @@ def _fix(
                 runtime=runtime, presentation=presentation, caller=caller, refs=saved, key=key
             )
             if strict:
-                with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+                with presentation.transaction() as tx:
                     live = live_pages(
                         tx, {component.id: [(item.id, item.revision) for item in items]}
                     )

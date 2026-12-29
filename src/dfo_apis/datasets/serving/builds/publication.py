@@ -176,7 +176,6 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.stored_facts import Statement, bound_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -373,7 +372,7 @@ def began_reading_at(store: DatasetStore, job: Job) -> datetime:
     this host's clock does not stand in for it, and a job with no claim reads the database's."""
     if job.claimed_at is not None:
         return job.claimed_at
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         return v2_versions.database_now(tx)
 
 
@@ -395,7 +394,7 @@ def copy_to_pinned(
         ObjectNameTaken: A name is taken and neither the version nor an input is withdrawn.
     """
     input_ids = sorted(set(inputs))
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         grant = write_grants.register(
             tx,
             version_id,
@@ -424,7 +423,7 @@ def fenced_withdrawal(
     """The withdrawal of `version_id`, else of the first of `inputs` by id, read after a
     create-only write found its name taken (`ObjectNameTaken`): a withdrawal means a takedown's
     tombstone took it. One that `build` may end (`takedown_causes.may_end`) does not count."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         own = v2_versions.get_withdrawal(tx, version_id)
         if own is not None and not (
             build is not None and takedown_causes.may_end(tx, version_id, build)
@@ -451,7 +450,7 @@ def _publish(
         _PinnedCopyNeeded: The `cv_` has a kept row to repair and `copied` is false, which rolls
             the transaction back.
     """
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         v2_versions.lock_retention(tx)
         fenced = fence_job(tx, job_id=job.id, attempt=job.attempt_count)
         if fenced is None:
@@ -579,7 +578,7 @@ def refuse_withdrawn(
     the head locks the version row it names through the foreign key. A build at the countries
     fallback keeps a head that has the full list of places in place of refusing."""
     input_ids = sorted(set(inputs) - {version_id})
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
             return Superseded(version_id=version_id)
         keepable = _keepable(tx, job=job, observation=observation)
@@ -726,7 +725,7 @@ def keep_after_failure(
     window."""
     if job.mode != "latest":
         return None
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         v2_versions.lock_retention(tx)
         if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
             return None

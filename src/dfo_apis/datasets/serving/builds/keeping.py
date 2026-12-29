@@ -133,7 +133,6 @@ from dfo_apis.stores.database.v2_versions import (
     Version,
 )
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -334,7 +333,7 @@ class RecoveredKeeps:
 
 def is_v2_version(store: DatasetStore, *, dataset_id: str, version_id: str) -> bool:
     """Whether `datasets.v2_version` has `version_id` as a version of `dataset_id`."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         version = v2_versions.get_version(tx, version_id)
     return version is not None and version.dataset_id == dataset_id
 
@@ -348,7 +347,6 @@ def keep(
     spend: Callable[[Transaction], HoldCharge | None] | None = None,
     built: Version | None = None,
     before_hold: Callable[[Transaction], None] | None = None,
-    deadline: float | None = None,
 ) -> Kept:
     """Keep `version_id` for `holder`, by the steps the module docstring states, and return
     once the keep is acknowledged.
@@ -367,8 +365,7 @@ def keep(
     transaction ends the row while the version is unkept, and stands once the version is
     kept.
 
-    Every connection borrow of the keep ends by `deadline`, a `time.monotonic` instant, when
-    one is given. A copy cut there raises `DeadlinePassed` and leaves the `hold` row for the
+    A keep the request's deadline cuts raises `DeadlinePassed` and leaves the `hold` row for the
     `recover` task.
 
     Raises:
@@ -379,7 +376,7 @@ def keep(
         KeepUnfinished: A copy failed otherwise. The `hold` row stays for the `recover` task.
         Exception: Whatever `spend` raises, nothing kept, or a store failure of the keep.
     """
-    with store.transaction(deadline=deadline) as tx:
+    with store.transaction() as tx:
         if before_hold is not None:
             before_hold(tx)
         version, withdrawal = v2_versions.lock_version(tx, version_id)
@@ -407,7 +404,7 @@ def keep(
                 holder_id=holder.id,
                 charge=charge,
             )
-    copied, file_jobs = _finish(store, copies, version, deadline=deadline)
+    copied, file_jobs = _finish(store, copies, version)
     return Kept(version_id=version_id, placed=placed, copied=copied, file_jobs=file_jobs)
 
 
@@ -451,7 +448,7 @@ def store_in_place(
     """
     version_id = version.version_id
     names = [recorded.object_name for recorded in version.files.values()]
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         v2_versions.lock_retention(tx)
         write_grants.lock_version_writes(tx, [version_id])
         row, withdrawal = v2_versions.lock_version(tx, version_id)
@@ -567,7 +564,7 @@ def release(store: DatasetStore, *, version_id: str, holder: Holder) -> bool:
     one, start the version's expiry (`v2_versions.end_keep`) unless the version is withdrawn.
     A row ended on a version not yet kept refunds its charge (`v2_versions.release_hold`).
     Return whether the holder had a live `hold` row."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         version, withdrawal = v2_versions.lock_version(tx, version_id)
         if version is None:
             return False
@@ -589,11 +586,11 @@ def recover_keeps(
     """Finish the keeps of up to `limit` versions with a live `hold` row written more than
     `older_than` ago and no `kept_at`, for the `recover` task. A withdrawn version is left
     alone."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         pending = v2_versions.unkept_versions(tx, older_than=older_than, limit=limit)
     finished = expired = failed = 0
     for version_id in pending:
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with store.transaction() as tx:
             version, withdrawal = v2_versions.lock_version(tx, version_id)
         if version is None or withdrawal is not None:
             continue
@@ -601,7 +598,7 @@ def recover_keeps(
             # The file jobs a finished keep wrote again are pending with no dispatch, so a later
             # `recover` run dispatches them once their `updated_at` is older than
             # `dispatch.ENQUEUE_RECOVERY_SECONDS` (`LiveJobStore.recoverable_jobs`).
-            _finish(store, copies, version, deadline=bounded_deadline(None))
+            _finish(store, copies, version)
         except VersionExpired:
             expired += 1
         except VersionWithdrawn:
@@ -633,7 +630,7 @@ def lost_files(
     replaces them (`publication.publish_version`). It costs one metadata read for each recorded
     file, and none for a version with no row. A tier with no `reads` checks nothing. A failed
     lookup raises, and the build fails as for any other error."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         row = v2_versions.get_version(tx, version_id)
         now = v2_versions.database_now(tx)
     if row is None or (row.expires_at is not None and row.expires_at <= now):
@@ -653,7 +650,7 @@ def lost_files(
 
 
 def _finish(
-    store: DatasetStore, copies: NamedCopies, version: Version, *, deadline: float | None
+    store: DatasetStore, copies: NamedCopies, version: Version
 ) -> tuple[int, tuple[Job, ...]]:
     """Copy the version's files to the pinned bucket and set `kept_at`. Return how many objects this
     call copied and the live file jobs it wrote again. A prepared file (`jobs.FILE_KINDS`, the xlsx
@@ -669,7 +666,7 @@ def _finish(
     version or an input, met there or as a tombstone under a name, ends the version's unkept `hold`
     rows and raises `VersionWithdrawn`."""
     inputs = sorted(set(version.inputs.values()))
-    with store.transaction(deadline=deadline) as tx:
+    with store.transaction() as tx:
         grant = write_grants.register(
             tx,
             version.version_id,
@@ -698,7 +695,7 @@ def _finish(
         withdrawal = fenced_withdrawal(store, version.version_id, inputs=inputs)
         if withdrawal is None:
             raise KeepUnfinished(version.version_id) from exc
-        with store.transaction(deadline=deadline) as tx:
+        with store.transaction() as tx:
             v2_versions.lock_version(tx, version.version_id)
             v2_versions.release_unkept_holds(tx, version.version_id)
         raise _withdrawn(version.version_id, withdrawal) from exc
@@ -714,7 +711,7 @@ def _finish(
             detail = f"its object {exc.object_name!r} differs from its recorded size or SHA-256"
         else:
             detail = f"its object {exc.object_name!r} has gone"
-        with store.transaction(deadline=deadline) as tx:
+        with store.transaction() as tx:
             row, _ = v2_versions.lock_version(tx, version.version_id)
             moved = row is not None and row.files != version.files
             if not moved and row is not None:
@@ -724,7 +721,7 @@ def _finish(
         raise VersionExpired(version.version_id, detail=detail) from exc
     except Exception as exc:
         raise KeepUnfinished(version.version_id) from exc
-    with store.transaction(deadline=deadline) as tx:
+    with store.transaction() as tx:
         row, withdrawal = v2_versions.lock_version(tx, version.version_id)
         if withdrawal is not None:
             v2_versions.release_unkept_holds(tx, version.version_id)

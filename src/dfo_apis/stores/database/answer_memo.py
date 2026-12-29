@@ -71,7 +71,9 @@ class AnswerMemo:
             _check_budget(deadline)
             with (
                 phase("pg_memo"),
-                store.transaction(commit_guard=lambda: _check_budget(deadline)) as tx,
+                store.transaction(
+                    deadline=None, commit_guard=lambda: _check_budget(deadline)
+                ) as tx,
             ):
                 _check_budget(deadline)
                 # Take the lock before opening the read snapshot. Sequence changes

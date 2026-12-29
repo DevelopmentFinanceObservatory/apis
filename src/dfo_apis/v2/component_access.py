@@ -31,7 +31,6 @@ from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.component_render import encoded
 from dfo_apis.v2.problems import ProblemError
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.web.static_response import strong_etag
 
 
@@ -118,7 +117,7 @@ def existing_component(
     v1 card was withdrawn (`closed_with_card`) is missing here too."""
     if not COMPONENT_ID.fullmatch(component_id):
         raise missing()
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         component = component_revision(tx, component_id)
         if component is None:
             raise missing()

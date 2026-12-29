@@ -1,6 +1,6 @@
 """A `/v2` component read of a saved legacy card (`component_render.open_legacy_frames`) borrows
 each connection within the request's time left, through the saved-card store and the shared
-version and spec readers, while the v1 readers keep the configured borrow timeout."""
+version and spec readers."""
 
 from __future__ import annotations
 
@@ -154,23 +154,20 @@ def test_a_spec_read_borrows_within_the_request(datasets_pool, readers):
     _assert_within_the_request(datasets_pool.borrow_timeouts)
 
 
-def test_a_v1_frame_store_keeps_the_configured_borrow_timeout(datasets_pool):
-    """The frame store a v1 door builds reads the plain store, so a bound request deadline
-    leaves its borrow at the configured timeout."""
-    from dfo_apis.presentation.config import PresentationSettings
+def test_a_read_outside_a_request_keeps_the_configured_borrow_timeout(datasets_pool):
+    """The same frame store read with no request deadline bound, as a maintenance job reads it."""
     from dfo_apis.stores.database.bounds import BORROW_TIMEOUT_SECONDS
 
     live = live_module.build_live_frame_store(
         settings=PresentationSettings.from_env(), allowances=None
     )
 
-    _within_the_read(
-        lambda: read_servable_version(
+    with pytest.raises(Exception):  # noqa: B017 - the read fails on the exhausted pool
+        read_servable_version(
             live.snapshot_reader,
             subject_id=_FRAME.spec_id,
             content_version=_FRAME.content_version,
             now=utc_now(),
         )
-    )
 
     assert datasets_pool.borrow_timeouts == [BORROW_TIMEOUT_SECONDS]

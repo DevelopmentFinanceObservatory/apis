@@ -460,9 +460,7 @@ def _read_frame(
     table = read_canonical_frame_table(data)
     document = canonical_frame_document(table)
     # The lineage read keeps the bound request deadline, as the label read below does.
-    manifest = chart_manifest(
-        version, datasets=datasets, deadline=bounded_deadline(None), held=held
-    )
+    manifest = chart_manifest(version, datasets=datasets, held=held)
     data_built_at = (
         _data_built_at(version, datasets=datasets)
         if held is None
@@ -579,7 +577,7 @@ def _data_built_at(version: Version, *, datasets: DatasetStore | None) -> dateti
     stated = v2_versions.stated_data_built_at(version)
     if stated is not None or datasets is None:
         return stated
-    with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+    with datasets.transaction() as tx:
         return v2_versions.data_built_at(tx, version)
 
 
@@ -598,12 +596,10 @@ def chart_manifest(
     version: Version,
     *,
     datasets: DatasetStore | None,
-    deadline: float | None = None,
     held: HeldVersions | None = None,
 ) -> Mapping[str, object]:
     """Use recorded input lineage when a derived version has no native manifest. The lineage is what
-    `held` has of it, or is read from `datasets`, whose connection borrow ends by `deadline`, a
-    `time.monotonic` instant, when one is given."""
+    `held` has of it, or is read from `datasets`."""
     if version.manifest is not None:
         return version.manifest
     manifest: dict[str, object] = {"computed": bool(version.inputs)}
@@ -616,7 +612,7 @@ def chart_manifest(
 
     from dfo_apis.datasets.analysis.builds.held_versions import read_sources
 
-    with datasets.transaction(deadline=deadline) as tx:
+    with datasets.transaction() as tx:
         return manifest | _under(version, sources=functools.partial(read_sources, tx))
 
 

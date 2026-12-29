@@ -41,7 +41,6 @@ from dfo_apis.v2.limits.ledger import component_count_keys
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import available_version
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 
 def checked_body(payload: object, schema: str) -> dict[str, Any]:
@@ -169,7 +168,7 @@ def _source(
     if source is None:
         return None, None, None
     dataset, fixed = source["dataset"], source.get("version")
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         mapping = v2_versions.get_id_mapping(tx, dataset)
         if fixed is not None:
             known = v2_versions.get_version(tx, fixed)
@@ -248,7 +247,7 @@ def component_edit(
         # Only a new selection changes the rows the read sends. A title or text edit projects
         # nothing.
         if selection_changed and drawn is not None and dataset is not None:
-            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+            with runtime.store.transaction() as tx:
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
             _check_selection(runtime, version, kind=kind, state=body)
     else:
@@ -345,7 +344,7 @@ def original_versions(
     frames = {frame for state in states if (frame := original_frame(state)) is not None}
     if not frames:
         return {}
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         return saved_versions(tx, frames)
 
 
@@ -405,10 +404,10 @@ def revision_edit(
         return edit
     # Keep the mapped archive and the saved frames. Those of an unpublished guest page are only
     # recorded, for the move at sign-in.
-    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+    with presentation.transaction() as tx:
         archived = mapped_page_versions(tx, component.id)
     frames = {frame for item in items if (frame := item_frame(item)) is not None}
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         saved = archived.union(saved_versions(tx, frames).values())
         carried = v2_versions.saved_frames(tx, sorted(saved)).keepable
     kept = tuple(sorted(carried.union(fixed_versions)))

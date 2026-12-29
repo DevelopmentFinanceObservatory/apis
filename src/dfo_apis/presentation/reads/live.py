@@ -12,7 +12,6 @@ borrow and graph client if construction fails.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
@@ -64,20 +63,16 @@ def build_live_frame_store(
     *,
     settings: PresentationSettings,
     allowances: SharedAllowanceLedger | None,
-    wrap_store: Callable[[DatasetStore], DatasetStore] | None = None,
 ) -> LiveFrames:
     """Build a frame store over the datasets pool and return it with its graph client and
     readers. Its pins spend from `allowances`, `None` for a door that never pins
-    (`LiveFrameStore`). Every reader reads the pool's store through `wrap_store` when one is
-    given. Success registers one pool borrow for the caller to release. Failure closes that
+    (`LiveFrameStore`). Success registers one pool borrow for the caller to release. Failure closes that
     borrow and any graph client already built.
     """
     connections = dataset_shared_pool()
     graph: OriginGraphClient | None = None
     try:
         store: DatasetStore = LiveDatasetStore(connections=connections)
-        if wrap_store is not None:
-            store = wrap_store(store)
         graph = build_graph_client(
             base_url=settings.datasets.graph_base_url,
             token=settings.graph_token,

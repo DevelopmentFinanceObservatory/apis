@@ -33,7 +33,6 @@ from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database.component_counts import Count
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.wire.caller import Caller
 
@@ -264,7 +263,6 @@ def write_component(
     copies: NamedCopies,
     edit: Edit,
     allowances: SharedAllowanceLedger | None = None,
-    deadline: float | None = None,
     on_commit: OnCommit | None = None,
 ) -> WriteResult:
     """Reserve, commit, and settle one component edit, as `write_components` writes a batch."""
@@ -274,7 +272,6 @@ def write_component(
         copies=copies,
         edits=[edit],
         allowances=allowances,
-        deadline=deadline,
         on_commit=on_commit,
     )
     return result
@@ -287,15 +284,13 @@ def write_components(
     copies: NamedCopies,
     edits: Sequence[Edit],
     allowances: SharedAllowanceLedger | None = None,
-    deadline: float | None = None,
     on_commit: OnCommit | None = None,
 ) -> tuple[WriteResult, ...]:
     """Commit a batch in one Presentation transaction: one edit, or a page and, before it, its
     items.
 
     The last edit's key identifies the batch, and a retry resumes the recorded edits, including
-    the original versions and owner. Every connection borrow the batch makes, in Presentation and Datasets, ends by `deadline`, a
-    `time.monotonic` instant, when one is given. A batch cut there before its commit stays
+    the original versions and owner. A batch the request's deadline cuts before its commit stays
     pending until its lease lapses. A committed batch cut while it settles answers as written,
     and its intents stay committed until `recover_component_writes` settles them. `on_commit`
     is called once the batch is committed, by this call or an earlier one, so a caller knows the
@@ -310,10 +305,10 @@ def write_components(
     ids = [edit.component_id for edit in edits]
     if len(actors) != 1 or len(ids) != len(set(ids)) or (len(ids) > 1 and None in ids):
         raise ValueError("a batch has one actor and distinct components, each named")
-    intents, replayed = _open_batch(presentation, edits, deadline=deadline)
+    intents, replayed = _open_batch(presentation, edits)
     if any(intent.state in {"lost", "abandoned"} for intent in intents):
-        _close_batch(presentation, datasets, intents, deadline=deadline)
-        intents, replayed = _open_batch(presentation, edits, deadline=deadline)
+        _close_batch(presentation, datasets, intents)
+        intents, replayed = _open_batch(presentation, edits)
     return _run_intents(
         presentation,
         datasets,
@@ -321,7 +316,6 @@ def write_components(
         intents,
         replayed=replayed,
         allowances=allowances,
-        deadline=deadline,
         on_commit=on_commit,
     )
 
@@ -334,7 +328,6 @@ def _run_intents(
     *,
     allowances: SharedAllowanceLedger | None,
     replayed: bool,
-    deadline: float | None,
     on_commit: OnCommit | None,
 ) -> tuple[WriteResult, ...]:
     stored: StoredComponent | None = None
@@ -347,10 +340,9 @@ def _run_intents(
                         copies,
                         write=_retention_write(intent),
                         spend=_pin_spend(intent.edit, allowances),
-                        deadline=deadline,
                     )
             intents, committed_here, stored = _commit_batch(
-                presentation, intents[0].batch_id, deadline, on_commit is not None
+                presentation, intents[0].batch_id, on_commit is not None
             )
             replayed = replayed or not committed_here
         except (
@@ -367,10 +359,8 @@ def _run_intents(
         ) as exc:
             batch_id = intents[0].batch_id
             try:
-                intents = _lose_batch(
-                    presentation, batch_id, reason=_encode_failure(exc), deadline=deadline
-                )
-                _close_batch(presentation, datasets, intents, deadline=deadline)
+                intents = _lose_batch(presentation, batch_id, reason=_encode_failure(exc))
+                _close_batch(presentation, datasets, intents)
             except PoolTimeoutError:
                 logger.warning(
                     "component_write_refusal_unrecorded batch=%s", batch_id, exc_info=exc
@@ -387,11 +377,11 @@ def _run_intents(
     if on_commit is not None and all(intent.state in _COMMITTED for intent in intents):
         root = _written(intents, replayed)[-1]
         if stored is None:
-            with presentation.transaction(deadline=deadline) as tx:
+            with presentation.transaction() as tx:
                 stored = stored_component(tx, root.component_id)
         on_commit(root, stored)
     try:
-        results = _close_batch(presentation, datasets, intents, deadline=deadline)
+        results = _close_batch(presentation, datasets, intents)
     except PoolTimeoutError:
         if not all(intent.state in _COMMITTED for intent in intents):
             raise
@@ -428,13 +418,11 @@ def replay_component_write(
     component_id: str | None = None,
     operation: Literal["edit", "switch", "withdraw", "move"] = "edit",
     allowances: SharedAllowanceLedger | None = None,
-    deadline: float | None = None,
     on_commit: OnCommit | None = None,
 ) -> tuple[WriteResult, ...] | None:
     """Replay an accepted request before comparing its old edit validator.
 
     A create passes its `owner`, who must still be active for the key to be read at all.
-    Its Presentation transactions run under `deadline`, as `write_components` runs them, and
     `on_commit` is called as `write_components` calls it.
 
     Raises:
@@ -442,7 +430,7 @@ def replay_component_write(
         KeyReused: the key identifies a live or pending request with another body.
     """
     key = _batch_key(component_id, operation, dedup_key)
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         if owner is not None and not v2_components.subject_active(tx, owner):
             raise SubjectInactive
         prior = _prior_batch(tx, actor=actor_key, key=key)
@@ -464,7 +452,6 @@ def replay_component_write(
         prior,
         replayed=replayed,
         allowances=allowances,
-        deadline=deadline,
         on_commit=on_commit,
     )
 
@@ -505,13 +492,11 @@ def _withdrawn_create(tx: Transaction, intents: Sequence[_Intent]) -> bool:
 def _open_batch(
     presentation: DatasetStore,
     edits: Sequence[Edit],
-    *,
-    deadline: float | None,
 ) -> tuple[list[_Intent], bool]:
     root = edits[-1]
     actor = root.actor_key
     key = _batch_key(None if root.creates else root.component_id, root.operation, root.dedup_key)
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         tx.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s, 84102031))",
             (_digest([actor, key]),),
@@ -701,11 +686,11 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
 
 
 def _commit_batch(
-    presentation: DatasetStore, batch_id: UUID, deadline: float | None, read_back: bool
+    presentation: DatasetStore, batch_id: UUID, read_back: bool
 ) -> tuple[list[_Intent], bool, StoredComponent | None]:
     """The batch's intents, whether this call committed them, and with `read_back` the last one's
     component as this commit leaves it."""
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         intents = _batch(tx, batch_id)
         if any(intent.state in {"abandoned", "refunded"} for intent in intents):
             raise IntentAbandoned(str(batch_id))
@@ -1101,10 +1086,8 @@ def _recorded_refusal(failure: str | None) -> Exception | None:
     return None
 
 
-def _lose_batch(
-    presentation: DatasetStore, batch_id: UUID, *, reason: str, deadline: float | None = None
-) -> list[_Intent]:
-    with presentation.transaction(deadline=deadline) as tx:
+def _lose_batch(presentation: DatasetStore, batch_id: UUID, *, reason: str) -> list[_Intent]:
+    with presentation.transaction() as tx:
         intents = _batch(tx, batch_id)
         if intents and all(intent.state == "pending" for intent in intents):
             tx.execute(
@@ -1119,22 +1102,18 @@ def _close_batch(
     presentation: DatasetStore,
     datasets: DatasetStore,
     intents: Sequence[_Intent],
-    *,
-    deadline: float | None,
 ) -> list[component_retention.Settlement]:
-    return [_close_intent(presentation, datasets, intent, deadline=deadline) for intent in intents]
+    return [_close_intent(presentation, datasets, intent) for intent in intents]
 
 
-def _page_roots(
-    presentation: DatasetStore, intent: _Intent, *, deadline: float | None = None
-) -> tuple[str, ...] | None:
+def _page_roots(presentation: DatasetStore, intent: _Intent) -> tuple[str, ...] | None:
     edit = intent.edit
     if not edit.versions or any((edit.source_dataset, edit.source_version, edit.drawn_on)):
         return None
     if edit.operation != "move":
         return edit.versions if edit.editing_state.get("kind") == "page" else None
     # Guest moves preserve the revision and older intents did not store its kind.
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         page = tx.fetch_one(
             "SELECT 1 FROM presentation.v2_component_revision "
             "WHERE component_id = %s AND revision = %s AND editing_state->>'kind' = 'page'",
@@ -1147,8 +1126,6 @@ def _close_intent(
     presentation: DatasetStore,
     datasets: DatasetStore,
     intent: _Intent,
-    *,
-    deadline: float | None = None,
 ) -> component_retention.Settlement:
     if intent.state in {"settled", "refunded"}:
         return component_retention.Settlement(
@@ -1162,12 +1139,11 @@ def _close_intent(
         intent_key=intent.intent_key,
         component_id=intent.component_id,
         outcome="committed" if committed else "lost",
-        page_roots=_page_roots(presentation, intent, deadline=deadline) if committed else None,
+        page_roots=_page_roots(presentation, intent) if committed else None,
         checked=intent.edit.retention_checked,
         release=intent.edit.legacy is None
         and not intent.edit.preserve_legacy_hold
         and not keeps_drawing(intent.edit.owner, intent.edit.editing_state),
-        deadline=deadline,
     )
     if result.withdrawal is not None:
         withdraw_component(
@@ -1176,16 +1152,14 @@ def _close_intent(
             component_id=intent.component_id,
             cause=f"takedown:{result.withdrawal.version_id}",
             by=result.withdrawal.withdrawn_by,
-            deadline=deadline,
         )
     elif _withdraws(intent.edit) and committed:
         release_withdrawal(
             presentation=presentation,
             datasets=datasets,
             component_id=intent.component_id,
-            deadline=deadline,
         )
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.component_write SET state = %s WHERE intent_key = %s "
             "AND state IN ('committed', 'lost', 'abandoned')",
@@ -1203,9 +1177,8 @@ def cancel_subject_writes(
 ) -> int:
     """Cancel and refund pending writes after the subject's fence has committed."""
     cancelled = 0
-    deadline = bounded_deadline(None)
     while True:
-        with presentation.transaction(deadline=deadline) as tx:
+        with presentation.transaction() as tx:
             rows = tx.fetch_all(
                 """
                 SELECT DISTINCT batch_id FROM presentation.component_write
@@ -1223,11 +1196,10 @@ def cancel_subject_writes(
                 presentation,
                 cast(UUID, row["batch_id"]),
                 reason="subject_inactive",
-                deadline=deadline,
             )
             for intent in intents:
                 if intent.state in {"lost", "abandoned"}:
-                    _close_intent(presentation, datasets, intent, deadline=deadline)
+                    _close_intent(presentation, datasets, intent)
                     cancelled += 1
 
 
@@ -1235,8 +1207,7 @@ def recover_component_writes(
     *, presentation: DatasetStore, datasets: DatasetStore, limit: int = 100
 ) -> Recovery:
     """Abandon stale batches and finish committed outcomes and withdrawal releases."""
-    deadline = bounded_deadline(None)
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         if (
             tx.fetch_one(
                 "SELECT 1 WHERE to_regclass('presentation.component_write') IS NOT NULL "
@@ -1263,9 +1234,9 @@ def recover_component_writes(
     for batch in batches:
         batch_id = cast(UUID, batch["batch_id"])
         try:
-            for intent in _abandon(presentation, batch_id, deadline=deadline):
+            for intent in _abandon(presentation, batch_id):
                 if intent.state != "pending" and intent.state not in _TERMINAL:
-                    _close_intent(presentation, datasets, intent, deadline=deadline)
+                    _close_intent(presentation, datasets, intent)
                     settled += 1
         except Exception:
             failed += 1
@@ -1283,7 +1254,6 @@ def recover_component_writes(
                 presentation=presentation,
                 datasets=datasets,
                 component_id=component_id,
-                deadline=deadline,
             )
         except Exception:
             failed += 1
@@ -1296,7 +1266,7 @@ def recover_component_writes(
 
 def age_component_writes(presentation: DatasetStore) -> int:
     """Delete old, closed Presentation intents after their replay window."""
-    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+    with presentation.transaction() as tx:
         if (
             tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_write') IS NOT NULL")
             is None
@@ -1310,10 +1280,8 @@ def age_component_writes(presentation: DatasetStore) -> int:
     return len(deleted)
 
 
-def _abandon(
-    presentation: DatasetStore, batch_id: UUID, *, deadline: float | None
-) -> list[_Intent]:
-    with presentation.transaction(deadline=deadline) as tx:
+def _abandon(presentation: DatasetStore, batch_id: UUID) -> list[_Intent]:
+    with presentation.transaction() as tx:
         intents = _batch(tx, batch_id)
         if (
             intents

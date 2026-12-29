@@ -408,12 +408,13 @@ class LiveAllowanceLedger:
     @contextmanager
     def _transaction(self, doing: str) -> Generator[Transaction]:
         """A transaction whose store failure raises `DatasetsStoreUnavailable` after the handler
-        exits, so the wrapped error has no `__context__`."""
+        exits, so the wrapped error has no `__context__`. It is not cut by the request deadline: a
+        spend is settled, refunded or freed after the request that made it has timed out."""
         failure: str | None = None
         sqlstate: str | None = None
         broken = False
         try:
-            with self._store.transaction() as tx:
+            with self._store.transaction(deadline=None) as tx:
                 yield tx
         except (_LimitReached, _ClaimLost):
             raise

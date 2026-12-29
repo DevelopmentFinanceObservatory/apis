@@ -165,7 +165,6 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_unknown, withdrawal_problem
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import level_axes
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -289,7 +288,7 @@ def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, by
     pointer = "/derive"
     inputs, steps = _checked_form(derive, pointer=pointer)
     tree = _tree(runtime)
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         resolved = {
             name: _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree)
             for name, value in inputs.items()
@@ -341,7 +340,7 @@ def check_held_inputs(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -
 def _restored_inputs(runtime: DatasetsRuntime, inputs: Mapping[str, Any], *, pointer: str) -> _Tree:
     """The tree of the restored `inputs`, each checked as written (`_resolved_input`)."""
     tree = _tree(runtime)
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         for name, value in inputs.items():
             _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
     return tree
@@ -625,7 +624,7 @@ def _check_lines(
     Raises:
         ProblemError: as the module docstring's steps 5 to 7 list, at the posted member.
     """
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         lines = {}
         for name, value in document["inputs"].items():
             try:
@@ -642,7 +641,7 @@ def _check_lines(
         """The inputs whose years do not add up, by the version each would be read at now. One
         that has no version yet, or one that cannot be read, says nothing of it."""
         versions = {}
-        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with runtime.store.transaction() as tx:
             for name, value in document["inputs"].items():
                 dataset_id, version_id = tree.target(tx, value)
                 if version_id is None and (row := v2_versions.get_dataset(tx, dataset_id)):

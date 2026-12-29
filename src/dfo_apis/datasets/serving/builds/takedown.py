@@ -129,7 +129,6 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.takedown_causes import Cause, IdState, pair_name
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 logger = logging.getLogger(__name__)
@@ -331,7 +330,7 @@ def take_down(
     outcome = Takedown(version_id=version_id, replaced_by=replaced_by)
     waits: list[str] = []
     try:
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with store.transaction() as tx:
             reached = _withdraw_closure(
                 v2_versions.TimeLimited(tx, time_limit),
                 outcome,
@@ -360,7 +359,7 @@ def take_down(
         entry for entry in reconciled.overwritten if entry.startswith(f"{Tier.pinned.value}:")
     ]
     outcome.failed = reconciled.failed
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         outcome.withdrawing = [row.version_id for row in withdrawals.unpurged(tx, withdrawn)]
     return outcome
 
@@ -429,7 +428,7 @@ def planned_api_takedown(
     Raises:
         TakedownRefused: `take_down_api` would refuse the run.
     """
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         return _api_family(tx, pair, again=again)
 
 
@@ -470,7 +469,7 @@ def take_down_api(
     _require_every_tier(buckets)
     waited_on = "the retention lock"
     try:
-        with store.transaction(deadline=bounded_deadline(None)) as raw:
+        with store.transaction() as raw:
             tx = v2_versions.TimeLimited(raw, time_limit)
             v2_versions.lock_retention(tx, exclusive=True)
             waited_on = "the v1 version rows of the dataset, or the write locks of its rows' v2 ids"
@@ -511,7 +510,7 @@ def take_down_api(
     reconciled = reconcile_withdrawn(
         store, buckets, tombstone=True, verified_by="admin takedown", versions=family.refused_in_v2
     )
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         withdrawing = [row.version_id for row in withdrawals.unpurged(tx, family.refused_in_v2)]
     return ApiTakedown(
         family=family,
@@ -599,7 +598,7 @@ def planned_closure(
         TakedownRefused: `take_down` would refuse the run.
     """
     _check_ids(version_id, replaced_by)
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         ids = takedown_causes.takedown_ids(tx, version_id, [])
         _refuse_repeat(ids, [version_id], again=again)
         derived = v2_versions.derived_from(tx, [version_id])
@@ -903,7 +902,7 @@ def lift_block(
         raise ValueError("a lift needs a reason and who lifts the block")
     lifted: LiftedBlock | None = None
     try:
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with store.transaction() as tx:
             v2_versions.lock_retention(tx)
             also = _ids_to_lift(tx, dataset_id)
             own, derived = dataset_blocks.lift(
@@ -1074,7 +1073,7 @@ def reconcile_withdrawn(
         ValueError: `buckets` lacks a tier, so no purge can be proven.
     """
     _require_every_tier(buckets)
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         unpurged = {row.version_id: row for row in withdrawals.unpurged(tx, versions)}
         if versions is None:
             purged = withdrawals.purged_within(tx, RELIST_AFTER_PURGE)
@@ -1100,7 +1099,7 @@ def reconcile_withdrawn(
         if not clean:
             outcome.unpurged.append(version_id)
             continue
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with store.transaction() as tx:
             withdrawals.insert_purge(
                 tx,
                 version_id=version_id,
@@ -1134,7 +1133,7 @@ def _pass(
     freed the version is that build's and is left alone, as is every name once a build issued the
     version again. Return the database clock read before the first listing, and whether every
     listing and read succeeded and every name was a tombstone."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         listed_at = withdrawals.database_clock(tx)
         registered = write_grants.registered_writes(tx, version_id)
     prefixes = sorted({version_id, *(write.version_id for write in registered)})
@@ -1150,7 +1149,7 @@ def _pass(
                 clean = False
     # Read after the listings: a build registers a name before it writes the object, so each object
     # listed that a build of the freed version wrote is registered by now.
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         if not takedown_causes.closed(tx, [version_id]):
             return listed_at, False
         freed = takedown_causes.freed_at(tx, [version_id]).get(version_id)
@@ -1184,7 +1183,7 @@ def unwithdrawn_revocations(store: DatasetStore) -> list[pinned_map.PinnedPair]:
     """Every v1 revocation of a pair whose kept v2 version has no withdrawal
     (`pinned_map.revoked_unwithdrawn`), for the `recover` task to report: a revocation
     written outside `take_down`, which an `admin takedown` of the version pairs."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         return pinned_map.revoked_unwithdrawn(tx)
 
 

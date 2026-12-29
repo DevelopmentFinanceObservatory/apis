@@ -39,6 +39,7 @@ from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
@@ -825,7 +826,7 @@ def legacy_card(monkeypatch):
 
     @contextmanager
     def transaction(*, deadline: float | None = None):
-        deadlines.append(deadline)
+        deadlines.append(bounded_deadline(deadline))
         active.append(True)
         try:
             yield store

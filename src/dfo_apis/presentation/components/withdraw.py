@@ -12,7 +12,6 @@ from dfo_apis.datasets.serving.builds.share_holds import release_share_slots
 from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.shares import MAX_SHARE_CARDS
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
@@ -23,14 +22,12 @@ def release_withdrawal(
     presentation: DatasetStore,
     datasets: DatasetStore,
     component_id: str,
-    deadline: float | None = None,
 ) -> bool:
     """Deliver an unacknowledged release and mark it delivered.
 
-    Every connection borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
     A release refused there stays unacknowledged for `recover_component_writes` to deliver.
     """
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         pending = tx.fetch_one(
             """
             SELECT w.state_seq, ARRAY(
@@ -64,20 +61,15 @@ def release_withdrawal(
         return False
 
     for share_id in cast(list[str], pending["shares"]):
-        release_share_slots(
-            datasets, share_id=share_id, max_slots=MAX_SHARE_CARDS, deadline=deadline
-        )
+        release_share_slots(datasets, share_id=share_id, max_slots=MAX_SHARE_CARDS)
     for slot in cast(list[str], pending["slots"]):
-        release_withdrawal(
-            presentation=presentation, datasets=datasets, component_id=slot, deadline=deadline
-        )
+        release_withdrawal(presentation=presentation, datasets=datasets, component_id=slot)
     component_retention.release_withdrawn(
         datasets,
         component_id=component_id,
         state_seq=cast(int, pending["state_seq"]),
-        deadline=deadline,
     )
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.component_withdrawal SET released_at = now() "
             "WHERE component_id = %s AND released_at IS NULL",
@@ -101,7 +93,6 @@ def withdraw_component(
     expected_state_seq: int | None = None,
     expected_empty_slot: tuple[str, int] | None = None,
     drawing: Sequence[str] | None = None,
-    deadline: float | None = None,
 ) -> bool:
     """Withdraw one component, optionally only at the sequence read by the caller, or only while
     it counts as drawing on one of the versions `drawing` (`v2_components.STILL_DRAWS`). An
@@ -109,12 +100,11 @@ def withdraw_component(
     (`v2_components.raise_to_operator`). Any other cause leaves an earlier one as it is. The
     result is whether this call withdrew the component or took its withdrawal over.
 
-    Every connection borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
 
     Raises:
         NoLongerDrawn: The component draws on none of `drawing`.
     """
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         if expected_empty_slot is None:
             v2_components.lock_legacy_components(tx, [component_id])
         else:
@@ -159,9 +149,7 @@ def withdraw_component(
                 reason=cause.removeprefix(v2_components.OPERATOR_CAUSE),
                 by=by,
             )
-    release_withdrawal(
-        presentation=presentation, datasets=datasets, component_id=component_id, deadline=deadline
-    )
+    release_withdrawal(presentation=presentation, datasets=datasets, component_id=component_id)
     return changed
 
 
@@ -249,8 +237,7 @@ def withdraw_drawn_on(
     withdrawn_versions = tuple(sorted(set(versions)))
     if not withdrawn_versions:
         return TakedownImpact(())
-    deadline = bounded_deadline(None)
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         rows = tx.fetch_all(
             f"""
             SELECT c.id, c.kind, v.version_id,
@@ -288,7 +275,7 @@ def withdraw_drawn_on(
     slots = {cast(str, row["id"]) for row in rows if row["live_slot"]}
     if slots:
         try:
-            with datasets.transaction(deadline=deadline) as tx:
+            with datasets.transaction() as tx:
                 moves = component_retention.moving_components(
                     tx, slots, versions=withdrawn_versions, job="add"
                 )
@@ -315,7 +302,6 @@ def withdraw_drawn_on(
                 by=by,
                 tags=tags,
                 drawing=withdrawn_versions,
-                deadline=deadline,
             )
         except NoLongerDrawn:
             moved.add(component_id)

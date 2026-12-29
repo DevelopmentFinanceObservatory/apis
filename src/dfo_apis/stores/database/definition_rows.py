@@ -51,7 +51,6 @@ from typing import Any, cast
 from dfo_apis.stores.database.errors import DeadlinePassed
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 KIND = "definition"
 # Renewing a row at most daily keeps repeat answers from rewriting it on every request. A
@@ -457,7 +456,7 @@ class DefinitionRows:
             return self._store
 
     def _write(self, rows: Mapping[str, DefinitionRow]) -> None:
-        with self._borrowed().transaction(deadline=bounded_deadline(None)) as tx:
+        with self._borrowed().transaction() as tx:
             write_definition_rows(tx, rows)
 
     async def write(self, rows: Mapping[str, DefinitionRow]) -> None:
@@ -465,7 +464,7 @@ class DefinitionRows:
         await asyncio.to_thread(self._write, rows)
 
     def _confirm(self, dataset_ids: Collection[str]) -> set[str]:
-        with self._borrowed().transaction(deadline=bounded_deadline(None)) as tx:
+        with self._borrowed().transaction() as tx:
             return confirm_definitions(tx, dataset_ids, canonical=self._canonical)
 
     async def confirm(self, dataset_ids: Collection[str]) -> set[str]:
