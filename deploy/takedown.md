@@ -386,7 +386,7 @@ The rows are compared as the source publishes them, which has these limits:
 - Within 30 seconds of the command, Search leaves out the figures of every answer that serves the variable and can include the places you named, with the code `observations_withdrawn`. The same holds for a suggestion, a candidate, and an equivalent reading, which is another dataset for the same measure, given beside an answer. They show no value, and no count or year read from the data. Where Search cannot tell, the figures go too.
 - Search does not look at `periods` or `source`. An answer for the same places loses its figures for every year and from every source, the sound ones too. Its builds are still compared with the periods and the source you gave.
 - Answers for other places keep their figures. With `nodes=AfricanDevelopmentBank+country/KEN`, the aid of every provider to Kenya loses its figures, and the aid of Germany to Kenya keeps them. If you leave out `nodes`, every answer with the variable loses its figures, so name the places where you can.
-- Lists of options, sources, and other measures in Search can still count the row in their rows, series, and years, but show no value. A refusal can still say which years the data covers.
+- Lists of options, sources, and other measures in Search can still count the row in their rows, series, and years, but show no value. So can the years of a wider total that an answer offers beside it. A refusal can still say which years the data covers, and an answer that lists each party can say in which year the source's own total for them ends.
 
 ### 7. Read the versions that the run lists
 

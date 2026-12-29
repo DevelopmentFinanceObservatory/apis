@@ -159,6 +159,9 @@ def _spec(entities: Mapping[str, list[str]], served: set[str] | None) -> Spec:
             True,
             id="unlisted-with-unknown-roles",
         ),
+        pytest.param(
+            "SV", {_AFDB, _KENYA}, {"observationAbout": [_FRANCE]}, True, id="more-nodes-than-roles"
+        ),
     ],
 )
 def test_an_answer_can_have_a_row_that_its_definition_leaves_room_for(

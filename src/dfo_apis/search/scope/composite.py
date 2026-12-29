@@ -727,6 +727,7 @@ class CompositeMint:
         """The years some component serves, in order."""
         return sorted({year for item in self.served for year in item.served})
 
+    @cached_property
     def served_in_every_year(self) -> Sequence[ServedComponent]:
         """The components with the years each serves once the window is removed, read from the
         coverage snapshot in memory. `served` where the identity asks for every year."""
@@ -914,8 +915,10 @@ class CompositeMint:
 
     def variables(self) -> frozenset[str] | None:
         """The statistical variables of every component (`ResolvedSpec.served_variables`), None
-        where those of one are not settled."""
-        members = [item.members for item in self.served]
+        where those of one are not settled. A component whose periods the window does not reach is
+        among them, since the years with data are stated with the window removed
+        (`retrieval.download.composite_years`)."""
+        members = [item.members for item in (*self.served, *self.served_in_every_year)]
         if None in members:
             return None
         return frozenset[str]().union(*(each for each in members if each is not None))

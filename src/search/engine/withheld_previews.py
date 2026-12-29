@@ -58,9 +58,10 @@ def _has_room(entities: Mapping[str, frozenset[str]], row: WithheldRows) -> bool
 
     A source row has one node in each role its variable declares. So each node of `row` needs a
     role of its own, one that the definition binds to that node or leaves unbound. A key that names
-    no declared role binds none."""
+    no declared role binds none. A row with more nodes than declared roles contradicts what is known
+    of the variable, so it is taken to have room."""
     roles = _declared_roles(row.stat_var, entities)
-    if roles is None:
+    if roles is None or len(row.nodes) > len(roles):
         return True
     bound: dict[str, frozenset[str]] = {}
     for key, refs in entities.items():
