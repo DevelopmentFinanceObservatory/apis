@@ -266,7 +266,6 @@ class FakeTransaction:
                         "component_id": component_id,
                         "revision": head["revision"],
                         "frame_ref": head["stored_intent"].get("frame_ref"),
-                        "created_at": head["created_at"],
                         "described": isinstance(head["resolved_payload"].get("description"), dict),
                     }
                 )

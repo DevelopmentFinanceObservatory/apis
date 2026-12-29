@@ -547,13 +547,10 @@ def count_drawing_cards(store: DatasetStore, *, spec_id: str, content_version: s
 
 @dataclass(frozen=True)
 class DescribedHead:
-    """A component's head revision that includes a description, and the frame it draws."""
+    """A component's head revision that includes a description and draws a frame."""
 
     component_id: str
     revision: int
-    spec_id: str
-    content_version: str
-    created_at: datetime
 
 
 def described_heads(store: DatasetStore, *, page_size: int = 500) -> Iterator[DescribedHead]:
@@ -561,14 +558,9 @@ def described_heads(store: DatasetStore, *, page_size: int = 500) -> Iterator[De
     component id order, read `page_size` components to a transaction. A head without a
     description, such as a note or a card minted before descriptions, is left out."""
     for row in _head_rows(store, page_size=page_size):
-        frame_ref = cast("Mapping[str, str] | None", row["frame_ref"])
-        if row["described"] and frame_ref is not None:
+        if row["described"] and row["frame_ref"] is not None:
             yield DescribedHead(
-                component_id=cast(str, row["component_id"]),
-                revision=cast(int, row["revision"]),
-                spec_id=frame_ref["spec_id"],
-                content_version=frame_ref["content_version"],
-                created_at=cast(datetime, row["created_at"]),
+                component_id=cast(str, row["component_id"]), revision=cast(int, row["revision"])
             )
 
 
@@ -617,7 +609,7 @@ def frame_heads(tx: Transaction, *, page_size: int = 500) -> Iterator[FrameHead]
 
 def _head_rows(store: DatasetStore, *, page_size: int) -> Iterator[Mapping[str, object]]:
     """Each component's head revision, in component id order, `page_size` components to a
-    transaction, with its `frame_ref`, `created_at` and whether it includes a description."""
+    transaction, with its `frame_ref` and whether it includes a description."""
     after = ""
     while True:
         with store.transaction() as tx:
@@ -632,7 +624,7 @@ def _head_page(tx: Transaction, *, after: str, page_size: int) -> list[Mapping[s
     """The head revisions of the `page_size` components after `after`, in component id order."""
     return tx.fetch_all(
         "SELECT DISTINCT ON (component_id) component_id, revision, "
-        "stored_intent -> 'frame_ref' AS frame_ref, created_at, "
+        "stored_intent -> 'frame_ref' AS frame_ref, "
         "COALESCE(jsonb_typeof(resolved_payload -> 'description') = 'object', false) "
         "AS described FROM presentation.component_revision WHERE component_id > %s "
         "ORDER BY component_id, revision DESC LIMIT %s",

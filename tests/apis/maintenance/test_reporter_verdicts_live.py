@@ -1,15 +1,24 @@
-"""The selection and write of `reporter_verdicts` against a real Postgres. Skipped unless
+"""The selection and write of `reporter_verdicts`, and the writes of a version row that keep
+warnings another writer commits meanwhile, against a real Postgres. Skipped unless
 DFO_DATASET_STORE_LIVE_DSN is set, as `test_live.py` is."""
 
 from __future__ import annotations
 
 import json
+import threading
+import time
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import cast
 from uuid import uuid4
 
 import pytest
 
 from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
+from dfo_apis.datasets.versions.storage.version_store import (
+    fill_year_coverage,
+    refresh_rebuilt_warnings,
+)
 from dfo_apis.maintenance.reporter_verdicts import (
     ReportersCombinedOutcome,
     Transfer,
@@ -18,9 +27,18 @@ from dfo_apis.maintenance.reporter_verdicts import (
 )
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import LiveDatasetStore
-from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import (
+    EVERY_FACTS_ROW,
+    LiveSnapshotReader,
+    ManifestFacts,
+)
 from tests.apis.stores.database.live_database import live_database  # noqa: F401  (a fixture)
-from tests.apis.stores.database.test_live import _DSN, _delete_versions, _pool
+from tests.apis.stores.database.test_live import (
+    _DSN,
+    _delete_versions,
+    _insert_as_the_previous_image,
+    _pool,
+)
 
 pytestmark = [
     pytest.mark.live,
@@ -143,3 +161,165 @@ def test_the_reporters_combined_backfill_stamps_a_row_whose_warnings_column_is_n
         assert row == {"reporter_policy_key": overlap_policy_key(overlapping), "warnings": None}
     finally:
         _delete_versions(live_store, [subject])
+
+
+_PREPARED_AT = "2026-10-20T00:00:00Z"
+_STORED = {"code": "withheld_by_registry", "severity": "warn", "message": "One place."}
+_RESTATED = {**_STORED, "message": "One place, restated."}
+_COMBINED_TWO = {
+    "code": "reporters_combined",
+    "severity": "warn",
+    "message": "Two reporters side by side.",
+    "reporting_organisation_count": 2,
+}
+_IN_ANOTHER_UNIT = {
+    "code": "unit_not_as_stated",
+    "severity": "degraded",
+    "message": "Its figures are in purchasing-power dollars.",
+}
+
+
+def _facts(*, coverage: dict[str, object], warnings: list[dict[str, object]]) -> ManifestFacts:
+    return ManifestFacts(
+        prepared_at=datetime(2026, 10, 20, tzinfo=UTC),
+        definition={},
+        coverage=coverage,
+        citation={},
+        trace={},
+        warnings=warnings,
+    )
+
+
+def _restate_warnings(tx, subject: str) -> None:
+    """Write `_RESTATED` as the only warning of `subject`, in its column and its body, taking
+    no link lock, as the reporter verdict backfill takes none."""
+    restated = json.dumps([_RESTATED])
+    tx.execute(
+        "UPDATE datasets.version_record SET warnings = %s::jsonb, "
+        "immutable_body = jsonb_set(immutable_body, '{warnings}', %s::jsonb) "
+        "WHERE subject_id = %s",
+        (restated, restated, subject),
+    )
+
+
+def _stored(live_store: LiveDatasetStore, subject: str) -> dict[str, object]:
+    with live_store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT warnings, coverage, immutable_body FROM datasets.version_record "
+            "WHERE subject_id = %s",
+            (subject,),
+        )
+    assert row is not None
+    return dict(row)
+
+
+class _RestatedAfterRead:
+    """A transaction in which another connection restates the warnings of `subject` once the
+    coverage fill has read the stored coverage, before the fill writes."""
+
+    def __init__(self, inner, *, other: LiveDatasetStore, subject: str) -> None:
+        self._inner = inner
+        self._other = other
+        self._subject = subject
+        self.restated = 0
+
+    def execute(self, sql: str, params=()) -> None:
+        self._inner.execute(sql, params)
+
+    def fetch_one(self, sql: str, params=()):
+        row = self._inner.fetch_one(sql, params)
+        if sql.startswith("SELECT coverage"):
+            with self._other.transaction() as tx:
+                _restate_warnings(tx, self._subject)
+            self.restated += 1
+        return row
+
+
+def test_a_coverage_fill_keeps_warnings_committed_after_its_read(live_store):
+    """`fill_year_coverage` reads the stored coverage, then writes the counted one. Warnings
+    another writer commits in between stay in the body as in the column: the fill sets the
+    body's `coverage` alone."""
+    subject = f"spec_fill_{uuid4().hex}"
+    uncounted = {"rows": 2, "dimensions": [{"label": "provider"}]}
+    counted = {"rows": 2, "dimensions": [{"label": "provider", "noun": "donors"}]}
+    body = {"prepared_at": _PREPARED_AT, "coverage": uncounted, "warnings": [_STORED]}
+    _insert_as_the_previous_image(live_store, subject_id=subject, content_version="cv1", body=body)
+    record = SimpleNamespace(
+        subject_id=subject, content_version="cv1", facts=_facts(coverage=counted, warnings=[])
+    )
+    pool = _pool(size=1)
+    try:
+        with live_store.transaction() as tx:
+            filling = _RestatedAfterRead(
+                tx, other=LiveDatasetStore(connections=pool), subject=subject
+            )
+            fill_year_coverage(filling, record)
+    finally:
+        pool.close_all()
+
+    assert filling.restated == 1
+    assert _stored(live_store, subject) == {
+        "warnings": [_RESTATED],
+        "coverage": counted,
+        "immutable_body": {
+            "prepared_at": _PREPARED_AT,
+            "coverage": counted,
+            "warnings": [_RESTATED],
+        },
+    }
+
+
+def _wait_for_a_lock_wait(live_store: LiveDatasetStore, *, seconds: float = 30.0) -> None:
+    """Return once a backend of this test's database waits on a lock, or fail after
+    `seconds`."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        with live_store.transaction() as tx:
+            waiting = tx.fetch_one(
+                "SELECT count(*) AS waiting FROM pg_stat_activity "
+                "WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                (),
+            )
+        if waiting is not None and cast(int, waiting["waiting"]) > 0:
+            return
+        time.sleep(0.05)
+    pytest.fail("no backend waited on a lock")
+
+
+def test_a_reporter_verdict_refresh_keeps_warnings_committed_under_it(live_store):
+    """Another writer holds the row while a mint's `refresh_rebuilt_warnings` reads it. The
+    refresh waits for the commit and reads the restated warnings, so it writes its verdict, and
+    the warning of the unit asked for, beside them in the column and the body."""
+    subject = f"spec_verdict_{uuid4().hex}"
+    body = {"prepared_at": _PREPARED_AT, "warnings": [_STORED]}
+    _insert_as_the_previous_image(live_store, subject_id=subject, content_version="cv1", body=body)
+    record = SimpleNamespace(
+        subject_id=subject,
+        content_version="cv1",
+        reporter_policy_key="b" * 64,
+        facts=_facts(coverage={}, warnings=[_COMBINED_TWO, _IN_ANOTHER_UNIT]),
+    )
+    failures: list[BaseException] = []
+
+    def refresh() -> None:
+        try:
+            with live_store.transaction() as tx:
+                refresh_rebuilt_warnings(tx, record)
+        except BaseException as exc:  # Carried to the test thread, which asserts on it.
+            failures.append(exc)
+
+    pool = _pool(size=1)
+    try:
+        with LiveDatasetStore(connections=pool).transaction() as held:
+            _restate_warnings(held, subject)
+            refreshing = threading.Thread(target=refresh)
+            refreshing.start()
+            _wait_for_a_lock_wait(live_store)
+        refreshing.join(timeout=30)
+    finally:
+        pool.close_all()
+
+    assert not refreshing.is_alive() and failures == []
+    stored = _stored(live_store, subject)
+    assert stored["warnings"] == [_RESTATED, _COMBINED_TWO, _IN_ANOTHER_UNIT]
+    assert cast(dict, stored["immutable_body"])["warnings"] == stored["warnings"]

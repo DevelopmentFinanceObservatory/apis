@@ -1133,10 +1133,6 @@ def test_described_heads_lists_each_head_carrying_a_description_and_a_frame(live
         (f"cmp_{suffix}_a", 2),
         (f"cmp_{suffix}_e", 1),
     ]
-    assert {(head.spec_id, head.content_version) for head in heads} == {
-        (frame["spec_id"], frame["content_version"])
-    }
-    assert all(isinstance(head.created_at, datetime) for head in heads)
 
 
 def test_frame_heads_lists_each_head_drawing_a_frame_and_no_earlier_revision(live_store):
