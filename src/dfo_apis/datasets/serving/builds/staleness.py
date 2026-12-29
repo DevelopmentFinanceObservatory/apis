@@ -56,8 +56,9 @@ queued the repair that rule 6 asks for (`Dataset.head_kept_at`). This is so what
 say, and the head stays stale by them meanwhile. So a repair that can never succeed is tried once
 each `SCOPE_RETRY`. Publication keeps a head when a build takes the countries for a head that has
 the full list of places, when the build rule 6 asked for fails
-(`publication.keep_after_failure`), and when a build read source rows that an operator named and the
-head has none of them (`publication.sound_head`). A later stale mark ends it.
+(`publication.keep_after_failure`), and when a build read source rows that an operator named, only
+newer data are due and the head has none of the rows (`publication.sound_head`). A later stale mark
+ends it.
 
 A head whose version is withdrawn answers nothing, so a build of it is also due once
 `SCOPE_RETRY` has passed since its build began reading and since the last one that failed
@@ -70,7 +71,8 @@ until then `refused_reads.standing_refusal` answers for it.
 A head stale by rule 4 or 5 alone, or a calculation none of whose inputs is stale for another reason,
 answers where its build fails because a source is down (`lacks_only_newer_data`,
 `publication.keep_after_failure`), for `SCOPE_RETRY` at a time and with the warning that
-`not_refreshed` gives.
+`not_refreshed` gives. So does that of a base dataset whose newer data have a row that an operator
+named (`publication.sound_head`).
 
 A head stale by rule 6 alone still answers (`StaleReason.SCOPE_UNSETTLED`): its build is a
 repair, which route 8 queues while it serves the head.
@@ -437,9 +439,9 @@ def not_refreshed(
     reason = dataset_stale_reason(tx, head, serving=serving, now=now, version=version)
     read_at = head.dataset.head_read_at
     if reason in UNREFRESHED_REASONS and read_at is not None:
-        detail = f"Not checked for newer data since {read_at.astimezone(UTC).date().isoformat()}."
+        detail = f"Not updated with newer data since {read_at.astimezone(UTC).date().isoformat()}."
     elif reason is StaleReason.INPUT:
-        detail = "A dataset this calculation reads could not be checked for newer data."
+        detail = "A dataset this calculation reads could not be updated with newer data."
     else:
         return None
     return {"code": "not_refreshed", "severity": "warn", "detail": detail}

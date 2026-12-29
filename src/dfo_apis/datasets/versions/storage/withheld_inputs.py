@@ -63,13 +63,7 @@ def refused_input(
     for base in bases if entries else ():
         variables = base.variables
         try:
-            found = refused_rows(
-                _stored_rows(base, reads),
-                entries,
-                trace=base.trace,
-                index=index,
-                variables=variables,
-            )
+            found = stored_row(base, entries, reads=reads, index=index)
         except (KeyError, ValueError, ObjectMissing):
             found = next(
                 each
@@ -87,6 +81,24 @@ def refused_input(
         if found is not None:
             return found
     return None
+
+
+def stored_row(
+    base: BaseVersion,
+    entries: Collection[WithheldRows],
+    *,
+    reads: Mapping[Tier, NamedReads],
+    index: CodeIndex | None,
+) -> WithheldRows | None:
+    """The first of `entries` that a stored row of `base` matches. What the read of its file raises
+    is raised."""
+    return refused_rows(
+        _stored_rows(base, reads),
+        entries,
+        trace=base.trace,
+        index=index,
+        variables=base.variables,
+    )
 
 
 def _stored_rows(base: BaseVersion, reads: Mapping[Tier, NamedReads]) -> Iterator[pa.Table]:
@@ -178,4 +190,4 @@ def _mapping(value: object) -> Mapping[str, object]:
     return cast("Mapping[str, object]", value) if isinstance(value, Mapping) else {}
 
 
-__all__ = ["BaseVersion", "bases_under", "refused_input", "v2_base"]
+__all__ = ["BaseVersion", "bases_under", "refused_input", "stored_row", "v2_base"]

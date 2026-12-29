@@ -809,29 +809,30 @@ def _run_build(
         _fail(job, job_store=job_store, exc=exc)
         return
     if isinstance(outcome, Superseded):
-        logger.warning(
-            "Datasets job %r: attempt %d built %s after another attempt took the job; its "
-            "files are orphans",
-            job.id,
-            job.attempt_count,
-            outcome.version_id,
-        )
+        if outcome.version_id is None:
+            logger.warning(
+                "Datasets job %r: attempt %d was refused before it computed anything, after another "
+                "attempt took the job",
+                job.id,
+                job.attempt_count,
+            )
+        else:
+            logger.warning(
+                "Datasets job %r: attempt %d built %s after another attempt took the job; its "
+                "files are orphans",
+                job.id,
+                job.attempt_count,
+                outcome.version_id,
+            )
     elif isinstance(outcome, Refused):
         logger.info(
             "Datasets job %r: the publication check refused %s (%s)",
             job.id,
-            outcome.version_id,
+            outcome.version_id or "the calculation before it was computed",
             outcome.problem["code"],
         )
     elif outcome.kept:
-        logger.warning(
-            "Datasets job %r: attempt %d could not read the full list of places, or read a row that "
-            "an operator named; the head %s stays (%s old)",
-            job.id,
-            job.attempt_count,
-            outcome.version_id,
-            outcome.head_age,
-        )
+        _log_kept(job, outcome)
     else:
         logger.info(
             "Datasets job %r: attempt %d published %s",
@@ -867,15 +868,20 @@ def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
         return False
     if kept is None:
         return False
+    _log_kept(job, kept, exc)
+    return True
+
+
+def _log_kept(job: Job, kept: Published, exc: Exception | None = None) -> None:
     logger.warning(
-        "Datasets job %r: attempt %d failed; the head %s stays (%s old)",
+        "Datasets job %r: attempt %d %s; the head %s stays (%s old)",
         job.id,
         job.attempt_count,
+        kept.kept_because,
         kept.version_id,
         kept.head_age,
         exc_info=exc,
     )
-    return True
 
 
 def _base_outcome(

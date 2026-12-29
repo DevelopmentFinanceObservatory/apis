@@ -365,7 +365,13 @@ def build_and_publish(
             progress=progress,
         )
     sound = (
-        sound_head(services.store, job, reads=services.reads, index=deps.code_index)
+        sound_head(
+            services.store,
+            job,
+            reads=services.reads,
+            index=deps.code_index,
+            serving=ServingRelease.of(release),
+        )
         if isinstance(built, _Withdrawn) and built.rows is not None
         else None
     )
@@ -385,7 +391,6 @@ def build_and_publish(
                 *_recorded_inputs(job).values(),
                 *built.uncut_versions,
             ],
-            rows=built.rows,
             read=RefusedRead(
                 version_id=built.version_id,
                 uncut=built.uncut_versions,

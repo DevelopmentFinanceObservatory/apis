@@ -7,6 +7,7 @@ import ast
 import asyncio
 import json
 import re
+import time
 from collections import Counter
 from collections.abc import AsyncGenerator, Collection, Iterable, Iterator
 from contextlib import suppress
@@ -35,7 +36,7 @@ from dfo_apis.search.models.response import (
     UnsupportedPart,
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
-from dfo_apis.search.models.spec.observations import SpecObservations
+from dfo_apis.search.models.spec.observations import SpecObservations, omitted_observations
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import DownloadFacts, DownloadLicence
 from dfo_apis.search.models.spec.scope import (
@@ -64,6 +65,7 @@ from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.expand import withheld
 from dfo_apis.v2.answer.projection import project, project_named
 from dfo_data_tools.indexes.code_index.model.scope_conventions import INCLUSIVE_SOURCES
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from search.engine import withheld_fields, withheld_figures, withheld_options
 from search.engine.app import search_documents
 from search.engine.deps import SearchDeps, search_deps
@@ -1516,40 +1518,65 @@ def test_a_stream_whose_preview_has_a_named_row_states_no_figure_in_any_event(
         elif isinstance(event, ObservationsEvent):
             assert (event.observations.series, event.headline) == ([], None)
 
-    # An error or the hard deadline in the wait leaves the answer as a failed preview read does.
+    # A preview that does not come, for a failed read, an error or the hard deadline, was compared
+    # with nothing, so the answer states no figure. It is sent before the error is raised.
     before = events[: events.index(preview)]
+    closed: list[bool] = []
 
-    async def cut_short(error: Exception | None) -> tuple[list[Event], Exception]:
-        """What is sent of a stream that raises `error`, or never ends, in place of the preview."""
+    async def cut_short(
+        error: Exception | None, *, named: WithheldRows = row, deadline: float = 0.5
+    ) -> tuple[list[Event], Exception]:
+        """What is sent of a stream that raises `error`, or never ends, in place of the preview. The
+        reader stops after half a second, which is the hard deadline unless that is later."""
 
         async def reading() -> AsyncGenerator[Event]:
-            for event in before:
-                yield event
-            if error is not None:
-                raise error
-            await asyncio.Event().wait()
+            try:
+                for event in before:
+                    yield event
+                if error is not None:
+                    raise error
+                await asyncio.Event().wait()
+            finally:
+                closed.append(True)
 
         sent: list[Event] = []
         try:
-            async with asyncio.timeout(None if error is not None else 0.5):
-                async for event in withholding(reading(), _Reader((), rows=[row])):
-                    sent.append(event)  # noqa: PERF401 (an error keeps what was sent before it)
+            with request_deadline(time.monotonic() + deadline):
+                async with asyncio.timeout(None if error is not None else 0.5):
+                    async for event in withholding(reading(), _Reader((), rows=[named])):
+                        sent.append(event)  # noqa: PERF401 (an error keeps what was sent before it)
         except Exception as raised:
             return sent, raised
         raise AssertionError("the stream ended with no error")
 
-    async def with_no_preview() -> list[Event]:
-        ended = [*before, *(event for event in events if isinstance(event, DoneEvent))]
+    async def ending_with(*last: Event) -> list[Event]:
+        ended = [*before, *last, *(event for event in events if isinstance(event, DoneEvent))]
         reader = _Reader((), rows=[row])
         return [event async for event in withholding(_replay(ended), reader)]
 
-    *expected, done = asyncio.run(with_no_preview())
+    *expected, done = asyncio.run(ending_with())
     assert isinstance(done, DoneEvent)
-    assert any(isinstance(event, ResponseEvent) for event in expected)
+    (unchecked,) = [e.response for e in expected if isinstance(e, ResponseEvent)]
+    assert "withdrawal_check_failed" in {w.code for w in unchecked.parts[0].warnings}
+    assert _digits(_stated(unchecked.parts[0])) <= asked
     fault = RuntimeError("a trailing step failed")
     assert asyncio.run(cut_short(fault)) == (expected, fault)
     sent, raised = asyncio.run(cut_short(None))
     assert (sent, type(raised)) == (expected, TimeoutError)
+    timed_out = omitted_observations("observations_timed_out", "ran past its deadline")
+    lost = preview.model_copy(update={"observations": timed_out, "headline": None})
+    *sent, omitted, _ = asyncio.run(ending_with(lost))
+    assert sent == expected
+    assert isinstance(omitted, ObservationsEvent) and omitted.observations.omitted is not None
+    assert omitted.observations.omitted.reason == "withdrawal_check_failed"
+    # An answer that the row cannot touch keeps its figures.
+    sent, _ = asyncio.run(cut_short(fault, named=replace(row, stat_var="another")))
+    assert sent == before
+    # A client that goes away ahead of the deadline ends the stream, and nothing more is made.
+    closed.clear()
+    sent, _ = asyncio.run(cut_short(None, deadline=60))
+    assert not any(isinstance(event, ResponseEvent) for event in sent)
+    assert closed == [True]
 
     # A response waits for its preview only where that one can have the row.
     response_first = events.index(answered) + 1

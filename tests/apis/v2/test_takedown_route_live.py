@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.serving.builds.expiry import delete_unused_definitions
 from dfo_apis.datasets.serving.builds.takedown import take_down
+from dfo_apis.datasets.versions.storage import withheld_inputs
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import withheld_rows
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -147,21 +148,51 @@ def _lift_elsewhere() -> None:
     )
 
 
-@pytest.mark.parametrize("latest", ["withdrawn", "has-the-row", "sound"])
+@pytest.mark.parametrize(
+    "latest",
+    [
+        "withdrawn",
+        "withdrawn-with-the-row",
+        "freed",
+        "has-the-row",
+        "sound",
+        "marked",
+        "unreadable",
+    ],
+)
 def test_a_build_refused_for_a_named_row_over_a_latest_version_reads_its_source_once(
     store, tmp_path: Path, monkeypatch, latest
 ):
-    """The source gives 2016, whose row is named. Only a latest version that can be served and
-    has no such row answers, to the caller that waited for the build too."""
-    held = (2015, 2016) if latest == "has-the-row" else (2015,)
+    """The source gives 2016, whose row is named. Only a latest version that newer data alone make
+    stale, and that a read of its file shows to have no such row, answers, to the caller that waited
+    for the build too. A withdrawn one with the row is refused for the row alone, so the first
+    request after that is lifted builds: one that a lift freed is issued again."""
+    again = latest in ("has-the-row", "freed", "withdrawn-with-the-row")
+    held = (2015, 2016) if again else (2015,)
     stored = _rig(store, tmp_path, deps=build_deps(store, years=held))
     cv = _built(stored)["id"]
-    if latest == "withdrawn":
+    if latest in ("withdrawn", "withdrawn-with-the-row", "freed"):
         _withdraw(cv)
+    if latest == "freed":
+        _sql(
+            "INSERT INTO datasets.takedown_cause (closed, root, why, set_by, freed_at, freed_by, "
+            "free_reason) "
+            "VALUES (%s, %s, 'rows', 'ops', now(), 'ops', 'issued again')",
+            cv,
+            cv,
+        )
     _sql(
         "UPDATE datasets.v2_dataset SET head_read_at = t.at, head_sources_read_at = t.at, "
         "head_activation_read_at = t.at FROM (SELECT timestamptz '2026-01-02 12:00Z' AS at) AS t"
     )
+    if latest == "marked":
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+    if latest == "unreadable":
+
+        def fails(*_: object) -> None:
+            raise ConnectionError("the bucket is down")
+
+        monkeypatch.setattr(withheld_inputs, "_stored_rows", fails)
     _block_elsewhere()
     _name_rows(store, _STAT_VAR, "2016")
     rig = _rig(store, tmp_path, dataset=stored.dataset)
@@ -191,8 +222,11 @@ def test_a_build_refused_for_a_named_row_over_a_latest_version_reads_its_source_
 
     _lift_elsewhere()
     lifted = rig.post()
-    assert (lifted.status_code, len(reads)) == (201, 2)
-    assert (lifted.json()["id"] == cv) is (latest == "has-the-row")
+    assert len(reads) == 2
+    if latest == "withdrawn-with-the-row":
+        assert (lifted.status_code, cv in lifted.json()["detail"]) == (410, True)
+    else:
+        assert (lifted.status_code, lifted.json()["id"] == cv) == (201, again)
 
 
 @pytest.mark.parametrize(

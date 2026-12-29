@@ -7,7 +7,8 @@ job. A build then does this, in order:
 1. It reads the versions under the calculation and the lines of each input (`stored_inputs`), and
    refuses a step that adds ratios of different wholes (`tree.refuse_added_wholes`). A stored input
    can have source rows that an operator named since it was built (`withheld_inputs.refused_input`),
-   and the build is refused for them here, before it computes anything or reads a label.
+   and the build is refused for them here, before it computes anything or reads a label. The failed
+   job keeps the versions it followed (`refused_reads.RefusedRead`), so a repeat starts no job.
 2. It computes a derived input again where the build must know what its rows add up
    (`inputs_again`).
 3. It picks the start of each `growth` that states none (`growth_starts`).
@@ -178,8 +179,8 @@ from dfo_apis.datasets.serving.builds.publication import (
     fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
-    sound_head,
 )
+from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.serving.operations.jobs import Job
@@ -269,7 +270,6 @@ def build_derived(
         refuse_added_wholes(definition, lines=lines)
     rows = refused_input(bases, named, reads=services.reads, index=deps.code_index)
     if rows is not None:
-        sound = sound_head(services.store, job, reads=services.reads, index=deps.code_index)
         if progress is not None:
             progress.stop()
         return refuse_withdrawn(
@@ -280,8 +280,20 @@ def build_derived(
             observation=release_observation(release, read_at=read_at),
             sources=(),
             inputs=[version.version_id for version in versions.values()],
-            rows=rows,
-            sound=sound,
+            read=RefusedRead(
+                version_id=None,
+                uncut=(),
+                knows_source=True,
+                rows=rows,
+                activation=release.activation,
+                read_at=read_at,
+                # A rebuild reads the versions that its own version recorded.
+                followed={
+                    version.dataset_id: version.version_id
+                    for name, version in versions.items()
+                    if job.mode == "latest" and isinstance(definition["inputs"][name], str)
+                },
+            ),
         )
     source = StoredVersions(
         stored_inputs=stored_inputs,

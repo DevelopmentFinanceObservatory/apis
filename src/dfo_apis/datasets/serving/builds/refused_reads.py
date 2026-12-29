@@ -4,23 +4,25 @@ next request for the same build is refused before it reads the source again.
 Only the rows a build has read tell that it would give a withdrawn version, or that they hold one an
 operator named (`stores.database.withheld_rows`). A build that ends with a latest version in place is
 spaced by the dataset's row (`staleness.judge`): one that found the withdrawn rows, and one that
-named rows refused over a version that can be served (`publication.sound_head`). After any other
-refusal nothing spaces the builds, so each request would read the source in full.
-`build.build_and_publish` therefore records a `RefusedRead` on the job it fails (`jobs.fail_job`), and `standing_refusal` answers route 8
-and the worker (`execution.v2_jobs`) with that job's problem while the refusal still stands.
+named rows refused over a version that is given again (`publication.sound_head`). After any other
+refusal nothing spaces the builds, so each request would read the source in full. The build of a base
+dataset (`build.build_and_publish`) and that of a calculation (`analysis.builds.build.build_derived`)
+therefore record a `RefusedRead` on the job they fail (`jobs.fail_job`), and `standing_refusal`
+answers route 8 and the worker (`execution.v2_jobs`) with that job's problem while the refusal still
+stands.
 
 It stands while what refused the build still would: the named rows are in force, or the withdrawal
 holds against a build that begins now. A lift, a `--reissue` or other named rows end it at once, and
 so do a later graph release and a stale mark. A source can change with no new release, so a build is
 due `staleness.SCOPE_RETRY` after the last refusal in any case, the wait of a withdrawn latest
-version. A calculation records none: its inputs can move to other versions meanwhile, and its build
-compares their stored rows before it computes anything.
+version. The refusal of a calculation ends too when a dataset that it follows has another latest
+version than the refused build read, since the calculation then reads other rows.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -35,16 +37,18 @@ from dfo_apis.stores.database.withheld_rows import WithheldRows
 @dataclass(frozen=True, slots=True)
 class RefusedRead:
     """A build that began to read at `read_at`, by the database's clock, under the release of
-    `activation`. Its rows gave `version_id`, and `uncut` are the ids they had before a cut.
-    `knows_source` is `takedown_causes.Build`'s. `rows` are the named ones it read, `None` where a
-    withdrawal refused it."""
+    `activation`. Its rows gave `version_id`, `None` for a calculation refused before it was computed,
+    and `uncut` are the ids they had before a cut. `knows_source` is `takedown_causes.Build`'s. `rows`
+    are the named ones it read, `None` where a withdrawal refused it. `followed` is the version it
+    read of each dataset whose latest version a calculation follows."""
 
-    version_id: str
+    version_id: str | None
     uncut: Sequence[str]
     knows_source: bool
     rows: WithheldRows | None
     activation: int | None
     read_at: datetime
+    followed: Mapping[str, str] = field(default_factory=dict)
 
     @classmethod
     def of(cls, stored: Mapping[str, Any]) -> RefusedRead:
@@ -56,6 +60,7 @@ class RefusedRead:
             rows=None if rows is None else WithheldRows.of(rows),
             activation=stored["activation"],
             read_at=datetime.fromisoformat(stored["read_at"]),
+            followed=stored.get("followed", {}),
         )
 
     @property
@@ -67,12 +72,15 @@ class RefusedRead:
             "rows": None if self.rows is None else self.rows.document,
             "activation": self.activation,
             "read_at": self.read_at.isoformat(),
+            "followed": dict(self.followed),
         }
 
     def still_refused(self, tx: Transaction, dataset_id: str, *, now: datetime) -> bool:
         """Whether a build of `dataset_id` that begins at `now` and reads the same is refused."""
         if self.rows is not None:
-            return self.rows in withheld_rows.refusing(tx, read_at=None)
+            heads = v2_versions.get_heads(tx, self.followed) if self.followed else {}
+            latest = {each: head.dataset.latest_version for each, head in heads.items()}
+            return latest == self.followed and self.rows in withheld_rows.refusing(tx, read_at=None)
         refusal = build_refusal(
             tx,
             dataset_id,

@@ -230,7 +230,7 @@
     {
      "code": "not_refreshed",
      "severity": "warn",
-     "detail": "Not checked for newer data since 2026-12-11."
+     "detail": "Not updated with newer data since 2026-12-11."
     }
    ]
   }

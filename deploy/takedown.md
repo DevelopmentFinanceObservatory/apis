@@ -345,7 +345,7 @@ Whatever the exit status is, name the wrong rows next. If the version is not clo
 
 ### 6. Name the wrong rows
 
-The block covers what the taken down datasets hold. Another question can read the same wrong row for another list of places or other years, and publish it. So name the row now, before you read other versions. From then on every build that reads it is refused, on `/api` and on `/v2`, whatever its dataset, unit, or price basis. The request answers 410, or gives the stored version of its dataset where that one can be served. A calculation made from a table with that row is refused as well.
+The block covers what the taken down datasets hold. Another question can read the same wrong row for another list of places or other years, and publish it. So name the row now, before you read other versions. From then on every build that reads it is refused, on `/api` and on `/v2`, whatever its dataset, unit, or price basis. The request answers 410. A dataset that is not a calculation gives its stored version instead, where that one can still be served. On `/v2` that is so only where nothing but newer data are due and the stored version does not have the row. A calculation made from a table with that row, or from a dataset whose build is refused, answers 410.
 
 Do this once, for the first version you take down. Do it again for another version only if that one has a wrong row that you have not named. If you may not run the maintenance job, ask a person who can, and go on with step 7.
 

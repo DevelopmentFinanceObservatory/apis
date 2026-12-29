@@ -263,7 +263,8 @@ def _rank(source: str, name: str = "top") -> dict:
 
 def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig, monkeypatch):
     """The input was stored before the row was named, and no takedown reached it. The refused build
-    computes nothing."""
+    computes nothing, and answers for the next ones until the input has another version or the row is
+    lifted."""
     base = _base(rig)
     assert _build(rig, base).status_code == 201
     [(variable,)] = _sql(
@@ -281,17 +282,47 @@ def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig,
     allowed = _build(rig, sound)
     _withhold(rig, taken_down, variable)
     computed: list[str] = []
-    monkeypatch.setattr(
-        derived_build, "evaluate_derived", lambda *_, **__: computed.append("evaluated")
-    )
-    monkeypatch.setattr(derived_build, "labels_under", lambda *_, **__: computed.append("labels"))
+    refused_id = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
 
-    refused = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]}))
+    def refused_twice() -> int:
+        """The jobs of the calculation after two more requests, both refused."""
+        for _ in range(2):
+            refused = _build(rig, refused_id)
+            assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+            assert taken_down in refused.json()["detail"]
+        [(jobs,)] = _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", refused_id)
+        return jobs
+
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            derived_build, "evaluate_derived", lambda *_, **__: computed.append("evaluated")
+        )
+        patched.setattr(derived_build, "labels_under", lambda *_, **__: computed.append("labels"))
+        assert refused_twice() == 1
+        # The same rows under another id, as a new version of the input.
+        _sql(
+            "WITH made AS (INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, "
+            "release, release_read_at, facts, files, inputs, manifest, expires_at) SELECT %s, "
+            "dataset_id, built_at, read_at, release, release_read_at, facts, files, inputs, manifest, "
+            "expires_at FROM datasets.v2_version WHERE dataset_id = %s RETURNING id, dataset_id) "
+            "SELECT 1 FROM made",
+            "cv_" + "6" * 32,
+            base,
+        )
+        _sql(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            "cv_" + "6" * 32,
+            base,
+        )
+        assert refused_twice() == 2
 
     assert allowed.status_code == 201, allowed.text
     assert computed == []
-    assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
-    assert taken_down in refused.json()["detail"]
+    _sql(
+        "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+        "lift_reason = 'corrected'"
+    )
+    assert _build(rig, refused_id).status_code == 201
 
 
 def test_a_calculation_reads_the_source_of_a_refused_input_once(rig, monkeypatch):

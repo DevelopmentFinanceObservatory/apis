@@ -18,7 +18,8 @@ A dataset outside the set can still preview a wrong source row that an operator 
 refused, so a Spec whose preview has such a row (`withheld_previews.shows_one`) is shown without
 figures too, with `observations_withdrawn`. A stream sends the preview after the answer, so where a
 preview can have such a row (`withheld_previews.could_show_one`) `withholding` keeps the answer back
-until the preview is read, and one decision holds for both.
+until the preview is read, and one decision holds for both. A preview that never comes, or whose read
+failed, compared nothing, so the Spec has no figures and `withdrawal_check_failed`.
 
 A part that keeps its figures can name another dataset beside them: a source with its years, a
 measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
@@ -40,6 +41,7 @@ answer beside them, call `withhold_options`.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
@@ -87,6 +89,7 @@ from dfo_apis.search.render.parts.candidates import candidate_differences, candi
 from dfo_apis.search.render.parts.departures import departure_tokens
 from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_apis.search.render.tokens import sentence_from_plan
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.assemble import with_sentence
 from search.engine.envelope import iter_response_specs
 from search.engine.events import (
@@ -109,7 +112,7 @@ from search.engine.withheld_fields import (
     without_others,
 )
 from search.engine.withheld_options import MENU_EVENTS, Content, OptionAxis, Picks, states_figures
-from search.engine.withheld_previews import could_show_one, shows_one
+from search.engine.withheld_previews import could_show_one, read_failed, shows_one
 
 if TYPE_CHECKING:
     # Search loads no database module when its own stores are off.
@@ -146,8 +149,9 @@ _LIST_FAULT: Final = (
 type Reasons = Mapping[str, ObservationsOmissionReason]
 
 type Rows = frozenset[WithheldRows]
-type Previews = Mapping[str, SpecObservations]
-"""The previews a stream read for an answer that does not embed them, by `spec_id`."""
+type Previews = Mapping[str, SpecObservations | None]
+"""The previews a stream read for an answer that does not embed them, by `spec_id`, `None` for one
+that was due and never came."""
 
 _NO_ROWS: Final[Rows] = frozenset()
 _NO_PREVIEWS: Final[Previews] = {}
@@ -186,14 +190,19 @@ def _reason(
     """Why `spec` is shown without figures, and None where it keeps them."""
     if withdrawn is None:
         return WITHDRAWAL_CHECK_FAILED
-    if shows_one(previews.get(spec.spec_id, spec.resolved.observations), rows):
+    preview = previews.get(spec.spec_id, spec.resolved.observations)
+    if shows_one(preview, rows):
         return OBSERVATIONS_WITHDRAWN
-    if not withdrawn:
-        return None
-    names = picks.names_of(spec)
-    if not withdrawn.isdisjoint({spec.spec_id, *names}):
-        return OBSERVATIONS_WITHDRAWN
-    return None if names else WITHDRAWAL_CHECK_FAILED
+    if preview is None:
+        unchecked = spec.spec_id in previews
+    else:
+        unchecked = read_failed(preview) and could_show_one(spec.resolved, rows)
+    if withdrawn:
+        names = picks.names_of(spec)
+        if not withdrawn.isdisjoint({spec.spec_id, *names}):
+            return OBSERVATIONS_WITHDRAWN
+        unchecked = unchecked or not names
+    return WITHDRAWAL_CHECK_FAILED if unchecked else None
 
 
 def _reasons(
@@ -871,16 +880,22 @@ def _previews_due(response: ResolveResponse, rows: Rows) -> set[str]:
 
 async def _until_previews(
     stream: AsyncGenerator[Event], due: set[str]
-) -> tuple[list[Event], dict[str, SpecObservations], BaseException | None]:
+) -> tuple[list[Event], Previews, BaseException | None]:
     """The events of `stream` up to the last preview of the Specs `due`, those previews, and the
-    error or the cancellation that ended the wait, `None` where neither did. It
-    stops at `done`, since a preview whose read failed has no event."""
+    error or the hard deadline that ended the wait, `None` where neither did. It stops at `done`,
+    which can come without a preview. A cancellation before the request's deadline is of a client
+    that went away, and is raised at once."""
     later: list[Event] = []
-    previews: dict[str, SpecObservations] = {}
-    while due - previews.keys():
+    previews: dict[str, SpecObservations | None] = dict.fromkeys(due)
+    while None in previews.values():
         try:
             event = await anext(stream, None)
-        except (Exception, asyncio.CancelledError) as failed:
+        except asyncio.CancelledError as cut:
+            deadline = bounded_deadline(None)
+            if deadline is None or time.monotonic() < deadline:
+                raise
+            return later, previews, cut
+        except Exception as failed:
             return later, previews, failed
         if event is None:
             break
@@ -905,9 +920,9 @@ async def withholding(
     While an operator has named wrong source rows, a response whose preview can have one waits for
     that preview, and the events in between with it, since the counts, the years and the sentence
     it states are of the same rows. No other response waits, and none does where the request asked
-    for no preview (`previews_asked`). An error in that wait, or the cancellation by the hard
-    deadline, is raised once the response and those events are sent, as they are where the read of a
-    preview failed."""
+    for no preview (`previews_asked`). A Spec whose preview does not come is shown without figures. An
+    error in that wait, or the cancellation by the hard deadline, is raised once the response and
+    those events are sent."""
     datasets.begin()
     held: list[SentenceEvent] = []
     answer: Withheld[ResolveResponse] | None = None
