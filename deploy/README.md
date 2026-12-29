@@ -793,20 +793,21 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
   --wait --args=admin,migrate-pins
 ```
 
-Then run the second command again. It writes nothing for a pin it kept before, so `migrated` is 0 and `already_migrated` counts them all. A later run also keeps the pins that v1 made in between, so repeat it once Presentation has stopped writing v1 pins.
+Then run the second command again. It writes nothing for a pin it kept before, so `migrated` is 0 and `already_migrated` counts them all. A later run also keeps the pins that v1 made in between, so run it once more after Presentation has stopped writing v1 pins and before the second pass of `admin backfill-cited-frames`. A version it keeps has no named files, and `/v2` answers its JSON, Parquet and Excel files with `503` until [`admin write-names`](#files-with-the-names) has run, so run that after the last of these commands.
 
 The `datasets_pins_migrated` line has `found`, `completed`, `left` and a count for each outcome. Each pin left has a `datasets_pin_unmigrated` line with its `subject_id`, `content_version`, `outcome` and `detail`:
 
 | Outcome | What it means | What to do |
 | --- | --- | --- |
 | `revoked`, `withdrawn`, `holder_gone` | The version was taken down, or nobody holds the pin | Nothing. These do not fail the run |
-| `dataset_unmapped` | The old dataset id has no version 2 dataset | Read why `admin load-id-map` left the id out. If it is to stay behind, accept it |
+| `dataset_unmapped` | The old dataset id has no version 2 dataset | Read why `admin load-id-map` left the id out. An id made after the snapshot is not in it: collect a new snapshot, run the rehearsal again and load its report, then run this command again. If the id is to stay behind, accept it |
 | `derived_frame` | The pin is of an analysis, `ops_...`, which `admin prove-ops` maps and this command does not keep | Accept it |
 | `derived_rendering` | The pin is of a grouped version, or of one without party totals. The id map has no place for either | Accept it |
-| `dataset_blocked` | The dataset has or had a [takedown block](takedown.md#import-an-old-table-of-a-blocked-dataset) | Compare the rows with the withdrawn ones, then take the pin with `--accept-blocked`. If it has a withdrawn figure, take its version down with [`admin takedown`](takedown.md), which leaves nothing to keep |
+| `dataset_blocked` | The dataset has or had a [takedown block](takedown.md#import-an-old-table-of-a-blocked-dataset) | Compare the rows with the withdrawn ones. If they have a withdrawn figure, take the pinned version down with [`admin takedown`](takedown.md), which leaves nothing to keep. That sets a block again on a dataset whose block was lifted, so give `--source-corrected` when the source is right, or lift the block afterwards. If they have none, take the pin with `--accept-blocked` |
 | `frame1_only` | The pinned bucket has the version in an older format alone | Run `backfill-frame1`, then this command again |
 | `keep_in_flight` | Another run is copying the same version | Run the command again |
-| `objects_missing`, `rows_unproven`, `no_manifest_facts` | The pinned rows are gone, or do not give the old version's id, or have no record of what they are | Stop, and find out what happened to the version. No option accepts these |
+| `objects_missing`, `rows_unproven` | The pinned rows are gone, or do not give the old version's id | Run `admin backfill-cited-frames` with `--dry-run`, which can keep the version from `ai`'s copy. Stop only if its line for the pair has one of these codes too, and find out what happened to the version. No option of this command accepts them |
+| `no_manifest_facts` | There is no record of what the pinned rows are | Stop, and find out what happened to the version. The backfill refuses it as well, and no option accepts it |
 | `mapping_conflict`, `keep_failed`, `error` | The old pair already stands for another version, or the copy or the write failed | Read the line and the traceback above it. A rerun takes the pin again |
 
 `--accept-shortfall` takes `dataset_unmapped`, `derived_frame` and `derived_rendering`, once for each. It accepts every pin under that outcome, so read the lines of the dry run first. It moves nothing: the pinned version stays readable on `/api` alone, until `/api` is removed.
