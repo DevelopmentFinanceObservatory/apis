@@ -96,10 +96,12 @@ def _record_v1(
     subject_id: str,
     content_version: str,
     pinned: bool = True,
+    trace: Mapping[str, object] | None = None,
 ) -> str:
     """Record, as v1 does, a version `subject_id@content_version` whose frame is the canonical
     Parquet of the v2 `version`, located in the pinned tier, and return the frame's digest. The
-    object is written to the pinned bucket when `pinned`."""
+    object is written to the pinned bucket when `pinned`. The record states `trace` in place of
+    the build's when given."""
     assert version.manifest is not None
     data = (rig.files.objects.root / version.files["parquet"].object_name).read_bytes()
     digest = "sha256:" + hashlib.sha256(data).hexdigest()
@@ -118,15 +120,16 @@ def _record_v1(
         digest,
         digest,
     )
+    facts = manifest_facts_from_document(
+        version.manifest, subject_id=subject_id, content_version=content_version
+    )
     LiveVersionRecordWriter(store=store).record_version(
         VersionRecord(
             subject_id=subject_id,
             subject_kind="spec",
             content_version=content_version,
             schema_version=1,
-            facts=manifest_facts_from_document(
-                version.manifest, subject_id=subject_id, content_version=content_version
-            ),
+            facts=facts if trace is None else replace(facts, trace=trace),
             artifacts=(
                 ArtifactRecord(
                     artifact_digest=digest,
@@ -137,6 +140,26 @@ def _record_v1(
         )
     )
     return digest
+
+
+def _named_with_lineage(rows_sha256: str, trace: object) -> tuple[str, dict[str, object]]:
+    """The `cv_` rule `cv1` gives the rows with the hash `rows_sha256`, and `trace` with the
+    lineage it hashes."""
+    assert isinstance(trace, dict) and "conversion" not in trace
+    lineage = {
+        "graph_revision": "graph-rev-2024-01",
+        "source_revisions": [{"source": "OECD_DAC_CRS", "revision": "rev-7"}],
+    }
+    facets = [{"axis": "provenance", "ref": "OECD_DAC2A", "basis": "bound"}]
+    hashed = {
+        "identity_version": "cv1",
+        "frame_sha256": rows_sha256,
+        "facets": facets,
+        **lineage,
+    }
+    canonical = json.dumps(hashed, sort_keys=True, separators=(",", ":")).encode()
+    name = f"cv_{hashlib.sha256(canonical).hexdigest()[:32]}"
+    return name, {**trace, **lineage, "mint_facets": facets}
 
 
 def _pin(
@@ -150,9 +173,10 @@ def _pin(
     ),
     pinned: bool = True,
     subject: str = _OLD,
+    rule: str = "cv2",
 ) -> tuple[str, str]:
     """Pin, as v1 does, a version of `subject` holding the rows of the rig's first build, with
-    `subject` mapped to `target`. Return the old `cv_` and the `cv_` a v2 build of those rows
+    `subject` mapped to `target`, named under `rule`. Return the old `cv_` and the `cv_` a v2 build of those rows
     under `target` mints."""
     response = rig.post()
     assert response.status_code in (200, 201), response.text
@@ -160,8 +184,13 @@ def _pin(
         version = v2.get_version(tx, response.json()["id"])
     assert version is not None
     rows_sha256 = str(version.facts["rows_sha256"])
-    old = mint_content_version(frame_sha256=rows_sha256)
-    digest = _record_v1(store, rig, version, subject_id=subject, content_version=old, pinned=pinned)
+    old, trace = mint_content_version(frame_sha256=rows_sha256), None
+    if rule == "cv1":
+        assert version.manifest is not None
+        old, trace = _named_with_lineage(rows_sha256, version.manifest["trace"])
+    digest = _record_v1(
+        store, rig, version, subject_id=subject, content_version=old, pinned=pinned, trace=trace
+    )
     for kind, principal in principals:
         _sql(
             "INSERT INTO datasets.artifact_reference (principal, artifact_digest, subject_id, "
@@ -231,7 +260,9 @@ def staged_name(store: LiveDatasetStore, rig: _Rig, old: str, kept: str) -> str:
         built = v2.get_version(tx, response.json()["id"])
     assert built is not None
     data = (rig.files.objects.root / built.files["parquet"].object_name).read_bytes()
-    frame, _ = pin_migration.proven_rows(data, old_id=old, source="the rig's build")
+    stored = LiveSnapshotReader(store=store, facts_stamp=NO_FACTS).read_version(_OLD, old)
+    assert stored is not None
+    frame, _ = pin_migration.proven_rows(data, stored=stored, source="the rig's build")
     encoded = pin_migration.kept_files(frame)
     return pin_migration.recorded_kept_files(kept, encoded)["csv"].object_name
 
@@ -248,10 +279,11 @@ def _other_dataset(rig: _Rig) -> str:
     return register_definition(rig.deps, window={"kind": "latest"})
 
 
-def test_a_pin_becomes_a_kept_version_with_its_holds_and_a_map_row(store, tmp_path: Path):
+@pytest.mark.parametrize("rule", ["cv1", "cv2"])
+def test_a_pin_becomes_a_kept_version_with_its_holds_and_a_map_row(store, tmp_path: Path, rule):
     rig = _rig(store, tmp_path)
     target = _other_dataset(rig)
-    old, kept = _pin(store, rig, target=target)
+    old, kept = _pin(store, rig, target=target, rule=rule)
 
     migration = _migrate(store, rig)
 
