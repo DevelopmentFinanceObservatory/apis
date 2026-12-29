@@ -52,7 +52,7 @@ _OURS = ("dfo_apis.", "dfo_data_tools.")
 _MOST_CAUSES = 32
 
 type KeyKind = Literal[
-    "share", "component", "component_attempt", "composition", "page", "version", "pin"
+    "share", "component", "component_attempt", "composition", "page", "version", "pin", "account"
 ]
 """What an id names, by which `key_digest` picks its length."""
 

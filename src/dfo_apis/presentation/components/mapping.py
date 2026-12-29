@@ -40,6 +40,7 @@ from dfo_apis.presentation.components.write import (
 )
 from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.revisions import read_revision_under
+from dfo_apis.presentation.store.v2_component_reads import component_revision, mapped_revision
 from dfo_apis.presentation.store.v2_components import Owner, Row
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import pinned_map, v2_versions
@@ -187,6 +188,22 @@ def current_alias(tx: Transaction, old_id: str) -> str | None:
         ):
             return None
     return cast(str, mapped["id"])
+
+
+def card_answers(presentation: DatasetStore, card_id: str, revision: int) -> bool:
+    """Whether `/v2/components/{card_id}?revision={revision}` answers every reader for a card made
+    on `/api`."""
+    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+        component_id = current_alias(tx, card_id)
+        if component_id is None:
+            return False
+        component = component_revision(tx, component_id)
+        return (
+            component is not None
+            and component.public
+            and component.withdrawn_at is None
+            and mapped_revision(tx, component_id, card_id, revision) is not None
+        )
 
 
 def current_card_projection(tx: Transaction, component_id: str) -> bool:

@@ -26,6 +26,11 @@
 #   POST /api/search/stated-scope      the stated-scope route, which runs
 #                                      regex reads only
 #
+# An image without the /api routes is recognised by its checkout, which has
+# src/dfo_apis/readiness.py and no src/dfo_apis/skills. It gets `/v2` alone, or
+# `/v2` and the /readyz routes with Search and Graph mounted, and it must mount
+# the service, since it serves nothing else.
+#
 # A request keeps its instance's CPU allocated, so the builds run while the
 # script waits, and a 503 the script retries means the build runs on. Each
 # route has its own deadline, so a slow route leaves the next one its full
@@ -173,17 +178,27 @@ if [ -z "$mount_service" ]; then
   echo "::error::Could not settle DFO_V2_MOUNT_SERVICE on revision $REVISION, so the probe cannot tell whether it serves /v2: $(head -c 500 "$work/revision.err")"
   finish error
 fi
+serves_v1=true
+if [ -f src/dfo_apis/readiness.py ] && [ ! -d src/dfo_apis/skills ]; then
+  serves_v1=false
+fi
+if [ "$serves_v1" = false ] && [ "$mount_service" != true ]; then
+  echo "::error::The image of revision $REVISION has no /api routes, and DFO_V2_MOUNT_SERVICE is off, so it serves neither API."
+  finish error
+fi
 service_probe=/api/skills
 if [ "$mount_service" = true ]; then
   service_probe=/v2
 fi
 echo "DFO_V2_MOUNT_SERVICE is $mount_service on revision $REVISION, so the first probe reads $service_probe."
-probes=(
-  "GET $service_probe"
-  "GET /api/graph/schema"
-  "GET /api/graph/schema/terms/un_system"
-  "POST /api/search/stated-scope"
-)
+probes=("GET $service_probe")
+if [ "$serves_v1" = true ]; then
+  probes+=(
+    "GET /api/graph/schema"
+    "GET /api/graph/schema/terms/un_system"
+    "POST /api/search/stated-scope"
+  )
+fi
 if [ "$mount_service" = true ]; then
   mount_search=""
   mount_graph=""

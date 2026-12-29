@@ -49,7 +49,9 @@ def test_facet_map_covers_all_three_axes_in_facet_axis_order():
     assert list(facet_map) == ["provenance", "measurementMethod", "unit"]
     assert facet_map == {
         "provenance": SeriesFacetRef(
-            ref="dc/base/Src", label="Source", documentation="/api/graph/documentation/dc/base/Src"
+            ref="dc/base/Src",
+            label="Source",
+            documentation="/v2/graph/node/detail?id=dc%2Fbase%2FSrc",
         ),
         "measurementMethod": SeriesFacetRef(ref="dcAggregate/Census", label="Census"),
         "unit": SeriesFacetRef(ref="Person", label="Person (label)"),
@@ -63,7 +65,9 @@ def test_facet_map_omits_axes_with_no_value():
 
     assert facet_map == {
         "provenance": SeriesFacetRef(
-            ref="dc/base/Src", label="Source", documentation="/api/graph/documentation/dc/base/Src"
+            ref="dc/base/Src",
+            label="Source",
+            documentation="/v2/graph/node/detail?id=dc%2Fbase%2FSrc",
         )
     }
 
@@ -82,7 +86,7 @@ def test_facet_map_provenance_prefers_the_catalogue_row(bind_catalogue):
             label="dc/base/Src",
             source=SourceRef(ref="dc/s/Pub", label="dc/s/Pub"),
             data_commons=DataCommonsRef(id="base", label="Data Commons by Google"),
-            documentation="/api/graph/documentation/dc/base/Src",
+            documentation="/v2/graph/node/detail?id=dc%2Fbase%2FSrc",
         )
     }
 

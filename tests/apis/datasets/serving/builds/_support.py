@@ -294,7 +294,7 @@ class DirectoryObjects:
         return (self.root / object_name).read_bytes()
 
     @contextmanager
-    def open_reader(self, object_name: str) -> Generator[BinaryIO]:
+    def open_reader(self, object_name: str, *, size: int | None = None) -> Generator[BinaryIO]:
         path = self.root / object_name
         if not self.exists(object_name):
             raise ObjectMissing(bucket=self.bucket, object_name=object_name)

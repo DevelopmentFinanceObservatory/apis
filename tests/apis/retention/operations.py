@@ -181,26 +181,22 @@ def _backfill(env: Env, *, copies: Any = None) -> object:
     )
 
 
-class _FailingOnce:
-    """Copies whose first copy fails as a bucket that did not answer, then copy as `inner`."""
+class _FailingCopies:
+    """`inner`, with every copy failing as a bucket that did not answer."""
 
     def __init__(self, inner: SteppedCopies) -> None:
         self._inner = inner
-        self._failed = False
 
     def copy(self, object_name: str, *, grant: Any, size: int, sha256: str) -> bool:
-        if not self._failed:
-            self._failed = True
-            raise OSError("the pinned bucket did not answer")
-        return self._inner.copy(object_name, grant=grant, size=size, sha256=sha256)
+        raise OSError("the pinned bucket did not answer")
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
 
 def _backfill_keep_fails_once(env: Env) -> object:
-    """The backfill, with the first copy of its keep failing, so the keep's `hold` stays."""
-    return _backfill(env, copies=_FailingOnce(env.copies))
+    """The backfill, with the copies of its keep failing, so the keep's `hold` stays."""
+    return _backfill(env, copies=_FailingCopies(env.copies))
 
 
 def _remove_references(env: Env) -> object:

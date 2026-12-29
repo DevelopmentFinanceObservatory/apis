@@ -165,6 +165,9 @@ _gemini-key:
 # refreshes tokens:
 #   gcloud auth application-default login --impersonate-service-account=<sa>
 #
+# With no DATASET_STORE_* setting, the app uses the Postgres of `just local-stack up`
+# (scripts/local_v2_env.sh).
+#
 # Hot-reload the Search API on the host (uvicorn --reload)
 dev:
     #!/usr/bin/env bash
@@ -178,6 +181,7 @@ dev:
     # remaining variables from {{ENV_FILE}} itself at import time.
     export GEMINI_API_KEY="$key"
     export SEARCH_GRAPH_BASE="{{SEARCH_GRAPH_BASE}}"
+    source scripts/local_v2_env.sh
     # dfo_data_tools.indexes.entity_resolution.shared.acquire_shared() raises RuntimeError on a cold
     # environment without a cache dir; default it so a cold `just dev` and
     # `just eval-app` can start.
@@ -417,7 +421,9 @@ eval-paired HEAD_URL BASE_URL BASE_REF *ARGS:
 eval-run URL *ARGS:
     uv run {{SYNC_ARGS}} python scripts/eval_paired.py --single-url {{URL}} {{ARGS}}
 
-# Reads GEMINI_API_KEY, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI from the environment.
+# Reads GEMINI_API_KEY, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI from the environment, and the
+# dataset store as `just dev` does. `eval-run` reads complete memberships from it, so set one
+# RECORDS_PRINCIPAL for both.
 #
 # Serve the app with the eval profile: no response cache and no LLM memo
 eval-app PORT:
@@ -427,6 +433,7 @@ eval-app PORT:
     export SEARCH_RESPONSE_CACHE_ENABLED=false
     export SEARCH_LLM_MEMO_MAX_BYTES=0
     export SEARCH_GRAPH_BASE="{{SEARCH_GRAPH_BASE}}"
+    source scripts/local_v2_env.sh
     if [ -z "${RESOLVEKIT_CACHE_DIR:-}" ]; then
         export RESOLVEKIT_CACHE_DIR="{{justfile_directory()}}/runs/dev_resolvekit"
         mkdir -p "$RESOLVEKIT_CACHE_DIR"

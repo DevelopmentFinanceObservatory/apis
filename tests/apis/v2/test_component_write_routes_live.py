@@ -28,6 +28,8 @@ from dfo_apis.datasets.wire.warnings import stored_fault_caution
 from dfo_apis.presentation.components import chart, component_pass, row_projection
 from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
+from dfo_apis.presentation.store import v2_components
+from dfo_apis.presentation.store.shares import ImportedShare, LiveShareStore, ShareIdTaken
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import provider, v2_versions
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
@@ -1711,6 +1713,79 @@ def _notes(client, owner, count):
     return made
 
 
+def test_a_page_has_a_code_that_its_reads_state_and_its_old_address_form_answers(
+    store, presentation, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _unused = _writer_client(store, presentation, tmp_path)
+    first, second = _notes(client, owner, 2)
+    shares = LiveShareStore(store=presentation, mint_id=lambda: "aB3dE5gH")
+    v1 = shares.create_share(
+        kind="search",
+        mode="snapshot",
+        title=None,
+        write_token_sha256=None,
+        cards=[],
+        renderings={},
+    )
+    codes = iter([v1.id, "zY9xW7vU", "zY9xW7vU", "k3Qx8vTa"])
+    monkeypatch.setattr(v2_components, "mint_share_id", lambda: next(codes))
+
+    def page(item):
+        made = client.post(
+            _PATH, json={"kind": "page", "items": [item.json()["id"]]}, headers=owner
+        )
+        assert made.status_code == 201, made.text
+        return made
+
+    # A code passes over the id of a v1 share and the code of another page.
+    made, other = page(first), page(second)
+    assert [made.json()["share_code"], other.json()["share_code"]] == ["zY9xW7vU", "k3Qx8vTa"]
+    assert not schema_errors("Component", made.json()) and "share_code" not in first.json()
+
+    path, code = made.headers["location"], made.json()["share_code"]
+    edited = _patch(client, path, {"title": "Renamed"}, owner, etag=made.headers["etag"])
+    assert edited.json()["share_code"] == code
+    for query in ("", "?revision=1"):
+        moved = client.get(f"{_PATH}/{code}{query}", follow_redirects=False)
+        assert (moved.status_code, moved.headers["location"]) == (308, path + query)
+    assert client.get(f"{_PATH}/{code.swapcase()}").status_code == 404
+
+    # A v1 share passes over the code of a page.
+    minted = iter([code, "Qq1Ww2Ee"])
+    shares = LiveShareStore(store=presentation, mint_id=lambda: next(minted))
+    assert (
+        shares.create_share(
+            kind="search",
+            mode="snapshot",
+            title=None,
+            write_token_sha256=None,
+            cards=[],
+            renderings={},
+        ).id
+        == "Qq1Ww2Ee"
+    )
+    with pytest.raises(ShareIdTaken):
+        shares.import_share(
+            ImportedShare(
+                id=code,
+                kind="search",
+                mode="snapshot",
+                title=None,
+                owner=None,
+                payload=None,
+                created_at=datetime(2026, 9, 1, tzinfo=UTC),
+                write_token_sha256=None,
+                cards=(),
+                renderings={},
+            )
+        )
+
+    gone = client.delete(path, headers=owner | {"If-Match": edited.headers["etag"]})
+    assert gone.status_code == 200, gone.text
+    assert client.get(f"{_PATH}/{code}", follow_redirects=False).status_code == 410
+
+
 def test_a_page_keeps_its_layout_until_its_items_change(store, presentation, tmp_path, monkeypatch):
     owner = install_signer(tmp_path, monkeypatch)()
     client, _unused = _writer_client(store, presentation, tmp_path)
@@ -1924,6 +1999,11 @@ def test_a_repeated_page_create_makes_one_page_with_one_set_of_items(
     # page is withdrawn.
     path, etag = made.headers["location"], made.headers["etag"]
     assert client.delete(path, headers=owner | {"If-Match": etag}).status_code == 200
+    chart, itself, words_made = made.json()["items"]
+    assert [
+        client.get(f"{_PATH}/{item}", headers=owner).status_code
+        for item in (chart, itself, words_made)
+    ] == [410, 200, 410]
     seen = set(made.json()["items"])
     for sent in ({"Idempotency-Key": "b" * 16}, key):
         other = client.post(_PATH, json=page, headers=owner | sent)
@@ -3547,7 +3627,8 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
     Parquet, whose units v1 names without their prices, in a live share (`livePage`) and a snapshot (`snapPage`), with the mapper's check
     over that Parquet. The Parquet has `countries` when given (`_publish_countries`). V1 renders
     on the frames put in `frames`."""
-    from dfo_apis.presentation.components.mapped_card import LiveCardCheck, _Live, _RequiredLabels
+    from dfo_apis.presentation.components.mapped_card import LiveCardCheck, _Live
+    from dfo_data_tools.materialise.reads.enrichment import NamesByServer
     from tests.apis.datasets import test_component_retention_live as dataset
     from tests.apis.presentation.store import test_v2_component_map as legacy
 
@@ -3589,13 +3670,13 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
     legacy._share(presentation, "snapPage", **frame)
 
     # The website's read of this rig has no label reader, so its drawings show bare ids.
-    unnamed = SimpleNamespace(lookup=lambda refs, **_: {})
+    unnamed = SimpleNamespace(lookup=lambda refs, **_: {}, unread=list)
 
     class RigCheck(LiveCardCheck):
         def _open(self):
             keeping = SimpleNamespace(objects=rig.runtime.build_services.reads)
             live = SimpleNamespace(keeping=keeping, frame_store=frames)
-            return _Live(live, _RequiredLabels(unnamed), None)
+            return _Live(live, NamesByServer(unnamed), None)
 
     copies = dataset.copies.__wrapped__(store, tmp_path)
 
@@ -3885,10 +3966,10 @@ def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
         def __init__(self, objects):
             self.objects = objects
 
-        def open_reader(self, name):
+        def open_reader(self, name, *, size=None):
             if name == original:
                 raise ConnectionError("reset")
-            return self.objects.open_reader(name)
+            return self.objects.open_reader(name, size=size)
 
     with pytest.raises(OriginalBusy):
         refresh(third, {tier: Busy(objects) for tier, objects in services.reads.items()})
@@ -3900,10 +3981,10 @@ def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
         patch.setattr(
             type(files),
             "open",
-            lambda self, tier, name: (
+            lambda self, tier, name, size=None: (
                 Busy(services.reads[tier]).open_reader(name)
                 if name == original
-                else opened(self, tier, name)
+                else opened(self, tier, name, size)
             ),
         )
         busy = case.read(slot)
@@ -4007,7 +4088,7 @@ def test_a_takedown_closes_each_drawing_of_a_mapped_card_on_the_version_and_no_o
 def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     store, presentation, tmp_path, monkeypatch
 ):
-    from dfo_apis.presentation.components.mapping import mapped_component_id
+    from dfo_apis.presentation.components.mapping import card_answers, mapped_component_id
     from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.store.revisions import LivePresentationStore
     from dfo_apis.v2.component_render import LegacyFrames
@@ -4057,6 +4138,8 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
         )
     assert _map(presentation, store, fixture_copies).deferred == 0
     assert mapped_component_id(presentation, first.component_id) is not None
+    assert card_answers(presentation, first.component_id, 1)
+    assert not card_answers(presentation, first.component_id, 2)
     old_page = mapped_component_id(presentation, old_share)
     assert old_page is not None
 
@@ -4098,6 +4181,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     )
     assert revised.revision == 2
     assert client.get(f"{_PATH}/{first.component_id}", follow_redirects=False).status_code == 404
+    assert not card_answers(presentation, first.component_id, 1)
     path = _legacy(first.component_id, 1)
     stale = client.get(path, headers=_FIRST_PARTY, follow_redirects=False)
     assert stale.status_code == 404
@@ -4709,7 +4793,7 @@ def test_a_page_of_many_cards_runs_the_statements_of_a_page_of_few(
     reader = _drawing_client(presentation, named)
     ran = derived._statements(monkeypatch)
     for path, headers, statements in (
-        (f"{_PATH}/{{}}", {}, 25),
+        (f"{_PATH}/{{}}", {}, 23),
         (DRAWING_PATH.replace("component_id", ""), _FIRST_PARTY, 23),
     ):
         counts = {}
@@ -4786,7 +4870,10 @@ def test_stored_search_share_is_private_and_rechecks_its_original_references(
 def test_stored_snapshot_slot_reports_when_its_exact_frame_was_served(
     store, presentation, tmp_path
 ):
-    from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard
+    from dfo_apis.presentation.store.shares import (
+        LiveShareStore,
+        ShareCard,
+    )
     from dfo_data_tools.assembler.core.ports import FrameRef
     from tests.apis.presentation.store import test_v2_component_map as legacy
 
@@ -4980,8 +5067,12 @@ def test_share_operations_require_service_and_owner_proof(share_service):
     assert client.get(url, headers=_FIRST_PARTY).status_code == 404
 
 
-def test_share_slot_and_exact_card_download(share_service, monkeypatch):
+def test_share_slot_and_exact_card_download(
+    share_service, store, presentation, tmp_path, monkeypatch
+):
     from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
+    from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+    from tests.apis.presentation.store.test_v2_component_map import _map
     from tests.data_tools.assembler.pipeline import test_export_component as exports
 
     client, card = share_service.client, share_service.card
@@ -5037,6 +5128,35 @@ def test_share_slot_and_exact_card_download(share_service, monkeypatch):
         client.get(export.replace("revision=1", "revision=2"), headers=_FIRST_PARTY).status_code
         == 404
     )
+
+    # The card has no component, so its own address answers 404 and neither bundle names it.
+    bundles = ((f"{slot}/data", pin | {"format": "csv"}), (export.split("?")[0], {"revision": 1}))
+    etags = {}
+
+    def bundled(url, query):
+        held = {"if-none-match": etags[url]} if etags.get(url) else {}
+        reply = client.get(url, params=query | {"bundle": "true"}, headers=_FIRST_PARTY | held)
+        assert reply.status_code == 200, reply.text
+        etags[url] = reply.headers.get("etag")
+        files = exports._unzip(reply.content)
+        assert "datapackage.json" in files
+        return any(b"/v2/components/" in text for text in files.values())
+
+    assert [bundled(*each) for each in bundles] == [False, False]
+    assert etags[f"{slot}/data"]
+
+    # Once the card is mapped a bundle links it, so the ETag of the one without the link is stale.
+    monkeypatch.setattr(dataset_fixtures, "_DATASET", pin["spec_id"])
+    monkeypatch.setattr(dataset_fixtures, "_DERIVED", pin["content_version"])
+    copies = dataset_fixtures.copies.__wrapped__(store, tmp_path)
+    assert _map(presentation, store, copies).deferred == 0
+    assert [bundled(*each) for each in bundles] == [True, True]
+    again = client.get(
+        f"{slot}/data",
+        params=pin | {"format": "csv", "bundle": "true"},
+        headers=_FIRST_PARTY | {"if-none-match": etags[f"{slot}/data"]},
+    )
+    assert again.status_code == 304
 
     with share_service.rig.runtime.store.transaction() as tx:
         tx.execute(

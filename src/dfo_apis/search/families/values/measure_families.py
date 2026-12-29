@@ -13,7 +13,9 @@ from collections.abc import (
     MutableMapping,
     Sequence,
 )
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, fields, replace
+from operator import attrgetter
 from typing import TYPE_CHECKING, Literal, cast
 
 from dfo_apis.search.families.series.facts import FiveTuple, dcids_for, read_slot_taxonomy
@@ -62,6 +64,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     query_family,
 )
 from dfo_data_tools.indexes.statvar_members.logged import UNINDEXED
+from dfo_data_tools.indexes.statvar_members.types import FIVE_TUPLE_MEMBERS
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 
 if TYPE_CHECKING:
@@ -763,6 +766,16 @@ def _measure_family_free_fields(axes: Sequence[MeasureAxis]) -> frozenset[str]:
     return frozenset(f.name for f in fields(FiveTuple)) - named
 
 
+def _holds_fields(facts: IndexMemberFacts, held: Sequence[tuple[str, str | None]]) -> bool:
+    """Whether the five-tuple of the row `facts` reads has every value of `held`."""
+    five_tuple = facts.read_five_tuple()
+    return all(getattr(five_tuple, name) == value for name, value in held)
+
+
+_five_tuple_and_roles = attrgetter(*FIVE_TUPLE_MEMBERS, "observation_properties")
+"""A row's five-tuple values, then the roles it declares."""
+
+
 def _measure_family_rows(
     shape: ShapeDraft,
     index: CodeIndex,
@@ -786,7 +799,9 @@ def _measure_family_rows(
 
     Keep rows whose role set a member of `shape` could declare
     (`shape.declares_shape_roles`). An empty row declaration means
-    `observationAbout`. Shapes without declared roles skip this check.
+    `observationAbout`. Shapes without declared roles skip this check. Rows that share a
+    five-tuple and a role declaration share one test of both, since an index has thousands
+    of rows and few of either.
 
     The rows are one dataset's: `dfo_data_tools.indexes.code_index.views.members.elect_dataset` applies the election
     the mint applies, over every property `query` binds, measure axes included, and the
@@ -802,7 +817,7 @@ def _measure_family_rows(
     family = query_family(index, query)
     if family is None:
         return ()
-    free_fields = _measure_family_free_fields(axes)
+    held = [(name, getattr(target, name)) for name in _measure_family_free_fields(axes)]
     axis_names = {axis.axis for axis in axes}
     constraints: dict[str, PropertyBinding] = {
         prop: (Bound(values[0]) if len(values) == 1 else BoundSet(frozenset(values)))
@@ -814,26 +829,37 @@ def _measure_family_rows(
         datasets = frozenset({query.source})
     own_keys = query.slots.keys()
     sibling_keys = own_keys | axis_names
-    matched = tuple(
-        row
-        for row in index.filter(constraints)
-        if not datasets.isdisjoint(row.datasets)
-        and row.constraint_properties.keys()
-        <= (own_keys if row_five_tuple(row) == query.five_tuple else sibling_keys)
-        and all(
-            getattr(IndexMemberFacts(row=row).read_five_tuple(), field) == getattr(target, field)
-            for field in free_fields
-        )
-        and declares_shape_roles(shape, IndexMemberFacts(row=row).read_declared_roles())
-    )
-    by_five_tuple: dict[FiveTuple, list[StatVarRow]] = defaultdict(list)
-    for row in matched:
-        by_five_tuple[row_five_tuple(row)].append(row)
+
+    def permitted_keys(row: StatVarRow) -> AbstractSet[str] | None:
+        """The constraint keys a row of `row`'s five-tuple and roles may declare, or None
+        where the shape admits no such row."""
+        facts = IndexMemberFacts(row=row)
+        if not _holds_fields(facts, held) or not declares_shape_roles(
+            shape, facts.read_declared_roles()
+        ):
+            return None
+        return own_keys if row_five_tuple(row) == query.five_tuple else sibling_keys
+
+    permitted: dict[tuple[object, ...], AbstractSet[str] | None] = {}
+    matched: list[StatVarRow] = []
+    by_five_tuple: dict[tuple[object, ...], list[StatVarRow]] = defaultdict(list)
+    for row in index.filter(constraints):
+        if datasets.isdisjoint(row.datasets):
+            continue
+        kind = _five_tuple_and_roles(row)
+        if kind not in permitted:
+            permitted[kind] = permitted_keys(row)
+        keys = permitted[kind]
+        if keys is not None and row.constraint_properties.keys() <= keys:
+            matched.append(row)
+            by_five_tuple[kind[:-1]].append(row)
     try:
         elected = {
             row.dcid
-            for five_tuple, rows in by_five_tuple.items()
-            for row in elect_dataset(index, rows, replace(query, five_tuple=five_tuple)).rows
+            for rows in by_five_tuple.values()
+            for row in elect_dataset(
+                index, rows, replace(query, five_tuple=row_five_tuple(rows[0]))
+            ).rows
         }
     except SourceNotInFamily as exc:
         log_refused_election(exc)
@@ -918,15 +944,15 @@ def measure_family_partitions(
 
     Return empty when no rows match. Served rows determine their observed
     partition. Do not substitute a query's preferred election. Optional
-    `cache` reuses results with the same key. Without one, the partitions are kept on
-    `index` (`_index_measure_families`), keyed on every input `_measure_family_rows`
-    reads, among them the query's dataset scope, so the phases of one resolve and later
-    requests against the same index read them once.
+    `cache` reuses results with the same key, and reads a key it lacks as a call without
+    one does. The partitions are kept on `index` (`_index_measure_families`), keyed on
+    every input `_measure_family_rows` reads, among them the query's dataset scope, so the
+    phases of one resolve and later requests against the same index read them once.
     """
     if cache is not None:
         key = measure_family_cache_key(shape, axes, query)
         if key not in cache:
-            cache[key] = measure_family_partitions_uncached(shape, index, axes, query)
+            cache[key] = measure_family_partitions(shape, index, axes, query)
         return cache[key]
     memo = _index_measure_families(index)
     exact = _measure_family_memo_key(shape, index, axes, query)

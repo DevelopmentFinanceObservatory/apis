@@ -79,11 +79,12 @@ def executor_max_workers() -> int:
 
 
 class RouteEmissionSettings(BaseSettings):
-    """Emit v2 destinations only once the public gateway serves the equivalent reads."""
+    """Whether links name the `/v2` routes. Turned off, they name `/api` routes, which the
+    service does not serve."""
 
     model_config = SettingsConfigDict(env_prefix="DFO_")
 
-    emit_v2_paths: bool = False
+    emit_v2_paths: bool = True
 
 
 @cache
@@ -100,7 +101,7 @@ class PublicSiteSettings(RouteEmissionSettings):
     proxies `/api/*`. Bundles print every link under it. `site_dataset_links`
     (`DFO_SITE_DATASET_LINKS`, default false) adds the website's `/data?spec=&v=` page to
     bundles of a standalone definition with a described identity, once the website serves
-    that route. `DFO_EMIT_V2_PATHS` selects the equivalent v2 links. A pinned definition (`kind: "stat_var"`) gets none, because the website
+    that route. `DFO_EMIT_V2_PATHS` (default true) selects the v2 links. A pinned definition (`kind: "stat_var"`) gets none, because the website
     replays the identity through Search, which refuses the pinned arm.
     """
 

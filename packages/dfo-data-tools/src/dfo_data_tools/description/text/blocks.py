@@ -950,7 +950,7 @@ def input_source(version: InputVersion, words: Words, *, path: str) -> Wire:
         words.gap(f"{path}.ref")
     else:
         link = version_link(version.id, version.content_version, v2=words.v2)
-        source["description"] = link if words.v2 else f"{link}/description"
+        source["description"] = link if words.v2 or emits_v2_paths() else f"{link}/description"
     return source
 
 
@@ -1396,8 +1396,8 @@ def caveats(
 
 
 def version_link(id: str, content_version: str, *, v2: bool = False) -> str:
-    """The route of a version's data, that of `/v2` with `v2`."""
-    if v2:
+    """The route of a version's data, that of `/v2` with `v2` or `DFO_EMIT_V2_PATHS`."""
+    if v2 or emits_v2_paths():
         return f"/v2/datasets/{id}/versions/{content_version}"
     return f"/api/datasets/{id}/{content_version}"
 
@@ -1405,13 +1405,16 @@ def version_link(id: str, content_version: str, *, v2: bool = False) -> str:
 def data_link(record: DescriptionRecord, *, v2: bool = False) -> str:
     """The route of a version's data: the Datasets snapshot for a dataset version, the
     Presentation frame for a computed version, which no Datasets route of `/api` serves. With `v2`
-    both are versions of `/v2`."""
-    if v2 or record.computed is None:
+    or `DFO_EMIT_V2_PATHS` both are versions of `/v2`."""
+    if v2 or emits_v2_paths() or record.computed is None:
         return version_link(record.id, record.content_version, v2=v2)
     return f"/api/presentation/frames/{record.id}/{record.content_version}"
 
 
 def values_link(record: DescriptionRecord, prop: str) -> str:
-    """The route that pages one dimension's values."""
+    """The route that pages one dimension's values. No `/v2` route does, so with
+    `DFO_EMIT_V2_PATHS` it is that of the version whose values they are."""
     base = version_link(record.id, record.content_version)
+    if emits_v2_paths():
+        return base
     return f"{base}/description/values?property={quote(prop, safe='')}"

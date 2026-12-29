@@ -1297,6 +1297,7 @@ _COPIED_FIELDS = frozenset(
         "variable_spans_in_every_system",
         "variable_matched_qualifier_phrases",
         "scope",
+        "scope_names",
         "source_code",
         "code_pinned",
         "scope_removed_readings",

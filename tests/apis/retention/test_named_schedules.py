@@ -398,7 +398,7 @@ def test_s6_a_keep_failed_for_differing_bytes_then_a_backfill_keep_failed_once_t
 ):
     """A migration's keep fails for other bytes under a kept name in the pinned bucket. The
     pin's references go, the backfill keeps the pair for the conversation that cites it, and
-    that keep's first copy fails, so its `hold` stays. The row expires, and `recover` either
+    that keep's copies fail, so its `hold` stays. The row expires, and `recover` either
     finishes the keep or ends its `hold` with a refund: no command but `recover` owns it."""
     world = build_world("mapped_expired", tmp_path / "world")
 

@@ -1,4 +1,4 @@
-# Measure v1 on dev
+# Measure Search and Datasets on dev
 
 Use one setting at a time. All default to off. Disable the setting and return
 to the prior revision to back out. No database migration is needed.
@@ -73,26 +73,26 @@ swap. Report client timings separately from server logs. Check for dropped
 events and missing previews before comparing p95s.
 
 Run `python scripts/step_zero_journeys.py --origin "$DEV_ORIGIN" --scenario idle --workload "$PRIVATE_INPUT"`
-with a mode-0600 JSON file containing `questions` (strings) and `datasets`
-(the `input` object of each mint request). The label describes externally prepared conditions.
+with a mode-0600 JSON file containing `questions` (strings), `datasets`
+(the `input` object of each v1 mint request) and `v2_datasets` (the v2 dataset id
+of each entry in `datasets`, in the same order). The label describes externally prepared conditions.
 Repeat with `warm-worker`, `inline`, `cold-build`, and `release-swap`. Match
 the run times to server logs to verify overlap. The client times the first
 usable preview points. Measure chart paint in the website separately.
-The v1 mint route can return a manifest directly or after an operation poll.
+`--api v1` takes no `v2_datasets` and needs a service that serves `/api`. The v1
+mint route can return a manifest directly or after an operation poll.
 Only report a 303 time for a redirect the client received.
 
 ## Compare v1 and v2
 
-Run both APIs of one deployment side by side:
+Run both APIs of one deployment that serves `/api` and `/v2` side by side:
 
 ```sh
 python scripts/step_zero_journeys.py --origin https://dfo-v2-apis-oc5c3mx6ya-nn.a.run.app \
   --api both --repeat 5 --scenario idle --workload "$PRIVATE_INPUT"
 ```
 
-`--api` takes `v1` (the default, described above), `v2` or `both`. For `v2` and
-`both`, add `v2_datasets` to the workload: the v2 dataset id of each entry in
-`datasets`, in the same order. `--repeat` sets the timed runs of each question and
+`--api` takes `v2` (the default), `v1` or `both`. `--repeat` sets the timed runs of each question and
 dataset per API.
 
 ### Choose the workload
@@ -111,7 +111,7 @@ leaves party totals out by default, and a v1 definition keeps them: post
 the id it returns. Match the window, source and unit as well.
 
 Take the v1 id from `/api/search/resolve`, which gives out version 1 definitions on every
-service. The v1 mint answers `409 spec_not_exportable` when it is given a stored v2 id.
+service that has it. The v1 mint answers `409 spec_not_exportable` when it is given a stored v2 id.
 
 The v2 leg is anonymous. Each v2 dataset must have at most 300,000 rows and 150
 source requests. A larger build is reported as `BuildOverAnonymousLimit`, with its

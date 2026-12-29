@@ -222,7 +222,8 @@ class RecordedTransaction:
 class Actor:
     """One operation's thread of control. Counts its steps in `log`, calls `on_step` before
     each, and parks at step `park_at`, or at the first parkable step where `park_when` of its
-    steps so far is true, or raises `Crash` at step `crash_at`."""
+    steps so far is true, or raises `Crash` at step `crash_at` and at every later one, since a
+    process that died takes no more steps."""
 
     def __init__(
         self,
@@ -250,7 +251,7 @@ class Actor:
         self.count += 1
         parkable = not self.open
         self.log.append(Step(self.name, self.count, kind, detail, parkable))
-        if self.count == self.crash_at:
+        if self.crash_at is not None and self.count >= self.crash_at:
             raise Crash(f"{self.name} crashed at step {self.count} ({kind} {detail})")
         if self.on_step is not None:
             self.on_step(self, kind, detail)
@@ -350,8 +351,8 @@ class SteppedBucket:
         return self._inner.sha256(object_name)
 
     @contextmanager
-    def open_reader(self, object_name: str) -> Generator[BinaryIO]:
-        with self._inner.open_reader(object_name) as reader:
+    def open_reader(self, object_name: str, *, size: int | None = None) -> Generator[BinaryIO]:
+        with self._inner.open_reader(object_name, size=size) as reader:
             yield reader
 
     def tombstone(self, object_name: str) -> bool:
@@ -365,18 +366,22 @@ class SteppedBucket:
 
 
 class SteppedCopies:
-    """`DirectoryCopies` whose copies are steps of `actor`."""
+    """`DirectoryCopies` whose copies are steps of `actor`. A keep copies its files side by side;
+    these run one at a time, so a schedule's steps have one order and a parked copy holds back the
+    ones after it."""
 
     def __init__(self, inner: DirectoryCopies, actor: Actor) -> None:
         self._inner = inner
         self.actor = actor
+        self._one_at_a_time = threading.Lock()
 
     def copy(self, object_name: str, *, grant: Any, size: int, sha256: str) -> bool:
-        self.actor.object_call("copy", "pinned", object_name)
-        copied = self._inner.copy(object_name, grant=grant, size=size, sha256=sha256)
-        if copied:
-            self.actor.object_written("copy", "pinned", object_name)
-        return copied
+        with self._one_at_a_time:
+            self.actor.object_call("copy", "pinned", object_name)
+            copied = self._inner.copy(object_name, grant=grant, size=size, sha256=sha256)
+            if copied:
+                self.actor.object_written("copy", "pinned", object_name)
+            return copied
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)

@@ -16,7 +16,9 @@ from fastapi.testclient import TestClient
 import search.engine.region.observations.dispatch as dispatch
 import search.engine.region.option_coverage as option_coverage
 from dfo_apis.search.runtime import answer_profile
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from tests.apis.v2.answer.offline import offline_app
+from tests.apis.v2.answer.test_route import Withdrawn
 
 _REGION = "search.engine.region."
 
@@ -63,3 +65,24 @@ def test_a_question_answer_reads_its_flags_set_in_the_region_code(
     assert counted == previews == []
     assert set(axes) == {("provenance",)}
     assert real() == answer_profile.API
+
+
+@pytest.mark.parametrize(
+    ("variable", "withheld"), [("Count_Person_Urban", True), ("Count_Person", False)]
+)
+def test_an_answer_that_can_have_a_named_row_states_no_count_and_reads_no_preview(
+    monkeypatch: pytest.MonkeyPatch, variable: str, withheld: bool
+) -> None:
+    """The answer of four series shows no preview, and reads none for a row of its variable."""
+    previews: list[object] = []
+    monkeypatch.setattr(dispatch, "_build_observations", lambda *a, **_: previews.append(a))
+    withdrawn = Withdrawn(rows=frozenset({WithheldRows(version_id="cv_a", stat_var=variable)}))
+    with offline_app(withdrawn=withdrawn) as app, TestClient(app) as client:
+        reply = client.post("/v2/search/resolve", json={"question": "urban population"})
+
+    (part,) = reply.json()["parts"]
+    codes = {warning["code"] for warning in part["warnings"]}
+    assert ("observations_withdrawn" in codes) is withheld
+    assert "withdrawal_check_failed" not in codes
+    assert ("series" in part.get("coverage", {})) is not withheld
+    assert previews == []

@@ -27,6 +27,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
+from dfo_apis.v2 import jobs as jobs_routes
 from dfo_apis.v2.runtime import InlineSlots
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
@@ -570,6 +571,31 @@ def _count_tries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return tries
 
 
+def test_a_build_answers_as_it_ends_and_its_version_is_served_in_three_transactions(
+    one_seat, monkeypatch
+):
+    """The next poll is past the assertion's bound, so the build's end answers. The stored version
+    then takes one transaction before admission, one that judges it and records its use, and one
+    that reads the answer."""
+    monkeypatch.setattr(jobs_routes, "POLL_SECONDS", 20.0)
+    asked = time.monotonic()
+    built = one_seat.post(headers=_SIGNED_IN)
+    took = time.monotonic() - asked
+    opened: list[float] = []
+    transaction = LiveDatasetStore.transaction
+
+    def counted(self, **kwargs):
+        opened.append(time.monotonic())
+        return transaction(self, **kwargs)
+
+    monkeypatch.setattr(LiveDatasetStore, "transaction", counted)
+    served = one_seat.post(headers=_SIGNED_IN)
+
+    assert (built.status_code, served.status_code) == (201, 200), built.text
+    assert took < 15
+    assert len(opened) == 3
+
+
 def test_a_request_with_no_build_seat_builds_once_the_seat_is_free(one_seat, monkeypatch):
     """Its build keeps the deadline of the request's wait, whenever it starts."""
     deadlines: list[float] = []
@@ -707,8 +733,8 @@ def test_a_reader_who_disconnects_stops_waiting_for_a_build_seat(one_seat, monke
 def test_a_class_mode_request_with_no_free_wait_seat_goes_to_the_worker(
     store, tmp_path, monkeypatch, caller, prefer, queue
 ):
-    """Every wait seat is taken: a request queues its job with no inline build and no
-    `Preference-Applied`."""
+    """Every wait seat is taken: a request queues its job with no inline build, and it and a poll
+    of the job answer at once with no `Preference-Applied`."""
     from dfo_apis.datasets.admission import classes
     from dfo_apis.datasets.admission.ledger import Tier
 
@@ -725,6 +751,9 @@ def test_a_class_mode_request_with_no_free_wait_seat_goes_to_the_worker(
                 seats.append(seat)
         try:
             answered = rig.post(headers={**caller, "Prefer": prefer})
+            polled = client.get(
+                f"/v2/jobs/{answered.json()['id']}", headers={**caller, "Prefer": prefer}
+            )
         finally:
             for seat in seats:
                 seat.release()
@@ -733,6 +762,8 @@ def test_a_class_mode_request_with_no_free_wait_seat_goes_to_the_worker(
     assert (answered.status_code, answered.json()["status"]) == (202, "queued"), answered.text
     assert started == []
     assert "Preference-Applied" not in answered.headers
+    assert (polled.status_code, polled.json()["status"]) == (200, "queued"), polled.text
+    assert "Preference-Applied" not in polled.headers
     state, attempt, _submission, dispatched, _priority, _rows = _job_row(answered.json()["id"])
     assert (state, attempt, dispatched) == ("pending", 0, True)
     assert rig.tasks.queues == [queue]
@@ -765,7 +796,7 @@ def test_a_route_that_raises_during_the_wait_hands_the_job_off(store, tmp_path, 
     rig = _rig(store, tmp_path)
     started = _running_until_stopped(monkeypatch)
 
-    async def broken_wait(runtime, job, *, deadline):
+    async def broken_wait(runtime, job, *, deadline, ended):
         assert started.wait(10)
         raise RuntimeError("the wait broke")
 

@@ -6,8 +6,10 @@ and inserts the holder's `hold` row. Then the names the version's `files` record
 registered in the pinned tier (`write_grants.register`), under the advisory locks of the
 version and its inputs, and every object is copied from the working bucket to the pinned bucket
 under the same name, create-only (`NamedCopies.copy`), so a repeat finds each copy and moves no
-bytes. A registration that meets a withdrawal of the version or an input, or a copy whose name a
-takedown's tombstone took, ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A last
+bytes. Up to `_COPIES_AT_ONCE` objects are copied side by side, and every copy ends before the keep
+goes on or raises (`_copy_files`). A registration that meets a withdrawal of the version or an
+input, or a copy whose name a takedown's tombstone took, ends the version's unkept `hold` rows and
+raises `VersionWithdrawn`. A last
 transaction sets `kept_at`, clears `delete_marked_at`, so a keep placed between the two passes
 of the pinned delete wins (`expiry`), and, while a `hold` row is live, clears `expires_at` and
 `released_at` (`v2_versions.mark_kept`). The keep is acknowledged only when `keep` returns, after the objects
@@ -92,7 +94,9 @@ readable and its `hold` rows end after the setting is turned off.
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
+from concurrent.futures import wait
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import NamedTuple, cast
@@ -101,7 +105,6 @@ from dfo_apis.datasets.identities.dataset_ids import import_blocks
 from dfo_apis.datasets.serving.builds.publication import (
     VERSION_LIFETIME,
     WORKING_OBJECT_LIFETIME,
-    fenced_withdrawal,
 )
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
@@ -120,7 +123,7 @@ from dfo_apis.stores.artifacts.named import (
     ObjectNameTaken,
     SourceObjectMissing,
 )
-from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.artifacts.store import Tier, file_location
 from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.pinned_map import PinnedMapping
@@ -133,10 +136,14 @@ from dfo_apis.stores.database.v2_versions import (
     Version,
 )
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
+from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.timings import phase
 
 logger = logging.getLogger(__name__)
 
+# The most objects one keep copies at once.
+_COPIES_AT_ONCE = 4
 # The most versions one `recover` run finishes.
 RECOVER_BATCH = 100
 
@@ -614,17 +621,6 @@ def recover_keeps(
     return RecoveredKeeps(finished=finished, expired=expired, failed=failed)
 
 
-def file_location(version: Version, format_: FileFormat) -> tuple[Tier, str]:
-    """The bucket tier and object name to read the version's `format_` file from: the pinned
-    bucket for a kept version, else the working bucket, under the name `files` records.
-
-    Raises:
-        KeyError: The version has no `format_` file.
-    """
-    tier = Tier.pinned if version.kept_at is not None else Tier.working
-    return tier, version.files[format_].object_name
-
-
 def lost_files(
     store: DatasetStore, reads: Mapping[Tier, NamedReads], version_id: str
 ) -> Mapping[FileFormat, RecordedFile] | None:
@@ -682,27 +678,24 @@ def _finish(
             v2_versions.release_unkept_holds(tx, version.version_id)
     if isinstance(grant, v2_versions.Withdrawal):
         raise _withdrawn(version.version_id, grant)
-    copied = 0
-    lost: dict[FileKind, RecordedFile] = {}
     try:
-        for format_, recorded in version.files.items():
-            try:
-                copied += copies.copy(
-                    recorded.object_name, grant=grant, size=recorded.bytes, sha256=recorded.sha256
-                )
-            except SourceObjectMissing:
-                if format_ not in FILE_KINDS:
-                    raise
-                lost[format_] = recorded
-    except ObjectNameTaken as exc:
-        withdrawal = fenced_withdrawal(store, version.version_id, inputs=inputs)
-        if withdrawal is None:
-            raise KeepUnfinished(version.version_id) from exc
+        copied, lost = _copy_files(copies, version, grant=grant)
+    except (ObjectNameTaken, SourceObjectMissing, CopyDiffers) as exc:
+        # A takedown's tombstones take the names of its version's working and pinned objects. A row
+        # whose files changed since is judged by its own withdrawal alone: its inputs may have
+        # changed with them.
         with store.transaction(deadline=deadline) as tx:
-            v2_versions.lock_version(tx, version.version_id)
-            v2_versions.release_unkept_holds(tx, version.version_id)
-        raise _withdrawn(version.version_id, withdrawal) from exc
-    except (SourceObjectMissing, CopyDiffers) as exc:
+            row, withdrawal = v2_versions.lock_version(tx, version.version_id)
+            moved = row is not None and row.files != version.files
+            if withdrawal is None and not moved:
+                withdrawal = next(iter(v2_versions.withdrawals_of(tx, inputs)), None)
+            unfinished = withdrawal is None and (moved or isinstance(exc, ObjectNameTaken))
+            if not unfinished:
+                v2_versions.release_unkept_holds(tx, version.version_id)
+        if withdrawal is not None:
+            raise _withdrawn(version.version_id, withdrawal) from exc
+        if unfinished:
+            raise KeepUnfinished(version.version_id) from exc
         if isinstance(exc, CopyDiffers):
             logger.error(
                 "the keep of version %s found gs://%s/%s holding other bytes than its files "
@@ -714,13 +707,6 @@ def _finish(
             detail = f"its object {exc.object_name!r} differs from its recorded size or SHA-256"
         else:
             detail = f"its object {exc.object_name!r} has gone"
-        with store.transaction(deadline=deadline) as tx:
-            row, _ = v2_versions.lock_version(tx, version.version_id)
-            moved = row is not None and row.files != version.files
-            if not moved and row is not None:
-                v2_versions.release_unkept_holds(tx, version.version_id)
-        if moved:
-            raise KeepUnfinished(version.version_id) from exc
         raise VersionExpired(version.version_id, detail=detail) from exc
     except Exception as exc:
         raise KeepUnfinished(version.version_id) from exc
@@ -746,6 +732,74 @@ def _finish(
         raise VersionWithdrawn(version.version_id, withdrawal.replaced_by, reason=withdrawal.reason)
     # The row's files changed during the copy.
     raise KeepUnfinished(version.version_id)
+
+
+def _copy_files(
+    copies: NamedCopies, version: Version, *, grant: write_grants.WriteGrant
+) -> tuple[int, dict[FileKind, RecordedFile]]:
+    """Copy the version's files to the pinned bucket through `grant`, up to `_COPIES_AT_ONCE` at
+    once, each under a copy of the caller's context, and the prepared files (`jobs.FILE_KINDS`)
+    last. Return how many objects this call copied, and the prepared files whose source object has
+    gone.
+
+    A failed copy or an interrupt lets none start after it, and every copy that runs ends before
+    this returns or raises. The failure raised is an `ObjectNameTaken` where there is one, since
+    `_finish` leaves such a keep to `recover` and ends the holds of one that failed otherwise.
+    Without one it is the first failure in file order. The phase `copy_files` times the
+    copies."""
+    stopped = threading.Event()
+
+    def copy(format_: str, recorded: RecordedFile) -> bool:
+        if stopped.is_set():
+            return False
+        try:
+            return copies.copy(
+                recorded.object_name, grant=grant, size=recorded.bytes, sha256=recorded.sha256
+            )
+        except BaseException as failed:
+            if not _is_lost(format_, failed):
+                stopped.set()
+            raise
+
+    required_first = sorted(version.files.items(), key=lambda file: file[0] in FILE_KINDS)
+    # Leaving the pool's block waits for the copies that run.
+    with (
+        phase("copy_files"),
+        ContextCarryingExecutor(
+            max_workers=_COPIES_AT_ONCE, thread_name_prefix="copy-files"
+        ) as pool,
+    ):
+        try:
+            copying = {
+                format_: pool.submit(copy, format_, recorded)
+                for format_, recorded in required_first
+            }
+            wait(copying.values())
+        except BaseException:
+            stopped.set()
+            raise
+    copied = 0
+    lost: dict[FileKind, RecordedFile] = {}
+    failures: list[BaseException] = []
+    for format_, recorded in version.files.items():
+        failed = copying[format_].exception()
+        if failed is None:
+            copied += copying[format_].result()
+        elif _is_lost(format_, failed):
+            lost[cast("FileKind", format_)] = recorded
+        else:
+            logger.warning("Copying %s failed", recorded.object_name, exc_info=failed)
+            failures.append(failed)
+    if failures:
+        taken = (failure for failure in failures if isinstance(failure, ObjectNameTaken))
+        raise next(taken, failures[0])
+    return copied, lost
+
+
+def _is_lost(format_: str, failed: BaseException) -> bool:
+    """Whether `failed` says that the source object of a prepared file has gone, which a keep goes
+    on without."""
+    return format_ in FILE_KINDS and isinstance(failed, SourceObjectMissing)
 
 
 def _withdrawn(version_id: str, withdrawal: v2_versions.Withdrawal) -> VersionWithdrawn:

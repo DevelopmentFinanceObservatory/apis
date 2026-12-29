@@ -53,7 +53,8 @@ a revoked version, an unmapped dataset, or holders all gone) is refused the same
 bytes of its digest and rows that mint the old `cv_` is refused as `pinned_in_apis`.
 Otherwise the frame is read from `ai`'s bucket through a read-only `NamedReads`. An absent
 object is refused as `objects_missing`. Its rows must read as a canonical frame and mint the old
-`cv_` (`pin_migration.proven_rows`), or the action is refused as `rows_unproven`.
+`cv_` under one of the two rules v1 has named versions by (`pin_migration.proven_rows`), or the
+action is refused as `rows_unproven`.
 
 The kept version is the one `migrate-pins` writes for the same rows
 (`pin_migration.planned_keep`): the `cv_` a v2 build of those rows mints under the pin's dataset,
@@ -79,9 +80,11 @@ copy, else from the canonical frame of its v1 record in apis' pinned bucket, sin
 unkept version) is imported, then kept from the imported objects as a `RECOVERABLE` pair is; the action is the
 import's, or the keep's refusal. A version of the pair's own dataset past its expiry with no v1
 record fails as `v2_expired` and is left: no copy restores it, and only the gate's accept list
-passes it. The export's exclusions reach every pair no live pin or live reference names,
-so a pair a live reference names is imported whatever the export says of it, its rows from
-`ai`'s copy alone when no v1 location is servable. A pair whose map row points to a kept version
+passes it. The export's exclusions `requested_only` and `never_served` reach only a pair no live
+pin or live reference names, so a pair a live reference names is imported whatever the export
+says of it, its rows from `ai`'s copy alone when no v1 location is servable. A pair only card
+heads and conversations name, with no servable frame in either place, is `aged_out` and is left
+alone: there is nothing to import. A pair whose map row points to a kept version
 is left alone: a kept version is never stored again unkept, so only a holder's keep restores
 it. The record's checks are the pin migration's (`pin_migration.record_basis`), and a pair they
 refuse, one with no v1 record among them, takes that refusal. The rows are `ai`'s copy, else
@@ -689,7 +692,7 @@ def _import(
     source, data = _servable_frame(
         spec_id, old_id, servable, ai_frames=ai_frames, pinned=pinned, working=working
     )
-    frame, rows_sha256 = proven_rows(data, old_id=old_id, source=source)
+    frame, rows_sha256 = proven_rows(data, stored=basis.stored, source=source)
     pin = Pin(subject_id=spec_id, content_version=old_id, references=())
     version_id = base_version_id(dataset_id=basis.dataset_id, rows_sha256=rows_sha256)
     encoded = kept_files(frame)
@@ -881,7 +884,7 @@ def _backfill(
         )
         source, data = frame_of()
         try:
-            proven_rows(data, old_id=pin.content_version, source=source)
+            proven_rows(data, stored=basis.stored, source=source)
         except PinSkipped as unproven:
             # `ai`'s copy does not prove the rows: apis' own frame is the other source.
             if not source.startswith(f"gs://{ai_frames.bucket}/"):
@@ -895,7 +898,7 @@ def _backfill(
             location, held = pinned_frame(locations, pinned)
             proven_rows(
                 held,
-                old_id=pin.content_version,
+                stored=basis.stored,
                 source=f"gs://{pinned.bucket}/{location.object_name}",
             )
         except PinSkipped:
@@ -913,7 +916,7 @@ def _backfill(
             data = ai_frames.read(name)
         except ObjectMissing:
             raise _Refused(Action.OBJECTS_MISSING, f"{source} does not exist") from None
-    frame, rows_sha256 = proven_rows(data, old_id=pin.content_version, source=source)
+    frame, rows_sha256 = proven_rows(data, stored=basis.stored, source=source)
     version_id = base_version_id(dataset_id=basis.dataset_id, rows_sha256=rows_sha256)
     encoded = kept_files(frame)
     files = recorded_kept_files(version_id, encoded)

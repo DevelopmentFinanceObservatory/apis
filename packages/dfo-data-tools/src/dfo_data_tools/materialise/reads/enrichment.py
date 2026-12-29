@@ -4,19 +4,31 @@ party's kind. Every reader takes the kind from the code index alone (`party_kind
 axis of the role it reads and for the datasets it serves, since a party can take a different
 kind in each (`PartyRow.dataset_kinds`). A frame row's party cells (`party_cell`) are its
 party's kind and class on its column's axis in that row's dataset, and whether it is a whole
-total for that row's dataset and year (`is_whole_total`)."""
+total for that row's dataset and year (`is_whole_total`). `NamesByServer` reads names for a
+maintenance run that goes on past a graph server that is down."""
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import re
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from enum import StrEnum
 
 import cachetools
 
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphNotAdvancingError,
+    GraphOmittedDcidsError,
+    GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused
 from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.model.types import (
     ANY_AXIS,
@@ -26,6 +38,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
     WholeMarker,
 )
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_kind_of
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import arcs_mirrored, is_un_dcid
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
@@ -132,6 +146,10 @@ class EnrichmentLookup:
             hits.update(resolved)
         return {ref: hits[ref] for ref in requested}
 
+    def unread(self, refs: Iterable[str]) -> list[str]:
+        """The distinct `refs` that the cache lacks, which `lookup` would ask the graph for."""
+        return self._hits_and_missing(list(dict.fromkeys(refs)), self._scope())[1]
+
     def names(self, refs: Iterable[str], *, deadline: float | None = None) -> Mapping[str, str]:
         """The `label` of each of `refs` the graph names, from a read of `name` alone, apart
         from the cache `lookup` fills. A graph read of several properties can leave out a name
@@ -208,6 +226,154 @@ class EnrichmentLookup:
         with self._lock:
             for ref, fields in resolved.items():
                 self._cache[*scope, ref] = fields
+
+
+class NameServer(StrEnum):
+    """A graph server that names nodes."""
+
+    OURS = "our graph"
+    UN = "the UN graph"
+
+
+FAILED_READS_BEFORE_GIVING_UP = 3
+"""The reads of one server that fail in a row before `NamesByServer` gives up on it."""
+
+_REQUEST_REFUSED_STATUSES = frozenset({400, 413, 422})
+"""Statuses with which a server that is up refuses the refs of one read."""
+
+
+class NamesUnread(Exception):
+    """A graph server did not give the names of a read, or the run has given up on it."""
+
+
+class NamesByServer:
+    """An `EnrichmentLookup` for the length of one run, which goes on past a server that is down.
+    A failed read raises `NamesUnread`, so no caller takes a bare id for a name.
+
+    The refs of our graph and those of the UN's are read apart and at the same time, under one
+    deadline: the caller's, or `read_seconds` from the start of the read. After
+    `FAILED_READS_BEFORE_GIVING_UP` failed reads of one server in a row, each later read that
+    needs it raises at once, and a read that needs the other goes on. A server that answers a
+    read sets its count back to zero. A failure that belongs to the refs of the read
+    (`_refs_at_fault`) leaves the count as it is, so a few nodes the server cannot give do not
+    stop the run.
+
+    A ref needs no server when the lookup's cache has it, when the catalogue's tables answer it,
+    and when it is the UN's and the catalogue has the UN off (`_server_of`)."""
+
+    def __init__(self, enrichment: EnrichmentLookup, *, read_seconds: float | None = None) -> None:
+        self._enrichment = enrichment
+        self._read_seconds = read_seconds
+        self._failed_in_a_row = dict.fromkeys(NameServer, 0)
+
+    def lookup(
+        self, refs: Iterable[str], *, deadline: float | None = None
+    ) -> Mapping[str, Mapping[str, str]]:
+        """`EnrichmentLookup.lookup`.
+
+        Raises:
+            NamesUnread: a server the read needs failed, or the run has given up on it.
+        """
+        requested = list(dict.fromkeys(refs))
+        unread = self._enrichment.unread(requested)
+        return self._read(self._enrichment.lookup, requested, unread=unread, deadline=deadline)
+
+    def names(self, refs: Iterable[str], *, deadline: float | None = None) -> Mapping[str, str]:
+        """`EnrichmentLookup.names`, which reads past the cache.
+
+        Raises:
+            NamesUnread: as `lookup` raises it.
+        """
+        requested = list(dict.fromkeys(refs))
+        return self._read(self._enrichment.names, requested, unread=requested, deadline=deadline)
+
+    def _read[V](
+        self,
+        read: Callable[..., Mapping[str, V]],
+        requested: list[str],
+        *,
+        unread: list[str],
+        deadline: float | None,
+    ) -> Mapping[str, V]:
+        """`read` of `requested`, of which the cache lacks `unread`, each server's refs apart."""
+        parts: dict[NameServer, list[str]] = {}
+        catalogue = current_catalogue()
+        for ref in unread:
+            if (server := _server_of(ref, catalogue)) is not None:
+                parts.setdefault(server, []).append(ref)
+        for server in parts:
+            if self._failed_in_a_row[server] >= FAILED_READS_BEFORE_GIVING_UP:
+                raise NamesUnread(
+                    f"{server} is not asked again in this run, after "
+                    f"{FAILED_READS_BEFORE_GIVING_UP} failed reads in a row"
+                )
+        if deadline is None and self._read_seconds is not None:
+            deadline = time.monotonic() + self._read_seconds
+        live = {ref for part in parts.values() for ref in part}
+        held = [ref for ref in requested if ref not in live]
+        with ThreadPoolExecutor(len(NameServer), thread_name_prefix="names") as pool:
+            # The reads take the bound catalogue and release from a copy of this context.
+            futures = [
+                pool.submit(
+                    contextvars.copy_context().run, self._read_part, read, part, server, deadline
+                )
+                for server, part in parts.items()
+            ]
+            answers = self._read_part(read, held, None, deadline)
+        for future in futures:
+            answers |= future.result()
+        return {ref: answers[ref] for ref in requested if ref in answers}
+
+    def _read_part[V](
+        self,
+        read: Callable[..., Mapping[str, V]],
+        refs: list[str],
+        server: NameServer | None,
+        deadline: float | None,
+    ) -> dict[str, V]:
+        """`read` of `refs`, all of `server` or, with none, held without one, and its outcome
+        counted for `server`."""
+        try:
+            answer = read(refs, deadline=deadline)
+        except (GraphReadError, GraphCapExceededError) as exc:
+            if server is not None and not _refs_at_fault(exc):
+                self._failed_in_a_row[server] += 1
+            raise NamesUnread(
+                f"{server or 'the graph'} did not answer: {type(exc).__name__}"
+            ) from exc
+        if server is not None:
+            self._failed_in_a_row[server] = 0
+        return dict(answer)
+
+
+def _server_of(ref: str, catalogue: Catalogue) -> NameServer | None:
+    """The server `OriginGraphClient` asks for the arcs of `ref`. `None` for a ref that the tables
+    of `catalogue` answer, and for one of the UN's when `catalogue` has the UN off."""
+    if arcs_mirrored(ref, catalogue=catalogue):
+        return None
+    if not is_un_dcid(ref):
+        return NameServer.OURS
+    return NameServer.UN if catalogue.un_system_enabled else None
+
+
+def _refs_at_fault(exc: BaseException) -> bool:
+    """Whether the failed read `exc` got an answer that refuses its refs, which every later read
+    of them repeats: a node the graph omits, a read that does not advance or passes the byte cap,
+    a dcid the front door refuses, or a status in `_REQUEST_REFUSED_STATUSES`."""
+    link: BaseException | None = exc
+    while link is not None:
+        if isinstance(
+            link,
+            GraphNotAdvancingError
+            | GraphOmittedDcidsError
+            | GraphCapExceededError
+            | FrontDoorRefused,
+        ) or (
+            isinstance(link, GraphReadError) and link.upstream_status in _REQUEST_REFUSED_STATUSES
+        ):
+            return True
+        link = link.__cause__
+    return False
 
 
 def _node_fields(dcid: str, node: Mapping[str, tuple[str, ...]]) -> dict[str, str]:
