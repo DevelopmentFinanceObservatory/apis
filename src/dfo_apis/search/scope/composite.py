@@ -909,6 +909,14 @@ class CompositeMint:
         """The composite's components (`CompiledScope.components`)."""
         return _components(self.served)
 
+    def variables(self) -> frozenset[str] | None:
+        """The statistical variables of every component (`ResolvedSpec.served_variables`), None
+        where those of one are not settled."""
+        members = [item.members for item in self.served]
+        if None in members:
+            return None
+        return frozenset[str]().union(*(each for each in members if each is not None))
+
     def role_scope_warnings(self, warnings: Sequence[Warning], spec: Spec) -> tuple[Warning, ...]:
         """`warnings`, with each `role_scope_defaulted` warning about `spec`, the Spec minted
         from this composite, worded to count the `parties` of its `params["axis"]`, as a

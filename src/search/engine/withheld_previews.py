@@ -17,7 +17,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_TIMED_OUT,
 )
 from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
-from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
 from dfo_apis.search.models.spec.spec import ResolvedSpec
 from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
 from dfo_data_tools.indexes.code_index.model.composites import can_be_from
@@ -52,7 +51,7 @@ def read_failed(observations: SpecObservations) -> bool:
 
 def could_show_one(resolved: ResolvedSpec, rows: Collection[WithheldRows]) -> bool:
     """Whether a preview of `resolved` that is still to come can have one of `rows`: the Spec serves
-    a variable of theirs, or was read back from its wire form, which does not state its variables."""
+    a variable of theirs, or does not state its variables."""
     return serves_one(resolved, named_variables(rows))
 
 
@@ -65,10 +64,8 @@ def serves_one(resolved: ResolvedSpec, variables: Collection[str]) -> bool:
     """Whether `resolved` serves one of `variables`, bare dcids, or does not state what it serves."""
     if not variables:
         return False
-    try:
-        return any(_bare(member.ref.ref) in variables for member in resolved.members)
-    except MembersNotStated:
-        return True
+    served = resolved.served_variables
+    return served is None or any(_bare(ref) in variables for ref in served)
 
 
 def _is_of(series: ObservationSeries, row: WithheldRows) -> bool:
