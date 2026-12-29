@@ -15,6 +15,8 @@ unlabelled value.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from typing import Final
 
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
@@ -30,8 +32,31 @@ from dfo_data_tools.datacommons.graph.presence import presence_checked
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceNameReader, provenance_names
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.named import named_capped
+
+# A request runs at most `SEARCH_MAX_VARIABLE_CONCURRENCY` (8) parts at once, and each part
+# has one worker for its label read, so 16 workers serve two requests at full fan-out.
+_LABEL_WORKERS: Final[int] = 16
+_LABEL_POOL: Final = ThreadPoolExecutor(
+    max_workers=_LABEL_WORKERS, thread_name_prefix="grounding-labels"
+)
+"""Threads that run, process-wide, an answer's label reads beside its types reads
+(`labels_beside_types`). The offline engine tests replace it with one that runs each read as
+it is submitted (`tests/apis/search/conftest.py`)."""
+
+
+def labels_beside_types[LabelsT, TypesT](
+    read_labels: Callable[[], LabelsT], read_types: Callable[[], TypesT]
+) -> tuple[LabelsT, TypesT]:
+    """What `read_labels` and `read_types` return, the labels read on `_LABEL_POOL` while the
+    calling thread reads the types. A label read still queued when the types read returns is
+    cancelled and made on the calling thread, so a busy pool costs no more than the reads made
+    one after the other."""
+    labels = submit_with_context(_LABEL_POOL, read_labels)
+    types = read_types()
+    return (read_labels() if labels.cancel() else labels.result()), types
 
 
 def _ref_or_miss(dcid: str, labels: dict[str, str]) -> GraphRef:

@@ -8,7 +8,6 @@ specs it has. An answer's scope members are the ones its read plan serves
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.resolved_facts import ResolvedScope
@@ -16,7 +15,7 @@ from dfo_apis.search.models.terms.entity import ResolvedEntity
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.retrieval.plans.coverage import scope_members
 from dfo_data_tools.materialise.reads.place_scope import scope_places
-from dfo_data_tools.platform.runtime.executor import submit_with_context
+from search.engine.region.refs import labels_beside_types
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -106,15 +105,15 @@ def stated_scope_members(mat_result: Materialised, plan: ReadPlan | None) -> lis
 def fetch_scope_members(
     member_dcids: list[str], *, graph: EngineGraphClient
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Fetch labels and first types in two batches, side by side. Empty input does not make
-    any graph calls. Both batches end before the call returns or raises, and a failed label
-    batch is raised ahead of a failed type batch.
+    """Fetch labels and first types in two batches, side by side (`labels_beside_types`).
+    Empty input does not make any graph calls.
 
     Callers pass the union of all specs' member dcids once per response.
     """
     if not member_dcids:
         return {}, {}
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="scope-types") as pool:
-        types = submit_with_context(pool, graph.node_types_batch, member_dcids)
-        labels = graph.node_labels_batch(member_dcids)
-    return labels, {dcid: found[0] for dcid, found in types.result().items()}
+    labels, types = labels_beside_types(
+        lambda: graph.node_labels_batch(member_dcids),
+        lambda: graph.node_types_batch(member_dcids),
+    )
+    return labels, {dcid: found[0] for dcid, found in types.items()}

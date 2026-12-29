@@ -14,8 +14,9 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import ENTITY_LABEL_UNRESOLVED
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingUnbound, BindingValue
-from search.engine.region import grounding as grounding_module
+from search.engine.region import grounding, refs
 from search.engine.region.grounding import _build_entity, _ground_answer
+from search.engine.region.scope import fetch_scope_members
 from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.fixtures import FakeGraph
@@ -91,7 +92,7 @@ class _TypesBeforeLabelsGraph(FakeGraph):
 def test_entity_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyPatch):
     """The types of the bound entities are requested while the label read is in flight."""
     pool = ThreadPoolExecutor(max_workers=1)
-    monkeypatch.setattr(grounding_module, "_LABEL_POOL", pool)
+    monkeypatch.setattr(refs, "_LABEL_POOL", pool)
     graph = _TypesBeforeLabelsGraph(
         nodes={"country/USA": {"label": "United States", "type": "Country"}}
     )
@@ -108,6 +109,21 @@ def test_entity_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyP
 
     assert graph.first_label_read_saw_types_requested is True
     assert result[5][0][2].ref == "Country"
+
+
+def test_scope_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyPatch):
+    """The types of a scope's members are requested while the label read is in flight."""
+    pool = ThreadPoolExecutor(max_workers=1)
+    monkeypatch.setattr(refs, "_LABEL_POOL", pool)
+    graph = _TypesBeforeLabelsGraph(
+        nodes={"country/USA": {"label": "United States", "type": "Country"}}
+    )
+
+    labels, types = fetch_scope_members(["country/USA"], graph=graph)
+    pool.shutdown()
+
+    assert graph.first_label_read_saw_types_requested is True
+    assert (labels, types) == ({"country/USA": "United States"}, {"country/USA": "Country"})
 
 
 def test_label_miss_keeps_every_served_stat_var_with_a_dcid_echo_label():
@@ -372,7 +388,7 @@ def test_constraint_value_absent_from_recalled_arcs_stays_when_a_served_member_a
     """#1059: a bound value no label names and no recalled arc carries stays bound under
     its dcid when a member the answer serves asserts it, since materialise narrowed to
     those members. A member materialise read but does not serve is no evidence."""
-    monkeypatch.setattr(grounding_module, "get_index", lambda: _FakeCodeIndex({}))
+    monkeypatch.setattr(grounding, "get_index", lambda: _FakeCodeIndex({}))
     graph = FakeGraph(nodes={_CONSTRAINT_PROPERTY: {"label": "Scheme"}})
     binding = SlotBindingDraft(
         axis="what",
@@ -426,7 +442,7 @@ def test_constraint_value_uses_index_label_when_graph_omits_it(monkeypatch):
     test_constraint_value_keeps_evidenced_unlabelled_provisional_dcid pins for
     an index-less dcid."""
     monkeypatch.setattr(
-        grounding_module, "get_index", lambda: _FakeCodeIndex({_PROVISIONAL_SCHEME: "Grant"})
+        grounding, "get_index", lambda: _FakeCodeIndex({_PROVISIONAL_SCHEME: "Grant"})
     )
     shape = _shape_with_constraint_slot()
     graph = FakeGraph(nodes={_CONSTRAINT_PROPERTY: {"label": "Scheme"}})
@@ -451,7 +467,7 @@ def test_constraint_value_index_miss_still_echoes_dcid(monkeypatch):
     """The index fallback is scoped to dcids the index actually carries: a
     dcid it doesn't know still falls back to the dcid echo, unchanged from
     test_constraint_value_keeps_evidenced_unlabelled_provisional_dcid."""
-    monkeypatch.setattr(grounding_module, "get_index", lambda: _FakeCodeIndex({}))
+    monkeypatch.setattr(grounding, "get_index", lambda: _FakeCodeIndex({}))
     shape = _shape_with_constraint_slot()
     graph = FakeGraph(nodes={_CONSTRAINT_PROPERTY: {"label": "Scheme"}})
     binding = SlotBindingDraft(
