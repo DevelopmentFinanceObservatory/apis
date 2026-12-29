@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import re
+import threading
 import time
 from contextlib import nullcontext
 from datetime import date
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -28,13 +30,14 @@ from dfo_apis.datasets.execution.v2_jobs import (
     CEILING_REQUESTS,
     CEILING_ROWS,
     TreeEstimate,
+    _dispatch_left,
 )
 from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_MAX,
     CALLER_QUEUED_TOTAL_MAX,
     CallerQueueFull,
 )
-from dfo_apis.v2 import builds
+from dfo_apis.v2 import builds, jobs
 from dfo_apis.v2.builds import admit
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.admission import Admission
@@ -296,3 +299,114 @@ def test_a_build_that_finds_no_slot_makes_one_job(monkeypatch, mode, caller, cas
         else:
             building = asyncio.run(ask())
             assert (building.inline is not None, jobs) == (made[0][0], made)
+
+
+@pytest.mark.parametrize("mode", ["classes", "modules"])
+@pytest.mark.parametrize("ends", ["before_the_wait", "during_the_wait"])
+def test_the_end_of_an_inline_build_wakes_the_request_that_waits_for_it(monkeypatch, mode, ends):
+    """The next poll is a minute away, so only the build's end can answer in time. The finished
+    job is not read again as the run ends."""
+    monkeypatch.setattr(classes, "instance_vcpus", lambda: 1)
+    monkeypatch.setattr(jobs, "POLL_SECONDS", 60.0)
+    release, built = threading.Event(), threading.Event()
+    reads: list[bool] = []
+
+    def build(*_):
+        assert release.wait(10)
+        built.set()
+
+    def readable(*_):
+        reads.append(built.is_set())
+        return SimpleNamespace(
+            id="job", status="succeeded" if built.is_set() else "running", dispatched_at=None
+        )
+
+    monkeypatch.setattr(builds, "_inline_build", build)
+    monkeypatch.setattr(jobs, "_readable", readable)
+    monkeypatch.setattr(jobs, "recovery_due", lambda _: False)
+    running = SimpleNamespace(id="job", state="running", status="running")
+    runtime = cast(
+        Any,
+        SimpleNamespace(
+            settings=SimpleNamespace(sync_budget_rows=1, sync_budget_requests=1),
+            definition_deps=lambda: SimpleNamespace(
+                spec_reader=SimpleNamespace(read_definition=lambda _id: None),
+                materialise_ledger=None,
+            ),
+            job_store=SimpleNamespace(
+                join_live=lambda **_: None, create_or_join=lambda **_: (running, True)
+            ),
+            build_rule="r",
+            admission=SimpleNamespace(take_build=lambda _: None),
+            slots=InlineSlots(1),
+        ),
+    )
+    admission = (
+        ClassAdmission(build_class_executors(AdmissionSettings(admission="classes")))
+        if mode == "classes"
+        else None
+    )
+
+    async def ask():
+        deadline = time.monotonic() + 8
+        job, run = builds._job_for(
+            runtime,
+            dataset_id="ds_" + "0" * 32,
+            mode="latest",
+            cost=TreeEstimate(Estimate(rows=1, requests=1)),
+            caller=_ACCOUNT,
+            priority="foreground",
+            wait_deadline=deadline,
+            wait_declined=False,
+            queue=False,
+        )
+        assert run is not None
+        try:
+            if ends == "before_the_wait":
+                release.set()
+                assert run.wait_ended(5)
+            else:
+                asyncio.get_running_loop().call_later(0.05, release.set)
+            job = await jobs.wait_for_job(runtime, job, deadline=deadline, ended=run.ended_event())
+            return builds.end_inline(runtime, run, job)
+        finally:
+            release.set()
+            if admission is not None:
+                await admission.close()
+
+    with nullcontext() if admission is None else using_classes(admission):
+        assert asyncio.run(ask()).status == "succeeded"
+    assert reads == [True]
+
+
+def test_the_jobs_a_publication_left_are_dispatched_three_at_a_time_before_the_build_ends():
+    """Three creates wait for each other to start, the fourth starts once one of them ends, and
+    one that fails stops none of them."""
+    started = threading.Barrier(3, timeout=5)
+    fourth = threading.Event()
+    beside_the_fourth: list[bool] = []
+    created: list[str] = []
+
+    def dispatch(job) -> None:
+        if job.id == "components":
+            fourth.set()
+        else:
+            started.wait()
+            beside_the_fourth.append(fourth.wait(0.05))
+            started.wait()
+        if job.id == "xlsx":
+            raise RuntimeError("the queue did not answer")
+        created.append(job.id)
+
+    left = [SimpleNamespace(id=kind, kind=kind) for kind in ("xlsx", "bundle", "pass")]
+    published = SimpleNamespace(
+        file_jobs=left[:2],
+        pass_job=left[2],
+        component_pass_job=SimpleNamespace(id="components", kind="components"),
+        job=SimpleNamespace(id="job"),
+    )
+
+    _dispatch_left(cast(Any, published), services=cast(Any, SimpleNamespace(dispatch=dispatch)))
+
+    assert beside_the_fourth == [False] * 3
+    assert sorted(created) == ["bundle", "components", "pass"]

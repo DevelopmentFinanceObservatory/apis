@@ -34,7 +34,8 @@ for it, and only with an answer that differs from the baseline's, stored as `bas
 its status and a hash of the series it serves (`_answer_record`), or by the steps
 `_SERIAL_STEPS_ADDED_FOR_A_SHAPE_THE_BASELINE_DROPS` lists for a shape the baseline leaves
 out of the election. A scenario `_SERIAL_STEPS_SAVED` lists is shallower by those steps,
-with or without a changed answer. A scenario in no table takes the baseline's depth, so a
+with or without a changed answer, and one in `_SCOPE_TYPES_READ_BESIDE_LABELS` by one more.
+A scenario in no table takes the baseline's depth, so a
 read added in series fails it until a table names the step.
 
 With `SEARCH_RECORD_SCENARIOS=1` the snapshot test stores what it observes instead of
@@ -79,9 +80,9 @@ from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
 from search.engine.region import (
     candidate_grounding,
-    grounding,
     phase_answer,
     phase_place_materialise,
+    refs,
     resubmit_request,
 )
 from search.engine.region.observations import fetch as observation_fetch
@@ -139,7 +140,7 @@ POOL_MODULES = (observation_fetch, materialise_bridge, candidate_grounding, resu
 EXECUTORS = (
     (phase_place_materialise, "_ALTERNATES_POOL"),
     (phase_place_materialise, "_WALK_POOL"),
-    (grounding, "_LABEL_POOL"),
+    (refs, "_LABEL_POOL"),
 )
 # The doubles' methods the live graph client answers without a request
 # (`dfo_data_tools.datacommons.graph.client.GraphClient.default_facet_policy`, `default_facet_policies`, `generation_stamp`,
@@ -1414,6 +1415,52 @@ _SERIAL_STEPS_SAVED: dict[str, int] = {
 }
 
 
+# The scenarios that save one step more than `_SERIAL_STEPS_SAVED` gives: a Spec of the answer
+# lists its defaulted or discovered scope, whose members' types are read beside their labels
+# (`scope.fetch_scope_members`), where the baseline reads them after.
+_SCOPE_TYPES_READ_BESIDE_LABELS = frozenset(
+    {
+        "income-discovered-recipients-subject-alternate-at-origin",
+        "income-discovered-recipients-subject-alternate-at-recipient",
+        "placeless-definite-beside-index-sourced-sibling",
+        "placeless-definite-beside-sibling",
+        "placeless-definite-countries",
+        "placeless-definite-earth",
+        "placeless-definite-earth-and-country",
+        "placeless-definite-observations",
+        "placeless-definite-one-country",
+        "placeless-empty-elected-flagged-alternate-data",
+        "placeless-flagged-alternate-elsewhere",
+        "placeless-flagged-alternate-elsewhere-option-coverage",
+        "placeless-flagged-alternate-empty",
+        "placeless-index-sourced-flagged-alternate-elsewhere",
+        "placeless-index-sourced-flagged-alternate-empty",
+        "placeless-reelect-adopt",
+        "placeless-reelect-adopt-earth",
+        "placeless-reelect-adopt-observations",
+        "placeless-reelect-earth-sibling-and-country-sibling",
+        "placeless-reelect-flagged-alternate-elsewhere",
+        "placeless-reelect-flagged-alternate-empty",
+        "placeless-reelect-flagged-alternate-overlapping",
+        "placeless-reelect-menu-beside-flagged-alternate",
+        "placeless-reelect-menu-beside-flagged-alternate-together",
+        "placeless-reelect-one-of-two-siblings",
+        "placeless-reelect-role-bearing-sibling-widens-scope",
+        "placeless-reelect-subject-and-role-bearing-siblings",
+        "placeless-reelect-subject-sibling-beside-empty-role-bearing",
+        "placeless-reelect-two-siblings-apart",
+        "placeless-reelect-two-siblings-apart-option-coverage",
+        "placeless-reelect-two-siblings-together",
+        "placeless-role-bearing-definite",
+        "placeless-role-bearing-elected-subject-alternate",
+        "placeless-role-bearing-elected-subject-alternate-at-recipient",
+        "placeless-role-bearing-elected-with-data-subject-siblings",
+        "placeless-subject-elected-role-bearing-alternate",
+        "placeless-worldwide-elected-country-alternate",
+    }
+)
+
+
 # The scenarios beside an index-sourced shape whose answer the baseline gives as well: the
 # dropped shape holds nothing the baseline's answer rests on.
 _ANSWERS_AS_THE_BASELINE_BESIDE_AN_INDEX_SOURCED_SHAPE = (
@@ -1429,7 +1476,7 @@ def test_every_serial_step_table_entry_names_one_scenario_and_a_step() -> None:
         _SERIAL_STEPS_SAVED,
     )
     named = [scenario_id for table in tables for scenario_id in table]
-    assert set(named) <= set(SCENARIOS)
+    assert set(named) | _SCOPE_TYPES_READ_BESIDE_LABELS <= set(SCENARIOS)
     assert len(named) == len(set(named))
     assert all(steps > 0 for table in tables for steps in table.values())
 
@@ -1440,7 +1487,8 @@ def test_first_answer_keeps_its_serial_depth(scenario_id, monkeypatch, search_se
     each awaiting the one before equals the scenario's baseline depth. A scenario in
     `_SERIAL_STEPS_ADDED` is deeper by its steps and gives an answer the baseline does not;
     one in `_SERIAL_STEPS_ADDED_FOR_A_SHAPE_THE_BASELINE_DROPS` is deeper by its steps; one
-    in `_SERIAL_STEPS_SAVED` is shallower by its steps. The requests a Spec's facet options
+    in `_SERIAL_STEPS_SAVED` is shallower by its steps, and one in
+    `_SCOPE_TYPES_READ_BESIDE_LABELS` by one more. The requests a Spec's facet options
     make (`_maybe_build_facet_options`) are left out of the chain when the scenario sets no
     option coverage, since the baseline engine built them only under it; every other
     request counts."""
@@ -1481,7 +1529,9 @@ def test_first_answer_keeps_its_serial_depth(scenario_id, monkeypatch, search_se
     baseline = _stored(scenario_id, "baseline_serial_depth", _RECORD_BASELINE_ENV)
     added = _SERIAL_STEPS_ADDED.get(scenario_id, 0)
     dropped = _SERIAL_STEPS_ADDED_FOR_A_SHAPE_THE_BASELINE_DROPS.get(scenario_id, 0)
-    saved = _SERIAL_STEPS_SAVED.get(scenario_id, 0)
+    saved = _SERIAL_STEPS_SAVED.get(scenario_id, 0) + (
+        scenario_id in _SCOPE_TYPES_READ_BESIDE_LABELS
+    )
     assert depth == baseline + added + dropped - saved, (
         baseline,
         added,

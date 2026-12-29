@@ -763,6 +763,12 @@ def _measure_family_free_fields(axes: Sequence[MeasureAxis]) -> frozenset[str]:
     return frozenset(f.name for f in fields(FiveTuple)) - named
 
 
+def _holds_fields(facts: IndexMemberFacts, held: Sequence[tuple[str, str | None]]) -> bool:
+    """Whether the five-tuple of the row `facts` reads has every value of `held`."""
+    five_tuple = facts.read_five_tuple()
+    return all(getattr(five_tuple, name) == value for name, value in held)
+
+
 def _measure_family_rows(
     shape: ShapeDraft,
     index: CodeIndex,
@@ -802,7 +808,7 @@ def _measure_family_rows(
     family = query_family(index, query)
     if family is None:
         return ()
-    free_fields = _measure_family_free_fields(axes)
+    held = [(name, getattr(target, name)) for name in _measure_family_free_fields(axes)]
     axis_names = {axis.axis for axis in axes}
     constraints: dict[str, PropertyBinding] = {
         prop: (Bound(values[0]) if len(values) == 1 else BoundSet(frozenset(values)))
@@ -820,11 +826,8 @@ def _measure_family_rows(
         if not datasets.isdisjoint(row.datasets)
         and row.constraint_properties.keys()
         <= (own_keys if row_five_tuple(row) == query.five_tuple else sibling_keys)
-        and all(
-            getattr(IndexMemberFacts(row=row).read_five_tuple(), field) == getattr(target, field)
-            for field in free_fields
-        )
-        and declares_shape_roles(shape, IndexMemberFacts(row=row).read_declared_roles())
+        and _holds_fields(facts := IndexMemberFacts(row=row), held)
+        and declares_shape_roles(shape, facts.read_declared_roles())
     )
     by_five_tuple: dict[FiveTuple, list[StatVarRow]] = defaultdict(list)
     for row in matched:
@@ -918,15 +921,15 @@ def measure_family_partitions(
 
     Return empty when no rows match. Served rows determine their observed
     partition. Do not substitute a query's preferred election. Optional
-    `cache` reuses results with the same key. Without one, the partitions are kept on
-    `index` (`_index_measure_families`), keyed on every input `_measure_family_rows`
-    reads, among them the query's dataset scope, so the phases of one resolve and later
-    requests against the same index read them once.
+    `cache` reuses results with the same key, and reads a key it lacks as a call without
+    one does. The partitions are kept on `index` (`_index_measure_families`), keyed on
+    every input `_measure_family_rows` reads, among them the query's dataset scope, so the
+    phases of one resolve and later requests against the same index read them once.
     """
     if cache is not None:
         key = measure_family_cache_key(shape, axes, query)
         if key not in cache:
-            cache[key] = measure_family_partitions_uncached(shape, index, axes, query)
+            cache[key] = measure_family_partitions(shape, index, axes, query)
         return cache[key]
     memo = _index_measure_families(index)
     exact = _measure_family_memo_key(shape, index, axes, query)

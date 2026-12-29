@@ -16,6 +16,7 @@ from dfo_apis.datasets.serving.builds import admission, staleness
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.database import dataset_blocks, v2_versions
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, CheckFacts
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource, Withdrawal
 from dfo_apis.v2 import builds
@@ -150,7 +151,11 @@ _STATES: dict[str, dict[str, tuple[str, ...]]] = {
 
 
 class _Store:
-    """A store whose transactions read the rows that `monkeypatch` gives."""
+    """A store whose transactions read the rows that `monkeypatch` gives, and add how each ended to
+    `log`."""
+
+    def __init__(self, log: list[str] | None = None) -> None:
+        self.log = [] if log is None else log
 
     def transaction(self, **_: Any) -> Any:
         return self
@@ -158,8 +163,8 @@ class _Store:
     def __enter__(self) -> object:
         return None
 
-    def __exit__(self, *_: object) -> None:
-        return None
+    def __exit__(self, failed: object, *_: object) -> None:
+        self.log.append("commit" if failed is None else "rollback")
 
 
 @pytest.mark.parametrize("state", _STATES)
@@ -189,7 +194,8 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
     monkeypatch.setattr(v2_versions, "get_version", read(versions))
     monkeypatch.setattr(v2_versions, "get_withdrawal", lambda _tx, _id: withdrawal)
     monkeypatch.setattr(v2_versions, "database_now", lambda _tx: _NOW)
-    monkeypatch.setattr(v2_versions, "touch_dataset", lambda *_, **__: None)
+    log: list[str] = []
+    monkeypatch.setattr(v2_versions, "touch_dataset", lambda *_, **__: log.append("used"))
     monkeypatch.setattr(v2_versions, "newest_activation", lambda _tx: 1)
     monkeypatch.setattr(admission, "build_block", lambda *_, **__: block)
     monkeypatch.setattr(dataset_blocks, "refusing_block", lambda *_, **__: block)
@@ -201,14 +207,14 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
     )
     release = SimpleNamespace(activation=1, source_revision=lambda _source: "crs-1")
     monkeypatch.setattr(v2_jobs, "current_release", lambda: release)
-    monkeypatch.setattr(builds, "stored_dataset", lambda *_: None)
+    monkeypatch.setattr(builds, "_standing", lambda *_: object())
     monkeypatch.setattr(
         builds, "serving_release", lambda _runtime: staleness.ServingRelease.of(cast(Any, release))
     )
     queued: list[str] = []
     monkeypatch.setattr(builds, "_queue_repair", lambda *_, mode, **__: queued.append(_NAMES[mode]))
     monkeypatch.setattr(upkeep, "emit", lambda *_, **__: None)
-    runtime = cast(Any, SimpleNamespace(store=_Store(), request_scope=_Store))
+    runtime = cast(Any, SimpleNamespace(store=_Store(log), request_scope=_Store))
 
     def answered() -> str:
         try:
@@ -218,6 +224,8 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
         return "builds" if served is None else "serves"
 
     route = answered() + "".join(f", queues {mode}" for mode in queued)
+    # One transaction, whose record of the use commits also where the request is refused.
+    assert log == ["used", "commit"]
     # The dataset and the version it follows, their versions and the one definition.
     assert sorted(reads) == sorted({*reads})
     _, mode, failed = v2_jobs._latest_to_read(_DATASET, store=cast(Any, _Store()))
@@ -231,6 +239,27 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
         else {None: "reads", "latest": "builds"}.get(mode, "checks"),
         "upkeep": _NAMES[due[0][1]] if due else "-",
     } == {caller: does[at] for caller, does in _STATES[state].items()}
+
+
+@pytest.mark.parametrize("free", [0, 1])
+def test_a_full_pool_is_a_retryable_503_in_either_transaction_of_the_stored_state(
+    monkeypatch, free
+):
+    class _FullStore(_Store):
+        def transaction(self, **_: Any) -> Any:
+            if len(self.log) == free:
+                raise PoolTimeoutError("no free connection")
+            return self
+
+    monkeypatch.setattr(builds, "serving_release", lambda _runtime: None)
+    monkeypatch.setattr(builds, "_standing", lambda *_: None)
+    monkeypatch.setattr(builds, "_promoted", lambda *_: None)
+    runtime = cast(Any, SimpleNamespace(store=_FullStore(), request_scope=_Store))
+
+    with pytest.raises(ProblemError) as raised:
+        builds._stored_state(runtime, dataset_id=_DATASET, rebuild=None)
+
+    assert (raised.value.code, raised.value.retry_after is None) == ("service_unavailable", False)
 
 
 _REFUSED = {"version_withdrawn": "gone", "derive_step_invalid": "refused"}

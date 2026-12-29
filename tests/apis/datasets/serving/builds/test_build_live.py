@@ -346,7 +346,18 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
         for record in caplog.records
         if (fields := getattr(record, JSON_FIELDS_ATTR, {})).get("event") == v2_jobs.JOB_PHASE
     }
-    assert {"queued", "requests", "materialise", "write_files", "publish", "total"} <= set(phases)
+    assert {
+        "queued",
+        "check_block",
+        "read_definition",
+        "requests",
+        "build",
+        "materialise",
+        "write_files",
+        "publish",
+        "dispatch",
+        "total",
+    } <= set(phases)
     assert {(each["job_id"], each["attempt"]) for each in phases.values()} == {(job.id, 1)}
     assert phases["total"]["duration_ms"] >= phases["publish"]["duration_ms"] > 0
     # The progress writer stops before publication, so no write follows the job's end.

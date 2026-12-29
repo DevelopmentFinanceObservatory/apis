@@ -19,8 +19,9 @@ makes the read the one `GET` that writes.
 `Prefer: wait=N` (at most 60) reads the row every 250 ms until the job ends or the wait runs
 out. The wait runs to one monotonic deadline taken as the request arrives, and that deadline
 bounds the polls; admission, the first read's recovery and the body read after the wait have
-their own timeouts. The first read recovers the job once, before the wait starts. The Cloud
-Tasks calls a recovery makes, one for the job, or for a settle that fails it, one for each job
+their own timeouts. Route 8's wait on a build that runs in this process also reads the row as the
+build ends, so it answers without waiting for the next poll. The first read recovers the job
+once, before the wait starts. The Cloud Tasks calls a recovery makes, one for the job, or for a settle that fails it, one for each job
 waiting on it, share one budget of the enqueue timeout (`task_client.ENQUEUE_TIMEOUT_SECONDS`,
 `dispatch.CallBudget`). A poll reads the row (`wait_for_job`), and when the row is due a recovery
 (`dispatch.recovery_due`, the test the first read applies) and a full enqueue timeout plus
@@ -200,11 +201,30 @@ def wait_deadline(seconds: float) -> float:
     return time.monotonic() + seconds
 
 
-async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -> Job:
+async def _set_within(event: asyncio.Event, seconds: float) -> bool:
+    """Wait at most `seconds` for `event`, and return whether it was set."""
+    try:
+        return await asyncio.wait_for(event.wait(), timeout=seconds)
+    except TimeoutError:
+        return False
+
+
+async def wait_for_job(
+    runtime: DatasetsRuntime,
+    job: Job,
+    *,
+    deadline: float,
+    ended: asyncio.Event | None = None,
+) -> Job:
     """`job` as it stands once it ends or the `time.monotonic` `deadline` passes, its row read
     every `POLL_SECONDS` (`_readable`). No read starts at or past the deadline, and a read still
     running at it leaves `job` as last read: the wait answers at the deadline and the read's
     thread ends with its statement.
+
+    `ended` is set once the build this process runs for `job` has ended
+    (`builds.InlineRun.ended_event`). It starts one read at once. A build that handed its job to
+    the worker has ended with the job unfinished, so from then on the row is read every
+    `POLL_SECONDS` alone.
 
     A row due a recovery (`recovery_due`) is recovered (`claim_and_dispatch_job`) when the
     enqueue timeout plus `RECOVERY_MARGIN_SECONDS` fits before the deadline, at most once a
@@ -217,9 +237,14 @@ async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
-        await asyncio.sleep(min(POLL_SECONDS, remaining))
+        pause = min(POLL_SECONDS, remaining)
+        woken = False
+        if ended is None:
+            await asyncio.sleep(pause)
+        elif woken := await _set_within(ended, pause):
+            ended = None
         # A sleep to the deadline can end a fraction of a millisecond before it.
-        if remaining < POLL_SECONDS or deadline - time.monotonic() <= 0:
+        if (remaining < POLL_SECONDS and not woken) or deadline - time.monotonic() <= 0:
             break
         try:
             current = await asyncio.wait_for(

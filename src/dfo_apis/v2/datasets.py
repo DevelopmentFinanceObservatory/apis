@@ -514,7 +514,9 @@ def datasets_router(
                     # When admission and the dispatch end past the deadline, the route does
                     # not wait, and the job answers without `Preference-Applied`.
                     if time.monotonic() < deadline:
-                        job = await wait_for_job(runtime, job, deadline=deadline)
+                        run = outcome.inline
+                        ended = None if run is None else run.ended_event()
+                        job = await wait_for_job(runtime, job, deadline=deadline, ended=ended)
                         headers["Preference-Applied"] = f"wait={wait}"
                 elif not background and deadline is None:
                     # `wait=0` holds an open wait only to say it applied it.

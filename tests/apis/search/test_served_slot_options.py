@@ -14,7 +14,11 @@ from dataclasses import replace
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft, identity_shape_for
-from dfo_apis.search.families.values.measure_election import OptionServedFact, SeriesRows
+from dfo_apis.search.families.values.measure_election import (
+    OptionServedFact,
+    SeriesRows,
+    ServedRows,
+)
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.request import (
     ResubmitIdentityPayload,
@@ -56,6 +60,7 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import unit_currency_code
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from search.engine.region import option_coverage
 from search.engine.region.option_coverage import (
     _build_and_enrich_entity_options,
     _maybe_build_facet_options,
@@ -476,8 +481,23 @@ def test_a_bound_slot_counts_its_options_with_itself_left_open(monkeypatch):
 
 def test_measure_alternatives_count_the_rows_their_resubmit_would_serve(monkeypatch):
     """Commitments serve the one commitment row. Net disbursements serve none and are not
-    offered."""
+    offered. Neither count builds an object per observation group."""
+    family_rows = option_coverage._family_rows
+    counted: list[ServedRows | None] = []
+
+    def refuse(self, **_fields: object) -> None:
+        raise AssertionError("an alternative's count builds an observation group")
+
+    def without_groups(*args) -> ServedRows | None:
+        with monkeypatch.context() as patch:
+            patch.setattr(SeriesRows, "__init__", refuse)
+            counted.append(family_rows(*args))
+        return counted[-1]
+
+    monkeypatch.setattr(option_coverage, "_family_rows", without_groups)
     spec = _resubmit(monkeypatch)
+
+    assert sorted(found.rows for found in counted if found is not None) == [0, 1]
 
     assert _alternatives(spec) == {"commitments": 1}
     assert [alt.served_rows_exact for alt in spec.resolved.alternative_measures or []] == [True]

@@ -9,7 +9,7 @@ import dataclasses
 import logging
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -38,6 +38,7 @@ from dfo_apis.search.models.response import (
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
+    HeldBack,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
@@ -46,9 +47,11 @@ from dfo_apis.search.models.spec.observations import (
     SpecObservations,
     omitted_observations,
 )
+from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
@@ -57,6 +60,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowLatest,
     IdentityWindowRange,
 )
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
+from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
 from dfo_apis.search.retrieval.units.conversion import ConversionPeriod
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering, current
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
@@ -70,11 +76,14 @@ from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope import composite
 from dfo_apis.search.scope.composite import ServedComponent, compose_observations
 from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
+from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.engine import response_cache_flow, same_shape
 from search.engine.entry import dataset_resubmit
 from search.engine.events import (
@@ -96,6 +105,7 @@ from search.engine.region.composite_answer import (
     composite_served,
     read_composite_preview,
 )
+from search.engine.region.observations.dispatch import PreviewRead
 from search.engine.region.probe_results import (
     _ObsProbeResult,
 )
@@ -165,6 +175,8 @@ class _Components:
         # (`EngineOptions.preview_years`), every point where None.
         self.held: dict[str, range] = {}
         self.limit: int | None = None
+        # What every component's preview reads (`RegionResult.preview_read`).
+        self.preview_read: PreviewRead | None = None
 
     def __call__(
         self,
@@ -220,6 +232,7 @@ class _Components:
             warnings=tuple(w.model_copy(update={"spec_id": spec.spec_id}) for w in warned),
             timing_by_step={},
             degraded=name in self.degraded,
+            preview_read=self.preview_read,
         )
 
 
@@ -347,13 +360,19 @@ def test_a_streamed_composite_answer_previews_both_components_after_the_response
 @pytest.mark.parametrize("left_out", [False, True], ids=["shown", "unshown-left-out"])
 @pytest.mark.parametrize("door", ["fresh", "resubmit"])
 def test_a_buffered_composite_answer_embeds_the_composed_preview(monkeypatch, door, left_out):
-    """Each component reads its preview with the unshown shown, whatever its composite shows."""
+    """Each component reads its preview with the unshown shown, whatever its composite shows.
+    A composite leaving the unshown out, whose imputed component pins its table, resolves
+    each component once. Any other also resolves the imputed one's plan, before its preview."""
     first, components = streamed_composite(monkeypatch)
 
     with answering(AnswerProfile(unshown_left_out=left_out)):
         response = offline_resolve(_request(door, first), **composite_clients())
 
     assert components.left_out == [False, False]
+    assert sorted(
+        (_STAT_VARS[_provenance(inp.identity)], o.include_observations)
+        for inp, o in components.calls
+    ) == [("bilateral", True), *([] if left_out else [("imputed", False)]), ("imputed", True)]
 
     assert isinstance(response, Resolution)
     (part,) = response.parts
@@ -1469,8 +1488,8 @@ def test_two_merged_composites_answer_the_composite_over_both_members(monkeypatc
     first, components = streamed_composite(monkeypatch)
     settled = CompositeRelaunch.plans
 
-    async def plans(self, *, semaphore):
-        found = await settled(self, semaphore=semaphore)
+    async def plans(self, **given: Any):
+        found = await settled(self, **given)
         return dataclasses.replace(found, runs=runs)
 
     monkeypatch.setattr(CompositeRelaunch, "plans", plans)
@@ -1718,3 +1737,246 @@ def test_a_merge_of_composite_parts_with_no_axis_states_the_composite_scope(
     )
     assert decision is not None
     assert (decision.scope, decision.warnings) == (single, ())
+
+
+_PLAIN = PreviewRead(
+    sv_dcids=(),
+    obs_entities={},
+    plan=None,
+    facet_filter=None,
+    bulk_places=None,
+    member_facts=None,
+    unit_request=None,
+    elected=None,
+    years=None,
+    party_totals=None,
+)
+
+
+def _modelled() -> PreviewRead:
+    """What a component serving one modelled series previews."""
+    facet = Facet(
+        obs_count=1,
+        earliest_date="2020",
+        latest_date="2020",
+        facet_id="f",
+        provenance_id="p",
+        measurement_method="Modelled",
+    )
+    series = PlanSeries(
+        stat_var="sv",
+        role_tuple=(("observationAbout", provider._KEN),),
+        candidates=(facet,),
+        group=(facet,),
+    )
+    plan = PairPlan(
+        share_latest_year=False,
+        members=("sv",),
+        years=TimeWindow(start_year=2015, end_year=2020),
+        series=(series,),
+        declared=NO_DECLARED_POLICIES,
+    )
+    return dataclasses.replace(_PLAIN, plan=plan)
+
+
+def _composite_region(
+    reads: ComponentReads,
+    first: Spec,
+    *,
+    series: int = 2,
+    per_series: bool = False,
+    converted: bool = False,
+    pinned: bool = False,
+    held: bool = False,
+    variables: Collection[str] = (),
+) -> RegionResult:
+    """The composite answer `first` with `series` series, before its plans settle. It serves
+    its bilateral component, which binds no facet, with its imputed one, which pins its
+    provenance, where `pinned`, and binds a unit request where `converted`. Its Spec states
+    the bilateral component's plan where `held`, and serves `variables`."""
+    served = composite_served(first.definition.identity, reads=reads)
+    served = served if pinned else served[:1]
+    if converted:
+        unit = {"state": "value", "request": {"currency": "EUR", "prices": "current"}}
+        served = [
+            dataclasses.replace(
+                item,
+                component=dataclasses.replace(
+                    item.component,
+                    identity={
+                        **item.component.identity,
+                        "facets": {**cast(Any, item.component.identity).get("facets", {})}
+                        | {"unit": unit},
+                    },
+                ),
+            )
+            for item in served
+        ]
+    assert first.resolved.download is not None
+    facets = dict(first.resolved.facets)
+    if per_series:
+        facets["unit"] = ResolvedFacet(selection="per_series", basis="fallback")
+    resolved = (
+        first.resolved.stating_served_variables(frozenset(variables))
+        .model_copy(
+            update={
+                "download": first.resolved.download.model_copy(update={"series": series}),
+                "facets": facets,
+                "observations": None,
+            }
+        )
+        .stating_component_continued(
+            [(composite.component_spec_id(served[0]), served[0].preview_years, False)]
+            if held
+            else []
+        )
+    )
+    spec = first.model_copy(update={"resolved": resolved})
+    return RegionResult(
+        variable_text="health aid",
+        status="definite",
+        specs=(spec,),
+        no_data_reason=None,
+        warnings=(),
+        timing_by_step={},
+        preview_read=_PLAIN,
+        observations_relaunch=CompositeRelaunch(spec=spec, reads=reads, served=served),
+    )
+
+
+def _settled(region: RegionResult, profile: AnswerProfile) -> RegionResult:
+    with answering(profile):
+        return asyncio.run(
+            composite_answer.settled_composite(
+                region, stream=False, embed=True, plans_semaphore=None, preview_semaphore=None
+            )
+        )
+
+
+_PLAN, _PREVIEW = ("bilateral", False), ("bilateral", True)
+
+
+@pytest.mark.parametrize(
+    ("stated", "read", "left_out", "resolves"),
+    [
+        pytest.param({}, _PLAIN, True, [_PLAN], id="many"),
+        pytest.param({"held": True}, _PLAIN, True, [], id="many-held"),
+        pytest.param({}, _PLAIN, False, [_PLAN, _PREVIEW], id="many-on-api"),
+        pytest.param({"series": 1}, _PLAIN, True, [_PREVIEW], id="one-series"),
+        pytest.param({"per_series": True}, _PLAIN, True, [_PREVIEW], id="per-series-facet"),
+        pytest.param({"converted": True}, _PLAIN, True, [_PREVIEW], id="converted"),
+        pytest.param({"variables": ["named"]}, _PLAIN, True, [_PREVIEW], id="compared"),
+        pytest.param({"variables": ["another"]}, _PLAIN, True, [_PLAN], id="not-compared"),
+        pytest.param({"pinned": True}, _PLAIN, True, [_PREVIEW, ("imputed", True)], id="filtered"),
+        pytest.param({}, _modelled(), True, [_PLAN, _PREVIEW], id="modelled-plan"),
+        pytest.param({}, None, True, [_PLAN, _PREVIEW], id="unknown-plan"),
+    ],
+)
+def test_a_composite_leaving_the_unshown_out_reads_only_a_preview_its_part_states(
+    monkeypatch, stated, read, left_out, resolves
+):
+    """Each resolve is recorded where it is asked for, so a preview left out is never
+    requested. The answer states its component's continuation whichever resolve gave it. A
+    component's facets are read once where the unshown is left out, and not at all otherwise.
+    The first step's time includes the read of the components, which takes 1,000 ms here."""
+    first, components = streamed_composite(monkeypatch)
+    clock = [0]
+    monkeypatch.setattr(composite_answer, "now_ms", lambda: clock[0])
+    components_of = CompositeRelaunch.components
+
+    async def slow_components(self) -> Any:
+        clock[0] = 1_000
+        return await components_of(self)
+
+    monkeypatch.setattr(CompositeRelaunch, "components", slow_components)
+    facets_read: list[str] = []
+    component_facets = composite_answer.component_facets
+
+    def counted_facets(item: ServedComponent) -> Any:
+        facets_read.append(item.component.role)
+        return component_facets(item)
+
+    monkeypatch.setattr(composite_answer, "component_facets", counted_facets)
+    components.preview_read = read
+    components.continued = {"bilateral"}
+
+    settled = _settled(
+        _composite_region(_reads(_coverage(monkeypatch)), first, **stated),
+        AnswerProfile(unshown_left_out=left_out, compared_variables=("named",)),
+    )
+
+    calls = [
+        (_STAT_VARS[_provenance(inp.identity)], options.include_observations)
+        for inp, options in components.calls
+    ]
+    assert sorted(calls) == sorted(resolves)
+    observations = settled.spec.resolved.observations
+    assert (observations is not None) is any(previewed for _, previewed in resolves)
+    states = settled.spec.resolved.continued if observations is None else observations.continued
+    assert states is bool(resolves)
+    assert settled.observations_relaunch is None
+    assert len(facets_read) == len(set(facets_read))
+    assert bool(facets_read) is left_out
+    plans_first = not resolves or _PLAN in resolves
+    assert settled.timing_by_step == (
+        {"composite_plans": 1_000} | ({} if observations is None else {"composite_preview": 0})
+        if plans_first
+        else {"composite_preview": 1_000}
+    )
+
+
+@pytest.mark.parametrize("settled", [True, False], ids=["settled", "unsettled"])
+def test_a_composite_serves_the_variables_of_every_component(monkeypatch, settled):
+    """A source row named as wrong is looked for among them. `members` has one table's alone."""
+
+    def members(component: ComponentIdentity) -> frozenset[str] | None:
+        return frozenset({f"of_{component.role}"}) if settled else None
+
+    monkeypatch.setattr(composite, "_members", members)
+
+    spec, _components = streamed_composite(monkeypatch)
+
+    assert spec.resolved.served_variables == ({"of_bilateral", "of_imputed"} if settled else None)
+
+
+def test_a_composite_whose_preview_is_lost_takes_its_runs_from_a_plan_resolve(monkeypatch, caplog):
+    """The lost preview marks the answer degraded, and its excluded runs come from a resolve
+    of the component with no preview, whose time is logged under the component's spec_id."""
+    first, components = streamed_composite(monkeypatch)
+    held = HeldBack(
+        kind="partial",
+        source=provider._CRS,
+        source_name="CRS",
+        start_year=2020,
+        end_year=2020,
+        served=False,
+        reported_share=None,
+    )
+    coverage = first.resolved.coverage.model_copy(update={"held_back": [held]})
+    components.template = first.model_copy(
+        update={"resolved": first.resolved.model_copy(update={"coverage": coverage})}
+    )
+    asked: list[bool] = []
+
+    def losing_previews(**kwargs: Any) -> RegionResult:
+        asked.append(kwargs["options"].include_observations)
+        if asked[-1]:
+            raise GraphInfraError("down")
+        return components(**kwargs)
+
+    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", losing_previews)
+
+    region = _composite_region(_reads(_coverage(monkeypatch)), first, series=1)
+    with caplog.at_level("INFO", logger=composite_answer.__name__):
+        settled = _settled(region, AnswerProfile(unshown_left_out=True))
+
+    assert asked == [True, False]
+    logged = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+    (component,) = cast(CompositeRelaunch, region.observations_relaunch).served or ()
+    assert [fields["spec_id"] for fields in logged if "composite_plans_ms" in fields] == [
+        composite.component_spec_id(component)
+    ]
+    assert settled.degraded
+    runs = settled.spec.resolved.coverage.held_back or []
+    assert [(run.kind, run.start_year, run.end_year) for run in runs] == [("partial", 2020, 2020)]
+    assert "observations_probe_failed" in {w.code for w in settled.warnings}

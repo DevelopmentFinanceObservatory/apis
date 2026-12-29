@@ -53,6 +53,10 @@ from dfo_apis.search.runtime import answer_profile
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN as SDMX_VARIABLE_COLUMN
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
+    decode_codes,
+    dictionary_codes,
+)
 from dfo_data_tools.indexes.series_coverage.kernels.row_masks import admitted_row_mask
 from dfo_data_tools.indexes.series_coverage.kernels.year_masks import year_bounds
 from dfo_data_tools.indexes.series_coverage.reads.series_years import (
@@ -719,8 +723,11 @@ def retain(
             horizon=horizon,
         )
     masks = found.masks
-    keys = found.keys()
-    exact = np.array([found.variables[sv].groups == 1 for sv, _r, _d in keys], dtype=bool)
+    key_rows = found.key_rows.combine_chunks()
+    # Each distinct variable, and every group's position among them.
+    codes, variable_at = np.unique(dictionary_codes(key_rows[VARIABLE_COLUMN]), return_inverse=True)
+    variables = decode_codes(_dictionary(key_rows[VARIABLE_COLUMN]), codes)
+    exact = np.array([found.variables[sv].groups == 1 for sv in variables], dtype=bool)[variable_at]
     undecided: frozenset[str] = frozenset()
     if cut is not None:
         cut_years = cut_groups(
@@ -734,28 +741,64 @@ def retain(
         decided, undecided = (
             cut_years if cut_years is not None else (None, frozenset(found.variables))
         )
+        uncut = np.array([sv in undecided for sv in variables], dtype=bool)[variable_at]
         if decided is not None:
-            masks = decided.copy()
-        recipient, donor = role_names.get("recipient"), role_names.get("donor")
-        for at, (sv, recipient_dcid, donor_dcid) in enumerate(keys):
-            if sv not in undecided:
-                continue
-            masks[at] = found.masks[at]
-            exact[at] &= not holds_declared_total(
-                tuple(
-                    (name, dcid)
-                    for name, dcid in ((recipient, recipient_dcid), (donor, donor_dcid))
-                    if name is not None
-                ),
-                cut,
-                provenances={
-                    found_facet.provenance_id if (found_facet := facet_metadata.get(f)) else None
-                    for f in found.variables[sv].facet_ids
-                },
+            masks = np.where(uncut[:, None], found.masks, decided)
+        provenances = [
+            frozenset(
+                found_facet.provenance_id if (found_facet := facet_metadata.get(f)) else None
+                for f in found.variables[sv].facet_ids
             )
+            for sv in variables
+        ]
+        asked = np.flatnonzero(uncut & exact)
+        exact[asked] = ~_groups_with_totals(
+            key_rows, asked, provenances, variable_at, role_names=role_names, cut=cut
+        )
     return Retained(
         found=found, masks=masks, group_exact=exact, undecided=undecided, horizon=horizon
     )
+
+
+def _groups_with_totals(
+    key_rows: pa.Table,
+    asked: np.ndarray,
+    provenances: Sequence[frozenset[str | None]],
+    variable_at: np.ndarray,
+    *,
+    role_names: Mapping[Role, str],
+    cut: TotalsCut,
+) -> np.ndarray:
+    """Whether each group of `key_rows` at the positions `asked` has a declared total
+    (`holds_declared_total`). `provenances` has the provenances of each variable's facets, and
+    `variable_at` every group's variable among them. The rule is asked once per role, distinct
+    party and distinct set of provenances, since a group has a total where one of its parties is
+    one."""
+    distinct = list(dict.fromkeys(provenances))
+    position = {held: at for at, held in enumerate(distinct)}
+    held_at = np.array([position[held] for held in provenances], dtype=np.int64)[variable_at[asked]]
+    holds = np.zeros(len(asked), dtype=bool)
+    for role, name in role_names.items():
+        column = key_rows[RECIPIENT_COLUMN if role == "recipient" else DONOR_COLUMN]
+        parties = _dictionary(column)
+        pairs, pair_at = np.unique(
+            held_at * len(parties) + dictionary_codes(column)[asked], return_inverse=True
+        )
+        totals = [
+            holds_declared_total(((name, dcid),), cut, provenances=distinct[at])
+            for dcid, at in zip(
+                decode_codes(parties, pairs % len(parties)),
+                (pairs // len(parties)).tolist(),
+                strict=True,
+            )
+        ]
+        holds |= np.array(totals, dtype=bool)[pair_at]
+    return holds
+
+
+def _dictionary(column: pa.ChunkedArray) -> pa.Array:
+    """The values of a one-chunk dictionary column, which its codes (`dictionary_codes`) index."""
+    return cast("pa.DictionaryArray", column.chunk(0)).dictionary
 
 
 def retained_with_facets(totals: LeftOutTotals | None, *, converted: bool) -> bool:

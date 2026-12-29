@@ -156,6 +156,7 @@ from search.engine.core import (
 from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
 from search.engine.events import InterpretationEvent, RouteEvent
 from search.engine.withheld_figures import off_the_loop
+from search.engine.withheld_previews import named_variables
 
 logger = logging.getLogger(__name__)
 
@@ -455,8 +456,10 @@ async def _engine_answer(
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
     bound = pipeline_deps(deps, uncached=skip_cache)
+    compared: tuple[str, ...] = ()
     if deps.withdrawn_datasets is not None:
         deps.withdrawn_datasets.begin()
+        compared = named_variables(deps.withdrawn_datasets.rows())
 
     async def run(parsed: ParsedInput) -> ResolveResponse:
         return await resolve_async(
@@ -469,7 +472,13 @@ async def _engine_answer(
     with (
         spending(spend),
         # A question body posts no base: the engine reads one from the words.
-        answering(replace(V2, unread_base_warned=isinstance(request.input, ParsedInput))),
+        answering(
+            replace(
+                V2,
+                unread_base_warned=isinstance(request.input, ParsedInput),
+                compared_variables=compared,
+            )
+        ),
     ):
         async with until_deadline(budget.hard):
             response = await resolve_async(
@@ -500,7 +509,11 @@ async def _engine_answer(
                 withdrawn = await deps.withdrawn_datasets.current()
                 expanded = await off_the_loop(
                     functools.partial(
-                        withheld, expanded, withdrawn, rows=deps.withdrawn_datasets.rows()
+                        withheld,
+                        expanded,
+                        withdrawn,
+                        rows=deps.withdrawn_datasets.rows(),
+                        compared=compared,
                     ),
                     withdrawn,
                 )
