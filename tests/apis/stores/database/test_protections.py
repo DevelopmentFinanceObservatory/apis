@@ -139,9 +139,9 @@ reads, or when it guards a write of its own module alone, which an image without
 make (`amounts_check.py`), or when an operator's command only prints it (`takedown_reason`), or
 when it decides only whether a new version may be built
 (`has_version`, `refused_reads.py`), whose rows the reads of its build and its publication check, or
-when an image without the module makes the same read in another one (`admission.py` and
-`staleness.py`, in `publication.py` and `v2/versions.py`, `component_page.py`, in `components.py`,
-and `component_edits.py`, in `component_writes.py`). Any other new read of an older marker goes in
+when an image without the read makes the same one in another module (`admission.py`,
+`staleness.py`, and `keeping.py`, in `publication.py` and `v2/versions.py`, `component_page.py`, in
+`components.py`, and `component_edits.py`, in `component_writes.py`). Any other new read of an older marker goes in
 `_BY_STATEMENT`, since an image can hold the migration and lack the read."""
 
 _BY_STATEMENT = {
