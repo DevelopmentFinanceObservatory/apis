@@ -15,14 +15,16 @@ from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )
 from dfo_apis.stores.database.withheld_rows import WithheldRows
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE, DAC1
 from search.engine import withheld_previews
 from search.engine.withheld_previews import shows_one
 
 _KENYA, _FRANCE = "country/KEN", "country/FRA"
 
 
-def _preview() -> SpecObservations:
-    """France to Kenya in 2020 and 2021, read from a table of a declared dataset. 2022 has no
+def _preview(provenance: str = "dataset") -> SpecObservations:
+    """France to Kenya in 2020 and 2021, read from `provenance`, by default a declared dataset. 2022 has no
     value."""
     series = ObservationSeries(
         stat_var=SeriesStatVarRef(ref="dcid:SV"),
@@ -36,7 +38,7 @@ def _preview() -> SpecObservations:
             ObservationPoint(date="2022", value=None),
         ],
         total_obs=3,
-        facet={"provenance": SeriesFacetRef(ref="dataset")},
+        facet={"provenance": SeriesFacetRef(ref=provenance)},
     )
     return SpecObservations(series=[series], total_obs=3, truncated=False)
 
@@ -66,3 +68,22 @@ def test_a_preview_shows_a_row_by_variable_places_period_and_source(
     row = WithheldRows(**{"version_id": "cv_a", "stat_var": "SV", **named, "nodes": nodes})
 
     assert shows_one(_preview(), [row]) is shown
+
+
+@pytest.mark.parametrize(
+    ("source", "shown"),
+    [
+        (CRS_INCLUSIVE, True),
+        *((each.dataset, True) for each in DECLARED_COMPOSITES[CRS_INCLUSIVE].components),
+        ("a table of the CRS", True),
+        (DAC1, False),
+    ],
+)
+def test_the_preview_of_a_composite_shows_the_rows_of_its_component_tables(
+    monkeypatch: pytest.MonkeyPatch, source: str, shown: bool
+) -> None:
+    index = SimpleNamespace(dataset_of=lambda ref: CRS if ref == "a table of the CRS" else ref)
+    monkeypatch.setattr(withheld_previews, "get_index", lambda: index)
+    row = WithheldRows(version_id="cv_a", stat_var="SV", source=source)
+
+    assert shows_one(_preview(CRS_INCLUSIVE), [row]) is shown

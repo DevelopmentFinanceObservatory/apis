@@ -11,6 +11,7 @@ from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
+from dfo_apis.stores.dataset_records.trace_sources import can_be_from
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 if TYPE_CHECKING:
@@ -29,21 +30,16 @@ def _is_of(series: ObservationSeries, row: WithheldRows) -> bool:
     return (
         _bare(series.stat_var.ref) == row.stat_var
         and row.nodes <= {_bare(entity.ref) for entity in series.entities}
-        and _can_be_from(series, row.source)
+        and (row.source is None or can_be_from(row.source, _sources(series), index=get_index()))
         and any(point.value is not None and row.covers(point.date) for point in series.points)
     )
 
 
-def _can_be_from(series: ObservationSeries, source: str | None) -> bool:
-    """Whether `series` can be read from `source`, as `datasets.frames.withheld.of_sources` tells: a
-    declared dataset and each provenance it is made of are one source."""
-    stated = {ref.ref for ref in series.source_refs}
+def _sources(series: ObservationSeries) -> set[str]:
+    stated = {_bare(ref.ref) for ref in series.source_refs}
     if (provenance := series.facet.get("provenance")) is not None:
-        stated.add(provenance.ref)
-    if source is None or not stated:
-        return True
-    index = get_index()
-    return index.dataset_of(source) in {index.dataset_of(_bare(ref)) for ref in stated}
+        stated.add(_bare(provenance.ref))
+    return stated
 
 
 def _bare(ref: str) -> str:

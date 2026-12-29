@@ -135,7 +135,6 @@ from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionRe
 from dfo_apis.datasets.analysis.builds.version_frames import (
     without_columns,
 )
-from dfo_apis.datasets.analysis.builds.withheld_inputs import refused_input, variables_of
 from dfo_apis.datasets.analysis.builds.written_by import written_by
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS, years_read
 from dfo_apis.datasets.analysis.counted_twice import (
@@ -187,6 +186,7 @@ from dfo_apis.datasets.serving.reads.changed_sums import changes_a_sum
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.other_amounts import names_under
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
+from dfo_apis.datasets.versions.storage.withheld_inputs import refused_input, v2_base
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.database import takedown_causes, v2_versions, withheld_rows, write_grants
 from dfo_apis.stores.database.store import DatasetStore
@@ -258,7 +258,7 @@ def build_derived(
     with services.store.transaction() as tx:
         named = withheld_rows.refusing(tx, read_at=read_at)
     bases = [
-        each
+        v2_base(each)
         for version_id in sorted({version.version_id for version in versions.values()})
         for each in stored_inputs.under(version_id)
         if not each.inputs
@@ -305,7 +305,7 @@ def build_derived(
         progress=progress,
         release=release,
         read_at=read_at,
-        rows_checked=checked_rows(named, map(variables_of, bases)),
+        rows_checked=checked_rows(named, [base.variables for base in bases]),
         rows_refused=refused_input(bases, named, reads=services.reads, index=deps.code_index),
     )
     request = derived_request(

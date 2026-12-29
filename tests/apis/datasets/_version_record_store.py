@@ -429,6 +429,7 @@ _JSON_COLUMNS = frozenset(
         "definition",
         "coverage",
         "missing_year",
+        "nodes",
         "citation",
         "trace",
         "warnings",

@@ -4,45 +4,29 @@ of any dataset reads them while a block of that version stands (`stores.database
 from __future__ import annotations
 
 import argparse
-from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import cast
 
 from dfo_apis.datasets.frames.groupby import bare_dcid
+from dfo_apis.maintenance.upkeep import stated_rows
 from dfo_apis.stores.database import dataset_blocks, v2_versions, withheld_rows
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.withheld_rows import WithheldRows
-from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
+from dfo_apis.stores.dataset_records.trace_sources import can_be_from, source_refs_of
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import failure_text
+from dfo_data_tools.release.serving.service import get_release_service
 
 FIELDS = ("variable", "nodes", "periods", "source")
 
 
-@dataclass(frozen=True)
-class NamedRows:
-    """One `--rows` value, before the version it is for is known."""
-
-    stat_var: str
-    source: str | None = None
-    nodes: frozenset[str] = frozenset()
-    first_period: str | None = None
-    last_period: str | None = None
-
-    def of(self, version_id: str) -> WithheldRows:
-        return WithheldRows(
-            version_id=version_id,
-            stat_var=self.stat_var,
-            source=self.source,
-            nodes=self.nodes,
-            first_period=self.first_period,
-            last_period=self.last_period,
-        )
-
-
-def named_rows(value: str) -> NamedRows:
+def named_rows(value: str) -> WithheldRows:
     """A `--rows` value, `variable=ID;nodes=ID+ID;periods=FIRST..LAST;source=ID`, of which only the
-    variable is required. One period stands for itself, and `2019..` or `..2020` leaves an end open."""
+    variable is required. One period stands for itself, and `2019..` or `..2020` leaves an end open.
+    Its `version_id` is empty, since the value names no version."""
     given: dict[str, str] = {}
     for part in value.split(";"):
         name, separator, content = part.strip().partition("=")
@@ -57,34 +41,35 @@ def named_rows(value: str) -> NamedRows:
     if "nodes" in given and not all(nodes):
         raise argparse.ArgumentTypeError(f"{given['nodes']!r} has an empty node")
     first, ranged, last = given.get("periods", "").partition("..")
-    rows = NamedRows(
-        stat_var=bare_dcid(given["variable"]),
-        source=bare_dcid(given["source"]) if "source" in given else None,
-        nodes=frozenset(filter(None, nodes)),
-        first_period=first or None,
-        last_period=(last if ranged else first) or None,
-    )
-    if "periods" in given and rows.first_period is rows.last_period is None:
+    if given.get("periods") == "..":
         raise argparse.ArgumentTypeError("periods=.. leaves both ends open")
     try:
-        rows.of("")
+        return WithheldRows(
+            version_id="",
+            stat_var=bare_dcid(given["variable"]),
+            source=bare_dcid(given["source"]) if "source" in given else None,
+            nodes=frozenset(filter(None, nodes)),
+            first_period=first or None,
+            last_period=(last if ranged else first) or None,
+        )
     except ValueError:
         raise argparse.ArgumentTypeError(
             f"{given['periods']!r} is not a year, month or day such as 2021-03, or a range of them"
         ) from None
-    return rows
 
 
 def withhold_rows_command(
-    *, version: str, rows: Sequence[NamedRows], clear: bool, by: str, apply: bool = False
+    *, version: str, rows: Sequence[WithheldRows], clear: bool, by: str, apply: bool = False
 ) -> int:
     """Make `rows` those named for `version`, in place of any named before, or none with `clear`.
     Writes one `datasets_rows_withheld` line, or without `apply` `datasets_rows_withhold_planned`
     and nothing to the store: `rows`, `replaces`, those named before, and `variables_not_read` and
-    `sources_not_read`, which `rows` name and no recorded trace of the version does, with a
-    `WARNING`. A version with no block that stands writes one `datasets_maintenance_failed` line and
+    `sources_not_read`, which `rows` name and no recorded trace of the version does
+    (`trace_sources.can_be_from`), with a `WARNING`. The graph release that serves tells which
+    tables a declared dataset is made of; `release_unread` has the error when it cannot be read.
+    A version with no block that stands writes one `datasets_maintenance_failed` line and
     exits 1, since its rows would refuse nothing."""
-    named = {each.of(version) for each in rows}
+    named = {replace(each, version_id=version) for each in rows}
     store = LiveDatasetStore(connections=shared_pool())
     try:
         with store.transaction() as tx:
@@ -113,11 +98,23 @@ def withhold_rows_command(
         for each in cast("Sequence[Mapping[str, str]]", trace.get("resolved_stat_vars") or ())
     }
     sources = {each for trace in traces for each in source_refs_of(trace)}
+    fields: dict[str, object] = {}
+    index: CodeIndex | None = None
+    try:
+        index = get_release_service().snapshot().views.code_index
+    except Exception as exc:
+        fields["release_unread"] = failure_text(exc)
     not_read = {
         "variables_not_read": sorted({each.stat_var for each in named} - variables)
         if variables
         else None,
-        "sources_not_read": sorted({each.source for each in named if each.source} - sources)
+        "sources_not_read": sorted(
+            {
+                each.source
+                for each in named
+                if each.source and not can_be_from(each.source, sources, index=index)
+            }
+        )
         if sources
         else None,
     }
@@ -126,23 +123,12 @@ def withhold_rows_command(
         severity="WARNING" if any(not_read.values()) else "INFO",
         version=version,
         dry_run=not apply,
-        rows=_stated(named),
-        replaces=_stated(before),
+        rows=stated_rows(named),
+        replaces=stated_rows(before),
         **not_read,
+        **fields,
     )
     return 0
 
 
-def _stated(rows: Collection[WithheldRows]) -> list[dict[str, object]]:
-    return [
-        {
-            "variable": each.stat_var,
-            "nodes": sorted(each.nodes),
-            "periods": [each.first_period, each.last_period],
-            "source": each.source,
-        }
-        for each in sorted(rows, key=lambda each: (each.stat_var, sorted(each.nodes)))
-    ]
-
-
-__all__ = ["FIELDS", "NamedRows", "named_rows", "withhold_rows_command"]
+__all__ = ["FIELDS", "named_rows", "withhold_rows_command"]

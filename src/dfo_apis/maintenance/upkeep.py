@@ -171,6 +171,7 @@ from dfo_apis.stores.database import (
     takedown_closure,
     v2_versions,
     withdrawals,
+    withheld_rows,
 )
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock, refused_among
@@ -187,6 +188,7 @@ from dfo_apis.stores.database.v2_versions import (
     put_held_id,
     registered_identity_version,
 )
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
@@ -3156,6 +3158,40 @@ def _figures_fields(figures: FiguresWithheld) -> dict[str, object]:
     }
 
 
+def rows_left(tx: Transaction, lifted: Collection[DatasetBlock]) -> dict[str, dict[str, object]]:
+    """The named rows that no build may read once the blocks `lifted` have ended, by the version
+    they are named for: its `rows`, and `blocked`, the datasets whose own block for that version
+    stands."""
+    left: dict[str, dict[str, object]] = {}
+    ended = {(each.dataset_id, each.version_id) for each in lifted}
+    for version in sorted({each.version_id for each in lifted}):
+        if not (rows := withheld_rows.of_version(tx, version)):
+            continue
+        standing = tx.fetch_all(
+            "SELECT dataset_id FROM datasets.dataset_block "
+            "WHERE version_id = %s AND lifted_at IS NULL ORDER BY dataset_id",
+            (version,),
+        )
+        blocked = [
+            each["dataset_id"] for each in standing if (each["dataset_id"], version) not in ended
+        ]
+        if blocked:
+            left[version] = {"rows": stated_rows(rows), "blocked": blocked}
+    return left
+
+
+def stated_rows(rows: Collection[WithheldRows]) -> list[dict[str, object]]:
+    return [
+        {
+            "variable": each.stat_var,
+            "nodes": sorted(each.nodes),
+            "periods": [each.first_period, each.last_period],
+            "source": each.source,
+        }
+        for each in sorted(rows, key=lambda each: (each.stat_var, sorted(each.nodes)))
+    ]
+
+
 def lift_block_command(
     *, dataset: str, reason: str, by: str, apply: bool = False, reissue: Sequence[str] = ()
 ) -> int:
@@ -3167,16 +3203,18 @@ def lift_block_command(
     `freed` lists the ids that a build may issue again, those `reissue` names among them, and
     `stays_closed` each other id the dataset's takedowns closed, with the versions that keep it
     closed and why. `blocked_by` has each freed id that no build may issue yet, with the datasets
-    whose block refuses it. `figures_withheld_by` names every dataset of the same content that keeps
+    whose block refuses it. `rows_still_withheld` has the rows that `admin withhold-rows` named for a
+    version of these blocks and that another block of it keeps in force (`rows_left`).
+    `figures_withheld_by` names every dataset of the same content that keeps
     Search from showing the figures, listed by the operator or not, with what each waits for
     (`v2_versions.WithheldUntil`), `figures_of_other_sources` those of them whose block is for
     another source, and `figures_not_told` the ids whose content could not be worked
     out. The failure line of a dataset with nothing to lift has these too, so the command can be
     run again after a build.
     The line is a `WARNING` when a build would make a version again that stays closed, or is still
-    refused. A release that cannot be read leaves `next_build` `not_known`, with the error in
-    `release_unread`. A dataset with nothing to lift or free, or an id of `reissue` that no takedown
-    of it keeps closed, writes one `datasets_maintenance_failed` line and exits 1."""
+    refused, or when named rows stay in force. A release that cannot be read leaves `next_build`
+    `not_known`, with the error in `release_unread`. A dataset with nothing to
+    lift or free, or an id of `reissue` that no takedown of it keeps closed, writes one `datasets_maintenance_failed` line and exits 1."""
     fields: dict[str, object] = {}
     serving: ServingRelease | None = None
     release: Release | None = None
@@ -3197,6 +3235,8 @@ def lift_block_command(
                 apply=apply,
                 reissue=reissue,
             )
+        with store.transaction() as tx:
+            rows = rows_left(tx, (*lifted.blocks, *lifted.derived))
     except (NotBlocked, NotClosed) as exc:
         if isinstance(exc, NotBlocked):
             fields |= _figures_fields(exc.figures)
@@ -3228,7 +3268,7 @@ def lift_block_command(
     emit(
         "datasets_block_lifted" if apply else "datasets_block_lift_planned",
         severity="WARNING"
-        if refused is not None or lifted.blocked_by or made_again - set(lifted.freed)
+        if refused is not None or lifted.blocked_by or rows or made_again - set(lifted.freed)
         else "INFO",
         dataset=dataset,
         dry_run=not apply,
@@ -3240,6 +3280,7 @@ def lift_block_command(
         still_refused_by=None if refused is None else described(refused),
         freed=lifted.freed,
         blocked_by=lifted.blocked_by,
+        rows_still_withheld=rows,
         **_figures_fields(lifted.figures),
         stays_closed={
             each: [f"{cause.why}: {cause.root}" for cause in causes]

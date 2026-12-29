@@ -4,19 +4,28 @@ against a migrated Postgres clone. The feed holds `_STAT_VAR` for Kenya in 2015 
 
 from __future__ import annotations
 
+import hashlib
+import io
+import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from dfo_apis.datasets.frames.withheld import checked_rows
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
+from dfo_apis.datasets.versions.storage import version_store
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.records.versions import VersionWrite
+from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite
 from dfo_apis.maintenance import cli, withhold_rows
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import dataset_blocks, v2_versions, withheld_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
-from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
+from dfo_apis.stores.dataset_records.snapshot import FrameLineage, SnapshotRevoked
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE
 from tests.apis.datasets.serving.builds._support import (
     _STAT_VAR,
     _built,
@@ -33,7 +42,13 @@ from tests.apis.datasets.serving.builds.test_build_live import (
     objects,  # noqa: F401 (fixture)
     store,  # noqa: F401 (fixture)
 )
-from tests.apis.datasets.serving.builds.test_dataset_block_live import _V1, _v1_record
+from tests.apis.datasets.serving.builds.test_dataset_block_live import (
+    _V1,
+    _V1_GROUPED,
+    _count_rows,
+    _v1_record,
+    lift,  # noqa: F401 (fixture)
+)
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
@@ -64,7 +79,9 @@ def _name(store, *, variable: str = _STAT_VAR, periods: str = "2016") -> None:
     rows = withhold_rows.named_rows(_NAMED.format(variable=variable, periods=periods))
     with store.transaction() as tx:
         v2_versions.lock_retention(tx, exclusive=True)
-        withheld_rows.replace_rows(tx, _TAKEN_DOWN, [rows.of(_TAKEN_DOWN)], set_by="ops")
+        withheld_rows.replace_rows(
+            tx, _TAKEN_DOWN, [replace(rows, version_id=_TAKEN_DOWN)], set_by="ops"
+        )
 
 
 def _lift(store) -> None:
@@ -174,6 +191,123 @@ def test_a_v1_write_obeys_the_named_rows_until_the_lift(store):
     assert not writer.refuse_blocked(dataset).withheld
 
 
+def _store_v1(store, objects, dataset: str) -> None:
+    """Record `_V1` of `dataset`, a version read from the source, with the canonical file of its
+    Kenya rows for 2015 and 2016."""
+    LiveVersionRecordWriter(store=store).record_version(_v1_record(dataset, _V1))
+    _count_rows()
+    table = pa.table(
+        {
+            "stat_var": [_STAT_VAR] * 2,
+            "recipient": ["country/KEN"] * 2,
+            "time_period": ["2015", "2016"],
+        }
+    )
+    sink = io.BytesIO()
+    pq.write_table(table, sink)
+    digest = f"sha256:{hashlib.sha256(sink.getvalue()).hexdigest()}"
+    objects.root.mkdir(parents=True, exist_ok=True)
+    (objects.root / digest).write_bytes(sink.getvalue())
+    _sql(
+        "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, 1)",
+        digest,
+    )
+    _sql(
+        "INSERT INTO datasets.artifact_location (artifact_digest, tier, bucket, object_name) "
+        "VALUES (%s, 'working', 'w', %s)",
+        digest,
+        digest,
+    )
+    _sql(
+        "INSERT INTO datasets.version_artifact (subject_id, content_version, artifact_digest, "
+        "rendering_key, rendering, media_type) VALUES (%s, %s, %s, 'k', "
+        "'{\"format\": \"frame\"}', 'application/vnd.apache.parquet')",
+        dataset,
+        _V1,
+        digest,
+    )
+
+
+def _analysis(digit: str, *inputs: str) -> VersionRecord:
+    record = _v1_record("ops_" + digit * 32, "ocv_" + digit * 32)
+    return replace(record, facts=FrameLineage(input_content_versions=list(inputs)))
+
+
+@pytest.mark.parametrize(
+    "made", ["analysis", "grouping", "analysis-of-a-grouping", "analysis-of-an-analysis"]
+)
+@pytest.mark.parametrize(
+    ("periods", "file", "refused"),
+    [("2016", True, True), ("2014", True, False), ("2014", False, True)],
+    ids=["named-row", "sound-rows", "no-file"],
+)
+def test_a_v1_calculation_over_a_stored_version_obeys_the_named_rows(
+    store, objects, made, periods, file, refused
+):
+    dataset = register_definition(build_deps(store))
+    _store_v1(store, objects, dataset)
+    grouping = _v1_record(dataset, _V1_GROUPED, base=_V1)
+    writer = LiveVersionRecordWriter(store=store, reads={Tier.working: objects})
+    record = _analysis("a", _V1) if made == "analysis" else grouping
+    if made == "analysis-of-a-grouping":
+        writer.record_version(grouping)
+        record = _analysis("a", _V1_GROUPED)
+    if made == "analysis-of-an-analysis":
+        # Only its recipe names what the inner one read.
+        inner = _analysis("b")
+        writer.record_version(inner)
+        _sql(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
+            "replay_key, recipe, recorded_at) VALUES (%s, %s, 'n', 'k', %s::jsonb, now())",
+            inner.subject_id,
+            inner.content_version,
+            json.dumps({"roots": [{"dataset": {"spec_id": dataset, "content_version": _V1}}]}),
+        )
+        record = _analysis("a", inner.content_version)
+    if not file:
+        for name in objects.names():
+            objects.delete(name)
+    _block()
+    _name(store, periods=periods)
+
+    def recorded() -> list[tuple]:
+        return _sql(
+            "SELECT 1 FROM datasets.version_record WHERE content_version = %s",
+            record.content_version,
+        )
+
+    if not refused:
+        assert writer.record_version(record)
+        # Rows named later refuse no version on record.
+        _name(store)
+        assert not writer.record_version(record)
+        return
+    with pytest.raises(SnapshotRevoked) as refusal:
+        writer.record_version(record)
+    assert (refusal.value.id, refusal.value.content_version) == (_ELSEWHERE, _TAKEN_DOWN)
+    assert recorded() == []
+    _lift(store)
+    assert writer.record_version(record)
+
+
+def test_a_row_named_while_a_v1_calculation_is_compared_refuses_it(store, objects, monkeypatch):
+    dataset = register_definition(build_deps(store))
+    _store_v1(store, objects, dataset)
+    writer = LiveVersionRecordWriter(store=store, reads={Tier.working: objects})
+    _block()
+    _name(store, periods="2014")
+    compare = version_store.refused_input
+
+    def named_after(*args, **kwargs):
+        found = compare(*args, **kwargs)
+        _name(store)
+        return found
+
+    monkeypatch.setattr(version_store, "refused_input", named_after)
+    with pytest.raises(SnapshotRevoked):
+        writer.record_version(_analysis("a", _V1))
+
+
 def test_the_command_replaces_the_rows_of_a_blocked_version(store, monkeypatch):
     emitted: list[tuple[str, dict]] = []
     monkeypatch.setattr(withhold_rows, "shared_pool", lambda: None)
@@ -190,8 +324,8 @@ def test_the_command_replaces_the_rows_of_a_blocked_version(store, monkeypatch):
     def stored() -> list[tuple]:
         return _sql("SELECT stat_var, first_period, set_by FROM datasets.withheld_rows ORDER BY 2")
 
-    in_2015 = ("--rows", "variable=SV;periods=2015")
-    in_2016 = ("--rows", "variable=SV;periods=2016")
+    in_2015 = ("--rows=variable=SV;periods=2015",)
+    in_2016 = ("--rows=variable=SV;periods=2016",)
     assert run(*in_2015, "--apply") == (1, "datasets_maintenance_failed")
     _block()
     assert run(*in_2015) == (0, "datasets_rows_withhold_planned")
@@ -204,3 +338,31 @@ def test_the_command_replaces_the_rows_of_a_blocked_version(store, monkeypatch):
     assert [each["periods"] for each in emitted[-1][1]["replaces"]] == [["2015", "2015"]]
     assert run("--clear", "--apply") == (0, "datasets_rows_withheld")
     assert stored() == []
+
+    trace = {
+        "facets": [{"axis": "provenance", "ref": CRS_INCLUSIVE}],
+        "components": [{"provenance": CRS}],
+    }
+    monkeypatch.setattr(v2_versions, "recorded_traces", lambda tx, pairs: [(_TAKEN_DOWN, trace)])
+    sources = (CRS_INCLUSIVE, CRS, "misspelt")
+    assert run(*(f"--rows=variable=SV;source={each}" for each in sources))[0] == 0
+    assert emitted[-1][1]["sources_not_read"] == ["misspelt"]
+
+
+def test_a_lift_names_the_rows_that_another_block_keeps_in_force(store, lift):
+    other = "spec_" + "8" * 32
+    _block()
+    _name(store)
+    assert lift(_ELSEWHERE)[1]["rows_still_withheld"] == {}
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        other,
+        _TAKEN_DOWN,
+    )
+
+    for flags in ((), ("--apply",)):
+        left = lift(_ELSEWHERE, *flags)[1]["rows_still_withheld"][_TAKEN_DOWN]
+        assert left["blocked"] == [other]
+        assert [each["variable"] for each in left["rows"]] == [_STAT_VAR]
+    assert lift(other, "--apply")[1]["rows_still_withheld"] == {}

@@ -24,7 +24,7 @@ from pydantic import JsonValue
 from dfo_apis.stores.artifacts.inventory import InventoryEntry
 from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked, WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import (
-    BuildBlocked,
+    NamedRowsRead,
     StoredVersion,
     VersionFacts,
     VersionState,
@@ -402,10 +402,11 @@ class BuildStart:
     """What a build reads before it starts (`VersionRecordWriter.refuse_blocked`). `read_at` is the
     store's clock, which stamps a lift too, as the time it begins reading (`VersionWrite.read_at`).
     `withheld` has the source rows that it may not have read
-    (`stores.database.withheld_rows.refusing`), each with the refusal of a build that did."""
+    (`stores.database.withheld_rows.refusing`). `VersionRecordWriter.rows_refusal` gives the
+    refusal of a build that did."""
 
     read_at: datetime
-    withheld: Mapping[WithheldRows, BuildBlocked] = field(default_factory=dict)
+    withheld: frozenset[WithheldRows] = frozenset()
 
 
 class VersionRecordWriter(Protocol):
@@ -418,6 +419,8 @@ class VersionRecordWriter(Protocol):
                 any depth from a version withdrawn when the transaction reads it. Or it is new
                 and groups or cuts a withdrawn version or, with no base version, a takedown
                 blocks its dataset. Nothing is written.
+            NamedRowsRead: The version is new, and an operator named a source row that a version
+                it groups, cuts or was computed from has. Nothing is written.
         """
         ...
 
@@ -497,6 +500,13 @@ class VersionRecordWriter(Protocol):
             DatasetsStoreUnavailable: The store could not be read."""
         ...
 
+    def rows_refusal(self, rows: WithheldRows) -> NamedRowsRead:
+        """The refusal of a build that read `rows`, one of `BuildStart.withheld`.
+
+        Raises:
+            DatasetsStoreUnavailable: The store could not be read."""
+        ...
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         """Store `write` in one transaction. It writes the record and its links, and reads back
         the version the response serves. A version whose rows a takedown withdrew is stored with
@@ -567,6 +577,9 @@ class NullVersionRecordWriter:
     def refuse_blocked(self, subject_id: str) -> BuildStart:
         # No store has a block to read.
         return BuildStart(read_at=datetime.now(UTC))
+
+    def rows_refusal(self, rows: WithheldRows) -> NamedRowsRead:
+        return NamedRowsRead(id=rows.version_id, content_version=rows.version_id, reason=None)
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.

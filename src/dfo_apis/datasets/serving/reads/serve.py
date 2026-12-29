@@ -154,7 +154,7 @@ from dfo_apis.stores.artifacts.errors import ArtifactStoreError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import utc_now
-from dfo_apis.stores.database.withheld_rows import RowsChecked
+from dfo_apis.stores.database.withheld_rows import RowsChecked, WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     Revocation,
@@ -813,7 +813,7 @@ def build_version(
     reservation, under which no transaction may run.
 
     Raises:
-        BuildBlocked: The build read such rows.
+        RowsWithheld: The build read such rows.
     """
     materialised = materialise_definition(
         stored=stored,
@@ -833,9 +833,10 @@ def build_version(
             start.withheld,
             trace=result.trace,
             index=deps.code_index,
+            variables=result.output_profile.stat_vars,
         )
         if read is not None:
-            raise start.withheld[read]
+            raise RowsWithheld(read)
     record_elapsed("profile", result.output_profile_seconds)
     # Beside the SDMX rows the fetch read (`sdmx_rows`), so the timings line states how many of
     # the rows a build fetched it kept.
@@ -1068,6 +1069,16 @@ class ServedDefinition:
     content_version: str
 
 
+class RowsWithheld(Exception):
+    """A build read `rows`, which an operator named as wrong. It leaves the build's reservation,
+    under which no transaction may run, before the refusal that names the version taken down is
+    read (`VersionRecordWriter.rows_refusal`)."""
+
+    def __init__(self, rows: WithheldRows) -> None:
+        super().__init__(rows)
+        self.rows = rows
+
+
 class ScopeFellBack(Exception):
     """A rebuild took the countries with data because a read of the full list of places timed
     out or failed, and the head it would replace has the full list and can answer, so nothing
@@ -1116,6 +1127,7 @@ def serve_definition(
         ScopeFellBack: The run's default place scope was the countries fallback
             (`Dependencies.scope_unsettled`) and `keep_head`, asked only then, says the head
             stays. No version or run is recorded.
+        RowsWithheld: The build read source rows an operator named. Nothing is stored.
     """
     with bounded_materialise_slot(
         deps.materialise_ledger,

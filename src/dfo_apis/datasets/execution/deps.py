@@ -84,7 +84,7 @@ from dfo_apis.datasets.versions.storage.version_store import (
 )
 from dfo_apis.datasets.wire.records.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
-from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
+from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier, named_reads
 from dfo_apis.stores.database.capped_place_lists import open_capped_place_lists
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
@@ -538,7 +538,11 @@ async def open_deps(
                 lambda: LiveSnapshotReader(store=_store(), facts_stamp=EVERY_FACTS_ROW),
             ),
             version_writer=_given_or(
-                overrides.version_writer, lambda: LiveVersionRecordWriter(store=_store())
+                overrides.version_writer,
+                lambda: LiveVersionRecordWriter(
+                    store=_store(),
+                    reads=named_reads(artifact_store),
+                ),
             ),
             head_store=_given_or(overrides.head_store, lambda: LiveHeadStore(store=_store())),
             version_lister=_given_or(

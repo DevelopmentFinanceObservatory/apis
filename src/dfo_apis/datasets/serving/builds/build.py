@@ -484,6 +484,7 @@ def _build_version(
         named,
         trace=result.trace,
         index=deps.code_index,
+        variables=result.output_profile.stat_vars,
     )
     if read is not None:
         return _Withdrawn(

@@ -289,9 +289,10 @@ def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig)
 
 def _withhold(rig, version_id: str, variable: str, **parts: str) -> None:
     value = ";".join([f"variable={variable}", *(f"{name}={each}" for name, each in parts.items())])
+    rows = replace(named_rows(value), version_id=version_id)
     with rig.store.transaction() as tx:
         v2_versions.lock_retention(tx, exclusive=True)
-        withheld_rows.replace_rows(tx, version_id, [named_rows(value).of(version_id)], set_by="ops")
+        withheld_rows.replace_rows(tx, version_id, [rows], set_by="ops")
 
 
 @pytest.mark.parametrize("legacy", [False, True], ids=["public", "legacy"])

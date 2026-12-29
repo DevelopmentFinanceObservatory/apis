@@ -7,7 +7,7 @@ part, so a converted row is found too. A build with one such row is refused whol
 
 A figure that the source publishes for a region, or under another variable, is another row, which
 the operator names too. A calculation compares the stored rows of each base version under it
-(`analysis.builds.withheld_inputs`).
+(`versions.storage.withheld_inputs`).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN
 
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.stores.database.withheld_rows import RowsChecked, WithheldRows
-from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
+from dfo_apis.stores.dataset_records.trace_sources import can_be_from, source_refs_of
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.output.formats import frame_entity_columns
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
@@ -33,10 +33,17 @@ def refused_rows(
     *,
     trace: ManifestTrace | Mapping[str, object],
     index: CodeIndex | None,
+    variables: Collection[str] | None = None,
 ) -> WithheldRows | None:
     """The first of `entries` that a row of `tables`, a frame read from the sources of `trace`,
-    matches, `None` where none does. With no entry nothing is read."""
-    left = of_sources(entries, source_refs_of(trace), index)
+    matches, `None` where none does. `variables` are those of its rows, `None` where the caller
+    does not know them. With no entry for one of them, no table is read."""
+    known = None if variables is None else set(map(bare_dcid, variables))
+    left = [
+        each
+        for each in of_sources(entries, source_refs_of(trace), index)
+        if known is None or each.stat_var in known
+    ]
     if not left:
         return None
     return next((each for table in tables if (each := _first_match(table, left))), None)
@@ -58,19 +65,10 @@ def checked_rows(
 def of_sources(
     entries: Collection[WithheldRows], sources: Sequence[str], index: CodeIndex | None
 ) -> list[WithheldRows]:
-    """Those of `entries` that can be read from `sources`, in a fixed order. A declared dataset and
-    each provenance it is made of are one source here, since a row has the id of the dataset."""
-
-    def one_dataset(source: str) -> str:
-        return source if index is None else index.dataset_of(source)
-
-    read = set(map(one_dataset, sources))
+    """Those of `entries` that can be read from `sources` (`trace_sources.can_be_from`), in a fixed
+    order."""
     return sorted(
-        (
-            each
-            for each in entries
-            if each.source is None or not read or one_dataset(each.source) in read
-        ),
+        (each for each in entries if can_be_from(each.source, sources, index=index)),
         key=lambda each: (each.version_id, each.stat_var, sorted(each.nodes)),
     )
 
@@ -78,14 +76,18 @@ def of_sources(
 def _first_match(table: pa.Table, entries: Sequence[WithheldRows]) -> WithheldRows | None:
     named = {bare_dcid(str(each)) for each in table.column(STAT_VAR_COLUMN).unique().to_pylist()}
     roles = frame_entity_columns(table.column_names)
+    compared = table.select([STAT_VAR_COLUMN, *roles, TIME_PERIOD_COLUMN])
+    of_variable: dict[str, pa.Table] = {}
     for entry in entries:
-        if entry.stat_var not in named:
+        variable = entry.stat_var
+        if variable not in named:
             continue
-        rows = _holds(table, (STAT_VAR_COLUMN,), entry.stat_var)
+        if variable not in of_variable:
+            of_variable[variable] = compared.filter(_holds(compared, (STAT_VAR_COLUMN,), variable))
+        rows = of_variable[variable]
         for node in entry.nodes:
-            rows = pc.and_(rows, _holds(table, roles, node))
-        periods = table.column(TIME_PERIOD_COLUMN).filter(rows).unique()
-        if any(entry.covers(period) for period in periods.to_pylist()):
+            rows = rows.filter(_holds(rows, roles, node))
+        if any(map(entry.covers, rows.column(TIME_PERIOD_COLUMN).unique().to_pylist())):
             return entry
     return None
 
