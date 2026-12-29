@@ -828,13 +828,16 @@ def test_a_public_version_of_another_dataset_is_cleared_only_on_its_own_figures(
 def test_the_takedown_of_an_analysis_names_the_versions_it_was_computed_from(
     store, buckets, command, publish, monkeypatch: pytest.MonkeyPatch, dry_run
 ):
-    """One is computed from a v2 version and from the analysis of a sum behind `/api`. Another is
-    computed from an analysis that the store has no record of, and the last from one stored without
-    a recipe, whose version record can leave an input out."""
+    """One is computed from a v2 version made of another, and from the analysis of a sum behind
+    `/api`. Another is computed from an analysis that the store has no record of, and the last from
+    one stored without a recipe, whose version record can leave an input out."""
     base = _record(store, _posted(store, _OPEN), _ROWS)
     dataset = base.partition("@")[0]
     summed = _record(store, dataset, _SUM, base=_V1, frame_summed=True)
+    part = publish("spec_" + "8" * 32, "8" * 64, version="cv_" + "8" * 32)
     current = publish("spec_" + "7" * 32, "7" * 64, version="cv_" + "7" * 32)
+    made_of = "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s"
+    _sql(made_of, json.dumps({"aid": part}), current)
     inner = _analysis(store, "ocv_" + "1" * 32, tuple(summed.split("@")))
     outer = _analysis(store, "ocv_" + "2" * 32, tuple(inner.split("@")))
     _sql(
@@ -854,7 +857,7 @@ def test_the_takedown_of_an_analysis_names_the_versions_it_was_computed_from(
     monkeypatch.setattr(upkeep, "emit", lambda event, **line: said.append(line | {"event": event}))
 
     for name, expected, in_full in (
-        (outer, [current, base], True),
+        (outer, [current, part, base], True),
         (lost, [], False),
         (bare, [base], False),
         (over_bare, [base], False),
@@ -870,6 +873,9 @@ def test_the_takedown_of_an_analysis_names_the_versions_it_was_computed_from(
         assert [shlex.split(each)[3] for each in line["next"]] == expected
         assert all("--dry-run" in each for each in line["next"])
 
+    said.clear()
+    assert _run(shlex.split(printed.replace(over_bare, f"{_ANALYSIS}@ocv_{'9' * 32}"))) == 1
+    assert "computed_from" not in said[0]
     assert (_revoked(), _sql("SELECT version_id FROM datasets.withdrawal")) == before
 
 

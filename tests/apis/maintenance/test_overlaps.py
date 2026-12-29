@@ -97,12 +97,11 @@ def test_a_version_is_cleared_only_against_every_withdrawn_table(
     [
         ([_BY_SEX, {**_BY_SEX, **_UNNAMED}], [{**_TOTAL, **_GDP}]),
         ([_BY_SEX], [{**_TOTAL, **_GDP}, {**_TOTAL, **_UNNAMED}]),
+        ([{**_TOTAL, **_UNNAMED}], [{**_TOTAL, **_GDP}]),
     ],
-    ids=["withdrawn-unnamed", "candidate-unnamed"],
+    ids=["withdrawn-unnamed", "candidate-unnamed", "same-columns"],
 )
-def test_a_table_with_other_columns_is_cleared_only_by_the_variable_of_every_row(
-    monkeypatch, down, candidate, missing
-):
+def test_no_table_is_cleared_when_a_row_names_no_variable(monkeypatch, down, candidate, missing):
     """A stored frame of another writer can leave the variable of a row, or its column, out."""
     read = overlaps._rows
 
@@ -124,7 +123,7 @@ def test_a_table_with_other_columns_is_cleared_only_by_the_variable_of_every_row
     withdrawn, found = _compared(monkeypatch, [down], candidate)
 
     assert not withdrawn.unread
-    assert (found.verdict, found.reason) == ("may_overlap", "different_columns")
+    assert (found.verdict, found.reason) == ("may_overlap", "no_variable")
 
 
 @pytest.mark.parametrize(

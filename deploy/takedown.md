@@ -456,6 +456,7 @@ Without either line, read `error` on the `datasets_maintenance_failed` line:
 | --- | --- |
 | `this image is commit ...`, `this image gives its own commit ...`, or `--serving takes the full 40-character commit` | Do step 3 again |
 | `no version behind /api is recorded as ...` | Run it with the `cv_...` alone. If that fails too, check the id and the environment |
+| `no analysis is recorded as ...` | Check both ids of the name and the environment |
 | `... is an analysis and has no takedown of its own` | Take down the version in `computed_from` that has the wrong figure, as in [step 2](#ask-the-job-what-an-analysis-was-computed-from) |
 | `... has no version row and no withdrawal` | No such version is stored. Check the id and the environment. For an id from an `/api` link, give `spec_...@cv_...` |
 | `... holds the rows of cv_..., which stands in /v2` | Paste the command in `next`. It is the dry run for the `/v2` version, and that takedown closes yours too |
@@ -523,8 +524,8 @@ api "/api/datasets/derived/ops_7c1e5a902b3d4f68/ocv_5d2f8b417a6c9e03/file?format
 
 - If the rows are right, accept the analysis.
 - If they have the wrong figure and no version named has it, look at what shows the analysis, as below. Then give its name to the people who maintain the API, and keep the incident open.
-- If the reply is `snapshot_not_found`, the API gives no rows of it to read. A share can still show a copy of them, so look at what shows the analysis, as below. Then accept it.
-- For any other error, repeat.
+- If the reply is `snapshot_not_found`, `artifact_expired`, or `snapshot_revoked`, the API gives no rows of it to read. A share can still show a copy of them, so look at what shows the analysis, as below. Then accept it.
+- If the reply is `service_unavailable`, repeat.
 
 These lines name what shows an analysis. Open each page they give:
 
@@ -819,7 +820,7 @@ The `recover` task of the maintenance job reports unfinished takedowns. Where it
 | --- | --- |
 | `same_rows`, `cut`, `uncut_base` | Has the withdrawn rows, a selection of them, or the table they were cut from. It cannot be accepted |
 | `some_rows` | Has at least one of the withdrawn rows. That row can be a right one, so look for the wrong figure |
-| `not_compared:rows` | Has other values for the same variable, place, and period, has the same variable in a table with other place columns (`different_columns`), or could not have its rows compared. `not_compared` on its own line says which. A table whose variables are all others is not listed for its columns |
+| `not_compared:rows` | Has other values for the same variable, place, and period, has the same variable in a table with other place columns (`different_columns`), has a row that names no variable, or was compared with one (`no_variable`), or could not have its rows compared. `not_compared` on its own line says which. A table whose variables are all others is not listed for its columns |
 | `not_compared:sums` | Is made of other versions, or the withdrawn one was. A total can contain the figure without showing it. The run lists a `/v2` one only when it could not clear every version it is made from. `input_not_cleared` names the first of those, when the run could judge by them |
 | `equal_digest` | Has the same fingerprint as a withdrawn table, which does not prove the same source |
 | `other_party_totals` | Is the same question with or without totals by party |

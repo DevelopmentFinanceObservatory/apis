@@ -390,12 +390,13 @@ def compare(
 
 @dataclass(frozen=True)
 class _Shared:
-    """How many withdrawn rows a frame holds, how many rows it has, whether it has a variable of the
-    withdrawn base versions, or may have one, while one of them has other place columns
-    (`_doubt`), and `Compared.other_values`."""
+    """How many withdrawn rows a frame holds, how many rows it has, whether a row of it or of the
+    withdrawn base versions names no variable, whether it has a variable of theirs while one of them
+    has other place columns (`_doubt`), and `Compared.other_values`."""
 
     shared: int
     rows: int
+    unnamed: bool
     under_other_columns: bool
     other_values: int
 
@@ -416,9 +417,10 @@ def _doubt(withdrawn: WithdrawnRows, found: _Shared, *, alone: bool) -> str | No
 
     - it is a base version, and no version taken down was made from it (`alone`)
     - the versions taken down can clear one (`_unprovable`)
+    - each row of it, and of the base versions taken down, names its variable
     - it has the place columns of each base version taken down, or no row for a variable of theirs.
       Under other columns the places do not compare, so a row for one of their variables can hold the
-      withdrawn figure. So can any row when a row on either side names no variable
+      withdrawn figure
     - it has no row for the variable, places and period of one of theirs. With one, whatever its
       unit, method, provenance and value, it can hold the withdrawn figure in another form
 
@@ -429,6 +431,8 @@ def _doubt(withdrawn: WithdrawnRows, found: _Shared, *, alone: bool) -> str | No
         return reason
     if not alone:
         return MADE_OF_OTHERS
+    if found.unnamed:
+        return "no_variable"
     if found.under_other_columns:
         return "different_columns"
     return "same_series_and_period" if found.other_values else None
@@ -457,9 +461,15 @@ def _shared(withdrawn: WithdrawnRows, frame: tuple[bytes, str, str]) -> _Shared:
         elif _subject(row_key) in subjects:
             other_values += 1
     theirs = withdrawn.base_variables
-    may_have_one = None in variables | theirs or not variables.isdisjoint(theirs)
-    under_other_columns = may_have_one and not withdrawn.subjects.keys() <= {places}
-    return _Shared(len(found), count, under_other_columns, other_values)
+    return _Shared(
+        shared=len(found),
+        rows=count,
+        unnamed=None in variables | theirs,
+        under_other_columns=not (
+            variables.isdisjoint(theirs) or withdrawn.subjects.keys() <= {places}
+        ),
+        other_values=other_values,
+    )
 
 
 def _rows(data: bytes, media_type: str, digest: str) -> tuple[tuple[str, ...], Iterable[Row]]:

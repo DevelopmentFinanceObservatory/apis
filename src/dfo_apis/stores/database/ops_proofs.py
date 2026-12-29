@@ -314,32 +314,57 @@ class ComputedFrom:
 def name_inputs(
     tx: Transaction, frames: Set[tuple[str, str]]
 ) -> dict[tuple[str, str], ComputedFrom]:
-    """What each of the analysis `frames` was computed from (`recipe_roots_of`). The analyses among
-    its inputs are left out, since what they were computed from is there. It is `in_full` only when
-    a stored recipe of the frame, and of each of those, names the dataset and version of every root.
-    A version record alone can leave an input out, which nothing tells, so `frames_without_inputs`,
-    which accepts one that lists any, does not answer this."""
+    """What each of the analysis `frames` was computed from (`recipe_roots_of`), with the versions
+    that a v2 one among those was made from (`v2_version.inputs`). The analyses among its inputs are
+    left out, since what they were computed from is there. It is `in_full` only when a stored recipe
+    of the frame, and of each of those, names the dataset and version of every root, and each v2
+    version has its row. A version record alone can leave an input out, which nothing tells, so
+    `frames_without_inputs`, which accepts one that lists any, does not answer this."""
     roots = recipe_roots_of(tx, frames)
     analyses = {pair for found in roots.values() for pair in found if pair[1].startswith("ocv_")}
     unnamed = _frames_without_recipe(tx, frames | analyses)
     ids = sorted({version for found in roots.values() for _, version in found})
-    rows = tx.fetch_all(
-        "SELECT id FROM datasets.v2_version WHERE id = ANY(%s) "
-        "UNION SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s)",
+    made_from: dict[str, set[str]] = {}
+    unrecorded: set[str] = set()
+    for row in tx.fetch_all(
+        "WITH RECURSIVE under(root, id) AS ("
+        "SELECT id, id FROM datasets.v2_version WHERE id = ANY(%s) "
+        "UNION SELECT version_id, version_id FROM datasets.withdrawal WHERE version_id = ANY(%s) "
+        "UNION SELECT under.root, i.value FROM under "
+        "JOIN datasets.v2_version v ON v.id = under.id "
+        "CROSS JOIN LATERAL jsonb_each_text(v.inputs) i) "
+        "SELECT under.root, under.id, v.id IS NOT NULL AS recorded "
+        "FROM under LEFT JOIN datasets.v2_version v ON v.id = under.id",
         (ids, ids),
-    )
-    current = {cast(str, row["id"]) for row in rows}
+    ):
+        root = cast(str, row["root"])
+        made_from.setdefault(root, set()).add(cast(str, row["id"]))
+        if not row["recorded"]:
+            unrecorded.add(root)
     named: dict[tuple[str, str], ComputedFrom] = {}
     for frame, found in roots.items():
-        versions = found - analyses
+        versions: set[str] = set()
+        for dataset, version in found - analyses:
+            versions |= made_from.get(version, {f"{dataset}@{version}" if dataset else version})
         named[frame] = ComputedFrom(
-            sorted(
-                version if version in current or not dataset else f"{dataset}@{version}"
-                for dataset, version in versions
-            ),
-            in_full=not unnamed & {frame, *found},
+            sorted(versions),
+            in_full=not unnamed & {frame, *found}
+            and unrecorded.isdisjoint(version for _, version in found),
         )
     return named
+
+
+def is_recorded(tx: Transaction, frame: tuple[str, str]) -> bool:
+    """Whether the store has a version record or a recipe of the analysis `frame`."""
+    return bool(
+        tx.fetch_all(
+            "SELECT 1 FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s "
+            "UNION ALL SELECT 1 FROM datasets.frame_recipe "
+            "WHERE subject_id = %s AND content_version = %s LIMIT 1",
+            (*frame, *frame),
+        )
+    )
 
 
 def withdrawn_frame(
@@ -435,6 +460,7 @@ __all__ = [
     "get_proof",
     "insert_proof",
     "insert_proven_mapping",
+    "is_recorded",
     "name_inputs",
     "recipe_roots_of",
     "recipes_of",

@@ -3689,17 +3689,30 @@ def takedown_command(
 
 def _refuse_analysis(version: str, next_run: _NextTakedown) -> int:
     """Refuse the takedown of the analysis `version`, `ops_...@ocv_...`, with the versions it was
-    computed from in `computed_from` and the dry run of each in `next`. It writes nothing to a
-    store."""
+    computed from in `computed_from` and the dry run of each in `next`, or say that no such analysis
+    is stored. It writes nothing to a store."""
     dataset, _, content_version = version.partition("@")
     frame = (dataset, content_version)
     store = LiveDatasetStore(connections=shared_pool())
     try:
         next_run = next_run.knowing_reopened(store)
         with store.transaction() as tx:
-            found = ops_proofs.name_inputs(tx, {frame})[frame]
+            found = (
+                ops_proofs.name_inputs(tx, {frame})[frame]
+                if ops_proofs.is_recorded(tx, frame)
+                else None
+            )
     finally:
         close_shared_pool()
+    if found is None:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="takedown",
+            version=version,
+            error=f"nothing was written: no analysis is recorded as {version}",
+        )
+        return 1
     emit(
         "datasets_maintenance_failed",
         severity="ERROR",
