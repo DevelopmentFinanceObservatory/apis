@@ -137,6 +137,7 @@ def test_inline_builds_read_versions_from_both_storage_tiers(monkeypatch):
             readers = cell.get().build_services.reads
             assert readers[StorageTier.working].read(name) == b"working frame"
             assert readers[StorageTier.pinned].read(name) == b"pinned frame"
+            assert cell.get().buckets is cell.buckets
 
     asyncio.run(read_built_files())
 

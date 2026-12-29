@@ -101,18 +101,30 @@ def test_a_question_whose_answer_fails_is_in_no_log_line(monkeypatch, stored_log
     _assert_unquoted(stored_log)
 
 
+MARKED_REQUESTS = {
+    "question": ("POST", "/v2/search/resolve", {}, {"question": f"{_MARK} rate in Kenya"}, 200),
+    "invalid": ("POST", "/v2/search/resolve", {}, {"question": 7, "note": _MARK}, 400),
+    "not-json": ("POST", "/v2/search/resolve", {"content-type": _MARK}, {"question": _MARK}, 415),
+    "option-text": (
+        "GET",
+        f"/v2/datasets/spec2_none/options?axis={_MARK}&q={_MARK}",
+        {},
+        None,
+        404,
+    ),
+    "query": ("GET", f"/v2/unknown?question={_MARK}", {}, None, 404),
+}
+"""Requests that hold the marked word, as method, path, headers, body and the status each answers."""
+
+
 @pytest.mark.parametrize(
     ("method", "path", "headers", "body", "status"),
     [
-        ("POST", "/v2/search/resolve", {}, {"question": f"{_MARK} rate in Kenya"}, 200),
-        ("POST", "/v2/search/resolve", {}, {"question": 7, "note": _MARK}, 400),
-        ("POST", "/v2/search/resolve", {"content-type": _MARK}, {"question": _MARK}, 415),
-        ("GET", f"/v2/datasets/spec2_none/options?axis={_MARK}&q={_MARK}", {}, None, 404),
-        ("GET", f"/v2/unknown?question={_MARK}", {}, None, 404),
+        *MARKED_REQUESTS.values(),
         ("POST", "/v2/search/resolve", {"x-api-key": f"dfo_k_{_MARK}"}, {"question": "x"}, 400),
         ("GET", "/v2", {"authorization": f"Bearer dfo_k_{_MARK}"}, None, 200),
     ],
-    ids=["question", "invalid", "not-json", "option-text", "query", "x-api-key", "bearer-key"],
+    ids=[*MARKED_REQUESTS, "x-api-key", "bearer-key"],
 )
 def test_the_whole_service_logs_no_question_body_query_or_key(
     monkeypatch, stored_log, method, path, headers, body, status

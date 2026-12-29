@@ -8,8 +8,9 @@ the stored body under its v2 code (`dfo_apis.v2.codes.stored_problem`), with its
 pointer, cause, wait and `next`, so its status and action are the registry's whatever the row
 stored, and it is the problem route 8 answers for the same refusal.
 
-Every read refuses an `X-API-Key` header and a repeated `Authorization` before it reads the row
-(`access.single_authorization`).
+Every read refuses a repeated `Authorization` and an API key that is invalid or could not be
+checked before it reads the row, and where this service does not verify keys, any `X-API-Key`
+header (`access.single_authorization`).
 
 The first row the route reads goes through the job's recovery
 (`operations.dispatch.claim_and_dispatch_job`): a running job whose lease lapsed is settled
@@ -252,8 +253,9 @@ def _reader(runtime: DatasetsRuntime, request: Request) -> V2Caller | None:
     (`jobs.problem_for`), or `None` when the request's credentials do not resolve.
 
     `callers` has no resolver that does not refuse, and a job read without a wait refuses no
-    credential that fails to resolve, so a refusal here, or a principal check the certificate
-    service cannot make, reads as no caller: the view of a caller other than the job's own."""
+    visitor token or relay that fails to resolve, so a refusal here, or a principal check the
+    certificate service cannot make, reads as no caller: the view of a caller other than the
+    job's own."""
     try:
         return v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
     except (ProblemError, OidcUnavailable):

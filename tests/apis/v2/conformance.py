@@ -43,8 +43,9 @@ COMPOSED_HEADERS = frozenset({"x-dfo-commit", "x-dfo-trace-id"})
 _TRACE_ID = "x-dfo-trace-id"
 # Headers any response can have undeclared: those of HTTP and CORS, the three whose component in the
 # document says every origin response has them, `Cache-Tag` and
-# `X-Accel-Buffering`, which the edge and a proxy read, and `Allow`, which the document's description
-# gives every 405.
+# `X-Accel-Buffering`, which the edge and a proxy read, `Allow`, which the document's description
+# gives every 405, and `X-Robots-Tag`, which every response at a public address has
+# (`dfo_apis.public_edge`).
 _ANY_RESPONSE_HEADERS = COMPOSED_HEADERS | {
     "allow",
     "cache-tag",

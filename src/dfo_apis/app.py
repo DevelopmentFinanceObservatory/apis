@@ -34,7 +34,6 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import PlainTextResponse
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -61,13 +60,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _TRUTHY_VALUES = frozenset({"1", "true"})
+_FALSY_VALUES = frozenset({"", "0", "false"})
 
 
 class _SurfaceFlags(BaseSettings):
     """Read mount flags on each call. Only `1` and `true` enable a flag, ignoring case
-    and surrounding whitespace. Unset and unrecognised values are false. The worker flag
-    selects a separate ASGI app for its `/internal/` route, outside the platform
-    `Surface` prefix.
+    and surrounding whitespace. Unset and unrecognised values are false, except that an
+    unrecognised `public_edge` is refused. The worker flag selects a separate ASGI app for its
+    `/internal/` route, outside the platform `Surface` prefix.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_")
@@ -99,7 +99,6 @@ class _SurfaceFlags(BaseSettings):
         "graph_cold_on_missing",
         "warm_cold_fallback",
         "warm_before_ready",
-        "public_edge",
         "startup_timings",
         "v2_mount_service",
         "v2_mount_datasets",
@@ -112,6 +111,15 @@ class _SurfaceFlags(BaseSettings):
     @classmethod
     def _parse_flag(cls, value: object) -> object:
         return lenient_bool(truthy=_TRUTHY_VALUES, strip=True)(value)
+
+    @field_validator("public_edge", mode="before")
+    @classmethod
+    def _parse_public_edge(cls, value: object) -> object:
+        """Refuse a value that is neither on nor off. Read as off, a misspelt one would leave a
+        service that anyone can reach without its checks."""
+        if isinstance(value, str) and value.strip().lower() not in _TRUTHY_VALUES | _FALSY_VALUES:
+            raise ValueError("DFO_PUBLIC_EDGE is true or false")
+        return cls._parse_flag(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -424,14 +432,6 @@ def _install_readiness(app: FastAPI) -> None:
         return Response(status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
-def _install_robots(app: FastAPI) -> None:
-    @app.get("/robots.txt", include_in_schema=False)
-    async def robots() -> Response:
-        return PlainTextResponse(
-            "User-agent: *\nDisallow: /\n", headers={"Cache-Control": "public, max-age=3600"}
-        )
-
-
 def create_v2_app(*, task_client: TaskClient | None = None) -> FastAPI:
     """Zero-argument server factory for an image built without the public v1 packages.
     `task_client` is `create_app`'s."""
@@ -508,10 +508,8 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
             from dfo_apis.public_edge import check_settings
             from dfo_data_tools.platform.runtime.config import CallerSettings
 
-            check_settings(
-                principals=grant_settings,
-                caller=settings.caller if settings is not None else CallerSettings.from_env(),
-            )
+            edge_caller = settings.caller if settings is not None else CallerSettings.from_env()
+            check_settings(principals=grant_settings, caller=edge_caller)
         if flags.datasets_surface:
             link = datasets_link()
         v2: FastAPI | None = None
@@ -574,7 +572,9 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
 
             assert grant_settings is not None  # refused above without the settings it needs
             app.add_middleware(
-                RequireServiceAccount, principals=Principals.resolve(settings=grant_settings)
+                RequireServiceAccount,
+                principals=Principals.resolve(settings=grant_settings, record_reads=True),
+                caller=edge_caller,
             )
         if grant_settings is not None and grant_settings.service_token_audience:
             from dfo_apis.datasets.admission.principals import (
@@ -604,7 +604,6 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
 
             install_class_admission(app)
         install_serving_refresh(app)
-        _install_robots(app)
         if graph_deps is not None and flags.v2_mount_service and flags.v2_mount_search:
             from dfo_apis.readiness import install_readiness_probes
 
@@ -612,8 +611,9 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
         if flags.warm_before_ready:
             _install_readiness(app)
         if flags.public_edge:
-            from dfo_apis.public_edge import install_client_address
+            from dfo_apis.public_edge import install_client_address, install_robots
 
+            install_robots(app)
             install_client_address(app)
     log_event(
         logger,
