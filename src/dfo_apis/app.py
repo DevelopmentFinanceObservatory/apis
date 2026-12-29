@@ -611,9 +611,8 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
         if flags.warm_before_ready:
             _install_readiness(app)
         if flags.public_edge:
-            from dfo_apis.public_edge import install_client_address, install_robots
+            from dfo_apis.public_edge import install_client_address
 
-            install_robots(app)
             install_client_address(app)
     log_event(
         logger,

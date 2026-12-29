@@ -13,11 +13,11 @@ move here:
   `x-dfo-end-caller`) is taken off the request before any layer reads it, and put back once a
   verified service account with a grant is known to have sent it. A leaked relay secret then
   names nobody, in the logs and the capacity classes included.
-- Every path outside `/v2`, `/v`, `/robots.txt` and the probes needs such a service account. A
-  request that shows none is answered as an unknown path, and so is a probe that came through
-  Cloudflare. A service token this service does not admit answers 401 on every path.
-- Every response has `X-Robots-Tag: noindex`, errors, redirects and preflights included, and
-  `/robots.txt` asks crawlers to fetch nothing.
+- Every path outside `/v2`, `/v` and the probes needs such a service account. A request that
+  shows none is answered as an unknown path, and so is a probe that came through Cloudflare. A
+  service token this service does not admit answers 401 on every path.
+- Every response has `X-Robots-Tag: noindex`, errors, redirects and preflights included. No
+  `/robots.txt` is served, since a crawler kept from a page never sees the header.
 - The request log leaves out the `email` and `aud` of the caller's ID token, which nothing has
   checked. `service_account` names the verified account.
 
@@ -33,7 +33,7 @@ from dataclasses import replace
 from fastapi import FastAPI
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response
+from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from dfo_apis.datasets.admission.principals import SERVICE_TOKEN_HEADER, Principals
@@ -59,7 +59,6 @@ RELAY_HEADERS = frozenset({CALLER_HEADER, CALLER_PRINCIPAL_HEADER, END_CALLER_HE
 _RELAY_STATE = "relay_headers"
 """Request state for the relay headers `ClientAddress` took off the request."""
 PUBLIC_PREFIXES = ("/v2", "/v")
-ROBOTS_PATH = "/robots.txt"
 ROBOTS_HEADER = "X-Robots-Tag"
 
 
@@ -178,23 +177,9 @@ def _refusal(request: Request) -> Response | None:
     # Cloud Run's probes come to the container directly, so one that came through Cloudflare is
     # somebody else asking for work.
     probe = _is_probe(path) and CLIENT_ADDRESS_HEADER not in request.headers
-    if (
-        probe
-        or path == ROBOTS_PATH
-        or any(within_prefix(path, prefix) for prefix in PUBLIC_PREFIXES)
-    ):
+    if probe or any(within_prefix(path, prefix) for prefix in PUBLIC_PREFIXES):
         return None
     return problem_response("not_found", detail="No operation is at this path.")
-
-
-def install_robots(app: FastAPI) -> None:
-    """Serve a `/robots.txt` that disallows every path."""
-
-    @app.get(ROBOTS_PATH, include_in_schema=False)
-    async def robots() -> Response:
-        return PlainTextResponse(
-            "User-agent: *\nDisallow: /\n", headers={"Cache-Control": "public, max-age=3600"}
-        )
 
 
 def install_client_address(app: FastAPI) -> None:
@@ -209,5 +194,4 @@ __all__ = [
     "RequireServiceAccount",
     "check_settings",
     "install_client_address",
-    "install_robots",
 ]

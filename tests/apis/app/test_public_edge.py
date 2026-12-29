@@ -201,9 +201,9 @@ def test_the_service_answers_outsiders_on_v2_and_the_probes_alone(composed) -> N
 
 
 @pytest.mark.parametrize("sent", [{}, _OUTSIDE], ids=["direct", "cloudflare"])
-def test_crawlers_can_read_that_they_may_fetch_nothing(edge, sent) -> None:
+def test_no_robots_file_keeps_crawlers_from_the_noindex_header(edge, sent) -> None:
     robots = edge.get("/robots.txt", headers=sent)
-    assert (robots.status_code, robots.text) == (200, "User-agent: *\nDisallow: /\n")
+    assert (robots.status_code, robots.headers["x-robots-tag"]) == (404, "noindex")
 
 
 @pytest.mark.parametrize(
@@ -275,4 +275,3 @@ def test_the_public_edge_is_off_when_its_setting_says_so(composed, monkeypatch, 
     client = TestClient(service.create_app())
     served = client.get("/codes/not_found")
     assert (served.status_code, "x-robots-tag" in served.headers) == (200, False)
-    assert client.get("/robots.txt").status_code == 404
