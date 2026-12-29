@@ -890,19 +890,29 @@ def test_the_deploy_guide_finds_a_share_a_card_and_a_page_from_their_digests(
 _HOUSE_THEME = {"preset": "default", "overrides": {}}
 _SHOWS_WHAT_ITS_PAGE_DOES = (
     None,
+    {"notes": {"c1": "On no card"}},
     _ARRANGED,
     {**_ARRANGED, "notes": {}, "textCards": [], "titles": None, "views": {}, "theme": None},
     {**_ARRANGED, "theme": _HOUSE_THEME, "pads": {"c1": 2}, "ratios": {"c1": 1.5}},
+    # What the owner took off the canvas is not shown.
+    {
+        "widgets": [*_NAMED["widgets"], {"id": "c2", "kind": "bar", "turn": 1, "rows": []}],
+        "textCards": [{"id": "n1", "kind": "text", "body": "A note"}],
+        "notes": {"c2": "Read with care"},
+        "removedIds": ["c2", "n1"],
+    },
 )
 _SHOWS_MORE = (
     _NOTED,
+    {"widgets": [], "textCards": [{"id": "n1", "kind": "text", "body": "A note"}]},
+    {"widgets": [*_NAMED["widgets"], {"id": "c2", "kind": "bar", "turn": 1, "slot": None}]},
     {**_ARRANGED, "notes": {"c1": "Read with care"}},
     {**_ARRANGED, "titles": {"c1": "My title"}},
     {**_ARRANGED, "views": {"c1": "table"}},
     {**_ARRANGED, "theme": {"preset": "ocean", "overrides": {}}},
     {**_ARRANGED, "theme": {**_HOUSE_THEME, "overrides": {"card": "#ffffff"}}},
     {"widgets": [*_NAMED["widgets"], {"id": "c2", "kind": "bar", "turn": 1, "rows": []}]},
-    {"widgets": [*_NAMED["widgets"], {"id": "n1", "kind": "text", "turn": 1}]},
+    {"widgets": [*_NAMED["widgets"], {"id": "n1", "kind": "text", "turn": 1, "slot": 1}]},
 )
 
 
@@ -937,7 +947,7 @@ def test_a_page_states_its_code_only_where_it_holds_all_its_share_shows(
         tx.execute("UPDATE presentation.v2_component_map SET authority = 'v2'")
     assert stated() == expected
     # Its old id still finds the page.
-    assert client.get("/v2/components/share004", follow_redirects=False).status_code == 308
+    assert client.get("/v2/components/share006", follow_redirects=False).status_code == 308
 
 
 @pytest.mark.live
