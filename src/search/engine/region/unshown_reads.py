@@ -108,9 +108,10 @@ def _serves_one(spec: Spec) -> bool:
 
 
 def _is_compared(spec: Spec) -> bool:
-    """Whether `spec` serves a variable with source rows named as wrong, so that only its preview
-    says whether what it states was read from one."""
-    return serves_one(spec.resolved, answer_profile.current().compared_variables)
+    """Whether `spec` can serve a variable with source rows named as wrong, so that only its preview
+    says whether what it states was read from one. A composite does not state the variables of all its
+    tables, so it is compared while any row is named."""
+    return serves_one(spec, answer_profile.current().compared_variables)
 
 
 def _binds_more(facets: Mapping[str, IdentityFacetBinding] | None) -> bool:

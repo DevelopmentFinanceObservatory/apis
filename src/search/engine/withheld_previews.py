@@ -18,9 +18,9 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
 from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
-from dfo_apis.search.models.spec.spec import ResolvedSpec
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
-from dfo_data_tools.indexes.code_index.model.composites import can_be_from
+from dfo_data_tools.indexes.code_index.model.composites import binds_composite, can_be_from
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 if TYPE_CHECKING:
@@ -50,10 +50,9 @@ def read_failed(observations: SpecObservations) -> bool:
     return observations.omitted is not None and observations.omitted.reason in _READ_FAILED
 
 
-def could_show_one(resolved: ResolvedSpec, rows: Collection[WithheldRows]) -> bool:
-    """Whether a preview of `resolved` that is still to come can have one of `rows`: the Spec serves
-    a variable of theirs, or was read back from its wire form, which does not state its variables."""
-    return serves_one(resolved, named_variables(rows))
+def could_show_one(spec: Spec, rows: Collection[WithheldRows]) -> bool:
+    """Whether a preview of `spec` that is still to come can have one of `rows` (`serves_one`)."""
+    return serves_one(spec, named_variables(rows))
 
 
 def named_variables(rows: Collection[WithheldRows]) -> tuple[str, ...]:
@@ -61,12 +60,16 @@ def named_variables(rows: Collection[WithheldRows]) -> tuple[str, ...]:
     return tuple(sorted({row.stat_var for row in rows}))
 
 
-def serves_one(resolved: ResolvedSpec, variables: Collection[str]) -> bool:
-    """Whether `resolved` serves one of `variables`, bare dcids, or does not state what it serves."""
+def serves_one(spec: Spec, variables: Collection[str]) -> bool:
+    """Whether `spec` can serve one of `variables`, bare dcids. One that does not state all it serves
+    can: a Spec read back from its wire form states no variable, and a composite states those of one
+    of its tables."""
     if not variables:
         return False
+    if binds_composite(spec.definition.identity.model_dump(mode="json", include={"facets"})):
+        return True
     try:
-        return any(_bare(member.ref.ref) in variables for member in resolved.members)
+        return any(_bare(member.ref.ref) in variables for member in spec.resolved.members)
     except MembersNotStated:
         return True
 
