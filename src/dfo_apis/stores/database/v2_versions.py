@@ -1921,10 +1921,6 @@ _LIVE_HOLD = (
     "EXISTS (SELECT 1 FROM datasets.hold h WHERE h.version_id = v.id AND h.released_at IS NULL)"
 )
 
-"""SQL over `datasets.v2_version v`: the version has a `kept_at` or any `hold` row, live or
-released. A released hold stays as a row, so once a version has had a hold this stays true, and
-a holder may have stored the version's id."""
-
 
 def kept_checks(tx: Transaction, *, rules: int) -> list[str]:
     """The ids of the calculations that something kept is fixed to, by a live `hold` row or a

@@ -1,6 +1,6 @@
 """A composite answer previews its observations from one read of each component, composed
-under the composite's spec_id: streamed after the `response` event, embedded when buffered,
-and read again for a table identity the part memo held."""
+under the composite's spec_id: streamed after the `response` event, or embedded when
+buffered."""
 
 from __future__ import annotations
 

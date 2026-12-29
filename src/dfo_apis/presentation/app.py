@@ -76,7 +76,7 @@ def presentation_surface(
     `recover` task. `dataset_store` is where a v2 answer's share reads its datasets
     (`dfo_apis.presentation.shares.search_parts`), the built frame store's when left out with no
     `frame_store` given. `check_frame` refuses the frames share slots may not show. A
-    `revision_store` that brings no such check of its own needs it when the lifespan opens.
+    `revision_store` with no such check needs it when the lifespan opens.
 
     Each request binds the origin catalogue's loaded snapshot and the release service's served
     graph release, so an unset `GRAPH_RELEASE_URI` or an unreadable release fails startup.

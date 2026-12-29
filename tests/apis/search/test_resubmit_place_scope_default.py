@@ -160,8 +160,8 @@ def test_no_where_slot_resubmit_is_definite_with_bulk_series():
 
 
 def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
-    """A countries fallback holds for this request only, so the part memo keeps none of it,
-    and the answer states no count of the whole as exact."""
+    """A countries fallback holds for this request only, so the region is degraded and the
+    answer states no count of the whole as exact."""
     obs = {
         f"{_SV}|{_COUNTRIES[0]}": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "facetId": "F1"}

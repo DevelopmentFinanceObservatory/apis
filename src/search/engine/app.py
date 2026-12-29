@@ -834,7 +834,7 @@ async def _run_first_search(
     profile. At `spec1` it runs as `/api` does.
 
     The answer is dropped. The run reads and writes no cached response or LLM memo
-    (`pipeline_deps`) and has no caller, so no allowance is spent.
+    (`pipeline_deps`) and has no caller, so it does not count against any limit.
     A failure, or a cancellation raised inside the search, is logged, and the app serves. A
     cancellation of startup itself propagates. The search ends after `_FIRST_SEARCH_TIMEOUT_S`
     or at `deadline`, the startup's, whichever comes first, and none runs past `deadline`."""

@@ -1,4 +1,4 @@
-"""A transport cut that drops a posted group must reach the caller and the part memo."""
+"""A transport cut that drops a posted group must reach the caller."""
 
 import logging
 from typing import cast
