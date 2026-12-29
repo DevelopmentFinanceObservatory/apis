@@ -15,7 +15,8 @@ file redirect of an anonymous caller to its daily count, once the file's URL is 
 A request made with an API key is also a `call`, whatever its class: `admit` takes a token of the
 account's `call` bucket and adds one to the account's daily count, and to the key's count when the
 key has a cap (`SpendLedger.count_call`). A class that refuses the request afterwards leaves the
-call counted.
+call counted. A component write is admitted with `count_calls` false and counts its call once its
+body is read, since a takedown takes the minute's tokens alone (`component_writes`).
 
 A daily count the store cannot write is skipped and the request is served, since a read is
 answered without a row. Over a limit the request is refused: `429 rate_limited` for the
@@ -97,11 +98,13 @@ class Admission:
         metered_class: str,
         *,
         count_daily: bool = True,
+        count_calls: bool = True,
         caller: V2Caller | None = None,
     ) -> Admitted:
         """Admit `request` as `metered_class` (module docstring), as `caller` when `screen`
         has named it. With `count_daily` false it takes the per-minute token only, and the
-        caller adds the daily count with `count_daily_request` once the body is valid.
+        caller adds the daily count with `count_daily_request` once the body is valid. With
+        `count_calls` false the caller likewise adds an API key's daily call with `count_call`.
 
         Raises:
             RateLimited: the caller's bucket of `metered_class`, or its account's of `call`, is
@@ -118,8 +121,8 @@ class Admission:
             raise
         # Every response from here on, a problem included, has the window's headers.
         record_rate_headers(request, window.headers())
-        if caller.keyed is not None:
-            await asyncio.to_thread(self.ledger().count_call, caller)
+        if count_calls:
+            await self.count_call(caller)
         if count_daily:
             await self.count_daily_request(caller, metered_class)
         return Admitted(caller=caller, window=window)
@@ -148,6 +151,16 @@ class Admission:
             refused.headers = window.headers()
             record_rate_headers(request, refused.headers)
             raise
+
+    async def count_call(self, caller: V2Caller) -> None:
+        """Add one to the daily `call` count of the account whose API key named `caller`, and to
+        the key's when it has a cap. Any other caller has none.
+
+        Raises:
+            CountExhausted: the account's count or the key's cap is at its limit.
+        """
+        if caller.keyed is not None:
+            await asyncio.to_thread(self.ledger().count_call, caller)
 
     async def count_daily_request(self, caller: V2Caller, metered_class: str) -> None:
         """Add one to `caller`'s daily count of `metered_class`, a class counted per request;

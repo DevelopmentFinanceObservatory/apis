@@ -163,6 +163,99 @@ def test_requests_with_one_key_share_one_call_and_survive_a_cancelled_one() -> N
     assert len(issuer.asked) == 1
 
 
+class _Stuck(Issuer):
+    """A website that holds each call for a key in `stuck` until `release` is set."""
+
+    def __init__(self, *stuck: str) -> None:
+        super().__init__()
+        self.stuck = {key_hash(key) for key in stuck}
+        self.release = threading.Event()
+
+    def introspect(self, key_hash: str) -> KeyedAccount | None:
+        if key_hash in self.stuck:
+            assert self.release.wait(5)
+        return super().introspect(key_hash)
+
+
+async def _late_answer(verifier: ApiKeyVerifier, issuer: _Stuck) -> None:
+    """Let the held calls end and their answers be kept."""
+    issuer.release.set()
+    while verifier._asking:
+        await asyncio.sleep(0.01)
+
+
+def test_a_slow_website_holds_a_request_to_the_deadline_and_its_late_answer_is_kept() -> None:
+    issuer = _Stuck(SITE_KEY)
+    verifier = ApiKeyVerifier((SECRET,), issuer, clock=Clock(), answer_seconds=0.05)
+
+    async def ask() -> KeyedAccount | None:
+        try:
+            async with asyncio.timeout(2):
+                with pytest.raises(IssuerUnavailable):
+                    await verifier.account(SITE_KEY)
+        finally:
+            await _late_answer(verifier, issuer)
+        return await verifier.account(SITE_KEY)
+
+    assert asyncio.run(ask()) == ACCOUNT
+    assert len(issuer.asked) == 1
+
+
+def test_the_deadline_covers_the_wait_for_a_thread() -> None:
+    stuck = [make_key(letter) for letter in "abcdefgh"]
+    issuer = _Stuck(*stuck)
+    verifier = ApiKeyVerifier((SECRET,), issuer, clock=Clock(), answer_seconds=0.05)
+
+    async def ask() -> None:
+        try:
+            async with asyncio.timeout(2):
+                asked = [verifier.account(key) for key in (*stuck, SITE_KEY)]
+                refused = await asyncio.gather(*asked, return_exceptions=True)
+                assert [type(outcome) for outcome in refused] == [IssuerUnavailable] * 9
+                assert issuer.asked == []
+        finally:
+            await _late_answer(verifier, issuer)
+
+    asyncio.run(ask())
+
+
+def test_a_slow_website_keeps_a_confirmed_key_and_is_not_waited_on_again_at_once() -> None:
+    issuer, clock = _Stuck(SITE_KEY), Clock()
+    issuer.release.set()
+    verifier = ApiKeyVerifier((SECRET,), issuer, clock=clock, answer_seconds=0.05)
+    assert _ask(verifier) == ACCOUNT
+    issuer.release.clear()
+    issuer.reply = None
+    clock.now += 60
+
+    async def ask() -> None:
+        try:
+            async with asyncio.timeout(2):
+                assert await verifier.account(SITE_KEY) == ACCOUNT
+            verifier.answer_seconds = 0
+            assert await verifier.account(SITE_KEY) == ACCOUNT
+            verifier.answer_seconds = 0.05
+        finally:
+            await _late_answer(verifier, issuer)
+        # The late answer is the revocation, which takes the confirmed answer's place.
+        assert await verifier.account(SITE_KEY) is None
+
+    asyncio.run(ask())
+
+
+def test_one_keys_failure_does_not_refuse_another() -> None:
+    class Failing(Issuer):
+        def introspect(self, key_hash: str) -> KeyedAccount | None:
+            self.down = key_hash != healthy
+            return super().introspect(key_hash)
+
+    healthy = key_hash(SITE_KEY)
+    verifier = _verifier(Failing())
+    with pytest.raises(IssuerUnavailable):
+        _ask(verifier, make_key("b"))
+    assert _ask(verifier) == ACCOUNT
+
+
 def test_the_answers_kept_are_bounded() -> None:
     issuer = Issuer()
     verifier = ApiKeyVerifier((SECRET,), issuer, clock=Clock(), max_answers=1)
@@ -181,7 +274,13 @@ class _Minter:
         return f"token-for-{audience}"
 
 
-def _issuer(answer: httpx.Response | Exception, sent: list[httpx.Request], **minter: bool):
+def _issuer(
+    answer: httpx.Response | Exception,
+    sent: list[httpx.Request],
+    *,
+    origin: str = "https://site.test",
+    **minter: bool,
+):
     def handle(request: httpx.Request) -> httpx.Response:
         sent.append(request)
         if isinstance(answer, Exception):
@@ -189,7 +288,7 @@ def _issuer(answer: httpx.Response | Exception, sent: list[httpx.Request], **min
         return answer
 
     return HttpKeyIssuer(
-        "https://site.test",
+        origin,
         minter=_Minter(**minter),  # type: ignore[arg-type]  # a double of IdTokenMinter's one method
         transport=httpx.MockTransport(handle),
     )
@@ -202,8 +301,18 @@ def test_the_website_is_asked_with_the_hash_and_this_services_identity() -> None
     assert account == KeyedAccount(key_id="key-1", account="website-user", rate_limit=900)
     (request,) = sent
     assert str(request.url) == f"https://site.test{INTROSPECTION_PATH}"
-    assert request.headers["authorization"] == "Bearer token-for-https://site.test"
+    assert request.headers["x-dfo-service-token"] == "token-for-https://site.test"
+    assert request.headers.keys().isdisjoint({"authorization", "x-serverless-authorization"})
     assert request.read() == b'{"hash":"digest"}'
+
+
+def test_a_cloud_run_website_is_also_sent_the_token_in_the_header_cloud_run_checks() -> None:
+    sent: list[httpx.Request] = []
+    origin = "https://site.a.run.app"
+    _issuer(httpx.Response(200, json={"known": False}), sent, origin=origin).introspect("digest")
+    (request,) = sent
+    assert request.headers["x-dfo-service-token"] == f"token-for-{origin}"
+    assert request.headers["x-serverless-authorization"] == f"Bearer token-for-{origin}"
 
 
 @pytest.mark.parametrize(

@@ -467,6 +467,7 @@ def build_v2_app(
                 store=store,
                 checks=edit_checks,
                 principals=operation_deps.first_party_reads,
+                buckets=cell.buckets,
                 answers=search_answers,
                 allowed_origins=origins,
             ),

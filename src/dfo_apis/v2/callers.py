@@ -36,7 +36,8 @@ service cannot name by address, as v1's analysis share does. A key an upstream n
 `x-dfo-caller` is the upstream's digest, taken as named.
 
 A key's caller is its account, exactly as the account's user token names it, so the two share
-their counts, components and scopes.
+their components, scopes and, unless the account has raised limits, their counts
+(`limits.ledger.class_count_keys`).
 
 A visitor credential that fails its check answers `401` (`access.verify_bearer`), and so does a key
 the website does not know. A request

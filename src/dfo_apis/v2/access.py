@@ -219,17 +219,30 @@ def keys_verified(request: Request) -> bool:
     return hasattr(request.state, API_KEY_STATE)
 
 
+def refuse_failed_key(request: Request) -> None:
+    """Raise the refusal `api_keys.VerifyApiKey` kept for the key sent with `request`, if any.
+
+    Raises:
+        ProblemError: `401 invalid_api_key`, `400 request_invalid`, or `503
+            upstream_unavailable` for a key that could not be checked.
+    """
+    outcome = getattr(request.state, API_KEY_STATE, None)
+    if isinstance(outcome, ProblemError):
+        raise outcome
+
+
 def single_authorization(request: Request) -> list[str]:
-    """The request's `Authorization` values, none or one, once the credential headers every
-    route that reads `Authorization` refuses are ruled out. It verifies nothing.
+    """The request's `Authorization` values, none or one, once the credentials every route that
+    reads `Authorization` refuses are ruled out, a failed API key included. It verifies no
+    visitor token.
 
     Raises:
         ProblemError: `400 request_invalid` for a repeated `Authorization`, with `parameter`
-            naming the header, and what `read_key` raises. Where this service does not
+            naming the header, and what `refuse_failed_key` raises. Where this service does not
             verify keys itself, any `X-API-Key` header answers `400 request_invalid`.
     """
     if keys_verified(request):
-        read_key(request)
+        refuse_failed_key(request)
     elif request.headers.getlist("x-api-key"):
         raise ProblemError(
             "request_invalid",
@@ -250,8 +263,8 @@ def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) ->
     (`api_keys.presented_key`).
 
     Raises:
-        ProblemError: `400 request_invalid` from `single_authorization`; `401` for a
-            credential that is unsupported or invalid.
+        ProblemError: what `single_authorization` raises, and `401` for a credential that is
+            unsupported or invalid.
     """
     authorization = single_authorization(request)
     if not authorization:
