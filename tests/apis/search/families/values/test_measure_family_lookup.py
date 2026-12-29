@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
@@ -13,6 +15,7 @@ from dfo_apis.search.families.values.measure_families import (
     measure_family_partitions,
     partition_for_values,
 )
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from tests.apis.search.support._index_slots import crs_flow_slot_keys, index_slot_keys, query_for
 
@@ -177,3 +180,30 @@ def test_a_crs_shape_reads_every_crs_row_of_its_measure_siblings(
     assert [row.dcid for row in rows] == expected
     assert tested
     assert len(tested) == len(set(tested))
+
+
+def test_a_row_declaring_other_roles_is_left_out_beside_rows_of_its_five_tuple(monkeypatch):
+    """Every second row declares its first role alone, which the shape does not admit."""
+    index = get_index()
+    shape = replace(_crs_shape(), declared_roles=("financingProvider", "financingRecipient"))
+    query = query_for(shape, {})
+    axes = get_measure_index().axes
+    whole = [row.dcid for row in measure_families._measure_family_rows(shape, index, axes, query)]
+    one_role: set[str] = set()
+    read = CodeIndex.filter
+
+    def filtered(self, constraints):
+        rows = list(read(self, constraints))
+        one_role.update(row.dcid for row in rows[1::2])
+        return [
+            replace(row, observation_properties=row.observation_properties[:1])
+            if row.dcid in one_role
+            else row
+            for row in rows
+        ]
+
+    monkeypatch.setattr(CodeIndex, "filter", filtered)
+    rows = measure_families._measure_family_rows(shape, index, axes, query)
+
+    assert one_role.intersection(whole)
+    assert [row.dcid for row in rows] == [dcid for dcid in whole if dcid not in one_role]
