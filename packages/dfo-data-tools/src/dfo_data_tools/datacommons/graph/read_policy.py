@@ -48,7 +48,7 @@ def watching_read() -> bool:
     return _finished.get() is not None
 
 
-def _definitive(exc: BaseException) -> bool:
+def is_definitive(exc: BaseException) -> bool:
     """Only transport and transient HTTP failures can benefit from waiting for a peer."""
     if not isinstance(exc, GraphReadError):
         # Includes a front-door refusal, byte cap or unexpected defect.
@@ -168,7 +168,7 @@ class ReadPolicy(BaseSettings):
                 for result in ready:
                     pending.remove(result)
                     exc = result.exception()
-                    if exc is not None and _definitive(exc):
+                    if exc is not None and is_definitive(exc):
                         return result.result()
                 for result in ready:
                     if result.exception() is None:

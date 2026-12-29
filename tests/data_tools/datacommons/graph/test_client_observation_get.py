@@ -820,9 +820,67 @@ def test_a_refused_part_fails_the_dated_read_before_the_others_answer():
     assert (failed.value.upstream_status, took < 4) == (400, True)
 
 
+def _until_every_request_is_free() -> None:
+    """A failed read leaves its other parts running, and each holds a request until it ends."""
+    until = time.monotonic() + 5
+    while observations._free_requests._count < 16 and time.monotonic() < until:
+        time.sleep(0.01)
+    assert observations._free_requests._count == 16
+
+
+@pytest.mark.parametrize("faults", [1, 2], ids=["passing", "lasting"])
+def test_a_part_that_fails_is_read_once_more(faults: int):
+    sent: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        entities = payload["entity"]["dcids"]
+        sent.append(entities[0])
+        if entities[0] == "place/500" and sent.count("place/500") <= faults:
+            raise httpx.RemoteProtocolError("the server closed the connection")
+        return httpx.Response(200, json=_answer(["A"], entities, payload["select"]))
+
+    client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler), max_attempts=1)
+    places = [f"place/{n}" for n in range(2_000)]
+
+    if faults == 2:
+        with pytest.raises(GraphReadError):
+            client.observation_facets_batch(["A"], places, needs_dates=True)
+    else:
+        read = client.observation_facets_batch(["A"], places, needs_dates=True)
+        assert list(read["A"]) == places
+    _until_every_request_is_free()
+    assert Counter(sent) == {"place/0": 1, "place/500": 2, "place/1000": 1, "place/1500": 1}
+
+
+def test_a_part_that_cannot_start_gives_back_its_requests(monkeypatch):
+    _until_every_request_is_free()
+    started = iter([True, False])
+    submit = observations.submit_with_context
+
+    def failing(*args):
+        if not next(started):
+            raise RuntimeError("can't start new thread")
+        return submit(*args)
+
+    monkeypatch.setattr(observations, "submit_with_context", failing)
+    client = GraphClient(
+        base_url=_BASE_URL,
+        transport=httpx.MockTransport(lambda _request: httpx.Response(400)),
+    )
+
+    with pytest.raises(RuntimeError):
+        client.observation_facets_batch(
+            ["A"], [f"place/{n}" for n in range(2_000)], needs_dates=True
+        )
+
+    _until_every_request_is_free()
+
+
 def test_a_read_goes_whole_while_sixteen_requests_of_cut_reads_are_in_flight():
     """Four cut reads take every free request. The next read is one request, sent at once, and is
     cut again when the four have ended, one of them by a failure."""
+    _until_every_request_is_free()
     lock = threading.Lock()
     sizes: list[int] = []
     full, release = threading.Event(), threading.Event()
@@ -855,9 +913,6 @@ def test_a_read_goes_whole_while_sixteen_requests_of_cut_reads_are_in_flight():
         assert isinstance(filling.pop().exception(), GraphReadError)
         assert all(len(each.result()["A"]) == 2_000 for each in filling)
 
-    # The refused read left its other parts running.
-    until = time.monotonic() + 5
-    while observations._free_requests._count < 16 and time.monotonic() < until:
-        time.sleep(0.01)
+    _until_every_request_is_free()
     read("later")
     assert sizes[17:] == [500] * 4

@@ -11,6 +11,8 @@ from typing import Final
 import cachetools
 import httpx
 
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.read_policy import is_definitive
 from dfo_data_tools.datacommons.graph.reads.caches import CacheCounters, stamped_cache
 from dfo_data_tools.datacommons.graph.request_facets import request_facets
 from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused, GraphTransport
@@ -49,10 +51,9 @@ class _FreeRequests:
             self._count -= count
             return True
 
-    def give_back(self, _ended: Future[dict]) -> None:
-        """Give back the one of a request that ended."""
+    def give_back(self, count: int) -> None:
         with self._lock:
-            self._count += 1
+            self._count += count
 
 
 _free_requests: Final = _FreeRequests(_DATED_REQUESTS)
@@ -295,8 +296,10 @@ class ObservationReads:
         self, read: Callable[[Sequence[str]], dict], parts: Sequence[Sequence[str]]
     ) -> dict:
         """The body `read` gives for the entities of `parts`, from one request a part, run side by
-        side. The caller took a free request for each, and each gives its own back as it ends.
-        Each follows `read`'s absolute deadline. The first part to fail fails the read at once,
+        side. The caller took a free request for each, and each is given back as its part ends.
+        Each follows `read`'s absolute deadline. A part that fails is read once more unless the
+        failure is definitive, since one passing fault in four requests would fail the read more
+        often than one in a single request. The first part to fail then fails the read at once,
         and the parts still running are left to finish unread.
 
         The mixer states every block per variable and entity, so the parts' `byEntity` entries
@@ -304,9 +307,22 @@ class ObservationReads:
         provenance out of its hash, so two provenances can share one, and a reply names one of
         them for all its entities. Here the first part that has the id names it.
         """
-        reads = [submit_with_context(_DATED_PARTS, read, part) for part in parts]
-        for each in reads:
-            each.add_done_callback(_free_requests.give_back)
+
+        def read_part(part: Sequence[str]) -> dict:
+            try:
+                return read(part)
+            except GraphReadError as exc:
+                if is_definitive(exc):
+                    raise
+                return read(part)
+
+        reads: list[Future[dict]] = []
+        try:
+            for part in parts:
+                reads.append(submit_with_context(_DATED_PARTS, read_part, part))
+                reads[-1].add_done_callback(lambda _ended: _free_requests.give_back(1))
+        finally:
+            _free_requests.give_back(len(parts) - len(reads))
         for done in as_completed(reads):
             done.result()
         return _merge_parts([each.result() for each in reads])
