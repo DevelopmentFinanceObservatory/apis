@@ -793,31 +793,47 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
   --wait --args=admin,migrate-pins
 ```
 
-Then run the second command again. It writes nothing for a pin it kept before, so `migrated` is 0 and `already_migrated` counts them all. A later run also keeps the pins that v1 made in between, so run it once more after Presentation has stopped writing v1 pins and before the second pass of `admin backfill-cited-frames`. A version it keeps has no named files, and `/v2` answers its JSON, Parquet and Excel files with `503` until [`admin write-names`](#files-with-the-names) has run, so run that after the last of these commands.
+Then run the second command again. It writes nothing for a pin it kept before, so `migrated` is 0 and `already_migrated` counts them all. A later run also keeps the pins that v1 made in between. Run it again at three points, each time followed by [`admin write-names`](#files-with-the-names):
+
+1. Just before the second pass of `admin backfill-cited-frames`.
+1. After the website's switches to `/v2` are on, since Presentation writes v1 pins until then.
+1. Last, before `/api` is removed.
+
+A version that the command writes itself has no named files, and `/v2` answers its JSON, Parquet and Excel files with `503` until `admin write-names` has run.
 
 The `datasets_pins_migrated` line has `found`, `completed`, `left` and a count for each outcome. Each pin left has a `datasets_pin_unmigrated` line with its `subject_id`, `content_version`, `outcome` and `detail`:
 
 | Outcome | What it means | What to do |
 | --- | --- | --- |
-| `revoked`, `withdrawn`, `holder_gone` | The version was taken down, or nobody holds the pin | Nothing. These do not fail the run |
-| `dataset_unmapped` | The old dataset id has no version 2 dataset | Read why `admin load-id-map` left the id out. An id made after the snapshot is not in it: collect a new snapshot, run the rehearsal again and load its report, then run this command again. If the id is to stay behind, accept it |
+| `revoked`, `holder_gone` | The version was taken down, or nobody holds the pin | Nothing. It does not fail the run |
+| `withdrawn` | The `/v2` version of the same rows was taken down | Nothing. It does not fail the run. A real run writes the old pair's map row and revokes the pair on v1 too |
+| `dataset_unmapped` | The old dataset id has no version 2 dataset | Read why `admin load-id-map` left the id out. An id made after the snapshot is not in it: collect a new snapshot, run the rehearsal again with `--ops-outcomes` naming the `prove-ops` report, as [Identity map](#identity-map) describes, and load the new report. Then run this command again. If the id is to stay behind, accept it |
 | `derived_frame` | The pin is of an analysis, `ops_...`, which `admin prove-ops` maps and this command does not keep | Accept it |
 | `derived_rendering` | The pin is of a grouped version, or of one without party totals. The id map has no place for either | Accept it |
-| `dataset_blocked` | The dataset has or had a [takedown block](takedown.md#import-an-old-table-of-a-blocked-dataset) | Compare the rows with the withdrawn ones. If they have a withdrawn figure, take the pinned version down with [`admin takedown`](takedown.md), which leaves nothing to keep. That sets a block again on a dataset whose block was lifted, so give `--source-corrected` when the source is right, or lift the block afterwards. If they have none, take the pin with `--accept-blocked` |
-| `frame1_only` | The pinned bucket has the version in an older format alone | Run `backfill-frame1`, then this command again |
+| `dataset_blocked` | The dataset, or one with the same content, has or had a [takedown block](takedown.md#import-an-old-table-of-a-blocked-dataset) | Compare the rows with the withdrawn ones. If they have a withdrawn figure, take the pinned version down with [`admin takedown`](takedown.md), which leaves nothing to keep. That sets a block again on a dataset whose block was lifted, so give `--source-corrected` when the source is right, or lift the block afterwards. If they have none, take the pin with `--accept-blocked`, naming it by the `subject_id` and `content_version` of its line |
+| `frame1_only` | The pinned bucket has the version in an older format alone | Run [`backfill-frame1`](#frame1-conversion-before-the-decode-cap), then this command again. If the pin stays, treat it as `objects_missing` |
 | `keep_in_flight` | Another run is copying the same version | Run the command again |
-| `objects_missing`, `rows_unproven` | The pinned rows are gone, or do not give the old version's id | Run `admin backfill-cited-frames` with `--dry-run`, which can keep the version from `ai`'s copy. Stop only if its line for the pair has one of these codes too, and find out what happened to the version. No option of this command accepts them |
+| `objects_missing`, `rows_unproven` | The pinned rows are gone, or do not give the old version's id | Run [`admin backfill-cited-frames`](#cited-frames) with `--dry-run` and the inputs that section gives, and read `action` on the pair's `datasets_cited_frame_skipped` line. `backfilled` means that the real run keeps the version from `ai`'s copy. For any other action, stop and find out what happened to the version. No option of this command accepts either outcome |
 | `no_manifest_facts` | There is no record of what the pinned rows are | Stop, and find out what happened to the version. The backfill refuses it as well, and no option accepts it |
-| `mapping_conflict`, `keep_failed`, `error` | The old pair already stands for another version, or the copy or the write failed | Read the line and the traceback above it. A rerun takes the pin again |
+| `mapping_conflict` | The old pair already stands for another version | Stop, and find out which of the two versions is right. A rerun gives the same answer |
+| `keep_failed`, `error` | The copy or the write failed | Read the line, and for `error` the traceback above it. A rerun takes the pin again |
 
-`--accept-shortfall` takes `dataset_unmapped`, `derived_frame` and `derived_rendering`, once for each. It accepts every pin under that outcome, so read the lines of the dry run first. It moves nothing: the pinned version stays readable on `/api` alone, until `/api` is removed.
+A pin that the backfill kept from `ai`'s copy stays `objects_missing` or `rows_unproven` in each later run of this command, which then exits 1. `admin cited-frames-gate` confirms such a pin: it passes the pair as `kept`. Go on when every other pin is kept, out of scope or accepted.
 
-The command exits 0 only when each pin is kept, out of scope or accepted. It also exits 1 in four cases that no option accepts:
+`--accept-shortfall` takes `dataset_unmapped`, `derived_frame` and `derived_rendering`, once for each. It accepts every pin under that outcome, so read the lines of the dry run first. It moves nothing: the pinned version stays readable on `/api` alone, until `/api` is removed. No run remembers an accepted outcome or pin, so give the same options on every run. A reason with a comma in it needs another separator for `--args`, here `;`:
 
-- `no_pins`: it read no live pin.
+```sh
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" --wait \
+  "--args=^;^admin;migrate-pins;--accept-shortfall=derived_frame;--accept-blocked=spec_a@cv_b=rows compared, none withdrawn"
+```
+
+The command exits 0 only when each pin is kept, out of scope or accepted. It also exits 1 in these cases, which no option accepts:
+
+- `no_pins`: it read no live pin. In an environment whose v1 made pins, check that the job reads the right databases. In one with none, there is nothing to migrate.
 - `id_map_empty`: a pin is `dataset_unmapped` and the id map is empty, so `admin load-id-map` has not run.
 - `nothing_proven`: it kept no pin, and an accepted outcome covers one.
 - `graph_release_unavailable`: it could not open the served graph release.
+- `datasets_maintenance_failed` with an `error`: a setting could not be read, or the run stopped before its count.
 
 ### Definition rows stored in another form
 
@@ -1122,7 +1138,7 @@ gcloud logging read "resource.type=\"cloud_run_job\" AND resource.labels.job_nam
 
 The plan rewrite's dry run and `--apply`, the price key rewrite, the legacy plan retire and the conversion restore's `--apply` write conversations, and none of them runs from the close until the gate exits 0.
 
-Then run the second pass: `export_pass`, then the block below. It runs the backfill and then the gate on the new export, with any `--accept` and `--accept-shortfall` flags on both, only when the export is not the first pass's and its header's `generated_at` is later than `CLOSED_AT`. Otherwise it stops: the frames cited between the two exports would be missing.
+Run [`admin migrate-pins`](#pinned-versions) again, so that the pins v1 made since the first pass are kept; its `admin write-names` can wait until `ai` is open. Then run the second pass: `export_pass`, then the block below. It runs the backfill and then the gate on the new export, with any `--accept` and `--accept-shortfall` flags on both, only when the export is not the first pass's and its header's `generated_at` is later than `CLOSED_AT`. Otherwise it stops: the frames cited between the two exports would be missing.
 
 ```sh
 GENERATED_AT=$(gcloud storage cat "$EXPORT" | head -1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["generated_at"])')

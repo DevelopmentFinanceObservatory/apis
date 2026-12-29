@@ -1199,7 +1199,7 @@ def migrate_pins_command(
     accept_blocked: Sequence[tuple[str, str, str]] | None = None,
 ) -> int:
     """Run `migrate_pins` over the runtime store, the pinned bucket and Presentation's
-    components, once, when Presentation switches to v2 ids. The whole run reads the one graph
+    components, when Presentation switches to v2 ids. The whole run reads the one graph
     release the process serves when it starts (`served_release.bind_served_release`). Writes one
     `datasets_pin_unmigrated` `WARNING` line per skipped pin with its outcome and evidence, and for a
     `dataset_blocked` one the dataset and every block of it, the lines of `accept_blocked`
