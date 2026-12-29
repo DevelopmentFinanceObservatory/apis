@@ -11,6 +11,7 @@ from dfo_data_tools.datacommons.graph.errors import CapErrorFactory, ReadErrorFa
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
     UN_OBSERVATION_GET_URL_BUDGET_BYTES,
+    UN_TYPE_ARC_CHUNK_SIZE,
     UnAvailabilityClient,
     UnGeneration,
 )
@@ -147,6 +148,7 @@ def build_graph_client(
             un_system=True,
             generation=UnGeneration(),
             observation_get_url_budget_bytes=un_observation_get_url_budget_bytes,
+            type_arc_chunk_size=UN_TYPE_ARC_CHUNK_SIZE,
             duplicate_lone_node_reads=un_duplicate_lone_node_reads,
             **options,
         )

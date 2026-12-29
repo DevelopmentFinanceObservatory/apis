@@ -136,8 +136,8 @@ from search.engine.region.refs import (
     _ref_or_miss,
     _refs_present,
     _where_slot_refs,
-    labels_beside_types,
     provenance_labels,
+    side_by_side,
 )
 from search.engine.region.scope import scope_unsettled
 from search.engine.spec_build import (
@@ -744,7 +744,7 @@ def _ground_answer_lookup(
     # the label read.
     entity_dcids = list(dict.fromkeys(dcid for dcid, _role in resolved_role_bindings))
     if entity_dcids:
-        labels, entity_types = labels_beside_types(
+        labels, entity_types = side_by_side(
             read_labels, lambda: graph.node_types_batch(entity_dcids)
         )
     else:

@@ -15,7 +15,7 @@ from dfo_apis.search.models.terms.entity import ResolvedEntity
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.retrieval.plans.coverage import scope_members
 from dfo_data_tools.materialise.reads.place_scope import scope_places
-from search.engine.region.refs import labels_beside_types
+from search.engine.region.refs import side_by_side
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -105,14 +105,14 @@ def stated_scope_members(mat_result: Materialised, plan: ReadPlan | None) -> lis
 def fetch_scope_members(
     member_dcids: list[str], *, graph: EngineGraphClient
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Fetch labels and first types in two batches, side by side (`labels_beside_types`).
+    """Fetch labels and first types in two batches, side by side (`side_by_side`).
     Empty input does not make any graph calls.
 
     Callers pass the union of all specs' member dcids once per response.
     """
     if not member_dcids:
         return {}, {}
-    labels, types = labels_beside_types(
+    labels, types = side_by_side(
         lambda: graph.node_labels_batch(member_dcids),
         lambda: graph.node_types_batch(member_dcids),
     )
