@@ -582,6 +582,17 @@ def test_members_alike_are_filtered_together_and_keep_their_own_rows(
         assert any(share for _index, _served, share in batched) == (bool(cells) and not latest)
 
 
+@pytest.mark.parametrize("owners", [[0] * 900 + [1] * 100, [0, 1] * 500], ids=["sorted", "mixed"])
+def test_a_member_holds_the_memory_of_its_own_rows_alone(owners: list[int]):
+    """A member's rows outlive the batch until the member is built, so they keep no other's."""
+    rows = pa.record_batch({"value": pa.array(range(len(owners)), pa.float64())})
+    split = generation_module._rows_by_member(rows, pa.array(owners, pa.int64()), members=[0, 1])
+    for member, own in split.items():
+        assert own.num_rows == owners.count(member)
+        # Arrow pads a buffer to 64 bytes and can add a bitmap of the nulls, a bit a row.
+        assert own.get_total_buffer_size() <= own.num_rows * 9 + 128
+
+
 def test_a_batch_error_that_is_no_refusal_is_raised_unmasked(monkeypatch):
     """Only a refusal sends a batch to member-by-member masking. Any other error of the
     batch-wide masks is raised as it is."""

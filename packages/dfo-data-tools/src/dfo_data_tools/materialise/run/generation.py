@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Literal
 
 import pyarrow as pa
 import pyarrow.compute as pc
-from dfo_frame_grammar import array_kernel, scalar_kernel
+from dfo_frame_grammar import array_kernel
 
 from dfo_analysis_engine.run.anchor import SharedYear
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -1591,12 +1591,11 @@ def _rows_by_member(
     mask: pa.BooleanArray | None = None,
 ) -> dict[int, pa.RecordBatch]:
     """Each of `members`' rows that `mask` keeps, every row with no mask, in the order `rows`
-    has them. `owners` names each row's member."""
+    has them. `owners` names each row's member. Each member has its own copy, so its memory is
+    free once it is built and does not wait for the other members."""
     if mask is not None:
         rows, owners = rows.filter(mask), owners.filter(mask)
-    later, earlier = owners.slice(1), owners.slice(0, max(len(owners) - 1, 0))
-    if scalar_kernel("any", array_kernel("less", later, earlier)).as_py():
-        rows = rows.take(array_kernel("array_sort_indices", owners))
+    by_member = array_kernel("array_sort_indices", owners)
     counted = array_kernel("value_counts", owners)
     assert isinstance(counted, pa.StructArray)
     counts = dict(
@@ -1606,7 +1605,7 @@ def _rows_by_member(
     start = 0
     for member in sorted(members):
         count = counts.get(member) or 0
-        kept[member] = rows.slice(start, count)
+        kept[member] = rows.take(by_member.slice(start, count))
         start += count
     return kept
 
