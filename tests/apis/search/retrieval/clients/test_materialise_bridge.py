@@ -423,7 +423,8 @@ class TestFacetProbeSemaphore:
         assert max_in_flight == cap
 
     def test_each_request_of_a_large_dated_probe_holds_a_permit(self, monkeypatch):
-        """The probe goes through the client that cuts a large dated read into requests."""
+        """The probe goes through the client that cuts a large dated read into requests. Each
+        reply names another source for the one facet id, which keeps one of them per variable."""
         cap = 2
         monkeypatch.setattr(
             materialise_bridge, "FACET_PROBE_SEMAPHORE", threading.BoundedSemaphore(cap)
@@ -431,6 +432,7 @@ class TestFacetProbeSemaphore:
         places = [f"place/{n}" for n in range(2_647)]
         lock = threading.Lock()
         in_flight = peak = 0
+        replies: list[str] = []
         never_set = threading.Event()
 
         def answer(request: httpx.Request) -> httpx.Response:
@@ -442,6 +444,8 @@ class TestFacetProbeSemaphore:
             never_set.wait(timeout=0.1)
             with lock:
                 in_flight -= 1
+                replies.append(f"source/{len(replies)}")
+                source = replies[-1]
             block = {"facetId": "f", "obsCount": 1, "observations": [{"date": "2020", "value": 1}]}
             by_entity = {place: {"orderedFacets": [block]} for place in asked["entity"]["dcids"]}
             variables = asked["variable"]["dcids"]
@@ -449,7 +453,7 @@ class TestFacetProbeSemaphore:
                 200,
                 json={
                     "byVariable": {each: {"byEntity": by_entity} for each in variables},
-                    "facets": {"f": {"provenanceId": "p"}},
+                    "facets": {"f": {"provenanceId": source}},
                 },
             )
 
@@ -464,6 +468,9 @@ class TestFacetProbeSemaphore:
         assert list(found) == ["sv/A", "sv/B"]
         assert all(list(by_entity) == places for by_entity in found.values())
         assert all(facets[0].dates == ("2020",) for facets in found["sv/B"].values())
+        for by_entity in found.values():
+            (named,) = {facet.provenance_id for (facet,) in by_entity.values()}
+            assert named in replies
 
     def test_exhausted_semaphore_raises_graph_infra_error_past_timeout(
         self, monkeypatch, search_settings

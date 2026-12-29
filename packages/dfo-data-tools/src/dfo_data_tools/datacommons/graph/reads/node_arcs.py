@@ -702,7 +702,8 @@ class NodeArcReads:
 
         The mixer caps rows globally and paginates with top-level `nextToken`. Pages merge by dcid
         and property. Repeated tokens or a token beyond `NODE_ARCS_MANY_MAX_PAGES` raise the read
-        error. Initial reads use `node_arc_chunk_size`, or `type_arc_chunk_size` for `typeOf`
+        error, except that a continued read of `typeOf` alone for more than `node_arc_chunk_size`
+        dcids is read again in halves (`_post_node_arcs`). Initial reads use `node_arc_chunk_size`, or `type_arc_chunk_size` for `typeOf`
         alone, with `node_arc_call_concurrency` and `node_arc_many_total_concurrency`.
 
         An empty result from a multi-dcid batch is read again alone (a probe). With

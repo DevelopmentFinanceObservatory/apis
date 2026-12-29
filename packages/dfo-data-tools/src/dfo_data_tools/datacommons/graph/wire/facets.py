@@ -212,6 +212,20 @@ def build_facet(raw: dict, top_facets_map: dict, *, with_dates: bool) -> Facet:
     )
 
 
+def described_as(facet: Facet, first: Facet) -> Facet:
+    """`facet` with the metadata of `first`, a facet of the same id from another reply. A reply
+    describes an id once for all its entities, and two replies can describe one differently, since
+    the id leaves the provenance out of its hash."""
+    return replace(
+        facet,
+        provenance_id=first.provenance_id,
+        measurement_method=first.measurement_method,
+        unit=first.unit,
+        scaling_factor=first.scaling_factor,
+        observation_period=first.observation_period,
+    )
+
+
 def _merge_facets_by_id(facets: list[Facet]) -> list[Facet]:
     """Merge blocks by `facet_id` in first-seen order, summing counts, widening date bounds and
     concatenating dated observations. Keep id-less blocks separate.

@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -29,6 +29,7 @@ from dfo_data_tools.datacommons.graph.errors import (
 from dfo_data_tools.datacommons.graph.reads.observations import DATED_PART_ENTITIES
 from dfo_data_tools.datacommons.graph.wire.facets import (
     Facet,
+    described_as,
 )
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
@@ -101,6 +102,25 @@ attribute because ``BoundedSemaphore`` has no resize method.
 """
 
 
+def _join_part(
+    joined: dict[str, dict[str, list[Facet]]],
+    first_of: dict[tuple[str, str], Facet],
+    part: Mapping[str, Mapping[str, list[Facet]]],
+) -> None:
+    """Add the entities of `part` to `joined`. `first_of` holds the first facet read of each
+    statistical variable and facet id, whose metadata every later one takes, as one reply for all
+    the entities gives them (`described_as`)."""
+    for stat_var, by_entity in part.items():
+        entities = joined.setdefault(stat_var, {})
+        for entity, facets in by_entity.items():
+            entities[entity] = [
+                facet
+                if facet.facet_id is None
+                else described_as(facet, first_of.setdefault((stat_var, facet.facet_id), facet))
+                for facet in facets
+            ]
+
+
 def observation_facets_via_materialise(
     *,
     stat_vars: Sequence[str],
@@ -115,7 +135,8 @@ def observation_facets_via_materialise(
     Empty axes return ``{}``. The reader has no pair cap, so statistical variables are
     chunked by ``max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(entities))``. Under
     ``needs_dates`` the entities are cut at ``DATED_PART_ENTITIES`` first: the reader sends a
-    larger dated read as several requests, and each POST here takes its own permit.
+    larger dated read as several requests, and each POST here takes its own permit. A facet id
+    keeps the metadata its first part gives it for a statistical variable (`_join_part`).
     Chunks submit concurrently. Results are consumed in submission order, and
     the first failure in that order wins. Each POST has the shared semaphore
     for its duration.
@@ -175,13 +196,13 @@ def observation_facets_via_materialise(
             by_stat_var = _fetch_chunk(*chunks[0])
         else:
             by_stat_var = {}
+            first_of: dict[tuple[str, str], Facet] = {}
             max_workers = min(len(chunks), config.settings().facet_probe_total_concurrency)
             pool = ThreadPoolExecutor(max_workers=max_workers)
             try:
                 futures = [submit_with_context(pool, _fetch_chunk, *chunk) for chunk in chunks]
                 for future in futures:
-                    for stat_var, by_entity in future.result().items():
-                        by_stat_var.setdefault(stat_var, {}).update(by_entity)
+                    _join_part(by_stat_var, first_of, future.result())
             finally:
                 # Cancel queued POSTs after failure. Wait for running POSTs to finish.
                 pool.shutdown(wait=True, cancel_futures=True)
