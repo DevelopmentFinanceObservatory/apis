@@ -1249,7 +1249,7 @@ def _slow_enqueue(
     enqueue = tasks.enqueue
 
     def slowed(**kwargs):
-        timeout = kwargs.get("timeout", seconds)
+        timeout = kwargs.get("timeout", ENQUEUE_TIMEOUT_SECONDS)
         slow.timeouts.append(timeout)
         slow.running += 1
         try:
@@ -1268,7 +1268,7 @@ def test_a_job_read_whose_recovery_outlasts_the_wait_answers_after_it_with_no_wa
     store, tmp_path, monkeypatch: pytest.MonkeyPatch
 ):
     """The job's task create was lost, so the read recovers it, and the create takes 1.3 s:
-    the recovery runs once under the full Cloud Tasks budget and has ended when the route
+    the recovery runs once under the full enqueue timeout and has ended when the route
     answers, which, past the wait, claims none."""
     rig = _rig(store, tmp_path, sync_budget_rows=1)
     job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
@@ -1289,9 +1289,8 @@ def test_a_job_read_whose_recovery_outlasts_the_wait_answers_after_it_with_no_wa
     assert read.json()["status"] == "queued"
     assert "preference-applied" not in read.headers
     assert running == 0
-    # One create, given what is left of the recovery's Cloud Tasks budget, well past the wait.
-    [timeout] = slow.timeouts
-    assert ENQUEUE_TIMEOUT_SECONDS - 1 < timeout <= ENQUEUE_TIMEOUT_SECONDS
+    # One create, given the client's own timeout, well past the wait.
+    assert slow.timeouts == [ENQUEUE_TIMEOUT_SECONDS]
     # The route 8 dispatch, then the recovery's create of the same submission.
     assert enqueued == [(job["id"], 0), (job["id"], 0)]
 
