@@ -20,7 +20,6 @@ import pytest
 import dfo_apis.presentation.shares.operations as share_operations
 import dfo_apis.presentation.shares.slot_pass as slot_pass
 from dfo_apis.app import DatasetsLink
-from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
 from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
@@ -636,7 +635,7 @@ def test_a_rollback_past_1008_waits_for_every_live_pass_job(world, monkeypatch):
 
 @dataclass
 class _Calls:
-    """The share store and newest-data calls one read made, in order."""
+    """The share store calls one read made, in order."""
 
     names: list[str] = field(default_factory=list)
 
@@ -648,9 +647,6 @@ class _Calls:
             return real(*args, **kwargs)
 
         monkeypatch.setattr(target, name, recorded)
-
-
-_RECORDED = ("claim_slot_check", "record_slot_check", "record_served", "slot_check")
 
 
 @pytest.fixture
@@ -749,25 +745,6 @@ def _insert_version(store: LiveDatasetStore, *, dataset_id: str, version_id: str
         )
 
 
-def _read_calls(door: ShareOperations, monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], tuple]:
-    """A live share's slot data read twice and its card read once, with the calls they made,
-    and what the last data read stated."""
-    deps = door.deps
-    door.newest.asked.clear()
-    calls = _Calls()
-    for name in _RECORDED:
-        calls.wrap(monkeypatch, deps.share_store, name)
-    share = door.share(door.card(), latest=True)
-    door.newest.answer = MOVED
-    door.data(share["id"])
-    door.later(minutes=20)
-    assert door.slot_card(share["id"]).status_code == 200
-    last = door.data(share["id"])
-    assert last.status_code == 200
-    calls.names.extend(["newest"] * len(door.newest.asked))
-    return calls.names, stated(last)
-
-
 def test_a_v2_slot_with_the_setting_on_serves_its_stored_check_and_writes_nothing(
     reads, setting, monkeypatch
 ):
@@ -776,9 +753,7 @@ def test_a_v2_slot_with_the_setting_on_serves_its_stored_check_and_writes_nothin
     share = reads.share(reads.card(), latest=True)
     card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
     calls = _Calls()
-    for name in ("claim_slot_check", "record_slot_check", "record_served"):
-        calls.wrap(monkeypatch, deps.share_store, name)
-    reads.newest.answer = MOVED
+    calls.wrap(monkeypatch, deps.share_store, "record_served")
 
     pending = reads.data(share["id"])
     deps.share_store.set_slot_check(
@@ -799,7 +774,6 @@ def test_a_v2_slot_with_the_setting_on_serves_its_stored_check_and_writes_nothin
     assert stated(moved) == ("current", MOVED.content_version, "live")
     assert moved_card.json()["frame"]["content_version"] == MOVED.content_version
     assert calls.names == []
-    assert reads.newest.asked == []
 
 
 @pytest.mark.parametrize(
@@ -807,21 +781,37 @@ def test_a_v2_slot_with_the_setting_on_serves_its_stored_check_and_writes_nothin
     [(False, True), (True, False)],
     ids=["v1-frame-setting-on", "v2-frame-setting-off"],
 )
-def test_a_live_slot_the_pass_does_not_keep_reads_as_it_does_with_the_setting_off(
+def test_a_live_slot_the_pass_does_not_keep_serves_its_last_frame_as_stale(
     reads, monkeypatch, v2_frame, on
 ):
-    monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS", raising=False)
-    monkeypatch.setenv("DFO_V2_KEEPING", "1")
-    baseline = _read_calls(reads, monkeypatch)
-    monkeypatch.undo()
+    """Nothing moves such a slot. It serves its card's frame, or the frame of the last check
+    stored for it, states it stale, and a read starts no check."""
     deps = reads.deps
-    if v2_frame:
-        _insert_version(deps.slot_pass.keeping.store, dataset_id=_DATASET, version_id=_O)
+    store = deps.slot_pass.keeping.store
     monkeypatch.setenv("DFO_V2_KEEPING", "1")
     if on:
         monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    else:
+        monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS", raising=False)
+    if v2_frame:
+        _insert_version(store, dataset_id=_DATASET, version_id=_O)
+    share = reads.share(reads.card(), latest=True)
+    card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
 
-    assert _read_calls(reads, monkeypatch) == baseline
+    assert stated(reads.data(share["id"])) == ("stale", _O, "live")
+    checked = SlotCheck(
+        frame=MOVED, freshness="current", checked_at=reads.clock(), next_check_at=reads.clock()
+    )
+    deps.share_store.set_slot_check(
+        share_id=share["id"], slot=1, card=card, check=checked, read=None
+    )
+    reads.later(minutes=20)
+
+    assert stated(reads.data(share["id"])) == ("stale", MOVED.content_version, "live")
+    assert reads.slot_card(share["id"]).status_code == 200
+    assert deps.share_store.slot_check(share_id=share["id"], slot=1, card=card) == checked
+    with store.transaction() as tx:
+        assert tx.fetch_all("SELECT id FROM datasets.operation") == []
 
 
 def _age_holds(world: World) -> None:
@@ -1265,7 +1255,7 @@ def test_a_share_on_a_card_older_than_the_head_has_its_pass_job_dispatched_by_th
         ),
         task_client=tasks,
     )
-    link = DatasetsLink(cell=DepsCell(cast("Deps", datasets)), running_analyses=RunningAnalyses())
+    link = DatasetsLink(cell=DepsCell(cast("Deps", datasets)))
 
     def refused(job: Job) -> object:
         raise RuntimeError("no task client")

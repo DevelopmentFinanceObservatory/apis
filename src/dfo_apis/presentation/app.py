@@ -27,7 +27,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Generator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
-from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 
@@ -36,9 +35,6 @@ from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.serving.operations.jobs import Job
-
-if TYPE_CHECKING:
-    from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.store.revisions import FrameCheck
 from dfo_apis.presentation.store.shares import ShareStore
 from dfo_apis.presentation.version import compute_presentation_capability_version
@@ -87,7 +83,6 @@ def presentation_surface(
     allowances: SharedAllowanceLedger | None = None,
     caller_settings: CallerSettings | None = None,
     principals: Principals | None = None,
-    newest_frames: NewestFrames | None = None,
     dispatch_pass: Callable[[Job], object] | None = None,
     dataset_store: DatasetStore | None = None,
     check_frame: FrameCheck | None = None,
@@ -111,11 +106,7 @@ def presentation_surface(
     (`DatasetsBuildSettings`' by default). The share import route admits the caller
     `principals` grants `share_import`, and with no `principals` refuses every caller. The
     shares door mounts with a share store given or with no `revision_store` given, and builds
-    whichever of the three is left out. `newest_frames` answers a live share slot's check for
-    newer data (`dfo_apis.presentation.reads.newest_frames`); with none, every live slot serves its card's
-    frame and states it stale. The frames door's bare `spec_id` route and a component create
-    whose `frame_ref` names a dataset id alone resolve through it too, and refuse
-    `frame_unavailable` without one. `dispatch_pass` dispatches the pass job a share write's
+    whichever of the three is left out. `dispatch_pass` dispatches the pass job a share write's
     settle inserts. Without one the job waits for the `recover` task. `dataset_store` is where a
     v2 answer's share reads its datasets (`dfo_apis.presentation.shares.search_parts`), the
     built frame store's when left out with no `frame_store` given.
@@ -153,7 +144,6 @@ def presentation_surface(
             revision_store=revision_store,
             frame_store=frame_store,
             snapshot_reader=snapshot_reader,
-            newest=newest_frames,
             dispatch_pass=dispatch_pass,
             vocabulary_source=vocabulary_source,
             allowances=allowances,

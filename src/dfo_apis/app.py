@@ -12,9 +12,7 @@ Gated packages load only when their flags enable them, keeping optional dependen
 as the Datasets `pg8000` driver out of engine-only installs.
 
 When Datasets and Presentation both mount, they share a `DatasetsLink`: the Datasets dependency
-cell, so a live share slot checks for newer data through Datasets' frame refresh and analysis
-runner in process (`dfo_apis.presentation.reads.newest_frames`), and the analysis keys the process is
-computing, so a slot check and `POST /api/datasets/analysis` of one key compute it once.
+cell, so a share write's pass job is created on Datasets' task client (`DatasetsLink.dispatch_pass`).
 
 `all_surfaces()` includes every surface for platform conformance tests.
 `deployed_surfaces()` returns live mounts. `DFO_WORKER_SURFACE` bypasses
@@ -49,7 +47,6 @@ from search.engine.app import search_surface
 from search.engine.deps import SearchDepsCell
 
 if TYPE_CHECKING:
-    from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
     from dfo_apis.datasets.execution.deps import DepsCell
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.datasets.serving.operations.jobs import Job
@@ -112,10 +109,9 @@ class _SurfaceFlags(BaseSettings):
 @dataclass(frozen=True, slots=True)
 class DatasetsLink:
     """What a mounted Datasets surface shares with Presentation's live share slots: its
-    dependency cell, and the analysis keys the process is computing."""
+    dependency cell."""
 
     cell: DepsCell
-    running_analyses: RunningAnalyses | None
 
     def dispatch_pass(self, job: Job) -> object:
         """Create the task of the pass job `job` a share write's settle inserted, on the
@@ -143,10 +139,9 @@ class DatasetsLink:
 def datasets_link() -> DatasetsLink:
     """A new `DatasetsLink`, for one app's Datasets surface and the Presentation surface beside
     it."""
-    from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
     from dfo_apis.datasets.execution.deps import DepsCell
 
-    return DatasetsLink(cell=DepsCell(), running_analyses=RunningAnalyses())
+    return DatasetsLink(cell=DepsCell())
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,7 +170,6 @@ def _datasets_factory(shared: _Shared) -> Surface:
         settings=shared.datasets_settings,
         rate_cache=shared.rate_cache,
         deps_cell=link.cell,
-        running_analyses=link.running_analyses,
         task_client=shared.task_client,
     )
 
@@ -201,29 +195,15 @@ def build_presentation_surface(
     """Build the Presentation surface `create_app` mounts under `DFO_PRESENTATION_SURFACE`,
     with its render routes admitting the Datasets live-refresh principal and its share import
     route the share import principal, both from the environment.
-    `datasets` is the mounted Datasets surface's link, which live share slots check for newer
-    data through, and which dispatches the pass job a share write's settle inserts
-    (`DatasetsLink.dispatch_pass`). Without one they serve their cards' frames as stale, and
-    such a pass job waits for the `recover` task.
+    `datasets` is the mounted Datasets surface's link, which dispatches the pass job a share write's settle
+    inserts (`DatasetsLink.dispatch_pass`). Without one such a pass job waits for the `recover`
+    task.
     Presentation reads no rate tables, so `rate_cache` is taken only to fit the gated-surface
     factory signature."""
     from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
     from dfo_apis.datasets.admission.principals import Principals
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.presentation.app import presentation_surface
-    from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
-
-    newest = None
-    if datasets is not None:
-        from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
-
-        assert datasets.running_analyses is not None
-        # Reserve half the share request for drawing the card.
-        newest = DatasetsNewestFrames(
-            datasets.cell,
-            running=datasets.running_analyses,
-            budget_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS / 2,
-        )
 
     # The render routes admit the principal the Datasets frame refresh admits, read from the
     # same settings, whether or not the Datasets surface is mounted.
@@ -231,7 +211,6 @@ def build_presentation_surface(
     return presentation_surface(
         live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
         principals=Principals.resolve(settings=settings),
-        newest_frames=newest,
         dispatch_pass=datasets.dispatch_pass if datasets is not None else None,
     )
 
@@ -397,8 +376,7 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
     the platform names each request's delivery identity under the caller settings the Datasets
     surface resolves callers under, read once. The service app refuses to build with a
     setting that does nothing (`dfo_apis.v2.runtime.refuse_idle_settings`). `task_client`
-    replaces the live one the Datasets surface creates tasks with, and that surface then sweeps
-    no move facts at startup.
+    replaces the live one the Datasets surface creates tasks with.
 
     Logs `apis_startup_begin` as the process starts building the app and `apis_app_built`
     with the build's duration. The surfaces' startup loads take most of that time.

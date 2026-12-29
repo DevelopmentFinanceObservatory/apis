@@ -25,8 +25,7 @@ enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when its summed re
 priced into the render's reservation (`pricing.render_with_facts`, `RenderAsk.sums_facts`
 false), when the fold passes the process's fold ceiling (`MoveFactsTap.past_fold_ceiling`), or
 when its deadline passed at one of its checks (`render.move_facts_deadline`), which log
-`MOVE_FACTS_SKIPPED_MARKER`. An unread file stores nothing, and the worker's refill reads its
-facts from the stored frame and the file with no render (`operations.move_facts_refill`).
+`MOVE_FACTS_SKIPPED_MARKER`. An unread file stores nothing, and nothing reads its facts later.
 Every other outcome is a read, facts or none, stored under its key (`FactsKey`).
 
 A read of more than `MOVE_FACTS_MAX_CELLS` cells states the facts each column's distinct values

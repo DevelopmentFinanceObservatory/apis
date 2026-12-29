@@ -41,28 +41,16 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import asynccontextmanager, contextmanager
-from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
 from dfo_apis.datasets.analysis.recipes.store import RecipeStore
-
-if TYPE_CHECKING:
-    from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
-
 from dfo_apis.datasets.execution.deps import DepsCell, DepsOverrides, open_deps
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.operations.move_facts_sweep import follow_stamp_moves
-from dfo_apis.datasets.serving.operations.store import (
-    OperationStore,
-)
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
-from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreates
-from dfo_apis.datasets.serving.reads.move_facts_refill import ServedRefillQueue
 from dfo_apis.datasets.store_errors import classify_store_exception
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
-from dfo_apis.datasets.versions.storage.export_store import ExportStore
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.records.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
@@ -102,9 +90,7 @@ def datasets_surface(
     version_writer: VersionRecordWriter | None = None,
     head_writer: HeadStore | None = None,
     version_lister: VersionLister | None = None,
-    operation_store: OperationStore | None = None,
     recipe_store: RecipeStore | None = None,
-    export_store: ExportStore | None = None,
     description_store: LiveDescriptionStore | None = None,
     reference_writer: ArtifactReferenceWriter | None = None,
     allowances: SharedAllowanceLedger | None = None,
@@ -112,7 +98,6 @@ def datasets_surface(
     sdmx: SdmxClient | None = None,
     artifact_store: ArtifactStore | None = None,
     task_client: TaskClient | None = None,
-    task_creates: TaskCreates | None = None,
     code_index: CodeIndex | None = None,
     rate_cache: RateTableCache | None = None,
     coverage: ServedCoverage | None = None,
@@ -122,7 +107,6 @@ def datasets_surface(
     catalogue: CatalogueService | None = None,
     release: ReleaseService | None = None,
     deps_cell: DepsCell | None = None,
-    running_analyses: RunningAnalyses | None = None,
 ) -> Surface:
     """Build the Datasets `Surface` from its doors.
 
@@ -130,8 +114,7 @@ def datasets_surface(
     executors and the byte ledger. Each dependency keyword replaces the live one the
     lifespan would build (`dfo_apis.datasets.execution.deps.open_deps`). The caller owns what it passes. A
     store left out is built over one `dataset_store` pool borrow shared by every omitted store.
-    `head_writer` is the head store. `task_creates` defaults to a `TaskCreatePool` the lifespan
-    builds and drains. `now` is the clock every door reads.
+    `head_writer` is the head store. `now` is the clock every door reads.
 
     A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads
     `get_index()`, which can change between requests.
@@ -148,15 +131,10 @@ def datasets_surface(
 
     Each request also binds `release`'s served release, and a swap has the whole
     ledger. `release` defaults to the process-wide service, so an unset `GRAPH_RELEASE_URI` or
-    an unreadable release fails startup. With neither `operation_store` nor `task_client`
-    given, the lifespan ensures the move facts sweep of the stamp the served release serves,
-    at startup and after each swap (`operations.move_facts_sweep.follow_stamp_moves`).
+    an unreadable release fails startup.
 
     `deps_cell` is the cell the lifespan sets the surface's `Deps` in, given when another
     surface reads them too (`dfo_apis.app` gives Presentation's live share slots the same cell).
-    `running_analyses` is the analysis keys the process is computing, given with `deps_cell` so
-    the live share slots and `POST /api/datasets/analysis` compute one key once. Left out, the
-    analysis door has a separate set.
 
     Raises:
         LookupError: A door's exemplars do not cover the endpoints it binds and the types it
@@ -185,9 +163,7 @@ def datasets_surface(
         version_writer=version_writer,
         head_store=head_writer,
         version_lister=version_lister,
-        operation_store=operation_store,
         recipe_store=recipe_store,
-        export_store=export_store,
         description_store=description_store,
         reference_writer=reference_writer,
         allowances=allowances,
@@ -195,7 +171,6 @@ def datasets_surface(
         sdmx=sdmx,
         artifact_store=artifact_store,
         task_client=task_client,
-        task_creates=task_creates,
         now=now,
     )
 
@@ -212,25 +187,13 @@ def datasets_surface(
         with bound_catalogue(_catalogue.snapshot()), bound_served_release(_release):
             yield
 
-    # A surface whose lifespan builds the live operation store and task client sweeps the
-    # move facts of the stamp each release it opens serves. One given either reads no sweep.
-    follows_stamp = operation_store is None and task_client is None
-
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         async with open_deps(settings=_settings, overrides=overrides, catalogue=_catalogue) as deps:
             # The bundle stays in the cell after shutdown, so a late request meets the shut-down
             # executors and refuses with its door's backpressure refusal.
             cell.set(deps)
-            if not follows_stamp:
-                yield
-                return
-            # The first ensure runs on a daemon thread, so startup waits for no store.
-            stop_following = follow_stamp_moves(_release, lambda: ServedRefillQueue.of(deps))
-            try:
-                yield
-            finally:
-                stop_following()
+            yield
 
     return Surface(
         name="datasets",

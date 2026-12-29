@@ -355,7 +355,6 @@ jobs:
             tests/apis/stores/database/test_warning_formats_live.py \
             tests/apis/maintenance/test_warning_backfill_live.py \
             tests/apis/datasets/test_normalise_recipes_live.py \
-            tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py \
             tests/apis/stores/database/test_v2_versions_live.py \
             tests/apis/stores/database/test_saved_frames_live.py \
             tests/apis/stores/database/test_verify_compatible_live.py \

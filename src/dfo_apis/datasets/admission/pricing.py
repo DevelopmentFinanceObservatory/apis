@@ -27,8 +27,7 @@ Every holder keeps seven rules:
    (`render_with_facts`): a fold's share a row and a group beside the render's row and group charges, decided
    once, when the render is priced. A render whose price with the fold would pass its caller's
    class cap (`own_class_cap`), so that no render declines for the fold, or whose records bound no more than one `StatVar`, is priced alone, and its file
-   defers the facts to the worker's refill, which reads them under a separate reservation
-   (`facts_refill`, `operations.move_facts_refill`). A render priced with the fold waits
+   leaves the facts unread. A render priced with the fold waits
    for the render's and the fold's bytes together, up to `DATASETS_MATERIALISE_WAIT_SECONDS`
    (30 s by default) or the request deadline, and answers 503 when they do not free in time,
    where the render priced alone might have been granted.
@@ -412,7 +411,7 @@ def facts_refill(
     ledger: ByteLedger | None,
     groups: int | None = None,
 ) -> Price:
-    """The worker's refill of a file's move facts (`operations.move_facts_refill`), priced
+    """The read of a stored file's move facts with no render, priced
     before it reads a byte: the file's recorded `file_bytes`, the stored frame it reads at
     `rows` recorded rows priced as for a render (`stored_render_charge`), at the
     dearest of the `copies` the read may request, and the summed read's fold

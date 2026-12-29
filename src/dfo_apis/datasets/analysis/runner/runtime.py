@@ -113,8 +113,7 @@ class RunningAnalyses:
     """The request keys this process is computing.
 
     One instance serves every caller that runs a keyed analysis in the process: the analysis
-    door, and the live share slot check (`dfo_apis.presentation.reads.newest_frames`) when the app mounts
-    both surfaces. So a key computes once, and every other caller answers pending meanwhile.
+    door, and any surface mounted beside it. So a key computes once, and every other caller answers pending meanwhile.
     It also has the keys whose run to check a stored answer again failed in the last
     `UNCHECKED_FOR` by `timer`, which answer as stored until then.
     """

@@ -19,7 +19,6 @@ from dfo_apis.maintenance import (
     descriptions,
     frame_facts_backfills,
     references,
-    render_ahead,
     upkeep,
 )
 from dfo_apis.maintenance.recipes import restore
@@ -879,17 +878,14 @@ def test_the_task_without_a_graph_token_reads_the_store_and_with_no_row_opens_no
     monkeypatch.setattr(descriptions, "shared_pool", lambda: None)
     monkeypatch.setattr(restore, "shared_pool", lambda: None)
     monkeypatch.setattr(references, "shared_pool", lambda: None)
-    monkeypatch.setattr(render_ahead, "shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "shared_pool", lambda: None)
     monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
     monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
     monkeypatch.setattr(references, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: _Store([]))
     monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: _Store([]))
     monkeypatch.setattr(references, "LiveDatasetStore", lambda connections: _Store([]))
-    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: _Store([]))
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: _Store([]))
     selected: list[bool] = []
 
@@ -904,7 +900,6 @@ def test_the_task_without_a_graph_token_reads_the_store_and_with_no_row_opens_no
 
     monkeypatch.setattr(descriptions, "get_release_service", no_release)
     monkeypatch.setattr(frame_facts_backfills, "get_release_service", no_release)
-    monkeypatch.setattr(render_ahead, "get_release_service", no_release)
 
     assert maintenance.main(["backfill-warnings", "--dry-run"]) == 0
     assert selected == [True]

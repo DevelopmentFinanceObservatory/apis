@@ -21,7 +21,6 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW
 from dfo_apis.stores.database.connection import ConnectionSettings
-from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,
@@ -76,7 +75,7 @@ ARROW_FOLD_BYTES_PER_GROUP = 800
 # one-holder ledger is sized to have a move facts refill, which has the file whole beside the
 # stored frame and the summed read's fold (`refill_bytes_bound`). No render bounds a file's
 # size, so a refill whose recorded file passes it may price past the ledger, which settles the
-# link's facts as none (`operations.move_facts_refill`). The render's frame file of a CRS-like
+# link's facts as none. The render's frame file of a CRS-like
 # frame of random values over 4,000 statistical variables, 60 providers, 200 recipients and 55 years used
 # 12.2 to 12.5 bytes a row at 500,000 and 2,000,000 rows; 100 is eight times that.
 REFILL_FILE_BYTES_PER_ROW = 100
@@ -540,20 +539,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     analysis_key_max_per_caller: int | None = Field(default=None, ge=1)
     analysis_max_per_caller: int | None = Field(default=None, ge=1)
 
-    # Settle jobs (`analysis_roots.settle_heads`) the analysis door runs at once on one
-    # instance, each on a work-executor thread. A request past it waits up to 5 seconds for a
-    # place, then refuses retryable 503. At 2, analysis requests have at most half of the 4
-    # work threads callers other than Studio have at the defaults (`work_outside_seats`), so
-    # mints, definition GETs and publishes keep the other 2 however many requests settle.
-    analysis_settle_max_concurrency: int = Field(default=2, ge=1)
-
-    # Stale heads one settle job rebuilds inline, the first the request names once every head
-    # is judged. Every other stale head is submitted as an operation before they start, and
-    # the request answers 202 naming them. At 1 a request settling several stale heads does
-    # the inline work of one definition GET of a stale head, so the settle jobs at the default
-    # concurrency have at most 2 inline rebuilds. At 0 every rebuild is submitted.
-    analysis_settle_inline_rebuilds: int = Field(default=1, ge=0)
-
     # A run's deadline, from admission to its answer. A run past it answers timeout (504,
     # retryable) and its thread finishes and stores its frame and answer. A retry while it runs
     # joins it (202, `Retry-After` 5), and a retry after it ends answers the stored body.
@@ -605,46 +590,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # since a retry walks again.
     member_read_seconds: float = Field(default=60, gt=0)
 
-    # Seconds before the next GET probes facet currency again. Default 900s keeps probes below
-    # upstream weekly-to-monthly release cadence.
-    head_recheck_seconds: int = Field(default=900, ge=1)
-
-    # Maximum head age before rebuilding. Catches count- and date-invariant value corrections.
-    head_max_age_seconds: int = Field(default=86_400, ge=1)
-
-    # Maximum age of a head keyed on an import (`dfo_data_tools.materialise.run.dependencies.run_imported_data`),
-    # which serves while the bound graph release includes that import and rebuilds once it
-    # includes another. Bounds a Spanner edit without an import and a catalogue change
-    # outside any import.
-    head_imported_data_max_age_seconds: int = Field(default=604_800, ge=1)
-
-    # Maximum age of a head `GET /api/datasets/{id}` serves at once past the recheck window,
-    # counted from its last materialisation, while a head check runs on the worker
-    # (`current.serve_stored_head`). An older head takes the checked path in the request.
-    # Always greater than `head_max_age_seconds` and `head_imported_data_max_age_seconds`, so
-    # the worker makes the rebuild of a head past either limit. The default is twice the
-    # imported-data age, since a head check that only confirms a head leaves `materialised_at`
-    # alone, and an import-keyed head would otherwise pass both limits together.
-    head_serve_stale_max_age_seconds: int = Field(default=1_209_600, ge=1)
-
-    # How long an analysis root's read of a groupby sum or party-totals cut keeps that
-    # rendering in the render ahead of a new head (`dfo_apis.datasets.serving.heads.render_ahead`): a rendering read
-    # within it is rendered from the new head before a reader asks, and one read earlier is not.
-    render_ahead_read_window_seconds: int = Field(default=1_209_600, ge=1)
-
-    # The most renderings one render ahead makes from one head: the worker's after an operation
-    # that materialised a version, and `datasets-maintenance render-ahead` per dataset, latest
-    # read first. 0 renders nothing ahead.
-    render_ahead_per_head: int = Field(default=16, ge=0)
-
-    # The most renderings one `datasets-maintenance render-ahead` run makes across datasets.
-    render_ahead_max: int = Field(default=200, ge=0)
-
-    # How long before a read working-tier file's retention ends the read queues its renewal
-    # (`dfo_apis.datasets.serving.operations.renewal`): a read root rendering's frame and file, a stored
-    # analysis answer's frame file, and a file download. 0 renews nothing ahead.
-    renew_margin_seconds: int = Field(default=604_800, ge=0)
-
     # New pinned copies the pin door, the share routes and components without an account make per UTC day
     # (`dfo_apis.datasets.admission.retention_admission`), a budget spent as an limit is
     # (`dfo_apis.datasets.admission.allowance`). A repin of an already pinned artefact and a serving-frame copy
@@ -678,16 +623,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # runs of one submission across the queue's retries and the worker's retry tasks.
     operation_max_attempts: int = Field(default=3, ge=1)
 
-    # How long after a submission's first run failed transiently and released its row the
-    # worker schedules the operation's next run, as a new task (`operations.worker_app`). A
-    # crashed run releases nothing and waits for the queue's backoff instead.
-    operation_retry_delay_seconds: int = Field(default=60, ge=1)
-
-    # The same delay after any later run of the submission fails, so its runs span an outage of
-    # several minutes. It stays below the queue's 1,680-second backoff, so the retry task runs
-    # before the queue would have redelivered.
-    operation_retry_later_delay_seconds: int = Field(default=900, ge=1)
-
     # Maximum live pending/running rows. `create_or_get` refuses a new operation at the limit.
     operation_backlog_max: int = Field(default=20, ge=1)
 
@@ -718,16 +653,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # How a request's caller is named for its limits, read from `DFO_CALLER_PRINCIPAL`,
     # `DFO_CALLER_HMAC_KEY` and `DFO_TRUSTED_PROXY_HOPS` (`dfo_data_tools.platform.runtime.config.CallerSettings`).
     caller: CallerSettings = Field(default_factory=CallerSettings.from_env)
-
-    @model_validator(mode="after")
-    def _check_head_recheck_before_max_age(self) -> DatasetsBuildSettings:
-        """Require the probe interval to be shorter than the maximum head age."""
-        if self.head_recheck_seconds >= self.head_max_age_seconds:
-            raise ValueError(
-                "DATASETS_HEAD_RECHECK_SECONDS must be < DATASETS_HEAD_MAX_AGE_SECONDS "
-                f"({self.head_max_age_seconds}), got {self.head_recheck_seconds}"
-            )
-        return self
 
     @model_validator(mode="after")
     def _check_verify_leaves_capacity(self) -> DatasetsBuildSettings:
@@ -899,38 +824,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
             raise ValueError(
                 "DATASETS_WORK_BACKGROUND_MAX_CONCURRENCY must be <= the outside work seats "
                 f"({self.work_outside_seats}), got {self.work_background_seats}"
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _check_serve_stale_past_max_age(self) -> DatasetsBuildSettings:
-        """Require the serve-stale ceiling to exceed the maximum head age, the imported-data
-        maximum age and the recheck interval."""
-        floor = max(
-            self.head_max_age_seconds,
-            self.head_imported_data_max_age_seconds,
-            self.head_recheck_seconds,
-        )
-        if self.head_serve_stale_max_age_seconds <= floor:
-            raise ValueError(
-                "DATASETS_HEAD_SERVE_STALE_MAX_AGE_SECONDS must be > "
-                f"DATASETS_HEAD_MAX_AGE_SECONDS ({self.head_max_age_seconds}), "
-                "DATASETS_HEAD_IMPORTED_DATA_MAX_AGE_SECONDS "
-                f"({self.head_imported_data_max_age_seconds}) and "
-                f"DATASETS_HEAD_RECHECK_SECONDS ({self.head_recheck_seconds}), got "
-                f"{self.head_serve_stale_max_age_seconds}"
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _check_renew_margin_inside_retention(self) -> DatasetsBuildSettings:
-        """Require the renewal margin to be shorter than working-tier retention, so a file is
-        not renewed at every read from the moment it is written."""
-        retention = int(WORKING_TIER_RETENTION.total_seconds())
-        if self.renew_margin_seconds >= retention:
-            raise ValueError(
-                f"DATASETS_RENEW_MARGIN_SECONDS must be < working-tier retention ({retention}), "
-                f"got {self.renew_margin_seconds}"
             )
         return self
 

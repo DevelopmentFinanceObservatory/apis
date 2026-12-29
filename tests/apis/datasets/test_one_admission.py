@@ -3,9 +3,7 @@
 
 A `threading` semaphore or condition built anywhere else could bound a frame holder a second
 time, as the groupby fold permit did before the ledger priced every fold. Only the ledger
-(`ledger.py`) and the work executor's seats (`class_executor.py`) build one, and the operation
-task-create pool (`operations/task_create_pool.py`) builds the condition that bounds its queued
-creates, which hold no frame.
+(`ledger.py`) and the work executor's seats (`class_executor.py`) build one.
 """
 
 from __future__ import annotations
@@ -21,7 +19,6 @@ _PACKAGES = ("datasets", "maintenance")
 _ALLOWED = {
     "datasets/admission/ledger.py",
     "datasets/admission/class_executor.py",
-    "datasets/serving/operations/task_create_pool.py",
 }
 _PRIMITIVES = {"Semaphore", "BoundedSemaphore", "Condition"}
 
@@ -89,5 +86,4 @@ def test_only_the_ledger_and_the_work_seats_build_a_semaphore_or_condition() -> 
     # The scan finds the constructions it allows, so it reads the package it guards.
     assert {site.rpartition(":")[0] for site in built} >= {
         "datasets/admission/class_executor.py",
-        "datasets/serving/operations/task_create_pool.py",
     }

@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
 
 from dfo_apis.datasets.admission.allowance import AllowanceExhausted, AllowanceKind
-from dfo_apis.presentation.reads.newest_frames import NewestPending, NewestUnreplayable
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable, ResolvedFrame
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.assembler.testing.frames import (
@@ -67,31 +65,6 @@ def _frame(frame_ref: FrameRef, *, moved_by: float = 0.0) -> ResolvedFrame:
         retrieved_on=date(2026, 10, 6),
     )
     return dataclasses.replace(frame, rendering=_rendering(frame_ref))
-
-
-class _Newest:
-    """`NewestFrames` answering `answer`: `None` for the frame asked about, a frame, a
-    `NewestPending`, or an exception to raise. Records every frame asked about and the
-    rendering it was asked under, and calls `during` once, as another read arriving while the
-    check runs."""
-
-    def __init__(self) -> None:
-        self.answer: FrameRef | NewestPending | NewestUnreplayable | Exception | None = None
-        self.asked: list[FrameRef] = []
-        self.renderings: list[Mapping[str, object] | None] = []
-        self.during: Callable[[], None] | None = None
-
-    def newest(
-        self, frame: FrameRef, *, rendering: Mapping[str, object] | None
-    ) -> FrameRef | NewestPending | NewestUnreplayable:
-        self.asked.append(frame)
-        self.renderings.append(rendering)
-        if (during := self.during) is not None:
-            self.during = None
-            during()
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        return frame if self.answer is None else self.answer
 
 
 class _Clock:

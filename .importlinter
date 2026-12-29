@@ -365,7 +365,6 @@ ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.datasets.analysis.runner.runtime -> dfo_apis.datasets.execution.deps
     dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.models.manifest
-    dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.execution.deps
     dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
 
 [importlinter:contract:datasets-doors-layers]
@@ -396,18 +395,14 @@ ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
 
 [importlinter:contract:datasets-serving-layers]
-name = Datasets serving: heads and v2 builds above reads above the operation queue
+name = Datasets serving: v2 builds above reads above the job queue
 type = layers
 containers = dfo_apis.datasets.serving
 exhaustive = True
 layers =
-    heads | builds
+    builds
     reads
     operations
-ignore_imports =
-    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
-    dfo_apis.datasets.serving.operations.renewal -> dfo_apis.datasets.serving.reads.definition_deps
-    dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.execution.deps
 
 [importlinter:contract:datasets-versions-layers]
 name = Datasets versions: version storage above the manifest records it writes
@@ -440,7 +435,7 @@ exhaustive = True
 layers =
     cli
     identity_snapshot
-    render_ahead | references | recipes | frame_facts_backfills | cited_frames | slot_holds | definition_repair | prove_ops | mark_stale | excluded_versions | named_files
+    references | recipes | frame_facts_backfills | cited_frames | slot_holds | definition_repair | prove_ops | mark_stale | excluded_versions | named_files
     cited_gate
     pin_migration
     descriptions
@@ -479,7 +474,7 @@ layers =
     source
     planning
     recorded | rendering
-    read_effects | version_facts | heads
+    version_facts
     plans | frame_refs
 
 [importlinter:contract:graph-layers]

@@ -6,7 +6,6 @@ the index.
 from __future__ import annotations
 
 import dataclasses
-import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from unittest import mock
@@ -14,14 +13,11 @@ from unittest import mock
 import pytest
 
 from dfo_apis.datasets.identities.adapter import (
-    MemberReadBounds,
     ResolvedMembers,
     resolve_definition_members,
     to_materialisation_request,
 )
 from dfo_apis.datasets.identities.shape import StatVarShape
-from dfo_apis.datasets.models.options import Scope
-from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_members
 from dfo_apis.datasets.wire.codes.materialise import (
     MemberNotResolvable,
     SpecNotExportable,
@@ -660,37 +656,6 @@ def test_a_provenance_that_publishes_no_member_refuses_facet_not_available(
     assert refusal.value.facet_pointer == "/facets/provenance"
     assert named in str(refusal.value)
     assert publisher in str(refusal.value)
-
-
-def test_a_scope_naming_another_datasets_provenance_refuses():
-    code_index = load_index(INDEX_FIXTURE)
-    graph = FakeMintGraphReader(arcs={})
-    resolve = {
-        "spec_id": EDUCATION_AID_SPEC_ID,
-        "graph": graph,
-        "enumerator": MemberEnumerator(),
-        "code_index": code_index,
-        "bounds": MemberReadBounds(subject_ceiling=20_000, deadline=time.monotonic() + 3_600),
-    }
-
-    plain = resolve_members(education_aid_identity(), **resolve)
-    window_only = resolve_members(
-        education_aid_identity(),
-        scope=Scope.model_validate({"window": {"kind": "latest"}}),
-        **resolve,
-    )
-    assert len(plain) == CRS_MEMBER_COUNT
-    assert window_only == plain
-
-    with pytest.raises(FacetNotAvailableError) as refusal:
-        resolve_members(
-            education_aid_identity(),
-            scope=Scope.model_validate({"facets": {"provenance": {"ref": IMPUTED_PROVENANCE}}}),
-            **resolve,
-        )
-    assert refusal.value.facet_pointer == "/facets/provenance"
-    # The refusal's own pointer is the facet's, not the `spec_id` input's.
-    assert refusal.value.pointer is None
 
 
 def _debt_service_identity(**facets: object) -> dict:

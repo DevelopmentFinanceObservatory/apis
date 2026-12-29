@@ -435,7 +435,6 @@ def _inline_build(runtime: DatasetsRuntime, run: InlineRun) -> None:
                     runtime.definition_deps(),
                     settings=runtime.settings,
                     deadline=deadline,
-                    work_deadline=deadline,
                 ),
                 services=runtime.build_services,
                 stop=InlineStop(

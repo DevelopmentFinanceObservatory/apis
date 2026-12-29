@@ -337,7 +337,7 @@ def job_decode_rows(budget: int) -> int:
 
 def job_budget_bytes() -> int:
     """The budget of the one-holder ledger a maintenance job sizes from its memory, as
-    `render-ahead` and the operations worker build it
+    the operations worker builds it
     (`config.DatasetsBuildSettings.single_holder_bytes`): the most one serial holder can reserve
     within the job's instance, well past the flat charge a serving read decodes within.
 

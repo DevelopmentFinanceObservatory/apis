@@ -1,7 +1,7 @@
 """The subject ids a version addressed under one spec id can be recorded under.
 
 A posted, non-canonical spec id resolves to a served id, the canonical form of its identity
-that `kinds.spec_id.resolve_served_definition` keys versions on, and the registry stores each
+that `served_definition.resolve_served_definition` keys versions on, and the registry stores each
 such binding (`datasets.spec_alias`). A version-addressed read uses the stored bindings, so an
 address issued under a posted id keeps resolving after a code index export changes the
 canonical form. A request naming the served id honours revocations under it, and a request

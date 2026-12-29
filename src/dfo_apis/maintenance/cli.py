@@ -535,13 +535,13 @@ dfo-infra's Cloud Scheduler runs it every five minutes
 (`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.
 
 `age-operations` runs daily. It first fails every abandoned row of `datasets.operation`
-(`Operation.abandoned`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
+(`operations.store.fail_abandoned_operations`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
 `running`. It then deletes `done` and `failed` rows last updated more than
 `WORKING_TIER_RETENTION` ago, the window the capabilities document publishes as
 `operation_retention_days`, then the refused sums analysis roots recorded
 (`datasets.version_sum_refusal`) more than that window ago, which a later read folds again
 (`version_store.delete_aged_sum_refusals`), then the files' last reads (`datasets.file_read`)
-older than `move_facts_sweep.FILE_READ_RETENTION`, the move facts sweep's window and a day
+older than `head_store.FILE_READ_RETENTION`
 (`version_store.delete_aged_file_reads`), and writes one `datasets_operations_aged` line with
 the four counts. When failing the abandoned rows or deleting the rows, the refusals or the reads
 fails, it writes the line with that count null, writes a `datasets_maintenance_failed` line
@@ -1257,27 +1257,10 @@ nothing. An id that is not a share id gets one `presentation_share_take_down_ref
 line and exits 1 without opening the store. It reads the Presentation store's runtime database
 settings.
 
-`render-ahead` runs daily from the maintenance Job's schedule, and by hand after a deploy or a
-graph release that changes the code index or `versions.RENDER_FORMAT`, either of which leaves
-every recorded groupby sum and party-totals cut behind (`render_ahead`). For each dataset whose links an analysis root read
-within `DATASETS_RENDER_AHEAD_READ_WINDOW_SECONDS`, read latest first, it renders from the
-dataset's head the renderings read in that window that the head does not record under the
-serving stamp, at most `DATASETS_RENDER_AHEAD_PER_HEAD` per dataset and
-`DATASETS_RENDER_AHEAD_MAX` in all, starting none after `RENDER_AHEAD_BUDGET`. It writes one
-`datasets_render_ahead_run` line with the counts and exits 1 when a render failed or the store
-is unreachable. A second run renders nothing. A dataset whose head moves during the run is
-passed over. It builds the worker's dependencies (`operations.worker_app`), so it runs only
-where the worker's rendering settings are set: `DFO_PUBLIC_SITE_URL` and
-`DFO_SITE_DATASET_LINKS`, which enter every rendition token, `DATASETS_GRAPH_BASE_URL`,
-`DATASETS_SDMX_BASE_URL`, `UN_GRAPH_BASE_URL`, the served graph release and
-`ORIGIN_CATALOGUE_URI`, beside the buckets and the database. The maintenance Job includes them
-and the worker's 6 GiB.
-
 Each task builds only what it uses from the environment the Job sets, so none reads a setting
-of the API surfaces, such as `DFO_PUBLIC_SITE_URL`. `remint-card-descriptions` and
-`render-ahead` are the exceptions: the first loads frames as the Presentation service does, and
-its execution passes the service's graph and catalogue settings, and the second renders as the
-worker does.
+of the API surfaces, such as `DFO_PUBLIC_SITE_URL`. `remint-card-descriptions`
+is the exception: it loads frames as the Presentation service does, and its execution passes the
+service's graph and catalogue settings.
 """
 
 from __future__ import annotations
@@ -1331,7 +1314,6 @@ from dfo_apis.maintenance.references import (
     reference_gate,
     take_down_share,
 )
-from dfo_apis.maintenance.render_ahead import render_ahead_command
 from dfo_apis.maintenance.run_outcome import ACCEPTABLE_SHORTFALLS
 from dfo_apis.maintenance.slot_holds import reconcile_slot_holds_command
 from dfo_apis.maintenance.upkeep import (
@@ -1965,10 +1947,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="restore a row though it changed since the run",
     )
     restore.set_defaults(run=restore_recipes)
-    tasks.add_parser(
-        "render-ahead",
-        help="render from each dataset's head the sums and cuts analysis roots read recently",
-    ).set_defaults(run=render_ahead_command)
     references = tasks.add_parser(
         "list-frame-references",
         help=(

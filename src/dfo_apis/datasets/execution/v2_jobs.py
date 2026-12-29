@@ -12,7 +12,7 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 before any graph read, and publication checks it again under the retention lock. It
 then resolves the job's dataset to its definition and requests
 (`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
-to its served definition as a retrieval does (`heads.served_spec`). A version 2 dataset
+to its served definition as a retrieval does (`served_definition.resolve_served_definition`). A version 2 dataset
 resolves to its registered definition, whose members the build core reads through the
 translated query (`builds.engine_query.legacy_build_definition`) and scopes to its family
 (`builds.engine_query.scope_to_family`). It registers no served definition. A `rebuild:cv_...` job
@@ -208,8 +208,6 @@ from dfo_apis.datasets.serving.builds.staleness import (
     check_due,
     judge,
 )
-from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
-from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
 from dfo_apis.datasets.serving.operations.amounts_check import checked_before
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_waiters
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -228,7 +226,12 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.other_amounts import refuse_relabelled
+from dfo_apis.datasets.serving.reads.served_definition import (
+    rehydrate_stored,
+    resolve_served_definition,
+)
 from dfo_apis.datasets.shared_amounts import STORED_FAULTS, certain_cause
+from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import Tier

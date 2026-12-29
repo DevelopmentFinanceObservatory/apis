@@ -1,5 +1,5 @@
 """The whole-variable breadth reader a Datasets process binds around every serve that elects a
-facet (`current.serve_current`), read from the process's shared facet profile cache
+facet, read from the process's shared facet profile cache
 (`dfo_data_tools.materialise.facets.shared_profiles`), which Search and Graph share when they are mounted beside it and
 name the same roots.
 

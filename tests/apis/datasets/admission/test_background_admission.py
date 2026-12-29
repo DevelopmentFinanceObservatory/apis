@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import UTC, datetime
 from typing import cast
 
 import pytest
@@ -19,16 +18,13 @@ from dfo_apis.datasets.admission.admission import RebuildFlights, bounded_materi
 from dfo_apis.datasets.admission.background_admission import HeadroomSemaphore
 from dfo_apis.datasets.admission.class_executor import ClassSeats, build_class_executor
 from dfo_apis.datasets.admission.ledger import CallerClass, admitting_as
-from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined, MintBackpressure
 from dfo_data_tools.indexes.binding.release import bound_release
-from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.release.serving.service import Release
 from tests.apis.datasets._deps_doubles import (
     BUILD_CHARGE,
     ledger_of,
 )
-from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets.test_materialise_semaphore import _ServedRelease
 
 
@@ -175,35 +171,3 @@ def test_a_background_mint_declines_at_once_while_another_rebuild_of_the_subject
         flights.turn(_SUBJECT, deadline=None, wait_seconds=10) as waited,
     ):
         assert waited is False
-
-
-def _operation_store(*, backlog_max: int) -> LiveOperationStore:
-    return LiveOperationStore(
-        store=FakeOperationDatasetStore(),
-        now=lambda: datetime(2026, 1, 1, tzinfo=UTC),
-        backlog_max=backlog_max,
-    )
-
-
-def _create(store: LiveOperationStore, spec_id: str, *, headroom: int):
-    return store.create_or_get(
-        request_identity={"input": {"spec_id": spec_id}},
-        options={"format": "csv"},
-        coverage_stamp="stamp",
-        origin_catalogue_build_id="build",
-        estimate=Estimate(rows=1, requests=1),
-        headroom=headroom,
-    )
-
-
-def test_a_new_operation_leaves_headroom_places_of_the_backlog_free():
-    """Of a backlog of two holding one live row, a new operation that must leave one place
-    free is refused, a foreground one takes the last place, and a live operation is returned
-    to either at a full backlog."""
-    store = _operation_store(backlog_max=2)
-    first = _create(store, "spec_a", headroom=0)
-
-    with pytest.raises(OperationBacklogFull):
-        _create(store, "spec_b", headroom=1)
-    _create(store, "spec_b", headroom=0)
-    assert _create(store, "spec_a", headroom=1).id == first.id

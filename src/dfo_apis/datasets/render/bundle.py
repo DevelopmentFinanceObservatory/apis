@@ -231,9 +231,7 @@ def stored_artifact_entry(
     stamp and the digest of the version's judged inputs (`move_facts.stored_judged`). The
     entry of a file that states move facts (`states_rendered_move_facts`) includes the facts of
     the row stored for its bytes under that key (`manifest_models.facts_row_under`), with the
-    key's stamp when a row is stored, facts or none, and the key's `judged` whether or not, so
-    an analysis root's read of an entry with no row queues its refill
-    (`operations.move_facts_refill`). With no key it includes none."""
+    key's stamp when a row is stored, facts or none, and the key's `judged` whether or not. With no key it includes none."""
     stamped = (
         enrichment_digest is not None
         and carries_party_kind(location.rendering)

@@ -1,7 +1,6 @@
 """`build_and_publish`: builds a v2 version of a dataset from the build core and publishes it.
 
-The build starts below `heads.current.materialise_and_record`, at
-`serve.materialise_definition`, so it writes no v1 version record, materialisation row, head
+The build starts at `serve.materialise_definition`, so it writes no v1 version record, materialisation row, head
 or artefact inventory row. It reads one graph release from start to end, the one bound to the
 calling context, and takes the job's `claimed_at`, the database clock at the attempt's claim,
 as `read_at`. Under one ledger reservation of the build's charge (`build_charge`: the flat

@@ -14,17 +14,19 @@ once, with the previous tree, and every smoke serves it.
 
 `smoke` serves the historical requests in `REQUESTS` on images that still contain those
 routes. A stripped image serves native service health, the retained share importer, and the
-private share reader. Both use the deployed surfaces' lifespans and the worker app's run route. It first
-claims and finishes every operation another tree left pending in `<state.json>` and reads
-every share another tree wrote there, then writes its own share, finishes an operation of its
-own, leaves one more pending for the next tree, and records both in `<state.json>`. It prints
-one JSON object of counts and failures and exits 1 on any failure or 5xx.
+private share reader. Both use the deployed surfaces' lifespans and the worker app's run route.
 
-The worker operation is a move facts sweep row, the one v1 operation that serves no version.
-The run route claims it with the tree's own `OperationStore.claim`, and the runner finishes
-it with `OperationStore.finish`, which is how a sweep that selects no file ends. Every graph
-and model read is unreachable (`SEARCH_GRAPH_BASE` names an `.invalid` host), so a request
-that needed one shows as a failure.
+The worker operation is a v1 move facts sweep row, which serves no version, inserted by SQL
+because only a tree with the v1 runner has a store that writes one. A tree with that runner
+claims each row another round left pending with its own `OperationStore.claim`, finishes it with
+`OperationStore.finish`, as a sweep that selects no file ends, then does the same with a row of
+its own and leaves one more pending for the next tree. A tree without the runner takes the
+delivery of each pending row with a 200 and leaves the row as it was, for an older image to
+finish, and writes no row, since nothing in it creates one. Every tree then reads each row back,
+reads every share another tree wrote, writes its own share, and records all of them in
+`<state.json>`. It prints one JSON object of counts and failures and exits 1 on any failure or
+5xx. Every graph and model read is unreachable (`SEARCH_GRAPH_BASE` names an `.invalid` host),
+so a request that needed one shows as a failure.
 
 `seed-v2` runs in the head tree with the v2 settings on and writes one row of each kind the
 state check of `migrate verify-compatible` names, through the head's own stores where it has
@@ -38,6 +40,7 @@ import json
 import os
 import sys
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.util import find_spec
 from pathlib import Path
@@ -71,11 +74,17 @@ _PRIVATE_SHARE = "/internal/presentation/shares"
 _IMPORT_PRINCIPAL = "rehearsal-share-import"
 _READ_PRINCIPAL = "rehearsal-share-read"
 _LEGACY_ROUTES_MODULE = "dfo_apis.datasets.doors.meta"
+_V1_RUNNER_MODULE = "dfo_apis.datasets.doors.worker.runner"
 
 
 def is_stripped_image() -> bool:
     """Select the smoke from the image's modules, before any HTTP request."""
     return find_spec(_LEGACY_ROUTES_MODULE) is None
+
+
+def runs_v1_operations() -> bool:
+    """Whether the image's worker still runs the operations v1 queued."""
+    return find_spec(_V1_RUNNER_MODULE) is not None
 
 
 def _check_stripped_surfaces(surfaces: list[Any]) -> None:
@@ -135,67 +144,92 @@ def build_release(directory: Path) -> int:
     return 0
 
 
-def operation_store() -> Any:
-    from dfo_apis.datasets.serving.operations.store import LiveOperationStore
-    from dfo_apis.stores.database.provider import shared_pool
-    from dfo_apis.stores.database.store import LiveDatasetStore
+@dataclass(frozen=True)
+class OperationRow:
+    id: str
+    state: str
+    submission_count: int
 
-    return LiveOperationStore(store=LiveDatasetStore(connections=shared_pool()))
+
+class OperationRows:
+    """The v1 rows of `datasets.operation`, read and written by SQL, so a tree without the v1
+    operation store has the same view of them as one with it."""
+
+    def __init__(self) -> None:
+        from dfo_apis.stores.database.provider import shared_pool
+        from dfo_apis.stores.database.store import LiveDatasetStore
+
+        self.store = LiveDatasetStore(connections=shared_pool())
+
+    def create(self, stamp: str) -> str:
+        """A pending move facts sweep under `stamp`."""
+        operation_id = f"op_{stamp}"
+        with self.store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.operation (id, request_identity, options, coverage_stamp, "
+                "state, estimate_rows, estimate_requests, created_at, updated_at, submitted_at) "
+                "VALUES (%s, %s, '{}', %s, 'pending', 0, 0, now(), now(), now())",
+                (operation_id, {"sweep_move_facts": stamp}, stamp),
+            )
+        return operation_id
+
+    def get(self, operation_id: str) -> OperationRow | None:
+        with self.store.transaction() as tx:
+            row = tx.fetch_one(
+                "SELECT id, state, submission_count FROM datasets.operation WHERE id = %s",
+                (operation_id,),
+            )
+        return None if row is None else OperationRow(**row)
 
 
-def create_sweep(store: Any, stamp: str) -> str:
-    """A pending v1 move facts sweep under `stamp`, created with the tree's own store."""
-    from dfo_apis.datasets.serving.operations.move_facts_sweep import (
-        SWEEP_CATALOGUE_BUILD,
-        sweep_identity,
-    )
-    from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
-
-    operation, _wrote = store.create_or_join(
-        request_identity=sweep_identity(stamp),
-        options={},
-        coverage_stamp=stamp,
-        origin_catalogue_build_id=SWEEP_CATALOGUE_BUILD,
-        estimate=Estimate(rows=0, requests=0),
-        reset_done=False,
-    )
-    return operation.id
+def operation_rows() -> OperationRows:
+    return OperationRows()
 
 
 def finish_sweep(*, operation: Any, operation_store: Any, **_: Any) -> None:
-    """The runner the worker route calls: a sweep that selects no file finishes its row."""
+    """The runner the v1 worker route calls: a sweep that selects no file finishes its row."""
     if operation_store.finish(operation.id, attempt=operation.attempt_count) is None:
         raise RuntimeError(f"operation {operation.id} left running before it finished")
 
 
-def worker_client(store: Any) -> Any:
+def worker_client(rows: OperationRows) -> Any:
     from fastapi.testclient import TestClient
 
     from dfo_apis.datasets.doors.worker.app import build_worker_app
     from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 
+    if runs_v1_operations():
+        from dfo_apis.datasets.serving.operations import store as operations
+
+        stores = {
+            "operation_store": operations.LiveOperationStore(store=rows.store),
+            "run_in_thread": finish_sweep,
+        }
+    else:
+        from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+
+        stores = {"job_store": LiveJobStore(store=rows.store), "build_services": object()}
     app = build_worker_app(
-        operation_store=store,
-        deps=object(),  # type: ignore[arg-type]  # the runner below reads no dependency
+        deps=object(),  # type: ignore[arg-type]  # no operation here reads a dependency
         oidc_verifier=FakeOidcVerifier(),
         worker_url=WORKER_URL,
         worker_invoker_service_account=WORKER_INVOKER,
-        run_in_thread=finish_sweep,
+        **stores,
     )
     return TestClient(app, raise_server_exceptions=False)
 
 
-def run_operation(worker: Any, store: Any, operation_id: str) -> dict[str, Any]:
+def run_operation(worker: Any, rows: OperationRows, operation_id: str) -> dict[str, Any]:
     """Deliver `operation_id`'s task to the worker route and read the row back."""
     from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH
 
-    before = store.get(operation_id)
+    before = rows.get(operation_id)
     response = worker.post(
         RUN_ROUTE_PATH.format(operation_id=operation_id),
         headers={"Authorization": "Bearer rehearsal"},
         json={"submission_count": before.submission_count if before else 0},
     )
-    after = store.get(operation_id)
+    after = rows.get(operation_id)
     return {
         "id": operation_id,
         "status": response.status_code,
@@ -205,7 +239,7 @@ def run_operation(worker: Any, store: Any, operation_id: str) -> dict[str, Any]:
 
 def offline_task_queue() -> None:
     """Give the Datasets lifespan the tree's own `FakeTaskClient` for its Cloud Tasks
-    client, so a task it creates (the startup move facts sweep) is recorded and never sent."""
+    client, so a task it creates is recorded and never sent."""
     from importlib import import_module
     from importlib.util import find_spec
 
@@ -283,13 +317,20 @@ def smoke(state_path: Path, tree: str) -> int:
     failures: list[str] = []
     counts = {
         "requests": 0,
-        "operations_finished": 0,
-        "operations_of_other_trees": 0,
         "operations_polled": 0,
         "shares_written": 0,
         "shares_read": 0,
         "shares_of_other_trees": 0,
     }
+    # A leg fails on a zero count, so a tree reports only the operation counts it can reach: a
+    # tree with no v1 runner finishes none, and leaves one only where an older tree wrote it.
+    finishes = runs_v1_operations()
+    if finishes:
+        counts["operations_finished"] = 0
+    elif state["pending"]:
+        counts["operations_left_pending"] = 0
+    if not finishes and not state["operations"]:
+        del counts["operations_polled"]
 
     def answered(method: str, path: str, status: int, expected: int) -> None:
         counts["requests"] += 1
@@ -297,28 +338,32 @@ def smoke(state_path: Path, tree: str) -> int:
             failures.append(f"{method} {path} answered {status}, expected {expected}")
 
     with bound_inputs():
-        store = operation_store()
-        with worker_client(store) as worker:
+        rows = operation_rows()
+        with worker_client(rows) as worker:
             for pending in list(state["pending"]):
-                ran = run_operation(worker, store, pending["id"])
+                ran = run_operation(worker, rows, pending["id"])
                 answered("POST", f"run {pending['id']}", ran["status"], 200)
-                if ran["state"] != "done":
+                if ran["state"] != ("done" if finishes else "pending"):
                     failures.append(f"{tree} left {pending['from']}'s operation {ran}")
-                else:
+                elif finishes:
                     counts["operations_finished"] += 1
-                    counts["operations_of_other_trees"] += pending["from"] != tree
-                state["pending"].remove(pending)
-            stamp = f"rehearsal-{tree}-{state['round']}"
-            own = create_sweep(store, f"{stamp}-own")
-            ran = run_operation(worker, store, own)
-            answered("POST", f"run {own}", ran["status"], 200)
-            if ran["state"] == "done":
-                counts["operations_finished"] += 1
-            else:
-                failures.append(f"{tree}'s own operation ended {ran}")
-            handoff = create_sweep(store, f"{stamp}-handoff")
-            state["pending"].append({"id": handoff, "from": tree})
-            state["operations"] += [own, handoff]
+                else:
+                    counts["operations_left_pending"] += 1
+                if finishes:
+                    state["pending"].remove(pending)
+            if finishes:
+                stamp = f"rehearsal-{tree}-{state['round']}"
+                own = rows.create(f"{stamp}-own")
+                ran = run_operation(worker, rows, own)
+                answered("POST", f"run {own}", ran["status"], 200)
+                if ran["state"] == "done":
+                    counts["operations_finished"] += 1
+                else:
+                    failures.append(f"{tree}'s own operation ended {ran}")
+                handoff = rows.create(f"{stamp}-handoff")
+                state["pending"].append({"id": handoff, "from": tree})
+                state["operations"] += [own, handoff]
+        unfinished = {pending["id"] for pending in state["pending"]}
 
         with deployed_client(stripped=stripped) as client:
             if stripped:
@@ -336,8 +381,8 @@ def smoke(state_path: Path, tree: str) -> int:
                     failures.append("GET /v2 did not name the rehearsal release")
 
                 for operation_id in state["operations"]:
-                    row = store.get(operation_id)
-                    expected = "pending" if operation_id == handoff else "done"
+                    row = rows.get(operation_id)
+                    expected = "pending" if operation_id in unfinished else "done"
                     if row is not None and row.id == operation_id and row.state == expected:
                         counts["operations_polled"] += 1
                     else:

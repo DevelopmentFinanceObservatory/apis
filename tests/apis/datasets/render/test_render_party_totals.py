@@ -17,7 +17,6 @@ from dfo_apis.datasets.render.renditions import (
     artifact_rendering,
     rendering_options,
 )
-from dfo_apis.datasets.serving.operations.store import compute_operation_id
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -355,12 +354,3 @@ def test_party_totals_keys_the_rendering_its_without_party_totals_inverse_keys(
         assert rendering == reference
         assert "party_totals" not in rendering
         assert rendering_key(rendering) == rendering_key(reference)
-        assert compute_operation_id(
-            request_identity={"spec_id": _SPEC_ID},
-            origin_catalogue_build_id="build",
-            options=rendering,
-        ) == compute_operation_id(
-            request_identity={"spec_id": _SPEC_ID},
-            origin_catalogue_build_id="build",
-            options=reference,
-        )

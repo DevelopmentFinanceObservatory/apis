@@ -21,7 +21,8 @@ The legs run in order over both stores, Datasets and Presentation:
    v2 state table the check names holds no row.
 4. head check: the head's check against the previous manifest exits 0.
 5. previous on head schema: the previous tree's smoke passes over the head-migrated stores,
-   finishing an operation the head created and reading a share the head wrote, and each of
+   finishing the v1 operation it left pending in leg 1, which a head without the v1 runner
+   received in leg 3 and left as it was, and reading a share the head wrote, and each of
    its maintenance tasks in `MAINTENANCE_TASKS` that exists there exits 0 with no error line.
    The leg names each task it skips because the previous tree lacks it.
 6. roll forward: the head's `migrate up` applies nothing, and its smoke passes over the rows
@@ -41,8 +42,9 @@ The legs run in order over both stores, Datasets and Presentation:
 
 What the rehearsal does not prove:
 
-- The worker leg delivers each operation to the tree's own run route, which claims it, but
-  the runner is a stub that finishes the row, so no v1 mint runs.
+- The worker leg delivers each v1 operation to the tree's own run route. A tree with the v1
+  runner claims it, but the runner is a stub that finishes the row, so no v1 mint runs. A tree
+  without it answers 200 and leaves the row, and no leg runs a v2 job.
 - Both trees serve one graph release, built once by the previous tree's test support, since
   that support differs between the trees; neither tree's own release builder is checked.
 - The leg 7 seeds are shaped so no approval precondition but the withdrawal's matches (the job
@@ -98,7 +100,6 @@ SHARED_FAKES = ("tests/data_tools/indexes/origin_catalogue/fake_catalogue.py",)
 REQUIRED_PATHS = (
     "src/dfo_apis/app.py",
     "src/dfo_apis/datasets/doors/worker/app.py",
-    "src/dfo_apis/datasets/serving/operations/move_facts_sweep.py",
     "src/dfo_apis/maintenance/cli.py",
     "src/dfo_apis/stores/database/migrate.py",
     "src/dfo_apis/presentation/store/migrate.py",

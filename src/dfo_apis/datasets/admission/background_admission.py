@@ -14,9 +14,9 @@ the callers that do. Where a foreground mint would wait or be refused, it is ref
 - a rebuild of the subject another caller is running (`admission.RebuildFlights.turn`) declines
   it, since that rebuild already warms the subject and waiting would occupy a work seat, and so
   does another caller rendering the requested options, after its
-  rebuild turn ends (`current.head_rendering`).
+  rebuild turn ends.
 - an over-budget mint records a new operation only while `BACKGROUND_HEADROOM` places of the
-  operation backlog stay free after (`OperationStore.create_or_get`). The operation runs on the
+  operation backlog stay free after. The operation runs on the
   worker as any other, since its id is shared by every caller of the same rendering.
 
 Once admitted, it runs as a foreground mint does. A head that already links the rendering

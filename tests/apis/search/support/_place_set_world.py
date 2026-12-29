@@ -36,7 +36,6 @@ import pytest
 
 from dfo_apis.datasets.models.definition import CanonicalDefinition
 from dfo_apis.datasets.models.options import MintOptions
-from dfo_apis.datasets.serving.heads.kinds.spec_id import mint_spec_id
 from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     Operation,
@@ -80,10 +79,11 @@ from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.core import resolve_async
-from tests.apis.datasets._app_factories import mint_deps
+from tests.apis.datasets._app_factories import recording_deps
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader, RecordingVersionWriter
+from tests.apis.datasets._v1_records import record_definition
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
@@ -826,7 +826,7 @@ class Doors:
     def mint_core(self, identity: BaseIdentity) -> dict[str, Any]:
         """Build the same definition through the shared Datasets operation."""
         store = FakeDatasetStore()
-        deps = mint_deps(
+        deps = recording_deps(
             registry=LiveSpecRegistry(store=store),
             spec_reader=LiveSpecReader(store=store),
             graph=self.mint_graph,
@@ -842,10 +842,9 @@ class Doors:
         definition = CanonicalDefinition(schema_version=1, spec_id=spec_id, identity=projection)
         self._recorder.door = "mint"
         try:
-            manifest = mint_spec_id(
+            manifest = record_definition(
                 spec_id,
                 definition=definition,
-                scope=None,
                 options=MintOptions(bundle=False),
                 deps=deps,
             )

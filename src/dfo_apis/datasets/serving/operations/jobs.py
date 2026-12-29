@@ -20,8 +20,7 @@ progress write sets `lease_seconds` to the whole seconds since `claimed_at` plus
 v2 claim stores `final_delivery` FALSE. v1's lease, abandonment and backlog rules in
 `operations.store` therefore read a v2 row with no edit: its renewed lease is live, and a lapsed
 one is abandoned by `fail_abandoned_operations` only once the operation deadline has passed,
-which leaves the lapse to `settle_lapsed` first. v1's reads by id (`LiveOperationStore.get`)
-see v1 rows only, so the v1 operations route answers 404 for a `job_` id.
+which leaves the lapse to `settle_lapsed` first.
 
 A lapsed lease is lost progress of unknown cause. `settle_lapsed` counts the lapsed attempt in
 `oom_attempts` when its last progress write recorded a `memory_fraction` above
@@ -1071,7 +1070,7 @@ class LiveJobStore:
         background_queue: bool | None = None,
     ) -> None:
         """Uses `backlog_max` and `deadline_seconds`, else the caller's settings, else the
-        environment's, the values `LiveOperationStore` reads. `kinds` are the job kinds whose
+        environment's. `kinds` are the job kinds whose
         rows the store claims, settles, re-dispatches, restarts and inserts. `now` replaces the
         database clock in tests.
 

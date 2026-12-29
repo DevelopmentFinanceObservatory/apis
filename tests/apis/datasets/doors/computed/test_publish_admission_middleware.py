@@ -23,7 +23,6 @@ from dfo_apis.datasets.doors.computed.publish import (
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.operations.store import classify_operation_store_exception
 from dfo_apis.datasets.store_errors import classify_store_exception
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
@@ -122,9 +121,7 @@ def test_publish_does_not_classify_upstream_mint_failures() -> None:
 
 def test_publish_registers_its_refusals_independently_of_the_other_doors() -> None:
     door = build_publish_door(deps=fake_deps_cell(), settings=DatasetsBuildSettings.from_env())
-    classify = combine_classifiers(
-        door.classify, classify_store_exception, classify_operation_store_exception
-    )
+    classify = combine_classifiers(door.classify, classify_store_exception)
 
     assert door.registry_endpoints == {("POST", _PUBLISH_ROUTE): "datasets.publish"}
     check_endpoint_exemplars((door,), classify)

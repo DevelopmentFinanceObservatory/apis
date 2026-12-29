@@ -82,7 +82,6 @@ _BY_MIGRATION = {
         "unpurged",
         "withdrawals_of",
     },
-    "datasets/serving/heads/render_ahead.py": {_QUERY},
     "datasets/serving/operations/amounts_check.py": {"lock_version"},
     "datasets/serving/operations/jobs.py": {"withdrawn_condition"},
     "datasets/serving/reads/persisted_responses.py": {"read_version_state"},

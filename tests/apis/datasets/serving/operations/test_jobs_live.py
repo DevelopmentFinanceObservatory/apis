@@ -1,5 +1,6 @@
 """v2 jobs on `datasets.operation` (`1003_v2_jobs.sql`, `operations.jobs`), their recovery
-(`dispatch.claim_and_dispatch_job`) and v1's lease and abandonment rules on v2 rows, against a
+(`dispatch.claim_and_dispatch_job`) and the lease and abandonment rules they share with the
+rows v1 left, against a
 migrated Postgres clone."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ import math
 import os
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -19,7 +20,6 @@ from google.api_core.exceptions import (
     ServiceUnavailable,
 )
 
-from dfo_apis.datasets.doors.worker.runner import BACKGROUND_MARKERS
 from dfo_apis.datasets.serving.operations.dispatch import (
     RECOVER_FILE_JOBS_SHARE,
     RECOVER_JOBS_BATCH,
@@ -60,7 +60,6 @@ from dfo_apis.datasets.serving.operations.jobs import (
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import (
     _BACKLOG_LOCK_KEY,
-    LiveOperationStore,
     OperationBacklogFull,
     fail_abandoned_operations,
 )
@@ -154,6 +153,37 @@ def _create(
         caller=caller,
         options=options,
     )
+
+
+def _insert_v1(
+    store: LiveDatasetStore, subject: str, *, at: datetime, claimed: bool = False
+) -> str:
+    """Write the row v1 wrote for an operation on `subject` submitted at `at`, which has no
+    `kind`. With `claimed`, a worker took it at `at` as its task's last delivery."""
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.operation (id, request_identity, options, coverage_stamp, "
+            "state, estimate_rows, estimate_requests, created_at, updated_at, submitted_at, "
+            "claimed_at, lease_seconds, final_delivery, attempt_count) "
+            "VALUES (%s, '{}', '{}', 'cov', %s, 500000, 12, %s, %s, %s, %s, %s, %s, %s)",
+            (
+                f"op_{subject}",
+                "running" if claimed else "pending",
+                *(at, at, at),
+                at if claimed else None,
+                LEASE_SECONDS if claimed else None,
+                True if claimed else None,
+                1 if claimed else 0,
+            ),
+        )
+    return f"op_{subject}"
+
+
+def _row(store: LiveDatasetStore, row_id: str) -> Mapping[str, object]:
+    with store.transaction() as tx:
+        row = tx.fetch_one("SELECT * FROM datasets.operation WHERE id = %s", (row_id,))
+    assert row is not None
+    return row
 
 
 def _lapse(clock: _Clock, job: Job) -> None:
@@ -572,19 +602,7 @@ def test_a_lost_create_is_dispatched_again_under_the_same_name(jobs, clock):
 
 
 def test_recover_redispatches_lapsed_and_lost_jobs_and_leaves_v1_operations(store, jobs, clock):
-    operations = LiveOperationStore(
-        store=store, now=clock, backlog_max=20, deadline_seconds=_DEADLINE_SECONDS
-    )
-    v1 = operations.create_or_get(
-        request_identity={"subject_id": "spec_x"},
-        options={},
-        coverage_stamp="cov",
-        origin_catalogue_build_id="b",
-        estimate=_ESTIMATE,
-    )
-    assert operations.claim(
-        v1.id, submission_count=0, lease_seconds=LEASE_SECONDS, final_delivery=False
-    )
+    v1 = _insert_v1(store, "x", at=clock(), claimed=True)
     running, _ = _create(jobs, inline=True)
     lost, _ = _create(jobs, inline=False, mode=rebuild_mode("cv_" + "1" * 32))
     fresh_tasks = FakeTaskClient()
@@ -593,15 +611,13 @@ def test_recover_redispatches_lapsed_and_lost_jobs_and_leaves_v1_operations(stor
 
     _lapse(clock, running)
     clock.advance(LEASE_SECONDS)
-    v1_before = operations.get(v1.id)
+    v1_before = _row(store, v1)
     tasks = FakeTaskClient()
     recovered = recover_jobs(job_store=jobs, task_client=tasks)
 
     assert recovered == RecoveredJobs(dispatched=2, failed=0, undispatched=0)
     assert sorted(tasks.enqueued) == sorted([(running.id, 1), (lost.id, 0)])
-    assert operations.get(v1.id) == v1_before
-    # v1's reads see v1 rows only, so the v1 operations route answers 404 for a `job_` id.
-    assert operations.get(running.id) is None
+    assert _row(store, v1) == v1_before
     # Both jobs are dispatched, so a second run finds nothing to recover.
     assert recover_jobs(job_store=jobs, task_client=tasks) == RecoveredJobs(0, 0, 0)
 
@@ -698,26 +714,13 @@ def test_a_job_succeeds_with_its_v2_version(jobs, store):
     assert (done.status, done.result_version) == ("succeeded", version_id)
 
 
-def _create_v1(operations: LiveOperationStore, subject: str) -> None:
-    operations.create_or_get(
-        request_identity={"subject_id": subject},
-        options={},
-        coverage_stamp="cov",
-        origin_catalogue_build_id="b",
-        estimate=_ESTIMATE,
-    )
-
-
-def test_v2_builds_never_refuse_a_v1_operation_and_callers_count_their_queue(store, clock):
+def test_a_v1_row_takes_a_backlog_place_and_callers_count_their_queue(store, clock):
     capped = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
-    operations = LiveOperationStore(
-        store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS
-    )
     _create(capped, inline=False, caller="key_1")
     _create(capped, inline=True, caller="key_1", mode=rebuild_mode("cv_" + "1" * 32))
     with pytest.raises(OperationBacklogFull):
         _create(capped, inline=False, caller="key_1", mode=rebuild_mode("cv_" + "2" * 32))
-    _create_v1(operations, "spec_x")
+    _insert_v1(store, "x", at=clock())
     # An inline build runs in the API, so the worker backlog does not refuse it.
     _create(capped, inline=True, caller="key_1", mode=rebuild_mode("cv_" + "3" * 32))
 
@@ -727,31 +730,15 @@ def test_v2_builds_never_refuse_a_v1_operation_and_callers_count_their_queue(sto
 
 def test_v1_operations_and_v2_builds_together_refuse_a_v2_build_at_the_cap(store, clock):
     capped = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
-    operations = LiveOperationStore(
-        store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS
-    )
-    _create_v1(operations, "spec_x")
-    _create_v1(operations, "spec_y")
+    _insert_v1(store, "x", at=clock())
+    _insert_v1(store, "y", at=clock())
 
     with pytest.raises(OperationBacklogFull):
         _create(capped, inline=False, caller="key_1")
 
 
-def test_v1_abandonment_reads_both_row_kinds_by_their_lease(store, jobs, clock):
-    operations = LiveOperationStore(
-        store=store, now=clock, backlog_max=20, deadline_seconds=_DEADLINE_SECONDS
-    )
-    v1 = operations.create_or_get(
-        request_identity={"subject_id": "spec_x"},
-        options={},
-        coverage_stamp="cov",
-        origin_catalogue_build_id="b",
-        estimate=_ESTIMATE,
-    )
-    v1_claim = operations.claim(
-        v1.id, submission_count=0, lease_seconds=LEASE_SECONDS, final_delivery=True
-    )
-    assert v1_claim is not None
+def test_abandonment_reads_both_row_kinds_by_their_lease(store, jobs, clock):
+    v1 = _insert_v1(store, "x", at=clock(), claimed=True)
     job, _ = _create(jobs, inline=True)
     clock.advance(100)
     jobs.progress(job.id, attempt=1, rows_written=1, rows_estimated=9, memory_fraction=0.1)
@@ -766,50 +753,21 @@ def test_v1_abandonment_reads_both_row_kinds_by_their_lease(store, jobs, clock):
 
     # Past the v2 claim's first lease, inside its renewed one.
     clock.advance(JOB_LEASE_SECONDS - 10)
-    assert operations.abandon(job.id, attempt=1) is None
     assert sweep() == 0
     # Both leases ended. The v1 claim was its task's last delivery. The v2 claim stored
     # `final_delivery` false, so it waits for the operation deadline.
     clock.advance(LEASE_SECONDS)
-    assert operations.abandon(job.id, attempt=1) is None
     assert sweep() == 1
-    failed_v1 = operations.get(v1.id)
-    assert failed_v1 is not None and (failed_v1.state, failed_v1.refusal_code) == (
-        "failed",
-        "internal_error",
-    )
+    failed_v1 = _row(store, v1)
+    assert (failed_v1["state"], failed_v1["refusal_code"]) == ("failed", "internal_error")
     running = jobs.get(job.id)
     assert running is not None and running.status == "running"
-    # v1's reads see v1 rows only, so the v1 operations route answers 404 for a `job_` id.
-    assert operations.get(job.id) is None
 
     clock.at = _T0 + timedelta(seconds=_DEADLINE_SECONDS + 1)
     assert sweep() == 1
     abandoned = jobs.get(job.id)
     assert abandoned is not None
     assert (abandoned.status, abandoned.problem) == ("failed", INTERNAL_ERROR)
-
-
-def test_only_foreground_v2_jobs_make_the_move_facts_sweep_yield(store, jobs, clock):
-    operations = LiveOperationStore(
-        store=store, now=clock, backlog_max=20, deadline_seconds=_DEADLINE_SECONDS
-    )
-
-    def waiting() -> bool:
-        return operations.foreground_waiting(background_markers=BACKGROUND_MARKERS)
-
-    jobs.create_or_join(
-        kind="build",
-        dataset=_DATASET,
-        mode="latest",
-        build_rule="r1",
-        estimate=_ESTIMATE,
-        inline=False,
-        priority="background",
-    )
-    assert waiting() is False
-    _create(jobs, inline=False, mode=rebuild_mode("cv_" + "1" * 32))
-    assert waiting() is True
 
 
 _DEFAULT_QUEUE = "projects/p/locations/l/queues/default"
@@ -941,25 +899,16 @@ def test_a_foreground_join_on_one_shared_queue_keeps_the_queued_task(store, cloc
 @pytest.mark.parametrize("background", [_BACKGROUND_QUEUE, None])
 def test_a_pass_job_takes_the_default_queue_and_no_place_in_the_backlog(store, clock, background):
     """A pass job is inserted at `background` priority with no caller, takes the default queue,
-    and leaves a v1 backlog of one room for an operation."""
+    and leaves a backlog of one room for a build."""
     cloud_tasks = _QueueRecordingCloudTasks()
     tasks = _two_queue_client(cloud_tasks, background=background)
     capped = LiveJobStore(store=store, now=clock, backlog_max=1, deadline_seconds=_DEADLINE_SECONDS)
-    operations = LiveOperationStore(
-        store=store, now=clock, backlog_max=1, deadline_seconds=_DEADLINE_SECONDS
-    )
     with store.transaction() as tx:
         passing = insert_pass_job(tx, dataset=_DATASET, version_id="cv_" + "f" * 32, at=clock())
     assert (passing.kind, passing.priority, passing.state) == ("pass", "background", "pending")
 
     dispatched = dispatch_job_if_due(passing, job_store=capped, task_client=tasks)
-    operations.create_or_get(
-        request_identity={"subject_id": "spec_x"},
-        options={},
-        coverage_stamp="cov",
-        origin_catalogue_build_id="b",
-        estimate=_ESTIMATE,
-    )
+    _create(capped, inline=False)
 
     assert dispatched.dispatched_at is not None
     assert cloud_tasks.queues == [_DEFAULT_QUEUE]
@@ -1846,7 +1795,7 @@ def test_a_hand_off_past_the_backlog_cap_fails_the_job_at_its_attempt(store, clo
 def test_a_v1_operation_takes_no_place_of_the_guests_share(store, clock):
     limits = {"backlog_max": 2, "deadline_seconds": _DEADLINE_SECONDS}
     jobs = LiveJobStore(store=store, now=clock, **limits)
-    _create_v1(LiveOperationStore(store=store, now=clock, **limits), "a")
+    _insert_v1(store, "a", at=clock())
     options = dict(guest_options(None))
 
     job, inserted = _create(jobs, inline=False, options=options)

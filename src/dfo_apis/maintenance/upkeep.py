@@ -84,7 +84,6 @@ from dfo_apis.datasets.serving.operations.jobs import (
     LiveJobStore,
     rebuild_mode,
 )
-from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
     Clock,
     OperationBacklogFull,
@@ -98,6 +97,7 @@ from dfo_apis.datasets.serving.operations.task_client import (
     build_live_task_client,
 )
 from dfo_apis.datasets.versions.storage.head_store import (
+    FILE_READ_RETENTION,
     delete_aged_file_reads,
     delete_aged_sum_refusals,
 )

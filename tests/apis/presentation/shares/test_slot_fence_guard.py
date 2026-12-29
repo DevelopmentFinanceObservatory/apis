@@ -5,9 +5,9 @@ The guard reads the source of `presentation/shares` and `presentation/store`. A 
 fenced writer must sit inside a `with <store>.transaction() as <tx>:` block that calls
 `unservable(<tx>, ...)` on an earlier line. The fenced writers are the share store's two slot
 pass check writes, and the `write` callable `_kept_write` runs, which stores a replace's checks
-(`ShareStore.replace_share` with `held`) and its revision's served frames. The read-time check
-writes (`record_slot_check`, `claim_slot_check`, `record_served`) are outside the rule: no read
-writes a check for a slot the pass keeps."""
+(`ShareStore.replace_share` with `held`) and its revision's served frames. The read-time write
+(`record_served`) is outside the rule: no read writes a check, or history for a slot the pass
+keeps."""
 
 from __future__ import annotations
 

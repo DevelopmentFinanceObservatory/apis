@@ -824,8 +824,7 @@ def render_and_store(
             facts = tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
             # Facts left unread for want of time, of a price that has the summed read
             # (`pricing.RenderAsk.sums_facts`), of a fold within the process's ceiling or
-            # of a graph read have no stamp, so nothing is stored and the render's caller
-            # queues the refill (`operations.move_facts_refill`). A file that cannot state
+            # of a graph read have no stamp, so nothing is stored. A file that cannot state
             # facts is a read of none.
             unread = tap.states_facts and (facts_deadline is None or tap.deferred)
             artifact = artifact.model_copy(

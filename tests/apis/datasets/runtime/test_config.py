@@ -39,7 +39,6 @@ from dfo_apis.datasets.runtime.config import (
     check_pool_covers_holders,
     refuse_ledger_past_memory,
 )
-from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
@@ -148,49 +147,6 @@ def test_datasets_graph_token_defaults_to_empty() -> None:
 def test_datasets_graph_token_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATASETS_GRAPH_TOKEN", "shh-secret")
     assert DatasetsBuildSettings().graph_token == "shh-secret"
-
-
-def test_head_recheck_at_or_past_max_age_fails_fast_naming_both_variables(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("DATASETS_HEAD_RECHECK_SECONDS", "900")
-    monkeypatch.setenv("DATASETS_HEAD_MAX_AGE_SECONDS", "900")
-    with pytest.raises(
-        DatasetsConfigError,
-        match=r"DATASETS_HEAD_RECHECK_SECONDS.*DATASETS_HEAD_MAX_AGE_SECONDS",
-    ):
-        DatasetsBuildSettings.from_env()
-
-
-@pytest.mark.parametrize(("margin", "refused"), [("2592000", True), ("2591999", False)])
-def test_a_renew_margin_at_or_past_working_retention_fails_fast_naming_it(
-    monkeypatch: pytest.MonkeyPatch, margin: str, refused: bool
-) -> None:
-    monkeypatch.setenv("DATASETS_RENEW_MARGIN_SECONDS", margin)
-    if refused:
-        with pytest.raises(DatasetsConfigError, match=r"DATASETS_RENEW_MARGIN_SECONDS"):
-            DatasetsBuildSettings.from_env()
-    else:
-        assert DatasetsBuildSettings.from_env().renew_margin_seconds == int(margin)
-
-
-@pytest.mark.parametrize(
-    ("ceiling", "named"),
-    [
-        ("86400", "DATASETS_HEAD_MAX_AGE_SECONDS"),
-        ("3600", "DATASETS_HEAD_MAX_AGE_SECONDS"),
-        ("604800", "DATASETS_HEAD_IMPORTED_DATA_MAX_AGE_SECONDS"),
-    ],
-)
-def test_serve_stale_ceiling_at_or_under_a_max_age_fails_fast_naming_the_variables(
-    monkeypatch: pytest.MonkeyPatch, ceiling: str, named: str
-) -> None:
-    monkeypatch.setenv("DATASETS_HEAD_SERVE_STALE_MAX_AGE_SECONDS", ceiling)
-    with pytest.raises(
-        DatasetsConfigError,
-        match=rf"DATASETS_HEAD_SERVE_STALE_MAX_AGE_SECONDS.*{named}",
-    ):
-        DatasetsBuildSettings.from_env()
 
 
 @pytest.mark.parametrize(("principal", "refused"), [("probe-secret", True), ("", False)])
@@ -736,7 +692,6 @@ def test_datasets_settings_from_env_is_actually_invoked_by_the_surfaces_own_life
         snapshot_reader=FakeSnapshotReader(),
         version_writer=NullVersionRecordWriter(),
         head_writer=NullHeadWriter(),
-        operation_store=NullOperationStore(),
         reference_writer=FakeArtifactReferenceWriter(),
         artifact_store=FakeArtifactStore(),
         task_client=FakeTaskClient(),

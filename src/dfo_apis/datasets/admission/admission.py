@@ -452,7 +452,7 @@ class RebuildFlights:
     A rebuild that advances a subject's head serves every caller that needs it, so the
     definition and frame refresh doors take a turn here, keyed by the subject's id, before
     re-materialising. A render that links a rendering under a stored version serves every
-    caller asking that version for it, so `current.head_rendering` takes a turn here, keyed by
+    caller asking that version for it, so such a render takes a turn here, keyed by
     the subject, the version and the rendering's keys, before it renders. The two kinds of key
     never meet, so a rebuild's turn ends when its head advances and the render its caller asks
     for then takes a separate turn. Two instances can still rebuild one subject together:

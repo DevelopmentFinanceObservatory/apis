@@ -29,7 +29,6 @@ from fastapi.testclient import TestClient
 from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.execution import v2_jobs
-from dfo_apis.datasets.execution.definition import resolve_spec_requests
 from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
@@ -40,8 +39,6 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
     legacy_build_definition,
 )
-from dfo_apis.datasets.serving.heads.kinds import spec_id
-from dfo_apis.datasets.serving.heads.kinds.spec_id import WindowOverCap
 from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -56,14 +53,13 @@ from dfo_apis.datasets.serving.operations.task_client import (
     ENQUEUE_TIMEOUT_SECONDS,
     FakeTaskClient,
 )
-from dfo_apis.datasets.serving.reads import other_amounts
+from dfo_apis.datasets.serving.reads import other_amounts, served_definition
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.serving.reads.served_definition import rehydrate_stored
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests import excluded_series
-from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
+from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry, MalformedSidecarIdentity
 from dfo_apis.search.models.spec.spec_id import mint_identity
-from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database import definition_rows
@@ -797,9 +793,9 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
     assert stored is not None
     assert recorded["identity"] == legacy_build_definition(stored).identity
     assert _sql("SELECT 1 FROM datasets.spec_alias WHERE posted_spec_id = %s", dataset_id) == []
-    # The v1 doors still refuse the version 2 id.
+    # The version 1 member resolution refuses the version 2 id.
     with pytest.raises(SpecNotExportable, match="v2 data path"):
-        resolve_spec_requests(spec_id=dataset_id, deps=rig.deps)
+        rehydrate_stored(stored, deps=rig.deps)
 
 
 def _rows_search_writes(definition: Mapping[str, object]) -> dict[str, DefinitionRow]:
@@ -2282,7 +2278,7 @@ def test_a_v1_dataset_does_not_build_under_the_id_a_takedown_did_not_name(
     stored = rig.deps.spec_reader.read_definition(served)
     assert stored is not None
     canonical = recompute_identity(stored.identity)
-    monkeypatch.setattr(spec_id, "served_identity", lambda *_, **__: canonical)
+    monkeypatch.setattr(served_definition, "served_identity", lambda *_, **__: canonical)
     if case != "bound-by-the-build":
         _sql(
             "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
@@ -3321,22 +3317,11 @@ def test_a_failed_job_renders_its_problem_from_the_registry(store, tmp_path):
     ("exc", "status", "code", "pointer"),
     [
         pytest.param(
-            WindowOverCap(
-                pointer="/input/scope/window",
-                start_year=1960,
-                end_year=2060,
-                too_long=WindowTooLong(
-                    read=TimeWindow(start_year=1960, end_year=2060),
-                    years=101,
-                    cap=80,
-                    first_year=1960,
-                    last_year=2087,
-                ),
-            ),
+            MalformedSidecarIdentity(detail="no identity", pointer="/input/definition"),
             400,
             "request_invalid",
-            "/input/scope/window",
-            id="window",
+            "/input/definition",
+            id="request-invalid",
         ),
         pytest.param(
             GraphDeadlineExceededError("deadline"), 504, "deadline_exceeded", None, id="graph"

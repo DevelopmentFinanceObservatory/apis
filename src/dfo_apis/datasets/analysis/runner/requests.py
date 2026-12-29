@@ -752,13 +752,7 @@ class PinnedRootRevoked(SnapshotRevoked):
 class HeadFrameUnreadable(RootExpired):
     """A newest root's version, the one its dataset's head named, links a servable stored frame
     whose bytes are missing or corrupt, so the root can neither read nor render it. Only a
-    rebuild of the head stores the bytes again. A source that settles heads settles that head
-    once more itself when a render meets the gone bytes before the run reserves
-    (`analysis_roots.LiveRootSource`), so this reaches its caller only from a source given
-    `settled`, from a read inside the run's reservation, or once the head was settled again.
-    The analysis door then settles that head once more with `artifact_digest` named unusable
-    (`analysis_roots.settle_heads`) and runs the request again. A caller that settles no head
-    again refuses it as `RootExpired`."""
+    rebuild stores the bytes again. A caller that cannot rebuild refuses it as `RootExpired`."""
 
     def __init__(
         self,
@@ -998,11 +992,9 @@ class AnalysisPending(Exception):
 
 
 class HeadsUnsettled(Exception):
-    """Newest roots whose dataset versions a source that settles no head cannot read from
-    records (`analysis_roots.LiveRootSource` given `settled`): `heads` maps each such
+    """Newest roots whose dataset versions a source cannot read from records: `heads` maps each such
     dataset's served id to the id a root posted it under. `resolve_roots` collects them across
-    every root, so the caller settles them all at once (`analysis_roots.settle_heads`) and
-    resolves the request again over the versions settled."""
+    every root, so a refusal names them all."""
 
     def __init__(self, heads: Mapping[str, str]) -> None:
         self.heads = dict(heads)

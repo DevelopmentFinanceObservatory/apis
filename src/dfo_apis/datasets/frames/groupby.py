@@ -952,7 +952,7 @@ def refuse_stored_mixed_latest_sum(
     (`render._reshape_groupby_collapse`): a groupby keeping `stat_var` still adds the members
     its statistical variables decode to on the axes it sums. A linked or recorded sum is served without a
     render, so the stored reads check the window before they serve it
-    (`current.head_rendering`, `analysis_roots.AnalysisRootSource`). A version such a sum
+    (`frame_rendering.linked_rendering`, `analysis.roots.source.LiveRootSource`). A version such a sum
     recorded is checked where it is read (`recorded_rendering.refuse_summed_version`)."""
     if groupby is not None:
         refuse_mixed_latest_sum(applied_window)

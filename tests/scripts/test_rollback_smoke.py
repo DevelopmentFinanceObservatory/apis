@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.binding.release import current_release
 from scripts.rollback_rehearsal_data import agent
 
 
-class OperationStore:
+class OperationRows:
     def __init__(self) -> None:
         self.rows: dict[str, SimpleNamespace] = {}
 
@@ -31,17 +31,18 @@ class OperationStore:
 
 @pytest.fixture
 def rehearsal(monkeypatch, tmp_path):
-    operations = OperationStore()
+    operations = OperationRows()
     shares: dict[str, dict] = {}
-    worker_runs: list[str] = []
+    worker_runs: list[tuple[str, str]] = []
     native_health = True
 
     def run_worker(_client, store, operation_id):
         row = store.get(operation_id)
         assert row is not None and row.state == "pending"
-        row.state = "done"
-        worker_runs.append(operation_id)
-        return {"id": operation_id, "status": 200, "state": "done"}
+        if agent.runs_v1_operations():
+            row.state = "done"
+        worker_runs.append((operation_id, row.state))
+        return {"id": operation_id, "status": 200, "state": row.state}
 
     def deployed(*, stripped):
         app = FastAPI()
@@ -108,10 +109,9 @@ def rehearsal(monkeypatch, tmp_path):
         return TestClient(app)
 
     monkeypatch.setattr(agent, "bound_inputs", nullcontext)
-    monkeypatch.setattr(agent, "operation_store", lambda: operations)
+    monkeypatch.setattr(agent, "operation_rows", lambda: operations)
     monkeypatch.setattr(agent, "worker_client", lambda _store: nullcontext())
     monkeypatch.setattr(agent, "run_operation", run_worker)
-    monkeypatch.setattr(agent, "create_sweep", lambda store, stamp: store.create(stamp))
     monkeypatch.setattr(agent, "deployed_client", deployed)
     monkeypatch.setattr("dfo_apis.presentation.store.ids.mint_share_id", lambda: "native01")
 
@@ -127,14 +127,13 @@ def rehearsal(monkeypatch, tmp_path):
 
 
 def test_stripped_and_historical_rounds_share_rows_both_ways(rehearsal, capsys):
-    smoke, operations, shares, worker_runs = rehearsal
+    smoke, _, shares, worker_runs = rehearsal
 
     assert smoke("previous") == 0
     historical = json.loads(capsys.readouterr().out)
     assert historical["counts"] == {
         "requests": 9,
         "operations_finished": 1,
-        "operations_of_other_trees": 0,
         "operations_polled": 2,
         "shares_written": 1,
         "shares_read": 1,
@@ -143,17 +142,31 @@ def test_stripped_and_historical_rounds_share_rows_both_ways(rehearsal, capsys):
 
     assert smoke("head") == 0
     native = json.loads(capsys.readouterr().out)
-    assert native["counts"]["operations_of_other_trees"] == 1
-    assert native["counts"]["operations_polled"] == 4
+    assert native["counts"]["operations_left_pending"] == 1
+    assert "operations_finished" not in native["counts"]
+    assert native["counts"]["operations_polled"] == 2
     assert native["counts"]["shares_of_other_trees"] == 1
 
     assert smoke("previous") == 0
     rollback = json.loads(capsys.readouterr().out)
-    assert rollback["counts"]["operations_of_other_trees"] == 1
+    assert rollback["counts"]["operations_finished"] == 2
     assert rollback["counts"]["shares_of_other_trees"] == 1
     assert shares["native01"]["payload"] == agent.SHARE_BODY["payload"]
-    assert operations.rows["rehearsal-head-2-handoff"].state == "done"
-    assert worker_runs.count("rehearsal-head-2-handoff") == 1
+    # The stripped image leaves the row the older one queued, and the older one finishes it.
+    handoff = "rehearsal-previous-1-handoff"
+    assert [run for run in worker_runs if run[0] == handoff] == [
+        (handoff, "pending"),
+        (handoff, "done"),
+    ]
+
+
+def test_a_tree_with_no_v1_row_before_it_reports_no_operation_count(rehearsal, capsys):
+    """A leg fails on a zero count, so a rehearsal between two stripped images reports none."""
+    smoke, _, _, _ = rehearsal
+
+    assert smoke("head") == 0
+    counts = json.loads(capsys.readouterr().out)["counts"]
+    assert not [name for name in counts if name.startswith("operations")]
 
 
 def test_stripped_health_route_must_answer_even_when_share_routes_work(rehearsal, capsys):
@@ -187,7 +200,7 @@ def test_stripped_smoke_fails_on_a_missing_historical_operation_row(rehearsal, c
 
     assert smoke("head") == 1
     result = json.loads(capsys.readouterr().out)
-    assert result["counts"]["operations_of_other_trees"] == 1
+    assert result["counts"]["operations_left_pending"] == 1
     assert result["failures"] == ["operation rehearsal-previous-1-own is missing, expected done"]
 
 

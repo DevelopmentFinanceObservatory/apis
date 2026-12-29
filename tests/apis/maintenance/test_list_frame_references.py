@@ -21,7 +21,7 @@ from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord, recipe_hashes
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
-from dfo_apis.maintenance import descriptions, references, render_ahead, upkeep
+from dfo_apis.maintenance import descriptions, references, upkeep
 from dfo_apis.maintenance.cited_gate import CitingReference
 from dfo_apis.maintenance.cli import (
     main,
@@ -1001,12 +1001,10 @@ def _wired(
     monkeypatch.setattr(descriptions, "shared_pool", lambda: "datasets")
     monkeypatch.setattr(restore, "shared_pool", lambda: "datasets")
     monkeypatch.setattr(references, "shared_pool", lambda: "datasets")
-    monkeypatch.setattr(render_ahead, "shared_pool", lambda: "datasets")
     monkeypatch.setattr(upkeep, "shared_pool", lambda: "datasets")
     monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
     monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
     monkeypatch.setattr(references, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(presentation_provider, "shared_pool", lambda: "presentation")
     monkeypatch.setattr(presentation_provider, "close_shared_pool", lambda: None)
@@ -1020,9 +1018,6 @@ def _wired(
     )
     monkeypatch.setattr(
         references, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
-    )
-    monkeypatch.setattr(
-        render_ahead, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
     )
     monkeypatch.setattr(
         upkeep, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
