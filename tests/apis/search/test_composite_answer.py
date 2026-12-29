@@ -1857,6 +1857,7 @@ _PLAN, _PREVIEW = ("bilateral", False), ("bilateral", True)
         pytest.param({"series": 1}, _PLAIN, True, [_PREVIEW], id="one-series"),
         pytest.param({"per_series": True}, _PLAIN, True, [_PREVIEW], id="per-series-facet"),
         pytest.param({"converted": True}, _PLAIN, True, [_PREVIEW], id="converted"),
+        pytest.param({"named": True}, _PLAIN, True, [_PREVIEW], id="compared"),
         pytest.param({"pinned": True}, _PLAIN, True, [_PREVIEW, ("imputed", True)], id="filtered"),
         pytest.param({}, _modelled(), True, [_PLAN, _PREVIEW], id="modelled-plan"),
         pytest.param({}, None, True, [_PLAN, _PREVIEW], id="unknown-plan"),
@@ -1889,10 +1890,13 @@ def test_a_composite_leaving_the_unshown_out_reads_only_a_preview_its_part_state
     monkeypatch.setattr(composite_answer, "component_facets", counted_facets)
     components.preview_read = read
     components.continued = {"bilateral"}
+    served = first.resolved.members[0].ref.ref.removeprefix("dcid:")
+    compared = (served,) if "named" in stated else ("another_variable",)
+    built = {name: value for name, value in stated.items() if name != "named"}
 
     settled = _settled(
-        _composite_region(_reads(_coverage(monkeypatch)), first, **stated),
-        AnswerProfile(unshown_left_out=left_out),
+        _composite_region(_reads(_coverage(monkeypatch)), first, **built),
+        AnswerProfile(unshown_left_out=left_out, compared_variables=compared),
     )
 
     calls = [
