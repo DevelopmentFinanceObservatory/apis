@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = Path(".github/scripts/remove_v1.patch")
@@ -20,6 +22,10 @@ TRIAL = (
     Path("v1-folders.txt"),
     Path("v1-tests.txt"),
 )
+# Recorded answers, whose documentation links take the route that the patch makes the default.
+SNAPSHOTS = Path("tests/fixtures/first_answer_place_scenarios.json")
+# `deploy_warm.sh` takes a checkout without this package for an image without the `/api` routes.
+WARM_PROBE_MARKER = Path("src/dfo_apis/skills")
 # Phrases of lines that a patch hunk would hold whole, though other changes to the guide edit
 # the rest of them.
 TAKEDOWN_GUIDE = Path("deploy/takedown.md")
@@ -28,14 +34,68 @@ TAKEDOWN_WORDING = (
         "`ids /api/datasets/spec_.../versions` | `spec_...@cv_...`, with the dataset from your "
         "link |",
         "`ids /v2/datasets/spec_.../versions` | The `cv_...` of the period your link was public. "
-        "If the answer is `dataset_unknown`, no address lists the versions: ask the people who "
-        "maintain the API to read them from `datasets.version_record`, and write each as "
-        "`spec_...@cv_...` |",
+        "The list leaves out each version that only `/api` had, so it can be empty or lack yours. "
+        "Ask the people who maintain the API to read those from `datasets.version_record`, and "
+        "write each as `spec_...@cv_...` |",
     ),
     (
         "`ids /api/presentation/shares/SHARE_ID`",
         '`ids "/v2/components/SHARE_ID?expand=items"`',
     ),
+    (
+        "`ids` prints a `cv_...` alone for a `/v2` version, and `spec_...@cv_...` for an `/api` "
+        "one |",
+        "`ids` prints a `cv_...` alone for a `/v2` version, and `spec_...@cv_...` for an `/api` "
+        "one. If it prints `not_found`, the share was never moved to `/v2`, or is private, though "
+        "its page can be open. Ask the people who maintain the API to read the versions its "
+        "cards show, and write each as `spec_...@cv_...`. For a `live` share they are in "
+        "`presentation.share_slot_check`, in the row of the slot's current card and revision. "
+        "For a `snapshot`, or a slot with no such row, they are in `presentation.share_slot`. "
+        "What a slot showed on an earlier date is in `presentation.served_frame` |",
+    ),
+    (
+        "| The `cv_...` marked `(version)` |",
+        "| The `cv_...` marked `(version)`. If it prints `not_found` for a `cmp_...`, the chart "
+        "was never moved to `/v2`, or is private: ask for the `frame_ref` in its "
+        "`stored_intent`, in `presentation.component_revision` |",
+    ),
+    (
+        "**The reason is public**, since `/api` quotes it to anyone who asks for the version, so "
+        "leave out",
+        "The reason stays on record with the version, so leave out",
+    ),
+    (
+        "nothing starts the `/api` builds: `figures_hidden_until_built`",
+        "nothing starts those builds: `figures_hidden_until_built`",
+    ),
+    (
+        "The reply names `version_withdrawn`, `version_replaced`, or `snapshot_revoked`. If it",
+        "The reply names `version_withdrawn` or `version_replaced`. For a `spec_...@cv_...` that "
+        "only `/api` had it is `version_unknown`, as it was before the takedown, so it proves "
+        "nothing: go by `state`, and by the pages in step 8. If the reply",
+    ),
+    (
+        "If the reply is `version_expired`, there are no rows to read.",
+        "If the reply is `version_expired`, or `version_unknown` for a `spec_...@cv_...`, there "
+        "are no rows to read.",
+    ),
+    (
+        "a sum or a selection that `/api` made after the lift",
+        "a sum or a selection made on `/api` after the lift",
+    ),
+    (
+        "Do not send a `/v/...` or `/api/...` address: it gives raw data and no page.",
+        "Do not send a `/v/...` address, which gives raw data and no page, or an `/api/...` one, "
+        "which answers nothing.",
+    ),
+    (
+        'so check it with `rows "$VERSION"`.',
+        'so check it with `rows "$VERSION"`. For a `spec_...@cv_...` that answers '
+        "`version_unknown`, do the dry run again: it lists the version in `would_revoke` while it "
+        "is public.",
+    ),
+    ("and some requests to `/api` answer 503", "and some requests answer 503"),
+    ("It replaces the public one in `REASON`", "It replaces the one in `REASON`"),
     (
         "If it prints `New questions are not answered now`, put the same question to `ask-api`. "
         "Each line",
@@ -97,6 +157,10 @@ def paths(root: Path) -> list[Path]:
             ):
                 raise ValueError(f"Unsafe or overlapping removal in {manifest}: {path}")
             result.append(path)
+    if WARM_PROBE_MARKER not in result:
+        raise ValueError(
+            f"v1-folders.txt must list {WARM_PROBE_MARKER}, which deploy_warm.sh reads"
+        )
     return result
 
 
@@ -112,6 +176,17 @@ def checkout(target: Path) -> None:
         if source.is_file():
             (target / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target / path, follow_symlinks=False)
+
+
+def with_v2_links(snapshots: str) -> str:
+    text, count = re.subn(
+        r'"/api/graph/documentation/([^"]+)"',
+        lambda link: f'"/v2/graph/node/detail?id={quote(link[1], safe="")}"',
+        snapshots,
+    )
+    if not count or '"/api/' in text:
+        raise ValueError(f"Missing or unknown /api links in {SNAPSHOTS}")
+    return text
 
 
 def remove(root: Path) -> None:
@@ -132,6 +207,8 @@ def remove(root: Path) -> None:
             raise ValueError(f"Not once in {TAKEDOWN_GUIDE}: {old}")
         text = text.replace(old, new)
     guide.write_text(text)
+    snapshots = root / SNAPSHOTS
+    snapshots.write_text(with_v2_links(snapshots.read_text()))
     fixture.write_text(json.dumps(rows, indent=2, sort_keys=True) + "\n")
     for path in targets:
         target = root / path

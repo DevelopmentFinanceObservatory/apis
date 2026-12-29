@@ -146,7 +146,14 @@ def test_the_upload_skips_with_a_notice_when_no_record_was_written(tmp_path):
 @pytest.mark.parametrize("alert", ["", "true"])
 @pytest.mark.parametrize(
     ("code", "recorded", "quiet_exit"),
-    [(0, True, 0), (1, True, 0), (3, True, 0), (3, False, 1), (2, False, 2)],
+    [
+        (0, True, 0),
+        (1, True, 0),
+        (3, True, 0),
+        (1, False, 1),
+        (3, False, 1),
+        (2, False, 2),
+    ],
 )
 def test_a_nightly_that_judged_no_case_fails_without_alerting_too(
     tmp_path, alert, code, recorded, quiet_exit
@@ -178,7 +185,8 @@ def test_a_nightly_that_judged_no_case_fails_without_alerting_too(
     )
     alerted = 1 if alert and code in (1, 3) else quiet_exit
     assert result.returncode == alerted, result.stdout + result.stderr
-    assert output.read_text() == f"code={code}\n"
+    judged = output.exists() and "judged=true" in output.read_text()
+    assert judged is (recorded and code in (0, 1))
 
 
 def test_the_nightly_and_the_corpus_sync_never_run_at_once():
@@ -597,11 +605,11 @@ def test_only_a_judged_run_on_dev_saves_its_fingerprint():
     run = _step("Run the nightly eval")
 
     assert run["id"] == "eval"
-    assert 'echo "code=$rc" >> "$GITHUB_OUTPUT"' in run["run"]
+    assert 'echo "judged=true" >> "$GITHUB_OUTPUT"' in run["run"]
     assert save["if"] == (
         "${{ !cancelled() && github.ref == 'refs/heads/dev' && "
         "steps.decide.outputs.written == 'true' && "
-        "(steps.eval.outputs.code == '0' || steps.eval.outputs.code == '1') }}"
+        "steps.eval.outputs.judged == 'true' }}"
     )
     assert save["uses"].startswith("actions/cache/save@")
     assert save["with"]["path"] == _step("Restore the last judged fingerprint")["with"]["path"]

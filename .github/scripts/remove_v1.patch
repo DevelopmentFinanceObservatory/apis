@@ -1,6 +1,24 @@
 --- a/.env.example
 +++ b/.env.example
-@@ -257,7 +257,7 @@
+@@ -73,10 +73,11 @@
+ # SEARCH_LLM_MAX_CONCURRENCY=32
+
+-# Postgres persistence layer (dataset_store), optional, used only by `just migrate`
+-# and `just dataset-store-smoke` (see deploy/postgres.md). Point
+-# DATASET_STORE_HOST/_PORT at a local Postgres for a dry run (a local server
+-# authenticates the runtime role with DATASET_STORE_RUNTIME_DB_PASSWORD), or set
+-# DATASET_STORE_INSTANCE_CONNECTION_NAME to route through the Cloud SQL Connector
+-# instead.
++# Postgres persistence layer (dataset_store), used by `just dev`, `just eval-app`,
++# `just migrate` and `just dataset-store-smoke` (see deploy/postgres.md). `just dev`
++# and `just eval-app` write to the store named here, and with none named to the
++# Postgres of `just local-stack up`. Point DATASET_STORE_HOST/_PORT at a local
++# Postgres (a local server authenticates the runtime role with
++# DATASET_STORE_RUNTIME_DB_PASSWORD), or set DATASET_STORE_INSTANCE_CONNECTION_NAME
++# to route through the Cloud SQL Connector instead.
+ # DATASET_STORE_INSTANCE_CONNECTION_NAME=
+ # DATASET_STORE_HOST=127.0.0.1
+@@ -257,7 +258,7 @@
  # Website-issued visitor tokens on /v2. Mount the environment's public ES256 JWK Set
  # and use the website's issuer. Empty issuer or key file refuses visitor tokens.
 -# Emit equivalent v2 metadata links after the public gateway serves their destinations.
@@ -788,7 +806,7 @@
 
 --- a/packages/dfo-data-tools/src/dfo_data_tools/assembler/pipeline/export_component.py
 +++ b/packages/dfo-data-tools/src/dfo_data_tools/assembler/pipeline/export_component.py
-@@ -18,7 +18,8 @@
+@@ -18,7 +18,9 @@
  `dfo_data_tools.assembler.pipeline.render.render_on_frame`. The shown pairs come from that rendering and the
  rows from the same frame, so they match by construction. The bundle identifies the target frame, is
 -dated by that frame's retrieval date, and has no `dfo.reproducing_call`, because the route
@@ -796,27 +814,40 @@
 -revision's export.
 +dated by that frame's retrieval date.
 +
-+A bundle's `links.version` is the stored revision's CSV export (`export_path`). It has no
-+`dfo.reproducing_call`, because no public route serves the bundle again.
++A bundle's `links.version` is the stored revision's CSV export (`export_path`), left out for a
++card that has no `/v2` component. It has no `dfo.reproducing_call`, because no public route serves
++the bundle again.
 
  The file has a `series` column with the card's label for the row, then the frame's
-@@ -119,5 +120,4 @@
+@@ -119,5 +121,4 @@
      ComponentExport,
      MemberProvenance,
 -    ReproducingCall,
      SourceProvenance,
      assemble_component_bundle,
-@@ -236,6 +236,7 @@
+@@ -236,6 +237,8 @@
 
  def export_path(*, component_id: str, revision: int) -> str:
 -    """The export route's path, which is also the bundle's reproducing call."""
 -    return f"/api/presentation/components/{component_id}/revisions/{revision}/data"
 +    """The path that serves the revision's shown rows as CSV. The id of a card made on `/api`
-+    answers a redirect to the card's `/v2` id, with the query kept."""
++    answers a redirect to the card's `/v2` id, with the query kept, once the card is mapped to a
++    component, and a 404 before."""
 +    return f"/v2/components/{component_id}?revision={revision}&format=csv"
 
 
-@@ -261,6 +262,5 @@
+@@ -252,7 +255,9 @@
+     release_registry: ReleaseRegistry | None = None,
+     untitled: bool = False,
++    linked: bool = True,
+ ) -> ComponentExportFile:
+     """Render the frame rows behind revision `revision` of `component_id`. A bundle links
+-    under `site_url`, the public website origin without a trailing slash.
++    under `site_url`, the public website origin without a trailing slash. With `linked` false,
++    `export_path` answers 404 for the revision, and the bundle names no address of its own.
+
+     With `target_frame`, the rows are those of the revision's intent rendered on that frame,
+@@ -261,6 +266,5 @@
      `dfo_data_tools.assembler.pipeline.render.render_component`, and the refusals that function raises for a
      stored intent that does not bind the frame, a note, or a newer release apply here too.
 -    Nothing is pinned or appended. The file is dated by the frame's `retrieved_on`, and a
@@ -824,23 +855,34 @@
 +    Nothing is pinned or appended. The file is dated by the frame's `retrieved_on`. With `untitled`, that rendering leaves out the stored title
      (`dfo_data_tools.assembler.pipeline.stored_revision.without_title`), so the file and the
      bundle are named by the title built from the frame.
-@@ -381,15 +381,8 @@
+@@ -380,10 +384,7 @@
+             lookup=None,
          ).entries
-         route = export_path(component_id=component_id, revision=revision)
+-        route = export_path(component_id=component_id, revision=revision)
 -        # The render export route needs the live-refresh principal, so a bundle on a target
 -        # frame names no call a reader could repeat.
 -        reproducing_call = (
 -            ReproducingCall(path=route, options={"format": format, "bundle": True})
 -            if target_frame is None
--            else None
--        )
-         files = assemble_component_bundle(
++        address = (
++            f"{site_url}{export_path(component_id=component_id, revision=revision)}"
++            if linked
+             else None
+         )
+@@ -391,5 +392,5 @@
              export=export,
              members=members,
 -            reproducing_call=reproducing_call,
 +            reproducing_call=None,
              context=BundleContext(
                  heading=title,
+@@ -399,5 +400,5 @@
+                 prepared_at=prepared_at,
+                 site_url=site_url,
+-                links=BundleLinks(version=f"{site_url}{route}"),
++                links=BundleLinks(version=address),
+                 warnings=card.warnings,
+                 emit_v2_paths=emits_v2_paths(),
 --- a/packages/dfo-data-tools/src/dfo_data_tools/description/text/blocks.py
 +++ b/packages/dfo-data-tools/src/dfo_data_tools/description/text/blocks.py
 @@ -951,5 +951,5 @@
@@ -859,7 +901,7 @@
 +    if v2 or emits_v2_paths():
          return f"/v2/datasets/{id}/versions/{content_version}"
      return f"/api/datasets/{id}/{content_version}"
-@@ -1406,12 +1406,27 @@
+@@ -1406,6 +1406,6 @@
      """The route of a version's data: the Datasets snapshot for a dataset version, the
      Presentation frame for a computed version, which no Datasets route of `/api` serves. With `v2`
 -    both are versions of `/v2`."""
@@ -868,31 +910,63 @@
 +    if v2 or emits_v2_paths() or record.computed is None:
          return version_link(record.id, record.content_version, v2=v2)
      return f"/api/presentation/frames/{record.id}/{record.content_version}"
+@@ -1413,5 +1413,8 @@
 
-
-+_OPTION_AXES: Final[Mapping[str, str]] = {"origin": "provider", "destination": "recipient"}
-+"""The `/v2` options axis that lists each flow axis."""
-+
-+
-+def options_axis(prop: str) -> str:
-+    """The `axis` of `/v2/datasets/{id}/options` that lists the dimension `prop`: the public name
-+    of an entity role, else the property id of a constraint slot."""
-+    if prop == PLACE_PROPERTY:
-+        return "place"
-+    axis = axis_for_role(prop)
-+    return prop if axis is None else _OPTION_AXES[axis]
-+
-+
  def values_link(record: DescriptionRecord, prop: str) -> str:
 -    """The route that pages one dimension's values."""
-+    """The route that pages one dimension's values, which on `/v2` is the dataset's options."""
-+    if emits_v2_paths():
-+        return f"/v2/datasets/{record.id}/options?axis={quote(options_axis(prop), safe='')}"
++    """The route that pages one dimension's values. No `/v2` route does, so with
++    `DFO_EMIT_V2_PATHS` it is that of the version whose values they are."""
      base = version_link(record.id, record.content_version)
++    if emits_v2_paths():
++        return base
      return f"{base}/description/values?property={quote(prop, safe='')}"
+--- a/packages/dfo-data-tools/src/dfo_data_tools/materialise/download/bundle.py
++++ b/packages/dfo-data-tools/src/dfo_data_tools/materialise/download/bundle.py
+@@ -274,7 +274,8 @@
+     """Absolute URLs a bundle points readers to."""
+
+-    version: str
++    version: str | None
+     """This exact version: `GET <site>/api/datasets/<id>/<content_version>`, or a card's export
+-    route. Written as the package `id`."""
++    route. Written as the package `id`. `None` for a card that no public route serves, whose
++    bundle names no address of its own."""
+     latest: str | None = None
+     """The latest data for the same definition, `None` for a card export."""
+@@ -486,5 +487,7 @@
+
+ def _links_entry(context: BundleContext, members: Sequence[MemberProvenance]) -> dict[str, object]:
+-    links: dict[str, object] = {"version": context.links.version}
++    links: dict[str, object] = {}
++    if context.links.version is not None:
++        links["version"] = context.links.version
+     if context.links.latest is not None:
+         links["latest"] = context.links.latest
+@@ -558,5 +561,5 @@
+         "$schema": DATAPACKAGE_PROFILE_URL,
+         "name": context.slug,
+-        "id": context.links.version,
++        **({} if context.links.version is None else {"id": context.links.version}),
+         "title": context.heading,
+     }
 --- a/packages/dfo-data-tools/src/dfo_data_tools/materialise/download/bundle_docs.py
 +++ b/packages/dfo-data-tools/src/dfo_data_tools/materialise/download/bundle_docs.py
-@@ -436,8 +436,8 @@
+@@ -402,7 +402,8 @@
+         else f"version {version_tag(context.version)}"
+     )
++    address = context.links.site or context.links.version
+     return (
+         f"Development Finance Observatory ({_prepared(context).year}). {context.heading} "
+-        f"[dataset], {edition}. {context.links.site or context.links.version}"
++        f"[dataset], {edition}." + (f" {address}" if address else "")
+     )
+
+@@ -433,11 +434,13 @@
+     export: ComponentExport | None,
+ ) -> str:
++    if context.links.version is None:
++        return ""
+     lines = ["## Get this data again", "", "No API key is needed.", ""]
      if export is not None:
          if reproducing_call is None:
 -            # These rows were drawn on a newer frame than the card was saved on, and no public
@@ -1063,15 +1137,17 @@
  esac
 --- /dev/null
 +++ b/scripts/local_v2_env.sh
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,56 @@
 +# The settings a local app needs to serve `/v2`, sourced by `just dev` and `just eval-app` from
 +# the repository root with SEARCH_GRAPH_BASE set. A name the environment or `.env` sets keeps its
 +# value.
 +#
 +# The app reads and records definitions in the dataset store. With no store configured it is the
-+# Postgres of `just local-stack up`, migrated by that command. The buckets, the worker and the
-+# task queue name nothing that exists, so a build that stores a file fails until `.env` names
-+# real ones.
++# Postgres of `just local-stack up`, migrated by that command. A store that `.env` or the
++# environment names is used as it is, so the script prints which one the app writes to. The
++# buckets, the worker and the task queue name nothing that exists, so a build that stores a file
++# fails until `.env` names real ones. A bucket name with a dot has to be a domain its owner
++# proves, and nobody can own one under `.invalid`.
 +
 +in_env_or_dotenv() {
 +    [ -n "${!1+set}" ] || grep -qsE "^[[:space:]]*$1[[:space:]]*=" .env
@@ -1079,6 +1155,16 @@
 +
 +default() {
 +    in_env_or_dotenv "$1" || export "$1=$2"
++}
++
++setting() {
++    if [ -n "${!1+set}" ]; then
++        printf '%s' "${!1}"
++    else
++        # The app takes the first line that sets a name, without the spaces around its value.
++        sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*(.*[^[:space:]])?[[:space:]]*$/\\1/p" .env 2>/dev/null |
++            sed -n 1p || true
++    fi
 +}
 +
 +default DFO_V2_MOUNT_SERVICE 1
@@ -1089,18 +1175,24 @@
 +default DFO_PUBLIC_SITE_URL http://localhost:3000
 +default DATASETS_GRAPH_BASE_URL "$SEARCH_GRAPH_BASE/core/api"
 +default DATASETS_SDMX_BASE_URL "$SEARCH_GRAPH_BASE/core/api"
-+default DATASETS_ARTIFACT_BUCKET_WORKING local-app-no-writes
-+default DATASETS_ARTIFACT_BUCKET_PINNED local-app-no-writes
++default DATASETS_ARTIFACT_BUCKET_WORKING local-app-no-writes.invalid
++default DATASETS_ARTIFACT_BUCKET_PINNED local-app-no-writes.invalid
 +default DFO_WORKER_URL http://127.0.0.1:9
 +default DFO_WORKER_INVOKER_SERVICE_ACCOUNT local-app-no-tasks@invalid.iam.gserviceaccount.com
 +default DFO_TASKS_QUEUE projects/local-app-no-tasks/locations/none/queues/none
 +
-+if ! in_env_or_dotenv DATASET_STORE_HOST && ! in_env_or_dotenv DATASET_STORE_INSTANCE_CONNECTION_NAME; then
++# The app takes a blank name as unset, so one of these left blank names no store.
++dataset_store="$(setting DATASET_STORE_INSTANCE_CONNECTION_NAME)"
++dataset_store="${dataset_store:-$(setting DATASET_STORE_HOST)}"
++if [ -z "$dataset_store" ]; then
 +    export DATASET_STORE_HOST=127.0.0.1
 +    default DATASET_STORE_PORT 55418
 +    default DATASET_STORE_DATABASE datasets
 +    default DATASET_STORE_RUNTIME_DB_USER datasets_runtime
 +    default DATASET_STORE_RUNTIME_DB_PASSWORD local-runtime
++    echo "Dataset store: the local stack's Postgres on 127.0.0.1" >&2
++else
++    echo "Dataset store: $dataset_store, set by the environment or .env. The app writes to it." >&2
 +fi
 --- a/scripts/step_zero_journeys.py
 +++ b/scripts/step_zero_journeys.py
@@ -1523,6 +1615,182 @@
 -                await stack.enter_async_context(private_shares(app))
              for door in doors:
                  if door.lifespan is not None:
+--- a/src/dfo_apis/presentation/components/mapping.py
++++ b/src/dfo_apis/presentation/components/mapping.py
+@@ -41,4 +41,5 @@
+ from dfo_apis.presentation.store import v2_components
+ from dfo_apis.presentation.store.revisions import read_revision_under
++from dfo_apis.presentation.store.v2_component_reads import component_revision, mapped_revision
+ from dfo_apis.presentation.store.v2_components import Owner, Row
+ from dfo_apis.stores.artifacts.named import NamedCopies
+@@ -190,4 +191,20 @@
+
+
++def card_answers(presentation: DatasetStore, card_id: str, revision: int) -> bool:
++    """Whether `/v2/components/{card_id}?revision={revision}` answers every reader for a card made
++    on `/api`."""
++    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
++        component_id = current_alias(tx, card_id)
++        if component_id is None:
++            return False
++        component = component_revision(tx, component_id)
++        return (
++            component is not None
++            and component.public
++            and component.withdrawn_at is None
++            and mapped_revision(tx, component_id, card_id, revision) is not None
++        )
++
++
+ def current_card_projection(tx: Transaction, component_id: str) -> bool:
+     """Check that a mapped card or slot still represents its legacy identity."""
+--- a/src/dfo_apis/presentation/shares/operations.py
++++ b/src/dfo_apis/presentation/shares/operations.py
+@@ -306,4 +306,7 @@
+     # conversion of a live one refuses `share_not_convertible`.
+     answer_shares: bool = False
++    # Whether `/v2/components` answers for a card and revision, so that a bundle links it. `None`
++    # links none.
++    card_answers: Callable[[str, int], bool] | None = None
+
+
+@@ -1202,5 +1205,5 @@
+ # The shape version of a slot reply's body. A change to what a body states for the same
+ # inputs bumps it, so an ETag minted for a body of the old shape answers 200 with the new one.
+-SLOT_BODY_VERSION = 7
++SLOT_BODY_VERSION = 8
+
+
+@@ -1214,4 +1217,5 @@
+     drawn_with: object,
+     untitled: bool,
++    linked: bool = False,
+ ) -> str:
+     """A slot reply's strong ETag. It hashes what the body is drawn from, so a revalidation
+@@ -1219,7 +1223,7 @@
+     share, its mode and the slot, the card revision, the frame served and its freshness,
+     `variant` (the route and format), `drawn_with`, whatever else the body states (a card
+-    read's retention, a newer frame's release and vocabulary), and whether the card is drawn
+-    `untitled`. Equal inputs draw equal bodies,
+-    so they include one ETag."""
++    read's retention, a newer frame's release and vocabulary), whether the card is drawn
++    `untitled`, and whether a bundle is `linked` to the card's `/v2` address. Equal inputs draw
++    equal bodies, so they include one ETag."""
+     validator = {
+         "body": SLOT_BODY_VERSION,
+@@ -1235,4 +1239,5 @@
+         "drawn_with": drawn_with,
+         **({"untitled": True} if untitled else {}),
++        **({"linked": True} if linked else {}),
+     }
+     encoded = json.dumps(validator, sort_keys=True, separators=(",", ":")).encode()
+@@ -1267,5 +1272,5 @@
+     variant = f"data:{format_}:bundle" if bundle else f"data:{format_}"
+
+-    def etag(share: ShareRecord, shown: ShownRevision, state: SlotState) -> str:
++    def etag(share: ShareRecord, shown: ShownRevision, state: SlotState, linked: bool) -> str:
+         drawn_with = _redrawn_under(shown.card, state.frame, worded=False, deps=deps)
+         return _slot_etag(
+@@ -1277,4 +1282,5 @@
+             drawn_with=drawn_with,
+             untitled=shown.untitled_on(state.frame),
++            linked=linked,
+         )
+
+@@ -1283,4 +1289,11 @@
+         card = shown_card(share, slot, deps=deps)
+         shown = ShownRevision(card, deps)
++        # Read once, since the card can be mapped while the body is drawn, and the ETag has to
++        # state the links the body has.
++        linked = (
++            bundle
++            and deps.card_answers is not None
++            and deps.card_answers(card.component_id, card.revision)
++        )
+         # A note's slot refuses `not_found` in `serve_slot`, with a frame named or not.
+         resolved = (
+@@ -1305,5 +1318,5 @@
+             if (
+                 state is not None
+-                and etag_matches(if_none_match, tag := etag(share, shown, state))
++                and etag_matches(if_none_match, tag := etag(share, shown, state, linked))
+                 and (resolved is not None or not withheld(state.frame, deps=deps))
+             ):
+@@ -1316,8 +1329,9 @@
+             format=format_,
+             bundle=bundle,
++            linked=linked,
+             deps=deps,
+             named=resolved,
+         )
+-        tag = etag(share, shown, SlotState.of(data))
++        tag = etag(share, shown, SlotState.of(data), linked)
+         return slot_response(data, etag=tag, if_none_match=if_none_match)
+
+--- a/src/dfo_apis/presentation/shares/slots.py
++++ b/src/dfo_apis/presentation/shares/slots.py
+@@ -682,9 +682,11 @@
+     format: SlotFormat,
+     bundle: bool,
++    linked: bool,
+     deps: SharesDeps,
+     named: NamedFrame | None = None,
+ ) -> SlotData:
+     """Serve slot `slot` of `share`, which shows `shown`, in `format`, as the export's bundle when `bundle` is set,
+-    and record the frame served. `bundle` must be false for `json`. With `named`, which
++    and record the frame served. `bundle` must be false for `json`. `linked` is whether the
++    bundle links the card's `/v2` address. With `named`, which
+     `named_frame` gave for the slot's card, serve the rows on its frame at its freshness and
+     record nothing.
+@@ -705,5 +707,7 @@
+     def draw(on: FrameRef) -> ComponentExportFile:
+         deps.check_frame(on)
+-        return _export(card, frame=on, shown=shown, format=format, bundle=bundle, deps=deps)
++        return _export(
++            card, frame=on, shown=shown, format=format, bundle=bundle, linked=linked, deps=deps
++        )
+
+     served = (
+@@ -1071,4 +1075,5 @@
+     format: SlotFormat,
+     bundle: bool,
++    linked: bool,
+     deps: SharesDeps,
+ ) -> ComponentExportFile:
+@@ -1087,4 +1092,5 @@
+         release_registry=deps.release_registry if target is not None else None,
+         untitled=target is not None and shown.untitled_on(target),
++        linked=linked,
+     )
+
+--- a/src/dfo_apis/v2/stored_shares.py
++++ b/src/dfo_apis/v2/stored_shares.py
+@@ -8,4 +8,6 @@
+ from collections.abc import Callable
+ from contextlib import contextmanager
++from dataclasses import replace
++from functools import partial
+ from typing import Annotated, Literal
+
+@@ -17,4 +19,5 @@
+ from dfo_apis.datasets.admission.principals import Principals
+ from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
++from dfo_apis.presentation.components.mapping import card_answers
+ from dfo_apis.presentation.shares import operations as shares
+ from dfo_apis.presentation.shares.models import CreateAnswerShareBody
+@@ -180,5 +183,5 @@
+             return await shares.read_share_slot_data(
+                 share_id,
+-                deps,
++                replace(deps, card_answers=partial(card_answers, presentation())),
+                 slot,
+                 download.format,
+@@ -220,4 +223,5 @@
+                     frame_store=deps.frame_store,
+                     site_url=deps.site.public_site_url,
++                    linked=bundle and card_answers(presentation(), component_id, revision),
+                 )
+                 return Response(
 --- a/src/search/engine/app.py
 +++ b/src/search/engine/app.py
 @@ -40,5 +40,5 @@
@@ -1963,6 +2231,74 @@
 +WITH_V1 = False
  CONTRACT = Path(__file__).resolve().parents[3] / "contract" / "v2" / "openapi.yaml"
  # The document with every response-only schema closed, so a member the contract does not
+--- a/tests/apis/v2/test_component_write_routes_live.py
++++ b/tests/apis/v2/test_component_write_routes_live.py
+@@ -4014,5 +4014,5 @@
+     store, presentation, tmp_path, monkeypatch
+ ):
+-    from dfo_apis.presentation.components.mapping import mapped_component_id
++    from dfo_apis.presentation.components.mapping import card_answers, mapped_component_id
+     from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
+     from dfo_apis.presentation.store.revisions import LivePresentationStore
+@@ -4064,4 +4064,6 @@
+     assert _map(presentation, store, fixture_copies).deferred == 0
+     assert mapped_component_id(presentation, first.component_id) is not None
++    assert card_answers(presentation, first.component_id, 1)
++    assert not card_answers(presentation, first.component_id, 2)
+     old_page = mapped_component_id(presentation, old_share)
+     assert old_page is not None
+@@ -4105,4 +4107,5 @@
+     assert revised.revision == 2
+     assert client.get(f"{_PATH}/{first.component_id}", follow_redirects=False).status_code == 404
++    assert not card_answers(presentation, first.component_id, 1)
+     path = _legacy(first.component_id, 1)
+     stale = client.get(path, headers=_FIRST_PARTY, follow_redirects=False)
+@@ -4987,6 +4990,10 @@
+
+
+-def test_share_slot_and_exact_card_download(share_service, monkeypatch):
++def test_share_slot_and_exact_card_download(
++    share_service, store, presentation, tmp_path, monkeypatch
++):
+     from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
++    from tests.apis.datasets import test_component_retention_live as dataset_fixtures
++    from tests.apis.presentation.store.test_v2_component_map import _map
+     from tests.data_tools.assembler.pipeline import test_export_component as exports
+
+@@ -5045,4 +5052,33 @@
+     )
+
++    # The card has no component, so its own address answers 404 and neither bundle names it.
++    bundles = ((f"{slot}/data", pin | {"format": "csv"}), (export.split("?")[0], {"revision": 1}))
++    etags = {}
++
++    def bundled(url, query):
++        held = {"if-none-match": etags[url]} if etags.get(url) else {}
++        reply = client.get(url, params=query | {"bundle": "true"}, headers=_FIRST_PARTY | held)
++        assert reply.status_code == 200, reply.text
++        etags[url] = reply.headers.get("etag")
++        files = exports._unzip(reply.content)
++        assert "datapackage.json" in files
++        return any(b"/v2/components/" in text for text in files.values())
++
++    assert [bundled(*each) for each in bundles] == [False, False]
++    assert etags[f"{slot}/data"]
++
++    # Once the card is mapped a bundle links it, so the ETag of the one without the link is stale.
++    monkeypatch.setattr(dataset_fixtures, "_DATASET", pin["spec_id"])
++    monkeypatch.setattr(dataset_fixtures, "_DERIVED", pin["content_version"])
++    copies = dataset_fixtures.copies.__wrapped__(store, tmp_path)
++    assert _map(presentation, store, copies).deferred == 0
++    assert [bundled(*each) for each in bundles] == [True, True]
++    again = client.get(
++        f"{slot}/data",
++        params=pin | {"format": "csv", "bundle": "true"},
++        headers=_FIRST_PARTY | {"if-none-match": etags[f"{slot}/data"]},
++    )
++    assert again.status_code == 304
++
+     with share_service.rig.runtime.store.transaction() as tx:
+         tx.execute(
 --- a/tests/apis/v2/test_dataset_delivery.py
 +++ b/tests/apis/v2/test_dataset_delivery.py
 @@ -41,5 +41,5 @@
@@ -2141,14 +2477,27 @@
      graph._labels.update(_graph_named(sorted(shared_reads)))
 --- a/tests/data_tools/assembler/pipeline/test_export_component.py
 +++ b/tests/data_tools/assembler/pipeline/test_export_component.py
-@@ -441,5 +441,5 @@
+@@ -199,5 +199,5 @@
+
+
+-def _export(created, *, frame_store, revision_store, format="csv", bundle=False):
++def _export(created, *, frame_store, revision_store, format="csv", bundle=False, linked=True):
+     return export_component_data(
+         component_id=created.component_id,
+@@ -208,4 +208,5 @@
+         frame_store=frame_store,
+         site_url=_SITE_URL,
++        linked=linked,
+     )
+
+@@ -441,5 +442,5 @@
      codes = {row["code"]: (row["label"], row["kind"]) for row in _csv_rows(files["data/codes.csv"])}
      resource, _codes = descriptor["resources"]
 -    route = f"{_SITE_URL}/api/presentation/components/{created.component_id}/revisions/1/data"
 +    route = f"{_SITE_URL}/v2/components/{created.component_id}?revision=1&format=csv"
 
      assert exported.media_type == "application/zip"
-@@ -459,5 +459,8 @@
+@@ -459,5 +460,8 @@
      assert citation["date-released"] == "2026-10-05"
      assert descriptor["id"] == route
 -    assert descriptor["dfo"]["reproducing_call"]["url"] == route
@@ -2158,14 +2507,35 @@
 +    assert "/api/" not in "".join(text.decode("utf-8") for text in files.values())
      assert resource["licenses"] == [
          {
-@@ -1482,5 +1485,5 @@
+@@ -1482,5 +1486,26 @@
 
 
 -def test_a_bundle_on_a_target_frame_is_dated_by_that_frame_and_names_no_reproducing_call(
++def test_a_bundle_of_a_card_that_no_route_serves_names_no_address(
++    tmp_path, frame_store, revision_store, release_registry
++):
++    created = _create(
++        member="table",
++        frame_store=frame_store,
++        revision_store=revision_store,
++        release_registry=release_registry,
++    )
++    exported = _export(
++        created, frame_store=frame_store, revision_store=revision_store, bundle=True, linked=False
++    )
++    files = _unzip(exported.data)
++    descriptor = _validated(tmp_path, files)
++
++    assert "/v2/components/" not in "".join(text.decode("utf-8") for text in files.values())
++    assert "id" not in descriptor and "version" not in descriptor["dfo"]["links"]
++    assert "url" not in yaml.safe_load(files["CITATION.cff"])
++    assert "None" not in files["README.md"].decode("utf-8")
++
++
 +def test_a_bundle_on_a_target_frame_is_dated_by_that_frame_and_links_the_saved_export(
      tmp_path, frame_store, revision_store, release_registry
  ):
-@@ -1510,5 +1513,5 @@
+@@ -1510,5 +1535,5 @@
      descriptor = _validated(tmp_path, files)
 
 -    saved = f"{_SITE_URL}/api/presentation/components/{created.component_id}/revisions/1/data"
@@ -2174,36 +2544,29 @@
      assert descriptor["dfo"]["prepared_at"] == "2026-10-06T00:00:00Z"
 --- a/tests/data_tools/description/text/test_accept_compose.py
 +++ b/tests/data_tools/description/text/test_accept_compose.py
-@@ -63,4 +63,5 @@
-     VersionRef,
- )
-+from dfo_data_tools.description.text.blocks import options_axis
- from dfo_data_tools.description.words.vocabulary import (
-     SourceDocumentFacts,
-@@ -370,5 +371,7 @@
+@@ -370,5 +370,6 @@
 
  def _values_link(prop: str, *, id: str = _SPEC_ID, content_version: str = _CV) -> str:
 -    return f"/api/datasets/{id}/{content_version}/description/values?property={prop}"
-+    """`content_version` names no part of the link: the options are the dataset's."""
-+    axis = {"financingProvider": "provider", "financingRecipient": "recipient"}.get(prop, prop)
-+    return f"/v2/datasets/{id}/options?axis={axis}"
++    """The version's own route: no `/v2` route pages the values of `prop` alone."""
++    return f"/v2/datasets/{id}/versions/{content_version}"
 
 
-@@ -624,5 +627,5 @@
+@@ -624,5 +625,5 @@
                  "licence": "OECD Terms and Conditions",
                  "series": 523,
 -                "documentation": f"/api/graph/documentation/{CRS}",
 +                "documentation": f"/v2/graph/node/detail?id={quote(CRS, safe='')}",
              }
          ],
-@@ -645,5 +648,5 @@
+@@ -645,5 +646,5 @@
              "id": _SPEC_ID,
              "content_version": _CV,
 -            "data": f"/api/datasets/{_SPEC_ID}/{_CV}",
 +            "data": f"/v2/datasets/{_SPEC_ID}/versions/{_CV}",
          },
          "gaps": [
-@@ -704,17 +707,26 @@
+@@ -704,17 +705,13 @@
 
  @pytest.mark.usefixtures("_emission_reread")
 -def test_description_switch_keeps_unproven_data_links(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2224,29 +2587,16 @@
 -    )
 -    assert switched["cite"]["data"] == legacy["cite"]["data"]
 +    assert "/api/" not in json.dumps(served)
-+
-+
-+@pytest.mark.parametrize(
-+    ("prop", "axis"),
-+    [
-+        ("observationAbout", "place"),
-+        ("creditor", "provider"),
-+        ("debtor", "recipient"),
-+        ("crsPurpose", "crsPurpose"),
-+    ],
-+)
-+def test_a_dimensions_options_are_listed_under_its_public_role_name(prop: str, axis: str) -> None:
-+    assert options_axis(prop) == axis
 
 
-@@ -1190,5 +1202,5 @@
+@@ -1190,5 +1187,5 @@
          "label": version.label,
          "content_version": version.content_version,
 -        "description": f"/api/datasets/{version.id}/{version.content_version}/description",
 +        "description": f"/v2/datasets/{version.id}/versions/{version.content_version}",
      }
 
-@@ -1209,12 +1221,10 @@
+@@ -1209,12 +1206,10 @@
 
 
 -def test_a_computed_versions_data_link_is_its_presentation_frame() -> None:
@@ -3032,7 +3382,7 @@
 
 +## `local_v2_env.sh`
 +
-+Exports the settings a local app needs to serve `/v2`: the route mounts, the graph roots, and a dataset store that defaults to the Postgres of `just local-stack up`. A name the environment or `.env` sets keeps its value.
++Exports the settings a local app needs to serve `/v2`: the route mounts, the graph roots, and a dataset store that defaults to the Postgres of `just local-stack up`. A name the environment or `.env` sets keeps its value, a real store included, and the script prints the store the app writes to.
 +
 +Sourced by `just dev` and `just eval-app`.
 +
@@ -3109,10 +3459,10 @@
  ### Public v2 links
 
 -`DFO_EMIT_V2_PATHS` defaults to false. Enable it after the website serves the v2 Graph and Datasets reads and its documentation reader handles the v2 node response. Set it consistently on the API, worker and any maintenance Job that renders bundles. New source documentation links use the node detail's documentation member. A stored Datasets citation uses v2 version facts only when the exact version is available directly or through a proven pinned alias, and the stored row hashes agree.
-+`DFO_EMIT_V2_PATHS` defaults to true. Leave it unset, or set it to true, on the API, worker and any maintenance Job that renders bundles: with false, links name `/api` routes, which the service does not serve. New source documentation links use the node detail's documentation member. A stored Datasets citation uses v2 version facts only when the exact version is available directly or through a proven pinned alias, and the stored row hashes agree.
++`DFO_EMIT_V2_PATHS` defaults to true. Leave it unset, or set it to true, on the API, worker and any maintenance Job that renders bundles: with false, links name `/api` routes, which the service does not serve. New source documentation links use the node detail's documentation member.
 
 -Legacy live and saved card/slot downloads, query-bearing dataset reads, bundle reproduction calls, rebuild POST bodies, computed frame links and dimension values keep their existing routes. No proven v2 replacement preserves every option and stored rendition on those paths. Bundles already issued keep their original URLs. The client contract's [retired route table](../contract/client/README.md#retired-website-routes) documents the recovery response for those links.
-+Version, computed version and dimension-value links name `/v2` routes. A dimension's values are the dataset's options on its axis (`GET /v2/datasets/{id}/options?axis=`). A saved card's bundle links its rows as CSV (`GET /v2/components/{id}?revision=&format=csv`) and names no reproducing call, because no route serves that bundle again. Dataset bundles keep `/api` addresses in their version, latest and rebuild links. Bundles already issued keep their original URLs. The client contract's [retired route table](../contract/client/README.md#retired-website-routes) documents the recovery response for those links.
++Version and computed version links name `/v2` routes, and a dimension's values link names its version's. A saved card's bundle links its rows as CSV (`GET /v2/components/{id}?revision=&format=csv`) once the card is mapped to a component, and names no address before. It names no reproducing call, because no route serves that bundle again. Bundles already issued keep their original URLs. The client contract's [retired route table](../contract/client/README.md#retired-website-routes) documents the recovery response for those links.
 
  The deploy's warm probe reads `GET /v2` in place of `/api/skills` whenever the staged revision sets `DFO_V2_MOUNT_SERVICE=true`, and requires a 200 (see the stage list). For an image with the `/api` routes, the Explorer schema and UN-term reads continue to warm their existing responses.
 --- a/.github/CODEOWNERS
@@ -3153,7 +3503,7 @@
 -```
 --- /dev/null
 +++ b/tests/scripts/test_local_v2_env.py
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,118 @@
 +"""The local server recipes start an app that serves `/v2`."""
 +
 +import re
@@ -3164,13 +3514,16 @@
 +from fastapi.testclient import TestClient
 +
 +from dfo_apis.app import create_v2_app
++from dfo_apis.datasets.runtime.config import DatasetsSettings
++from dfo_apis.datasets.serving.operations.task_client import TaskClientSettings
 +
 +_ROOT = Path(__file__).resolve().parents[2]
 +_SETTINGS = _ROOT / "scripts" / "local_v2_env.sh"
 +
 +
-+def _exported(cwd: Path, **env: str) -> dict[str, str]:
-+    """The environment after sourcing the settings in `cwd`, where the script reads `.env`."""
++def _exported(cwd: Path, **env: str) -> tuple[dict[str, str], str]:
++    """The environment after sourcing the settings in `cwd`, where the script reads `.env`, and
++    what the script printed."""
 +    script = f'set -euo pipefail; source "{_SETTINGS}"; env -0'
 +    run = subprocess.run(
 +        ["bash", "-c", script],
@@ -3180,7 +3533,7 @@
 +        text=True,
 +        check=True,
 +    )
-+    return dict(line.split("=", 1) for line in run.stdout.split("\0") if line)
++    return dict(line.split("=", 1) for line in run.stdout.split("\0") if line), run.stderr
 +
 +
 +@pytest.mark.parametrize("recipe", ["dev:", "eval-app PORT:"])
@@ -3196,13 +3549,19 @@
 +
 +
 +def test_an_app_started_with_the_settings_serves_v2(tmp_path, monkeypatch):
-+    for name, value in _exported(tmp_path).items():
++    exported, _ = _exported(tmp_path)
++    for name, value in exported.items():
 +        if name.startswith(("DFO_", "DATASET")):
 +            monkeypatch.setenv(name, value)
 +
 +    client = TestClient(create_v2_app())
 +
 +    assert client.get("/v2").status_code == 200
++    # The lifespan reads these two, which the client above does not enter.
++    settings = DatasetsSettings.from_env()
++    for bucket in (settings.artifact_bucket_working, settings.artifact_bucket_pinned):
++        assert bucket.endswith(".invalid"), "nobody can register a bucket under this domain"
++    assert TaskClientSettings.from_env().worker_url == exported["DFO_WORKER_URL"]
 +
 +
 +def test_settings_already_made_keep_their_values(tmp_path):
@@ -3210,7 +3569,7 @@
 +        "DATASET_STORE_INSTANCE_CONNECTION_NAME=project:region:store\nDFO_V2_MOUNT_SEARCH=0\n"
 +    )
 +
-+    exported = _exported(tmp_path, DFO_PUBLIC_SITE_URL="https://site.test")
++    exported, _ = _exported(tmp_path, DFO_PUBLIC_SITE_URL="https://site.test")
 +
 +    assert exported["DFO_PUBLIC_SITE_URL"] == "https://site.test"
 +    assert exported["DATASETS_GRAPH_BASE_URL"] == "https://graph.test/core/api"
@@ -3220,6 +3579,49 @@
 +        "DATASET_STORE_HOST",
 +        "DATASET_STORE_RUNTIME_DB_USER",
 +    }
++
++
++@pytest.mark.parametrize(
++    ("dotenv", "env", "store"),
++    [
++        (None, {}, "127.0.0.1"),
++        (
++            "DATASET_STORE_INSTANCE_CONNECTION_NAME=project:region:store\n",
++            {},
++            "project:region:store",
++        ),
++        ("DATASET_STORE_HOST=other.test\n", {"DATASET_STORE_HOST": "db.test"}, "db.test"),
++    ],
++)
++def test_the_script_prints_the_store_the_app_writes_to(tmp_path, dotenv, env, store):
++    if dotenv is not None:
++        (tmp_path / ".env").write_text(dotenv)
++
++    _, printed = _exported(tmp_path, **env)
++
++    assert store in printed
++
++
++@pytest.mark.parametrize(
++    ("dotenv", "env"),
++    [
++        ("DATASET_STORE_INSTANCE_CONNECTION_NAME=\n", {}),
++        ("DATASET_STORE_INSTANCE_CONNECTION_NAME= \nDATASET_STORE_HOST=\n", {}),
++        (
++            "DATASET_STORE_INSTANCE_CONNECTION_NAME=project:region:store\n",
++            {"DATASET_STORE_INSTANCE_CONNECTION_NAME": ""},
++        ),
++    ],
++)
++def test_a_blank_store_name_leaves_the_app_on_the_local_stack(tmp_path, dotenv, env):
++    (tmp_path / ".env").write_text(dotenv)
++
++    exported, _ = _exported(tmp_path, **env)
++
++    assert (exported["DATASET_STORE_HOST"], exported["DATASET_STORE_PORT"]) == (
++        "127.0.0.1",
++        "55418",
++    )
 --- a/tests/scripts/test_step_zero_journeys.py
 +++ b/tests/scripts/test_step_zero_journeys.py
 @@ -412,2 +412,25 @@
