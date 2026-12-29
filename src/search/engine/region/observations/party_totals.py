@@ -196,7 +196,7 @@ def without_party_totals[K: SeriesKey](
     reads: Mapping[K, SeriesRead], cut: TotalsCut, *, whole: bool
 ) -> dict[K, SeriesRead]:
     """`reads` less the points a build leaves out: the cut of their frame when `whole`, else
-    every point whose party is a declared total (`_without_declared_totals`). A group keeps
+    every point whose party is a declared total (`_holds_total`). A group keeps
     its points with no value while it keeps a valued one, and loses from `total_rows` the
     points it lost. A group with no point left leaves the result. Reads that do not form a frame
     (`FrameError`) lose every declared total."""

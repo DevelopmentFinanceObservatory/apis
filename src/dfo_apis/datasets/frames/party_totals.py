@@ -498,15 +498,16 @@ def series_kept_masks(
 ) -> np.ndarray:
     """The periods every row of `series` keeps through the cut of its open party `roles`, with
     kinds from the code index's `parties`. `series` has one row per distinct `series` of a
-    frame, under the frame's column names and without `time_period`; `masks` is its
-    `(rows, words)` uint64 masks, bit `b` of a row set when it has `periods[b]`.
+    frame, under the frame's column names; its `time_period` and `value`, if any, are not read.
+    `masks` is its `(rows, words)` uint64 masks, bit `b` of a row set when it has `periods[b]`.
 
     Every role, in order, reads the masks the roles before it narrowed. A row's party on the
     role is a total where `is_declared_total` says so for the row's `provenance` (`_total_rows`). Its observation group is its cells in `_series_columns`, and its dataset is its `provenance`.
     A total reads as whole in a period where `row_party_cell` of `PARTY_WHOLE_FIELD` gives
     `true` for that dataset. The rule is `_kept_period_masks`. The build's cut
-    (`cut_party_totals`) and a count read from coverage
-    (`search.engine.region.observations.party_totals.coverage_cut`) both decide here."""
+    (`cut_party_totals`), a preview read whole and a count read from coverage
+    (`without_party_totals` and `coverage_cut` of
+    `search.engine.region.observations.party_totals`) all decide here."""
     kept = masks.copy()
     if not series.num_rows:
         return kept
