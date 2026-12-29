@@ -16,8 +16,9 @@ says why in `resolved.observations.omitted`, and has the `Warning` of the same c
 A dataset outside the set can still preview a wrong source row that an operator named
 (`admin withhold-rows`), since the row is in every dataset over its place and year. Its build is
 refused, so a Spec whose preview has such a row (`withheld_previews.shows_one`) is shown without
-figures too, with `observations_withdrawn`. A stream sends the preview after the answer, and then
-loses the preview alone.
+figures too, with `observations_withdrawn`. A stream sends the preview after the answer, so while a
+row is named the answer waits for its previews (`_until_previewed`): a client cannot take back the
+counts, the headline and the years of an answer it has.
 
 A part that keeps its figures can name another dataset beside them: a source with its years, a
 measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
@@ -819,6 +820,45 @@ def _with_options_beside(
     return event.model_copy(update={"late_departures": late, "warnings": warnings})
 
 
+async def _until_previewed(stream: AsyncGenerator[Event], response: ResolveResponse) -> list[Event]:
+    """The events of `stream` up to the last preview of the definite parts of `response`, or up to
+    the end when one has no preview. None is read for a response without a definite part."""
+    parts = response.parts if isinstance(response, Resolution) else []
+    due = {part.spec.spec_id for part in parts if isinstance(part, DefinitePart)}
+    read: list[Event] = []
+    if not due:
+        return read
+    async for event in stream:
+        read.append(event)
+        if isinstance(event, ObservationsEvent):
+            due.discard(event.spec_id)
+        if not due or isinstance(event, DoneEvent):
+            break
+    return read
+
+
+def _previewing(response: ResolveResponse, events: Sequence[Event], rows: Rows) -> ResolveResponse:
+    """`response` with each preview of `events` that shows one of `rows` in the parts it belongs to,
+    as a buffered answer holds it, so that `withhold` decides on both alike. The other previews
+    stay in their events."""
+    named = {
+        event.spec_id: event.observations
+        for event in events
+        if isinstance(event, ObservationsEvent) and shows_one(event.observations, rows)
+    }
+    if not named or not isinstance(response, Resolution):
+        return response
+
+    def previewing(part: Part) -> Part:
+        if not isinstance(part, DefinitePart) or part.spec.spec_id not in named:
+            return part
+        update = {"observations": named[part.spec.spec_id]}
+        resolved = part.spec.resolved.model_copy(update=update)
+        return part.model_copy(update={"spec": part.spec.model_copy(update={"resolved": resolved})})
+
+    return response.model_copy(update={"parts": [previewing(part) for part in response.parts]})
+
+
 async def off_the_loop[T](withhold: Callable[[], T], withdrawn: frozenset[str] | None) -> T:
     """What `withhold` leaves of an answer while the datasets `withdrawn` are withdrawn, run in a
     thread unless none is. Each option of a menu takes a millisecond or two to look up, and an
@@ -829,14 +869,17 @@ async def off_the_loop[T](withhold: Callable[[], T], withdrawn: frozenset[str] |
 
 
 async def withholding(
-    events: AsyncGenerator[Event], datasets: WithdrawnReader
+    events: AsyncGenerator[Event], datasets: WithdrawnReader, *, previews_follow: bool = True
 ) -> AsyncGenerator[Event]:
     """Pass `events` on without the figures of withdrawn datasets.
 
     The set is read, when it is due, while the engine runs, and looked up once, at the
     `response` event. The events after it follow the same decision. A `sentence` event states
     its part's sentence ahead of the response, so sentence events wait for the next event and
-    are built again from a response that changed."""
+    are built again from a response that changed.
+
+    While a source row is named, the response waits for the previews that follow it, unless the
+    request asked for none (`previews_follow`)."""
     datasets.begin()
     held: list[SentenceEvent] = []
     answer: Withheld[ResolveResponse] | None = None
@@ -848,10 +891,14 @@ async def withholding(
                 if isinstance(event, SentenceEvent):
                     held.append(event)
                     continue
+                after: list[Event] = []
                 if isinstance(event, ResponseEvent):
                     withdrawn, rows = await datasets.current(), datasets.rows()
+                    if rows and previews_follow:
+                        after = await _until_previewed(stream, event.response)
+                    response = _previewing(event.response, after, rows)
                     answer = await off_the_loop(
-                        partial(withhold, event.response, withdrawn, picks, rows=rows), withdrawn
+                        partial(withhold, response, withdrawn, picks, rows=rows), withdrawn
                     )
                     if answer.shown is not event.response:
                         held = _sentences(answer.shown) if held else []
@@ -865,6 +912,13 @@ async def withholding(
                 held = []
                 if event is not None:
                     yield event
+                for each in after:
+                    assert answer is not None
+                    later = await off_the_loop(
+                        partial(_trailing, each, answer, withdrawn, rows), withdrawn
+                    )
+                    if later is not None:
+                        yield later
     for sentence in held:
         yield sentence
 

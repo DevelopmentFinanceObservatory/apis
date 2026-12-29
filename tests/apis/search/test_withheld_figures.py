@@ -9,7 +9,8 @@ import json
 import re
 from collections import Counter
 from collections.abc import AsyncGenerator, Collection, Iterable, Iterator
-from contextlib import suppress
+from contextlib import aclosing, suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, TypeAliasType, cast, get_args
 
@@ -17,6 +18,7 @@ import pytest
 from pydantic import BaseModel
 
 from dfo_apis.search.families.dataset_content import lookup_names
+from dfo_apis.search.models.parts.departure import Departure
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.request import (
     ParsedInput,
@@ -1396,9 +1398,13 @@ async def _replay(events: list[Event]) -> AsyncGenerator[Event]:
         yield event
 
 
+@pytest.mark.parametrize("held", ["dataset", "row"])
 def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, held: str
 ) -> None:
+    """The dataset is withdrawn, or its preview, sent after the answer, shows a source row that
+    is. `done` counts places and names years read with the preview, and a headline that the preview
+    restates cannot correct one the answer sent, so neither stays."""
     dac2a.patched_coverage(monkeypatch, dac2a.HELD)
     graph, sdmx = dac2a.materialise()
     request = dac2a.SCENARIOS["H1"]()
@@ -1418,8 +1424,27 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
     (part,) = response.parts
     assert isinstance(part, DefinitePart)
     spec_id = part.spec.spec_id
-    assert any(isinstance(e, ObservationsEvent) and e.observations.series for e in events)
-    reader = _Reader({spec_id})
+    assert part.spec.resolved.headline is not None
+    (at,) = [index for index, e in enumerate(events) if isinstance(e, ObservationsEvent)]
+    preview = events[at]
+    assert isinstance(preview, ObservationsEvent) and preview.observations.series
+    events[at] = preview.model_copy(update={"headline": part.spec.resolved.headline})
+    done = events[-1]
+    assert isinstance(done, DoneEvent)
+    counted = Warning(
+        code="catalogue_index_drift", severity="warn", message="7 variables", spec_id=spec_id
+    )
+    modelled = Departure(code="modelled_values", text="Values from 2020 are modelled.")
+    late = LateDepartures(part_index=0, spec_id=spec_id, departures=[modelled])
+    events[-1] = done.model_copy(update={"warnings": [counted], "late_departures": [late]})
+    series = preview.observations.series[0]
+    row = WithheldRows(
+        version_id="cv_other",
+        stat_var=series.stat_var.ref,
+        nodes=frozenset(entity.ref for entity in series.entities),
+        first_period=series.points[-1].date,
+    )
+    reader = _Reader({spec_id}) if held == "dataset" else _Reader((), rows=[row])
 
     async def through() -> list[Event]:
         return [event async for event in withholding(_replay(events), reader)]
@@ -1440,6 +1465,7 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
             (shown,) = event.response.parts
             assert "observations_withdrawn" in {w.code for w in shown.warnings}
             assert _digits(_stated(shown)) <= asked
+            assert isinstance(shown, DefinitePart) and shown.spec.resolved.headline is None
         elif isinstance(event, ObservationsEvent) and event.spec_id == spec_id:
             assert (event.observations.series, event.headline) == ([], None)
             assert event.observations.omitted is not None
@@ -1447,24 +1473,15 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
         elif isinstance(event, FacetOptionsEvent):
             rows = [row for entry in event.sources or () for row in entry.sources]
             assert {(row.years, row.series) for row in rows} <= {(None, None)}
+        elif isinstance(event, DoneEvent):
+            assert event.warnings == []
+            assert [each.departures for each in event.late_departures] == [[]]
 
-    (preview,) = [e for e in events if isinstance(e, ObservationsEvent)]
-    series = preview.observations.series[0]
-    row = WithheldRows(
-        version_id="cv_other",
-        stat_var=series.stat_var.ref,
-        nodes=frozenset(entity.ref for entity in series.entities),
-        first_period=series.points[-1].date,
+    # A row that no preview shows costs an answer nothing.
+    reader = _Reader((), rows=[replace(row, stat_var="sv/other")])
+    assert [a is b for a, b in zip(asyncio.run(through()), events, strict=True)] == [True] * len(
+        events
     )
-    reader = _Reader((), rows=[row])
-    named = asyncio.run(through())
-    assert [a is b for a, b in zip(named, events, strict=True)] == [
-        e is not preview for e in events
-    ]
-    (left,) = [e for e in named if isinstance(e, ObservationsEvent)]
-    assert (left.observations.series, left.headline) == ([], None)
-    assert left.observations.omitted is not None
-    assert left.observations.omitted.reason == "observations_withdrawn"
 
 
 def test_a_stream_that_names_no_withdrawn_dataset_passes_unchanged(
@@ -1486,6 +1503,38 @@ def test_a_stream_that_names_no_withdrawn_dataset_passes_unchanged(
         return [event async for event in withholding(_replay(events), _Reader(()))]
 
     assert [a is b for a, b in zip(asyncio.run(through()), events, strict=True)] == [True, True]
+
+
+@pytest.mark.parametrize(
+    ("named", "follow", "read"), [(False, True, 1), (True, False, 1), (True, True, 2)]
+)
+def test_an_answer_waits_for_its_previews_alone_and_only_while_a_row_is_named(
+    monkeypatch: pytest.MonkeyPatch, named: bool, follow: bool, read: int
+) -> None:
+    """`read` counts the events the engine sent before the answer went out."""
+    response = _group_answer(monkeypatch, "every-recipient")
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart)
+    empty = SpecObservations(series=[], total_obs=0, truncated=False)
+    events: list[Event] = [
+        ResponseEvent(response=response),
+        ObservationsEvent(spec_id=part.spec.spec_id, observations=empty),
+        DoneEvent(elapsed_ms=5, degraded_leg=False, trace_id="t", telemetry=DoneTelemetry()),
+    ]
+    sent: list[Event] = []
+
+    async def engine() -> AsyncGenerator[Event]:
+        for event in events:
+            sent.append(event)
+            yield event
+
+    async def first() -> tuple[Event, int]:
+        rows = [WithheldRows(version_id="cv_other", stat_var="SV")] if named else []
+        stream = withholding(engine(), _Reader((), rows=rows), previews_follow=follow)
+        async with aclosing(stream):
+            return await anext(stream), len(sent)
+
+    assert asyncio.run(first()) == (events[0], read)
 
 
 def two_part_request() -> dict[str, Any]:

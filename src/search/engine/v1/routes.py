@@ -526,7 +526,12 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
         if deps.definition_rows is not None:
             stream = definitions_first(stream, deps.definition_rows)
         if deps.withdrawn_datasets is not None:
-            stream = withholding(stream, deps.withdrawn_datasets)
+            options = body.response_options
+            stream = withholding(
+                stream,
+                deps.withdrawn_datasets,
+                previews_follow=options is not None and bool(options.include_observations),
+            )
 
         async def after_accepted() -> AsyncGenerator[Event]:
             async with aclosing(stream):

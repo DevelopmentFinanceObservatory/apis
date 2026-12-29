@@ -4,6 +4,7 @@ and nothing read from the data (`search.engine.withheld_figures`)."""
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.spec.resolved_facts import DownloadLicence
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from search.engine.deps import SEARCH_DEPS_SLOT
 from tests.apis.search import test_dac2a_destination_populations as dac2a
 from tests.apis.search.support._harness import (
@@ -149,3 +151,33 @@ def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
     assert [part["spec"]["resolved"] for part in ask()["parts"]] == [
         part["spec"]["resolved"] for part in before
     ]
+
+
+def test_a_stream_leaves_the_figures_out_of_an_answer_whose_preview_shows_a_named_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The route knows whether previews follow the answer it streams. Both parts preview France to
+    Ethiopia, the first from 2019 and the second in 2021 alone."""
+    row = WithheldRows(
+        version_id="cv_other",
+        stat_var=dac2a.DAC2A_MEMBER,
+        nodes=frozenset({dac2a.FRA, dac2a.ETH}),
+        first_period="2019",
+        last_period="2019",
+    )
+    deps = two_part_deps(monkeypatch, _Reader((), rows=[row]))
+    graph, sdmx = dac2a.materialise()
+    app = search_app(graph=FakeGraph(), resolver=None, llm=None, sdmx=EMPTY_SDMX)
+    SEARCH_DEPS_SLOT.set(app, replace(deps, materialise_graph=graph, materialise_sdmx=sdmx))
+
+    served = TestClient(app).post(
+        "/api/search/resolve",
+        json=two_part_request() | {"response_options": {"include_observations": True}},
+        headers={"Accept": "text/event-stream"},
+    )
+
+    (answer,) = [data["response"] for kind, data in parse_sse(served.text) if kind == "response"]
+    codes = [{w["code"] for w in part["warnings"]} for part in answer["parts"]]
+    assert ["observations_withdrawn" in found for found in codes] == [True, False]
+    headlines = [part["spec"]["resolved"].get("headline") for part in answer["parts"]]
+    assert [headline is None for headline in headlines] == [True, False]
