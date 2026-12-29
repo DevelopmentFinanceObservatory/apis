@@ -21,7 +21,6 @@ from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.describe import describe_resolution
 from dfo_apis.v2.options import _role_listing
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from search.engine.app import search_documents
 from search.engine.deps import SearchDeps, search_deps
 from search.engine.region import option_coverage, phase_answer, promote_finalize
 from tests.apis.search.support._base_identity import make_base, subject_entity
@@ -112,7 +111,6 @@ def _graph_walked_dataset(
         resolver=make_resolver(graph),
         llm=FailingLLM(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
-        documents=search_documents(),
         generation=FakeGeneration(token="g1"),
         materialise_graph=cast(Any, reader),
         materialise_sdmx=materialise_sdmx,

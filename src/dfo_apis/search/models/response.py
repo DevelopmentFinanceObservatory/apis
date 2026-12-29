@@ -233,7 +233,7 @@ class PartSource(StrictModel):
             "the spec_id of the Spec this row answers, whose `years` and `series` it states, "
             "set on every offered equivalent row. It differs from the id of `identity` where "
             "that asks a composite for its latest year. Only the engine sets it, and a dump "
-            "carries it as it carries `identity`. No answer sends it, so it is no `DatasetRef`"
+            "carries it as it carries `identity`. No answer sends it"
         ),
     )
     served: SkipJsonSchema[WireIdentity | None] = Field(
@@ -453,8 +453,8 @@ class _PartBase(StrictModel):
             "candidates entry of its shown readings with their reading_assumptions and "
             "asked, and its excluded_sources; for a no_data part a dataset_resubmit "
             "identity entry answered, that entry again with the part's origin, so the part "
-            "stays editable and a click on another part reads it again, from the part memo "
-            "where it holds it; else a placeholder of its reason or code, its restatement "
+            "stays editable and a click on another part reads it again; "
+            "else a placeholder of its reason or code, its restatement "
             "and its warnings, a no_data one carrying its origin and excluded_sources. A "
             "no_data placeholder also carries the part's form where the door rebuilds the "
             "refusal with no model call: a refusal decided by reads, which the door resolves "

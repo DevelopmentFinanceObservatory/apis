@@ -4,23 +4,20 @@ conversion, website imports, slot checks, served frames, and failure wrapping.""
 from __future__ import annotations
 
 import copy
-import dataclasses
 import json
 import secrets
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Literal
 
 import pytest
 
 from dfo_apis.presentation.store import shares as shares_module
 from dfo_apis.presentation.store.shares import (
-    ImportedShare,
     LiveShareStore,
     PriorShareCreate,
     ShareCard,
-    ShareIdTaken,
     ShareNotFound,
     ShareNotReplaceable,
     ShareSlot,
@@ -208,9 +205,9 @@ def test_the_digest_round_trips_as_bytes():
     "call",
     [
         lambda store: store.read_share(share_id="Zz9Zz9Zz"),
-        lambda store: store.import_share(_imported(id="Zz9Zz9Zz")),
+        lambda store: store.delete_share(share_id="Zz9Zz9Zz"),
     ],
-    ids=["read", "import"],
+    ids=["read", "delete"],
 )
 def test_a_driver_failure_becomes_presentation_store_unavailable_with_its_sqlstate(
     call: Callable[[LiveShareStore], object],
@@ -289,60 +286,6 @@ def test_a_replace_refuses_a_share_that_became_a_snapshot_or_moved_since_it_was_
 
     assert _shown(store.read_share(share_id=live.id).slots) == [(1, "cmp_b")]
     assert store.read_share(share_id=frozen.id).revision == 2
-
-
-_IMPORTED = ImportedShare(
-    id="k3Qx8vTa",
-    kind="canvas",
-    mode="snapshot",
-    title="Aid to Kenya",
-    owner="user_1",
-    payload={"widgets": []},
-    created_at=_AT,
-    write_token_sha256=b"t" * 32,
-    cards=(_card("a"),),
-    renderings={},
-)
-
-
-def _imported(**changes: Any) -> ImportedShare:
-    return dataclasses.replace(_IMPORTED, **changes)
-
-
-def test_an_import_keeps_the_website_id_owner_and_creation_time_and_a_second_changes_nothing():
-    fake = FakePresentationStore()
-    store = LiveShareStore(store=fake)
-
-    assert store.import_share(_imported()) is True
-    stored = store.read_share(share_id="k3Qx8vTa")
-    assert store.import_share(_imported(title="Other")) is False
-
-    assert store.read_share(share_id="k3Qx8vTa") == stored
-    assert (stored.owner, stored.created_at, stored.revised_at) == ("user_1", _AT, _AT)
-    assert (stored.title, stored.payload, stored.write_token_sha256) == (
-        "Aid to Kenya",
-        {"widgets": []},
-        b"t" * 32,
-    )
-    assert _shown(stored.slots) == [(1, "cmp_a")]
-
-
-@pytest.mark.parametrize(
-    "held",
-    [
-        {"kind": "card"},
-        {"created_at": _AT + timedelta(microseconds=1)},
-        {"write_token_sha256": b"u" * 32},
-        {"write_token_sha256": None},
-    ],
-    ids=["other-kind", "other-creation-time", "other-digest", "no-digest"],
-)
-def test_an_import_onto_an_id_holding_another_share_refuses(held: dict[str, Any]):
-    store = LiveShareStore(store=FakePresentationStore())
-    store.import_share(_imported(**held))
-
-    with pytest.raises(ShareIdTaken):
-        store.import_share(_imported())
 
 
 def _timeline(

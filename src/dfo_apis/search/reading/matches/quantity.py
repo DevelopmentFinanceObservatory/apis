@@ -495,10 +495,6 @@ class QuantityRequirement:
     framing: frozenset[NamedNormalisation] = frozenset()
 
 
-# A leg that names no normalisation.
-NO_REQUIREMENT = QuantityRequirement()
-
-
 def quantity_requirement(phrases: Iterable[str]) -> QuantityRequirement:
     """Read one leg's requirement from its phrases."""
     phrases = list(phrases)

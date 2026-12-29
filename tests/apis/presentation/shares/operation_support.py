@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request, Response
 from pydantic import SecretStr
 
 from dfo_apis.presentation.shares import operations
-from dfo_apis.presentation.shares.models import CreateShareBody, ShareCardsBody
+from dfo_apis.presentation.shares.models import CreateAnswerShareBody
 from dfo_apis.presentation.store.shares import LiveShareStore
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
@@ -67,8 +67,10 @@ class ShareOperations:
         return reply.component_id
 
     def create(self, **fields) -> httpx.Response:
-        body = CreateShareBody.model_validate(fields)
-        sent = self._portal.call(operations.create_share, body, _visitor_request(), self.deps)
+        body = CreateAnswerShareBody.model_validate(fields)
+        sent = self._portal.call(
+            operations.create_answer_share, body, _visitor_request(), self.deps
+        )
         return _reply(sent)
 
     def share(self, *component_ids: str, latest: bool, kind: str = "card") -> dict:
@@ -79,16 +81,6 @@ class ShareOperations:
         )
         assert sent.status_code == 201
         return sent.json()
-
-    def replace(self, share_id: str, *component_ids: str, token: str) -> httpx.Response:
-        body = ShareCardsBody.model_validate(
-            {"cards": [{"component_id": cid, "revision": 1} for cid in component_ids]}
-        )
-        return _reply(
-            self._portal.call(
-                operations.replace_share, share_id, body, _visitor_request(), self.deps, token
-            )
-        )
 
     def delete(self, share_id: str, *, token: str) -> httpx.Response:
         return _reply(self._portal.call(operations.delete_share, share_id, self.deps, token))

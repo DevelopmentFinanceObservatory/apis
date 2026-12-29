@@ -15,8 +15,6 @@ any other write of such a revision, in the transaction that writes it. A canvas 
 
 A snapshot conversion (`snapshot_share`) writes the next revision with the frame each slot
 serves and sets the share's mode to `snapshot`, so its slots keep those frames for good.
-`import_share` stores a website share under its id, `created_at`, owner, payload and write
-token digest, and finds a share it imported before by its id, kind, `created_at` and digest.
 
 A live slot keeps one `SlotCheck` per slot and card revision: the frame the slot serves, its
 freshness, when it was checked and when the next check is due. The slot pass stores it for the
@@ -58,7 +56,7 @@ window by `random()`, a scan of every share row in it, which stays cheap at the 
 to learn whether another follows.
 
 `create_share` mints the id (`ids.mint_share_id`) and inserts it with `ON CONFLICT DO NOTHING`,
-minting again while the id is taken, by a share made here or one imported from the website,
+minting again while the id is taken, by a share made here or one imported from the website earlier,
 up to `MINT_ATTEMPTS` times before `GeneratedIdCollision`. A caller that needs the id before the
 share commits mints it with `mint_share_id` and passes it as `share_id`. That create inserts it
 once and raises `ShareIdTaken` when it is taken, for the caller to mint again. The store keeps
@@ -69,8 +67,8 @@ digest of the create request that stored it, so a create keyed by a client's tok
 its retry with the first share. Driver failures become `PresentationStoreUnavailable` with the
 failure's SQLSTATE.
 
-`MAX_SHARE_PAYLOAD_BYTES` bounds the payload a share stores, which the shares door and the
-website import both apply through `payload_refusal`. The bound counts numbers at their stored
+`MAX_SHARE_PAYLOAD_BYTES` bounds the payload a share stores, which a share create applies
+through `payload_refusal`. The bound counts numbers at their stored
 length: `jsonb` keeps every number as a plain decimal, without an exponent.
 
 `live_share_frames` lists the slots of each live share's latest revision that name a frame, for
@@ -115,7 +113,6 @@ __all__ = [
     "CardRevision",
     "Freshness",
     "HeldCard",
-    "ImportedShare",
     "LiveShareFrame",
     "LiveShareStore",
     "PriorShareCreate",
@@ -242,19 +239,11 @@ class ShareWriteTokenInUse(Exception):
 
 
 class ShareIdTaken(Exception):
-    """An imported share's id identifies another share, either one made here or a website share of
-    another kind or creation time, or the id a create was given identifies a share already. With `token_differs`, the id has this share under another
-    write token digest, or another share has the digest sent."""
+    """The id a create was given identifies a share already."""
 
-    def __init__(self, share_id: str, *, token_differs: bool = False) -> None:
+    def __init__(self, share_id: str) -> None:
         self.share_id = share_id
-        self.token_differs = token_differs
-        super().__init__(
-            f"the write token digest sent for share {share_id!r} is not the one it holds, or "
-            "another share holds it"
-            if token_differs
-            else f"share id {share_id!r} already holds another share"
-        )
+        super().__init__(f"share id {share_id!r} already holds another share")
 
 
 @dataclass(frozen=True)
@@ -332,23 +321,6 @@ class PriorShareCreate:
 
     share_id: str
     create_request_sha256: bytes | None
-
-
-@dataclass(frozen=True)
-class ImportedShare:
-    """A website share as `import_share` stores it, at revision 1 with one slot per card, and
-    the rendering each card revision recorded."""
-
-    id: str
-    kind: ShareKind
-    mode: ShareMode
-    title: str | None
-    owner: str | None
-    payload: object
-    created_at: datetime
-    write_token_sha256: bytes | None
-    cards: tuple[ShareCard, ...]
-    renderings: Renderings
 
 
 @dataclass(frozen=True)
@@ -493,36 +465,6 @@ class ShareStore(Protocol):
         Raises:
             ShareNotFound: No share exists at `share_id`, or it was taken down.
             EditConflict: The share's latest revision is not `revision`.
-            PresentationStoreUnavailable: The store failed.
-        """
-        ...
-
-    def held_import(
-        self,
-        *,
-        share_id: str,
-        kind: ShareKind,
-        created_at: datetime,
-        write_token_sha256: bytes | None,
-    ) -> bool:
-        """Whether an earlier import stored this share: the id has a share of the same kind,
-        `created_at` and write token digest, taken down since or not. `False` when the id is
-        free and no other share has the digest, so an import may store it.
-
-        Raises:
-            ShareIdTaken: The id identifies another share, or this one under another digest, or
-                another share has the digest.
-            PresentationStoreUnavailable: The store failed.
-        """
-        ...
-
-    def import_share(self, share: ImportedShare) -> bool:
-        """Store a website share under its id at revision 1 and record what each slot
-        shows from its `created_at`. Returns `False`, changing nothing, when `held_import`
-        finds an earlier import stored it, whatever else the share now states.
-
-        Raises:
-            ShareIdTaken: As `held_import` raises it.
             PresentationStoreUnavailable: The store failed.
         """
         ...
@@ -842,79 +784,6 @@ class LiveShareStore:
         return self._in_transaction(
             f"turning share {key_digest('share', share_id)} into a snapshot", write
         )
-
-    def held_import(
-        self,
-        *,
-        share_id: str,
-        kind: ShareKind,
-        created_at: datetime,
-        write_token_sha256: bytes | None,
-    ) -> bool:
-        return self._in_transaction(
-            f"reading share {key_digest('share', share_id)} for an import",
-            lambda tx: _held_import(
-                tx,
-                share_id=share_id,
-                kind=kind,
-                created_at=created_at,
-                write_token_sha256=write_token_sha256,
-            ),
-        )
-
-    def import_share(self, share: ImportedShare) -> bool:
-        def write(tx: Transaction) -> bool:
-            try:
-                row = tx.fetch_one(
-                    "INSERT INTO presentation.share (id, kind, mode, title, write_token_sha256, "
-                    "owner, payload, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
-                    "ON CONFLICT (id) DO NOTHING RETURNING id",
-                    (
-                        share.id,
-                        share.kind,
-                        share.mode,
-                        share.title,
-                        share.write_token_sha256,
-                        share.owner,
-                        _json_param(share.payload),
-                        share.created_at,
-                    ),
-                )
-            except Exception as exc:
-                if not (
-                    is_unique_violation(exc)
-                    and violated_constraint(exc) == _SHARE_WRITE_TOKEN_INDEX
-                ):
-                    raise
-                raise ShareIdTaken(share.id, token_differs=True) from None
-            if row is None:
-                # Another import stored the id between `held_import` and this write.
-                if not _held_import(
-                    tx,
-                    share_id=share.id,
-                    kind=share.kind,
-                    created_at=share.created_at,
-                    write_token_sha256=share.write_token_sha256,
-                ):
-                    raise ShareIdTaken(share.id)
-                return False
-            slots = tuple(
-                ShareSlot(slot=n, card=card) for n, card in enumerate(share.cards, start=1)
-            )
-            at = _insert_revision(
-                tx, share_id=share.id, revision=1, slots=slots, created_at=share.created_at
-            )
-            _record_revision(
-                tx,
-                share_id=share.id,
-                mode=share.mode,
-                slots=slots,
-                renderings=share.renderings,
-                at=at,
-            )
-            return True
-
-        return self._in_transaction(f"importing share {key_digest('share', share.id)}", write)
 
     def card_versions(
         self, cards: Sequence[CardRevision]
@@ -1416,35 +1285,6 @@ def live_share_frames(tx: Transaction, *, page_size: int = 500) -> Iterator[Live
         after = cast(str, rows[-1]["id"])
 
 
-def _held_import(
-    tx: Transaction,
-    *,
-    share_id: str,
-    kind: ShareKind,
-    created_at: datetime,
-    write_token_sha256: bytes | None,
-) -> bool:
-    """`ShareStore.held_import` within `tx`."""
-    held = tx.fetch_one(
-        "SELECT kind, created_at, write_token_sha256 FROM presentation.share WHERE id = %s",
-        (share_id,),
-    )
-    if held is None:
-        if write_token_sha256 is not None and tx.fetch_one(
-            "SELECT id, create_request_sha256 FROM presentation.share "
-            "WHERE write_token_sha256 = %s",
-            (write_token_sha256,),
-        ):
-            raise ShareIdTaken(share_id, token_differs=True)
-        return False
-    if (held["kind"], held["created_at"]) != (kind, created_at):
-        raise ShareIdTaken(share_id)
-    stored = cast("bytes | memoryview | None", held["write_token_sha256"])
-    if (bytes(stored) if stored is not None else None) != write_token_sha256:
-        raise ShareIdTaken(share_id, token_differs=True)
-    return True
-
-
 def _json_param(value: object) -> str | None:
     """`value` as JSON text for a jsonb column, since the driver binds a bare list as an array.
     `None` binds SQL NULL."""
@@ -1457,15 +1297,14 @@ def _insert_revision(
     share_id: str,
     revision: int,
     slots: Sequence[ShareSlot],
-    created_at: datetime | None = None,
 ) -> datetime:
-    """Insert one revision and its slots, and return the revision's `created_at`. Left out, it
+    """Insert one revision and its slots, and return the revision's `created_at`. It
     is `clock_timestamp()`, read after any share row lock the caller waited on, where the
     column default `now()` would be the transaction's start."""
     row = tx.fetch_one(
         "INSERT INTO presentation.share_revision (share_id, revision, created_at) "
-        "VALUES (%s, %s, COALESCE(%s::timestamptz, clock_timestamp())) RETURNING created_at",
-        (share_id, revision, created_at),
+        "VALUES (%s, %s, clock_timestamp()) RETURNING created_at",
+        (share_id, revision),
     )
     assert row is not None
     for slot in slots:

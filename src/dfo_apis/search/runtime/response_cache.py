@@ -392,11 +392,11 @@ class _CacheLayerSettings(BaseSettings):
 def reduced_cache_layers() -> bool:
     """Whether `DFO_SEARCH_CACHE_LAYERS` is `reduced`.
 
-    `all`, the default, runs every layer. `reduced` builds no part memo and skips the
+    `all`, the default, runs every layer. `reduced` skips the
     layer 2 of a raw_text query (`CacheScope.lookup_interpreted`). Layer 1 and the parsed-input
     layer 2 (`CacheScope.lookup_parsed_input`) keep serving, since the parsed-input layer
     is the only cache a parsed request has. Search's startup reads it once, into
-    `ResponseCache.reduced_layers`, which both the part memo and layer 2 follow.
+    `ResponseCache.reduced_layers`.
 
     Raises:
         ValueError: the setting is neither `all` nor `reduced`.

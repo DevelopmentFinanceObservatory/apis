@@ -18,8 +18,7 @@ from dfo_apis.stores.specs.issued import (
     IdentityVersion,
     admitting,
 )
-from search.engine.core import ResolveRecord, resolve_events
-from search.engine.response_cache_memo import PartMemo
+from search.engine.core import resolve_events
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     make_request,
@@ -38,10 +37,12 @@ _SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 _EVENTS = {"accept": "text/event-stream"}
 
 
-def test_a_cached_answer_and_a_kept_part_serve_the_version_they_were_issued_at_alone() -> None:
+def test_a_cached_answer_and_a_resubmitted_part_serve_the_version_they_were_issued_at_alone() -> (
+    None
+):
     """`/v2` runs the engine with more settings than the version, and they key its entries apart
     too. Here the version is the one thing that differs."""
-    cache, memo, graph = _new_cache(), PartMemo(), FakeGraph()
+    cache, graph = _new_cache(), FakeGraph()
     walk = member_walk_reader(graph)
     with admitting("spec1"):
         given = offline_resolve(make_request(_QUESTION)).parts[0].spec.definition.identity
@@ -50,7 +51,6 @@ def test_a_cached_answer_and_a_kept_part_serve_the_version_they_were_issued_at_a
             entries=[ResubmitIdentityEntry(variable_text="fertility", identity=given)]
         )
     )
-    records: list[ResolveRecord] = []
 
     def versions(version: IdentityVersion) -> list[object]:
         asked = offline_events(
@@ -63,18 +63,16 @@ def test_a_cached_answer_and_a_kept_part_serve_the_version_they_were_issued_at_a
             response_cache=cache,
         )
         (answer,) = [event.response for event in asked if hasattr(event, "response")]
-        records.append(ResolveRecord())
-        kept = offline_resolve(again, identity_version=version, part_memo=memo, record=records[-1])
+        resubmitted = offline_resolve(again, identity_version=version)
         return [
             response.parts[0].spec.definition.identity.identity_version
-            for response in (answer, kept)
+            for response in (answer, resubmitted)
         ]
 
     for version in ("spec1", 2, "spec1", 2):
         with admitting(version):
             assert versions(version) == [version, version]
     assert cache.stats().hits == 2
-    assert [record.memo_hits for record in records] == [0, 0, 1, 1]
 
 
 def test_work_that_states_no_version_fails() -> None:

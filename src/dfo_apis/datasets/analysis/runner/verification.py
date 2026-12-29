@@ -516,7 +516,7 @@ def verify_analysis(
     (`render.FoldPastCeiling`), each a `ledger.CapacityOverCeiling`, or a `MintBackpressure`. Only a refusal the computation's
     content decides becomes an outcome: the engine's, and the bounds the settings fix alike
     for every instance, never from its memory: `bounds.max_nodes`, `bounds.max_root_rows` and
-    the rows the publish door stores.
+    `published.PUBLISH_MAX_ROWS`.
 
     The outcome is:
 

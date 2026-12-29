@@ -127,7 +127,6 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.datasets.wire.codes.materialise import SpecNotExportable
     from dfo_apis.stores.database import v2_versions as v2
-    from dfo_apis.stores.database.definition_rows import write_definition_rows
     from dfo_apis.stores.specs.identity import recompute_identity
     from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
     from dfo_apis.v2 import records
@@ -136,9 +135,9 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from tests.apis.datasets._graph_doubles import FakeMintGraphReader
     from tests.apis.v2.test_versions_live import (
-        _V2_DEFINITION,
         _enable_v2_identity,
-        _rows_search_writes,
+        _promotable,
+        _store_definition,
     )
 
     ref = "MalariaGrantDisbursements"
@@ -169,12 +168,10 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
         assert response.json() == {"members": [{"ref": "dcid:" + ref}], "served_count": 1}
 
         _enable_v2_identity(monkeypatch, request)
-        rows = _rows_search_writes(_V2_DEFINITION)
-        (search_id,) = rows
+        search_id, definition_row = _promotable()
         assert search_id != spec_id
         reader = LiveSpecReader(store=store)
-        with store.transaction() as tx:
-            write_definition_rows(tx, rows)
+        _store_definition(store, search_id, definition_row)
         assert reader.read_definition(search_id) is None
         found = client.get(f"/internal/datasets/records/{search_id}/members", headers=_RECORDS)
         assert found.status_code == 200, found.text

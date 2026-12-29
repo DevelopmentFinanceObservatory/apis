@@ -629,7 +629,7 @@ def side_without_basis(side: object) -> bool:
 def form_refusal(record: RecipeRecord) -> RecipeFormRefused | None:
     """The refusal of `record` when its body states `RECIPE_FORM` but has a `FormFault` or
     is written under hashes it does not give, `None` for any other record. It reads `record`
-    alone, so a publish asks it before it writes anything (`doors.publish.record_published_frame`)
+    alone, so a publish asks it before it writes anything (`published.record_published_frame`)
     and `write_recipe` asks it again."""
     body = cast("Mapping[str, Any]", record.body)
     if body.get("schema_version") != RECIPE_FORM:

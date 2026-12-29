@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import json
 import os
 import secrets
@@ -26,11 +25,9 @@ from dfo_apis.presentation.store.revisions import (
     read_snapshot,
 )
 from dfo_apis.presentation.store.shares import (
-    ImportedShare,
     LiveShareFrame,
     LiveShareStore,
     ShareCard,
-    ShareIdTaken,
     ShareKind,
     ShareMode,
     ShareNotFound,
@@ -431,20 +428,7 @@ def test_the_runtime_roles_write_of_several_cards_in_a_card_share_makes_it_a_can
         )
         canvas = create("canvas", ["cmp_a", "cmp_b"])
         conversation = create("conversation", ["cmp_a", "cmp_b"], mode="snapshot")
-        imported = ImportedShare(
-            id="Ic" + secrets.token_hex(3),
-            kind="card",
-            mode="live",
-            title=None,
-            owner=None,
-            payload=None,
-            created_at=datetime(2026, 9, 1, tzinfo=UTC),
-            write_token_sha256=None,
-            cards=(_share_card("cmp_a"), _share_card("cmp_b")),
-            renderings={},
-        )
-        assert shares.import_share(imported) is True
-        ids = [created, one, grown, replaced_with_one, canvas, conversation, imported.id]
+        ids = [created, one, grown, replaced_with_one, canvas, conversation]
         kinds = {share_id: shares.read_share(share_id=share_id).kind for share_id in ids}
     finally:
         pool.close_all()
@@ -457,7 +441,6 @@ def test_the_runtime_roles_write_of_several_cards_in_a_card_share_makes_it_a_can
         replaced_with_one: "card",
         canvas: "canvas",
         conversation: "conversation",
-        imported.id: "canvas",
     }
 
 
@@ -867,68 +850,31 @@ def test_a_live_share_converts_to_a_snapshot_keeping_the_frames_its_slots_serve(
         shares.snapshot_share(share_id=other.id, revision=1, frames={}, renderings={})
 
 
-def test_an_import_keeps_its_id_time_and_history_once_and_refuses_an_id_holding_another_share(
-    live_store,
-):
-    _apply()
-    shares = LiveShareStore(store=live_store)
-    at = datetime(2026, 9, 1, 10, 0, 0, 1, tzinfo=UTC)
-    imported = ImportedShare(
-        id="Im" + secrets.token_hex(3),
-        kind="card",
-        mode="live",
-        title="Aid",
-        owner="user_1",
-        payload={"held": True},
-        created_at=at,
-        write_token_sha256=secrets.token_bytes(32),
-        cards=(_share_card("cmp_a"),),
-        renderings={("cmp_a", 1): {"without_party_totals": True}},
-    )
-
-    assert shares.import_share(imported) is True
-    assert shares.import_share(dataclasses.replace(imported, title="Other")) is False
-    with pytest.raises(ShareIdTaken):
-        shares.import_share(dataclasses.replace(imported, created_at=at + timedelta(seconds=1)))
-    with pytest.raises(ShareIdTaken):
-        shares.import_share(dataclasses.replace(imported, write_token_sha256=None))
-    stored = shares.read_share(share_id=imported.id)
-    assert (stored.title, stored.owner, stored.created_at, stored.revised_at) == (
-        "Aid",
-        "user_1",
-        at,
-        at,
-    )
-    assert [
-        (entry.slot, entry.component_id, entry.rendering, entry.first_served_at)
-        for entry in shares.served_frames(share_id=imported.id, limit=10).entries
-    ] == [(1, "cmp_a", {"without_party_totals": True}, at)]
-
-
 def test_a_share_sample_draws_live_shares_within_its_window_with_their_shown_slots(live_store):
     _apply()
     shares = LiveShareStore(store=live_store)
     # A window of its own, since the live database keeps every test's shares.
     start = datetime(2001, 1, 1, tzinfo=UTC) + timedelta(days=secrets.randbelow(3000))
 
-    def imported(offset: int, cards: int) -> ImportedShare:
-        return ImportedShare(
-            id="Sa" + secrets.token_hex(3),
+    def created(offset: int, cards: int) -> tuple[str, datetime]:
+        share = shares.create_share(
             kind="canvas",
             mode="snapshot",
             title="Sampled",
-            owner=None,
-            payload=None,
-            created_at=start + timedelta(hours=offset),
             write_token_sha256=None,
-            cards=tuple(_share_card(f"cmp_{n}") for n in range(cards)),
+            cards=[_share_card(f"cmp_{n}") for n in range(cards)],
             renderings={},
         )
+        at = start + timedelta(hours=offset)
+        with live_store.transaction() as tx:
+            tx.execute(
+                "UPDATE presentation.share SET created_at = %s WHERE id = %s", (at, share.id)
+            )
+        return share.id, at
 
-    first, second, gone = imported(0, 2), imported(1, 0), imported(2, 1)
-    for share in (first, second, gone):
-        assert shares.import_share(share) is True
-    shares.delete_share(share_id=gone.id)
+    (first, first_at), (second, second_at) = created(0, 2), created(1, 0)
+    gone, _ = created(2, 1)
+    shares.delete_share(share_id=gone)
 
     window = shares.sample_shares(
         limit=10, created_after=start, created_before=start + timedelta(days=1)
@@ -943,13 +889,13 @@ def test_a_share_sample_draws_live_shares_within_its_window_with_their_shown_slo
     assert sorted((share.id, share.mode, share.created_at, share.slots) for share in window) == (
         sorted(
             [
-                (first.id, "snapshot", first.created_at, 2),
-                (second.id, "snapshot", second.created_at, 0),
+                (first, "snapshot", first_at, 2),
+                (second, "snapshot", second_at, 0),
             ]
         )
     )
     assert len(capped) == 1
-    assert [share.id for share in after] == [second.id]
+    assert [share.id for share in after] == [second]
 
 
 def test_a_slot_check_and_served_frames_round_trip(live_store):

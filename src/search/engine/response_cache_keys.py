@@ -1,4 +1,4 @@
-"""Pure key builders and storage gates for the two-layer response cache and its part memo.
+"""Pure key builders and storage gates for the two-layer response cache.
 
 Every key hashes RFC 8785 canonical JSON with SHA-256. The layers' shared scope
 includes request options, the engine fingerprint, day, graph generation,
@@ -7,9 +7,8 @@ both layers.
 Layer 1 adds the normalised query and the reader expected to read it. Layer 2 adds a
 client's parsed request's input with the scope each part states in place of the user's
 message and included entries (`parsed_key`), and for a raw_text query a reader read, the
-interpreted request with the reader (`interpreted_key`). The part memo keys a
-resubmitted identity on its whole payload, the engine options and the same stamps.
-The `l1_`, `l2_` and `m_` prefixes separate keys.
+interpreted request with the reader (`interpreted_key`).
+The `l1_` and `l2_` prefixes separate keys.
 Entry encoding and storability checks also live here.
 """
 
@@ -35,7 +34,6 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.request import (
     ParsedInput,
     ResolveOptions,
-    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
@@ -98,7 +96,6 @@ def scope_document(
     conversion_catalogue: str | None,
     origin_catalogue: str,
     un_system_enabled: bool,
-    definition_rows: bool,
     bundle: bool = False,
     studio_routing: bool = False,
     row_identities: bool = False,
@@ -118,11 +115,7 @@ def scope_document(
     stamps, the revision of the conversion catalogue the request
     bound (None when it bound none), and the build of the origin catalogue it bound with
     its UN System setting, which decide what provenances an answer admits.
-    `definition_rows` is whether the request stores the definition rows of the ids its
-    answer names (`definition_rows.definitions_first`): an answer stored without them names
-    ids `/v2` may not know, so it never serves a request that must send only stored ids. The
-    member appears only when it is true, so a request that stores no rows keys as it would
-    without the member. The
+    The
     cap, the
     place default, the coverage mode and its bar can change answers without changing the build
     commit. A catalogue
@@ -159,7 +152,7 @@ def scope_document(
         "un_system_enabled": un_system_enabled,
         "bundle": bundle,
         "studio_routing": studio_routing,
-    } | ({"definition_rows": True} if definition_rows else {})
+    }
     if row_identities:
         document["row_identities"] = True
     return document | key_members(profile, identity_version)
@@ -279,71 +272,6 @@ def _plain(value: object) -> object:
     if isinstance(value, list | tuple):
         return [_plain(item) for item in value]
     raise TypeError(f"a cache key cannot state {type(value).__name__}")
-
-
-def part_memo_key(
-    *,
-    payload: ResubmitIdentityPayload,
-    engine_flags: Mapping[str, bool],
-    preview_years: frozenset[int] | None = None,
-    build_commit: str,
-    graph_generation: str,
-    coverage_stamp: str,
-    conversion_catalogue: str | None,
-    origin_catalogue: str,
-    un_system_enabled: bool,
-    today: str,
-    profile: AnswerProfile,
-    identity_version: IdentityVersion,
-) -> str:
-    """Key one resubmitted identity's region in the part memo.
-
-    The payload is the identity, the named groups posted beside it and the populations its
-    roles bind, and the whole of it enters, since each field changes the answer. A
-    population enters as its side and the dataset it is drawn from, which with the build
-    commit and the graph generation fix its members, so a role read open within a population
-    and one naming the same parties key apart. A payload binding none adds nothing to the
-    key. The composite a payload answers as enters whole, so a table answer stored for its
-    table identity never serves the composite. The identity a payload is minted as
-    (`ResubmitIdentityPayload.minted_as`) enters whole too, so two stored definitions with
-    one member query never serve one another's Spec. A stored dataset's payload
-    (`ResubmitIdentityPayload.stored`) keys apart from a posted one of the same identity, which
-    can answer fewer years. `preview_years`, the years a composite's
-    component preview reads rows in (`EngineOptions.preview_years`), enters sorted where set,
-    so a preview read in one composite's years never serves another's.
-    `engine_flags` are the four enrichment flags of the call's `EngineOptions`. The build commit covers the
-    code index, and the graph generation, coverage stamp, conversion catalogue revision,
-    origin catalogue build with its UN System setting, and UTC day cover what the graph,
-    coverage and conversion reads return and what the answer admits. Its entries come from
-    regions that do not make any model call (`region.resolve_spec_resubmit`), so the binder a
-    request was routed to is not in the key. `profile` states how the call's answers differ
-    from `/api`'s, and `identity_version` the version the call issues its ids at
-    (`answer_profile.key_members`)."""
-    document: dict[str, object] = {
-        "payload": payload.model_dump(mode="json"),
-        "engine_flags": dict(engine_flags),
-        "build_commit": build_commit,
-        "graph_generation": graph_generation,
-        "coverage_stamp": coverage_stamp,
-        "conversion_catalogue": conversion_catalogue,
-        "origin_catalogue": origin_catalogue,
-        "un_system_enabled": un_system_enabled,
-        "today": today,
-    }
-    if payload.populations:
-        document["populations"] = {
-            key: [population.side, population.source.dataset]
-            for key, population in sorted(payload.populations.items())
-        }
-    if payload.composite is not None:
-        document["composite"] = payload.composite.model_dump(mode="json")
-    if payload.minted_as is not None:
-        document["minted_as"] = payload.minted_as.model_dump(mode="json")
-    if payload.stored:
-        document["stored"] = True
-    if preview_years is not None:
-        document["preview_years"] = sorted(preview_years)
-    return _digest("m", document | key_members(profile, identity_version))
 
 
 # ---------------------------------------------------------------------------
@@ -640,7 +568,7 @@ def is_storable(
 
 
 def is_region_storable(region: RegionResult, *, refused_at_build: frozenset[str]) -> bool:
-    """Return whether a resubmitted identity's region is complete and safe to memoise.
+    """Return whether a resubmitted identity's region is complete and safe to cache.
 
     Reject a region that swallowed a read failure (`RegionResult.degraded`), or that includes
     a warning `is_storable` rejects under `refused_at_build`."""

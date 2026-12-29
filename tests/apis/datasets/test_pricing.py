@@ -288,11 +288,6 @@ def test_recorded_groups_multiply_the_roles_and_stat_vars_but_not_the_years() ->
             id="observations-of-unrecorded-series",
         ),
         pytest.param(
-            lambda: pricing.publish(1_000_000, text_bytes_per_byte=2),
-            (128 * _MIB + 7 * 1_000_000, PriceKind.publish),
-            id="publish",
-        ),
-        pytest.param(
             lambda: pricing.stat_var_read(
                 _location(CANONICAL_FRAME_MEDIA_TYPE), rows=1_000, ledger=None
             ),
@@ -449,16 +444,6 @@ def test_the_root_rows_a_class_fits(
                 [_location(CANONICAL_FRAME_MEDIA_TYPE)], rows=10_000_000, ledger=ledger
             ),
             id="stored-frame-compare",
-        ),
-        pytest.param(
-            lambda ledger: pricing.facts_refill(
-                [_location(CANONICAL_FRAME_MEDIA_TYPE)],
-                rows=10_000_000,
-                file_bytes=1_000,
-                fold_max_rows=10_000_000,
-                ledger=ledger,
-            ),
-            id="facts-refill",
         ),
     ],
 )
@@ -861,9 +846,7 @@ def test_only_the_derived_door_hands_bytes_over_to_a_send() -> None:
 @pytest.mark.parametrize(
     ("where", "call"),
     [
-        pytest.param(
-            "doors/computed/publish.py", "hand_over_held(body, keep=0)", id="held-elsewhere"
-        ),
+        pytest.param("serving/reads/serve.py", "hand_over_held(body, keep=0)", id="held-elsewhere"),
         pytest.param(
             "doors/computed/derived.py", "held.hand_over(body, keep=0)", id="method-in-door"
         ),

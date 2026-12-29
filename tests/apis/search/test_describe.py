@@ -21,7 +21,6 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe
-from search.engine.app import search_documents
 from search.engine.deps import search_deps
 from search.engine.entry import dataset_resubmit
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
@@ -89,7 +88,6 @@ def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
         resolver=make_resolver(graph),
         llm=_NoModelLLM(),
         sdmx=FakeSdmxClient(),
-        documents=search_documents(),
         materialise_graph=member_walk_reader(graph),
     )
 

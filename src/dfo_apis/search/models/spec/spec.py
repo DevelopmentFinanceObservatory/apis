@@ -32,7 +32,6 @@ from dfo_apis.search.models.spec.resolved_facts import (
 from dfo_apis.search.models.spec.scope import Component, PartScope
 from dfo_apis.search.models.spec.trace import ResolutionTrace
 from dfo_apis.search.models.terms.base import ROW_IDENTITY, StrictModel
-from dfo_apis.search.models.terms.dataset_ref import DatasetRef
 from dfo_apis.search.models.terms.definition import SpecDefinition
 from dfo_apis.search.models.terms.entity import EntityGroup, ResolvedEntity, is_none
 from dfo_apis.search.models.terms.grammar import (
@@ -910,7 +909,7 @@ class Spec(StrictModel):
     so it cannot perturb spec_id.
     """
 
-    spec_id: DatasetRef = Field(
+    spec_id: str = Field(
         description=(
             "deterministic hash of (shape + canonical slot bindings); "
             "permalink-safe, dedup key, golden-comparison handle, cache key"

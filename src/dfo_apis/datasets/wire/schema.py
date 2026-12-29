@@ -210,28 +210,6 @@ DESCRIPTION_SCHEMA_ID = (
 """The `$id` of the `spec-kit` repository's description schema, which
 `GET /api/datasets/{id}/{content_version}/description` answers in."""
 
-DESCRIPTION_OPENAPI_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "description": f"A version's description, in the schema {DESCRIPTION_SCHEMA_ID}",
-    "properties": {
-        member: {}
-        for member in (
-            "describes",
-            "title",
-            "about",
-            "sources",
-            "freshness",
-            "steps",
-            "cite",
-            "caveats",
-            "gaps",
-            "built_from",
-        )
-    },
-}
-"""The description route's OpenAPI response: its members, each shaped by the `spec-kit`
-repository's schema."""
-
 
 class DescribedProperty(BaseModel):
     """The open dimension a values page lists, and its label (`null` where none is known)."""
@@ -410,29 +388,4 @@ def build_schema_document() -> dict[str, object]:
         "description_values_page": DescriptionValuesPage.model_json_schema(mode="serialization"),
         "problem_details_extensions": ProblemDetails.model_json_schema(),
         "capabilities": "/api/datasets/capabilities",
-    }
-
-
-def schema_document_response_schema() -> dict[str, object]:
-    """Builds the OpenAPI response schema from `build_schema_document`'s actual value types."""
-    document = build_schema_document()
-    properties: dict[str, object] = {}
-    for key, value in document.items():
-        if isinstance(value, dict):
-            properties[key] = {"type": "object", "description": f"JSON Schema for {key}"}
-        elif isinstance(value, bool):
-            properties[key] = {"type": "boolean", "const": value}
-        elif isinstance(value, int):
-            properties[key] = {"type": "integer", "const": value}
-        elif isinstance(value, str):
-            properties[key] = {"type": "string"}
-        else:
-            raise TypeError(
-                f"schema document key {key!r} holds an unsupported value kind for the "
-                f"OpenAPI response schema: {type(value)!r}"
-            )
-    return {
-        "type": "object",
-        "required": list(document),
-        "properties": properties,
     }

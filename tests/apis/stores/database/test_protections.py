@@ -138,7 +138,6 @@ without the module makes the same read in another one (`admission.py` and `stale
 _BY_STATEMENT = {
     "dataset_blocks_in_api": {
         "datasets/analysis/published.py": {"record_version"},
-        "datasets/runtime/delivery.py": {"record_version"},
         "datasets/serving/builds/takedown.py": {"v2_pairs"},
         "datasets/serving/reads/serve.py": {"record_version"},
         "datasets/versions/manifests/manifest.py": {"record_version"},

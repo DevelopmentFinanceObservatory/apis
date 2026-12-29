@@ -196,7 +196,7 @@ def _stored_frame_read(
     stores: AnalysisStores, links: Sequence[StoredArtifactLocation], *, permit: Permit
 ) -> str | None:
     """The frame hash of the stored frame `links` have, read under `permit` of the read's
-    price (`_stored_read`, `_read_stored`), as `doors.publish.record_published_frame` compares
+    price (`_stored_read`, `_read_stored`), as `published.record_published_frame` compares
     a pair recording none.
 
     Raises:
@@ -221,8 +221,8 @@ def compared_from_stored_records(
     facts: ComputedFacts | None = None,
     same_as: str | None = None,
 ) -> Compared:
-    """The frame-grammar `cv_` of the frame the pair `ref` stores, by its frame hash as the
-    publish door names it, `recorded` when its record has one, and, given the `facts` of a
+    """The frame-grammar `cv_` of the frame the pair `ref` stores, by its frame hash as a
+    publish names it, `recorded` when its record has one, and, given the `facts` of a
     computation, its output digest, its minted variables named over the roots that
     computation read (`stored_minted_names`), when records decide them, else the one read of
     its stored frame that does (`StoredRead`). Reads records only.
@@ -297,7 +297,7 @@ class Evaluated:
     """What a run's reservation hands on once its frames are freed: the facts of its
     computation, its recipe, the step list its description record names (`described_steps`),
     and the canonical frame and frame file it stored at the evaluated pair, unrecorded
-    (`doors.publish.StoredFrame`). It has no frame."""
+    (`published.StoredFrame`). It has no frame."""
 
     facts: ComputedFacts
     recipe: Recipe
@@ -312,7 +312,7 @@ def record_run(
     """Record the frame `evaluated` stored and its recipe, with nothing, and return the frame
     a ref names: the frame at the evaluated pair when its file is servable, else the servable
     frame a recipe of the same replay key is stored under (`_replayed`), else the evaluated
-    frame recorded at the evaluated pair (`doors.publish.record_published_frame`). The
+    frame recorded at the evaluated pair (`published.record_published_frame`). The
     inventory rows the run's stores owe are written first. A frame stored already gains the
     recipe, which the store keeps once. The run's warnings, when it raised any
     (`Evaluated.run_warnings`), are stored beside the recipe under the pair and the run's

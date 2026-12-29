@@ -334,21 +334,6 @@ async def _test_layer2_follower_of_a_healthy_leader_gets_its_own_layer1_entry(
     assert await _new_scope_hits_layer1(cache, query_2)
 
 
-async def _test_an_answer_stored_without_definition_rows_is_not_served_with_them(
-    base: ResolveResponse, monkeypatch: pytest.MonkeyPatch
-):
-    cache = _new_cache()
-    query = "total population india"
-    monkeypatch.delenv("DFO_V2_DEFINITION_ROWS", raising=False)
-    stored = make_scope(cache)
-    assert await stored.lookup_raw(query, reader=READER) is None
-    await observe_answer(stored, base)
-    assert await _new_scope_hits_layer1(cache, query)
-
-    monkeypatch.setenv("DFO_V2_DEFINITION_ROWS", "true")
-    assert not await _new_scope_hits_layer1(cache, query)
-
-
 async def _test_layer2_follower_deadline_shorter_than_leaders_run_proceeds_unleased_on_time(
     base: ResolveResponse,
 ):
@@ -683,14 +668,6 @@ def test_layer2_follower_of_a_healthy_leader_gets_its_own_layer1_entry():
     )
 
 
-def test_an_answer_stored_without_definition_rows_is_not_served_with_them(monkeypatch):
-    asyncio.run(
-        _test_an_answer_stored_without_definition_rows_is_not_served_with_them(
-            _base_response(), monkeypatch
-        )
-    )
-
-
 def test_layer2_follower_deadline_shorter_than_leaders_run_proceeds_unleased_on_time():
     asyncio.run(
         _test_layer2_follower_deadline_shorter_than_leaders_run_proceeds_unleased_on_time(
@@ -931,17 +908,9 @@ def test_a_miss_says_why_its_answer_was_not_stored(reason: str | None, ends: str
     assert asyncio.run(run()) == reason
 
 
-@pytest.mark.parametrize("rows", [False, True], ids=["rows-off", "rows-on"])
-def test_an_unstreamed_response_publishes_layer2_before_layer1(rows, monkeypatch):
+def test_an_unstreamed_response_publishes_layer2_before_layer1():
     """A request without trailing events publishes layer 2, keyed on the reading, at
-    `response`, so a request of the same reading is served before this one's `done`. One that
-    stores definition rows publishes it at `done`: `resolve_events` observes `done` once its
-    consumer took the `response` and stored the rows it names, so a follower never replays an
-    answer whose rows are not yet stored. Layer 1 publishes at `done`."""
-    if rows:
-        monkeypatch.setenv("DFO_V2_DEFINITION_ROWS", "true")
-    else:
-        monkeypatch.delenv("DFO_V2_DEFINITION_ROWS", raising=False)
+    `response`, so a request of the same reading is served before this one's `done`. Layer 1 publishes at `done`."""
     base = _base_response()
 
     async def run() -> tuple[bool, bool, bool, bool, bool]:
@@ -968,7 +937,7 @@ def test_an_unstreamed_response_publishes_layer2_before_layer1(rows, monkeypatch
             await _new_scope_hits_layer1(cache, query),
         )
 
-    assert asyncio.run(run()) == (not rows, True, True, True, True)
+    assert asyncio.run(run()) == (True, True, True, True, True)
 
 
 def test_release_abandons_both_leases_when_this_request_holds_both():

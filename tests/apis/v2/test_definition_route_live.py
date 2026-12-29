@@ -25,7 +25,6 @@ from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import (
     DefinitionRow,
-    confirm_definitions,
     write_definition_rows,
 )
 from dfo_apis.stores.database.errors import PoolTimeoutError
@@ -207,10 +206,11 @@ def test_an_answer_naming_a_deleted_definition_makes_it_known_again(
     _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
 
     with store.transaction() as tx:
-        confirmed = confirm_definitions(tx, [dataset_id])
+        write_definition_rows(
+            tx, {dataset_id: DefinitionRow(identity_version=2, definition=canonical)}
+        )
     response = client.get(f"/v2/datasets/{dataset_id}")
 
-    assert confirmed == {dataset_id}
     assert response.status_code == 200, response.text
     assert response.json()["definition"] == canonical
 

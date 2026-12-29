@@ -81,7 +81,7 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
         "presentation",
     }
     routes = {route.path for surface in surfaces for route in surface.router.routes}
-    assert routes == {"/api/datasets/frames/publish", "/api/presentation/shares/{share_id}/import"}
+    assert routes == set()
     for surface in surfaces:
         assert surface.capability_version
         assert not surface.public_paths
@@ -210,7 +210,6 @@ def _install_surfaces(
             cell.set(None)
 
     monkeypatch.setattr(datasets, "open_deps", open_deps)
-    monkeypatch.setattr(datasets, "follow_stamp_moves", lambda *_: lambda: None)
     monkeypatch.setattr(mount, "open_live_runtime", open_runtime)
     allowance = Ledger()
     present = presentation.presentation_surface

@@ -199,18 +199,3 @@ def test_a_republish_without_steps_over_recorded_steps_changes_nothing() -> None
 
     assert response.status_code == 200, response.text
     assert read_record(store, subject_id=OPS_ID, content_version=OCV) == recorded
-
-
-def test_a_republish_with_empty_steps_over_a_record_without_steps_is_refused() -> None:
-    """Empty steps retrieve no version, so they would replace the lineage's inputs with none."""
-    store = FakeVersionRecordDatasetStore()
-    client = publish_client(store)
-    assert publish(client, publish_body()).status_code == 200
-    recorded = read_record(store, subject_id=OPS_ID, content_version=OCV)
-    assert recorded is not None
-
-    response = publish(client, publish_body(steps=[]))
-
-    assert response.status_code == 400, response.text
-    assert response.json()["pointer"] == "/steps"
-    assert read_record(store, subject_id=OPS_ID, content_version=OCV) == recorded

@@ -32,7 +32,6 @@ from dfo_apis.datasets.admission.ledger import holding
 from dfo_apis.datasets.analysis import published
 from dfo_apis.datasets.analysis.runner import computing, recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
-from dfo_apis.datasets.doors.computed import publish as publish_door
 from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.serving.reads import persisted_responses, serve
@@ -43,6 +42,7 @@ from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
 from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks, MaterialisationResult
+from tests.apis.datasets import _published_frames
 from tests.apis.datasets._app_factories import RunningClient
 from tests.apis.datasets._description_doubles import (
     OCV,
@@ -345,9 +345,9 @@ def test_a_publish_reads_and_writes_no_record_and_reads_no_graph_under_its_reser
         compared.append(holding())
         return hashed(*args, **kwargs)
 
-    monkeypatch.setattr(publish_door, "stored_frame_sha256", watched_hash)
+    monkeypatch.setattr(_published_frames, "stored_frame_sha256", watched_hash)
     answered("republish_hashless", publish(client, publish_body(steps=steps)))
-    monkeypatch.setattr(publish_door, "stored_frame_sha256", hashed)
+    monkeypatch.setattr(_published_frames, "stored_frame_sha256", hashed)
 
     client, _ = scenario("lost_concurrent_first_publish")
     assert publish(client, publish_body(steps=steps)).status_code == 200
@@ -398,7 +398,7 @@ def test_a_published_frame_is_freed_when_the_publish_slot_exits(
     tables: list[weakref.ref[object]] = []
     stored_alive: list[bool] = []
     freed: list[bool] = []
-    store_frame, slot = published.store_published_frame, publish_door.bounded_materialise_slot
+    store_frame, slot = published.store_published_frame, _published_frames.bounded_materialise_slot
 
     def watched_store(*, frame: Frame, **kwargs):
         tables.append(weakref.ref(frame.table))
@@ -413,8 +413,8 @@ def test_a_published_frame_is_freed_when_the_publish_slot_exits(
         gc.collect()
         freed.append(all(table() is None for table in tables))
 
-    monkeypatch.setattr(publish_door, "store_published_frame", watched_store)
-    monkeypatch.setattr(publish_door, "bounded_materialise_slot", watched_slot)
+    monkeypatch.setattr(_published_frames, "store_published_frame", watched_store)
+    monkeypatch.setattr(_published_frames, "bounded_materialise_slot", watched_slot)
 
     response = publish(
         publish_client(FakeVersionRecordDatasetStore()), publish_body(steps=_summing_steps())
@@ -427,7 +427,7 @@ def test_a_published_frame_is_freed_when_the_publish_slot_exits(
 
 
 def test_a_stored_frame_holds_no_frame():
-    """`doors.publish.StoredFrame`, which a publish's store hands its record, names no type
+    """`published.StoredFrame`, which a publish's store hands its record, names no type
     that holds a frame's rows, no bytes and no callable, in any field or any field of the
     dataclasses its fields name."""
     held = _held_types(published.StoredFrame, seen=set()) - {published.StoredFrame}

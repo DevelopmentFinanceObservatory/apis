@@ -1,8 +1,8 @@
 """What a publish that fails between its store and its record leaves, and that a retry of the
 same body settles it.
 
-The publish door stores its frame under its reservation (`doors.publish.store_published_frame`)
-and records it once the reservation has ended (`doors.publish.record_published_frame`), so a
+A run stores its frame under its reservation (`published.store_published_frame`)
+and records it once the reservation has ended (`published.record_published_frame`), so a
 failure in the record leaves stored bytes behind. Each row fails one step once, checks what is
 stored and recorded after it, and checks the retry publishes the version with its description.
 """
@@ -15,12 +15,12 @@ from dataclasses import dataclass
 import pytest
 
 from dfo_apis.datasets.analysis import published
-from dfo_apis.datasets.doors.computed import publish as publish_door
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from tests.apis.datasets import _published_frames
 from tests.apis.datasets._description_doubles import (
     OCV,
     OPS_ID,
@@ -69,7 +69,7 @@ _FAILURES = {
         LiveVersionRecordWriter, "write_inventory", _unavailable, 503, False, False, False
     ),
     "process-dies-before-the-record": _Failure(
-        publish_door, "record_published_frame", _unavailable, 503, False, False, False
+        _published_frames, "record_published_frame", _unavailable, 503, False, False, False
     ),
     "lineage-read": _Failure(
         LiveSnapshotReader, "read_versions_of", _unavailable, 503, True, False, False

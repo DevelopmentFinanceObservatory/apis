@@ -97,7 +97,6 @@ _AXIS_KIND = {
     "method": "method",
 }
 _ROLE_KIND = {"origin": "provider", "destination": "recipient"}
-_GROUP_WARNINGS = ("members_left_out", "group_total_differs")
 _FACET_AXES = {"source": "provenance", "unit": "unit", "method": "measurementMethod"}
 """Each facet token's kind and the engine's facet axis that holds its node."""
 

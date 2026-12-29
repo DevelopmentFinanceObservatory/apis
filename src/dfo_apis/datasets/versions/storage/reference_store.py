@@ -9,7 +9,7 @@ principal as its `key_digest`, since a principal can name a component by its id.
 under the subject id and every id in `revoked_under`, in the upsert statement, and under
 `lock_version_links` checks that the version still links the digest, so a pin completes only
 for a digest the version keeps. A pin naming a served id honours revocations under it, and a
-pin naming a posted id passes both ids. An export's reference (`EXPORT_REFERENCE_KIND`) passes
+pin naming a posted id passes both ids. An export's reference (kind `export`) passes
 `require_link=False`, since its record identifies its file and a derived frame's file is linked to no
 version. `remove_reference` soft-deletes a live row. `holds_reference` asks whether any row, live
 or removed, names a version.
@@ -36,14 +36,6 @@ from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_dia
 
 # The pin door writes `pin` to the free-text kind column.
 PIN_REFERENCE_KIND = "pin"
-
-# The exports door writes `export`, under the principal `export:<export_id>`, so every deletion
-# keyed on references keeps an export's pinned copy.
-EXPORT_REFERENCE_KIND = "export"
-
-# Alerts use this marker when a pinned copy succeeds but its reference write fails. A retry writes
-# the reference without copying again. Keep the marker stable for alert policies.
-ARTIFACT_REFERENCE_WRITE_FAILED_MARKER = "artifact_reference_write_failed"
 
 
 def _revocations(

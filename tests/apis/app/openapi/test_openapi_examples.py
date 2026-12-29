@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import quote
 
 import pytest
-from fastapi import FastAPI, params
+from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -38,14 +38,13 @@ _GRAPH_ENV_VARS = (
     "GRAPH_NODE_TIMEOUT_SECONDS",
 )
 
-# One principal holds every grant, so the publish, pin, refresh, share import and verify routes
+# One principal holds every grant, so the publish, pin, refresh and verify routes
 # admit the example requests, which present it.
 _PRINCIPAL = "openapi-examples-principal"
 _PRINCIPAL_ENV_VARS = (
     "DATASETS_FIRST_PARTY_PRINCIPAL",
     "DATASETS_PIN_FIRST_PARTY_PRINCIPAL",
     "LIVE_REFRESH_PRINCIPAL",
-    "PRESENTATION_SHARE_IMPORT_PRINCIPAL",
     "VERIFY_PRINCIPAL",
 )
 
@@ -234,24 +233,4 @@ def test_every_example_passes_request_validation(app: FastAPI, schema: dict[str,
             )
     assert sent, "no operation carries an example"
     assert not misrouted, "\n".join(misrouted)
-    assert not refused, "\n".join(refused)
-
-
-def test_every_body_example_validates_against_its_route_body_field(surfaces: list[Surface]):
-    """The publish route reads its dependencies before it parses its own body, so the request
-    above answers before validation there. Each body example is also validated against its
-    route's body field, as that route's handler and FastAPI validate it."""
-    refused: list[str] = []
-    checked = 0
-    for route in _routes(surfaces):
-        for field in route.dependant.body_params:
-            info = field.field_info
-            examples = info.openapi_examples if isinstance(info, params.Body) else None
-            if not examples:
-                continue
-            _, errors = field.validate(_the_example(examples), {}, loc=("body",))
-            checked += 1
-            if errors:
-                refused.append(f"{sorted(route.methods or ())} {route.path}: {errors[0]}")
-    assert checked, "no route carries a body example"
     assert not refused, "\n".join(refused)

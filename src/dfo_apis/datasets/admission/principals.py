@@ -5,15 +5,12 @@ whose value is a shared secret the calling service sets itself. Nothing in this 
 front of it sets, replaces, or removes the header, so knowing a secret is what admits a caller.
 Each configured secret has one grant:
 
-- `DATASETS_FIRST_PARTY_PRINCIPAL` has `publish`, which opens the publish and recipe routes.
-  `ai` sends it.
+- `DATASETS_FIRST_PARTY_PRINCIPAL` has `publish`, which opens `/v2`'s first-party search
+  routes. `ai` sends it.
 - `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` has `pin`, whose pins spend no caller limit. The
   pin route admits every caller and does not require any grant. The website sends it.
 - `LIVE_REFRESH_PRINCIPAL` has `refresh`, which opens the frame refresh and the Presentation
   render routes. The website and `ai` both send it.
-- `PRESENTATION_SHARE_IMPORT_PRINCIPAL` has `share_import`, which opens the Presentation share
-  import route, whose door refuses a caller lacking it with its refusal. The website's share
-  migration job sends it.
 - `VERIFY_PRINCIPAL` has `verify`, which opens an analysis request with `verify` set and the
   Presentation share sample, both refusing a caller lacking it with `verify_not_permitted`.
   The replay probe sends it.
@@ -138,10 +135,7 @@ class Principal:
             case Grant.component_accounts:
                 raise ValueError("the website account operations raise their own refusal")
             case Grant.share_import:
-                raise ValueError(
-                    "the share import route raises its own refusal "
-                    "(`dfo_apis.presentation.shares.access.ShareImportNotPermitted`)"
-                )
+                raise ValueError("no route requires `share_import`")
 
 
 @dataclass(frozen=True)
@@ -164,7 +158,6 @@ class Principals:
         publish: frozenset[str] | None = None,
         pin: frozenset[str] | None = None,
         refresh: frozenset[str] | None = None,
-        share_import: frozenset[str] | None = None,
         verify: frozenset[str] | None = None,
         record_reads: bool = False,
     ) -> Self:
@@ -173,11 +166,6 @@ class Principals:
             Grant.publish: publish if publish is not None else {settings.first_party_principal},
             Grant.pin: pin if pin is not None else {settings.pin_first_party_principal},
             Grant.refresh: refresh if refresh is not None else {settings.live_refresh_principal},
-            Grant.share_import: (
-                share_import
-                if share_import is not None
-                else {settings.presentation_share_import_principal}
-            ),
             Grant.verify: verify if verify is not None else {settings.verify_principal},
         }
         # General routes can take any grant as proof of a first-party caller. Keep the
