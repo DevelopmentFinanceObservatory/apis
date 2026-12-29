@@ -239,8 +239,17 @@ class TestSends:
         assert set(client.bucket("working").objects) == ({canonical} if not send_error else set())
         assert (canonical in caplog.text, named in caplog.text) == (send_error is not None, True)
 
-    @pytest.mark.parametrize("cancelled_in_file", [2, 4])
-    def test_a_cancelled_progress_sends_no_file_after_the_ones_encoded(self, cancelled_in_file):
+    @pytest.mark.parametrize(
+        ("cancelled_in_file", "send_error", "raised"),
+        [
+            pytest.param(2, None, MaterialisationCancelled, id="second-file"),
+            pytest.param(4, None, MaterialisationCancelled, id="last-file"),
+            pytest.param(2, _TAKEN, ObjectNameTaken, id="taken"),
+        ],
+    )
+    def test_a_cancelled_progress_sends_no_file_after_the_ones_encoded(
+        self, cancelled_in_file, send_error, raised
+    ):
         client = FakeGCSClient()
         progress = RowProgress()
         chunks = frame_chunks_of(_COLUMNS, [_ROWS])
@@ -253,11 +262,16 @@ class TestSends:
                 progress.cancel()
             return chunks()
 
-        with pytest.raises(MaterialisationCancelled):
-            _write_attempt(_HookedSends(client, lambda _name: None), cancelling, progress)
+        def on_send(_name: str) -> None:
+            if send_error is not None:
+                raise send_error
+
+        with pytest.raises(raised):
+            _write_attempt(_HookedSends(client, on_send), cancelling, progress)
 
         assert encoded == cancelled_in_file
-        assert set(client.bucket("working").objects) == {*_ATTEMPT_NAMES[: cancelled_in_file - 1]}
+        stored = {*_ATTEMPT_NAMES[: cancelled_in_file - 1]} if send_error is None else set()
+        assert set(client.bucket("working").objects) == stored
 
 
 class TestFiles:

@@ -74,8 +74,10 @@ class ObjectSink(Protocol):
 
 
 class ObjectNameTaken(RuntimeError):
-    """The name already has an object, so the create-only write stored nothing. A caller that
-    meets it re-reads the version's withdrawal: a tombstone took the name."""
+    """The create-only write was refused, since the name already has an object. That object is
+    another write's or a tombstone, or, where it could not be read back, one an earlier send of
+    this same write stored. A caller that meets it re-reads the version's withdrawal, since a
+    tombstone may have taken the name."""
 
     def __init__(self, *, bucket: str, object_name: str) -> None:
         super().__init__(f"gs://{bucket}/{object_name} already exists")
