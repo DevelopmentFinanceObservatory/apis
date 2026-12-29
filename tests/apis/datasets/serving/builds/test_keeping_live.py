@@ -35,7 +35,7 @@ from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.maintenance import references
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
-from dfo_apis.stores.artifacts.named import CopyDiffers, ObjectNameTaken
+from dfo_apis.stores.artifacts.named import CopyDiffers, ObjectNameTaken, SourceObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
@@ -477,6 +477,22 @@ def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2
     return files
 
 
+def _read_by_the_version(store: LiveDatasetStore, input_id: str) -> None:
+    """Add the version `input_id`, and make it the one input of the version under test."""
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files, expires_at) SELECT %s, dataset_id, built_at, "
+            "read_at, release, release_read_at, facts, '{}', expires_at "
+            "FROM datasets.v2_version WHERE id = %s",
+            (input_id, _VERSION),
+        )
+        tx.execute(
+            "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+            (f'{{"x": "{input_id}"}}', _VERSION),
+        )
+
+
 def test_a_rebuild_of_an_expired_once_kept_version_reads_and_keeps_its_new_files(
     store, working, copies
 ):
@@ -508,16 +524,29 @@ def test_a_rebuild_of_an_expired_once_kept_version_reads_and_keeps_its_new_files
         pytest.param("kept", id="the-copy-finishes"),
         # The copy then finds its source gone, which ends no hold of the rebuilt row.
         pytest.param("deleted", id="the-old-source-is-gone"),
+        # A takedown of an input the first build read tombstones the first build's objects. The
+        # rebuilt version reads another input, and stands.
+        pytest.param("tombstoned", id="the-old-input-is-withdrawn"),
     ],
 )
 def test_a_rebuild_during_the_copy_leaves_the_keep_to_recover_the_new_files(
     store, working, copies, old_objects
 ):
     old = _publish(store, working)
+    old_input = "cv_" + "4" * 32
+    if old_objects == "tombstoned":
+        _read_by_the_version(store, old_input)
     rebuilt: dict[str, v2.RecordedFile] = {}
 
     def rebuild() -> None:
         rebuilt.update(_rebuild(store, working))
+        if old_objects == "tombstoned":
+            with store.transaction() as tx:
+                tx.execute(
+                    "UPDATE datasets.v2_version SET inputs = '{}' WHERE id = %s", (_VERSION,)
+                )
+                v2.insert_withdrawal(tx, version_id=old_input, withdrawn_by="ops", reason="bad")
+            raise CopyDiffers(bucket="working", object_name="tombstoned")
         if old_objects == "deleted":
             for recorded in old.files.values():
                 assert working.delete(recorded.object_name)
@@ -580,14 +609,15 @@ class _RecordingStore:
         "register",
         ObjectNameTaken(bucket="pinned", object_name="taken"),
         CopyDiffers(bucket="working", object_name="tombstoned"),
+        SourceObjectMissing(bucket="working", object_name="deleted"),
     ],
-    ids=["register", "copy", "source"],
+    ids=["register", "copy", "source", "deleted-source"],
 )
 def test_a_keep_that_meets_a_withdrawal_ends_its_holds_under_the_version_lock(
     found_at: str | Exception, store, working, copies, monkeypatch
 ):
     """The keep's copy finds the withdrawal in its write registration, or as a tombstone under the
-    name of a copy or of its source, and ends the version's unkept `hold` rows in a transaction that locks the version row
+    name of a copy or of its source, or as a deleted source, and ends the version's unkept `hold` rows in a transaction that locks the version row
     first, so no transaction of the keep locks a `hold` row out of order."""
     _publish(store, working)
     copying = copies

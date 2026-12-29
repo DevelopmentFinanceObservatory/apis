@@ -140,25 +140,26 @@ def test_a_failed_copy_lets_none_start_after_it_and_the_prepared_files_come_last
 def test_an_interrupt_lets_no_queued_copy_start(monkeypatch):
     all_run = threading.Barrier(5, timeout=5)
     interrupted = threading.Event()
-    pools: list[ContextCarryingExecutor] = []
 
-    class InterruptedPool(ContextCarryingExecutor):
-        def __exit__(self, *_exc: object) -> None:
-            """Leave as an interrupt during the wait for the copies does."""
-            pools.append(self)
-            all_run.wait()
-            raise KeyboardInterrupt
+    class Pool(ContextCarryingExecutor):
+        def __exit__(self, *exc: object) -> bool | None:
+            interrupted.set()
+            return super().__exit__(*exc)
 
-    def on_copy(_name: str) -> None:
+    def interrupt(_copies: object) -> None:
         all_run.wait()
-        assert interrupted.wait(5)
+        raise KeyboardInterrupt
 
-    monkeypatch.setattr(keeping, "ContextCarryingExecutor", InterruptedPool)
+    def on_copy(name: str) -> None:
+        if name not in ("xlsx", "bundle"):
+            all_run.wait()
+            assert interrupted.wait(5)
+
+    monkeypatch.setattr(keeping, "ContextCarryingExecutor", Pool)
+    monkeypatch.setattr(keeping, "wait", interrupt)
     copies = _Copies(on_copy)
     with pytest.raises(KeyboardInterrupt):
         _copy(copies, *_FORMATS)
-    interrupted.set()
-    pools[0].shutdown(wait=True)
 
     assert sorted(copies.ended) == ["codes", "csv", "data", "parquet"]
 

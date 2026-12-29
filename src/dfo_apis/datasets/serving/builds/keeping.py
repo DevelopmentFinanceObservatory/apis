@@ -96,6 +96,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
+from concurrent.futures import wait
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import NamedTuple, cast
@@ -104,7 +105,6 @@ from dfo_apis.datasets.identities.dataset_ids import import_blocks
 from dfo_apis.datasets.serving.builds.publication import (
     VERSION_LIFETIME,
     WORKING_OBJECT_LIFETIME,
-    fenced_withdrawal,
 )
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
@@ -681,14 +681,20 @@ def _finish(
     try:
         copied, lost = _copy_files(copies, version, grant=grant)
     except (ObjectNameTaken, SourceObjectMissing, CopyDiffers) as exc:
-        # A takedown's tombstones take the names of its version's working and pinned objects.
-        withdrawal = fenced_withdrawal(store, version.version_id, inputs=inputs)
-        if withdrawal is not None:
-            with store.transaction(deadline=deadline) as tx:
-                v2_versions.lock_version(tx, version.version_id)
+        # A takedown's tombstones take the names of its version's working and pinned objects. A row
+        # whose files changed since is judged by its own withdrawal alone: its inputs may have
+        # changed with them.
+        with store.transaction(deadline=deadline) as tx:
+            row, withdrawal = v2_versions.lock_version(tx, version.version_id)
+            moved = row is not None and row.files != version.files
+            if withdrawal is None and not moved:
+                withdrawal = next(iter(v2_versions.withdrawals_of(tx, inputs)), None)
+            unfinished = withdrawal is None and (moved or isinstance(exc, ObjectNameTaken))
+            if not unfinished:
                 v2_versions.release_unkept_holds(tx, version.version_id)
+        if withdrawal is not None:
             raise _withdrawn(version.version_id, withdrawal) from exc
-        if isinstance(exc, ObjectNameTaken):
+        if unfinished:
             raise KeepUnfinished(version.version_id) from exc
         if isinstance(exc, CopyDiffers):
             logger.error(
@@ -701,13 +707,6 @@ def _finish(
             detail = f"its object {exc.object_name!r} differs from its recorded size or SHA-256"
         else:
             detail = f"its object {exc.object_name!r} has gone"
-        with store.transaction(deadline=deadline) as tx:
-            row, _ = v2_versions.lock_version(tx, version.version_id)
-            moved = row is not None and row.files != version.files
-            if not moved and row is not None:
-                v2_versions.release_unkept_holds(tx, version.version_id)
-        if moved:
-            raise KeepUnfinished(version.version_id) from exc
         raise VersionExpired(version.version_id, detail=detail) from exc
     except Exception as exc:
         raise KeepUnfinished(version.version_id) from exc
@@ -743,9 +742,8 @@ def _copy_files(
     last. Return how many objects this call copied, and the prepared files whose source object has
     gone.
 
-    A failed copy or an interrupt lets none start after it. Every copy that runs ends before this
-    returns or raises, except that an interrupt leaves them to end by themselves. The failure
-    raised is an `ObjectNameTaken` where there is one, since `_finish` leaves such a keep to
+    A failed copy or an interrupt lets none start after it, and every copy that runs ends before
+    this returns or raises. The failure raised is an `ObjectNameTaken` where there is one, since `_finish` leaves such a keep to
     `recover` and ends the holds of one that failed otherwise. Without one it is the first failure
     in file order. The phase `copy_files` times the copies."""
     stopped = threading.Event()
@@ -763,21 +761,22 @@ def _copy_files(
             raise
 
     required_first = sorted(version.files.items(), key=lambda file: file[0] in FILE_KINDS)
-    try:
-        # Leaving the pool's block waits for every copy.
-        with (
-            phase("copy_files"),
-            ContextCarryingExecutor(
-                max_workers=_COPIES_AT_ONCE, thread_name_prefix="copy-files"
-            ) as pool,
-        ):
+    # Leaving the pool's block waits for the copies that run.
+    with (
+        phase("copy_files"),
+        ContextCarryingExecutor(
+            max_workers=_COPIES_AT_ONCE, thread_name_prefix="copy-files"
+        ) as pool,
+    ):
+        try:
             copying = {
                 format_: pool.submit(copy, format_, recorded)
                 for format_, recorded in required_first
             }
-    except BaseException:
-        stopped.set()
-        raise
+            wait(copying.values())
+        except BaseException:
+            stopped.set()
+            raise
     copied = 0
     lost: dict[FileKind, RecordedFile] = {}
     failures: list[BaseException] = []
