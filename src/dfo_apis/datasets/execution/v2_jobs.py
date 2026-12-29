@@ -9,7 +9,9 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 
 `run_build_job` first reads whether the dataset, or one it is derived from, is blocked
 (`admission.build_refusal`). A blocked one fails the job with `410 version_withdrawn`,
-before any graph read, and publication checks it again under the retention lock. It
+before any graph read, and publication checks it again under the retention lock. A dataset
+whose last build was refused for what it read fails with that problem while the refusal stands, and
+reads no source (`refused_reads.standing_refusal`), which also spares a calculation that follows it. It
 then resolves the job's dataset to its definition and requests
 (`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
 to its served definition as a retrieval does (`heads.served_spec`). A version 2 dataset
@@ -202,6 +204,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     keep_after_failure,
 )
 from dfo_apis.datasets.serving.builds.refusals import Refusal
+from dfo_apis.datasets.serving.builds.refused_reads import standing_refusal
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     VersionReads,
@@ -707,8 +710,19 @@ def _run_build(
             # Waits for a mark that is not committed yet, whose time can be before this claim.
             v2_versions.lock_dataset(tx, job.dataset)
         refusal = build_refusal(tx, job.dataset, read_at=job.claimed_at)
-    if refusal is not None:
-        job_store.fail(job.id, attempt=job.attempt_count, problem=refusal.problem)
+        problem = (
+            standing_refusal(
+                tx,
+                job.dataset,
+                mode=job.mode,
+                build_rule=job.build_rule,
+                serving=ServingRelease.of(current_release()),
+            )
+            if refusal is None
+            else refusal.problem
+        )
+    if problem is not None:
+        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return
     recorded: v2_versions.Version | None = None
     if job.mode.startswith(REBUILD_MODE_PREFIX):
@@ -795,29 +809,30 @@ def _run_build(
         _fail(job, job_store=job_store, exc=exc)
         return
     if isinstance(outcome, Superseded):
-        logger.warning(
-            "Datasets job %r: attempt %d built %s after another attempt took the job; its "
-            "files are orphans",
-            job.id,
-            job.attempt_count,
-            outcome.version_id,
-        )
+        if outcome.version_id is None:
+            logger.warning(
+                "Datasets job %r: attempt %d was refused before it computed anything, after another "
+                "attempt took the job",
+                job.id,
+                job.attempt_count,
+            )
+        else:
+            logger.warning(
+                "Datasets job %r: attempt %d built %s after another attempt took the job; its "
+                "files are orphans",
+                job.id,
+                job.attempt_count,
+                outcome.version_id,
+            )
     elif isinstance(outcome, Refused):
         logger.info(
             "Datasets job %r: the publication check refused %s (%s)",
             job.id,
-            outcome.version_id,
+            outcome.version_id or "the calculation before it was computed",
             outcome.problem["code"],
         )
     elif outcome.kept:
-        logger.warning(
-            "Datasets job %r: attempt %d could not read the full list of places; the head %s, "
-            "which has it, stays (%s old)",
-            job.id,
-            job.attempt_count,
-            outcome.version_id,
-            outcome.head_age,
-        )
+        _log_kept(job, outcome)
     else:
         logger.info(
             "Datasets job %r: attempt %d published %s",
@@ -853,15 +868,20 @@ def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
         return False
     if kept is None:
         return False
+    _log_kept(job, kept, exc)
+    return True
+
+
+def _log_kept(job: Job, kept: Published, exc: Exception | None = None) -> None:
     logger.warning(
-        "Datasets job %r: attempt %d failed; the head %s stays (%s old)",
+        "Datasets job %r: attempt %d %s; the head %s stays (%s old)",
         job.id,
         job.attempt_count,
+        kept.kept_because,
         kept.version_id,
         kept.head_age,
         exc_info=exc,
     )
-    return True
 
 
 def _base_outcome(
