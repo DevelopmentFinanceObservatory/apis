@@ -6,7 +6,6 @@ import json
 import threading
 import time
 from collections import Counter
-from contextlib import contextmanager
 
 import httpx
 import pytest
@@ -757,43 +756,6 @@ def test_a_large_dated_read_goes_as_up_to_four_requests_at_once(
     assert sorted(map(len, named), reverse=True) == sizes
     assert Counter(place for part in named for place in part) == Counter(places)
     assert all(read["A"][place] for place in places)
-
-
-@pytest.mark.parametrize("budget", [None, 7_800], ids=["post", "get"])
-def test_each_request_of_a_read_holds_its_own_permit(budget: int | None):
-    """A read cut into several requests holds none of them under another's permit."""
-    held = threading.local()
-    requests: list[bool] = []
-    deadlines: list[float | None] = []
-
-    @contextmanager
-    def permit(deadline: float | None):
-        deadlines.append(deadline)
-        held.permits = getattr(held, "permits", 0) + 1
-        yield
-        held.permits -= 1
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(getattr(held, "permits", 0) == 1)
-        return httpx.Response(200, json={"byVariable": {}, "facets": {}})
-
-    client = GraphClient(
-        base_url=_BASE_URL,
-        transport=httpx.MockTransport(handler),
-        observation_get_url_budget_bytes=budget,
-    )
-    deadline = time.monotonic() + 30
-    with observations.permitting_requests(permit):
-        client.observation_facets_batch_many(
-            stat_vars=["A"],
-            entities=[f"place/{n}" for n in range(2_000)],
-            needs_dates=True,
-            deadline=deadline,
-        )
-
-    assert len(requests) > 1
-    assert all(requests)
-    assert deadlines == [deadline] * len(requests)
 
 
 @pytest.mark.parametrize("late", [False, True], ids=["refused", "past-the-deadline"])

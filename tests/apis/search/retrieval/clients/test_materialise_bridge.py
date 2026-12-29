@@ -431,20 +431,44 @@ class TestFacetProbeSemaphore:
         )
         monkeypatch.setattr(materialise_bridge, "FACET_PROBE_MAX_PAIRS_PER_POST", 1)
 
-        server = _FacetServer()
+        lock = threading.Lock()
+        in_flight = 0
+        max_in_flight = 0
+        never_set = threading.Event()
+
+        class _BlockingGraphReader(FakeGraphReader):
+            def observation_facets_batch_many(
+                self, *, stat_vars, entities, needs_dates: bool = False, deadline=None
+            ):
+                nonlocal in_flight, max_in_flight
+                with lock:
+                    in_flight += 1
+                    max_in_flight = max(max_in_flight, in_flight)
+                never_set.wait(timeout=0.3)
+                with lock:
+                    in_flight -= 1
+                return super().observation_facets_batch_many(
+                    stat_vars=stat_vars, entities=entities, deadline=deadline
+                )
+
         stat_vars = [f"sv/{i}" for i in range(6)]
+        graph = _BlockingGraphReader(facets={})
         # chunk_size = max(1, 1 // 1) = 1 -> 6 StatVars split into 6 chunks.
         result = observation_facets_via_materialise(
-            stat_vars=stat_vars, entities=["country/USA"], materialise_graph=server.client()
+            stat_vars=stat_vars, entities=["country/USA"], materialise_graph=graph
         )
 
-        assert len(server.asked) == 6
+        assert graph.calls["observation_facets_batch_many"] == 6
         assert set(result) == set(stat_vars)
-        assert server.peak == cap
+        assert max_in_flight == cap
 
-    def test_each_request_of_a_large_dated_probe_holds_a_permit(self, monkeypatch):
-        """The client cuts the probe into requests of at most the pair cap, one permit each."""
-        cap = 2
+    @pytest.mark.parametrize(("cap", "peak"), [(4, 4), (7, 4), (8, 8)])
+    def test_each_request_of_a_large_dated_probe_holds_a_permit(
+        self, monkeypatch, search_settings, cap, peak
+    ):
+        """The client sends each chunk as four requests of at most the pair cap, and a chunk
+        waits until it has a permit for each."""
+        search_settings(facet_probe_total_concurrency=cap)
         monkeypatch.setattr(
             materialise_bridge, "FACET_PROBE_SEMAPHORE", threading.BoundedSemaphore(cap)
         )
@@ -459,7 +483,7 @@ class TestFacetProbeSemaphore:
             needs_dates=True,
         )
 
-        assert server.peak == cap
+        assert server.peak == peak
         # Four parts of 662 places at most leave room for 37 of the 40 variables in a request.
         assert Counter(server.asked) == {(37, 662): 3, (37, 661): 1, (3, 662): 3, (3, 661): 1}
         assert list(found) == stat_vars
@@ -484,6 +508,28 @@ class TestFacetProbeSemaphore:
         assert len(server.asked) == 4
         assert {len(facets) for by in found.values() for facets in by.values()} in ({0}, {1})
 
+    def test_a_chunk_that_gets_too_few_permits_gives_them_back(self, monkeypatch, search_settings):
+        search_settings(facet_probe_total_concurrency=4, graph_timeout_s=0.05)
+        permits = threading.BoundedSemaphore(4)
+        monkeypatch.setattr(materialise_bridge, "FACET_PROBE_SEMAPHORE", permits)
+        permits.acquire()  # another probe holds one
+        server = _FacetServer()
+
+        def probe() -> dict:
+            return observation_facets_via_materialise(
+                stat_vars=["sv/A"],
+                entities=[f"place/{n}" for n in range(2_000)],
+                materialise_graph=server.client(),
+                needs_dates=True,
+            )
+
+        with pytest.raises(GraphInfraError):
+            probe()
+        assert server.asked == []
+
+        permits.release()
+        assert set(probe()) == {"sv/A"}
+
     def test_exhausted_semaphore_raises_graph_infra_error_past_timeout(
         self, monkeypatch, search_settings
     ):
@@ -493,15 +539,21 @@ class TestFacetProbeSemaphore:
         held.acquire()  # the process-wide permit is already held elsewhere
         monkeypatch.setattr(materialise_bridge, "FACET_PROBE_SEMAPHORE", held)
 
-        server = _FacetServer()
+        class _UnreachedGraphReader(FakeGraphReader):
+            def observation_facets_batch_many(
+                self, *, stat_vars, entities, needs_dates: bool = False, deadline=None
+            ):
+                raise AssertionError(
+                    "observation_facets_batch_many must not run: the permit wait times out first"
+                )
+
         with pytest.raises(GraphInfraError) as exc_info:
             observation_facets_via_materialise(
                 stat_vars=["sv/A"],
                 entities=["country/USA"],
-                materialise_graph=server.client(),
+                materialise_graph=_UnreachedGraphReader(),
             )
         assert exc_info.value.upstream_status is None
-        assert server.asked == []
 
     @pytest.mark.parametrize("bound", ["caller", "request"])
     def test_permit_wait_bounds_on_the_deadline_not_the_configured_timeout(
@@ -519,7 +571,14 @@ class TestFacetProbeSemaphore:
 
         monkeypatch.setattr(materialise_bridge, "FACET_PROBE_SEMAPHORE", _HeldSemaphore())
 
-        server = _FacetServer()
+        class _UnreachedGraphReader(FakeGraphReader):
+            def observation_facets_batch_many(
+                self, *, stat_vars, entities, needs_dates: bool = False, deadline=None
+            ):
+                raise AssertionError(
+                    "observation_facets_batch_many must not run: the permit wait times out first"
+                )
+
         deadline = time.monotonic() + 0.2
         with (
             request_deadline(deadline if bound == "request" else time.monotonic() + 60.0),
@@ -528,30 +587,35 @@ class TestFacetProbeSemaphore:
             observation_facets_via_materialise(
                 stat_vars=["sv/A"],
                 entities=["country/USA"],
-                materialise_graph=server.client(),
+                materialise_graph=_UnreachedGraphReader(),
                 deadline=deadline if bound == "caller" else None,
             )
         (wait,) = waits
         assert 0 < wait <= 0.2
-        assert server.asked == []
 
     def test_already_expired_deadline_raises_without_attempting_the_acquire(self, search_settings):
         """An expired deadline raises `GraphInfraError` before acquiring an available permit."""
         search_settings(graph_timeout_s=30.0)
 
-        server = _FacetServer()
+        class _UnreachedGraphReader(FakeGraphReader):
+            def observation_facets_batch_many(
+                self, *, stat_vars, entities, needs_dates: bool = False, deadline=None
+            ):
+                raise AssertionError(
+                    "observation_facets_batch_many must not run: the deadline has already passed"
+                )
+
         deadline = time.monotonic() - 1.0
         start = time.monotonic()
         with pytest.raises(GraphInfraError):
             observation_facets_via_materialise(
                 stat_vars=["sv/A"],
                 entities=["country/USA"],
-                materialise_graph=server.client(),
+                materialise_graph=_UnreachedGraphReader(),
                 deadline=deadline,
             )
         elapsed = time.monotonic() - start
         assert elapsed < 0.05
-        assert server.asked == []
 
 
 @pytest.mark.parametrize(
