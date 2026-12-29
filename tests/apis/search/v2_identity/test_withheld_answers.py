@@ -145,11 +145,15 @@ def test_an_option_no_family_holds_loses_its_figures_without_a_fault(
     picks = Picks()
     assert stated_picks(picks.shown(part.spec, _UNRELATED)) == {}
     assert not picks.faulted()
-    # It is about something else than the withdrawn dataset, whichever family holds it.
-    assert picks.shown(part.spec, withdrawn_names((_ELSEWHERE,))) == picks.shown(
-        part.spec, _UNRELATED
-    )
-    assert Picks().shown(part.spec, withdrawn_names((_ELSEWHERE,))) is part.spec
+
+    def not_placed(*_: object, **__: object) -> BaseIdentity:
+        raise FamilyUnplaced("Ambiguous family")
+
+    # A pick that gives no identity has no subject to rule it out by.
+    monkeypatch.setattr(withheld_options, "apply_binding", not_placed)
+    picks = Picks()
+    assert stated_picks(picks.shown(part.spec, withdrawn_names((_ELSEWHERE,)))) == {}
+    assert not picks.faulted()
 
 
 def _known(*identities: BaseIdentity) -> KnownDataset:

@@ -458,9 +458,10 @@ def test_the_names_of_a_dataset_outlive_its_definition(caplog: pytest.LogCapture
     names = withdrawn_names((kept, lost, broken, made))
 
     assert names == {"spec_a", "content_a", "spec_b", "spec_c", "spec_d"}
-    unread, unknown = (getattr(record, JSON_FIELDS_ATTR) for record in caplog.records)
+    unread, unknown, untold = (getattr(record, JSON_FIELDS_ATTR) for record in caplog.records)
     assert (unread["dataset"], unread["reason"]) == ("spec_d", "JSONDecodeError")
     assert unknown["datasets"] == ["spec_b", "spec_d"]
+    assert untold["datasets"] == ["spec_a", "spec_b", "spec_d"]
 
 
 def test_no_dataset_is_ruled_out_by_subject_while_that_of_one_withdrawn_is_unknown() -> None:
@@ -486,11 +487,12 @@ def test_no_dataset_is_ruled_out_by_subject_while_that_of_one_withdrawn_is_unkno
     alike = KnownDataset(
         id="spec_c", ids=frozenset({"spec_c"}), names=stored_names(definition[1], definition[0])
     )
-    for told in ((known,), (known, made), (known, analysis), (without_one,), (alike, known)):
+    for told in ((known,), (known, made), (known, analysis), (alike, known)):
         assert shares_no_subject(other, withdrawn_names(told))
         assert not shares_no_subject(own, withdrawn_names(told))
     assert shares_no_subject(own, withdrawn_names((made,)))
     for unknown in (
+        without_one,
         KnownDataset(id="spec_c", ids=frozenset({"spec_c"})),
         KnownDataset(id="spec_c", ids=frozenset({"spec_c"}), names=frozenset({"content_a"})),
         KnownDataset(id="ops_a", ids=frozenset({"ops_a"}), names=frozenset({"content_a"})),

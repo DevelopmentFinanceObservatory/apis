@@ -946,6 +946,8 @@ resource.type="cloud_run_revision" AND resource.labels.service_name="SERVICE_API
 | `withdrawn_contents_unknown` | The datasets that `datasets` names have neither a definition that can be read nor names on their block | Their figures can show under another id. Look at Search, and take down each other dataset that shows them |
 | `dataset_definition_unread` | The definition of `dataset` cannot be read, for the `reason` given. The line comes once from each process | A build of its figures under another id is not refused. If the dataset has a block, look at Search as above. If it has none, look for its figures among those taken down |
 
+A fifth event, `withdrawn_subjects_unknown`, has severity WARNING and needs no alert. Search then hides the same figures, but takes longer over each answer with many options, because it cannot tell from the measure, places and years of the datasets in `datasets` which options they concern. It ends when their blocks are lifted.
+
 ### Library pages
 
 A Library page shows a share under the website's `/library/`. Only a Library admin can change one, an account whose email is in the website's `ADMIN_EMAILS` setting. On the page, the admin uses Edit to correct its text, or Edit and then "Delete from Library" when its data is gone.
