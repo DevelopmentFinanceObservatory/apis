@@ -118,6 +118,8 @@ COMMANDS: dict[str, Run | str] = {
     "reconcile-slot-holds": Run(idle="no share is live"),
     "age-operations": Run(idle="no row is old enough"),
     "refresh-live-components": Run(idle="component writes are off, so it returns at once"),
+    "remint-card-descriptions": Run("--apply --all", idle="no card is saved"),
+    "backfill-reporters-combined": Run(),
     "diff-recipes": Run("--report {tmp}/diff.jsonl", idle="no version has a recipe"),
     "record-recipe-golden": Run("--out {tmp}/golden", idle="no version has a recipe"),
     "normalise-recipes": Run("--runner-since 2026-01-01T00:00:00Z", idle="no version has a recipe"),

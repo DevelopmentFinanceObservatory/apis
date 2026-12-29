@@ -22,6 +22,7 @@ from pydantic import SecretStr
 from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.datasets.serving.builds.takedown import lift_block, take_down
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.maintenance.card_descriptions import run_remint_card_descriptions
 from dfo_apis.presentation.components import component_pass, mapping, write
 from dfo_apis.presentation.components.selection import SelectionRejected
 from dfo_apis.presentation.components.withdraw import withdraw_component, withdraw_drawn_on
@@ -54,6 +55,7 @@ from dfo_data_tools.materialise.output.formats import (
 )
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.serving.builds._support import grant_for
@@ -1980,6 +1982,39 @@ def test_a_page_maps_a_later_revision_of_a_withdrawn_card_as_its_id(
         assert saved.json()["items"] == [card["comp_id"]]
         (slot,) = client.get("/v2/components/liveOneA?expand=items").json()["items"]
         assert slot["drawn_on"]["version"] == _OTHER
+
+
+@pytest.mark.parametrize("mapped", [True, False])
+def test_remint_skips_a_card_withdrawn_by_a_takedown(presentation, store, copies, capsys, mapped):
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.component_revision SET resolved_payload = resolved_payload || %s",
+            (json.dumps({"description": {"title": "Aid"}}),),
+        )
+    if mapped:
+        assert map_fixtures._map(presentation, store, copies).deferred == 0
+    _takedown(store, copies, presentation)
+    capsys.readouterr()
+
+    failed = run_remint_card_descriptions(
+        presentation=presentation,
+        revision_store=LivePresentationStore(store=presentation, check=refusing_withdrawn(store)),
+        frame_store=FakeFrameStore(),
+        release_registry=BakedReleaseRegistry(),
+        vocabulary_source=MagicMock(),
+        apply=True,
+    )
+    assert failed == 0
+    skipped, counts = map(json.loads, capsys.readouterr().out.splitlines())
+    assert skipped["event"] == "presentation_card_remint_skipped"
+    assert skipped["component_digest"] == key_digest("component", map_fixtures._CARD)
+    assert {key: counts[key] for key in ("selected", "revised", "skipped", "failed")} == {
+        "selected": 1,
+        "revised": 0,
+        "skipped": 1,
+        "failed": 0,
+    }
 
 
 _OLD_DATASET = "spec_" + "b" * 32

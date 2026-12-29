@@ -363,7 +363,8 @@ dataset among them, when it reads no live pin (`no_pins`), and when it finds a p
 (`run_outcome.ACCEPTABLE_SHORTFALLS`) lets the run exit 0 with pins left under it, writes one
 `datasets_maintenance_shortfall_accepted` `WARNING` line with what it covered, and makes the
 summary line a `WARNING`. `objects_missing`, `rows_unproven`, `no_manifest_facts` and
-`frame1_only` cannot be accepted, and neither can a refusal: a run that migrates no pin while
+`frame1_only` cannot be accepted (`backfill-frame1` in the build that serves v1 and v2 converts a
+`frame1_only` pin, and this build has no command for it), and neither can a refusal: a run that migrates no pin while
 the flag covers one refuses as `nothing_proven`. `--dry-run` writes nothing and counts the same outcomes. A
 rerun writes nothing for a pin already migrated. A Presentation component's v1 release of a pin
 after the run ends its `hold` row on the kept version too. While a live v1 reference names the
@@ -564,6 +565,91 @@ whatever the others did: a step that raises writes a `datasets_maintenance_faile
 the rest still run, and the task exits 1. It reads
 the runtime database settings, `DATASETS_SDMX_BASE_URL`, `UN_GRAPH_BASE_URL` and
 `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the API's settings.
+
+`backfill-reporters-combined [--dry-run]` (`dfo_apis.maintenance.reporter_verdicts`) runs by hand after each release that changes which
+datasets are declared `members_report_overlapping_accounts`, once the services run its image,
+with `--dry-run` first. A read serves the warnings a version stores, so a version whose reporters
+were counted under another overlap policy, or never counted, keeps its stored verdict until the
+task runs. No deploy runs it. It
+selects each raw version row whose warnings have `reporters_combined`, to count again under the
+current policy, or no reporter warning and whose stored output profile counts two or more
+`reporting_organisation` cells (`ColumnProfile.distinct`, which counts a null cell as a value),
+so most rows are passed over with no read. A row with `reporters_summed` is never selected. Its verdict is the count of the
+members of the served graph release's overlap policy that the `reporting_organisation` column of
+its stored frame names, read for that column alone from any tier with its bytes
+(`store_errors.stored_frame_distinct`), by the rule a mint counts by
+(`reporter_counts.FramedReporters`, `named_reporters`). A party-totals cut folds nothing and
+keeps every reporter cell, so a derived version recorded as one is counted as a raw version is.
+A version recorded as a collapse (`frame_summed`) is never selected, and one recorded without
+`frame_summed` whose record indicates it is a collapse, or cannot say, is left with no frame read and
+counted under `derived_left`: a collapse's stored frame nulls the reporter cell of a total
+adding two reporters, so it cannot give the verdict its mint stores, and a collapse whose stored
+warnings have no reporter verdict states none until it is minted again. A row whose verdict
+differs from its reporter warning gets the verdict in its place, added, restated or removed, in
+its `warnings` column and in the `warnings` of its `immutable_body`, each written only over the
+value it was read with, a NULL column read as no warning. A row whose frame no tier has, or
+whose decode passes the job's one-holder ledger (`job_budget.job_budget_bytes`), judged on its recorded
+rows, else its stored size before the fetch and its Parquet row count after it, or its frame1
+document's size, before any cell is decoded, is left as it is with one `WARNING`
+`datasets_reporters_combined_backfill_left` line naming the outcome. A row written states its
+verdict, so a second run changes nothing. It writes one `datasets_reporters_combined_backfill_row`
+line per row it changes, one `datasets_reporters_combined_backfill_failed` `ERROR` line per
+version that fails, and one `datasets_reporters_combined_backfilled` line counting each
+`ReportersCombinedOutcome`, `derived_left` among them, the failures and whether it was a dry
+run, exits 1 when any version failed, and reads the settings `sweep` reads and the Datasets
+build settings. `--dry-run` reads and counts but writes nothing.
+
+To run it, execute the environment's maintenance job, once the job runs the new image, with the
+`JOB_DATASETS_MAINTENANCE`, `REGION` and `PROJECT_ID` variables of the repository's `dev` or
+production GitHub environment (`northamerica-northeast1` and `dev-fin-observatory` in dev,
+`europe-west1` in production), dev first:
+
+    gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" \
+      --project="$PROJECT_ID" --args=backfill-reporters-combined,--dry-run --wait
+
+then the same command with `--args=backfill-reporters-combined`.
+
+`remint-card-descriptions --all [--apply]` (`dfo_apis.maintenance.card_descriptions`) runs by hand
+after each release that raises
+`dfo_data_tools.description.words.vocabulary.COMPOSER_VERSION`, once the new image serves the
+Presentation service. No deploy runs it. A card revision stores the description it was issued
+with, so a saved card keeps the earlier words until it is revised. The task selects each
+component whose head revision includes a description, and `--all` is required because the run
+covers every such card. It revises each through the write path an owner's revise takes, with an
+empty patch and no write token (`dfo_data_tools.assembler.pipeline.write.remint_component`), so
+the description is composed again from today's records by the one description builder. A card
+the release leaves as it was comes out unchanged in everything a reader sees and writes nothing
+(`presentation_card_remint_unchanged`). Without `--apply` each revision is minted in the write
+transaction and not appended, and each card that would change gets one
+`presentation_card_remint_planned` line with its component digest, head revision, old and new
+`title`, `cite.text` and `about.measure.label`, and `changed`, the payload members the revision
+changes (`dfo_data_tools.assembler.pipeline.write.changed_members`). An empty `changed` means the
+payload is equal and the revision changes the stored intent or the observation-group
+coordinates. With `--apply` each line is `presentation_card_reminted` and names the new revision.
+A card in a composition moves the composition's head with it, as any revise does. Older revisions
+keep their descriptions, and a snapshot share keeps the frozen copy it took. A card whose v2
+component is withdrawn, as a takedown leaves it, is skipped
+(`presentation_card_remint_skipped`). One `presentation_card_descriptions_reminted` line includes
+the counts, and the task exits 1 when any card failed.
+
+It reads both stores' runtime database settings, the served graph release and the origin
+catalogue, and loads each card's frame as the Presentation service does
+(`dfo_apis.presentation.reads.live.build_live_frame_store`), so it also needs the service's
+`DATASETS_GRAPH_BASE_URL`, `DATASETS_SDMX_BASE_URL` and `ORIGIN_CATALOGUE_URI`, which the job
+does not set. To run it:
+
+1. Run the dry run, passing the three settings with the values the apis service includes:
+
+       gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" \
+         --project="$PROJECT_ID" --args=remint-card-descriptions,--all --wait \
+         --update-env-vars="DATASETS_GRAPH_BASE_URL=$GRAPH,DATASETS_SDMX_BASE_URL=$SDMX,ORIGIN_CATALOGUE_URI=$CATALOGUE"
+
+   and read the `presentation_card_remint_planned` lines.
+2. Apply with the same command and `--args=remint-card-descriptions,--all,--apply`.
+3. Run the dry run again. It succeeds with `revised=0`, and `selected` equals the number of
+   described cards.
+
+Run dev first and compare its lines before prod.
 
 `diff-recipes --report PATH` runs by hand against an environment to check the analysis runner
 against its stored frames. It computes every recipe in `datasets.frame_recipe` again on its root versions through
@@ -969,8 +1055,10 @@ where the worker's rendering settings are set: `DFO_PUBLIC_SITE_URL` and
 and the worker's 6 GiB.
 
 Each task builds only what it uses from the environment the Job sets, so none reads a setting
-of the API surfaces, such as `DFO_PUBLIC_SITE_URL`. `render-ahead` is
-the exception: it renders as the worker does.
+of the API surfaces, such as `DFO_PUBLIC_SITE_URL`. `remint-card-descriptions` and
+`render-ahead` are the exceptions: the first loads frames as the Presentation service does, and
+its execution passes the service's graph and catalogue settings, and the second renders as the
+worker does.
 """
 
 from __future__ import annotations
@@ -984,6 +1072,7 @@ from datetime import datetime
 from pathlib import Path
 
 from dfo_apis.datasets.serving.builds.takedown import API_VERSION, TAKEDOWN_TIME_LIMIT, VERSION_ID
+from dfo_apis.maintenance.card_descriptions import remint_card_descriptions
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
 from dfo_apis.maintenance.cited_gate import AcceptEntry, cited_frames_gate_command
 from dfo_apis.maintenance.definition_repair import repair_definition_rows_command
@@ -1013,6 +1102,7 @@ from dfo_apis.maintenance.references import (
     take_down_share,
 )
 from dfo_apis.maintenance.render_ahead import render_ahead_command
+from dfo_apis.maintenance.reporter_verdicts import backfill_reporters_combined
 from dfo_apis.maintenance.run_outcome import ACCEPTABLE_SHORTFALLS
 from dfo_apis.maintenance.slot_holds import reconcile_slot_holds_command
 from dfo_apis.maintenance.upkeep import (
@@ -1468,6 +1558,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     names.add_argument("--dry-run", action="store_true")
     names.set_defaults(run=write_names_command)
+    remint = tasks.add_parser(
+        "remint-card-descriptions",
+        help="list, or with --apply revise, every card whose description today's words change",
+    )
+    remint.add_argument("--apply", action="store_true")
+    # Required, so the command line says that the run covers every described card.
+    remint.add_argument("--all", action="store_true", dest="every", required=True)
+    remint.set_defaults(run=lambda *, apply, every: remint_card_descriptions(apply))
+    reporters = tasks.add_parser(
+        "backfill-reporters-combined",
+        help="restate the reporters_combined warning of each version counted under another "
+        "overlap policy, or under none",
+    )
+    reporters.add_argument("--dry-run", action="store_true")
+    reporters.set_defaults(run=backfill_reporters_combined)
     diff = tasks.add_parser(
         "diff-recipes",
         help="compute every stored recipe again on its own roots and compare its output",

@@ -14,8 +14,8 @@ can log the `FIGURES_UNORDERED_EVENT` warning through `published_frame_facts`, w
   posted step records and the facts read from the published frame before it was freed
   (`published_frame_facts`), since publish stores no statistics artefact. `publish_record`
   builds the same record from the frame itself.
-- `backfill_record` builds the record of a `spec_` version that stores none, when it is read,
-  from its stored facts, the figures of its rows, and today's code index.
+- `backfill_record` builds the record of a `datasets.v2_version` row that stores none, when it is
+  read, from its stored facts, the numbers of its rows, and today's code index.
 
 A builder states every field. A fact nothing recorded is `None`, and a count of nothing is 0.
 Labels are evidence read by the caller: `named_refs` lists the dcids a record's facts name, and

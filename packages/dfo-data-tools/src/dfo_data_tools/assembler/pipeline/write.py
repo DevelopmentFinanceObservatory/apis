@@ -233,6 +233,47 @@ def write_component(
     )
 
 
+def remint_component(
+    *,
+    component_id: str,
+    frame_store: FrameStore,
+    revision_store: RevisionStore,
+    release_registry: ReleaseRegistry,
+    vocabulary_source: VocabularySource,
+    apply: bool = False,
+    clock: Callable[[], datetime.datetime] = utc_now,
+) -> WriteReply:
+    """Revise the component at `component_id` with an empty patch, as an owner's revise
+    that changes nothing does, so its head is minted again over today's frame, description
+    records and words. A head that comes out equal in everything a reader sees is a no-op, and
+    the reply includes the head (`_structurally_equal`). Otherwise the reply includes the next
+    revision.
+
+    The write path is `write_component`'s, without its write-token check, for operators'
+    maintenance jobs, which have no card's token. Without `apply` the revision is minted inside
+    the write transaction and not appended, so the reply shows what an apply would store and
+    nothing is written. Its `composition_revision` is `None`.
+
+    Raises:
+        DraftNotFound: No component has `component_id`.
+        ReleaseMismatch: The head was minted under a newer catalogue release.
+    """
+    return _write(
+        intent={},
+        component_id=component_id,
+        composition_id=None,
+        client_create=None,
+        new_write_token=None,
+        new_composition_write_token=None,
+        release=release_registry.pinned(),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        vocabulary_source=vocabulary_source,
+        clock=clock,
+        rehearse=not apply,
+    )
+
+
 def _write(
     *,
     intent: Mapping[str, object],
@@ -620,6 +661,21 @@ def _structurally_equal(candidate: Mapping[str, object], head: Mapping[str, obje
     """Compares payloads in everything a reader sees (`changed_members`), stopping at the
     first difference."""
     return next(_reader_visible_differences(candidate, head), None) is None
+
+
+def changed_members(candidate: Mapping[str, object], head: Mapping[str, object]) -> tuple[str, ...]:
+    """The dotted paths of the members `candidate` and `head` differ in, everything a reader
+    sees, descending through mappings, sorted. Ignored is what moves on every write of the
+    same content: `revision`, `provenance.generated_at`, the card revision a description
+    names, and the description's `built_from`, whose vocabulary revision moves with every
+    graph generation while its words stay put. The words themselves are compared, so a
+    description gained, lost or reworded, and a changed source, citation or warning, make the
+    revise a revision.
+
+    A head whose `provenance.execution_ref` is null equals a candidate whatever replay key the
+    candidate names, since cards issued before provenance named a derived frame's replay key
+    store null there. Catalogue and schema versions remain part of the comparison."""
+    return tuple(sorted(_reader_visible_differences(candidate, head)))
 
 
 def _reader_visible_differences(

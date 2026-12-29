@@ -3,14 +3,24 @@ checks on it before the task starts."""
 
 from __future__ import annotations
 
+from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.runtime.config import (
     DatasetsBuildSettings,
     DatasetsConfigError,
     Frame1DecodeSettings,
     refuse_ledger_past_memory,
+    stored_render_rows_fitting,
 )
+from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.telemetry.job_output import failure_text
+
+
+def job_decode_rows(budget: int) -> int:
+    """The most rows of a canonical frame whose decode fits `budget`, the job's one-holder
+    ledger (`job_budget_bytes`), as a render that folds none has them
+    (`config.stored_render_rows_fitting`)."""
+    return stored_render_rows_fitting(budget, folds=False, fold_max_rows=0)
 
 
 def job_budget_bytes() -> int:
@@ -57,6 +67,12 @@ def configured_job_budget(task: str) -> int | None:
         emit("datasets_maintenance_failed", severity="ERROR", task=task, error=failure_text(exc))
         return None
     return build.single_holder_bytes
+
+
+def frame1_past_budget(location: StoredArtifactLocation, *, budget: int) -> bool:
+    """Whether the decode of the frame1 document at `location` (`pricing.frame1_decode_bytes`)
+    passes `budget`, the job's one-holder ledger (`job_budget_bytes`)."""
+    return pricing.frame1_decode_bytes(location) > budget
 
 
 def card_load_frame1_max_bytes() -> int:

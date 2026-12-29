@@ -20,7 +20,8 @@ the composer words those refs from today's vocabulary or leaves a gap.
 
 A defect while building a record, here or inside the transaction, never fails the version
 write: the failure is logged once at error level (`versions.log_description_build_failure`),
-and the version is stored without a record, which its readers make from what is stored
+and the version is stored without a record. A read of that version states no description. Only a
+`datasets.v2_version` row stored without one is described when it is read
 (`dfo_apis.datasets.analysis.builds.version_descriptions`). A mint or collapse factory then does not give any describer. A publish factory gives
 one that describes nothing and still refuses posted steps that differ from stored ones, since
 comparing them does not need any record built. It fills no late steps.
