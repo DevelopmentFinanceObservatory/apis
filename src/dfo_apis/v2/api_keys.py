@@ -8,7 +8,7 @@ so a made-up key is refused in process, with no call to the website.
 A key with a valid tag is looked up at the website by its SHA-256 hash (`HttpKeyIssuer`), which
 answers the key's id, its account and the account's limits, or that it knows no such key. Both
 answers are kept `FRESH_SECONDS`, so a revoked key stops working within that time. When the
-website fails, or gives no answer within `ANSWER_SECONDS`, a key it last confirmed within
+website fails, or does not answer within `ANSWER_SECONDS`, a key it last confirmed within
 `OUTAGE_SECONDS` keeps working, and any other answers `503 upstream_unavailable`. A keyed request
 is never served as an anonymous one.
 
