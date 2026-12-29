@@ -13,6 +13,7 @@ from fastapi import Depends
 
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.measure_list.match import MeasureLookup
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -82,6 +83,8 @@ class SearchDeps:
     # Bound around each request, so an answer naming one place breaks a facet tie on each
     # facet's places across the whole variable. None leaves the tie to the unit's name.
     variable_breadth: VariableBreadthReader | None = None
+    # The loaded measure list (`SearchSettings.measure_list_dir`), None when the setting is unset.
+    measure_lookup: MeasureLookup | None = None
 
 
 def search_deps(
@@ -105,6 +108,7 @@ def search_deps(
     place_options_pool: PlaceOptionsPool | None = None,
     search_catalogue: SearchCatalogueService | None = None,
     variable_breadth: VariableBreadthReader | None = None,
+    measure_lookup: MeasureLookup | None = None,
 ) -> SearchDeps:
     """Assemble dependencies, using `live_graph` for `materialise_graph` and
     `UNKNOWN_GENERATION` for an unset generation provider. Other values pass through unchanged.
@@ -128,6 +132,7 @@ def search_deps(
         place_options_pool=place_options_pool,
         search_catalogue=search_catalogue,
         variable_breadth=variable_breadth,
+        measure_lookup=measure_lookup,
     )
 
 

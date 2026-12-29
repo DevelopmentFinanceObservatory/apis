@@ -12,6 +12,7 @@ from typing import Literal
 
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.retrieval.measure_list.match import MeasureLookup
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 
@@ -81,3 +82,7 @@ class EntryParams:
     # usage, and reads a part posting no quantity as a plain amount or count without a
     # model call.
     read_by: ReadRecord | None = None
+
+    # Looks up the measure words of a part no other pass answered (`SearchDeps.measure_lookup`),
+    # None when the service loaded no measure list.
+    measure_lookup: MeasureLookup | None = None

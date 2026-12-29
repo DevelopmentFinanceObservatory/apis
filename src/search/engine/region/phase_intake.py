@@ -120,6 +120,9 @@ async def _phase_recall(state: ResolveState) -> None:
     (`place_roles.stated_party_words`). A detection the door made of the part's text under
     its scope (`ResolveState.detected`) stands in for recall (`interpret.recall`)."""
     t0 = now_ms()
+    members = state.measure_members
+    if state.source_code is not None:
+        members = state.source_code.dcids
     rcl: Recall = await recall(
         state.variable,
         state.entities,
@@ -128,7 +131,7 @@ async def _phase_recall(state: ResolveState) -> None:
         raw_query=state.detect_query,
         pre_resolved=state.pre_resolved,
         entity_surfaces=state.entity_surfaces,
-        members=None if state.source_code is None else state.source_code.dcids,
+        members=members,
         party_words=frozenset(named.word for named in stated_party_words(state)),
     )
     state.rcl = rcl
@@ -755,6 +758,21 @@ def not_admitted_entity(place_set: PlaceSet) -> RoleNotAdmittedEntity:
     )
 
 
+def _log_unknown_members(state: ResolveState, shapes: Sequence[ShapeDraft]) -> None:
+    """Log how many variables of a measure-list match (`ResolveState.measure_members`) are in
+    no shape derived from them, as those the graph does not know are, so a list older than
+    the data shows in the log."""
+    members = state.measure_members or ()
+    known = {sv for shape in shapes for sv in shape.sv_arc_facts or ()}
+    if unknown := sum(sv not in known for sv in members):
+        logger.warning(
+            "measure list match %r: %d of its %d variables are unknown to the graph",
+            state.variable,
+            unknown,
+            len(members),
+        )
+
+
 async def _derive_pool(
     state: ResolveState, pool: Sequence[DetectedSV], *, timings: PhaseTimings
 ) -> list[ShapeDraft]:
@@ -765,7 +783,7 @@ async def _derive_pool(
 
     def derive() -> list[ShapeDraft]:
         with collecting(timings):
-            return derive_shapes(
+            shapes = derive_shapes(
                 confirmed_svs=pool_svs,
                 graph=state.graph,
                 sv_scores={c.dcid: c.score for c in pool},
@@ -780,6 +798,9 @@ async def _derive_pool(
                 deadline=state.deadline,
                 coverage=state.coverage.index,
             )
+        if state.measure_members is not None:
+            _log_unknown_members(state, shapes)
+        return shapes
 
     # Dated observation reads use ``needs_dates=True``. This scope lets the availability
     # probe share that cache key when raw recall has at most 6 candidates. derive_shapes
@@ -891,7 +912,9 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
     and shape derivation as one task beside it (`ResolveState.un_leg`) when the part's
     scope allows a UN provenance (`source_choice.allows_un_system`) and the part names no
     `series` code, since a code part's answer stands without a UN pass
-    (`pipeline._un_pass_skip`). With `SEARCH_UN_ON_FIRST_MENU`, our pass with no strong
+    (`pipeline._un_pass_skip`). A pass on a measure-list match
+    (`ResolveState.measure_members`) derives from its members alone, in the pool the match
+    states, and starts no such task. With `SEARCH_UN_ON_FIRST_MENU`, our pass with no strong
     shape appends that task's shapes to the pass (`_merge_un_pool`). Otherwise our pass never waits for the
     task; the UN pass, which runs when ours ends no_data (`pipeline._fill_gap`), takes its
     shapes, already in `state.shapes_found`. Return
@@ -912,7 +935,11 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
     t0 = state.shape_t0 = now_ms()
     signature_refused = False
     if state.pool == "ours":
-        if state.source_code is None and allows_un_system(state.scope):
+        if (
+            state.source_code is None
+            and state.measure_members is None
+            and allows_un_system(state.scope)
+        ):
             state.un_leg = UnLeg(
                 task=asyncio.create_task(_un_shapes(state, rcl)),
                 ends=time.monotonic() + settings().un_first_pass_wait_s,
@@ -930,6 +957,12 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
             state.timing.update({name: round(ms) for name, ms in derive_timings.snapshot().items()})
         if state.un_leg is not None and settings().un_on_first_menu:
             await _merge_un_pool(state, state.un_leg)
+    elif state.measure_members is not None:
+        try:
+            shapes = await _derive_pool(state, rcl.candidates, timings=PhaseTimings())
+        except RoleSignatureError:
+            shapes, signature_refused = [], True
+        state.shapes_found = [replace(shape, pool="un_system") for shape in shapes]
     shapes_found = state.shapes_found
 
     # No confirmed `StatVar` means there is no shape to bind.

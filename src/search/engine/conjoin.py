@@ -758,6 +758,8 @@ def _status_part(
         step: ms for step, ms in region.timing_by_step.items() if step not in _SHARED_TIMING_STEPS
     }
     raised = {**region.departure_facts, **representative.departure_facts}
+    # Each part's own words were looked up, so a folded or merged part states its own reading.
+    read_as = () if region.read_by_meaning is None else (region.read_by_meaning,)
     timing_ms = Timing(
         total=sum(ms for step, ms in own_timing_by_step.items() if step not in NESTED_SHAPE_STEPS),
         by_step=own_timing_by_step or None,
@@ -795,6 +797,7 @@ def _status_part(
                 *surviving_facts(
                     raised, [*warnings, *region.unapplied_qualifier_warnings, *envelope_warnings]
                 ),
+                *read_as,
                 *(
                     # A folded part shares the merged Spec's provider side, so it states the
                     # official providers that side reads, as the Spec's resubmit does.
@@ -861,17 +864,20 @@ def _status_part(
             skills_index=skills_index,
             # Part-wide facts come from warnings without a spec id. Facts for particular
             # readings stay on the warnings tagged with their spec ids.
-            departure_facts=surviving_facts(
-                raised,
-                [
-                    w
-                    for w in (
-                        *region.warnings,
-                        *region.unapplied_qualifier_warnings,
-                        *envelope_warnings,
-                    )
-                    if w.spec_id is None
-                ],
+            departure_facts=(
+                *surviving_facts(
+                    raised,
+                    [
+                        w
+                        for w in (
+                            *region.warnings,
+                            *region.unapplied_qualifier_warnings,
+                            *envelope_warnings,
+                        )
+                        if w.spec_id is None
+                    ],
+                ),
+                *read_as,
             ),
             reading_facts=region.unpublished_whole_facts,
             request_words=region.entity_words is not None,

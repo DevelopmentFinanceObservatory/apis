@@ -1125,6 +1125,7 @@ async def handle(
                     include_observations=params.include_observations,
                     stream_observations=params.stream_observations,
                     coverage=params.coverage,
+                    measure_lookup=params.measure_lookup,
                 )
         except TimeoutError:
             # An already-completed promote refusal takes precedence. Pending

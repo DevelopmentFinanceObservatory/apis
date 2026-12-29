@@ -36,6 +36,7 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.measure_list.match import MeasureLookup
 from dfo_apis.search.runtime.budgets.deadline import (
     cancel_trailing_tasks,
     gather_cancelling_siblings,
@@ -447,6 +448,7 @@ async def resolve_parsed_entries(
     include_observations: bool,
     stream_observations: bool,
     coverage: CoverageSnapshot,
+    measure_lookup: MeasureLookup | None = None,
 ) -> dict[int, RegionResult]:
     """Resolve parsed entries in one fan-out and return regions by posted index.
 
@@ -481,6 +483,7 @@ async def resolve_parsed_entries(
             rate_cache=rate_cache,
             population_memo=population_memo,
             place_options_pool=place_options_pool,
+            measure_lookup=measure_lookup,
         ),
         policy=RunPolicy(
             deadline=deadline,

@@ -418,6 +418,11 @@ class SearchSettings(BaseSettings):
     # doubted its answer runs it over the UN shapes the menu did not select.
     un_on_first_menu: bool = False
 
+    # Directory of the measure list, which a part no other pass answered is looked up in by
+    # meaning (`search.engine.region.pipeline._read_by_meaning`). The search surface loads it
+    # once at start-up and does not start without it. Unset or empty, no part is looked up.
+    measure_list_dir: Path | None = None
+
     # Timeout in seconds for a definite answer's related-measures reads (`related`), which
     # start beside the answer's other post-election reads. Past it the answer states
     # related_measures as null. Three graph reads, two of them side by side, measured
@@ -636,6 +641,11 @@ class SearchSettings(BaseSettings):
         if isinstance(value, str) and value.strip() == "":
             return None
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("measure_list_dir", mode="before")
+    @classmethod
+    def _measure_list_dir_empty_string_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("llm_thinking_level", mode="before")
     @classmethod

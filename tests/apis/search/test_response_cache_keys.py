@@ -64,6 +64,7 @@ def _scope(
     conversion_catalogue: str | None = "catalogue-a",
     origin_catalogue: str = "build-a",
     un_system_enabled: bool = True,
+    measure_list: str | None = None,
 ) -> dict:
     return scope_document(
         schema_version=schema_version,
@@ -84,7 +85,13 @@ def _scope(
         conversion_catalogue=conversion_catalogue,
         origin_catalogue=origin_catalogue,
         un_system_enabled=un_system_enabled,
+        measure_list=measure_list,
     )
+
+
+def test_a_measure_list_keys_apart_and_leaves_the_key_without_one_unchanged() -> None:
+    assert "measure_list" not in _scope()
+    assert _parsed_key(scope=_scope(measure_list="/measures")) != _parsed_key(scope=_scope())
 
 
 def _parsed_key(*, scope: dict) -> str:

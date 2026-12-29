@@ -214,6 +214,7 @@ class CacheScope:
         self._bundle = trailing
         # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
         self._refused_at_build = origin.un_blocked_places
+        measure_list_dir = config.settings().measure_list_dir
         self._scope = (
             scope_document(
                 schema_version=request.schema_version,
@@ -236,6 +237,7 @@ class CacheScope:
                 un_system_enabled=origin.un_system_enabled,
                 bundle=trailing,
                 studio_routing=studio_routing,
+                measure_list=None if measure_list_dir is None else str(measure_list_dir),
             )
             if self.active
             else None

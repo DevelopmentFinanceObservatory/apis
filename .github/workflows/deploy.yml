@@ -262,6 +262,24 @@ jobs:
           username: oauth2accesstoken
           password: ${{ steps.auth.outputs.access_token }}
 
+      # The image includes the measure list vars.MEASURE_LIST_URI names, a
+      # gs:// directory, and none when the environment does not set it. The
+      # directory is outside the checkout, so the Docker context stays the
+      # files .dockerignore lists. See deploy/measure-list.md.
+      - name: Fetch the measure list
+        id: measure_list
+        if: steps.decide.outputs.deploy == 'true'
+        env:
+          MEASURE_LIST_URI: ${{ vars.MEASURE_LIST_URI }}
+        run: |
+          set -euo pipefail
+          directory="$RUNNER_TEMP/measure-list"
+          mkdir -p "$directory"
+          if [ -n "$MEASURE_LIST_URI" ]; then
+            gcloud storage cp --recursive "${MEASURE_LIST_URI%/}/*" "$directory/"
+          fi
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+
       # The image every job below runs is the image this step just pushed.
       # Pointing a job at anything else exits 0 without touching the database.
       #
@@ -276,6 +294,7 @@ jobs:
           push: true
           tags: ${{ steps.image.outputs.image }}
           build-args: DFO_BUILD_COMMIT=${{ steps.target.outputs.sha }}
+          build-contexts: measure-list=${{ steps.measure_list.outputs.directory }}
 
       # A revision records its image by digest, and the build pushes an image
       # index, so the stage step below compares a revision's digest with the

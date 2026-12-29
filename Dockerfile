@@ -42,12 +42,12 @@ COPY packages/dfo-data-tools/pyproject.toml packages/dfo-data-tools/
 COPY packages/dfo-analysis-engine/pyproject.toml packages/dfo-analysis-engine/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv python install \
-    && uv sync --no-install-workspace --extra engine --extra datasets --extra graph --no-default-groups --frozen
+    && uv sync --no-install-workspace --extra engine --extra measure-list --extra datasets --extra graph --no-default-groups --frozen
 
 # Then the source; build and install the project non-editable.
 COPY . ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --extra engine --extra datasets --extra graph --no-default-groups --frozen --no-editable
+    uv sync --extra engine --extra measure-list --extra datasets --extra graph --no-default-groups --frozen --no-editable
 
 # Composes resolvekit's bundled geo packs into one store and converts every
 # affected SQLite file to rollback-journal mode (see the script's own
@@ -67,7 +67,12 @@ RUN /app/.venv/bin/python scripts/warm_resolvekit_cache.py
 RUN rm -rf /opt/uv-python/*/lib/python3*/site-packages/pip \
     /opt/uv-python/*/lib/python3*/site-packages/pip-*.dist-info
 
-# Runtime stage: the interpreter, the venv, and the warmed resolvekit cache.
+# The measure list (`SEARCH_MEASURE_LIST_DIR`), empty unless the build is given one:
+# `docker build --build-context measure-list=<directory>` replaces this stage with
+# that directory (deploy/measure-list.md).
+FROM scratch AS measure-list
+
+# Runtime stage: the interpreter, the venv, the warmed resolvekit cache and any measure list.
 FROM --platform=linux/amd64 debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 
 # ca-certificates is required: every outbound call (the Data Commons graph, the
@@ -85,6 +90,7 @@ RUN apt-get update \
 COPY --from=build /opt/uv-python /opt/uv-python
 COPY --from=build /app/.venv /app/.venv
 COPY --from=build /app/resolvekit-cache /app/resolvekit-cache
+COPY --from=measure-list / /app/measure-list/
 COPY log-config.json /app/log-config.json
 
 WORKDIR /app
