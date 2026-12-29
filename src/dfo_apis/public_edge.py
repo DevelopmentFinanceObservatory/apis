@@ -121,7 +121,12 @@ class RequireServiceAccount:
         if self._principals.parse(request).grants:
             await self.app(scope, receive, send)
             return
-        if not _is_public(scope["path"]):
+        # Cloud Run's own probe comes to the container directly, so a refresh that came through
+        # Cloudflare is somebody else asking for work.
+        probe_from_outside = (
+            scope["path"] == REFRESH_PATH and CLIENT_ADDRESS_HEADER in request.headers
+        )
+        if probe_from_outside or not _is_public(scope["path"]):
             if SERVICE_TOKEN_HEADER in request.headers:
                 refused = problem_response(
                     "unauthenticated", detail="The service account is not one this service admits."

@@ -118,6 +118,8 @@ def test_the_service_answers_outsiders_on_v2_and_the_probes_alone(composed) -> N
     robots = client.get("/robots.txt")
     assert (robots.status_code, robots.text) == (200, "User-agent: *\nDisallow: /\n")
     assert client.get("/internal/refresh").status_code != 404
+    outside = {"cf-connecting-ip": _CLIENT}
+    assert client.get("/internal/refresh", headers=outside).status_code == 404
     for path in ("/openapi.json", "/codes/not_found", "/api/search", "/internal/graph/names"):
         refused = client.get(path)
         assert (refused.status_code, refused.headers["x-robots-tag"]) == (404, "noindex"), path
