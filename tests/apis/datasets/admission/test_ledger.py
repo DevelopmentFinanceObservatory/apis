@@ -38,7 +38,6 @@ from dfo_apis.datasets.admission.ledger import (
     hand_over_held,
 )
 from dfo_apis.datasets.admission.pricing import Price, PriceKind
-from dfo_apis.datasets.doors.computed.publish import publish_charge, publish_decoded_cap
 from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
@@ -1056,17 +1055,13 @@ def test_waiters_with_no_timer_are_granted_whatever_thread_or_destructor_gives_b
 
 
 def test_no_door_asks_an_exclusive_hold_on_default_settings() -> None:
-    """On the default settings every charge a door reserves, and the largest publish, fit the
+    """On the default settings every charge a door reserves fits the
     cap of each class that asks them, so no door's ask raises `AskAboveCap`."""
     ledger = build_ledger(DatasetsBuildSettings.from_env())
     asks = {
         (charge, caller): ask
         for charge, ask in (("build", ledger.build_charge), ("flat", ledger.flat_charge))
         for caller in CallerClass
-    }
-    asks |= {
-        ("largest publish", caller): publish_charge(publish_decoded_cap(ledger, caller=caller))
-        for caller in (_STUDIO, _OUTSIDE)
     }
     assert {key: ask for key, ask in asks.items() if ask > ledger.cap(key[1])} == {}
 
@@ -1127,16 +1122,16 @@ def test_a_small_ask_holds_its_own_bytes_and_most_holders_bounds_every_holder() 
     [(_OUTSIDE,) * 4, (_OUTSIDE, _BACKGROUND, _OUTSIDE, _OUTSIDE)],
     ids=["outside", "outside-and-background"],
 )
-def test_a_studio_build_finds_a_holder_beside_small_publishes_on_default_settings(
+def test_a_studio_build_finds_a_holder_beside_small_holders_on_default_settings(
     callers: tuple[CallerClass, ...],
 ) -> None:
-    """Studio keeps a holder as it keeps bytes. On default settings three small publishes by
-    other callers, a decoded MiB each, take every holder other callers may hold and leave more
+    """Studio keeps a holder as it keeps bytes. On default settings three small asks by
+    other callers, 134 MiB each, take every holder other callers may hold and leave more
     than a build's bytes free: a fourth is refused, and a Studio build is granted at once,
     within the holders the default store pool serves."""
     settings = DatasetsBuildSettings.from_env()
     ledger = build_ledger(settings)
-    ask = publish_charge(2**20)
+    ask = 134 * 2**20
     *granted, refused = (ledger.try_reserve(ask, caller=caller) for caller in callers)
     assert all(reservation is not None for reservation in granted)
     assert refused is None

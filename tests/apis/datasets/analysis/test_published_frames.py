@@ -1,7 +1,8 @@
-"""Tests `publish_frame` and the publish door through shared SQLite-backed stores.
+"""Tests storing and recording a computed frame through shared SQLite-backed stores.
+
 One `FakeVersionRecordDatasetStore` backs the snapshot reader, version writer, and artifact
-inventory, so artifact-location joins exercise the same coupling as production. HTTP tests
-cover refusal mapping through `make_client_for_door`.
+inventory, so artifact-location joins exercise the same coupling as production. The HTTP tests
+cover refusal mapping through the test publisher's door.
 """
 
 from __future__ import annotations
@@ -11,28 +12,19 @@ import json
 import logging
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
 
-import jsonschema
 import pyarrow.parquet as pq
 import pytest
 import rfc8785
 from dfo_frame_grammar import frame_sha256
-from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from dfo_apis.datasets.analysis.published import (
+    PUBLISH_MAX_ROWS,
     PublishBytesDiverge,
     PublishFrameInvalid,
     PublishLineageDiverge,
     PublishRecordMissing,
 )
-from dfo_apis.datasets.doors.computed import publish as publish_door_module
-from dfo_apis.datasets.doors.computed import publish_body
-from dfo_apis.datasets.doors.computed.publish import (
-    build_publish_door,
-    publish_frame,
-)
-from dfo_apis.datasets.models.recipe import MAX_CELL_CHARS, MAX_ROWS
 from dfo_apis.datasets.render.render_and_store import (
     render_and_store_canonical_frame,
 )
@@ -41,18 +33,9 @@ from dfo_apis.datasets.render.renditions import (
     STORED_FRAME_COPY_PASSED_OVER,
     frame_file_rendering,
 )
-from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.store_errors import StoredFrameUnreadable
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.models.publish import (
-    MAX_INPUT_CONTENT_VERSIONS,
-    MAX_ROLE_KEYS,
-    MAX_ROW_WIDTH,
-    MAX_UNIT_ENTRIES,
-    MAX_UNIT_STAT_VAR_CHARS,
-    PublishFrameRequest,
-)
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
     NullVersionRecordWriter,
@@ -80,6 +63,7 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets._deps_doubles import fake_deps_cell
 from tests.apis.datasets._frame_doubles import canonical_frame_digest, partial_frame1_document
+from tests.apis.datasets._published_frames import PUBLISH_PATH, publish_frame, publisher_door
 from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
 from tests.apis.datasets._snapshot_doubles import make_client_for_door
 from tests.apis.datasets._version_facts import facts_from_body, golden_cases
@@ -89,8 +73,6 @@ from tests.apis.stores.artifacts.conftest import FakeGCSClient
 _SPEC_ID = "ops_abc123"
 _CONTENT_VERSION = "ocv_abc123"
 _ROLE_KEYS = ("recipient",)
-_PRINCIPAL = "publisher-principal"
-_AUTH_HEADERS = {"x-dfo-principal": _PRINCIPAL}
 
 
 def _rows(value: float = 1.0) -> list[dict[str, object]]:
@@ -458,9 +440,7 @@ def test_a_hashless_pair_whose_only_frame_copy_does_not_decode_refuses_unreadabl
     with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.render.renditions"):
         with pytest.raises(StoredFrameUnreadable):
             deps.publish(rows=_rows(1.0))
-        response = client.post(
-            "/api/datasets/frames/publish", json=_publish_body(), headers=_AUTH_HEADERS
-        )
+        response = client.post(PUBLISH_PATH, json=_publish_body())
 
     assert response.status_code == 500, response.text
     assert (response.json()["code"], response.json()["retryable"]) == ("internal_error", False)
@@ -583,13 +563,11 @@ def test_republishing_other_rows_over_an_expired_frame_conflicts_without_reading
 def test_http_republishing_other_rows_over_an_expired_frame_maps_to_publish_conflict_409() -> None:
     deps = _Deps()
     client = _build_client(deps)
-    first = client.post("/api/datasets/frames/publish", json=_publish_body(), headers=_AUTH_HEADERS)
+    first = client.post(PUBLISH_PATH, json=_publish_body())
     assert first.status_code == 200, first.text
     _expire_stored_frame(deps)
 
-    response = client.post(
-        "/api/datasets/frames/publish", json=_publish_body(rows=_rows(2.0)), headers=_AUTH_HEADERS
-    )
+    response = client.post(PUBLISH_PATH, json=_publish_body(rows=_rows(2.0)))
 
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "publish_conflict"
@@ -1011,33 +989,23 @@ def test_ceiling_at_exactly_the_configured_row_count_succeeds(deps: _Deps) -> No
     assert result.created is True
 
 
-def _build_client(
-    deps: _Deps,
-    *,
-    allowed_principals: frozenset[str] | None = frozenset({_PRINCIPAL}),
-    ceiling: int | None = None,
-):
-    door_kwargs: dict[str, object] = {"allowed_principals": allowed_principals}
-    if ceiling is not None:
-        door_kwargs["ceiling"] = ceiling
-    door = build_publish_door(
-        deps=fake_deps_cell(
-            artifact_store=deps.artifact_store,
-            snapshot_reader=deps.snapshot_reader,
-            version_writer=deps.version_writer,
-        ),
-        settings=DatasetsBuildSettings.from_env(),
-        **door_kwargs,
+def _build_client(deps: _Deps, *, ceiling: int = PUBLISH_MAX_ROWS):
+    return make_client_for_door(
+        publisher_door(
+            fake_deps_cell(
+                artifact_store=deps.artifact_store,
+                snapshot_reader=deps.snapshot_reader,
+                version_writer=deps.version_writer,
+            ),
+            ceiling=ceiling,
+        )
     )
-    return make_client_for_door(door)
 
 
 def test_http_fresh_publish_returns_200_with_created_true() -> None:
     deps = _Deps()
     client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish", json=_publish_body(), headers=_AUTH_HEADERS
-    )
+    response = client.post(PUBLISH_PATH, json=_publish_body())
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["published"]["created"] is True
@@ -1049,35 +1017,17 @@ def test_http_empty_rows_and_role_keys_publish_successfully() -> None:
     """The frame grammar accepts empty rows and role keys for subject-only frames."""
     deps = _Deps()
     client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(role_keys=[], rows=[]),
-        headers=_AUTH_HEADERS,
-    )
+    response = client.post(PUBLISH_PATH, json=_publish_body(role_keys=[], rows=[]))
     assert response.status_code == 200, response.text
     assert response.json()["published"]["created"] is True
-
-
-def test_http_non_hex_spec_id_is_a_pydantic_request_invalid() -> None:
-    """The publish request rejects non-hex `spec_id` suffixes at validation."""
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(spec_id="ops_exemplar"),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    assert response.json()["code"] == "request_invalid"
 
 
 def test_http_malformed_frame_maps_to_request_invalid_400() -> None:
     deps = _Deps()
     client = _build_client(deps)
     response = client.post(
-        "/api/datasets/frames/publish",
+        PUBLISH_PATH,
         json=_publish_body(rows=[{"stat_var": "dcid:Exemplar", "time_period": "2020"}]),
-        headers=_AUTH_HEADERS,
     )
     assert response.status_code == 400, response.text
     body = response.json()
@@ -1091,11 +1041,8 @@ def test_http_divergent_bytes_maps_to_publish_conflict_409() -> None:
     first = _publish_body(rows=_rows(1.0))
     second = {**first, "rows": _rows(2.0)}
 
-    assert (
-        client.post("/api/datasets/frames/publish", json=first, headers=_AUTH_HEADERS).status_code
-        == 200
-    )
-    response = client.post("/api/datasets/frames/publish", json=second, headers=_AUTH_HEADERS)
+    assert client.post(PUBLISH_PATH, json=first).status_code == 200
+    response = client.post(PUBLISH_PATH, json=second)
 
     assert response.status_code == 409, response.text
     body = response.json()
@@ -1107,154 +1054,43 @@ def test_http_revoked_pair_maps_to_snapshot_revoked_410() -> None:
     deps = _Deps()
     client = _build_client(deps)
     body = _publish_body()
-    first = client.post("/api/datasets/frames/publish", json=body, headers=_AUTH_HEADERS)
+    first = client.post(PUBLISH_PATH, json=body)
     assert first.status_code == 200, first.text
 
     _revoke(deps.store, subject_id=_SPEC_ID, content_version=_CONTENT_VERSION)
 
-    response = client.post("/api/datasets/frames/publish", json=body, headers=_AUTH_HEADERS)
+    response = client.post(PUBLISH_PATH, json=body)
     assert response.status_code == 410, response.text
     response_body = response.json()
     assert response_body["code"] == "snapshot_revoked"
     assert response_body["retryable"] is False
 
 
-def test_http_malformed_spec_id_is_a_pydantic_request_invalid() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(spec_id="spec_not_an_ops_id"),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    assert response.json()["code"] == "request_invalid"
-
-
 def test_http_over_ceiling_maps_to_over_ceiling_422() -> None:
     deps = _Deps()
     client = _build_client(deps, ceiling=1)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=_distinct_grain_rows(2)),
-        headers=_AUTH_HEADERS,
-    )
+    response = client.post(PUBLISH_PATH, json=_publish_body(rows=_distinct_grain_rows(2)))
     assert response.status_code == 422, response.text
     body = response.json()
     assert body["code"] == "over_ceiling"
     assert body["retryable"] is False
 
 
-@pytest.mark.parametrize("limit", ["body", "members", "row"])
-def test_http_each_publish_size_limit_names_its_own_ceiling_kind(
-    monkeypatch: pytest.MonkeyPatch, limit: str
-) -> None:
-    """A body past the decoded-bytes cap, members other than `rows` past
-    `MEMBERS_MAX_CHARS` characters, and a row past `OFF_SHAPE_ROW_MAX_CHARS` each refuse
-    `over_ceiling` (422) with a `ceiling_kind` of their own, so a client names the remedy for
-    the limit it crossed."""
-    deps = _Deps()
-    client = _build_client(deps)
-    body = _publish_body()
-    if limit == "body":
-        monkeypatch.setattr(publish_door_module, "MAX_PUBLISH_BODY_BYTES", 1_000)
-        body = _publish_body(rows=_distinct_grain_rows(20))
-    elif limit == "members":
-        body["exemplar"] = "x" * publish_body.MEMBERS_MAX_CHARS
-    else:
-        # A list of empty lists is the row shape that decodes to the most bytes per character.
-        empties = [[] for _ in range(publish_body.OFF_SHAPE_ROW_MAX_CHARS // 3 + 1)]
-        body["rows"] = [*_rows(), {"value": empties}]
-    response = client.post("/api/datasets/frames/publish", json=body, headers=_AUTH_HEADERS)
-
-    assert response.status_code == 422, response.text
-    problem = response.json()
-    assert problem["code"] == "over_ceiling"
-    assert (
-        problem["ceiling_kind"]
-        == {
-            "body": "publish_body_decoded_bytes",
-            "members": "publish_members_chars",
-            "row": "publish_row_chars",
-        }[limit]
-    )
-    assert problem["count"] > problem["cap"]
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-
-
-def test_http_publish_without_a_principal_header_refuses_publish_not_permitted() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post("/api/datasets/frames/publish", json=_publish_body())
-    assert response.status_code == 403, response.text
-    assert response.json()["code"] == "publish_not_permitted"
-    # No version row: an unauthorized publish never writes.
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-
-
-def test_http_publish_with_an_unlisted_principal_refuses_publish_not_permitted() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(),
-        headers={"x-dfo-principal": "some-other-caller"},
-    )
-    assert response.status_code == 403, response.text
-    assert response.json()["code"] == "publish_not_permitted"
-
-
-def test_http_publish_with_no_allowed_principals_configured_refuses_everyone() -> None:
-    deps = _Deps()
-    client = _build_client(deps, allowed_principals=frozenset())
-    response = client.post(
-        "/api/datasets/frames/publish", json=_publish_body(), headers=_AUTH_HEADERS
-    )
-    assert response.status_code == 403, response.text
-    assert response.json()["code"] == "publish_not_permitted"
-
-
-def test_http_publish_with_two_principal_header_values_refuses_regardless_of_order() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    body = _publish_body()
-
-    allowed_first = client.post(
-        "/api/datasets/frames/publish",
-        json=body,
-        headers=[("x-dfo-principal", _PRINCIPAL), ("x-dfo-principal", "some-other-caller")],
-    )
-    assert allowed_first.status_code == 403, allowed_first.text
-    assert allowed_first.json()["code"] == "publish_not_permitted"
-
-    allowed_second = client.post(
-        "/api/datasets/frames/publish",
-        json=body,
-        headers=[("x-dfo-principal", "some-other-caller"), ("x-dfo-principal", _PRINCIPAL)],
-    )
-    assert allowed_second.status_code == 403, allowed_second.text
-    assert allowed_second.json()["code"] == "publish_not_permitted"
-
-
 def test_http_missing_version_row_after_write_maps_to_internal_error_500() -> None:
-    """A publish door explicitly composed with a `version_writer` that does
+    """A publisher composed with a `version_writer` that does
     not share `snapshot_reader`'s own store reproduces
     `PublishRecordMissing` on the wire as `internal_error`/500.
     """
     deps = _Deps()
-    door = build_publish_door(
-        deps=fake_deps_cell(
+    door = publisher_door(
+        fake_deps_cell(
             artifact_store=deps.artifact_store,
             snapshot_reader=deps.snapshot_reader,
             version_writer=NullVersionRecordWriter(),
-        ),
-        settings=DatasetsBuildSettings.from_env(),
-        allowed_principals=frozenset({_PRINCIPAL}),
+        )
     )
     client = make_client_for_door(door)
-    response = client.post(
-        "/api/datasets/frames/publish", json=_publish_body(), headers=_AUTH_HEADERS
-    )
+    response = client.post(PUBLISH_PATH, json=_publish_body())
     assert response.status_code == 500, response.text
     body = response.json()
     assert body["code"] == "internal_error"
@@ -1265,502 +1101,8 @@ def test_http_missing_version_row_after_write_maps_to_internal_error_500() -> No
 # Pydantic failures return `request_invalid` before route execution.
 
 
-def _no_artifact_store_puts(deps: _Deps) -> bool:
-    """Checks whether request validation prevented all artifact writes."""
-    return not deps.artifact_store._client.buckets
-
-
-def _wide_role_keys(count: int) -> list[str]:
-    return [f"role{i}" for i in range(count)]
-
-
-def _row_at_max_width(role_keys: list[str]) -> dict[str, object]:
-    """Builds a row at `MAX_ROW_WIDTH` when `role_keys` has `MAX_ROLE_KEYS` entries."""
-    row: dict[str, object] = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "unit": "USD",
-        "measurementMethod": "dcAggregate/method",
-        "provenance": "dcid:Provenance",
-    }
-    for index, role in enumerate(role_keys):
-        row[role] = f"country/K{index:02d}"
-    return row
-
-
-def test_http_role_keys_over_the_cap_is_request_invalid_with_a_pointer() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(role_keys=_wide_role_keys(MAX_ROLE_KEYS + 1), rows=[]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/role_keys"
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-
-
-def test_http_role_keys_at_exactly_the_cap_succeeds() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    role_keys = _wide_role_keys(MAX_ROLE_KEYS)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(role_keys=role_keys, rows=[_row_at_max_width(role_keys)]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["published"]["created"] is True
-
-
-def test_http_row_width_over_the_cap_is_request_invalid_and_writes_nothing() -> None:
-    """Request validation rejects a row one key above `MAX_ROW_WIDTH` before frame building."""
-    deps = _Deps()
-    client = _build_client(deps)
-    row = {f"k{i}": "v" for i in range(MAX_ROW_WIDTH + 1)}
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/rows/0"
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-    assert _no_artifact_store_puts(deps)
-
-
-def test_http_row_width_at_exactly_the_cap_succeeds() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    role_keys = _wide_role_keys(MAX_ROLE_KEYS)
-    row = _row_at_max_width(role_keys)
-    assert len(row) == MAX_ROW_WIDTH
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(role_keys=role_keys, rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["published"]["created"] is True
-
-
-def test_outer_rows_cap_short_circuits_the_row_cell_validator() -> None:
-    """Pydantic enforces outer `max_length` before the field's `mode="after"` validator.
-    A small mirror tests this without allocating the `MAX_ROWS` limit of 1,000,000 rows.
-    """
-    assert PublishFrameRequest.model_fields["rows"].metadata[0].max_length == MAX_ROWS
-
-    validator_calls: list[int] = []
-
-    class _RowsCapMirror(BaseModel):
-        rows: list[Annotated[dict[str, object], Field(max_length=3)]] = Field(max_length=5)
-
-        @field_validator("rows", mode="after")
-        @classmethod
-        def _record_call(cls, value: list[dict[str, object]]) -> list[dict[str, object]]:
-            validator_calls.append(len(value))
-            return value
-
-    with pytest.raises(ValidationError) as exc_info:
-        _RowsCapMirror(rows=[{"a": 1}] * 10)
-
-    assert validator_calls == []
-    assert any(error["type"] == "too_long" for error in exc_info.value.errors())
-
-
-def test_http_input_content_versions_over_the_cap_is_request_invalid_with_a_pointer() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(
-            input_content_versions=["cv_00000000000000000000000000abc123"]
-            * (MAX_INPUT_CONTENT_VERSIONS + 1)
-        ),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/input_content_versions"
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-
-
-@pytest.mark.parametrize(
-    ("token", "status"),
-    [
-        pytest.param("cv_abc123", 400, id="a-short-cv"),
-        pytest.param("cv_" + "a" * 33, 400, id="a-long-cv"),
-        pytest.param("cv_" + "a" * 32, 200, id="control-a-32-hex-cv"),
-        pytest.param("ocv_abc123", 200, id="control-a-short-ocv"),
-    ],
-)
-def test_http_an_input_content_version_outside_the_frame_grammar_is_request_invalid(
-    token: str, status: int
-) -> None:
-    """A `cv_` input holds exactly 32 hex digits, as the frame grammar and the description
-    record require; an `ocv_` input keeps the publish door's 6 to 64."""
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(input_content_versions=["cv_" + "b" * 32, token]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == status, response.text
-    if status == 400:
-        body = response.json()
-        assert body["code"] == "request_invalid"
-        assert body["pointer"] == "/input_content_versions/1"
-        assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-
-
-def test_http_input_content_versions_at_exactly_the_cap_succeeds() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(
-            input_content_versions=["cv_00000000000000000000000000abc123"]
-            * MAX_INPUT_CONTENT_VERSIONS
-        ),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["published"]["created"] is True
-
-
-def test_http_role_keys_entry_over_max_cell_chars_is_request_invalid() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(role_keys=["x" * (MAX_CELL_CHARS + 1)], rows=[]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/role_keys/0"
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-
-
-def test_http_role_keys_entry_at_exactly_max_cell_chars_succeeds() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    role = "x" * MAX_CELL_CHARS
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(
-            role_keys=[role],
-            rows=[
-                {
-                    "stat_var": "dcid:Exemplar",
-                    "time_period": "2020",
-                    "value": 1.0,
-                    role: "country/KEN",
-                }
-            ],
-        ),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["published"]["created"] is True
-
-
-def test_http_row_key_over_max_cell_chars_is_request_invalid_and_writes_nothing() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    row = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "z" * (MAX_CELL_CHARS + 1): "recipient-value",
-    }
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(role_keys=[], rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/rows"
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-    assert _no_artifact_store_puts(deps)
-
-
-def test_http_row_string_value_over_max_cell_chars_is_request_invalid_and_writes_nothing() -> None:
-    """The scalar type reports the oversized value at `/rows/0/recipient`, not `/rows`."""
-    deps = _Deps()
-    client = _build_client(deps)
-    row = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "recipient": "x" * (MAX_CELL_CHARS + 1),
-    }
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/rows/0/recipient"
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-    assert _no_artifact_store_puts(deps)
-
-
-def test_http_row_string_value_at_exactly_max_cell_chars_succeeds() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    row = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "recipient": "x" * MAX_CELL_CHARS,
-    }
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["published"]["created"] is True
-
-
-def test_http_unit_mapping_value_over_max_cell_chars_is_request_invalid_and_writes_nothing() -> (
-    None
-):
-    """`_UnitMapping` bounds `currency` at `MAX_CELL_CHARS` and reports `/rows/0/unit/currency`."""
-    deps = _Deps()
-    client = _build_client(deps)
-    row = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "recipient": "country/KEN",
-        "unit": {"currency": "x" * (MAX_CELL_CHARS + 1), "prices": "current"},
-    }
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/rows/0/unit/currency"
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-    assert _no_artifact_store_puts(deps)
-
-
-def test_unit_mapping_value_at_exactly_max_cell_chars_parses() -> None:
-    """The model accepts a currency of `MAX_CELL_CHARS`; the publish route also requires ISO 4217.
-    This boundary is checked on `PublishFrameRequest` alone.
-    """
-    row = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "recipient": "country/KEN",
-        "unit": {"currency": "x" * MAX_CELL_CHARS, "prices": "current"},
-    }
-    request = PublishFrameRequest(
-        schema_version=1,
-        spec_id=_SPEC_ID,
-        content_version=_CONTENT_VERSION,
-        role_keys=list(_ROLE_KEYS),
-        rows=[row],
-        input_content_versions=["cv_00000000000000000000000000abc123"],
-    )
-
-    assert request.rows[0]["unit"] == row["unit"]
-
-
-def test_http_unit_entries_over_the_cap_is_request_invalid_and_writes_nothing() -> None:
-    """A fifth `unit` member exceeds the four-key grammar and fails request validation."""
-    deps = _Deps()
-    client = _build_client(deps)
-    row = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "recipient": "country/KEN",
-        "unit": {
-            "currency": "USD",
-            "prices": "constant",
-            "base_year": 2020,
-            "deflation_basis": "donor",
-            "extra": "x",
-        },
-    }
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/rows/0/unit"
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-    assert _no_artifact_store_puts(deps)
-
-
-def test_http_unit_entries_at_exactly_the_cap_succeeds() -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    row = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "recipient": "country/KEN",
-        "unit": {
-            "currency": "USD",
-            "prices": "constant",
-            "base_year": 2015,
-            "deflation_basis": "donor",
-        },
-    }
-    assert len(row["unit"]) == MAX_UNIT_ENTRIES
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["published"]["created"] is True
-
-
-def test_http_unit_key_over_max_cell_chars_is_request_invalid_and_writes_nothing() -> None:
-    """The validator bounds unit keys and truncates the reported key to 80 characters."""
-    deps = _Deps()
-    client = _build_client(deps)
-    row = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "recipient": "country/KEN",
-        "unit": {"x" * (MAX_CELL_CHARS + 1): "USD", "prices": "current"},
-    }
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/rows"
-    assert "x" * 80 in body["detail"]
-    assert "x" * (MAX_CELL_CHARS + 1) not in body["detail"]
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-    assert _no_artifact_store_puts(deps)
-
-
-def test_unit_key_at_exactly_max_cell_chars_parses() -> None:
-    """The model accepts a `MAX_CELL_CHARS`-length key; frame grammar validates unit keys later."""
-    row = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "recipient": "country/KEN",
-        "unit": {"x" * MAX_CELL_CHARS: "USD"},
-    }
-    request = PublishFrameRequest(
-        schema_version=1,
-        spec_id=_SPEC_ID,
-        content_version=_CONTENT_VERSION,
-        role_keys=list(_ROLE_KEYS),
-        rows=[row],
-        input_content_versions=["cv_00000000000000000000000000abc123"],
-    )
-
-    assert request.rows[0]["unit"] == row["unit"]
-
-
-def test_http_row_cell_nested_list_is_request_invalid_and_writes_nothing() -> None:
-    """Pydantic rejects nested lists before `Frame.build` receives the row."""
-    deps = _Deps()
-    client = _build_client(deps)
-    row = {
-        "stat_var": ["dcid:Exemplar"],
-        "time_period": "2020",
-        "value": 1.0,
-        "recipient": "country/KEN",
-    }
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/rows/0/stat_var"
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-    assert _no_artifact_store_puts(deps)
-
-
-def test_http_mapping_cell_under_non_unit_key_is_request_invalid_and_writes_nothing() -> None:
-    """The row validator restricts mapping cells to the `unit` key."""
-    deps = _Deps()
-    client = _build_client(deps)
-    row = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "recipient": {"currency": "USD", "prices": "current"},
-    }
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/rows"
-    assert "recipient" in body["detail"]
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-    assert _no_artifact_store_puts(deps)
-
-
-def test_http_unit_mapping_nested_a_second_level_is_request_invalid_and_writes_nothing() -> None:
-    """Pydantic rejects a mapping nested inside a `unit` value."""
-    deps = _Deps()
-    client = _build_client(deps)
-    row = {
-        "stat_var": "dcid:Exemplar",
-        "time_period": "2020",
-        "value": 1.0,
-        "recipient": "country/KEN",
-        "unit": {"currency": {"role": "recipient"}, "prices": "current"},
-    }
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[row]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/rows/0/unit/currency"
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-    assert _no_artifact_store_puts(deps)
-
-
 _PER_PERSON = {"stat_var": "dcid:Count_Person"}
-_LONGEST_STAT_VAR = "dcid:" + "x" * (MAX_UNIT_STAT_VAR_CHARS - len("dcid:"))
+_LONGEST_STAT_VAR = "dcid:" + "x" * (200 - len("dcid:"))
 
 
 def _base_year(year: int) -> dict[str, object]:
@@ -1794,11 +1136,7 @@ def test_http_composed_unit_publishes_and_the_canonical_frame_holds_its_json(
     response names holds it as JCS text."""
     deps = _Deps()
     client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[{**_rows()[0], "unit": unit}]),
-        headers=_AUTH_HEADERS,
-    )
+    response = client.post(PUBLISH_PATH, json=_publish_body(rows=[{**_rows()[0], "unit": unit}]))
     assert response.status_code == 200, response.text
     (canonical,) = _canonical_frames(deps)
     raw = deps.artifact_store.get(artifact_digest=canonical.artifact_digest, tier=Tier.working)
@@ -1810,167 +1148,6 @@ def test_http_composed_unit_publishes_and_the_canonical_frame_holds_its_json(
     assert pq.read_table(io.BytesIO(flat)).column("unit").to_pylist() == [
         rfc8785.dumps(unit).decode()
     ]
-
-
-# U+0958 is two code points in NFC, so each text is within its bound as sent and over it as
-# `Frame.build` stores it.
-_NFC_GROWING_REF = "dcid:" + "\u0958" * 195
-_NFC_GROWING_TEXT = "\u0958" * MAX_CELL_CHARS
-
-
-@pytest.mark.parametrize(
-    ("cells", "pointer"),
-    [
-        (
-            {"unit": {"numerator": "USDollar", "denominator": {"stat_var": {"ref": "dcid:X"}}}},
-            "/rows/0/unit/denominator/stat_var",
-        ),
-        (
-            {"unit": {"numerator": "USDollar", "denominator": {"stat_var": "Count_Person"}}},
-            "/rows/0/unit/denominator/stat_var",
-        ),
-        (
-            {"unit": {"numerator": {"stat_var": _LONGEST_STAT_VAR + "x"}, "denominator": "Year"}},
-            "/rows/0/unit/numerator/stat_var",
-        ),
-        (
-            {"unit": {"numerator": "USDollar", "denominator": {**_PER_PERSON, "label": "People"}}},
-            "/rows/0/unit/denominator/label",
-        ),
-        (
-            {"unit": {"numerator": "USDollar", "denominator": _PER_PERSON, "scale": "Year"}},
-            "/rows/0/unit",
-        ),
-        ({"unit": {"numerator": "USDollar", "denominator": None}}, "/rows/0/unit/denominator"),
-        ({"unit": {"numerator": "USDollar", "per": "Year"}}, None),
-        ({"recipient": {"numerator": "USDollar", "denominator": _PER_PERSON}}, "/rows"),
-        (
-            {"unit": {"numerator": "USDollar", "denominator": {"stat_var": _NFC_GROWING_REF}}},
-            "/rows",
-        ),
-        ({"unit": {"numerator": _NFC_GROWING_TEXT, "denominator": _PER_PERSON}}, "/rows"),
-        ({"unit": _NFC_GROWING_TEXT}, "/rows"),
-        ({"unit": _base_year(1899)}, "/rows"),
-        ({"unit": {"numerator": _base_year(2101), "denominator": _PER_PERSON}}, "/rows"),
-        ({"unit": _base_year(int("9" * 4_000))}, "/rows"),
-    ],
-    ids=[
-        "three_levels",
-        "stat_var_without_dcid",
-        "stat_var_over_200",
-        "stat_var_part_extra_member",
-        "third_member",
-        "null_side",
-        "unknown_member_refused_by_the_grammar",
-        "composed_under_a_role_key",
-        "stat_var_over_200_in_nfc",
-        "side_over_the_cell_bound_in_nfc",
-        "unit_ref_over_the_cell_bound_in_nfc",
-        "base_year_below_the_catalogue_range",
-        "side_base_year_above_the_catalogue_range",
-        "base_year_of_4000_digits",
-    ],
-)
-def test_http_malformed_composed_unit_is_request_invalid_and_writes_nothing(
-    cells: dict[str, object], pointer: str | None
-) -> None:
-    """The request model bounds a composed unit's size and depth and names the member at
-    fault. `Frame.build` refuses a member name the model admits, with no pointer."""
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(rows=[{**_rows()[0], **cells}]),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body.get("pointer") == pointer
-    assert len(response.text) < 2_000
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-    assert _no_artifact_store_puts(deps)
-
-
-_LONG_KEY = "k" * 50_000
-
-
-def _one_row(cells: dict[str, object]) -> dict[str, object]:
-    return {"rows": [{**_rows()[0], **cells}]}
-
-
-@pytest.mark.parametrize(
-    ("overrides", "pointer"),
-    [
-        (
-            _one_row({"unit": {"numerator": "USDollar", "denominator": {_LONG_KEY: "USD"}}}),
-            "/rows",
-        ),
-        (
-            _one_row(
-                {"unit": {"numerator": {"stat_var": "dcid:a", _LONG_KEY: "y"}, "denominator": "b"}}
-            ),
-            "/rows",
-        ),
-        (_one_row({"unit": {"numerator": {_LONG_KEY: [1]}, "denominator": "b"}}), "/rows"),
-        (_one_row({"unit": {_LONG_KEY: [1]}}), "/rows"),
-        (_one_row({"unit": {"numerator": "a", "denominator": "b", _LONG_KEY: "y"}}), "/rows"),
-        (_one_row({_LONG_KEY: [1]}), "/rows"),
-        (_one_row({"recipient": {_LONG_KEY: [1]}}), "/rows"),
-        (
-            _one_row({"recipient": {"numerator": {_LONG_KEY: [1]}, "denominator": "b"}}),
-            "/rows",
-        ),
-        (_one_row({"recipient": {"numerator": "a", _LONG_KEY: [1]}}), "/rows"),
-        (
-            _one_row({"unit": {"numerator": {"stat_var": {_LONG_KEY: [1]}}, "denominator": "b"}}),
-            "/rows/0/unit/numerator/stat_var",
-        ),
-    ],
-    ids=[
-        "request_side_scalar_value",
-        "stat_var_side_extra_member",
-        "request_side_list_value",
-        "unit_list_value",
-        "composed_third_member",
-        "row_list_value",
-        "role_mapping_list_value",
-        "role_composed_side_list_value",
-        "role_composed_third_member",
-        "third_level_of_a_unit",
-    ],
-)
-def test_http_overlong_key_is_refused_without_echoing_it(
-    overrides: dict[str, object], pointer: str
-) -> None:
-    """Key lengths are checked before a cell is parsed, so a cell that fails its type cannot
-    carry the key above it into the pointer. A key at the third level of a unit is below the
-    member the model reports."""
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish", json=_publish_body(**overrides), headers=_AUTH_HEADERS
-    )
-    assert response.status_code == 400, response.text[:500]
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == pointer
-    assert len(response.text) < 2_000
-    assert _no_artifact_store_puts(deps)
-
-
-def test_publish_request_schema_admits_every_unit_form() -> None:
-    """The published schema lists a cell's forms under `anyOf`, since a converted unit also
-    fits the composed arm's bounds and `oneOf` would refuse it."""
-    schema = PublishFrameRequest.model_json_schema()
-    validator = jsonschema.Draft202012Validator(schema)
-    for unit in (
-        None,
-        "USDollar",
-        {"currency": "EUR", "prices": "constant", "base_year": 2020},
-        {"numerator": "USDollar", "denominator": _PER_PERSON},
-    ):
-        validator.validate(_publish_body(rows=[{**_rows()[0], "unit": unit}]))
 
 
 _STEP = {
@@ -1998,9 +1175,7 @@ def test_http_posted_steps_travel_to_the_description_record(
     deps = _Deps()
     client = _build_client(deps)
 
-    response = client.post(
-        "/api/datasets/frames/publish", json=_publish_body(**posted), headers=_AUTH_HEADERS
-    )
+    response = client.post(PUBLISH_PATH, json=_publish_body(**posted))
 
     assert response.status_code == 200, response.text
     record = LiveDescriptionStore(store=deps.store).read_description(
@@ -2009,27 +1184,3 @@ def test_http_posted_steps_travel_to_the_description_record(
     assert record is not None
     steps = record.steps
     assert (None if steps is None else [step.model_dump(mode="json") for step in steps]) == carried
-
-
-@pytest.mark.parametrize(
-    "composed_stat_vars",
-    [_COMPOSED_STAT_VARS, [], [{_LONG_KEY: [1]}]],
-    ids=["an_entry", "empty", "overlong_key"],
-)
-def test_http_composed_stat_vars_is_an_unknown_member_and_writes_nothing(
-    composed_stat_vars: list[object],
-) -> None:
-    deps = _Deps()
-    client = _build_client(deps)
-    response = client.post(
-        "/api/datasets/frames/publish",
-        json=_publish_body(composed_stat_vars=composed_stat_vars),
-        headers=_AUTH_HEADERS,
-    )
-    assert response.status_code == 400, response.text[:500]
-    body = response.json()
-    assert body["code"] == "request_invalid"
-    assert body["pointer"] == "/composed_stat_vars"
-    assert len(response.text) < 2_000
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
-    assert _no_artifact_store_puts(deps)

@@ -53,9 +53,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootExpired,
     RootRenderingUnreadable,
 )
-from dfo_apis.datasets.doors.computed.publish import (
-    held_stored_frame_hash,
-)
 from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.models.recipe import Recipe
 from dfo_apis.datasets.render.renditions import (
@@ -115,6 +112,7 @@ from tests.apis.datasets._frame_doubles import (
     spy_on_requests,
 )
 from tests.apis.datasets._held_io import refuse_held_transactions
+from tests.apis.datasets._published_frames import held_stored_frame_hash
 from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
 from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _FLOW,
@@ -1091,8 +1089,7 @@ def _put(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> None:
 
 
 def _publish(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> None:
-    """Send `recipe` with its frame as the publish door does
-    (`POST /api/datasets/frames/publish`): store the frame, then record it."""
+    """Send `recipe` with its frame as an analysis run does: store the frame, then record it."""
     stored = store_published_frame(
         frame=frame,
         spec_id=ref.spec_id,
@@ -1114,7 +1111,7 @@ def _publish(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> Non
     )
 
 
-@pytest.mark.parametrize("send", [_put, _publish], ids=["recipe-route", "publish-door"])
+@pytest.mark.parametrize("send", [_put, _publish], ids=["recipe-route", "published-frame"])
 def test_a_version_1_recipe_is_stored_in_the_form_the_sweep_writes(
     send: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:

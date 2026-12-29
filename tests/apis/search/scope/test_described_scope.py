@@ -30,7 +30,6 @@ from dfo_apis.v2.answer import edits
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from tests.apis.search.scope import test_basis as basis
@@ -113,7 +112,6 @@ def _route_4(stored: StoredDefinition, graph: FakeGraph) -> dict[str, Any]:
             resolver=make_resolver(graph),
             llm=FailingLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            documents=search_documents(),
             materialise_graph=member_walk_reader(graph),
             skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
         ),

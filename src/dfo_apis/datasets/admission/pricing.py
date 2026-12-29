@@ -42,8 +42,7 @@ Every holder keeps seven rules:
    ledger code (`ledger.ByteLedger`).
 7. Sending a rendered response body keeps its bytes reserved without counting a holder
    (`ledger.Reservation.hand_over`). A send uses only the body and stream bytes
-   and performs no store, record or graph reads. Each message can wait at most
-   `derived_send_stall_seconds`. A release swap cuts the send off at once (`doors.derived`).
+   and performs no store, record or graph reads.
 
 Rule 3 has these exceptions, and no others:
 
@@ -70,9 +69,8 @@ The prices:
   that fold where the sum fits its caller's class cap (`render_with_facts`), and the
   worker's refill of those facts prices the file, the stored frame and the fold
   (`facts_refill`).
-- A comparison with a stored frame, by the publish door for a pair recorded without a frame
-  hash and by an analysis run or verification for the pair it answers, reads that frame under
-  a separate reservation, with nothing else, priced on its links before it reads any
+- A comparison with a stored frame, by an analysis run or verification for the pair it
+  answers, reads that frame under a separate reservation, with nothing else, priced on its links before it reads any
   (`stored_frame_compare`).
 - An analysis run reserves `ANALYSIS_BASE_BYTES`, the read of each root (`root_read_bytes`),
   an engine term of its root rows times its operator class's bytes a row, and a join term for
@@ -86,8 +84,6 @@ The prices:
 - An observations preview reserves a base, a share per recorded row and a share per recorded
   observation-group count (`observations`), then shrinks to the groups retained after freeing the frame
   (`observations_retained_bytes`).
-- A publish reserves `PUBLISH_BASE_BYTES` and `PUBLISH_BYTES_PER_BODY_BYTE` times its decoded
-  body, and again for each byte its text takes a character past one (`publish`).
 - A serial maintenance task has its one-holder ledger whole (`serial`).
 """
 
@@ -131,7 +127,6 @@ class PriceKind(StrEnum):
     export_shape = "export_shape"
     derived_render = "derived_render"
     observations = "observations"
-    publish = "publish"
     serial = "serial"
     facts_refill = "facts_refill"
 
@@ -449,7 +444,7 @@ def stored_frame_read_bytes(location: StoredArtifactLocation, *, rows: int) -> i
 def stored_frame_compare(
     copies: Sequence[StoredArtifactLocation], *, rows: int, ledger: ByteLedger | None
 ) -> Price:
-    """A read of a pair's stored frame to hash it, as the publish door compares a pair recorded
+    """A read of a pair's stored frame to hash it, as an analysis run compares a pair recorded
     without a frame hash (`render.linked_stored_frame`), where `copies` are the links the read
     may request: the pair's canonical frames and its frame1 documents within the decode bound.
     It has `STORED_RENDER_BASE_BYTES`, and at most the read of one copy
@@ -777,7 +772,7 @@ DERIVED_RENDER_BYTES_PER_ROW: dict[tuple[str, bool], int] = {
 def derived_render(*, format: str, bundle: bool, max_rows: int, ledger: ByteLedger | None) -> Price:
     """A derived file render in `format`, alone or in a bundle (`derived.render_derived_file`,
     `derived.restore_frame_file`): the format's bytes a row (`DERIVED_RENDER_BYTES_PER_ROW`) at
-    `max_rows`, the most rows a derived frame has (`doors.publish.PUBLISH_MAX_ROWS`), since a
+    `max_rows`, the most rows a derived frame has (`published.PUBLISH_MAX_ROWS`), since a
     derived version records no row count.
 
     Raises:
@@ -869,44 +864,6 @@ def observations_retained_bytes(*, points: int, series: int) -> int:
     )
 
 
-# --- Publishes -----------------------------------------------------------------------------------
-
-# What a publish reserves on the byte ledger: `PUBLISH_BASE_BYTES` and
-# `PUBLISH_BYTES_PER_BODY_BYTE` times its decoded body (`publish_charge`). Measured through the
-# publish door in a fresh process on Linux with the image's allocator settings, the larger of a
-# publish whose rows each start an observation group and one of the same bytes in groups of 50 periods
-# peaked above the idle process at 26.9 MiB at 10,000 rows of 70 bytes, 88.0 MiB at 100,000
-# rows of 72 bytes, 194.9 MiB at 250,000 rows of 73 bytes, 184.7 MiB at 250,000 rows of 132
-# bytes, and 721.5 MiB at 240,000 rows of 532 bytes (121.8 MiB). Bodies past 30 MiB peak at 5.5
-# to 6.0 times their size, and smaller ones at up to 90.6 MiB beyond six times it. The base
-# covers both. At the defaults `doors.publish.MAX_PUBLISH_BODY_BYTES` is charged 866.5 MiB,
-# within the 960 MiB outside cap. Those bodies were ASCII. The decoded text takes one, two or
-# four bytes a character, as its widest character needs (`doors.publish._TextBytes`), and the
-# decode of a 31,777,976-byte body peaked on macOS at 5.86 times its size as ASCII, 6.83 times
-# with one euro sign and 8.65 times with one character past the Basic Multilingual Plane, so
-# each byte the text takes past one a character is charged again (`publish_charge`'s
-# `text_bytes_per_byte`).
-PUBLISH_BASE_BYTES = 128 * 2**20
-PUBLISH_BYTES_PER_BODY_BYTE = 6
-
-
-def publish_charge(decoded_bytes: int, *, text_bytes_per_byte: int = 1) -> int:
-    """The bytes a publish of `decoded_bytes` decoded body bytes uses: `PUBLISH_BASE_BYTES`
-    and `PUBLISH_BYTES_PER_BODY_BYTE` times its size, and the bytes its decoded text takes
-    past one a body byte, when it takes `text_bytes_per_byte` a body byte."""
-    per_byte = PUBLISH_BYTES_PER_BODY_BYTE + text_bytes_per_byte - 1
-    return PUBLISH_BASE_BYTES + per_byte * decoded_bytes
-
-
-def publish(decoded_bytes: int, *, text_bytes_per_byte: int) -> Price:
-    """A publish (`publish_charge`). The publish door refuses a body whose price passes the cap
-    its caller's price is checked against (`class_cap`) before it reserves
-    (`doors.publish.publish_decoded_cap`)."""
-    return Price(
-        publish_charge(decoded_bytes, text_bytes_per_byte=text_bytes_per_byte), PriceKind.publish
-    )
-
-
 # --- Serial tasks --------------------------------------------------------------------------------
 
 
@@ -937,8 +894,6 @@ __all__ = [
     "observations",
     "own_class_cap",
     "party_totals_cut_build",
-    "publish",
-    "publish_charge",
     "render",
     "render_with_facts",
     "serial",

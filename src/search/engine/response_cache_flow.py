@@ -1,9 +1,8 @@
-"""Coordinate the two-layer response cache and its part memo.
+"""Coordinate the two-layer response cache.
 
 `CacheScope` sequences lookups, writes, and release for eligible raw-text and parsed
 requests. Callers do not re-check its `active` conditions. It looks up layer 1 before
-layer 2, preventing a lease-order cycle. `PartMemoScope` serves a `dataset_resubmit`
-request's identity entries from the part memo.
+layer 2, preventing a lease-order cycle.
 """
 
 from __future__ import annotations
@@ -24,13 +23,10 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.request import (
     ParsedInput,
     ResolveRequest,
-    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.response import (
     ResolveResponse,
 )
-from dfo_apis.search.models.spec.spec_id import collects_offers, note_offers
-from dfo_apis.search.models.terms.dataset_ref import offered_refs
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document, without_scope_phrases
 from dfo_apis.search.reading.words.role_text import (
     parsed_role_query,
@@ -49,31 +45,25 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION, GraphGeneration
-from search.engine.definition_rows import definition_rows_enabled
 from search.engine.enrichment import stream_place_options
 from search.engine.entry.parsed_fields import parsed_bind_query
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
 from search.engine.memo_keys import memo_scope
-from search.engine.region.result import RegionResult, without_relaunches
-from search.engine.region.state import EngineOptions
 from search.engine.response_cache_keys import (
     StoredBundle,
     from_bundle,
     from_entry,
     interpreted_key,
     is_bundle_storable,
-    is_region_storable,
     is_storable,
     layer1_key,
     parsed_key,
-    part_memo_key,
     refresh_response,
     scope_document,
     to_bundle,
     to_entry,
 )
-from search.engine.response_cache_memo import PartMemo
 
 if TYPE_CHECKING:
     from search.engine.entry.interpreted import InterpretedRequest
@@ -192,13 +182,9 @@ class CacheScope:
     observations events and the `done` event, published when `done` arrives (`observe`).
     Place options stay out of it. They run on a best-effort budget and the options cache
     keeps them, so a hit runs them again (`hit_events`). Any other request stores its
-    response at the `response` event, or at `done` when it stores definition rows. A hit
-    sends either entry through `hit_events`. A follower of an in-flight streamed leader
+    response at the `response` event. A hit sends either entry through `hit_events`. A follower of an in-flight streamed leader
     therefore waits for the leader's `done` before it sends anything.
-    `resolve_events` observes `done` only after its consumer has taken the `response`, and
-    a consumer that stores the answer's definition rows (`definition_rows.definitions_first`)
-    stores them before it takes the next event, so publishing at `done` means no follower
-    replays an answer whose rows the leader has not stored. The generation stamp is read once and sets both the key
+    The generation stamp is read once and sets both the key
     and entry lifetime. New stamps produce new keys, leaving old entries unreachable.
     `binder` is the binder the request was routed to. Its name and model join the key,
     so answers two binders give never share one. Each layer-2 key tracks the text versions
@@ -220,11 +206,8 @@ class CacheScope:
     snapshot contributes its stamp to the same scope, and this class does not read the
     coverage service again. The revision of the conversion catalogue and the
     build and UN System setting of the origin catalogue the request bound join the scope
-    too, so an answer computed under one catalogue is never served once another is live,
-    and so does whether the request stores definition rows (`DFO_V2_DEFINITION_ROWS`), so an
-    answer stored without them is never served once they are on.
-    A request without trailing events publishes layer 2 at `response`, or at `done` when it
-    stores definition rows, and layer 1 at `done`. Cache clearing belongs to app wiring.
+    too, so an answer computed under one catalogue is never served once another is live.
+    A request without trailing events publishes layer 2 at `response` and layer 1 at `done`. Cache clearing belongs to app wiring.
     Layer 1 keys a raw_text query on the reader expected to read it (`lookup_raw`) and
     stores its answer only when that reader read it (`note_reader`), and so does the durable
     memo. Layer 2 keys a reading on the reader that made it (`lookup_interpreted`). A
@@ -298,9 +281,6 @@ class CacheScope:
                 durable = None
         self._build_commit = build_commit
         self._bundle = trailing
-        # Whether the request stores the definition rows its answer names before it takes the
-        # next event (`definition_rows.definitions_first`), read once for the key and `observe`.
-        self._rows_first = definition_rows_enabled()
         # Read once, so the key and the stored bytes agree.
         self._row_identities = cache is not None and cache.row_identities
         # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
@@ -325,7 +305,6 @@ class CacheScope:
                 conversion_catalogue=conversion.revision if conversion is not None else None,
                 origin_catalogue=origin.build_id,
                 un_system_enabled=origin.un_system_enabled,
-                definition_rows=self._rows_first,
                 bundle=trailing,
                 studio_routing=studio_routing,
                 row_identities=self._row_identities,
@@ -642,9 +621,7 @@ class CacheScope:
         """Take one event of the live stream. Publish the answer once it is complete.
 
         A request without trailing events publishes its response to layer 2 at `response` and
-        to layer 1 at `done`. One that stores definition rows publishes layer 2 at `done`
-        instead, which `resolve_events` observes after its consumer took the `response` and
-        stored the rows. A bundle request records events from `response` on, leaving out place
+        to layer 1 at `done`. A bundle request records events from `response` on, leaving out place
         options, which a hit runs again. Its bundle is complete only at `done`, where it
         publishes layer 2, then layer 1. The entry and its storability verdict are taken
         once, where the entry's bytes are final, `response` or a bundle's `done`, whether or
@@ -668,11 +645,8 @@ class CacheScope:
         if not self._bundle:
             if isinstance(event, ResponseEvent):
                 self._final = self._finalise(event.response)
-                if not self._rows_first:
-                    await self._publish(layer=2, final=self._final)
+                await self._publish(layer=2, final=self._final)
             elif isinstance(event, DoneEvent) and self._final is not None:
-                if self._rows_first:
-                    await self._publish(layer=2, final=self._final)
                 await self._publish(layer=1, final=self._final)
             return
         if (
@@ -915,26 +889,14 @@ class CacheScope:
         A follower's `done` reports its leader's timeout and degraded-leg verdicts. A stored
         layer-1 or layer-2 hit has no leader and reports neither, and neither applies: no
         layer stores a timed-out or degraded answer (`is_storable`).
-
-        The offered ids of each replayed event (`offered_refs`) are noted for the run
-        (`spec_id.note_offers`) before it is sent, and read only while a run collects them
-        (`spec_id.collects_offers`), so a consumer that stores definition rows
-        (`definition_rows.definitions_first`) confirms them as the leader's listing named
-        them. Every offered id a cached answer carries is the leader's listing's own: neither
-        cached door, raw text or parsed, takes a posted `OfferedRef`.
         """
         route = response.route
         if route_frame and route is not None and route.mode == "offer":
             yield RouteEvent.of(route, trace_id=response.diagnostics.trace_id)
         replayed = ResponseEvent(response=response)
-        collects = collects_offers()
-        if collects:
-            note_offers(offered_refs(replayed))
         yield replayed
         if self._replay is not None:
             for event in self._replay.trailing:
-                if collects:
-                    note_offers(offered_refs(event))
                 yield event
             if place_options is not None:
                 async with aclosing(
@@ -957,98 +919,3 @@ class CacheScope:
                 }
             )
         yield done_event
-
-
-class PartMemoScope:
-    """One `dataset_resubmit` request's access to the part memo.
-
-    Active when an enabled memo is given and `SEARCH_RESPONSE_CACHE_ENABLED` is on. An
-    inactive scope looks up nothing and stores nothing. The generation stamp, the
-    conversion catalogue revision, and the origin catalogue's build and UN System setting
-    are read once, at construction, beside the build commit, coverage stamp and UTC day the
-    caller passes, and key every identity entry the request looks up
-    (`response_cache_keys.part_memo_key`). The stamp also sets each stored entry's
-    lifetime. `hits` and `misses` count this request's lookups. `request_reads` is the
-    request's record of the reads it lost or cut (`degraded_reads`). A read cut by the
-    request's fail-open budget leaves the region unmarked, so it stays uncached.
-    """
-
-    def __init__(
-        self,
-        memo: PartMemo | None,
-        *,
-        request_reads: DegradedReads,
-        build_commit: str,
-        today: str,
-        coverage: CoverageSnapshot,
-        identity_version: IdentityVersion,
-        generation: GenerationProvider = UNKNOWN_GENERATION,
-    ) -> None:
-        self._memo = (
-            memo
-            if memo is not None and memo.enabled and config.settings().response_cache_enabled
-            else None
-        )
-        self._stamp = generation.stamp()
-        self._identity_version = identity_version
-        conversion = current_conversion_catalogue()
-        self._build_commit = build_commit
-        self._today = today
-        self._coverage_stamp = coverage.stamp
-        self._conversion = conversion.revision if conversion is not None else None
-        origin = current_catalogue()
-        self._origin_catalogue = origin.build_id
-        self._un_system_enabled = origin.un_system_enabled
-        self._refused_at_build = origin.un_blocked_places
-        self._request_reads = request_reads
-        self.hits = 0
-        self.misses = 0
-
-    @property
-    def active(self) -> bool:
-        return self._memo is not None
-
-    def key(self, payload: ResubmitIdentityPayload, options: EngineOptions) -> str:
-        """The memo key of `payload` resolved under `options`' four enrichment flags and
-        the years its preview reads rows in (`EngineOptions.preview_years`)."""
-        return part_memo_key(
-            payload=payload,
-            preview_years=options.preview_years,
-            engine_flags={
-                "include_option_coverage": options.include_option_coverage,
-                "stream_slot_options": options.stream_slot_options,
-                "include_observations": options.include_observations,
-                "stream_observations": options.stream_observations,
-            },
-            build_commit=self._build_commit,
-            graph_generation=self._stamp.key,
-            coverage_stamp=self._coverage_stamp,
-            conversion_catalogue=self._conversion,
-            origin_catalogue=self._origin_catalogue,
-            un_system_enabled=self._un_system_enabled,
-            today=self._today,
-            profile=answer_profile.current(),
-            identity_version=self._identity_version,
-        )
-
-    def lookup(self, key: str) -> RegionResult | None:
-        """The stored region under `key`, without a closure, or `None`."""
-        if self._memo is None:
-            return None
-        region = self._memo.get(self._stamp.key, key)
-        if region is None:
-            self.misses += 1
-        else:
-            self.hits += 1
-        return region
-
-    def store(self, key: str, region: RegionResult) -> None:
-        """Store `region` without its closures when `is_region_storable` accepts it and the
-        request has cut no read."""
-        if (
-            self._memo is None
-            or self._request_reads.cut
-            or not is_region_storable(region, refused_at_build=self._refused_at_build)
-        ):
-            return
-        self._memo.put(self._stamp.key, key, without_relaunches(region))

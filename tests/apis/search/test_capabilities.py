@@ -1,38 +1,17 @@
-"""Tests that published capabilities, version stamps, and door liveness match runtime behaviour.
-Code routes must resolve every registered code.
-"""
+"""Tests that the capability version moves with the served schema and the enforced caps."""
 
 from __future__ import annotations
 
 import os
 import subprocess
 import sys
-from typing import get_args
 
 import pytest
 
 from dfo_apis.search.models import capability_schema as schema
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
-from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION, Axis, FacetAxis
 from dfo_apis.search.runtime import config
-from dfo_apis.search.runtime.config import (
-    SEARCH_MAX_CODE_PARTS,
-    SEARCH_MAX_ENTITY_TEXT_CHARS,
-    SEARCH_MAX_PART_ENTITIES,
-    SEARCH_MAX_PARTS,
-    SEARCH_MAX_ROLE_TEXT_CHARS,
-    SEARCH_MAX_SOURCE_TEXT_CHARS,
-    SEARCH_MAX_STATED_SCOPE_TEXTS,
-    SEARCH_MAX_TIME_TEXT_CHARS,
-    SEARCH_MAX_UNIT_TEXT_CHARS,
-    SEARCH_MAX_VARIABLE_TEXT_CHARS,
-    settings,
-)
 from dfo_apis.search.runtime.observation_settings import observation_settings
-from dfo_data_tools.indexes.binding.release import current_release
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.platform.runtime.build import build_commit
-from search.engine.capabilities import build_capabilities
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -41,109 +20,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
 )
-
-
-@pytest.fixture
-def capabilities_body() -> dict:
-    return build_capabilities().model_dump(mode="json")
-
-
-class TestCapabilitiesShape:
-    def test_capability_version_distinct_from_schema_version(self, capabilities_body):
-        # Distinct from schema_version's bare "1"/"1.0" literal.
-        assert capabilities_body["capability_version"] != SCHEMA_VERSION
-        assert capabilities_body["capability_version"] == settings().capability_version
-
-    def test_build(self, capabilities_body):
-        assert capabilities_body["build"] == build_commit()
-
-    def test_axes_match_the_contract_frozen_enum(self, capabilities_body):
-        assert sorted(capabilities_body["axes"]) == sorted(get_args(Axis))
-
-    def test_facet_axes_match_facet_axis_vocabulary_and_are_sorted(self, capabilities_body):
-        assert capabilities_body["facet_axes"] == sorted(get_args(FacetAxis))
-
-    def test_recipe_classes_lists_the_conversion_recipe_members(self, capabilities_body):
-        # Sourced from dfo_data_tools.materialise.rates.recipe_bodies.RECIPE_CLASSES, the sorted
-        # keys of the deployed recipe bodies.
-        assert capabilities_body["recipe_classes"] == [
-            "ConversionRecipeDAC",
-            "ConversionRecipeIDS",
-            "ConversionRecipeIMF",
-        ]
-
-    def test_doors_cover_every_resolve_door_plus_options(self, capabilities_body):
-        doors = {d["name"]: d["live"] for d in capabilities_body["doors"]}
-        assert doors == {
-            "raw_text": True,
-            "parsed": True,
-            "dataset_resubmit": True,
-            "options": True,
-            "stated_scope": True,
-        }
-
-    def test_default_policies_reflect_pac_default(self, capabilities_body):
-        policies = {p["name"]: p for p in capabilities_body["default_policies"]}
-        assert policies["place_as_constraint"]["live"] is True
-        assert policies["place_as_constraint"]["default"] == settings().seam_default
-        # Unit completion declares every member: the configured currency,
-        # current prices, and the conversion tables' base year.
-        for name in ("unit_currency", "unit_prices", "unit_base_year"):
-            assert policies[name]["live"] is True
-
-
-class TestCodeIndexStamp:
-    """The published `dfo_data_tools.indexes.code_index` field must match the process-wide
-    `CodeIndex` singleton, not a hand-copied value."""
-
-    def test_code_index_matches_the_loaded_index(self, capabilities_body):
-        stamp = get_index().stamp
-        code_index = capabilities_body["code_index"]
-        assert code_index["content_hash"] == stamp.content_hash
-        assert code_index["exported_at"] == current_release().exported_at
-        assert code_index["code_counts"] == dict(stamp.code_counts)
-
-
-class TestPublishedCapsEqualEnforcedValues:
-    """Published caps must equal the SAME constants the engine enforces --
-    not a hand-copied list. Compares the wire body directly against the
-    config constants the engine actually reads.
-    """
-
-    def test_caps_equal_config_constants(self, capabilities_body):
-        caps = capabilities_body["caps"]
-        assert caps["max_query_chars"] == settings().max_query_chars
-        assert caps["max_candidates"] == settings().max_candidates
-        assert caps["max_variables"] == settings().max_variables
-        assert caps["obs_preview_points"] == observation_settings().obs_preview_points
-        assert caps["obs_inline_max"] == observation_settings().obs_inline_max
-        assert caps["role_bulk_rank_max_rows"] == observation_settings().role_bulk_rank_max_rows
-        assert caps["max_options"] == settings().max_options
-        assert caps["max_stated_scope_texts"] == SEARCH_MAX_STATED_SCOPE_TEXTS
-        assert caps["max_stated_scope_text_chars"] == settings().max_query_chars
-        assert caps["max_parts"] == SEARCH_MAX_PARTS
-        assert caps["max_code_parts"] == SEARCH_MAX_CODE_PARTS
-        assert caps["max_entities"] == settings().max_entities
-        assert caps["max_part_entities"] == SEARCH_MAX_PART_ENTITIES
-        assert caps["max_variable_text_chars"] == SEARCH_MAX_VARIABLE_TEXT_CHARS
-        assert caps["max_entry_variable_text_chars"] == settings().max_query_chars
-        assert caps["max_entity_text_chars"] == SEARCH_MAX_ENTITY_TEXT_CHARS
-        assert caps["max_role_text_chars"] == SEARCH_MAX_ROLE_TEXT_CHARS
-        assert caps["max_time_text_chars"] == SEARCH_MAX_TIME_TEXT_CHARS
-        assert caps["max_unit_text_chars"] == SEARCH_MAX_UNIT_TEXT_CHARS
-        assert caps["max_source_text_chars"] == SEARCH_MAX_SOURCE_TEXT_CHARS
-        assert caps["region_max_members"] == settings().region_max_members
-        assert caps["scope_min_year"] == scope_window_settings().scope_min_year
-        assert caps["scope_max_window_years"] == scope_window_settings().scope_max_window_years
-
-    def test_max_parts_is_distinct_from_max_variables(self, capabilities_body):
-        # raw_text clamps an over-limit extraction (variables_clamped) and keeps
-        # resolving; parsed refuses request_invalid on an over-limit parts list.
-        # The two caps happen to start at the same number but must be able to
-        # move independently, so they are published as two separate fields.
-        caps = capabilities_body["caps"]
-        assert caps["max_parts"] == SEARCH_MAX_PARTS
-        assert caps["max_variables"] == settings().max_variables
 
 
 def _renamed_ref_key(document: dict) -> None:

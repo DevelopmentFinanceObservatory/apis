@@ -308,9 +308,7 @@ async def run_cases(
             @override
             def set(self, deps: Any, *, request_scope: Any) -> None:
                 cache = deps.response_cache if use_memo else None
-                super().set(
-                    replace(deps, response_cache=cache, part_memo=None), request_scope=request_scope
-                )
+                super().set(replace(deps, response_cache=cache), request_scope=request_scope)
 
         cell = BankCell()
         serving = serving_app(
@@ -330,7 +328,7 @@ async def run_cases(
             cache.durable.offline = True
             # As for model and graph work, let the offline watchdog bound the pass.
             cache.durable.timeout = 600
-        SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=cache, part_memo=None))
+        SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=cache))
         answers = await post_cases(
             bank, client, requests, concurrency=concurrency, memo=memo, api_version=api_version
         )

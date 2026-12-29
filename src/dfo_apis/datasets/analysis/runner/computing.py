@@ -581,8 +581,8 @@ def evaluated[Known](
     again on newer data keeps the steps it was stored with.
 
     Raises:
-        AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes the rows
-            the publish door stores (`PUBLISH_MAX_ROWS`), refused before it is digested.
+        AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes
+            `PUBLISH_MAX_ROWS` rows, refused before it is digested.
     """
     frames = read_roots(resolved, source=source, cap=bounds.max_root_rows)
     if memberships is not None:
@@ -655,8 +655,7 @@ def evaluated_frames[Known](
     Times under the `evaluate` phase.
 
     Raises:
-        AnalysisTooLarge: The frame passes the rows the publish door stores
-            (`PUBLISH_MAX_ROWS`), refused before it is digested.
+        AnalysisTooLarge: The frame passes `PUBLISH_MAX_ROWS` rows, refused before it is digested.
     """
     with phase("evaluate"):
         return _evaluated_tree(

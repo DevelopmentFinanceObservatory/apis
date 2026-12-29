@@ -41,8 +41,7 @@ frame computed from a withdrawn version in the same transaction (`_refuse_withdr
 Every artefact link identifies the frame read from its file in the transaction that links it
 (`_insert_link_name`, `datasets.rendering_name`), keeping a name already on record.
 `record_rendering_names` inserts the names a mint or a poll lists, for files linked before the
-table existed, under the link locks of their versions, and `LiveVersionLister.read_rendering_name`
-reads one back.
+table existed, under the link locks of their versions.
 `record_artifact` adds an idempotent rendering in its transaction, and
 `record_replacement_artifact` does the same while copying the references of the digest it
 replaces.
@@ -56,10 +55,7 @@ each with the renderings of the files linked under it. Its second statement sele
 those files as `LiveSnapshotReader.read_artifact_locations` does, so a rendering read from the
 list is the one a read of that version's locations gives. `list_head_versions` reads the
 versions one raw head made or is the recorded base of, each with every link and the heads it
-records, servable or not. `list_servable_versions` reads one page of the versions recorded under
-a set of subject ids in the same order, reading each from the record the snapshot door's read
-chooses and leaving out the versions that record shows revoked under any of them, as that read
-does. `read_frame_stat_vars`, `record_frame_stat_vars`, `read_sum_refused` and
+records, servable or not. `read_frame_stat_vars`, `record_frame_stat_vars`, `read_sum_refused` and
 `record_sum_refused` read and write what an analysis root's first read of a version found
 (`datasets.version_stat_vars`, `datasets.version_sum_refusal`), each insert leaving a row
 already there.
@@ -950,7 +946,7 @@ def _record_description(
     A version without a record gets the one `record.describer` builds from the version as
     stored, so a write that found the row already there describes the stored facts and frame,
     the frame named by the hash its row records. A version recorded before frame hashes takes
-    the hash on `record`. Only `PublishDescriber` reads that hash, and the publish door matches
+    the hash on `record`. Only `PublishDescriber` reads that hash, and a publish matches
     the stored frame to it before it records (`_recorded_frame_matches`). Every writer since
     records a hash, so a row inserted by a concurrent writer keeps its hash. The describer
     adds late fields to the version record, including one a concurrent writer inserted first.

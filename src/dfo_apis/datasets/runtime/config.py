@@ -307,6 +307,8 @@ class Grant(StrEnum):
     publish = "publish"
     pin = "pin"
     refresh = "refresh"
+    # Opens nothing. `DATASETS_PRINCIPAL_ACCOUNTS` still names it in every environment, and a name
+    # missing here would stop the service starting.
     share_import = "share_import"
     verify = "verify"
     records = "records"
@@ -345,15 +347,8 @@ class PrincipalSettings(BaseSettings):
 
     # Sole principal of the live-refresh routes: the frame refresh here and the Presentation
     # render routes. Read from `LIVE_REFRESH_PRINCIPAL`, the name the website and `ai` mount
-    # the same secret under. Empty denies all. It opens no publish, recipe, or pin route.
+    # the same secret under. Empty denies all. It opens no publish or pin route.
     live_refresh_principal: str = Field(default="", validation_alias="live_refresh_principal")
-
-    # Sole principal of the Presentation share import route, the website's share migration
-    # job. Read from `PRESENTATION_SHARE_IMPORT_PRINCIPAL`. Empty denies all. It opens no other
-    # route.
-    presentation_share_import_principal: str = Field(
-        default="", validation_alias="presentation_share_import_principal"
-    )
 
     # Sole principal of verification: an analysis request with `verify` set and the
     # Presentation share sample. Read from `VERIFY_PRINCIPAL`. Empty denies all. It opens no
@@ -402,7 +397,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # recipe, and head hits. A same-sized semaphore refuses retryable 503 when full.
     read_max_concurrency: int = Field(default=8, ge=1)
 
-    # Work executor threads: mints, rebuilds, publishes, and frame refreshes. Kept apart from the
+    # Work executor threads: mints, rebuilds, and frame refreshes. Kept apart from the
     # read executor, so a queue of materialisations cannot delay a poll or a download. A
     # same-sized semaphore refuses retryable 503 when full. Seats go by caller class
     # (`class_executor.ClassSeats`): callers other than Studio have at most
@@ -416,10 +411,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # Concurrent SDMX member fetches per mint. The surface's one mint SDMX client allows as many
     # GETs in flight, so mints running at once on one instance share them.
     mint_member_max_concurrency: int = Field(default=DEFAULT_MEMBER_CONCURRENCY, ge=1)
-
-    # A mint's deadline. Every SDMX, graph and metadata read of the mint takes it, and the door
-    # answers timeout (504, retryable) when it passes.
-    mint_timeout_seconds: float = Field(default=120, gt=0)
 
     # SDMX transport timeout. Each request also has a deadline, and the earlier one applies.
     sdmx_timeout_seconds: int = Field(default=90, ge=1)
@@ -464,7 +455,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
 
     # The byte ledger (`dfo_apis.datasets.admission.ledger.ByteLedger`): resident bytes above the idle process
     # that the frames alive at once across mints, rebuilds, head-hit renders, observation
-    # reads, analysis runs and publishes may reserve. Every holder reserves a price
+    # reads and analysis runs may reserve. Every holder reserves a price
     # computed from records before it reads a frame byte (`dfo_apis.datasets.admission.pricing`): a serve the
     # build charge from its first SDMX request to its last artefact write, a render from a
     # stored frame a charge priced from the frame's recorded rows, an analysis run its roots'
@@ -481,10 +472,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # fetch does. Callers other than Studio have at most the budget less
     # `materialise_studio_reserve_bytes`, so a Studio build always finds its bytes, and
     # background mints at most `materialise_background_cap_bytes`, never waiting. An ask above
-    # its class's cap raises (`ledger.AskAboveCap`). Beside the ledger, each work thread can process
-    # one publish body as sent, read and not yet reserved for: on the wire, which Cloud Run caps
-    # at 32 MiB for an HTTP/1 request, so six threads have up to 192 MiB outside it. The 1,600
-    # MiB idle, the 1,440 MiB budget and those 192 MiB come to 3,232 MiB, which leaves 864 MiB
+    # its class's cap raises (`ledger.AskAboveCap`). The 1,600
+    # MiB idle and the 1,440 MiB budget come to 3,040 MiB, which leaves 1,056 MiB
     # for three builds that overshoot their charge, up to 288 MiB.
     # The flat charge (`Frame1DecodeSettings.materialise_flat_charge_bytes`) is no holder's
     # ask: it sizes the frame1 decode bound and, with the build charge, the holder count.
@@ -506,13 +495,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # request deadline (503).
     materialise_wait_seconds: float = Field(default=DEFAULT_MATERIALISE_WAIT_SECONDS, gt=0)
 
-    # Seconds a derived file's send (`doors.derived._HeldFileResponse`) waits for the server to
-    # accept one slice. A send past it is cut off and gives its ledger bytes back, so a client
-    # that stops reading keeps the bytes for at most this interval. It must be finite: an endless
-    # wait would let a stalled client have them for good.
-    derived_send_stall_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
-
-    # Analysis executor threads (`dfo_apis.datasets.doors.computed.analysis`): recipe trees the runner
+    # Analysis executor threads (`dfo_apis.datasets.analysis.runner`): recipe trees the runner
     # computes. A same-sized semaphore refuses retryable 503 when full. A run reads its root
     # frames, computes and stores under one ledger reservation priced from its roots' records
     # and its verbs (`pricing.analysis`), refused past its caller's class cap. A
@@ -520,29 +503,12 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # settings that set `verify_principal` refuse to load with fewer than 2 threads.
     analysis_max_concurrency: int = Field(default=2, ge=1)
 
-    # Analysis keying threads (`dfo_apis.datasets.doors.computed.analysis`): a run's roots resolved, its key
+    # Analysis keying threads (`dfo_apis.datasets.analysis.runner`): a run's roots resolved, its key
     # taken and its stored answer read, before it takes an analysis thread. A request waits up to
     # 5 seconds for one, four requests to a thread, so a burst of stored answers queues here and
     # meets no 503 of a busy analysis executor. A warm key reads a few rows, and a cold one can serve a root's
     # rebuild inline, so the pool stays small to bound the dataset store connections it borrows.
     analysis_key_max_concurrency: int = Field(default=4, ge=1)
-
-    # The requests one caller (`dfo_data_tools.platform.wire.caller.resolve_caller`) may have waiting for or
-    # with a keying thread, and an analysis thread, on one instance. A request past its
-    # caller's share refuses retryable 429 `caller_over_share` while other callers are admitted.
-    # Unset, each is half its stage's in-flight bound, at least 1: the keying bound is
-    # `analysis_key_max_concurrency` x 5 (a thread and four waiting), 20 at the defaults, so 10;
-    # the analysis bound is `analysis_max_concurrency` x 5, 10 at the defaults, so 5. Half keeps
-    # room for a second caller at each stage, and the defaults admit a browser's two analysis
-    # requests at a time (the website's `ANALYSIS_CONCURRENCY`) and a build runner's lanes of a
-    # few. Callers the service cannot name share one share.
-    analysis_key_max_per_caller: int | None = Field(default=None, ge=1)
-    analysis_max_per_caller: int | None = Field(default=None, ge=1)
-
-    # A run's deadline, from admission to its answer. A run past it answers timeout (504,
-    # retryable) and its thread finishes and stores its frame and answer. A retry while it runs
-    # joins it (202, `Retry-After` 5), and a retry after it ends answers the stored body.
-    analysis_timeout_seconds: float = Field(default=120, gt=0)
 
     # The maximum nodes in one tree, steps and roots, after each derived root is expanded into
     # its stored recipe.

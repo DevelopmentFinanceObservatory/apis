@@ -1579,7 +1579,7 @@ def test_a_share_reads_the_standing_of_all_its_new_cards_at_once(presentation, s
             ).component_id,
             "revision": 1,
         }
-        for version in (_OTHER, _HEAD, _DERIVED)
+        for version in (_DERIVED, _HEAD, _OTHER)
     ]
     with _share_operations(presentation, store, drawn, cards=cards) as client:
         withdrawals.opened = 0
@@ -1591,13 +1591,6 @@ def test_a_share_reads_the_standing_of_all_its_new_cards_at_once(presentation, s
             client.create(cards=named, latest=True)
         assert (refused.value.reason, withdrawals.opened) == ("revoked", 1)
         own = made.json()["id"]
-        withdrawals.opened = 0
-        kept = client.replace(
-            own,
-            *(item["component_id"] for item in reversed(named)),
-            token=made.json()["write_token"],
-        )
-        assert (kept.status_code, withdrawals.opened) == (200, 0), kept.text
         for read in (client.slot_card, client.data):
             with pytest.raises(FrameUnavailable) as gone:
                 read(own)

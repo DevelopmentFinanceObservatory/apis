@@ -1,6 +1,5 @@
-"""Every Presentation route but the meta routes binds the code registry endpoint its row of
-`ROUTE_ENDPOINTS` names, and every refusal a door declares for an endpoint renders, through the
-surface's classifier with that endpoint bound, at the one status the registry gives its code.
+"""Every refusal a door declares for a code registry endpoint renders, through the surface's
+classifier with that endpoint bound, at the one status the registry gives its code.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from dfo_apis.presentation.wire.codes import (
 )
 from dfo_apis.presentation.wire.drawing_refusal import classify_components_exception
 from dfo_apis.presentation.wire.refusals import frame_unavailable_spec, retry_mode, retry_mode_codes
-from dfo_apis.presentation.wire.routes import RENDER_ENDPOINT, ROUTE_ENDPOINTS
+from dfo_apis.presentation.wire.routes import SHARES_ENDPOINT
 from dfo_data_tools.assembler.core.errors import WriteRefused
 from dfo_data_tools.assembler.core.ports import FrameUnavailable, FrameUnavailableReason
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
@@ -33,9 +32,6 @@ from tests.code_registry import (
     registered_status_codes,
 )
 
-# The route of a real registry endpoint the exemplar contract tests bind or leave unbound.
-_ROUTE = next(iter(ROUTE_ENDPOINTS))
-
 
 def _write_refused() -> WriteRefused:
     return WriteRefused(subject_kind="component", subject_id="c", detail="d", fix="f")
@@ -45,11 +41,11 @@ def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
     door = DoorContribution(
         router=APIRouter(),
         classify=lambda _exc: None,
-        registry_endpoints={("GET", "/exemplar"): RENDER_ENDPOINT},
-        endpoint_exemplars={RENDER_ENDPOINT: (_write_refused(),)},
+        registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
+        endpoint_exemplars={SHARES_ENDPOINT: (_write_refused(),)},
     )
 
-    with pytest.raises(LookupError, match=RENDER_ENDPOINT):
+    with pytest.raises(LookupError, match=SHARES_ENDPOINT):
         check_endpoint_exemplars((door,), classify_components_exception)
 
 
@@ -60,8 +56,8 @@ def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
             DoorContribution(
                 router=APIRouter(),
                 classify=classify_components_exception,
-                registry_endpoints={("GET", "/exemplar"): RENDER_ENDPOINT},
-                endpoint_exemplars={RENDER_ENDPOINT: (ValueError("exemplar"),)},
+                registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
+                endpoint_exemplars={SHARES_ENDPOINT: (ValueError("exemplar"),)},
             ),
             "nothing classifies",
             id="an-exemplar-nothing-classifies",
@@ -70,8 +66,8 @@ def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
             DoorContribution(
                 router=APIRouter(),
                 classify=classify_components_exception,
-                registry_endpoints={("GET", "/exemplar"): RENDER_ENDPOINT},
-                endpoint_exemplars={RENDER_ENDPOINT: ()},
+                registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
+                endpoint_exemplars={SHARES_ENDPOINT: ()},
             ),
             "declares no exemplars",
             id="an-empty-exemplar-tuple",
@@ -89,7 +85,7 @@ def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
             DoorContribution(
                 router=APIRouter(),
                 classify=classify_components_exception,
-                registry_endpoints={("GET", "/exemplar"): ROUTE_ENDPOINTS[_ROUTE]},
+                registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
             ),
             "declares exemplars",
             id="an-endpoint-without-exemplars",
@@ -98,7 +94,7 @@ def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
             DoorContribution(
                 router=APIRouter(),
                 classify=classify_components_exception,
-                endpoint_exemplars={ROUTE_ENDPOINTS[_ROUTE]: (_write_refused(),)},
+                endpoint_exemplars={SHARES_ENDPOINT: (_write_refused(),)},
             ),
             "declares exemplars",
             id="exemplars-for-an-unbound-endpoint",
@@ -108,8 +104,8 @@ def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
                 router=APIRouter(),
                 classify=classify_components_exception,
                 exception_types=(WriteRefused, ValueError),
-                registry_endpoints={("GET", "/exemplar"): ROUTE_ENDPOINTS[_ROUTE]},
-                endpoint_exemplars={ROUTE_ENDPOINTS[_ROUTE]: (_write_refused(),)},
+                registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
+                endpoint_exemplars={SHARES_ENDPOINT: (_write_refused(),)},
             ),
             "has no exemplar",
             id="a-declared-type-without-an-exemplar",

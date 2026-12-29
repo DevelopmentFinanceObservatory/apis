@@ -646,7 +646,6 @@ class TestGenerationLifespanWiring:
         "search.options_population_memo",
         "search.options_response_cache",
         "search.response_cache",
-        "search.response_cache_memo",
         "search.sdmx",
     )
 
@@ -669,20 +668,13 @@ class TestGenerationLifespanWiring:
         with pytest.raises(ValueError, match="DFO_SEARCH_CACHE_LAYERS"):
             asyncio.run(_body())
 
-    @pytest.mark.parametrize("layers", ["all", "reduced"])
     def test_injected_generation_reaches_every_lifespan_built_cache_and_registers_it(
-        self, monkeypatch, layers
+        self, monkeypatch
     ):
-        """Seven caches, the response cache, its part memo and the process's facet profile
+        """Seven caches, the response cache and the process's facet profile
         cache share the injected generation provider, and the default place scope's process-wide memo and the conversion
-        catalogue's reload register on it. All eleven registrations clear when the lifespan
-        exits. Reduced cache layers build no part memo, so it never registers."""
-        monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", layers)
-        expected_names = tuple(
-            name
-            for name in self._EXPECTED_REGISTERED_NAMES
-            if layers == "all" or name != "search.response_cache_memo"
-        )
+        catalogue's reload register on it. All ten registrations clear when the lifespan
+        exits."""
         fake = FakeGeneration(token="gen-a")
         captured: dict[str, object] = {}
 
@@ -780,7 +772,7 @@ class TestGenerationLifespanWiring:
                         assert built.generation is fake, name
                         continue
                     assert built._generation is fake, name
-                assert fake.registered_names() == expected_names
+                assert fake.registered_names() == self._EXPECTED_REGISTERED_NAMES
             # Every registration is closed on lifespan exit. A forgotten
             # unregister would leave a later, unrelated lifespan colliding
             # on these same stable names against this same shared fake.

@@ -30,7 +30,6 @@ __all__ = [
 _CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _TIMESTAMP_BYTES = 6
 _RANDOMNESS_BYTES = 10
-_ULID_CHARS = 26  # ceil(128 bits / 5 bits-per-char)
 
 _SHARE_ID_ALPHABET = string.ascii_letters + string.digits
 _SHARE_ID_LENGTH = 8

@@ -217,8 +217,8 @@ class PreviewRead:
     answer whose definition leaves party totals out (`party_totals`, None for one that keeps
     them), which the read applies to the groups it reads (`party_totals.LeftOutTotals`). Every field is
     required, so a path that builds one cannot leave an input out. A fresh answer builds it once
-    (`phase_answer._start_assemble_definite`), a resubmit once (`promote_finalize`), and the
-    part memo stores it with the region (`RegionResult.preview_read`). `PreviewReader`
+    (`phase_answer._start_assemble_definite`), a resubmit once (`promote_finalize`)
+    (`RegionResult.preview_read`). `PreviewReader`
     binds it to one request's clients."""
 
     sv_dcids: tuple[str, ...]

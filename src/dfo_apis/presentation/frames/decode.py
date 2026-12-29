@@ -10,8 +10,8 @@ frame of more rows than `dfo_apis.datasets.analysis.published.PUBLISH_MAX_ROWS` 
 version, whose facts record `coverage.rows`, refuses on that count before its object is
 fetched, which bounds the bytes and documents in one load. A published `ops_` frame,
 whose lineage records no count, is fetched whole and refuses on its Parquet footer's count
-before its rows are decoded, which bounds the document; the publish door bounds its rows at
-the write.
+before its rows are decoded, which bounds the document; the analysis runner bounds its rows
+at the write.
 """
 
 from __future__ import annotations

@@ -51,8 +51,8 @@ _RULES = (
     Rule(
         "capability refusal exemplars",
         "dfo_data_tools.platform.web.version:_render_body_exemplars",
-        1,
-        ("dfo_apis.presentation.version:render_refusal_exemplars",),
+        0,
+        (),
     ),
 )
 

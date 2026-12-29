@@ -436,8 +436,8 @@ def publish_describer(
     read of its frame, with the labels its record names, read within
     `_PUBLISH_LABEL_READ_SECONDS`. `version` has this publish's lineage and frame hash.
     `enrichment` `None` reads no label. When building the record fails, the describer
-    describes nothing and still settles a stored record. The describer has no frame, so the
-    publish door reads the labels with no ledger reservation (`doors.publish`)."""
+    describes nothing and still settles a stored record. The describer has no frame, so a
+    publish reads the labels with no ledger reservation."""
     assert version.frame_sha256 is not None
     lineage = version.facts
     assert isinstance(lineage, FrameLineage)

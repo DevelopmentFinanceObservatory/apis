@@ -43,10 +43,8 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.release.serving.service import get_release_service, reset_release_service
-from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region import phase_rank_bind
-from search.engine.response_cache_memo import PartMemo
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.apis.v2.answer.conftest import RELEASE
@@ -115,7 +113,6 @@ def offline_app(
     *,
     cell: SearchDepsCell | None = None,
     response_cache: ResponseCache | None = None,
-    part_memo: PartMemo | None = None,
 ) -> Iterator[FastAPI]:
     """The `/v2` app over the offline fixtures, on the pinned day, with every route group but
     Graph and components, which no contract example reaches. Its Search dependencies are set in
@@ -131,13 +128,11 @@ def offline_app(
                 resolver=None,  # type: ignore[arg-type]
                 llm=QuestionLLM(),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
-                documents=search_documents(),
                 generation=FakeGeneration(token="offline"),
                 materialise_graph=walk,
                 rate_cache=RateTableCache(),
                 skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
                 response_cache=response_cache,
-                part_memo=part_memo,
             ),
             request_scope=nullcontext,
         )

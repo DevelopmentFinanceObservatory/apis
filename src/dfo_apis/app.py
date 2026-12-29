@@ -190,27 +190,16 @@ def build_presentation_surface(
     rate_cache: RateTableCache,
     *,
     datasets: DatasetsLink | None = None,
-    settings: DatasetsBuildSettings | None = None,
 ) -> Surface:
-    """Build the Presentation surface `create_app` mounts under `DFO_PRESENTATION_SURFACE`,
-    with its render routes admitting the Datasets live-refresh principal and its share import
-    route the share import principal, both from the environment.
-    `datasets` is the mounted Datasets surface's link, which dispatches the pass job a share write's settle
-    inserts (`DatasetsLink.dispatch_pass`). Without one such a pass job waits for the `recover`
-    task.
+    """Build the Presentation surface `create_app` mounts under `DFO_PRESENTATION_SURFACE`.
+    `datasets` is the mounted Datasets surface's link, which dispatches the pass job a share
+    write's settle inserts (`DatasetsLink.dispatch_pass`). Without one such a pass job waits for
+    the `recover` task.
     Presentation reads no rate tables, so `rate_cache` is taken only to fit the gated-surface
     factory signature."""
-    from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
-    from dfo_apis.datasets.admission.principals import Principals
-    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.presentation.app import presentation_surface
 
-    # The render routes admit the principal the Datasets frame refresh admits, read from the
-    # same settings, whether or not the Datasets surface is mounted.
-    settings = settings or DatasetsBuildSettings.from_env()
     return presentation_surface(
-        live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
-        principals=Principals.resolve(settings=settings),
         dispatch_pass=datasets.dispatch_pass if datasets is not None else None,
     )
 
@@ -219,7 +208,6 @@ def _presentation_factory(shared: _Shared) -> Surface:
     return build_presentation_surface(
         shared.rate_cache,
         datasets=shared.datasets,
-        settings=shared.datasets_settings,
     )
 
 

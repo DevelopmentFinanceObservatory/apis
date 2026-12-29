@@ -1,4 +1,4 @@
-"""Publish frames through the retained import route, then draw and export their cards."""
+"""Publish frames as an analysis run does, then draw and export their cards."""
 
 from __future__ import annotations
 
@@ -13,8 +13,6 @@ import pytest
 import rfc8785
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.doors.computed.publish import build_publish_door
-from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
@@ -32,11 +30,11 @@ from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevi
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from tests.apis.datasets._deps_doubles import fake_deps_cell
+from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_door
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.presentation.frames.test_frame_store import FakeGraphReader, FakeReferenceWriter
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 
-_PRINCIPAL = "publisher-principal"
 _FRAME_REF = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "b" * 32}
 _FRAME_UNIT = {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
 _PAYLOAD_UNIT = {
@@ -80,15 +78,12 @@ class _Deployment:
         return serialize_create_reply(reply)
 
     def publish_with_steps(self, body: dict[str, object]) -> None:
-        """Publish `body`, whose record the publish door writes to the store the frame store
-        reads, listing as its inputs the versions its `retrieve` steps name, as the door
-        requires."""
+        """Publish `body`, whose record is written to the store the frame store
+        reads, listing as its inputs the versions its `retrieve` steps name."""
         steps = cast("list[dict[str, Any]]", body["steps"])
         retrieved = [step["input"]["content_version"] for step in steps if step["op"] == "retrieve"]
         body = {**body, "input_content_versions": list(dict.fromkeys(retrieved))}
-        published = self.client.post(
-            "/api/datasets/frames/publish", json=body, headers={"x-dfo-principal": _PRINCIPAL}
-        )
+        published = self.client.post(PUBLISH_PATH, json=body)
         assert published.status_code == 200, published.text
 
 
@@ -101,25 +96,23 @@ def deployment(release: CatalogueRelease) -> Iterator[_Deployment]:
         client=FakeGCSClient(),
     )
     snapshot_reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-    publish_door = build_publish_door(
-        deps=fake_deps_cell(
+    publisher = publisher_door(
+        fake_deps_cell(
             artifact_store=artifact_store,
             snapshot_reader=snapshot_reader,
             version_writer=LiveVersionRecordWriter(store=store),
-        ),
-        settings=DatasetsBuildSettings.from_env(),
-        allowed_principals=frozenset({_PRINCIPAL}),
+        )
     )
     datasets = Surface(
         name="datasets",
         prefix="/api/datasets",
-        router=publish_door.router,
+        router=publisher.router,
         capability_version=DATASETS_CAPABILITY_VERSION,
         codes=DATASETS_CODE_CATALOGUE,
-        classify=publish_door.classify,
-        exception_types=publish_door.exception_types,
-        exception_exemplars=endpoint_exemplars((publish_door,)),
-        middleware=publish_door.middleware,
+        classify=publisher.classify,
+        exception_types=publisher.exception_types,
+        exception_exemplars=endpoint_exemplars((publisher,)),
+        middleware=publisher.middleware,
     )
     frame_store = LiveFrameStore(
         snapshots=snapshot_reader,
@@ -153,9 +146,7 @@ def deployment(release: CatalogueRelease) -> Iterator[_Deployment]:
 def test_a_published_composed_unit_frame_resolves_to_cards_naming_both_sides(
     deployment: _Deployment,
 ):
-    published = deployment.client.post(
-        "/api/datasets/frames/publish", json=_PUBLISH_BODY, headers={"x-dfo-principal": _PRINCIPAL}
-    )
+    published = deployment.client.post(PUBLISH_PATH, json=_PUBLISH_BODY)
     assert published.status_code == 200, published.text
     # The published digest names the frame file, whose `unit` is the composed unit's JCS text.
     frame_file = deployment.artifact_store.get(
@@ -351,17 +342,13 @@ def test_a_frame_whose_unit_ref_spells_a_structured_unit_s_key_is_not_stored(
     deployment: _Deployment, structured: dict[str, object], key_text: str
 ):
     """Grouping would put the structured rows under the string rows' unit, so no reader opens
-    such a frame and the publish door refuses to store it."""
+    such a frame and the store refuses it."""
     rows = [
         {**row, "unit": unit, "value": value}
         for unit, value in ((structured, 1.0), (key_text, 99.0))
         for row in _PUBLISH_BODY["rows"]
     ]
-    published = deployment.client.post(
-        "/api/datasets/frames/publish",
-        json={**_PUBLISH_BODY, "rows": rows},
-        headers={"x-dfo-principal": _PRINCIPAL},
-    )
+    published = deployment.client.post(PUBLISH_PATH, json={**_PUBLISH_BODY, "rows": rows})
     assert published.status_code == 400, published.text
     assert published.json()["code"] == "request_invalid"
     assert published.json()["pointer"] == "/rows"

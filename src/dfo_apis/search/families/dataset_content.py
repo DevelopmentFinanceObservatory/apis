@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 from dfo_spec_kit import identity as identity_core
 
-from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapePin
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.runtime import (
@@ -95,7 +95,7 @@ def lookup_names(identity: BaseIdentity, *, sources: Collection[str] = ()) -> fr
     """`content_names` with the id of `identity`, for a look-up among withdrawn datasets: one whose
     definition is gone is known by its id alone."""
     with admitting(2):
-        return frozenset({unrecorded_spec_id(identity), *_names(identity, sources)})
+        return frozenset({identity_spec_id(identity), *_names(identity, sources)})
 
 
 def stored_names(
@@ -195,7 +195,7 @@ def version_2_ids(definition: Mapping[str, Any]) -> dict[str, str | None]:
                 stated = draft if totals is None else {**draft, "party_totals": totals}
                 with suppress(identity_core.IdentityError):
                     form = BaseIdentity.model_validate(search_projection(stated))
-                    ids[unrecorded_spec_id(form)] = form.family
+                    ids[identity_spec_id(form)] = form.family
         return ids
 
 
