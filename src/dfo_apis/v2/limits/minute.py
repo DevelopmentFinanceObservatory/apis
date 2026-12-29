@@ -10,7 +10,7 @@ whole seconds until the bucket is full again. During a scale-out a caller can br
 limit, since every instance keeps separate buckets.
 
 Buckets are keyed by the caller keys (`callers.V2Caller.count_keys`), class, tier and limit. A
-subject that calls in two tiers has the allowance of each, and neither reads the other's bucket. Every
+subject that calls in two tiers has the limit of each, and neither reads the other's bucket. Every
 anonymous caller the service cannot name by address shares the `unresolved` bucket.
 """
 
@@ -37,8 +37,8 @@ first. A bucket and its key take about 290 bytes, so the map stays under 15 MiB.
 
 def minute_limit(caller: V2Caller, metered_class: str) -> int:
     """The per-minute limit of `metered_class` for the caller: the contract's for its tier,
-    raised for an account with a higher limit of its own (`ledger.account_limit`). `call` is
-    the account's own limit, when it has one."""
+    raised for an account with a higher limit (`ledger.account_limit`). `call` is
+    the account's limit, when it has one."""
     published = document()["x-limits"][caller.tier.value][metered_class]["minute"]
     if metered_class == CALL_CLASS and caller.keyed is not None:
         return caller.keyed.rate_limit or published
@@ -62,7 +62,7 @@ class MinuteBuckets:
     """Every caller's bucket of every metered class in this instance, at most `max_buckets`.
     `clock` reads integer nanoseconds on a monotonic clock.
 
-    A bucket counts in nanoseconds scaled by its limit, so its key names the limit. So a refill
+    A bucket counts in nanoseconds scaled by its limit, so its key includes the limit. So a refill
     interval of a minute over the limit is exact and the boundary of a full bucket does not
     depend on the clock's origin."""
 

@@ -66,7 +66,7 @@ refuse a reservation, one whose spent total alone refuses it is reported, with i
 
 A call made with an API key is also counted in the account's `call` row, and in a row of the key
 when the key has a daily cap (`count_call`). `caller_daily_limit` gives the limits of an account
-whose own daily limit is above the published one.
+whose daily limit is above the published one.
 
 A daily count over the caller's limit refuses
 `429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
@@ -218,7 +218,7 @@ def daily_limit(tier: Tier, metered_class: str) -> int | None:
 def account_limit(caller: V2Caller, published: int, *, window: str) -> int:
     """`published`, a limit of the caller's tier, for this caller. An account that may make more
     calls in `window` (`minute` or `day`) than the published `call` limit has each limit of the
-    window raised in that proportion. One that may make fewer keeps them, and its own `call`
+    window raised in that proportion. One that may make fewer keeps them, and its `call`
     limit refuses first."""
     if caller.keyed is None:
         return published
@@ -747,7 +747,7 @@ class SpendLedger:
 
     def count_call(self, caller: V2Caller, *, now: datetime | None = None) -> None:
         """Add one to the account's daily `call` count for a call made with an API key, and to
-        the key's own when it has a daily cap. One statement writes both, so a call either
+        the key's count when it has a daily cap. One statement writes both, so a call either
         refuses is counted in neither. A count the store cannot write is skipped.
 
         Raises:
