@@ -39,6 +39,7 @@ from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.migrate import migration_manifest, verify_compatible
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.stores.database.v2_versions import get_version, insert_version, insert_withdrawal
+from dfo_apis.v2.component_compatibility import _same_frame, saved_card_record
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.assembler.core.ports import (
     DraftNotFound,
@@ -1527,6 +1528,166 @@ def test_a_store_outage_stops_the_scan_and_leaves_its_cursor(
             scan()
     assert visited == ["oldOneAb"]
     assert scan() == mapping.Mapped(2, 0, None)
+
+
+def _calculation(store, digit):
+    """A v1 frame, `ops_` and `ocv_`, of one calculation on `_INPUT`. Each refresh of a v1 share
+    makes such a pair."""
+    frame = "ops_" + digit * 32, "ocv_" + digit * 32
+    recipe = {"roots": [{"dataset": {"spec_id": _DATASET, "content_version": _INPUT}}]}
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+            "schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, '{}', now())",
+            frame,
+        )
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
+            "replay_key, recipe, recorded_at) VALUES (%s, %s, %s, %s, %s, now())",
+            (*frame, "rnf_" + "a" * 32, digit, recipe),
+        )
+    return frame
+
+
+def _prove(store):
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.ops_proof (normal_form_hash, dataset_id, release, out_digest, "
+            "input_versions) VALUES (%s, %s, 'rel-20261201-001', %s, '{}')",
+            ("rnf_" + "a" * 32, _DATASET, "out_" + "a" * 32),
+        )
+
+
+def _latest(store, version):
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (version, _DATASET),
+        )
+
+
+def _serve(presentation, share, frame):
+    """The check of v1's daily refresh, which moved the share's first slot to `frame`."""
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version, freshness, checked_at) "
+            "VALUES (%s, 1, %s, 1, %s, %s, 'current', now())",
+            (share, _CARD, *frame),
+        )
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_live_share_of_a_proven_calculation_follows_its_dataset(
+    presentation, store, copies, tmp_path
+):
+    saved, served = _calculation(store, "1"), _calculation(store, "2")
+    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
+    _share(presentation, "snapOneA", dataset=saved[0], version=saved[1])
+    _serve(presentation, "liveOneA", served)
+    checked = []
+
+    def check(_record, *, frame, version, **_):
+        checked.append((frame.spec_id, frame.content_version, version.version_id))
+        return frozenset()
+
+    def run(**options):
+        result = _map(presentation, store, copies, check=check, **options)
+        return {o.old_id: (o.result, o.code) for o in result.outcomes}, result.unbuilt
+
+    unmapped = ("deferred", "frame_unmapped")
+    assert run() == (dict.fromkeys((_CARD, "liveOneA", "snapOneA"), unmapped), frozenset())
+    _prove(store)
+    unbuilt = {_CARD: unmapped, "liveOneA": ("deferred", "calculation_unbuilt")}
+    assert run() == (unbuilt | {"snapOneA": unmapped}, {_DATASET})
+    assert _states(presentation) == checked == []
+
+    _latest(store, _OTHER)
+    mapped = {_CARD: unmapped, "liveOneA": ("mapped", None), "snapOneA": unmapped}
+    assert run(dry_run=True)[0] == mapped
+    assert run()[0] == mapped
+    # Only what the share shows now is compared, with the version it is drawn on from now on.
+    assert checked == [(*served, _OTHER)] * 2
+    slot, card = _bars(presentation)
+    assert slot["editing_state"]["source"] == {"dataset": _DATASET}
+    assert slot["editing_state"]["select"] == {"intent": {}}
+    assert slot["drawn_on"] == _OTHER
+    assert not {"source", "select"} & card["editing_state"].keys() and card["drawn_on"] is None
+    page = mapping.mapped_component_id(presentation, "liveOneA")
+    assert run()[0].get("liveOneA") is None
+    assert mapping.mapped_component_id(presentation, "liveOneA") == page
+    assert mapping.mapped_component_id(presentation, "snapOneA") is None
+    with presentation.transaction() as tx:
+        selected, record = saved_card_record(tx, _CARD, 1)
+    assert _same_frame(store, selected, record.stored_intent["frame_ref"])
+
+    # The share as it was saved keeps v1's figures.
+    _put(presentation, "liveOneA", 2, [])
+    assert run()[0]["liveOneA"] == ("mapped", None)
+    _, rig = _writer_client(store, presentation, tmp_path)
+    client = TestClient(
+        build_v2_app(
+            [RouteGroup.COMPONENTS],
+            datasets=rig.runtime,
+            component_store=presentation,
+            legacy_frames=SavedFrames(),
+        )
+    )
+    first = client.get(f"/v2/components/{page}?revision=1&expand=items")
+    assert first.status_code == 200, first.text
+    (item,) = first.json()["items"]
+    assert saved_frame_read(item["payload"]["rows"]) == (1.0, saved[1])
+
+
+def _bars(presentation):
+    """The live slot's component and the saved card's."""
+    with presentation.transaction() as tx:
+        return tx.fetch_all(
+            "SELECT r.editing_state, c.drawn_on FROM presentation.v2_component_map m "
+            "JOIN presentation.v2_component c ON c.id = m.comp_id "
+            "JOIN presentation.v2_component_revision r ON r.component_id = c.id "
+            "WHERE m.kind IN ('slot', 'component') ORDER BY m.kind DESC"
+        )
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_live_share_whose_calculation_draws_differently_now_stores_nothing(
+    presentation, store, copies
+):
+    saved, served = _calculation(store, "1"), _calculation(store, "2")
+    _prove(store)
+    _latest(store, _OTHER)
+    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    # Both shares show one card on one version. Only the first shows the figures of that version.
+    _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
+    _share(presentation, "liveTwoA", mode="live", dataset=saved[0], version=saved[1])
+    _serve(presentation, "liveTwoA", served)
+
+    def check(_record, *, frame, **_):
+        if frame.spec_id == served[0]:
+            raise mapping.MappingDeferred("values_differ", "a value differs")
+        return frozenset()
+
+    result = _map(presentation, store, copies, check=check, after="liveOneA")
+    assert [(o.old_id, o.code) for o in result.outcomes] == [("liveTwoA", "values_differ")]
+    assert _states(presentation) == []
+    result = _map(presentation, store, copies, check=check)
+    assert [(o.old_id, o.code) for o in result.outcomes] == [
+        (_CARD, "frame_unmapped"),
+        ("liveOneA", None),
+        ("liveTwoA", "values_differ"),
+    ]
+
+    # A calculation of withdrawn rows never moves to a version without them.
+    with store.transaction() as tx:
+        insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="test", reason="test")
+    result = _map(presentation, store, copies, after="liveOneA")
+    assert [o.code for o in result.outcomes] == ["frame_unmapped"]
 
 
 @pytest.mark.live

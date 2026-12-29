@@ -65,6 +65,7 @@ type DeferralCode = Literal[
     "too_many_items",
     "slot_not_shown",
     "frame_unmapped",
+    "calculation_unbuilt",
     "frame_gone",
     "intent_unsupported",
     "drawing_refused",

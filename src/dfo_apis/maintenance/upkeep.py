@@ -7,7 +7,7 @@ import os
 import re
 import shlex
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import UTC, timedelta
 from functools import partial
@@ -421,6 +421,11 @@ def run_recover(
                 error=failure_text(exc),
                 stack_trace=failure_trace(exc),
             )
+    calculation_builds, calculation_builds_failed = step(
+        step="build_calculations",
+        run=lambda: build_calculations(store, mapped.unbuilt, task_client=task_client),
+        fallback=(0, 0),
+    )
     if jobs.failed_listings:
         emit(
             "datasets_job_listings_failed",
@@ -557,6 +562,8 @@ def run_recover(
         legacy_components_left=mapped.next_after is not None,
         unfinished_takedowns="not checked" if unfinished is None else len(unfinished),
         failed_legacy_mapping=mapping_failed,
+        calculation_builds=calculation_builds,
+        failed_calculation_builds=calculation_builds_failed,
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
         denied_task_lookups=jobs.denied_lookups,
@@ -576,6 +583,7 @@ def run_recover(
         + deletions.failed
         + component_writes.failed
         + mapping_failed
+        + calculation_builds_failed
         + len(checked.late)
         + len(checked.failed)
         + len(overdue)
@@ -752,7 +760,9 @@ def map_components_command(
     `legacy_component_states_differently` line, and the mapped shares by what became of their
     arrangement, each that gave no layout on its own `legacy_component_without_layout` line. With
     `dry_run` the lines and the exit code are those of a real run, and nothing is written, the
-    owner export included."""
+    owner export included. A real run queues the first build of each dataset behind a
+    `calculation_unbuilt` id (`build_calculations`) and counts the builds on a
+    `legacy_calculation_builds` line."""
     owners: dict[str, str | None] = {}
     if owner_export is not None:
         owners = TypeAdapter(dict[str, str | None]).validate_json(owner_export.read_bytes())
@@ -765,6 +775,7 @@ def map_components_command(
             copies = artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
             cursor = after
             outcomes: list[Outcome] = []
+            unbuilt: set[str] = set()
             with LiveCardCheck(store) as check:
                 while True:
                     result = map_components(
@@ -777,6 +788,7 @@ def map_components_command(
                         dry_run=dry_run,
                     )
                     outcomes.extend(result.outcomes)
+                    unbuilt |= result.unbuilt
                     for outcome in result.outcomes:
                         if outcome.code is not None:
                             emit(
@@ -821,12 +833,43 @@ def map_components_command(
                 stated_differences=stated_counts(outcomes),
                 layouts=layout_counts(outcomes),
             )
+            if unbuilt and not dry_run:
+                try:
+                    with live_task_client() as task_client:
+                        builds, failed = build_calculations(store, unbuilt, task_client=task_client)
+                except DatasetsConfigError as exc:
+                    emit(
+                        "legacy_calculation_builds",
+                        severity="WARNING",
+                        left=len(unbuilt),
+                        error=failure_text(exc),
+                    )
+                else:
+                    emit("legacy_calculation_builds", builds=builds, failed=failed)
             deferred = sum(outcome.result == "deferred" for outcome in outcomes)
             return deferred or int(result.next_after is not None)
         finally:
             close_presentation_pool()
 
     return run_over_artifacts("admin map-components", run)
+
+
+def build_calculations(
+    store: DatasetStore, unbuilt: Collection[str], *, task_client: TaskClient
+) -> tuple[int, int]:
+    """Queue the first build of each dataset that a live card's proven calculation computes
+    (`Mapped.unbuilt`), as `enqueue_live_refresh` does, so that a later run maps the card. A dataset
+    a block refuses gets none."""
+    if not unbuilt:
+        return 0, 0
+    with store.transaction() as tx:
+        blocked = refused_among(tx, set(unbuilt))
+    return enqueue_live_refresh(
+        [(dataset_id, "latest") for dataset_id in sorted(set(unbuilt) - blocked)],
+        jobs=LiveJobStore(store=store),
+        task_client=task_client,
+        refusal_event="datasets_calculation_builds_left",
+    )
 
 
 def stale_live_datasets(
@@ -961,6 +1004,26 @@ def run_refresh_live_components(
     )
     checks, checks_failed = enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
     return builds + checks, failed + checks_failed
+
+
+@contextlib.contextmanager
+def live_task_client() -> Generator[TaskClient]:
+    """The client of the build queues that the job's settings name.
+
+    Raises:
+        DatasetsConfigError: The job lacks one of them.
+    """
+    settings = TaskClientSettings.from_env()
+    task_client = build_live_task_client(
+        queue=settings.tasks_queue,
+        background_queue=settings.tasks_background_queue,
+        worker_url=settings.worker_url,
+        worker_invoker_service_account=settings.worker_invoker_service_account,
+    )
+    try:
+        yield task_client
+    finally:
+        task_client.close()
 
 
 def refresh_live_components_command() -> int:
