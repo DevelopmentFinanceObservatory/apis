@@ -704,7 +704,7 @@ UNREAD = _declared(
     ("presentation.share_revision", "share_id", _COMPONENT),
     ("presentation.share_slot", "share_id component_id", _COMPONENT),
     ("presentation.share_slot_check", "share_id component_id freshness", _COMPONENT),
-    ("presentation.v2_component", "id kind owner_kind owner address_key", _COMPONENT),
+    ("presentation.v2_component", "id kind owner_kind owner address_key share_code", _COMPONENT),
     ("presentation.v2_component", "fallback history", _VERSION),
     ("presentation.v2_component_map", "old_id comp_id kind authority legacy_owner", _COMPONENT),
     ("presentation.v2_component_revision", "component_id intent_key", _COMPONENT),

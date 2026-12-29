@@ -46,6 +46,13 @@ class ComponentRevision(BaseModel):
     history: list[dict[str, Any]]
     created_at: datetime
     withdrawn_at: datetime | None
+    share_code: str | None = None
+    share_code_behind: bool = False
+    """Whether the code is the id of a v1 share that changed since the page was made from it, so that
+    the id leads to the share and not to the page."""
+    code_share: dict[str, Any] | None = None
+    """The `kind` and `payload` of the v1 share whose id the code is, where the payload may hold more
+    than the page does (`share_layout.shows_more`)."""
     revision: int
     editing_state: dict[str, Any]
     drawn_version: str | None
@@ -96,7 +103,32 @@ class SavedDrawing(BaseModel):
 # for older ones under the public limit of 50, and a longer timeline is marked truncated.
 MAX_SLOT_DRAWINGS = 200
 
-_PROJECTION = "SELECT c.*, r.revision, r.editing_state, r.drawn_version"
+# `share_code_behind` applies `mapping.current_alias` to the code of a page made from a v1 share.
+# `code_share` is read only for a payload with something that `share_layout.shows_more` counts, on
+# a shown card or a hidden one, because a payload can be megabytes long.
+_PROJECTION = """
+SELECT c.*, r.revision, r.editing_state, r.drawn_version,
+       c.share_code IS NOT NULL AND EXISTS (
+           SELECT 1 FROM presentation.v2_component_map m
+           JOIN presentation.share s ON s.id = m.old_id
+           WHERE m.old_id = c.share_code AND m.kind = 'share' AND m.authority = 'v1'
+             AND (m.legacy_revision, m.legacy_owner, m.legacy_deleted_at) IS DISTINCT FROM (
+                 (SELECT max(sr.revision) FROM presentation.share_revision sr
+                  WHERE sr.share_id = s.id), s.owner, s.deleted_at)
+       ) AS share_code_behind,
+       (
+           SELECT jsonb_build_object('kind', s.kind, 'payload', s.payload)
+           FROM presentation.v2_component_map m JOIN presentation.share s ON s.id = m.old_id
+           WHERE m.old_id = c.share_code AND m.kind = 'share' AND (
+               EXISTS (
+                   SELECT 1
+                   FROM (VALUES ('notes'), ('titles'), ('textCards'), ('views')) AS more (name)
+                   WHERE s.payload->name NOT IN ('null', '{}', '[]'))
+               OR jsonb_path_exists(
+                   s.payload,
+                   '$.widgets[*] ? (!exists(@.slot) || @.slot.type() != "number" || @.kind == "text")')
+               OR s.payload->'theme' NOT IN ('null', '{"preset": "default", "overrides": {}}'))
+       ) AS code_share"""
 _REVISION_ENTRY_FIELDS = (
     "revision, created_at, drawn_version, "
     "COALESCE((editing_state->>'published')::boolean, true) AS published "
