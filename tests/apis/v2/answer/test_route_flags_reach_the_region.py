@@ -93,15 +93,15 @@ class _Named:
     ("variable", "named", "code"),
     [
         pytest.param("Count_Person_Urban", 0, "observations_withdrawn", id="before the run"),
-        pytest.param("Count_Person_Urban", 1, "withdrawal_check_failed", id="during the run"),
+        pytest.param("Count_Person_Urban", 1, "observations_withdrawn", id="during the run"),
         pytest.param("Count_Person", 0, None, id="another variable"),
     ],
 )
 def test_an_answer_of_many_series_states_no_count_read_from_a_named_row(
     monkeypatch: pytest.MonkeyPatch, variable: str, named: int, code: str | None
 ) -> None:
-    """An answer that shows no preview reads one where a row of its variable is named, and one
-    whose run began before the row was named is taken as not compared."""
+    """The answer shows no preview. It is judged by what it covers, so a row named while it runs
+    counts as one named before."""
     series = ObservationSeries(
         stat_var=SeriesStatVarRef(ref="Count_Person_Urban"),
         entities=[SeriesEntityRef(role="observationAbout", ref="country/KEN")],
@@ -119,4 +119,4 @@ def test_an_answer_of_many_series_states_no_count_read_from_a_named_row(
     codes = {w["code"] for w in part["warnings"]}
     assert codes & {"observations_withdrawn", "withdrawal_check_failed"} == ({code} - {None})
     assert ("series" in part.get("coverage", {})) is (code is None)
-    assert bool(read) is (code == "observations_withdrawn")
+    assert bool(read) is (code is not None and not named)

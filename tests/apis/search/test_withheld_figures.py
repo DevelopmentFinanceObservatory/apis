@@ -7,11 +7,9 @@ import ast
 import asyncio
 import json
 import re
-import time
 from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Collection, Iterable, Iterator
 from contextlib import suppress
-from dataclasses import replace
 from pathlib import Path
 from typing import Any, TypeAliasType, cast, get_args
 
@@ -37,7 +35,7 @@ from dfo_apis.search.models.response import (
     UnsupportedPart,
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
-from dfo_apis.search.models.spec.observations import SpecObservations, omitted_observations
+from dfo_apis.search.models.spec.observations import SpecObservations
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import DownloadFacts, DownloadLicence
 from dfo_apis.search.models.spec.scope import (
@@ -55,7 +53,6 @@ from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityBindingA
 from dfo_apis.search.models.terms.vocab import (
     DepartureCode,
     NoDataGate,
-    ObservationsOmissionReason,
 )
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.axes.provider_options import basis_conflicts, scope_option
@@ -70,8 +67,7 @@ from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.expand import withheld
 from dfo_apis.v2.answer.projection import project, project_named
 from dfo_data_tools.indexes.code_index.model.scope_conventions import INCLUSIVE_SOURCES
-from dfo_data_tools.platform.runtime.request_deadline import until_deadline
-from search.engine import withheld_fields, withheld_figures, withheld_options
+from search.engine import withheld_fields, withheld_figures, withheld_options, withheld_previews
 from search.engine.app import search_documents
 from search.engine.deps import SearchDeps, search_deps
 from search.engine.envelope import iter_response_specs, now_ms
@@ -120,7 +116,6 @@ from tests.apis.search.test_minted_sources import (
     _extender_release,  # noqa: F401  # fixture
     listing,  # noqa: F401  # fixture
 )
-from tests.apis.search.test_response_cache_concurrency import _make_scope
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
 from tests.apis.v2.answer.test_projection import PANEL
 from tests.fixtures import make_resolver
@@ -544,12 +539,7 @@ def test_a_part_with_its_figures_lists_a_withdrawn_source_without_years() -> Non
     events: list[Event] = [ResponseEvent(response=response), listed]
 
     async def through() -> list[Event]:
-        return [
-            event
-            async for event in withholding(
-                _replay(events), _Reader({row.spec_id}), previews_asked=False
-            )
-        ]
+        return [event async for event in withholding(_replay(events), _Reader({row.spec_id}))]
 
     first, second = asyncio.run(through())
 
@@ -738,12 +728,7 @@ def test_a_stream_whose_later_events_cannot_be_rebuilt_ends_with_done(
     monkeypatch.setattr(withheld_figures, "without_data", fail)
 
     async def through() -> list[Event]:
-        return [
-            event
-            async for event in withholding(
-                _replay(events), _Reader({spec_id}), previews_asked=False
-            )
-        ]
+        return [event async for event in withholding(_replay(events), _Reader({spec_id}))]
 
     sent = asyncio.run(through())
     assert [event.kind for event in sent] == ["response", "done"]
@@ -991,6 +976,15 @@ def _serving(spec: Spec, variable: str | None, preview: SpecObservations | None 
     return spec.model_copy(update={"resolved": resolved.stating_served_variables(served)})
 
 
+def _bound_to(spec: Spec, place: str) -> Spec:
+    """`spec` with `place` bound in its definition, under the id it had."""
+    identity = spec.definition.identity.model_copy(
+        update={"entities": {"observationAbout": [place]}}
+    )
+    definition = spec.definition.model_copy(update={"identity": identity})
+    return spec.model_copy(update={"definition": definition})
+
+
 def _unnamed() -> Spec:
     """A Spec of a variable that no row names."""
     (part,) = _recorded("weo-005").parts
@@ -1021,6 +1015,9 @@ def _beside_its_reading(spec: Spec) -> Part:
     own = _unnamed()
     resolved = own.resolved.model_copy(update={"equivalent_readings": [spec]})
     return _definite(own.model_copy(update={"resolved": resolved}))
+
+
+_NO_POINTS = SpecObservations(series=[], total_obs=0, truncated=False)
 
 
 _PLACES: dict[str, Callable[[Spec], Part]] = {
@@ -1066,44 +1063,38 @@ def test_every_field_that_holds_a_spec_is_one_a_named_row_is_tested_in() -> None
     assert holding == _PLACES.keys()
 
 
-_WHOLE = SpecObservations(series=[], total_obs=0, truncated=False)
+_KENYA, _FRANCE = "country/KEN", "country/FRA"
 
 
 @pytest.mark.parametrize("place", _PLACES)
 @pytest.mark.parametrize(
-    ("variable", "preview", "kept"),
+    ("variable", "bound", "preview", "kept"),
     [
-        pytest.param("sv/named", None, False, id="not-read"),
-        pytest.param(None, None, False, id="unknown-variables"),
-        pytest.param("sv/named", _WHOLE.stating_incomplete(True), False, id="incomplete"),
-        pytest.param("sv/unrelated", None, True, id="another-variable"),
-        pytest.param("sv/named", _WHOLE, True, id="read-whole"),
-        pytest.param(
-            "sv/named",
-            omitted_observations("observations_preview_too_large", "too large"),
-            True,
-            id="left-out-by-a-limit",
-        ),
+        pytest.param("sv/named", _KENYA, None, False, id="same-place"),
+        pytest.param("sv/named", _KENYA, _NO_POINTS, False, id="a-preview-without-the-row"),
+        pytest.param(None, _KENYA, None, False, id="unknown-variables"),
+        pytest.param("sv/named", _FRANCE, None, True, id="another-place"),
+        pytest.param("sv/unrelated", _KENYA, None, True, id="another-variable"),
     ],
 )
-def test_a_spec_shows_figures_beside_a_named_row_only_by_a_preview_without_it(
-    place: str, variable: str | None, preview: SpecObservations | None, kept: bool
+def test_a_spec_that_can_have_a_named_row_shows_no_figure(
+    place: str, variable: str | None, bound: str, preview: SpecObservations | None, kept: bool
 ) -> None:
-    """Wherever a part holds it, computed or restored from the cache, which hands on an answer it
-    does not keep to the requests that wait for it."""
+    """Wherever a part holds it, computed or restored from the cache."""
     (recorded,) = _recorded("weo-005").parts
     assert isinstance(recorded, CandidatesPart)
-    spec = _serving(recorded.candidates.specs[0], variable, preview)
+    spec = _bound_to(_serving(recorded.candidates.specs[0], variable, preview), bound)
     computed = _answer_of(_PLACES[place](spec))
     entry = to_entry(computed)[0]
     restored = from_entry(entry, query=None, extract_skipped=False, start_ms=0, llm_usage=None)
     responses: list[ResolveResponse] = [computed, restored]
-    rows = frozenset({WithheldRows(version_id="cv_other", stat_var="sv/named")})
+    row = WithheldRows(version_id="cv_other", stat_var="sv/named", nodes=frozenset({_KENYA}))
+    rows = frozenset({row})
     for response in responses:
         answer = withhold(response, frozenset(), rows=rows)
 
         assert {key: why.code for key, why in answer.reasons.items()} == (
-            {} if kept else {spec.spec_id: "withdrawal_check_failed"}
+            {} if kept else {spec.spec_id: "observations_withdrawn"}
         )
         assert (answer.shown is response) == kept
         assert withhold(response, frozenset()).shown is response
@@ -1116,114 +1107,35 @@ def test_a_spec_shows_figures_beside_a_named_row_only_by_a_preview_without_it(
             held = shown.resolved
             assert (held.headline, held.stat_vars.member_count) == (None, 0)
             assert held.observations is not None and held.observations.omitted is not None
-            assert held.observations.omitted.reason == "withdrawal_check_failed"
-            # An unread set of withdrawn datasets is another cause, with another text.
-            unread = withhold(response, None, rows=rows).reasons[spec.spec_id]
-            assert unread.code == "withdrawal_check_failed"
-            assert unread.message != held.observations.omitted.message
+            assert held.observations.omitted.reason == "observations_withdrawn"
+            # A withdrawn dataset is another cause, with another text.
+            taken_down = withhold(response, frozenset({spec.spec_id}), rows=rows)
+            assert taken_down.reasons[spec.spec_id].message != held.observations.omitted.message
 
 
-def test_every_omission_reason_says_whether_a_preview_leaves_data_unread() -> None:
-    """A reason added to the vocabulary counts as unread until it is ruled on here and in
-    `SETTLED_OMISSION_REASONS`."""
-    settled = {
-        "observations_no_points",
-        "observations_nothing_to_probe",
-        "observations_preview_too_large",
-        "observations_windowed_scope_unsupported",
-        "observations_withdrawn",
-        "withdrawal_check_failed",
-    }
-    unread = {
-        "observations_bulk_fetch_failed",
-        "observations_clients_unavailable",
-        "observations_converted_scope_unsupported",
-        "observations_no_dispatchable_facet",
-        "observations_no_matching_source",
-        "observations_probe_failed",
-        "observations_timed_out",
-    }
-    reasons = get_args(ObservationsOmissionReason)
-    assert settled | unread == set(reasons)
-    assert {
-        reason for reason in reasons if omitted_observations(reason, "left out").incomplete
-    } == unread
-
-
-@pytest.mark.parametrize("streamed", [False, True], ids=["buffered", "streamed"])
-def test_a_request_that_waits_on_an_identical_one_shows_no_figure_that_one_hides(
-    streamed: bool,
+def test_a_fault_in_the_comparison_costs_the_figures_of_that_part_alone(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The first request's read timed out, so the cache keeps no answer, and hands it to the
-    request that waits. Neither form it is sent in says that the preview is incomplete."""
+    """The part is rebuilt bare by the comparison that failed."""
+
+    def fail() -> None:
+        raise LookupError("no code index")
+
+    monkeypatch.setattr(withheld_previews, "get_index", fail)
     (recorded,) = _recorded("weo-005").parts
     assert isinstance(recorded, CandidatesPart)
-    partial_read = _WHOLE.stating_incomplete(True)
-    spec = _serving(recorded.candidates.specs[0], "sv/named", None if streamed else partial_read)
-    response = _answer_of(_definite(spec))
-    events: list[Event] = [
-        ResponseEvent(response=response),
-        *([ObservationsEvent(spec_id=spec.spec_id, observations=partial_read)] if streamed else []),
-        DoneEvent(
-            elapsed_ms=1,
-            timed_out=True,
-            degraded_leg=False,
-            trace_id="t",
-            telemetry=DoneTelemetry(),
-        ),
-    ]
-    rows = [WithheldRows(version_id="cv_other", stat_var="sv/named")]
+    faulty, sound = (
+        _definite(_serving(recorded.candidates.specs[0], "sv/named")),
+        _definite(_unnamed()),
+    )
+    response = _recorded("weo-005").model_copy(update={"parts": [faulty, sound]})
+    rows = frozenset({WithheldRows(version_id="cv_other", stat_var="sv/named")})
 
-    async def shown(sent: AsyncGenerator[Event]) -> list[Event]:
-        through = withholding(sent, _Reader((), rows=rows), previews_asked=streamed)
-        return [event async for event in through]
+    shown = cast(Resolution, withhold(response, frozenset(), rows=rows).shown).parts
 
-    async def both() -> tuple[list[Event], list[Event]]:
-        cache = ResponseCache()
-        first, second = (_make_scope(cache, trailing=streamed) for _ in range(2))
-        assert await first.lookup_raw("q", reader="r") is None
-        waiting = asyncio.create_task(second.lookup_raw("q", reader="r"))
-        await asyncio.sleep(0)
-        first.note_health(timed_out=True)
-        for event in events:
-            await first.observe(event)
-        handed = await waiting
-        assert handed is not None and second.served_unstored
-        wire = [event.model_dump_json() for event in events]
-        assert not any("incomplete" in event for event in wire)
-        hit = second.hit_events(handed, start_ms=now_ms())
-        return await shown(_replay(events)), await shown(hit)
-
-    for sent in asyncio.run(both()):
-        (answer,) = [event.response for event in sent if isinstance(event, ResponseEvent)]
-        (held,) = [each.resolved for each in iter_response_specs(answer.parts)]
-        assert (held.headline, held.stat_vars.member_count) == (None, 0)
-        assert held.observations is not None and held.observations.omitted is not None
-        assert held.observations.omitted.reason == "withdrawal_check_failed"
-
-
-@pytest.mark.parametrize("streamed", [False, True], ids=["buffered", "streamed"])
-def test_a_candidate_is_compared_by_the_preview_another_part_reads_of_it(streamed: bool) -> None:
-    """A question of two parts can answer one with a dataset that the other has as a candidate."""
-    (recorded,) = _recorded("weo-005").parts
-    assert isinstance(recorded, CandidatesPart)
-    spec = _serving(recorded.candidates.specs[0], "sv/named")
-    read = _serving(spec, "sv/named", _WHOLE)
-    parts = [_definite(spec if streamed else read), _candidates_of(spec)]
-    response = _recorded("weo-005").model_copy(update={"parts": parts})
-    rows = [WithheldRows(version_id="cv_other", stat_var="sv/named")]
-    events: list[Event] = [
-        ResponseEvent(response=response),
-        *([ObservationsEvent(spec_id=spec.spec_id, observations=_WHOLE)] if streamed else []),
-    ]
-
-    async def through() -> list[Event]:
-        reader = _Reader((), rows=rows)
-        return [event async for event in withholding(_replay(events), reader, previews_asked=True)]
-
-    assert [a is b for a, b in zip(asyncio.run(through()), events, strict=True)] == [
-        True for _ in events
-    ]
+    assert [warning.code for warning in shown[0].warnings] == ["withdrawal_check_failed"]
+    assert cast(DefinitePart, shown[0]).spec.resolved.headline is None
+    assert cast(DefinitePart, shown[1]).spec == _unnamed()
 
 
 def test_a_switch_that_moves_a_default_of_another_axis_reads_the_moved_dataset() -> None:
@@ -1380,12 +1292,7 @@ def test_a_fault_in_the_options_is_logged_once_and_warned_of(
     _failing_at(monkeypatch, None, own=part.spec.definition.identity)
 
     async def through() -> list[Event]:
-        return [
-            event
-            async for event in withholding(
-                _replay(events), _Reader(_UNRELATED), previews_asked=False
-            )
-        ]
+        return [event async for event in withholding(_replay(events), _Reader(_UNRELATED))]
 
     sent = asyncio.run(through())
 
@@ -1468,12 +1375,7 @@ def test_a_departure_loses_the_year_of_a_total_whose_dataset_is_withdrawn(
         events: list[Event] = [ResponseEvent(response=response), done]
 
         async def through(events: list[Event] = events) -> list[Event]:
-            return [
-                event
-                async for event in withholding(
-                    _replay(events), _Reader({total}), previews_asked=False
-                )
-            ]
+            return [event async for event in withholding(_replay(events), _Reader({total}))]
 
         answer, end = asyncio.run(through())
         assert isinstance(answer, ResponseEvent) and isinstance(end, DoneEvent)
@@ -1537,9 +1439,7 @@ def test_the_dataset_of_an_option_is_worked_out_once_for_the_answer_and_its_even
             event(part.spec.spec_id),
             event("spec_" + "0" * 32),
         ]
-        return [
-            e async for e in withholding(_replay(events), _Reader(withdrawn), previews_asked=False)
-        ]
+        return [e async for e in withholding(_replay(events), _Reader(withdrawn))]
 
     asyncio.run(sent(set()))
     assert hashed == []
@@ -1695,7 +1595,7 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
     reader = _Reader({spec_id})
 
     async def through() -> list[Event]:
-        return [event async for event in withholding(_replay(events), reader, previews_asked=True)]
+        return [event async for event in withholding(_replay(events), reader)]
 
     sent = asyncio.run(through())
 
@@ -1722,20 +1622,19 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
             assert {(row.years, row.series) for row in rows} <= {(None, None)}
 
 
-class _EarlyTimers(asyncio.SelectorEventLoop):
-    """A loop whose timers fire ahead of time, as uvloop's can, so that a deadline's cancellation
-    comes while the clock is short of the deadline."""
-
-    def call_at(
-        self, when: float, callback: Callable[..., object], *args: Any, context: Any = None
-    ) -> asyncio.TimerHandle:
-        return super().call_at(when - 0.05, callback, *args, context=context)
-
-
-def test_a_stream_whose_preview_has_a_named_row_states_no_figure_in_any_event(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("stat_var", "provider", "kept"),
+    [
+        pytest.param(dac2a.DAC2A_MEMBER, dac2a.FRA, False, id="its-provider"),
+        pytest.param(dac2a.DAC2A_MEMBER, dac2a.DEU, True, id="another-provider"),
+        pytest.param("another", dac2a.FRA, True, id="another-variable"),
+    ],
+)
+def test_a_stream_that_can_have_a_named_row_states_no_figure_in_any_event(
+    monkeypatch: pytest.MonkeyPatch, stat_var: str, provider: str, kept: bool
 ) -> None:
-    """The preview comes last, and the answer before it is withheld as a buffered one is."""
+    """The question is what France gave each recipient, and the named row is of one of them. The
+    answer goes out before the preview is read."""
     dac2a.patched_coverage(monkeypatch, dac2a.HELD)
     graph, sdmx = dac2a.materialise()
     request = dac2a.SCENARIOS["H1"]()
@@ -1748,135 +1647,51 @@ def test_a_stream_whose_preview_has_a_named_row_states_no_figure_in_any_event(
         materialise_sdmx=sdmx,
         stream_slot_options=True,
     )
-    (answered,) = [e for e in events if isinstance(e, ResponseEvent)]
-    (preview,) = [e for e in events if isinstance(e, ObservationsEvent)]
-    series = preview.observations.series[0]
     row = WithheldRows(
         version_id="cv_other",
-        stat_var=series.stat_var.ref,
-        nodes=frozenset(entity.ref for entity in series.entities),
-        first_period=series.points[-1].date,
+        stat_var=stat_var,
+        nodes=frozenset({provider, dac2a.ETH}),
+        first_period="1990",
+        last_period="1990",
     )
 
-    async def through(rows: WithheldRows, *, asked: bool = True) -> tuple[list[Event], int]:
-        """What is sent, and how many events were read when the response went out."""
-        read: list[Event] = []
+    async def through() -> tuple[list[Event], list[str]]:
+        """What is sent, and the events read when the response went out."""
+        read: list[str] = []
 
         async def reading() -> AsyncGenerator[Event]:
             for event in events:
-                read.append(event)
+                read.append(event.kind)
                 yield event
 
-        sent, at_response = [], 0
-        stream = withholding(reading(), _Reader((), rows=[rows]), previews_asked=asked)
-        async for event in stream:
+        sent, at_response = [], []
+        async for event in withholding(reading(), _Reader((), rows=[row])):
             sent.append(event)
             if isinstance(event, ResponseEvent):
-                at_response = len(read)
+                at_response = list(read)
         return sent, at_response
 
-    sent, at_response = asyncio.run(through(row))
+    sent, at_response = asyncio.run(through())
 
-    # The same answer with the preview embedded, as a buffered request gets it.
-    (part,) = answered.response.parts
-    assert isinstance(part, DefinitePart)
-    resolved = part.spec.resolved.model_copy(update={"observations": preview.observations})
-    spec = part.spec.model_copy(update={"resolved": resolved})
-    embedded = answered.response.model_copy(
-        update={"parts": [part.model_copy(update={"spec": spec})]}
-    )
-    (shown,) = [e.response for e in sent if isinstance(e, ResponseEvent)]
-    assert shown == withhold(embedded, frozenset(), rows=frozenset({row})).shown
-    assert [e.kind for e in sent] == [e.kind for e in events]
+    assert at_response[-1] == "response"
+    assert [event.kind for event in sent] == [event.kind for event in events]
+    (preview,) = [event for event in events if isinstance(event, ObservationsEvent)]
+    assert preview.observations.series
+    if kept:
+        assert sent == events
+        return
     asked = {"2019", "2021"}
-    assert _digits(_stated(shown.parts[0])) <= asked
     for event in sent:
         if isinstance(event, SentenceEvent):
             assert _digits("".join(token.text for token in event.sentence_plan)) <= asked
         elif isinstance(event, EntityOptionsEvent | SlotOptionsEvent):
             assert {(o.served_rows, o.member_count) for o in event.options} <= {(None, None)}
+        elif isinstance(event, ResponseEvent):
+            (shown,) = event.response.parts
+            assert "observations_withdrawn" in {warning.code for warning in shown.warnings}
+            assert _digits(_stated(shown)) <= asked
         elif isinstance(event, ObservationsEvent):
             assert (event.observations.series, event.headline) == ([], None)
-
-    # A preview that does not come, for a failed read, an error or the hard deadline, was compared
-    # with nothing, so the answer states no figure. It is sent before the error is raised.
-    before = events[: events.index(preview)]
-    closed: list[bool] = []
-
-    async def cut_short(
-        error: Exception | None, *, named: WithheldRows = row, leaves: bool = False
-    ) -> tuple[list[Event], Exception]:
-        """What is sent of a stream that raises `error`, or never ends, in place of the preview.
-        Half a second in comes the hard deadline, or a reader that `leaves` ahead of it."""
-
-        async def reading() -> AsyncGenerator[Event]:
-            try:
-                for event in before:
-                    yield event
-                if error is not None:
-                    raise error
-                await asyncio.Event().wait()
-            finally:
-                closed.append(True)
-
-        sent: list[Event] = []
-        try:
-            async with (
-                asyncio.timeout(0.5 if leaves else None),
-                until_deadline(time.monotonic() + (60 if leaves else 0.5)),
-            ):
-                async for event in withholding(
-                    reading(), _Reader((), rows=[named]), previews_asked=True
-                ):
-                    sent.append(event)  # noqa: PERF401 (an error keeps what was sent before it)
-        except Exception as raised:
-            return sent, raised
-        raise AssertionError("the stream ended with no error")
-
-    async def ending_with(*last: Event) -> list[Event]:
-        ended = [*before, *last, *(event for event in events if isinstance(event, DoneEvent))]
-        reader = _Reader((), rows=[row])
-        return [event async for event in withholding(_replay(ended), reader, previews_asked=True)]
-
-    *expected, done = asyncio.run(ending_with())
-    assert isinstance(done, DoneEvent)
-    (unchecked,) = [e.response for e in expected if isinstance(e, ResponseEvent)]
-    assert "withdrawal_check_failed" in {w.code for w in unchecked.parts[0].warnings}
-    assert _digits(_stated(unchecked.parts[0])) <= asked
-    fault = RuntimeError("a trailing step failed")
-    assert asyncio.run(cut_short(fault)) == (expected, fault)
-    for loop in (asyncio.SelectorEventLoop, _EarlyTimers):
-        sent, raised = asyncio.run(cut_short(None), loop_factory=loop)
-        assert (sent, type(raised)) == (expected, TimeoutError)
-    timed_out = omitted_observations("observations_timed_out", "ran past its deadline")
-    lost = preview.model_copy(update={"observations": timed_out, "headline": None})
-    *sent, omitted, _ = asyncio.run(ending_with(lost))
-    assert sent == expected
-    assert isinstance(omitted, ObservationsEvent) and omitted.observations.omitted is not None
-    assert omitted.observations.omitted.reason == "withdrawal_check_failed"
-    # An answer that the row cannot touch keeps its figures.
-    sent, _ = asyncio.run(cut_short(fault, named=replace(row, stat_var="another")))
-    assert sent == before
-    # A client that goes away ahead of the deadline ends the stream, and nothing more is made.
-    closed.clear()
-    sent, _ = asyncio.run(cut_short(None, leaves=True))
-    assert not any(isinstance(event, ResponseEvent) for event in sent)
-    assert closed == [True]
-
-    # A response waits for its preview only where that one can have the row.
-    response_first = events.index(answered) + 1
-    assert at_response > response_first
-    for rows, previews in ((replace(row, stat_var="another"), True), (row, False)):
-        sent, at_response = asyncio.run(through(rows, asked=previews))
-        assert at_response == response_first
-        assert [e.kind for e in sent] == [e.kind for e in events]
-        # The request that asked for no preview compares nothing, so its answer has no figures.
-        (shown,) = [e.response for e in sent if isinstance(e, ResponseEvent)]
-        assert (_digits(_stated(shown.parts[0])) <= asked) is not previews
-    # One that does not state its variables waits.
-    cached = type(answered.response).model_validate_json(answered.response.model_dump_json())
-    events[response_first - 1] = ResponseEvent(response=cached)
-    assert asyncio.run(through(replace(row, stat_var="another")))[1] > response_first
 
 
 def test_a_stream_that_names_no_withdrawn_dataset_passes_unchanged(
@@ -1895,9 +1710,7 @@ def test_a_stream_that_names_no_withdrawn_dataset_passes_unchanged(
     ]
 
     async def through() -> list[Event]:
-        return [
-            event async for event in withholding(_replay(events), _Reader(()), previews_asked=False)
-        ]
+        return [event async for event in withholding(_replay(events), _Reader(()))]
 
     assert [a is b for a, b in zip(asyncio.run(through()), events, strict=True)] == [True, True]
 

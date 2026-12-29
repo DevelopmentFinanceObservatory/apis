@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from dfo_apis.search.binding.bind import slot_label
@@ -1990,7 +1991,12 @@ def build_spec(
         .stating_components(composite.components() if composite is not None else ())
         .stating_held_members(stat_vars_with_points(plan) if composite is None else frozenset())
         .stating_served_variables(
-            frozenset(member.ref.ref for member in stat_vars)
+            frozenset(
+                chain(
+                    (member.ref.ref for member in stat_vars),
+                    *(each.members for each in (plan, *member_plans) if each is not None),
+                )
+            )
             if composite is None
             else composite.variables()
         )

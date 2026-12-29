@@ -1,12 +1,15 @@
-"""Which previews show a source row that an operator named (`search.engine.withheld_previews`)."""
+"""Which answers can have a source row that an operator named, and which previews show one
+(`search.engine.withheld_previews`)."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import cast
 
 import pytest
 
+from dfo_apis.search.models.request import ResolveOptions
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
     ObservationSeries,
@@ -15,12 +18,16 @@ from dfo_apis.search.models.spec.observations import (
     SeriesStatVarRef,
     SpecObservations,
 )
-from dfo_apis.search.models.spec.spec import ResolvedSpec
+from dfo_apis.search.models.spec.spec import ResolvedSpec, Spec
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE, DAC1
 from search.engine import withheld_previews
-from search.engine.withheld_previews import serves_one, shows_one
+from search.engine.withheld_previews import can_have_one, serves_one, shows_one
+from tests.apis.search import test_dac2a_destination_populations as dac2a
+from tests.apis.search.support import _place_set_world as world
+from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._place_set_world import Doors, the_spec
 
 _KENYA, _FRANCE = "country/KEN", "country/FRA"
 
@@ -106,3 +113,146 @@ def test_the_preview_of_a_composite_shows_the_rows_of_its_component_tables(
     row = WithheldRows(version_id="cv_a", stat_var="SV", source=source)
 
     assert shows_one(_preview(CRS_INCLUSIVE), [row]) is shown
+
+
+_AFDB, _UGANDA, _GERMANY = "AfricanDevelopmentBank", "country/UGA", "country/DEU"
+_FLOW = ("financingProvider", "financingRecipient")
+_LISTED: Mapping[str, tuple[str, ...]] = {"SV": (), "FLOW": _FLOW}
+
+
+def _spec(entities: Mapping[str, list[str]], served: set[str] | None) -> Spec:
+    identity = SimpleNamespace(entities=entities)
+    return cast(
+        Spec,
+        SimpleNamespace(
+            definition=SimpleNamespace(identity=identity),
+            resolved=SimpleNamespace(served_variables=served),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("variable", "nodes", "entities", "can"),
+    [
+        pytest.param("SV", {_KENYA}, {"observationAbout": [_FRANCE]}, False, id="another-place"),
+        pytest.param("SV", {_KENYA}, {"observationAbout": [f"dcid:{_KENYA}"]}, True, id="place"),
+        pytest.param("SV", {_KENYA}, {"observationAbout": [_FRANCE, _KENYA]}, True, id="a-group"),
+        pytest.param("SV", {_KENYA}, {}, True, id="everywhere"),
+        pytest.param("SV", (), {"observationAbout": [_FRANCE]}, True, id="a-row-of-every-place"),
+        pytest.param(
+            "FLOW", {_AFDB, _KENYA}, {"destination": [_UGANDA]}, False, id="any-provider-to-another"
+        ),
+        pytest.param(
+            "FLOW",
+            {_AFDB, _KENYA},
+            {"origin": [_GERMANY], "destination": [_KENYA]},
+            False,
+            id="another-provider",
+        ),
+        pytest.param(
+            "FLOW", {_AFDB, _KENYA}, {"destination": [_KENYA]}, True, id="any-provider-to-it"
+        ),
+        pytest.param("FLOW", {_AFDB, _KENYA}, {}, True, id="both-roles-open"),
+        pytest.param(
+            "FLOW", {_KENYA}, {"financingProvider": [_KENYA]}, True, id="the-role-by-its-name"
+        ),
+        pytest.param(
+            "FLOW",
+            {_AFDB, _KENYA},
+            {"origin": [_AFDB, _KENYA], "destination": [_UGANDA]},
+            False,
+            id="both-nodes-in-one-role",
+        ),
+        pytest.param(
+            "FLOW", {_KENYA}, {"observationAbout": [_FRANCE]}, True, id="a-role-it-does-not-declare"
+        ),
+        pytest.param(
+            "UNLISTED", {_KENYA}, {"observationAbout": [_FRANCE]}, False, id="unlisted-elsewhere"
+        ),
+        pytest.param(
+            "UNLISTED",
+            {_KENYA},
+            {"origin": [_FRANCE], "destination": [_UGANDA]},
+            True,
+            id="unlisted-with-unknown-roles",
+        ),
+    ],
+)
+def test_an_answer_can_have_a_row_that_its_definition_leaves_room_for(
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+    nodes: set[str],
+    entities: Mapping[str, list[str]],
+    can: bool,
+) -> None:
+    """A row over places the answer cannot serve leaves it alone, and so does one of a variable
+    that it does not serve. An answer that does not state its variables is judged by places."""
+    listed = {
+        dcid: SimpleNamespace(observation_properties=roles) for dcid, roles in _LISTED.items()
+    }
+    index = SimpleNamespace(statvar_by_dcid=listed.get)
+    monkeypatch.setattr(withheld_previews, "get_index", lambda: index)
+    row = WithheldRows("cv_a", variable, nodes=frozenset(nodes), first_period="1990")
+
+    assert can_have_one(_spec(entities, {f"dcid:{variable}"}), [row]) is can
+    assert can_have_one(_spec(entities, None), [row]) is can
+    assert not can_have_one(_spec(entities, {"OTHER"}), [row])
+
+
+def _of_france_to_every_recipient(monkeypatch: pytest.MonkeyPatch) -> Spec:
+    """A composite, whose component binds the recipients that the definition leaves open."""
+    dac2a.patched_coverage(monkeypatch, dac2a.HELD)
+    graph, sdmx = dac2a.materialise()
+    asked = ResolveOptions(include_observations=True)
+    response = offline_resolve(
+        dac2a.SCENARIOS["H1"]().model_copy(update={"response_options": asked}),
+        graph=dac2a.graph_with_parties(),
+        llm=dac2a.ScriptedLLM(dac2a.VARIABLE),
+        sdmx=dac2a.fake_sdmx(),
+        materialise_graph=graph,
+        materialise_sdmx=sdmx,
+    )
+    return the_spec(response)
+
+
+def _aid(*parties: tuple[str, str]) -> Callable[[pytest.MonkeyPatch], Spec]:
+    entities = [world.ParsedEntity(text=text, role_text=role) for role, text in parties]
+    return lambda monkeypatch: the_spec(Doors(monkeypatch).first_answer(world.AID, *entities))
+
+
+@pytest.mark.parametrize(
+    "answered",
+    [
+        pytest.param(
+            lambda patch: the_spec(Doors(patch).first_answer(world.WDI, "Kenya", "Ghana")),
+            id="places",
+        ),
+        pytest.param(
+            lambda patch: the_spec(Doors(patch).first_answer(world.WDI, "Africa")), id="a-group"
+        ),
+        pytest.param(_aid(("from", "France"), ("to", "Kenya")), id="a-flow"),
+        pytest.param(_aid(("from", "France"), ("to", "Africa")), id="a-flow-to-a-group"),
+        pytest.param(_aid(("to", "Kenya")), id="an-open-provider"),
+        pytest.param(_of_france_to_every_recipient, id="a-composite"),
+    ],
+)
+def test_every_row_an_answer_reads_is_one_its_definition_leaves_room_for(
+    monkeypatch: pytest.MonkeyPatch, answered: Callable[[pytest.MonkeyPatch], Spec]
+) -> None:
+    """The rule reads no data, so it holds only while no read serves a place that the definition
+    does not bind, or a variable that the Spec does not state."""
+    spec = answered(monkeypatch)
+    assert spec.resolved.observations is not None
+    read = [series for series in spec.resolved.observations.series if series.points]
+    assert read
+    for series in read:
+        # The roles the read rows have, for a variable of this world that no code index lists.
+        listed = SimpleNamespace(observation_properties=tuple(e.role for e in series.entities))
+        index = SimpleNamespace(statvar_by_dcid=lambda _, listed=listed: listed)
+        monkeypatch.setattr(withheld_previews, "get_index", lambda index=index: index)
+        nodes = frozenset(entity.ref for entity in series.entities)
+        variable = series.stat_var.ref
+
+        assert can_have_one(spec, [WithheldRows("cv_a", variable, nodes=nodes)]), nodes
+        elsewhere = frozenset(f"{node}/elsewhere" for node in nodes)
+        assert not can_have_one(spec, [WithheldRows("cv_a", variable, nodes=elsewhere)])

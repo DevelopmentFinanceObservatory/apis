@@ -183,8 +183,8 @@ def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig:
     rig.cell.set(deps, request_scope=nullcontext)
     named = asyncio.run(call(app, _base(dataset_id))).json()
     assert rig.describes == [False, False]
-    # The preview it now reads fails in this world, so nothing says what its figures are.
-    assert "withdrawal_check_failed" in {w["code"] for w in named["parts"][0]["warnings"]}
+    # Its variables and places are the row's, whatever becomes of its preview.
+    assert "observations_withdrawn" in {w["code"] for w in named["parts"][0]["warnings"]}
 
 
 def test_with_identity_version_2_off_route_4_answers_a_base_alone(

@@ -425,7 +425,7 @@ class Withdrawn:
 @pytest.mark.parametrize("held", ["dataset", "row", "unchecked"])
 def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its_own(held):
     """The withheld part keeps its status and dataset and warns once, and so does one whose
-    dataset is not withdrawn and previews a row that is. With no set of withdrawn datasets every
+    dataset is not withdrawn and can have a row that is. With no set of withdrawn datasets every
     part is withheld."""
     known = held != "unchecked"
     response, first, second = _two_definite_parts()
