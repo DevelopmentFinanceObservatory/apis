@@ -37,6 +37,7 @@ from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.migrate import migration_manifest, verify_compatible
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.stores.database.v2_versions import get_version, insert_version, insert_withdrawal
+from dfo_apis.v2.component_render import LegacyFrames
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.assembler.core.ports import (
     DraftNotFound,
@@ -462,6 +463,165 @@ def test_a_later_share_on_a_frame_that_is_gone_waits_until_its_drawing_is_checke
         _expire(store, version)
         (later,) = _map(presentation, store, copies).outcomes
         assert (later.old_id, later.result) == ("snapOneA", "mapped")
+
+
+_LOST = "cv_" + "9" * 32
+
+
+def _v1_frame(store, version, *, days, tier="working", dataset=_DATASET, facts=True):
+    """V1's record of a frame with no `/v2` version, whose file it stored `days` ago. Without
+    `facts`, the record is one that a read refuses."""
+    digest = "sha256:" + "e" * 64
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+            "schema_version, immutable_body, recorded_at, input_content_versions) "
+            "VALUES (%s, 'spec', %s, 1, '{}', now(), %s)",
+            (dataset, version, [] if facts else None),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, 1)",
+            (digest,),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_location (artifact_digest, tier, bucket, object_name, "
+            "stored_at) VALUES (%s, %s, 'bucket', %s, now() - %s * interval '1 day')",
+            (digest, tier, digest, days),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, artifact_digest, "
+            "rendering_key, rendering, media_type) VALUES (%s, %s, %s, %s, %s, 'application/x')",
+            (dataset, version, digest, "sha256:" + "f" * 64, {"format": "frame"}),
+        )
+
+
+def _served_since(presentation, share, version, *, card_revision=1):
+    """The live share's slot has refreshed onto `version`."""
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version, freshness, checked_at) "
+            "VALUES (%s, 1, %s, %s, %s, %s, 'current', now())",
+            (share, _CARD, card_revision, _DATASET, version),
+        )
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database", "saved_card_reader")
+@pg
+@pytest.mark.parametrize("place", ["card_revision", "share_revision", "refreshed_from"])
+def test_a_frame_v1_deleted_holds_back_no_id_that_moved_on_from_it(
+    presentation, store, copies, tmp_path, place
+):
+    share = "liveOneA"
+    _v1_frame(store, _LOST, days=31)
+    head = 1 if place == "refreshed_from" else 2
+    _card_revision(presentation, 1, _LOST)
+    if place == "refreshed_from":
+        _share(presentation, share, mode="live", version=_LOST)
+        _served_since(presentation, share, _OTHER)
+    else:
+        _card_revision(presentation, 2, _OTHER)
+        if place == "share_revision":
+            _share(presentation, share, mode="live", version=_LOST)
+        _share(
+            presentation,
+            share,
+            mode="live",
+            revision=2 if place == "share_revision" else 1,
+            card_revision=2,
+            version=_OTHER,
+        )
+    planned = _map(presentation, store, copies, dry_run=True)
+    result = _map(presentation, store, copies)
+    assert result.outcomes == planned.outcomes
+    found = {o.old_id: (o.result, o.code) for o in result.outcomes}
+    assert found[share] == ("mapped", None)
+    # The card itself still shows the lost frame where only the share has moved on.
+    assert found[_CARD] == (("deferred", "frame_unmapped") if head == 1 else ("mapped", None))
+
+    again = _map(presentation, store, copies)
+    assert (again.mapped, again.deferred) == (0, 0)
+
+    class Deleted(SavedFrames):
+        """V1's reader, which has no frame `_LOST`."""
+
+        def rows(self, component, frame):
+            if frame.content_version == _LOST:
+                return LegacyFrames(store=FakeFrameStore(), presentation=presentation).rows(
+                    component, frame
+                )
+            return super().rows(component, frame)
+
+    _, rig = _writer_client(store, presentation, tmp_path)
+    client = TestClient(
+        build_v2_app(
+            [RouteGroup.COMPONENTS],
+            datasets=rig.runtime,
+            component_store=presentation,
+            legacy_frames=Deleted(),
+        )
+    )
+    page = client.get(f"/v2/components/{share}?expand=items")
+    assert page.status_code == 200, page.text
+    (item,) = page.json()["items"]
+    assert saved_frame_read(item["payload"]["rows"]) == (float(head), _OTHER)
+    if place == "share_revision":
+        earlier = client.get(f"/v2/components/{share}?revision=1&expand=items")
+        assert earlier.status_code == 200, earlier.text
+        assert [problem["code"] for problem in earlier.json()["problems"]] == ["version_expired"]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("why", ["readable", "pinned", "revoked", "without_facts", "unrecorded"])
+def test_an_earlier_revision_on_a_frame_that_may_still_map_defers_its_card(
+    presentation, store, copies, why
+):
+    if why != "unrecorded":
+        _v1_frame(
+            store,
+            _LOST,
+            days=29 if why == "readable" else 31,
+            tier="pinned" if why == "pinned" else "working",
+            facts=why != "without_facts",
+        )
+    if why == "revoked":
+        with store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+                "revoked_at) VALUES (%s, %s, 'withdrawn', now())",
+                (_DATASET, _LOST),
+            )
+    _card_revision(presentation, 1, _LOST)
+    _card_revision(presentation, 2, _OTHER)
+    (outcome,) = _map(presentation, store, copies).outcomes
+    assert (outcome.result, outcome.code) == ("deferred", "frame_unmapped")
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("shown", ["snapshot", "live", "refreshed_onto"])
+def test_a_share_that_shows_a_frame_v1_deleted_stays_on_v1_and_stores_nothing(
+    presentation, store, copies, shown
+):
+    _v1_frame(store, _LOST, days=31)
+    _card_revision(presentation, 1, _OTHER if shown == "refreshed_onto" else _LOST)
+    _share(
+        presentation,
+        "shareOne",
+        mode="snapshot" if shown == "snapshot" else "live",
+        version=_OTHER if shown == "refreshed_onto" else _LOST,
+    )
+    if shown == "refreshed_onto":
+        _served_since(presentation, "shareOne", _LOST)
+    outcomes = {o.old_id: (o.result, o.code) for o in _map(presentation, store, copies).outcomes}
+    assert outcomes["shareOne"] == ("deferred", "frame_unmapped")
+    assert mapping.mapped_component_id(presentation, "shareOne") is None
+    if shown != "refreshed_onto":
+        assert _states(presentation) == []
 
 
 _NAMED = {"widgets": [{"id": "c1", "kind": "bar", "turn": 1, "slot": 0}]}

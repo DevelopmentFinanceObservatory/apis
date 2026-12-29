@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.datasets.render.renditions import servable_frame_location
 from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.presentation.components.mapped_card import (
     CARD_KINDS,
@@ -43,9 +44,15 @@ from dfo_apis.presentation.store.revisions import read_revision_under
 from dfo_apis.presentation.store.v2_components import Owner, Row
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.connection import default_is_broken
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.dataset_records.snapshot import (
+    NO_FACTS,
+    LiveSnapshotReader,
+    VersionFactsMissing,
+)
 from dfo_data_tools.assembler.core.ports import FrameRef, RevisionRecord
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import failure_text, key_digest
@@ -79,8 +86,8 @@ def mapping_enabled() -> bool:
 
 type Undrawn = Literal["no_figures", "frame_gone"]
 """Why a mapped card has no rows or no intent on `/v2`: a note or source card draws none
-(`no_figures`), and a card with a frame that expired or was withdrawn has no rows there and gets
-no intent, since its drawing on that frame cannot be compared (`frame_gone`). The website keeps
+(`no_figures`), and a card with a frame that expired, was withdrawn or was deleted by v1 has no rows
+there and gets no intent, since its drawing on that frame cannot be compared (`frame_gone`). The website keeps
 a link that shows one on its v1 page."""
 
 type Reading = Literal["stored"] | LayoutCode
@@ -320,7 +327,8 @@ def map_components(
     `stop_at`.
 
     Each revision commits through the recoverable writer. A missing equivalent
-    frame leaves the old id on its v1 reader. A withdrawn or expired frame is recorded
+    frame leaves the old id on its v1 reader, unless only an earlier revision is on it, or a live
+    share has moved on from it, and v1 has deleted its rows. A withdrawn or expired frame is recorded
     without a hold, so a page that shows one still maps. Search and conversation shares
     stay on that reader because they have no page representation. An id that fails
     is logged and deferred. An error that looks like a store outage raises when a store also
@@ -612,7 +620,10 @@ class _Mapper:
     def card(self, old_id: str, *, through: int | None = None) -> tuple[str, int]:
         """Map the card and return its id with the revision a page can pin.
 
-        That is `through`, or the last mapped revision of a card withdrawn before it.
+        That is `through`, or the last mapped revision of a card withdrawn before it. The head of
+        a card mapped under its own id needs a `/v2` version. An earlier revision, and one that a
+        share pins, can be on a frame that is gone (`kept_version`): the share's caller checks the
+        frame that the share shows.
         """
         source = self.source(old_id, kind="component")
         target = through if through is not None else source.head
@@ -620,7 +631,9 @@ class _Mapper:
             revision = min(target, source.mapped_revision + 1)
             if source.mapped_revision >= revision:
                 revision = source.mapped_revision
-            self.card_revision(source, old_id, revision)
+            self.card_revision(
+                source, old_id, revision, shown=through is None and revision == target
+            )
             updated = self.source(old_id, kind="component")
             if updated == source:
                 raise MappingDeferred(
@@ -660,7 +673,9 @@ class _Mapper:
             revision = min(source.head, source.mapped_revision + 1)
             row, slots = self.read_share_revision(old_id, revision)
             live = row["mode"] == "live" and revision == source.head and source.deleted_at is None
-            items, saved_items, versions = self.page_items(source, slots, live=live)
+            items, saved_items, versions = self.page_items(
+                source, slots, live=live, shown=revision == source.head
+            )
             state: dict[str, object] = {
                 "kind": "page",
                 "items": [item.id for item in items],
@@ -755,11 +770,17 @@ class _Mapper:
             )
 
     def page_items(
-        self, source: _Source, slots: Sequence[Row], *, live: bool
+        self, source: _Source, slots: Sequence[Row], *, live: bool, shown: bool
     ) -> tuple[tuple[PageItem, ...], tuple[PageItem, ...], set[str]]:
         items = []
         saved_items = []
         versions = set()
+        if shown and source.deleted_at is None:
+            # Only an earlier revision can be on a frame that is gone. The head is refused here,
+            # before any of its cards is stored.
+            for slot in slots:
+                if drawn := (_frame(slot, prefix="served_") if live else None) or _frame(slot):
+                    self.resolve(drawn)
         # Every drawing is checked before the first live slot is stored, so a page that stays on
         # v1 leaves none behind.
         for slot in slots:
@@ -780,14 +801,17 @@ class _Mapper:
             if source.deleted_at is not None:
                 continue
             record, kind = self.saved_card(card_id, card_revision)
-            if saved:
-                version = self.resolve(saved)
+            if saved and (version := self.kept_version(saved)):
                 versions.add(version.version_id)
                 compared = self.selection(record, kind, [(saved, version)]) is not None
                 own = _own_frame(record)
                 if (
                     not compared
-                    and (own is None or self.resolve(own).version_id != version.version_id)
+                    and (
+                        own is None
+                        or (made_on := self.kept_version(own)) is None
+                        or made_on.version_id != version.version_id
+                    )
                     and self.draws_unchecked(item_id, item_revision, saved)
                 ):
                     raise MappingDeferred(
@@ -979,11 +1003,14 @@ class _Mapper:
             )
         return [frame for row in rows if (frame := _frame(row))]
 
-    def drawn_on(self, frames: Iterable[Frame]) -> list[tuple[Frame, v2_versions.Version]]:
-        """Each frame with its version. Two names of one version count once, under the first."""
+    def drawn_on(self, frames: Iterable[Frame]) -> list[tuple[Frame, v2_versions.Version]] | None:
+        """Each frame with its version, or `None` when one is gone (`kept_version`). Two names of
+        one version count once, under the first."""
         found: dict[str, tuple[Frame, v2_versions.Version]] = {}
         for frame in dict.fromkeys(frames):
-            version = self.resolve(frame)
+            version = self.kept_version(frame)
+            if version is None:
+                return None
             found.setdefault(version.version_id, (frame, version))
         return list(found.values())
 
@@ -991,11 +1018,11 @@ class _Mapper:
         self,
         record: RevisionRecord,
         kind: str,
-        drawn_on: Sequence[tuple[Frame, v2_versions.Version]],
+        drawn_on: Sequence[tuple[Frame, v2_versions.Version]] | None,
     ) -> dict[str, object] | None:
         """The card's intent, once `/v2` draws it as v1 does on every one of its frames, or
         `None` for a kind that draws no rows and for a card with a frame that can no longer be
-        kept, whose drawing there cannot be compared.
+        kept, whose drawing there cannot be compared (`drawn_on` is `None` when v1 deleted it).
 
         Raises:
             MappingDeferred: `/v2` draws the card differently on a frame.
@@ -1003,6 +1030,8 @@ class _Mapper:
         if kind not in INTENT_FIELDS:
             return None
         intent = mapped_intent(kind, record.stored_intent)
+        if drawn_on is None:
+            return None
         versions = {version.version_id for _, version in drawn_on}
         if self.available(versions) != versions:
             return None
@@ -1145,12 +1174,17 @@ class _Mapper:
                 undrawn.add("frame_gone")
                 continue
             stored = self.stored_drawing(alias, alias_kind, card_id, revision)
-            version_id = self.resolve(frame).version_id
+            if (version := self.kept_version(frame)) is None:
+                undrawn.add("frame_gone")
+                continue
+            version_id = version.version_id
             versions = {version_id}
             if stored is None and alias_kind == "component":
                 # A dry run has no stored revision, whose intent needs every frame of the card.
                 frames = self.drawn_on(self.card_frames(record))
-                versions.update(version.version_id for _, version in frames)
+                if frames is None:
+                    undrawn.add("frame_gone")
+                versions.update(version.version_id for _, version in frames or ())
             elif stored is not None and alias_kind == "slot" and stored["drawn_on"]:
                 version_id = cast(str, stored["drawn_on"])
                 versions = {version_id}
@@ -1197,11 +1231,15 @@ class _Mapper:
         *,
         frame: Frame | None = None,
         revision: int | None = None,
+        shown: bool = True,
     ) -> None:
+        """Store the card revision. One that is not `shown` and whose own frame is gone is stored
+        without a source or an intent, and a read of it answers `version_expired`."""
         record, kind = self.saved_card(card_id, card_revision)
         stored = record.stored_intent
         frame = frame or _own_frame(record)
-        resolved = self.resolve(frame) if frame else None
+        resolve = self.resolve if shown else self.kept_version
+        resolved = resolve(frame) if frame else None
         unavailable = resolved is not None and not self.available({resolved.version_id})
         live = source.kind == "slot"
         intent = None
@@ -1296,6 +1334,30 @@ class _Mapper:
         raise MappingDeferred(
             "frame_unmapped", f"no equivalent v2 frame for {spec_id}/{version_id}"
         )
+
+    def kept_version(self, frame: Frame) -> v2_versions.Version | None:
+        """The frame's `/v2` version, or `None` when it has none and v1 has deleted its rows, so
+        that nothing can make one.
+
+        Raises:
+            MappingDeferred: It has no version, and v1 can read its rows, revoked it, or has no
+                complete record of it.
+        """
+        try:
+            return self.resolve(frame)
+        except MappingDeferred:
+            reader = LiveSnapshotReader(store=self.datasets, facts_stamp=NO_FACTS)
+            try:
+                state = reader.read_version_state(*frame)
+            except VersionFactsMissing:
+                state = None
+            if (
+                state is None
+                or state.revocation is not None
+                or servable_frame_location(state.locations, now=utc_now()) is not None
+            ):
+                raise
+            return None
 
     def commit(
         self,
