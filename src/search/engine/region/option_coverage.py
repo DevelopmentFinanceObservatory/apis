@@ -137,6 +137,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
 )
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role, SeriesSelection
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.kernels.year_masks import year_bits
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.indexes.statvar_members.member_groups import (
@@ -166,7 +167,6 @@ from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
     TotalsCut,
-    mask_bits,
     retain,
     retained_with_facets,
 )
@@ -501,23 +501,30 @@ class RoleServedFilter:
                 horizon=self.coverage.horizon,
                 converted=conversion is not None,
             )
-            for at, (sv, recipient, donor) in enumerate(found.keys()):
-                kept = found.variables[sv]
-                years = mask_bits(retained.masks[at].tolist())
+            converts = {
+                sv: counted_exact(
+                    not self.facets_pinned,
+                    conversion,
+                    units=(
+                        found_facet.unit if (found_facet := metadata.get(f)) else None
+                        for f in kept.facet_ids
+                    ),
+                )
+                for sv, kept in found.variables.items()
+            }
+            for (sv, recipient, donor), years, exact in zip(
+                found.keys(),
+                year_bits(retained.masks),
+                retained.group_exact.tolist(),
+                strict=True,
+            ):
                 if not years:
                     continue
                 served.setdefault(sv, {})[(sv, f"{recipient}|{donor}")] = SeriesRows(
                     rows=years.bit_count(),
-                    exact=counted_exact(
-                        bool(retained.group_exact[at]) and not self.facets_pinned,
-                        conversion,
-                        units=(
-                            found_facet.unit if (found_facet := metadata.get(f)) else None
-                            for f in kept.facet_ids
-                        ),
-                    ),
+                    exact=exact and converts[sv],
                     years=years,
-                    bulk_facets=kept.facet_ids if self.bulk_read else frozenset(),
+                    bulk_facets=(found.variables[sv].facet_ids if self.bulk_read else frozenset()),
                 )
         return served
 
