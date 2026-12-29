@@ -18,7 +18,7 @@ on:
     # and reports no checks at all, which reads as "not yet run" rather than as
     # a failure. Adding a prefix here is part of adopting it for a branch that
     # anything can stack on.
-    branches: [dev, v2, main, "codex/**", "feat/**", "fix/**", "perf/**", "refactor/**", "test/**", "eval/**", "docs/**", "build/**", "ci/**", "chore/**"]
+    branches: [dev, v2, v2-both, main, "codex/**", "feat/**", "fix/**", "perf/**", "refactor/**", "test/**", "eval/**", "docs/**", "build/**", "ci/**", "chore/**"]
     # `edited` is deliberately absent, and a stacked PR pays for it: when its
     # base is retargeted (GitHub does this automatically when the PR it was
     # stacked on merges and its branch is deleted) the only activity emitted is
@@ -336,7 +336,7 @@ jobs:
       - name: Compare all eligible answers without cloud credentials
         if: vars.SEARCH_BANK_SHA256 != ''
         env:
-          CHECK_MEMO: ${{ github.base_ref == 'v2' || github.ref == 'refs/heads/v2' }}
+          CHECK_MEMO: ${{ github.base_ref == 'v2' || github.base_ref == 'v2-both' || github.ref == 'refs/heads/v2' }}
         run: |
           replay_bank() {
             env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" DFO_V2_ANSWER_MEMO="$1" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank"
