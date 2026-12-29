@@ -17,7 +17,6 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.projection import project
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from search.engine.app import search_documents
 from search.engine.deps import search_deps
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_place_scope_default import (
@@ -175,7 +174,6 @@ def test_a_part_that_lost_a_member_to_a_fallback_is_partial_and_not_kept(
     deps = search_deps(
         resolver=make_resolver(clients["graph"]),
         llm=FixedBindLLM(),
-        documents=search_documents(),
         generation=FakeGeneration(token="t"),
         **clients,
     )

@@ -5,7 +5,6 @@ from typing import Literal, Self
 from pydantic import Field, PrivateAttr
 
 from dfo_apis.search.models.terms.base import StrictModel
-from dfo_apis.search.models.terms.dataset_ref import DatasetRef
 from dfo_apis.search.models.terms.vocab import EntryPath
 from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
 
@@ -57,7 +56,7 @@ class Warning(StrictModel):
     )
     severity: WarningSeverity = Field(description="the severity level")
     message: str = Field(description="human-readable explanation of the warning")
-    spec_id: DatasetRef | None = Field(
+    spec_id: str | None = Field(
         default=None,
         description=(
             "the spec_id this warning attaches to, when it concerns one returned "

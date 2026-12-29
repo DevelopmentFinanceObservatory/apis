@@ -42,7 +42,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.withheld_options import Picks
@@ -112,7 +111,6 @@ def _app(store: StoredDatasets, graph: FakeGraph, llm: FailingLLM) -> Any:
             resolver=make_resolver(graph),
             llm=llm,
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            documents=search_documents(),
             materialise_graph=member_walk_reader(graph),
             skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
         ),

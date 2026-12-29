@@ -60,7 +60,7 @@ from dfo_apis.search.models.spec.observations import SpecObservations, omitted_o
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
 from dfo_apis.search.models.spec.spec import ResolvedSpec, Spec
-from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.spec.trace import ResolutionTrace
 from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
@@ -672,7 +672,7 @@ def withhold_options(
             names = content.names()
         except Exception as exc:
             log_failure(exc, "options_without_figures", options=len(options))
-        spec_id = dataset_id or (unrecorded_spec_id(content.identity) if names else None)
+        spec_id = dataset_id or (identity_spec_id(content.identity) if names else None)
         reason = (
             WITHDRAWAL_CHECK_FAILED
             if withdrawn is None

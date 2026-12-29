@@ -38,8 +38,6 @@ from search.engine.codes import SHARED_PLATFORM_CODES as _SEARCH_SHARED_PLATFORM
 _SURFACES = all_surfaces()
 _REGISTRY = merge_catalogues(PLATFORM_CODE_CATALOGUE, *(s.codes for s in _SURFACES))
 _SURFACE_IDS = [s.name for s in _SURFACES]
-_ROUTED_SURFACES = [surface for surface in _SURFACES if surface.router.routes]
-assert {surface.name for surface in _ROUTED_SURFACES} >= {"datasets", "presentation"}
 
 # Codes each surface declares that it emits from the shared platform catalogue.
 _DECLARED_SHARED_PLATFORM_CODES: dict[str, frozenset[str]] = {
@@ -161,29 +159,12 @@ def test_routing_404_conforms_for_its_own_surface(client: TestClient, surface: S
     _assert_conforming_problem_body(resp, surface=surface)
 
 
-def _route_missing_delete(surface: Surface) -> tuple[str, set[str]]:
-    """Return a concrete path and its allowed methods for a 405 probe."""
-    for route in sorted(surface.router.routes, key=lambda route: "{" in route.path):
-        methods = getattr(route, "methods", None)
-        path = getattr(route, "path", None)
-        if not methods or path is None:
-            continue
-        if "DELETE" not in methods:
-            return path.replace("{share_id}", "test1234"), set(methods)
-    pytest.fail(
-        f"surface {surface.name!r} has no real route usable for a 405 probe with DELETE disabled"
-    )
-
-
-@pytest.mark.parametrize("surface", _ROUTED_SURFACES, ids=lambda surface: surface.name)
-def test_routing_405_conforms_for_its_own_surface(client: TestClient, surface: Surface):
+@pytest.mark.parametrize("surface", _SURFACES, ids=_SURFACE_IDS)
+def test_routing_405_conforms_for_its_own_surface(probe_client: TestClient, surface: Surface):
     """The 405 `Allow` header matches the selected route's methods."""
-    path, allowed_methods = _route_missing_delete(surface)
-    resp = client.delete(path)
+    resp = probe_client.delete(_probe_path(surface, "validation"))
     assert resp.status_code == 405
-    assert "allow" in resp.headers
-    # Starlette preserves set iteration order, so compare methods as a set.
-    assert {m.strip() for m in resp.headers["allow"].split(",")} == allowed_methods
+    assert resp.headers["allow"] == "GET"
     _assert_conforming_problem_body(resp, surface=surface)
 
 

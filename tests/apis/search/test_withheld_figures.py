@@ -63,7 +63,6 @@ from dfo_apis.v2.answer.expand import withheld
 from dfo_apis.v2.answer.projection import project, project_named
 from dfo_data_tools.indexes.code_index.model.scope_conventions import INCLUSIVE_SOURCES
 from search.engine import withheld_fields, withheld_figures, withheld_options
-from search.engine.app import search_documents
 from search.engine.deps import SearchDeps, search_deps
 from search.engine.envelope import iter_response_specs, now_ms
 from search.engine.events import (
@@ -1488,7 +1487,6 @@ def two_part_deps(monkeypatch: pytest.MonkeyPatch, reader: _Reader) -> SearchDep
         resolver=make_resolver(graph),
         llm=dac2a.ScriptedLLM(dac2a.VARIABLE),
         sdmx=dac2a.fake_sdmx(held),
-        documents=search_documents(),
         response_cache=ResponseCache(),
         withdrawn_datasets=reader,
     )

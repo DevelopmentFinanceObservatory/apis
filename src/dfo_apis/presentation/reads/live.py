@@ -1,7 +1,7 @@
 """Build the live `FrameStore` shared by the components, frames and shares doors, with the
 snapshot, recipe and description readers it reads through. Its pins spend from the limit
 ledger the door passes (`dfo_apis.datasets.admission.retention_admission`). Beside it comes a store over the
-same readers whose pins spend nothing, which the share import pins through. Both stores have
+same readers whose pins spend nothing, which maintenance pins through. Both stores have
 the keeping deps (`dfo_apis.datasets.serving.builds.keeping`), on the same dataset store and the
 artefact store's buckets: with `DFO_V2_KEEPING` on they keep a v2 version they pin, and once any
 v2 version exists they load a v2 version and release its `hold` row with the setting on or off. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
@@ -47,7 +47,7 @@ __all__ = ["LiveFrames", "build_live_frame_store"]
 class LiveFrames:
     """A live frame store, the graph client to close at teardown, and the readers over the
     datasets pool the frame store was built on. `unmetered_frame_store` pins over the same
-    readers and spends no limit or budget, for the share import; it reads no graph.
+    readers and spends no limit or budget, for maintenance; it reads no graph.
     `keeping` is what the frame stores keep v2 versions through, which the slot pass keeps
     through too."""
 

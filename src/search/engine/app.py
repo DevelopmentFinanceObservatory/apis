@@ -46,7 +46,6 @@ import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
 from dfo_apis.search.families.dataset_content import withdrawn_names
 from dfo_apis.search.families.values.walked_members import prepare_index_views
-from dfo_apis.search.models.capability_schema import schema_payload
 from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveOptions,
@@ -88,8 +87,7 @@ from dfo_data_tools.indexes.binding.release import (
     bound_release,
     bound_served_release,
 )
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index_read
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import (
     Admission,
 )
@@ -138,7 +136,6 @@ from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
-from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 from dfo_data_tools.release.serving.service import (
     Release,
@@ -147,20 +144,14 @@ from dfo_data_tools.release.serving.service import (
     release_release_service,
 )
 from search.catalogue.service import search_catalogue_service
-from search.engine.capabilities import build_capabilities
 from search.engine.codes import SEARCH_CODE_CATALOGUE
 from search.engine.core import (
     resolve_async,
-)
-from search.engine.definition_rows import (
-    DefinitionWriter,
-    definition_rows_enabled,
 )
 from search.engine.deps import (
     SEARCH_DEPS_SLOT,
     SearchDeps,
     SearchDepsCell,
-    SearchDocuments,
     pipeline_deps,
     refresh_generation,
     search_deps,
@@ -172,7 +163,6 @@ from search.engine.options.options_response_cache import (
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.resolve_trace import drain_resolve_traces
-from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
 from search.engine.withheld_figures import WithdrawnReader
 
@@ -198,20 +188,6 @@ def classify_search_exception(exc: BaseException) -> ProblemSpec | None:
             headers={"Retry-After": "1"},
         )
     return classify_refusal(exc)
-
-
-def search_documents() -> SearchDocuments:
-    """Freeze the public schema, and the capability document of the index `get_index()` returns. Build
-    errors propagate."""
-
-    @per_index_read
-    def capabilities(index: CodeIndex) -> FrozenJSON:
-        return freeze_public_json(build_capabilities(index).model_dump(mode="json"), max_age=300)
-
-    capabilities(get_index())
-    return SearchDocuments(
-        schema=freeze_public_json(schema_payload(), max_age=300), capabilities=capabilities
-    )
 
 
 def _logged(message: str, release: Callable[..., object], *args: object) -> None:
@@ -266,27 +242,6 @@ def _build_response_cache(
     return cache
 
 
-def _build_part_memo(registrations: ExitStack, generation: GenerationProvider) -> PartMemo:
-    memo = PartMemo()
-    logger.info(
-        "PartMemo built (enabled=%s max_bytes=%d max_entry_bytes=%d)",
-        settings().response_cache_enabled,
-        settings().response_cache_memo_max_bytes,
-        settings().response_cache_memo_max_entry_bytes,
-    )
-    # Refresh calls stats and clear from its thread. `stats` takes the memo's lock. Clear
-    # runs on this loop.
-    loop = asyncio.get_running_loop()
-
-    def _clear() -> None:
-        loop.call_soon_threadsafe(memo.clear)
-
-    _register(
-        registrations, generation, "search.response_cache_memo", stats=memo.stats, clear=_clear
-    )
-    return memo
-
-
 async def _build_resolver() -> SharedResolver:
     """Keep the loop free for startup I/O and release a late result on cancellation."""
     task = asyncio.create_task(asyncio.to_thread(acquire_shared))
@@ -300,20 +255,6 @@ async def _build_resolver() -> SharedResolver:
 
         task.add_done_callback(discard)
         raise
-
-
-def _definition_rows(owned: AsyncExitStack) -> DefinitionWriter | None:
-    """The writer of answers' definition rows while `DFO_V2_DEFINITION_ROWS` is on, closed with
-    `owned`. Independent of the answer memo: the memo is a saving, and `/v2` route 8 reads
-    the rows."""
-    if not definition_rows_enabled():
-        return None
-    from dfo_apis.stores.database.definition_rows import DefinitionRows
-    from dfo_apis.stores.specs.identity import canonical_row
-
-    writer = DefinitionRows(canonical=canonical_row)
-    owned.push_async_callback(writer.aclose)
-    return writer
 
 
 def _withdrawn_datasets(owned: AsyncExitStack) -> WithdrawnReader | None:
@@ -338,7 +279,6 @@ async def _open_search_deps(
     owned: AsyncExitStack,
     registrations: ExitStack,
     *,
-    documents: SearchDocuments,
     graph: EngineGraphClient | None,
     resolver: EntityResolver | None,
     admission: Admission | None,
@@ -349,7 +289,6 @@ async def _open_search_deps(
     rate_cache: RateTableCache | None,
     skills_index: SharedSkillsIndex | None,
     response_cache: ResponseCache | None,
-    part_memo: PartMemo | None,
     options_response_cache: OptionsResponseCache | None,
     population_memo: OptionsPopulationMemo | None,
     place_options_pool: PlaceOptionsPool | None,
@@ -363,7 +302,7 @@ async def _open_search_deps(
     reverse registration order. Exit generation registrations first so refresh callbacks cannot
     reach closed caches. Injected instances are neither registered nor released.
     """
-    # Read once, first, so the part memo and layer 2 follow one value and a bad one stops startup.
+    # Read first, so a bad value stops startup.
     reduced_layers = reduced_cache_layers()
 
     # The Gemini key check runs beside the rest of startup and is awaited before the app
@@ -500,11 +439,7 @@ async def _open_search_deps(
     else:
         response_cache.reduced_layers = reduced_layers
 
-    definition_rows = _definition_rows(owned)
     withdrawn_datasets = _withdrawn_datasets(owned)
-
-    if part_memo is None and not reduced_layers:
-        part_memo = _build_part_memo(registrations, generation)
 
     if options_response_cache is None:
         options_response_cache = OptionsResponseCache(generation=generation)
@@ -649,7 +584,6 @@ async def _open_search_deps(
         resolver=resolver,
         llm=llm,
         sdmx=sdmx,
-        documents=documents,
         live_graph=live_graph,
         generation=generation,
         admission=admission,
@@ -658,13 +592,11 @@ async def _open_search_deps(
         rate_cache=rate_cache,
         skills_index=skills_index,
         response_cache=response_cache,
-        part_memo=part_memo,
         options_response_cache=options_response_cache,
         population_memo=population_memo,
         place_options_pool=place_options_pool,
         search_catalogue=search_catalogue,
         variable_breadth=variable_breadth,
-        definition_rows=definition_rows,
         withdrawn_datasets=withdrawn_datasets,
     )
 
@@ -901,8 +833,8 @@ async def _run_first_search(
     At `identity_version` 2 the run asks what route 4 of `/v2` asks of a question, under its
     profile. At `spec1` it runs as `/api` does.
 
-    The answer is dropped. The run reads and writes no cached response, part memo or LLM memo
-    (`pipeline_deps`), stores no definition row, and has no caller, so no allowance is spent.
+    The answer is dropped. The run reads and writes no cached response or LLM memo
+    (`pipeline_deps`) and has no caller, so no allowance is spent.
     A failure, or a cancellation raised inside the search, is logged, and the app serves. A
     cancellation of startup itself propagates. The search ends after `_FIRST_SEARCH_TIMEOUT_S`
     or at `deadline`, the startup's, whichever comes first, and none runs past `deadline`."""
@@ -969,7 +901,6 @@ def search_surface(
     rate_cache: RateTableCache | None = None,
     skills_index: SharedSkillsIndex | None = None,
     response_cache: ResponseCache | None = None,
-    part_memo: PartMemo | None = None,
     options_response_cache: OptionsResponseCache | None = None,
     population_memo: OptionsPopulationMemo | None = None,
     place_options_pool: PlaceOptionsPool | None = None,
@@ -1001,10 +932,6 @@ def search_surface(
     _require_jev_key()
     # Fail during construction when an artefact or the graph release is missing or unreadable.
     catalogue, release = _load_catalogue_and_release()
-    # The documents read the code index as they are built, so they are built under the
-    # release a request would bind.
-    with bound_served_release(release):
-        documents = search_documents()
     owns_conversion = conversion_catalogue is None
     conversions = conversion_catalogue or ConversionCatalogueService()
     # The lifespan sets the reader it builds, so each request binds it (`_request_scope`).
@@ -1029,7 +956,6 @@ def search_surface(
                 deps = await _open_search_deps(
                     owned,
                     registrations,
-                    documents=documents,
                     warm_before_ready=warm_before_ready,
                     graph=graph,
                     resolver=resolver,
@@ -1041,7 +967,6 @@ def search_surface(
                     rate_cache=rate_cache,
                     skills_index=skills_index,
                     response_cache=response_cache,
-                    part_memo=part_memo,
                     options_response_cache=options_response_cache,
                     population_memo=population_memo,
                     place_options_pool=place_options_pool,

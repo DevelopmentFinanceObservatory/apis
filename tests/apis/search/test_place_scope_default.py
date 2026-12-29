@@ -29,11 +29,9 @@ from dfo_apis.search.models.parts.warning_codes import (
     PLACE_SCOPE_DEFAULTED,
 )
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
-    ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.response import DefinitePart, ResolveResponse
@@ -69,7 +67,6 @@ from search.engine.region.result import (
     stating_lost_reads,
 )
 from search.engine.region.state import EngineOptions
-from search.engine.response_cache_memo import PartMemo
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -1653,35 +1650,29 @@ def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_ro
 
 
 @pytest.mark.parametrize("fell_back", [False, True])
-@pytest.mark.parametrize("store", ["response", "bundle", "part_memo"])
+@pytest.mark.parametrize("store", ["response", "bundle"])
 def test_no_cache_stores_an_answer_that_lost_a_member_to_a_fallback(
     store: str, fell_back: bool
 ) -> None:
     """A member whose place read timed out and whose one place is a city has no row, so the
-    answer does not name it. A later request can, so the response cache, the event bundle and
-    the part memo keep nothing."""
+    answer does not name it. A later request can, so neither the response cache nor the event
+    bundle keeps anything."""
     city = "wikidataId/Q64"
-    cache = PartMemo() if store == "part_memo" else ResponseCache()
+    cache = ResponseCache()
     request = ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=DETECT_QUERY)]))
-    if store == "part_memo":
-        spec = run(**_two_members(city, fell_back=False)).spec
-        entry = ResubmitIdentityEntry(variable_text=DETECT_QUERY, identity=spec.definition.identity)
-        request = ResolveRequest(input=DatasetResubmitInput(entries=[entry]))
 
     events = offline_events(
         request,
         llm=FixedBindLLM(),
         stream_slot_options=store == "bundle",
-        **{"part_memo" if store == "part_memo" else "response_cache": cache},
+        response_cache=cache,
         **_two_members(city, fell_back=fell_back),
     )
 
     (response,) = (e.response for e in events if isinstance(e, ResponseEvent))
     members = [sv.ref.ref for sv in response.parts[0].spec.resolved.members]
     assert members == ([_U_FEMALE] if fell_back else [_U_FEMALE, _U_OVER65])
-    stats = cache.stats()
-    entries = stats["entries"] if isinstance(stats, dict) else stats.entries
-    assert (not entries) is fell_back
+    assert (not cache.stats().entries) is fell_back
 
 
 async def _menus(resolving: Coroutine[Any, Any, RegionResult], *, streamed: bool) -> list:

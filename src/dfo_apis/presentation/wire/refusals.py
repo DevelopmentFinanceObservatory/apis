@@ -26,7 +26,6 @@ from dfo_data_tools.platform.wire.validation import validation_problem
 
 __all__ = [
     "EXPIRED_FRAME_FIX",
-    "FRAME_UNAVAILABLE_EXEMPLARS",
     "NEWEST_NOT_READY_OUTCOME",
     "NewestNotReady",
     "binding_invalid_spec",
@@ -36,7 +35,6 @@ __all__ = [
     "retry_after_headers",
     "retry_mode",
     "retry_mode_codes",
-    "retry_mode_table",
     "with_retry_mode",
 ]
 
@@ -58,7 +56,6 @@ STATED_MODES: Mapping[str, RetryMode] = MappingProxyType(
         # The create succeeds with every part's version, which a version request gives.
         "version_required": "correct_and_retry",
         "share_id_taken": "do_not_retry",
-        "share_import_not_permitted": "do_not_retry",
         "verify_not_permitted": "do_not_retry",
         # The slot's history lists the frames a read may name, and an expired one never returns.
         "frame_not_served": "do_not_retry",
@@ -96,21 +93,6 @@ def retry_mode(spec: ProblemSpec, *, stored_intent: bool) -> RetryMode:
 def retry_mode_codes() -> frozenset[str]:
     """Every code `retry_mode` states a mode for."""
     return frozenset(STATED_MODES) | frozenset(CODE_RETRY_MODE)
-
-
-def retry_mode_table() -> dict[str, RetryMode]:
-    """`retry_mode`'s answer for every code it names, retryable or not, on a request and on a
-    replayed stored intent, keyed `request|code|retryable` or `stored_intent|code|retryable`,
-    the rule's only inputs. The capability version hashes it, so a change to the rule moves
-    `capability_version`."""
-    return {
-        f"{'stored_intent' if stored_intent else 'request'}|{code}|{retryable}": retry_mode(
-            ProblemSpec(400, code, retryable), stored_intent=stored_intent
-        )
-        for stored_intent in (False, True)
-        for code in sorted(retry_mode_codes())
-        for retryable in (False, True)
-    }
 
 
 def with_retry_mode(spec: ProblemSpec) -> ProblemSpec:
@@ -168,11 +150,6 @@ _LOGGED_REASONS: frozenset[str] = (
 
 # The code and retryability of a bare `spec_id` whose newest version is not ready.
 NEWEST_NOT_READY_OUTCOME: tuple[str, bool] = ("service_unavailable", True)
-
-# One exemplar of every reason, for each door whose routes load or pin a frame.
-FRAME_UNAVAILABLE_EXEMPLARS: tuple[FrameUnavailable, ...] = tuple(
-    FrameUnavailable(reason=reason, detail="exemplar") for reason in FRAME_UNAVAILABLE_OUTCOME
-)
 
 
 # An expired frame aged out of the working tier. A card made on it draws again from current

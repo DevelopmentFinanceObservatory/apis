@@ -1,13 +1,12 @@
 """Description records and publish requests for Dataset tests.
 
 One SQLite-backed store holds version rows, artifact links, and description records.
-The retained publisher writes through the same stores the readers and backfill use.
+The test publisher writes through the same stores the readers and backfill use.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -15,20 +14,18 @@ import httpx
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
-from dfo_apis.datasets.doors.computed.publish import build_publish_door
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.store_errors import classify_store_exception
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from dfo_data_tools.platform.web.doors import combine_classifiers
 from tests.apis.datasets import _definition_feed as definition_fixture
 from tests.apis.datasets import _groupby_doubles as family_fixture_fixtures
 from tests.apis.datasets._deps_doubles import fake_deps_cell
 from tests.apis.datasets._frame_doubles import link_frame1_only
+from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_door
 from tests.apis.datasets._rendering_store_doubles import _RenderableArtifactStore
 from tests.apis.datasets._snapshot_doubles import make_client_for_door
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
@@ -180,7 +177,7 @@ def publish_client(
     artifact_store: ArtifactStore | None = None,
     graph_reader: GraphReader | None = None,
 ) -> TestClient:
-    """Mount only the computed publisher over the version and inventory stores."""
+    """Mount the test publisher over the version and inventory stores."""
     settings = DatasetsBuildSettings.from_env()
     deps = fake_deps_cell(
         settings=settings,
@@ -195,15 +192,11 @@ def publish_client(
         snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         version_writer=LiveVersionRecordWriter(store=store),
     )
-    door = build_publish_door(
-        deps=deps, settings=settings, allowed_principals=frozenset({PRINCIPAL})
-    )
-    classify = combine_classifiers(door.classify, classify_store_exception)
-    return make_client_for_door(replace(door, classify=classify))
+    return make_client_for_door(publisher_door(deps))
 
 
 def publish(client: httpx.Client | TestClient, body: Mapping[str, object]) -> httpx.Response:
-    return client.post("/api/datasets/frames/publish", json=dict(body), headers=AUTH_HEADERS)
+    return client.post(PUBLISH_PATH, json=dict(body))
 
 
 def served_steps(record: DescriptionRecord) -> list[dict[str, object]] | None:

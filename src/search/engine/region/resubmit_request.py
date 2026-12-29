@@ -710,7 +710,6 @@ def _note_confirmation_loss(
 ) -> None:
     # The ids are the caller's until the lost read confirms them, and the error can quote them.
     logger.warning("resubmit lost %s for %d posted ids: %s", name, len(dcids), type(exc).__name__)
-    # The part memo checks for cuts before posted sets mark their regions degraded.
     note_lost_read(name, exc)
     if graph_read_cut(exc):
         note_degraded_read(name)

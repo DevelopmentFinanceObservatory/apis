@@ -97,7 +97,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine import envelope as envelope_mod
 from search.engine import fanout as fanout_mod
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
-from search.engine.definition_rows import DefinitionWriter
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import Event
 from search.engine.region.bound_unit_gate import UnitEvidence, plan_unit_evidence
@@ -110,7 +109,6 @@ from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import CacheScope
-from search.engine.response_cache_memo import PartMemo
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -1123,10 +1121,8 @@ def offline_resolve(
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     rate_cache: RateTableCache | None = None,
-    part_memo: PartMemo | None = None,
     binder: Binder | None = None,
     record: ResolveRecord | None = None,
-    definition_rows: DefinitionWriter | None = None,
 ) -> ResolveResponse:
     """Run `resolve_async` with fake clients and a fixed extraction date.
 
@@ -1144,9 +1140,8 @@ def offline_resolve(
     without network access.
 
     Pass `rate_cache` for request-form unit conversion; that path raises before
-    fetching without it. Pass `part_memo` to serve resubmitted identities from it,
-    `record` to read what the request's log line would report, and `definition_rows` to
-    store the definition rows of the ids the answer names.
+    fetching without it. Pass `record` to read what the request's log line would
+    report.
 
     A dataset_resubmit over a fixture graph with no `materialise_graph` walks the mint's
     member enumeration over that graph's nodes (`member_walk_reader`), as a resubmit elects
@@ -1164,10 +1159,8 @@ def offline_resolve(
                 materialise_graph=_materialise_graph(request, graph, materialise_graph),
                 materialise_sdmx=materialise_sdmx,
                 rate_cache=rate_cache,
-                part_memo=part_memo,
                 binder=binder,
                 record=record,
-                definition_rows=definition_rows,
             )
         )
 
@@ -1187,7 +1180,6 @@ def offline_events(
     place_options_pool: PlaceOptionsPool | None = None,
     close_after: str | None = None,
     binder: Binder | None = None,
-    part_memo: PartMemo | None = None,
     record: ResolveRecord | None = None,
 ) -> list[Event]:
     """Every event `resolve_events` streams for `request`, in order, under the shared fakes
@@ -1196,8 +1188,7 @@ def offline_events(
     streams the trailing events as the SSE route does; `response_cache` and
     `place_options_pool` are the app's shared ones.
     `close_after` names an event kind: the stream is closed after the first such event, as
-    when a client disconnects. Pass `part_memo` to serve resubmitted identities from it,
-    and `record` to read what the request's log line would report."""
+    when a client disconnects. Pass `record` to read what the request's log line would report."""
     graph = FAKE_GRAPH if graph is None else graph
 
     async def collect() -> list[Event]:
@@ -1215,7 +1206,6 @@ def offline_events(
             response_cache=response_cache,
             place_options_pool=place_options_pool,
             binder=binder,
-            part_memo=part_memo,
             record=record,
         )
         async with aclosing(stream):

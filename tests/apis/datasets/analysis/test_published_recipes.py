@@ -1,8 +1,7 @@
-"""Recipe versioning and persistence through the retained frame publisher."""
+"""Recipe versioning and persistence through a published frame."""
 
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -12,14 +11,7 @@ from pydantic import ValidationError
 
 from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, ReplayedFrame
-from dfo_apis.datasets.doors.computed.publish import (
-    PublishRecipeStoreMissing,
-    build_publish_door,
-    publish_frame,
-)
 from dfo_apis.datasets.models.recipe import Recipe
-from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.store_errors import classify_store_exception
 from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
 )
@@ -33,9 +25,8 @@ from dfo_apis.stores.dataset_records.snapshot import (
     FrameLineage,
     LiveSnapshotReader,
 )
-from dfo_data_tools.platform.web.doors import combine_classifiers
 from tests.apis.datasets._deps_doubles import fake_deps_cell
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_door
 from tests.apis.datasets._snapshot_doubles import make_client_for_door
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
@@ -104,7 +95,7 @@ def _publish_body(**overrides: object) -> dict[str, object]:
 
 
 class _Deps:
-    """Wires every store the publish and recipe doors use over one SQLite-backed store, `store`
+    """Wires every store a publish and a recipe read use over one SQLite-backed store, `store`
     when given, with the recipe write fence `write_fence`."""
 
     def __init__(
@@ -122,31 +113,21 @@ class _Deps:
         self.recipe_store = LiveRecipeStore(store=self.store, write_fence=write_fence)
         self.version_lister = LiveVersionLister(store=self.store)
 
-    def client(self, *, allowed_principals: frozenset[str] = frozenset({_PRINCIPAL})) -> TestClient:
-        settings = DatasetsBuildSettings.from_env()
-        door = build_publish_door(
-            deps=fake_deps_cell(
-                settings=settings,
-                artifact_store=self.artifact_store,
-                snapshot_reader=self.snapshot_reader,
-                version_writer=self.version_writer,
-                recipe_store=self.recipe_store,
-                version_lister=self.version_lister,
-            ),
-            settings=settings,
-            allowed_principals=allowed_principals,
-        )
+    def client(self) -> TestClient:
         return make_client_for_door(
-            replace(
-                door,
-                classify=combine_classifiers(classify_store_exception, door.classify),
+            publisher_door(
+                fake_deps_cell(
+                    artifact_store=self.artifact_store,
+                    snapshot_reader=self.snapshot_reader,
+                    version_writer=self.version_writer,
+                    recipe_store=self.recipe_store,
+                    version_lister=self.version_lister,
+                )
             )
         )
 
     def publish(self, client: TestClient, **overrides: object):
-        return client.post(
-            "/api/datasets/frames/publish", json=_publish_body(**overrides), headers=_AUTH_HEADERS
-        )
+        return client.post(PUBLISH_PATH, json=_publish_body(**overrides))
 
     def stored_recipe(self, spec_id: str = _SPEC_ID, content_version: str = _CONTENT_VERSION):
         record = self.recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
@@ -259,25 +240,6 @@ def test_republish_with_a_different_normal_form_hash_refuses_and_keeps_the_first
     assert response.json()["code"] == "publish_conflict"
     assert response.json()["constraint_id"] == "recipe_requires_matching_normal_form_hash"
     assert deps.stored_recipe() == _canonical()
-
-
-def test_publish_with_a_recipe_and_no_recipe_store_refuses_before_any_write(deps: _Deps) -> None:
-    with pytest.raises(PublishRecipeStoreMissing):
-        publish_frame(
-            spec_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            role_keys=("recipient",),
-            rows=_ROWS,
-            input_content_versions=("cv_00000000000000000000000000abc123",),
-            artifact_store=deps.artifact_store,
-            snapshot_reader=deps.snapshot_reader,
-            version_writer=deps.version_writer,
-            recipe=Recipe.model_validate(_recipe()),
-            site=SITE,
-            prepared_at=PREPARED_AT,
-        )
-
-    assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
 
 
 @pytest.mark.parametrize("version", [True, 1.0, 2.0, "2", 3])

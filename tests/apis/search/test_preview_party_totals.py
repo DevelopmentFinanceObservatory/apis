@@ -319,7 +319,6 @@ def test_route_4_fresh_answers_key_apart_from_version_1_answers():
             conversion_catalogue=None,
             origin_catalogue="o",
             un_system_enabled=False,
-            definition_rows=False,
             profile=current(),
             identity_version="spec1",
         )

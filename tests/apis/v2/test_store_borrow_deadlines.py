@@ -25,7 +25,6 @@ from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.components import write
 from dfo_apis.presentation.components.chart import chart_manifest
 from dfo_apis.presentation.components.write import Edit, WriteResult, write_component
-from dfo_apis.stores.database.definition_rows import DefinitionRow, DefinitionRows
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.withdrawn_datasets import WithdrawnDatasets
@@ -81,20 +80,6 @@ def _base_answer_describe(store: LiveDatasetStore) -> Any:
     return asyncio.run(
         described_part(_DATASET, coverage=False, deps=cast(Any, None), store=store, budget=budget)
     )
-
-
-def _definition_rows(write: bool) -> Callable[[LiveDatasetStore], Any]:
-    """Search's definition-row writer inside the engine's request deadline."""
-
-    def run(store: LiveDatasetStore) -> Any:
-        rows = DefinitionRows()
-        rows._store = store
-        if write:
-            row = DefinitionRow(identity_version=2, definition={})
-            return asyncio.run(rows.write({_DATASET: row}))
-        return asyncio.run(rows.confirm([_DATASET]))
-
-    return run
 
 
 def _withdrawn_datasets(store: LiveDatasetStore) -> Any:
@@ -158,14 +143,6 @@ def _component_read(store: LiveDatasetStore) -> Any:
             _bound(lambda store: stored_dataset(store, _DATASET)),
             ProblemError,
             id="route-4-base-registry",
-        ),
-        pytest.param(
-            _bound(_definition_rows(write=True)), PoolTimeoutError, id="search-definition-row-write"
-        ),
-        pytest.param(
-            _bound(_definition_rows(write=False)),
-            PoolTimeoutError,
-            id="search-definition-row-confirm",
         ),
         pytest.param(_withdrawn_datasets, PoolTimeoutError, id="search-withdrawn-datasets"),
         pytest.param(_component_read, PoolTimeoutError, id="component-read"),

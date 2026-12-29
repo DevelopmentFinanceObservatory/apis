@@ -4,6 +4,7 @@ A collision serves one query's cached answer to a different query."""
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Literal
 
 import pytest
@@ -68,7 +69,6 @@ def _scope(
     conversion_catalogue: str | None = "catalogue-a",
     origin_catalogue: str = "build-a",
     un_system_enabled: bool = True,
-    definition_rows: bool = False,
     party_totals_left_out: bool = False,
     unshown_left_out: bool = False,
     slot_menus_left_out: bool = False,
@@ -95,7 +95,6 @@ def _scope(
         conversion_catalogue=conversion_catalogue,
         origin_catalogue=origin_catalogue,
         un_system_enabled=un_system_enabled,
-        definition_rows=definition_rows,
         profile=profile
         or AnswerProfile(
             party_totals_left_out=party_totals_left_out,
@@ -400,7 +399,6 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         conversion_catalogue="catalogue-a",
         origin_catalogue="build-a",
         un_system_enabled=True,
-        definition_rows=False,
         profile=AnswerProfile(),
         identity_version="spec1",
     )
@@ -423,7 +421,6 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         conversion_catalogue="catalogue-a",
         origin_catalogue="build-a",
         un_system_enabled=True,
-        definition_rows=False,
         profile=AnswerProfile(),
         identity_version="spec1",
     )
@@ -435,7 +432,6 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
 @pytest.mark.parametrize(
     ("member", "on"),
     [
-        pytest.param("definition_rows", _scope(definition_rows=True), id="definition_rows"),
         pytest.param(
             "party_totals_left_out",
             _scope(party_totals_left_out=True),
@@ -463,3 +459,10 @@ def test_a_request_without_a_switch_keys_as_without_its_member(member: str, on: 
     assert layer1_key(reader=READER, query="gdp", scope=off) != layer1_key(
         reader=READER, query="gdp", scope=on
     )
+
+
+def test_every_profile_field_reaches_the_scope():
+    """A field off its default changes the scope, which layers 1 and 2 key on."""
+    for field in dataclasses.fields(AnswerProfile):
+        profile = dataclasses.replace(AnswerProfile(), **{field.name: not field.default})
+        assert _scope(profile) != _scope(), field.name

@@ -14,8 +14,6 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
-from dfo_apis.search.models.spec.spec_id import collecting_offers
-from dfo_apis.search.models.terms.dataset_ref import offered_refs
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from search.engine import response_cache_flow
@@ -23,7 +21,6 @@ from search.engine.deps import SearchDepsCell
 from search.engine.envelope import now_ms
 from search.engine.region import phase_answer
 from search.engine.response_cache_keys import to_bundle, to_entry
-from tests.apis.search.support._harness import observe_answer
 from tests.apis.search.support._oda_answer import oda_to_kenya as _oda_to_kenya
 from tests.apis.search.test_minted_sources import (
     _coverage,  # noqa: F401  # fixture
@@ -31,7 +28,7 @@ from tests.apis.search.test_minted_sources import (
     listing,  # noqa: F401  # fixture
 )
 from tests.apis.search.test_part_sources import _source_alternatives
-from tests.apis.search.test_response_cache_flow import READER, _new_cache, make_scope
+from tests.apis.search.test_response_cache_flow import _new_cache, make_scope
 from tests.apis.v2.answer.conftest import unchecked_edits  # noqa: F401  # fixture
 
 pytestmark = pytest.mark.usefixtures(
@@ -60,7 +57,6 @@ def _cache_shared_with_v2() -> ResponseCache:
 @pytest.mark.usefixtures(*_ANSWER_FIXTURES)
 def test_a_cached_v1_answer_stores_the_bytes_of_its_wire_response():
     response = _oda_to_kenya()
-    assert offered_refs(response)
 
     encoded, size = to_entry(response)
 
@@ -81,22 +77,20 @@ def test_a_cached_v1_answer_stores_the_bytes_of_its_wire_response():
 @pytest.mark.usefixtures(*_ANSWER_FIXTURES)
 def test_v1_and_v2_share_an_entry_that_keeps_what_route_4_reads(first: str):
     """Either version may store the entry the other is served. Route 4 gets every row's
-    identity, the source alternatives it projects from them, and the offered ids it confirms.
+    identity and the source alternatives it projects from them.
     The v1 wire is the same either way."""
     fresh = _oda_to_kenya()
     assert any(_row_identities(fresh))
     cache = _cache_shared_with_v2()
     if first == "v1":
         v1 = _oda_to_kenya(cache)
-    with collecting_offers() as listed:
-        v2 = _oda_to_kenya(cache)
+    v2 = _oda_to_kenya(cache)
     if first == "v2":
         v1 = _oda_to_kenya(cache)
 
     assert cache.stats().hits == 1
     assert _row_identities(v2) == _row_identities(fresh)
     assert _source_alternatives(v2) == _source_alternatives(fresh) != []
-    assert listed >= offered_refs(fresh)
     for served, alone in zip(v1.parts, fresh.parts, strict=True):
         untimed = {"timing_ms"}
         assert served.model_dump(exclude=untimed) == alone.model_dump(exclude=untimed)
@@ -110,10 +104,8 @@ def test_route_4_and_v1_read_the_row_identities_in_either_order(first: str):
     cache = _cache_shared_with_v2()
 
     def route_4() -> ResolveResponse:
-        with answering(AnswerProfile(party_totals_left_out=True)), collecting_offers() as listed:
-            answer = _oda_to_kenya(cache)
-        assert listed >= offered_refs(answer) != set()
-        return answer
+        with answering(AnswerProfile(party_totals_left_out=True)):
+            return _oda_to_kenya(cache)
 
     runs = [_oda_to_kenya, route_4] if first == "v1" else [route_4, _oda_to_kenya]
     for run in (*runs, *runs):
@@ -160,30 +152,3 @@ def test_a_v1_menu_count_does_not_wait_for_the_scope_decision(monkeypatch: pytes
         await asyncio.gather(waiting, return_exceptions=True)
 
     asyncio.run(run())
-
-
-@pytest.mark.usefixtures(*_ANSWER_FIXTURES)
-def test_a_v1_cache_hit_walks_no_event_for_offered_ids(monkeypatch: pytest.MonkeyPatch):
-    response = _oda_to_kenya()
-    walked: list[object] = []
-
-    def counted(value: object) -> set[str]:
-        walked.append(value)
-        return offered_refs(value)
-
-    monkeypatch.setattr(response_cache_flow, "offered_refs", counted)
-
-    async def hit() -> None:
-        cache = _new_cache()
-        leader = make_scope(cache)
-        assert await leader.lookup_raw("ODA to Kenya", reader=READER) is None
-        await observe_answer(leader, response)
-        replay = make_scope(cache)
-        found = await replay.lookup_raw("ODA to Kenya", reader=READER)
-        assert found is not None
-        async for _ in replay.hit_events(found, start_ms=now_ms()):
-            pass
-
-    asyncio.run(hit())
-
-    assert walked == []

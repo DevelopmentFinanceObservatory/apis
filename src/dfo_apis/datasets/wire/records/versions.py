@@ -639,15 +639,6 @@ class HeadVersion:
     labels_incomplete: bool = False
 
 
-@dataclass(frozen=True)
-class VersionsPageKey:
-    """Where a page of a versions listing ends: the last listed version's `recorded_at` and
-    `content_version`, the listing's sort key."""
-
-    recorded_at: datetime
-    content_version: str
-
-
 class VersionLister(Protocol):
     def list_versions(self, subject_id: str) -> list[ListedVersion]:
         """Return the subject's stored versions, newest first. Empty when it has none."""
@@ -659,15 +650,6 @@ class VersionLister(Protocol):
         """Return the subject's versions that link a file made from `head_content_version` or
         are recorded as derived from it, newest first, each with every file linked under it.
         Empty when it has none."""
-        ...
-
-    def list_servable_versions(
-        self, subject_ids: Sequence[str], *, after: VersionsPageKey | None, limit: int
-    ) -> list[ListedVersion]:
-        """Return at most `limit` versions recorded under any of `subject_ids`, newest first,
-        starting after `after`. A version lists once, from its record under the earliest of
-        `subject_ids` that records it, and is left out when that record's version or base
-        version is revoked under any of them."""
         ...
 
     def list_read_renderings(self, subject_id: str, *, read_since: datetime) -> list[ReadRendering]:
@@ -763,14 +745,6 @@ class VersionLister(Protocol):
         options hashing to `options_sha256` met under `rendered_under`, the fold
         `fold_version` and the classification `method_status`, unless it is recorded
         already."""
-        ...
-
-    def read_rendering_name(self, spec_id: str, frame_version: str) -> RenderingName | None:
-        """The row naming the frame `{spec_id, frame_version}`, written with the link of its file
-        or by a mint (`rendering_names`), or `None` when none was written.
-
-        Raises:
-            DatasetsStoreUnavailable: The store could not be read."""
         ...
 
 

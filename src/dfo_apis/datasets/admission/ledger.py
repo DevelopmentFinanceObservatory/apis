@@ -24,8 +24,7 @@ any later grant would take from the bytes it waits on. An ask above its class's 
 (`pricing`) and refuses it past the cap before it asks. A holder has the bytes live now and
 never grows: a context has at most one reservation on a ledger, and a slot entered while it
 has one raises (`admission.bounded_materialise_slot`). A holder returns bytes it has freed (`Reservation.shrink_to`). The settings keep every configured charge within each
-class cap (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by its class's cap
-(`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame at the fold
+class cap (`config.DatasetsBuildSettings`). The settings keep a render that folds a frame at the fold
 ceiling to one group within the outside class's cap (`config.fold_rows_fitting`), and a frame1
 document's decode within the flat charge (`config.frame1_decode_fitting`). A fold that keeps more
 groups refuses on its price (`pricing.render`). A release swap is the only exclusive reservation

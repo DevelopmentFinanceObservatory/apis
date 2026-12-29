@@ -2,9 +2,8 @@
 
 Every new pinned copy a caller asks for spends here, over a claim (`allowance.CopyClaim`, whose
 module has the state table): `copy_to_pinned` for the pin door's named artefact and each frame
-and derived root a share's create, replace or snapshot conversion pins
-(`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`), each under a separate claim, and `PreparingCopy` for
-an export's file (`exports`), under the claim keyed by its export id. A keep of a v2 version spends the same units with no claim,
+and derived root a share's create or snapshot conversion pins
+(`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`), each under a separate claim. A keep of a v2 version spends the same units with no claim,
 in the transaction that writes its `hold` row, which records them as its charge
 (`spend_keep_units`). The serving-frame copies a
 pin makes (`doors.pin`) and the canonical frames `maintenance` renders again copy without it and spend
@@ -33,32 +32,19 @@ claim already `copying` in one transaction (`begin_pin_copy`) and deletes it as 
 one, refunding unless the copy landed. A new copy takes two ledger transactions, and a refusal
 one. Its random key is never retried, so a pin's claim keeps nothing once it settles.
 
-`PreparingCopy` spends an export's units onto its claim ahead of a render, so a refusal costs that
-render nothing, and a prepare that lost its claim copies nothing. A claim paid already keeps its
-units. The prepare's lease is static, with no thread renewing it, since Cloud Run throttles a
-prepare that outlives its request: `definition_timeout_seconds` plus `PREPARE_LEASE_MARGIN`, as the
-worker's static lease does. The copy takes its source location from the caller or reads it
-first. `hold_claim` and `begin_copy` refuse past the lease, so a render that outlives it copies
-nothing, and `begin_copy` writes the copy lease, the store's `copy_lands_within` plus one round
-trip under the store's configured bounds, from the time it reads once the row is locked. The copy
-starts only while the whole of `copy_lands_within` is left on that lease once the write has
-returned, so the transaction's time sits outside the copy's budget. Settling the copy writes a fresh claim lease on either outcome, so the owner
-keeps the claim through its reference, shape and record writes. A retry takes over a `copying`
-claim and settles it by the pinned object before any render, refusing `CopyClaimUnsettled` if it
-cannot. A stale claim with no copy begun refunds as it is taken over, so the next caller spends
-for itself. A stale unit answers `PinUnitHeld` until then or until `sweep_copy_claims`, the
-five-minute backstop, settles it.
+`begin_pin_copy` writes the copy lease, the store's `copy_lands_within` plus one round trip under
+the store's configured bounds, from the time it reads in its transaction. The copy starts only
+while the whole of `copy_lands_within` is left on that lease once the write has returned, so the
+transaction's time sits outside the copy's budget, and refuses `CopyClaimUnsettled` otherwise. A
+stale unit answers `PinUnitHeld` until `sweep_copy_claims`, the five-minute backstop, settles it.
 
-Counted from the spend, a crash can delay returning an export's unit for at most the claim's lease plus the
-copy lease plus the sweep interval, and a pin's, whose spend writes its copy lease, for the copy
-lease plus the sweep interval. Under the default values (a 120-second definition timeout,
-`CopyBounds()` and the five-minute schedule) that is 150 + 100 + 300 = 550 seconds for an export
-and 100 + 300 = 400 for a pin. A refund lands on the UTC day that spent the unit, so after midnight it changes
-nothing a caller can see, since that day's limits stop applying.
+Counted from the spend, a crash can delay returning a pin's unit for at most the copy lease plus
+the sweep interval. Under the default values (`CopyBounds()` and the five-minute schedule) that is
+100 + 300 = 400 seconds. A refund lands on the UTC day that spent the unit, so after midnight it
+changes nothing a caller can see, since that day's limits stop applying.
 
-Four causes can land a copy after its units came back, each at most one free object per digest:
-a prepare paused between its lease check and the copy, which `cpu_idle` makes ordinary, a copy
-whose reply trickles past its lease, a client-side `copy_blob` timeout with the server still
+Three causes can land a copy after its units came back, each at most one free object per digest:
+a copy whose reply trickles past its lease, a client-side `copy_blob` timeout with the server still
 copying, and a lost response retried with `if_generation_match=0`, which reads as deduplicated. A
 pin landing first leaves two sets spent, since an existence read cannot say who paid.
 """
@@ -69,8 +55,8 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from types import MappingProxyType, TracebackType
-from typing import Self, cast
+from types import MappingProxyType
+from typing import cast
 from uuid import uuid4
 
 from dfo_apis.datasets.admission.allowance import (
@@ -102,10 +88,6 @@ from dfo_apis.stores.database.v2_versions import HoldCharge
 from dfo_data_tools.platform.wire.caller import Caller
 from dfo_data_tools.platform.wire.problem import Refusal
 
-PREPARE_LEASE_MARGIN = timedelta(seconds=30)
-"""How long a prepare's claim outlives its `definition_timeout_seconds`, for the writes begun
-before the deadline."""
-
 
 def sweep_budget(bounds: TransactionBounds) -> timedelta:
     """How long into a run a sweep may still start a claim: the five-minute interval less one
@@ -123,12 +105,10 @@ only take a work permit to fail again."""
 
 
 __all__ = [
-    "PREPARE_LEASE_MARGIN",
     "CopyClaimUnsettled",
     "OpenPinBudgetExhausted",
     "PinBudgetExhausted",
     "PinUnitHeld",
-    "PreparingCopy",
     "copy_to_pinned",
     "spend_keep_units",
     "sweep_budget",
@@ -233,146 +213,6 @@ def _landed(artifacts: ArtifactStore, digest: str) -> bool | None:
     except Exception:
         logger.exception("Reading the pinned object %s failed", digest)
         return None
-
-
-class PreparingCopy:
-    """One pinned copy over the export's or pin's `claim`, as a block that settles the claim
-    as it ends. `lease` belongs to the claim, which a settled copy writes again. See the module
-    docstring."""
-
-    def __init__(
-        self,
-        claim: CopyClaim,
-        *,
-        allowances: SharedAllowanceLedger,
-        artifacts: ArtifactStore,
-        caller: Caller | None,
-        clock: Clock,
-        lease: timedelta,
-    ) -> None:
-        self._claim = claim
-        self._allowances = allowances
-        self._artifacts = artifacts
-        self._caller = caller
-        self._clock = clock
-        self._lease = lease
-
-    def _settle(self, *, landed: bool) -> None:
-        """Move the claim out of `copying`. A write that fails leaves it there for a retry or
-        the sweep, so the prepare's outcome stands."""
-        try:
-            settled = self._allowances.settle_copy(
-                self._claim, landed=landed, expires_at=self._clock() + self._lease
-            )
-        except Exception:
-            logger.exception("Settling the copy of %s failed", self._claim.key)
-            return
-        if settled is not None:
-            self._claim = settled
-
-    def _judge(self) -> None:
-        """Settle a `copying` claim by the pinned object, or leave it when the read fails."""
-        _settle_by_pinned(
-            self._artifacts,
-            cast(str, self._claim.digest),
-            lambda landed: self._settle(landed=landed),
-        )
-
-    def settle_earlier(self) -> None:
-        """Settle a copy an earlier attempt began, before this prepare spends a render.
-
-        Raises:
-            CopyClaimUnsettled: The copy's outcome stays unknown.
-        """
-        if self._claim.state == ClaimState.copying:
-            self._judge()
-        if self._claim.state == ClaimState.copying:
-            raise CopyClaimUnsettled()
-
-    def hold(self) -> None:
-        """Spend the copy's units onto the claim, unless it stands behind a copy already.
-
-        Raises:
-            PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted, PinUnitHeld: As
-                `copy_to_pinned`.
-            CopyClaimUnsettled: Another writer moved the claim.
-        """
-        if self._claim.state != ClaimState.open:
-            return
-        try:
-            held = self._allowances.hold_claim(
-                self._claim, _pin_spends(self._caller), clock=self._clock
-            )
-        except AllowanceExhausted as exhausted:
-            raise _spend_refusal(exhausted) from None
-        if held is None:
-            raise CopyClaimUnsettled()
-        self._claim = held
-
-    def copy(
-        self, artifact_digest: str, *, source: tuple[str, str] | None = None
-    ) -> StoredArtifact:
-        """Copy `artifact_digest` to the pinned tier using the reserved units, moving the claim to
-        `copying` first and settling it by what the copy shows. A claim that paid for another
-        digest reopens and spends for this one. `source` is the working copy's bucket and object
-        name when the caller has them, else the copy reads them first.
-
-        Raises:
-            ArtifactNotFoundError: The working bytes are gone.
-            PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted, PinUnitHeld: As
-                `copy_to_pinned`, when a reopened claim spends.
-            CopyClaimUnsettled: Another writer moved the claim, its lease passed, or too little
-                was left of it to copy. Nothing is copied.
-        """
-        if self._claim.state == ClaimState.landed and self._claim.digest != artifact_digest:
-            reopened = self._allowances.reopen_claim(self._claim)
-            if reopened is None:
-                raise CopyClaimUnsettled()
-            self._claim = reopened
-            self.hold()
-        paid = self._claim.state == ClaimState.landed
-        if source is None:
-            location = self._artifacts.location(artifact_digest, tier=Tier.working)
-            if location is None:
-                raise ArtifactNotFoundError(digest=artifact_digest, tier=Tier.working)
-            source = (location.bucket, location.object_name)
-        began = self._allowances.begin_copy(
-            self._claim,
-            artifact_digest,
-            clock=self._clock,
-            lease=_copy_lease(self._artifacts, self._allowances),
-        )
-        if began is None:
-            raise CopyClaimUnsettled()
-        self._claim = began
-        return _settled_copy(
-            self._artifacts,
-            artifact_digest,
-            source=source,
-            expires_at=began.expires_at,
-            clock=self._clock,
-            settle=lambda landed: self._settle(landed=paid or landed),
-        )
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        # The caller's outcome stands, so a write that fails is logged and the sweep
-        # settles the claim.
-        state = self._claim.state
-        try:
-            if state == ClaimState.copying or (exc is not None and state == ClaimState.landed):
-                self._allowances.free_claim(self._claim, self._clock())
-            else:
-                self._allowances.close_claim(self._claim)
-        except Exception:
-            logger.exception("Settling the claim of %s failed", self._claim.key)
 
 
 def _copy_lease(artifacts: ArtifactStore, allowances: SharedAllowanceLedger) -> timedelta:
