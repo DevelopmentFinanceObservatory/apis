@@ -58,6 +58,7 @@ from dfo_data_tools.platform.generation.stamp import (
 
 _RESOLVE_PATH = "/v2/resolve"
 _DEFAULT_NODE_ARC_CHUNK_SIZE = 50
+_DEFAULT_TYPE_ARC_CHUNK_SIZE = 250
 _DEFAULT_NODE_ARC_CALL_CONCURRENCY = 16
 _DEFAULT_NODE_ARC_TOTAL_CONCURRENCY = 32
 _DEFAULT_NODE_ARC_MANY_TOTAL_CONCURRENCY = 32
@@ -81,9 +82,11 @@ class GraphClient:
     `node_arcs_batch` and `node_observation_properties_batch`. `node_arc_many_total_concurrency`
     bounds `node_arcs_many` and `node_names_many` across all concurrent calls. Within one
     `node_arcs_many` call, `node_arc_chunk_size` limits dcids per POST and
-    `node_arc_call_concurrency` limits in-flight chunks. Single-dcid confirmation probes run on
-    one process-wide pool of `_PROBE_WORKERS` (16) threads. `single_arc_batch_chunk_size` limits label
-    and type batches, which run `node_arc_call_concurrency` chunks at a time without a pool.
+    `node_arc_call_concurrency` limits in-flight chunks. A read of `typeOf` alone with no byte
+    cap takes `type_arc_chunk_size` dcids per POST, since its reply holds a class or two a dcid.
+    Single-dcid confirmation probes run on one process-wide pool of `_PROBE_WORKERS` (16)
+    threads. `single_arc_batch_chunk_size` limits label and type batches, which run
+    `node_arc_call_concurrency` chunks at a time without a pool.
     `node_arc_batch_chunk_size` limits arc and observation-property batches, which halve chunks on
     continuation.
 
@@ -101,6 +104,10 @@ class GraphClient:
     batched node read that meets the refusal halves its dcids
     (`GraphTransport.read_refused_halves`). Any other failure raises, a 403 in another shape
     included. Node and resolve reads always POST.
+
+    A dated facet read by POST naming more than 500 entities with no byte cap goes as up to four
+    requests side by side, merged into the reply one request gives
+    (`ObservationReads._read_dated_parts`).
 
     Facet reads take `domains`, sent as `filter.domains`: the mixer then returns only facets whose
     provenance URL hostname ends with one of them. Presence reads select no facet, and the mixer
@@ -128,6 +135,7 @@ class GraphClient:
         generation: GenerationProvider = UNKNOWN_GENERATION,
         timer: Callable[[], float] | None = None,
         node_arc_chunk_size: int = _DEFAULT_NODE_ARC_CHUNK_SIZE,
+        type_arc_chunk_size: int = _DEFAULT_TYPE_ARC_CHUNK_SIZE,
         node_arc_call_concurrency: int = _DEFAULT_NODE_ARC_CALL_CONCURRENCY,
         node_arc_total_concurrency: int = _DEFAULT_NODE_ARC_TOTAL_CONCURRENCY,
         node_arc_many_total_concurrency: int = _DEFAULT_NODE_ARC_MANY_TOTAL_CONCURRENCY,
@@ -155,6 +163,8 @@ class GraphClient:
             raise ValueError(f"max_attempts must be at least 1, got {max_attempts}")
         if node_arc_chunk_size < 1:
             raise ValueError(f"node_arc_chunk_size must be at least 1, got {node_arc_chunk_size}")
+        if type_arc_chunk_size < 1:
+            raise ValueError(f"type_arc_chunk_size must be at least 1, got {type_arc_chunk_size}")
         if node_arc_call_concurrency < 1:
             raise ValueError(
                 f"node_arc_call_concurrency must be at least 1, got {node_arc_call_concurrency}"
@@ -219,6 +229,7 @@ class GraphClient:
             read_error_cls=read_error_cls,
             deadline_error_cls=deadline_error_cls,
             node_arc_chunk_size=node_arc_chunk_size,
+            type_arc_chunk_size=type_arc_chunk_size,
             node_arc_call_concurrency=node_arc_call_concurrency,
             node_arc_total_concurrency=node_arc_total_concurrency,
             node_arc_many_total_concurrency=node_arc_many_total_concurrency,

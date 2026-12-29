@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from typing import Final
 
 import cachetools
 import httpx
@@ -13,10 +17,18 @@ from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused, GraphTr
 from dfo_data_tools.datacommons.graph.wire.facets import Facet, parse_ordered_facets
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 
 logger = logging.getLogger(__name__)
 
 _OBSERVATION_PATH = "/v2/observation"
+
+_DATED_PART_ENTITIES: Final = 500
+"""The most entities a dated POST read names in one request while it fits in
+`_DATED_MAX_PARTS` parts. Past that, the parts grow."""
+
+_DATED_MAX_PARTS: Final = 4
+"""The most requests one dated POST read is cut into."""
 
 
 class ObservationReads:
@@ -72,7 +84,8 @@ class ObservationReads:
         adds per-observation dates and values. `domains` filters facets by provenance hostname.
         `None` does not send any filter. Missing pairs map to `[]`. Empty input returns `{}`.
 
-        One read covers the statistical variables and entities of the missed pairs. `max_bytes` caps that
+        One read covers the statistical variables and entities of the missed pairs, in up to
+        four requests when it is dated and large (`_read_dated_parts`). `max_bytes` caps that
         read's response bytes and raises the cap error while reading, and `deadline` bounds it
         as `post` does. A cache hit is returned whatever the cap and deadline.
 
@@ -207,16 +220,23 @@ class ObservationReads:
         deadline: float | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Read facets for every pair, uncached, with blocks sharing a `facet_id` merged."""
-        body = self._read_observations(
+        """Read facets for every pair, uncached, with blocks sharing a `facet_id` merged. A dated
+        POST read of many entities goes as `_read_dated_parts`. One with `max_bytes` goes whole,
+        so that the cap judges one reply."""
+        read = partial(
+            self._read_observations,
             stat_vars,
-            entities,
             select=_facet_select(with_dates),
             all_dates=with_dates,
             max_bytes=max_bytes,
             deadline=deadline,
             domains=domains,
         )
+        by_post = self._observation_get_url_budget_bytes is None
+        if with_dates and by_post and max_bytes is None and len(entities) > _DATED_PART_ENTITIES:
+            body = self._read_dated_parts(read, entities)
+        else:
+            body = read(entities)
         top_facets_map: dict = body.get("facets", {})
         by_variable = body.get("byVariable", {})
         return {
@@ -233,6 +253,35 @@ class ObservationReads:
             }
             for stat_var in stat_vars
         }
+
+    def _read_dated_parts(
+        self, read: Callable[[Sequence[str]], dict], entities: Sequence[str]
+    ) -> dict:
+        """The body `read` gives for `entities`, from up to `_DATED_MAX_PARTS` requests run side
+        by side. Each follows the transport's limits on requests in flight and `read`'s
+        absolute deadline. A failed part fails the read.
+
+        The mixer states every block per variable and entity, so the parts' `byEntity` entries
+        join unchanged. The `facets` map alone spans entities. A facet id leaves the
+        provenance out of its hash, so two provenances can share one, and a reply names one of
+        them for all its entities. When the parts disagree on an id, `entities` are read whole.
+        """
+        parts = _entity_parts(entities)
+        with ThreadPoolExecutor(
+            max_workers=len(parts), thread_name_prefix="graph-observations"
+        ) as pool:
+            bodies = [
+                future.result()
+                for future in [submit_with_context(pool, read, part) for part in parts]
+            ]
+        merged = _merge_parts(bodies)
+        if merged is None:
+            logger.info(
+                "observation parts name a facet id differently; reading %d entities whole",
+                len(entities),
+            )
+            return read(entities)
+        return merged
 
     def _read_observations(
         self,
@@ -436,6 +485,29 @@ class ObservationReads:
         if self._obs_cache is not None:
             self._obs_cache.clear()
         self._blocked_observation_entities = ("", frozenset())
+
+
+def _entity_parts(entities: Sequence[str]) -> list[Sequence[str]]:
+    """`entities` in order, in the fewest even parts of at most `_DATED_PART_ENTITIES`, and at
+    most `_DATED_MAX_PARTS` parts."""
+    count = min(_DATED_MAX_PARTS, math.ceil(len(entities) / _DATED_PART_ENTITIES))
+    size = math.ceil(len(entities) / count)
+    return [entities[start : start + size] for start in range(0, len(entities), size)]
+
+
+def _merge_parts(bodies: Sequence[dict]) -> dict | None:
+    """One observation body from the bodies of reads that name the same variables and different
+    entities, or `None` when two of them give a facet id different metadata."""
+    by_variable: dict[str, dict] = {}
+    facets: dict[str, dict] = {}
+    for body in bodies:
+        for facet_id, metadata in body.get("facets", {}).items():
+            if facets.setdefault(facet_id, metadata) != metadata:
+                return None
+        for stat_var, entry in body.get("byVariable", {}).items():
+            by_entity = by_variable.setdefault(stat_var, {"byEntity": {}})["byEntity"]
+            by_entity.update(entry.get("byEntity", {}))
+    return {"byVariable": by_variable, "facets": facets}
 
 
 def _facet_select(with_dates: bool) -> list[str]:

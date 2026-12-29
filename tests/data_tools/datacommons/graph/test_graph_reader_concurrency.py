@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -25,6 +26,7 @@ def _reader(
     return GraphClient(
         base_url="https://graph.example.org/core/api",
         node_arc_chunk_size=chunk_size,
+        type_arc_chunk_size=chunk_size,
         node_arc_call_concurrency=call_concurrency,
         node_arc_many_total_concurrency=total_concurrency,
         transport=transport,
@@ -38,6 +40,42 @@ def _fake_arcs_body(dcids: list[str]) -> dict:
             d: {"arcs": {"typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]}}} for d in dcids
         }
     }
+
+
+@pytest.mark.parametrize(
+    ("properties", "max_bytes", "sizes"),
+    [
+        pytest.param(("typeOf",), None, [250, 250, 20], id="types-alone"),
+        pytest.param(("typeOf", "name"), None, [50] * 10 + [20], id="several-properties"),
+        pytest.param(("typeOf",), 1_000_000, [50] * 10 + [20], id="capped"),
+    ],
+)
+def test_a_read_of_types_alone_names_more_dcids_a_request(
+    properties: tuple[str, ...], max_bytes: int | None, sizes: list[int]
+) -> None:
+    """Every dcid is answered whichever chunk it falls in. A byte cap judges each response, so
+    a capped read keeps the smaller chunk."""
+    dcids = [f"place/{i}" for i in range(sum(sizes))]
+    sent: list[list[str]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        sent.append(nodes)
+        return httpx.Response(200, json=_fake_arcs_body(nodes))
+
+    reader = GraphClient(
+        base_url="https://graph.example.org/core/api", transport=httpx.MockTransport(answer)
+    )
+
+    if max_bytes is None:
+        found = reader.node_arcs_many(dcids, properties=properties)
+        assert {dcid: arcs and arcs["typeOf"] for dcid, arcs in found.items()} == dict.fromkeys(
+            dcids, ("StatisticalVariable",)
+        )
+    else:
+        found = reader.node_arc_targets_many(dcids, properties=properties, max_bytes=max_bytes)
+        assert list(found) == dcids
+    assert sorted(map(len, sent), reverse=True) == sizes
 
 
 def test_call_concurrency_bounded_and_saturated(monkeypatch) -> None:

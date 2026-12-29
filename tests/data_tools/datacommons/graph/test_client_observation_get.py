@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from collections import Counter
 
 import httpx
@@ -13,8 +15,10 @@ from dfo_data_tools.datacommons.graph.client import (
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
+    GraphDeadlineExceededError,
     GraphReadError,
 )
+from dfo_data_tools.datacommons.graph.reads import observations
 from dfo_data_tools.datacommons.graph.request_facets import (
     FacetBudget,
     RequestFacets,
@@ -620,3 +624,158 @@ def test_a_403_in_any_other_shape_fails_the_read_and_blocks_nothing(
     assert excinfo.value.upstream_status == 403
     assert client.blocked_observation_entities() == frozenset()
     assert len(server.observation_requests()) == 1
+
+
+def _block(facet_id: str, *dates: str) -> dict:
+    return {
+        "facetId": facet_id,
+        "obsCount": len(dates) + (facet_id == "undercounted"),
+        "earliestDate": dates[0],
+        "latestDate": dates[-1],
+        "observations": [{"date": date, "value": float(n)} for n, date in enumerate(dates)],
+    }
+
+
+def _mixed_blocks(place: int) -> list[dict]:
+    """Two facets in an order that varies by place, one of them in two blocks, a facet only the
+    last places hold, and every seventh place with none."""
+    if place % 7 == 0:
+        return []
+    blocks = [
+        _block("shared", f"{1990 + place % 9}", "2020"),
+        _block("undercounted", "2001-03", f"20{10 + place % 9}-01"),
+        _block("shared", "1985"),
+    ]
+    if place % 2:
+        blocks.reverse()
+    return [*blocks, _block("late", "2022")] if place >= 1_900 else blocks
+
+
+class _PlacesServer:
+    """Answer dated POST reads of `place/<n>` from `_mixed_blocks`. A reply's `facets` map
+    names the ids it holds. With `two_provenances`, "shared" takes a second provenance in any
+    reply holding a place past 1,900, as an id two provenances share does."""
+
+    def __init__(self, *, two_provenances: bool = False) -> None:
+        self.two_provenances = two_provenances
+        self.sizes: list[int] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        entities = payload["entity"]["dcids"]
+        self.sizes.append(len(entities))
+        blocks = {entity: _mixed_blocks(int(entity.split("/")[1])) for entity in entities}
+        held = {block["facetId"] for entry in blocks.values() for block in entry}
+        facets = {facet_id: {"provenanceId": f"prov/{facet_id}"} for facet_id in held}
+        if self.two_provenances and "late" in held:
+            facets["shared"] = {"provenanceId": "prov/other"}
+        return httpx.Response(
+            200,
+            json={
+                "byVariable": {
+                    variable: {"byEntity": {e: {"orderedFacets": b} for e, b in blocks.items()}}
+                    for variable in payload["variable"]["dcids"]
+                },
+                "facets": facets,
+            },
+        )
+
+
+@pytest.mark.parametrize(
+    ("two_provenances", "sizes"),
+    [
+        pytest.param(False, [500, 500, 500, 500], id="ids-agree"),
+        pytest.param(True, [500, 500, 500, 500, 2_000], id="an-id-names-two-provenances"),
+    ],
+)
+def test_a_cut_dated_read_equals_the_whole_read(
+    monkeypatch: pytest.MonkeyPatch, two_provenances: bool, sizes: list[int]
+):
+    """The cut read gives each place the facets, order, counts, dates and metadata one request
+    gives. Parts that name an id differently are read again whole."""
+    places = [f"place/{n}" for n in range(2_000)]
+
+    def read(server: _PlacesServer) -> dict:
+        client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(server.handler))
+        return client.observation_facets_batch_many(
+            stat_vars=["A", "B"], entities=places, needs_dates=True
+        )
+
+    cut_server = _PlacesServer(two_provenances=two_provenances)
+    cut = read(cut_server)
+    monkeypatch.setattr(observations, "_DATED_PART_ENTITIES", len(places))
+    whole_server = _PlacesServer(two_provenances=two_provenances)
+    whole = read(whole_server)
+
+    assert cut_server.sizes == sizes
+    assert whole_server.sizes == [2_000]
+    assert cut == whole
+    assert list(cut["A"]) == places
+    assert whole["A"]["place/7"] == []
+    assert [facet.facet_id for facet in whole["B"]["place/1999"]] == [
+        "shared",
+        "undercounted",
+        "late",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("count", "options", "sizes"),
+    [
+        pytest.param(500, {"needs_dates": True}, [500], id="at-the-bound"),
+        pytest.param(501, {"needs_dates": True}, [251, 250], id="past-the-bound"),
+        pytest.param(2_647, {"needs_dates": True}, [662, 662, 662, 661], id="four-at-most"),
+        pytest.param(2_647, {}, [2_647], id="undated"),
+        pytest.param(
+            2_647, {"needs_dates": True, "max_bytes": 10_000_000}, [2_647], id="one-byte-cap"
+        ),
+    ],
+)
+def test_a_large_dated_read_goes_as_up_to_four_requests_at_once(
+    count: int, options: dict, sizes: list[int]
+):
+    """The barrier releases only when every expected request is in flight together."""
+    places = [f"place/{n}" for n in range(count)]
+    together = threading.Barrier(len(sizes), timeout=5)
+    named: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        entities = payload["entity"]["dcids"]
+        named.append(entities)
+        together.wait()
+        return httpx.Response(200, json=_answer(["A"], entities, payload["select"]))
+
+    client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler))
+    read = client.observation_facets_batch(["A"], places, **options)
+
+    assert sorted(map(len, named), reverse=True) == sizes
+    assert Counter(place for part in named for place in part) == Counter(places)
+    assert all(read["A"][place] for place in places)
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["refused", "past-the-deadline"])
+def test_a_failed_part_fails_the_dated_read(late: bool):
+    """The third part fails while the other three are answered."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        entities = payload["entity"]["dcids"]
+        if "place/1000" in entities:
+            if late:
+                raise httpx.ReadTimeout("late", request=request)
+            return httpx.Response(400)
+        return httpx.Response(200, json=_answer(["A"], entities, payload["select"]))
+
+    client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler))
+
+    with pytest.raises(GraphReadError) as failed:
+        client.observation_facets_batch_many(
+            stat_vars=["A"],
+            entities=[f"place/{n}" for n in range(2_000)],
+            needs_dates=True,
+            deadline=time.monotonic() + 5,
+        )
+
+    assert isinstance(failed.value, GraphDeadlineExceededError) is late
+    assert failed.value.upstream_status == (None if late else 400)
