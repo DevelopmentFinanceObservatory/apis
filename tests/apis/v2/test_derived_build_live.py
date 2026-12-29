@@ -4489,6 +4489,7 @@ def test_a_first_build_reads_its_lineage_once_and_its_inputs_before_it_holds_mem
     kept = {"column": "recipient", "in": ["country/KEN"]}
     opened: list[str] = []
     held: list[bool] = []
+    builders: list[int] = []
 
     def recorded(owner: object, name: str, told: Callable[..., str | None]) -> None:
         inner = getattr(owner, name)
@@ -4500,7 +4501,12 @@ def test_a_first_build_reads_its_lineage_once_and_its_inputs_before_it_holds_mem
 
         monkeypatch.setattr(owner, name, call)
 
-    recorded(LiveDatasetStore, "transaction", lambda *_: "transaction")
+    # The request that waits for the job reads it from another thread while the build runs.
+    recorded(
+        LiveDatasetStore,
+        "transaction",
+        lambda *_: "transaction" if threading.get_ident() in builders else None,
+    )
     recorded(v2_versions, "has_version", lambda *_: "has_version")
     recorded(v2_versions, "get_descriptions", lambda *_: "descriptions")
     recorded(
@@ -4526,11 +4532,13 @@ def test_a_first_build_reads_its_lineage_once_and_its_inputs_before_it_holds_mem
 
     def built(**kwargs):
         opened.clear()
+        builders.append(threading.get_ident())
         held.append(False)
         try:
             return build(**kwargs)
         finally:
             held.clear()
+            builders.clear()
             reads.append(sorted(opened))
 
     monkeypatch.setattr(derived_build, "derived_permit", derived_permit)
@@ -4544,6 +4552,7 @@ def test_a_first_build_reads_its_lineage_once_and_its_inputs_before_it_holds_mem
 
     assert len(reads) == 3
     assert reads[0] == reads[1] == reads[2]
+    assert "transaction, permit True" in reads[0]
     # The names of the rows' own cells rest on the run, so the graph is read for them inside it.
     assert [each for each in reads[0] if not each.startswith("transaction")] == [
         "cells, permit True",
