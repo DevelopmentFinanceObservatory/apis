@@ -1528,6 +1528,8 @@ _ROUTES = {
     ("GET", "/internal/components/sample"): None,
     ("POST", "/internal/components/delete-account"): None,
     ("POST", "/internal/components/move-guest"): None,
+    ("POST", "/internal/accounts/key-usage"): None,
+    ("POST", "/internal/accounts/reset-key-usage"): None,
     ("GET", "/internal/presentation/catalogue"): None,
     ("GET", "/internal/presentation/components/{component_id}/drawing"): Site.ROUTE,
     ("GET", "/internal/presentation/components/{component_id}/legacy"): Site.ROUTE,
