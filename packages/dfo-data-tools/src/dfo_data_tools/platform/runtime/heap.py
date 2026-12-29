@@ -18,11 +18,12 @@ service's thread, never on a request path:
   or once a swap on a request path or a cache clear has marked it due (`mark_refreeze_due`,
   `refreeze_if_due`).
 
-What requests cache after a freeze stays with the collector, several hundred thousand objects
-in a process that has answered a few dozen searches, and a full collection of those stalls
-the event loop too. While the heap is frozen, one runs only after
-`YOUNGER_BEFORE_FULL` collections of the younger generations, so cyclic garbage that has
-outlived them waits longer and is freed all the same.
+What requests cache after a freeze stays with the collector until the next refreeze, several
+hundred thousand objects in a process that has answered a few dozen searches, and a full
+collection of those stalls the event loop too. While the heap is frozen, one runs only after
+more than `YOUNGER_BEFORE_FULL` collections of the middle generation, and once the objects
+that outlived those number a quarter of what the last full collection left. Cyclic garbage
+that has outlived them waits longer, and each full collection has more to walk.
 
 Every object reachable at a refreeze is frozen, including the few that requests in flight reference. A frozen object that is not in a cycle is freed by reference counting as usual.
 Cyclic garbage among the frozen objects, such as a cyclic cache entry evicted after a
@@ -32,8 +33,9 @@ freeze or a cycle a request referenced during one, lives until the next refreeze
 The app freezes the heap at startup unless `FREEZE_HEAP_ENV` is ``false``, ``0``, ``no`` or
 ``off`` (`heap_freeze_enabled`). The freeze's collection walks the whole process heap, so a
 process that starts many apps over a large heap, as a test worker does, sets it off: there
-each startup's collection took 0.6 to 0.8 s. Each lifespan that froze releases its freeze at
-shutdown, and the last one out returns the frozen objects to the collector.
+each startup's collection took 0.6 to 0.8 s. With it off the thresholds stay as they were.
+Each lifespan that froze releases its freeze at shutdown, and the last one out returns the
+frozen objects to the collector.
 
 `_lock` is reentrant, so a finaliser that runs during a collection may call back in.
 `mark_refreeze_due` does not take any lock, so a request path never waits on a collection.
@@ -58,8 +60,9 @@ REFREEZE_SECONDS: Final = 3600.0
 """The longest time between refreezes, give or take a recheck interval."""
 
 YOUNGER_BEFORE_FULL: Final = 100
-"""The collector's third threshold while the heap is frozen, which Python sets to 10. A
-higher one makes full collections rarer and lets more cyclic garbage gather between them."""
+"""The least third threshold of the collector while the heap is frozen, which Python sets to
+10. A higher one makes full collections rarer and lets more cyclic garbage gather between
+them."""
 
 _lock = threading.RLock()
 clock = time.monotonic
@@ -109,11 +112,11 @@ def freeze_heap() -> None:
     pairing with `gc.disable`, which the Python docs advise for a process that forks."""
     global freezers, _thresholds
     with _lock:
+        _refreeze()
         if not freezers:
             _thresholds = gc.get_threshold()
-            gc.set_threshold(*_thresholds[:2], YOUNGER_BEFORE_FULL)
+            gc.set_threshold(*_thresholds[:2], max(_thresholds[2], YOUNGER_BEFORE_FULL))
         freezers += 1
-        _refreeze()
 
 
 def unfreeze_heap() -> None:
