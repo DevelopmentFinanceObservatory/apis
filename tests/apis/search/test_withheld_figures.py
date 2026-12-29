@@ -304,6 +304,8 @@ _NOT_FROM_THE_DATA = re.compile(
     | .*\.offers\.\[\]$ | .*scope_choices\.(choices\.\[\]\.)?id$
     # The definition, whose hash is the dataset's id.
     | (^|.*\.)(definition|identity|base|compiled\.identity)\..*
+    # The link to a source's documentation, whose route and source id can hold digits.
+    | .*\.resolved_sources\.\[\]\.documentation$
     # Names, of properties, codes and units.
     | .*(property|measurement_denominator|ref|facets\.unit)\.(ref|label)$
     | .*(shape|expansion\.added\.\[\]|scope_choices\.choices\.\[\]\.options\.\[\])\.label$
