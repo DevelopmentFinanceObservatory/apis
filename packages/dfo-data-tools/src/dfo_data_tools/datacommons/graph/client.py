@@ -107,7 +107,8 @@ class GraphClient:
 
     A dated facet read by POST naming more than 500 entities with no byte cap goes as up to four
     requests side by side, merged into the reply one request gives
-    (`ObservationReads._read_dated_parts`).
+    (`ObservationReads._read_dated_parts`). `observation_facets_batch_many` is one request
+    whatever it names.
 
     Facet reads take `domains`, sent as `filter.domains`: the mixer then returns only facets whose
     provenance URL hostname ends with one of them. Presence reads select no facet, and the mixer

@@ -23,10 +23,9 @@ logger = logging.getLogger(__name__)
 
 _OBSERVATION_PATH = "/v2/observation"
 
-DATED_PART_ENTITIES: Final = 500
+_DATED_PART_ENTITIES: Final = 500
 """The most entities a dated POST read names in one request while it fits in
-`_DATED_MAX_PARTS` parts. Past that, the parts grow. `dated_request_count` tells a caller that
-limits its requests how many a read sends."""
+`_DATED_MAX_PARTS` parts. Past that, the parts grow."""
 
 _DATED_MAX_PARTS: Final = 4
 """The most requests one dated POST read is cut into."""
@@ -197,7 +196,8 @@ class ObservationReads:
     ) -> dict[str, dict[str, list[Facet]]]:
         """Fetch the Cartesian product of statistical variables and entities with `select=["variable", "entity",
         "facet"]`, adding `date` and `value` under `needs_dates`. Empty pairs map to `[]`. Empty
-        input returns `{}`. This read is uncached. `deadline` follows `post`; `needs_dates`,
+        input returns `{}`. This read is uncached, and by POST it is one request, so a caller can
+        limit its requests by its reads. `deadline` follows `post`; `needs_dates`,
         `max_bytes` and `domains` follow `observation_facets_batch`.
         """
         if not stat_vars or not entities:
@@ -206,6 +206,7 @@ class ObservationReads:
             stat_vars,
             entities,
             with_dates=needs_dates,
+            whole=True,
             max_bytes=max_bytes,
             deadline=deadline,
             domains=domains,
@@ -217,13 +218,14 @@ class ObservationReads:
         entities: Sequence[str],
         *,
         with_dates: bool,
+        whole: bool = False,
         max_bytes: int | None = None,
         deadline: float | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
         """Read facets for every pair, uncached, with blocks sharing a `facet_id` merged. A dated
-        POST read of many entities goes as `_read_dated_parts`. One with `max_bytes` goes whole,
-        so that the cap judges one reply."""
+        POST read of many entities goes as `_read_dated_parts`, unless it is to go `whole`. One
+        with `max_bytes` goes whole, so that the cap judges one reply."""
         read = partial(
             self._read_observations,
             stat_vars,
@@ -233,8 +235,8 @@ class ObservationReads:
             deadline=deadline,
             domains=domains,
         )
-        by_post = self._observation_get_url_budget_bytes is None
-        if with_dates and by_post and max_bytes is None and len(entities) > DATED_PART_ENTITIES:
+        whole = whole or max_bytes is not None or self._observation_get_url_budget_bytes is not None
+        if with_dates and not whole and len(entities) > _DATED_PART_ENTITIES:
             body = self._read_dated_parts(read, entities)
         else:
             body = read(entities)
@@ -482,16 +484,11 @@ class ObservationReads:
         self._blocked_observation_entities = ("", frozenset())
 
 
-def dated_request_count(entities: int) -> int:
-    """The requests a dated POST read of `entities`, one at least, sends side by side. They share
-    the entities evenly."""
-    return min(_DATED_MAX_PARTS, math.ceil(entities / DATED_PART_ENTITIES))
-
-
 def _entity_parts(entities: Sequence[str]) -> list[Sequence[str]]:
-    """`entities` in order, in the parts a dated POST read of them sends
-    (`dated_request_count`)."""
-    size = math.ceil(len(entities) / dated_request_count(len(entities)))
+    """`entities` in order, in the fewest even parts of at most `_DATED_PART_ENTITIES`, and at
+    most `_DATED_MAX_PARTS` parts."""
+    count = min(_DATED_MAX_PARTS, math.ceil(len(entities) / _DATED_PART_ENTITIES))
+    size = math.ceil(len(entities) / count)
     return [entities[start : start + size] for start in range(0, len(entities), size)]
 
 

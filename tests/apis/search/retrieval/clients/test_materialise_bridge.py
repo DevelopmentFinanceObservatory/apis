@@ -4,10 +4,8 @@ No network access is required."""
 
 from __future__ import annotations
 
-import json
 import threading
 import time
-from collections import Counter
 
 import httpx
 import pytest
@@ -20,13 +18,9 @@ from dfo_apis.search.retrieval.clients.materialise_bridge import (
 )
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
-from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
-from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
 pytestmark = pytest.mark.usefixtures(
@@ -378,42 +372,6 @@ class TestObservationFacetsViaMaterialise:
         assert exc_info.value.read_budget_exhausted is cut
 
 
-class _FacetServer:
-    """Answers `/v2/observation` with one dated facet of id `f` a pair. Each reply names the next
-    of `source/0`, `source/1` as its source. `asked` lists each request's variable and entity
-    counts, and `peak` is the most requests in flight together."""
-
-    def __init__(self) -> None:
-        self.asked: list[tuple[int, int]] = []
-        self.peak = 0
-        self._in_flight = 0
-        self._lock = threading.Lock()
-
-    def client(self) -> GraphClient:
-        return GraphClient(
-            base_url="https://graph.example.org", transport=httpx.MockTransport(self._answer)
-        )
-
-    def _answer(self, request: httpx.Request) -> httpx.Response:
-        asked = json.loads(request.content)
-        variables, entities = asked["variable"]["dcids"], asked["entity"]["dcids"]
-        with self._lock:
-            source = f"source/{len(self.asked)}"
-            self.asked.append((len(variables), len(entities)))
-            self._in_flight += 1
-            self.peak = max(self.peak, self._in_flight)
-        time.sleep(0.1)  # a request let in beside the permitted ones would overlap them
-        with self._lock:
-            self._in_flight -= 1
-        block = {"facetId": "f", "obsCount": 1, "observations": [{"date": "2020", "value": 1}]}
-        by_entity = {"byEntity": {entity: {"orderedFacets": [block]} for entity in entities}}
-        body = {
-            "byVariable": dict.fromkeys(variables, by_entity),
-            "facets": {"f": {"provenanceId": source}},
-        }
-        return httpx.Response(200, json=body)
-
-
 class TestFacetProbeSemaphore:
     """Pins the process-wide POST limit with rendezvous tests instead of elapsed-time guesses.
 
@@ -461,74 +419,6 @@ class TestFacetProbeSemaphore:
         assert graph.calls["observation_facets_batch_many"] == 6
         assert set(result) == set(stat_vars)
         assert max_in_flight == cap
-
-    @pytest.mark.parametrize(("cap", "peak"), [(4, 4), (7, 4), (8, 8)])
-    def test_each_request_of_a_large_dated_probe_holds_a_permit(
-        self, monkeypatch, search_settings, cap, peak
-    ):
-        """The client sends each chunk as four requests of at most the pair cap, and a chunk
-        waits until it has a permit for each."""
-        search_settings(facet_probe_total_concurrency=cap)
-        monkeypatch.setattr(
-            materialise_bridge, "FACET_PROBE_SEMAPHORE", threading.BoundedSemaphore(cap)
-        )
-        places = [f"place/{n}" for n in range(2_647)]
-        stat_vars = [f"sv/{n}" for n in range(40)]
-        server = _FacetServer()
-
-        found = observation_facets_via_materialise(
-            stat_vars=stat_vars,
-            entities=places,
-            materialise_graph=server.client(),
-            needs_dates=True,
-        )
-
-        assert server.peak == peak
-        # Four parts of 662 places at most leave room for 37 of the 40 variables in a request.
-        assert Counter(server.asked) == {(37, 662): 3, (37, 661): 1, (3, 662): 3, (3, 661): 1}
-        assert list(found) == stat_vars
-        assert all(list(by_entity) == places for by_entity in found.values())
-        assert all(facets[0].dates == ("2020",) for facets in found["sv/39"].values())
-
-    def test_a_source_admits_a_shared_facet_id_at_every_place_or_at_none(self):
-        """Each reply names another source for the one facet id, and the catalogue admits the
-        one of the first reply sent."""
-        server = _FacetServer()
-        graph = OriginGraphClient(ours=server.client(), un=server.client())
-        places = [f"place/{n}" for n in range(2_000)]
-
-        with bound_catalogue(FakeCatalogue(scope=frozenset({"source/0"}))):
-            found = observation_facets_via_materialise(
-                stat_vars=["sv/A", "sv/B"],
-                entities=places,
-                materialise_graph=graph,
-                needs_dates=True,
-            )
-
-        assert len(server.asked) == 4
-        assert {len(facets) for by in found.values() for facets in by.values()} in ({0}, {1})
-
-    def test_a_chunk_that_gets_too_few_permits_gives_them_back(self, monkeypatch, search_settings):
-        search_settings(facet_probe_total_concurrency=4, graph_timeout_s=0.05)
-        permits = threading.BoundedSemaphore(4)
-        monkeypatch.setattr(materialise_bridge, "FACET_PROBE_SEMAPHORE", permits)
-        permits.acquire()  # another probe holds one
-        server = _FacetServer()
-
-        def probe() -> dict:
-            return observation_facets_via_materialise(
-                stat_vars=["sv/A"],
-                entities=[f"place/{n}" for n in range(2_000)],
-                materialise_graph=server.client(),
-                needs_dates=True,
-            )
-
-        with pytest.raises(GraphInfraError):
-            probe()
-        assert server.asked == []
-
-        permits.release()
-        assert set(probe()) == {"sv/A"}
 
     def test_exhausted_semaphore_raises_graph_infra_error_past_timeout(
         self, monkeypatch, search_settings

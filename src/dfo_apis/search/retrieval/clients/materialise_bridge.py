@@ -11,7 +11,6 @@ concurrent graph batches for option coverage.
 from __future__ import annotations
 
 import logging
-import math
 import threading
 import time
 from collections.abc import Sequence
@@ -27,7 +26,6 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from dfo_data_tools.datacommons.graph.reads.observations import dated_request_count
 from dfo_data_tools.datacommons.graph.wire.facets import (
     Facet,
 )
@@ -94,33 +92,12 @@ FACET_PROBE_MAX_PAIRS_PER_POST = 25_000
 FACET_PROBE_SEMAPHORE = threading.BoundedSemaphore(config.settings().facet_probe_total_concurrency)
 """Process-wide limit for concurrent ``/v2/observation`` facet probes.
 
-Each chunk holds one permit for every POST it sends, only while it is read. Acquisition waits up to
+Each chunk holds a permit only during its POST. Acquisition waits up to
 ``graph_timeout_s`` or, with a deadline (the caller's narrowed by the bound request
 deadline, ``bounded_deadline``), the smaller of that timeout and the remaining budget.
 Deadline expiry raises ``GraphDeadlineExceededError``. Other wait timeouts raise ``GraphReadError``. Tests can replace this
 attribute because ``BoundedSemaphore`` has no resize method.
 """
-
-_COLLECTING_PERMITS = threading.Lock()
-
-
-def _acquire_permits(count: int, *, timeout: float) -> bool:
-    """Acquire `count` permits of ``FACET_PROBE_SEMAPHORE`` within `timeout` seconds, or none. One
-    chunk collects at a time, so no two each hold permits the other waits for."""
-    ends = time.monotonic() + timeout
-    if not _COLLECTING_PERMITS.acquire(timeout=timeout):
-        return False
-    held = 0
-    try:
-        while held < count and FACET_PROBE_SEMAPHORE.acquire(
-            timeout=max(0.0, ends - time.monotonic())
-        ):
-            held += 1
-    finally:
-        _COLLECTING_PERMITS.release()
-        if 0 < held < count:
-            FACET_PROBE_SEMAPHORE.release(held)
-    return held == count
 
 
 def observation_facets_via_materialise(
@@ -135,13 +112,10 @@ def observation_facets_via_materialise(
     and values under ``needs_dates``.
 
     Empty axes return ``{}``. The reader has no pair cap, so statistical variables are
-    chunked so that no POST names more than ``FACET_PROBE_MAX_PAIRS_PER_POST`` pairs, or
-    names one statistical variable. Under ``needs_dates`` the reader sends a chunk of many
-    entities as several POSTs and joins the replies (``dated_request_count``).
-    As many chunks run together as the permits cover. Results are consumed in submission
-    order, and the first failure in that order wins. A chunk holds a permit for each of its
-    POSTs for its duration, or every permit when there are fewer. A chunk that fails gives its
-    permits back while its other POSTs, at most three, end unread.
+    chunked by ``max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(entities))``.
+    Chunks submit concurrently. Results are consumed in submission order, and
+    the first failure in that order wins. Each POST has the shared semaphore
+    for its duration.
     The absolute monotonic ``deadline``, narrowed by the bound request deadline
     (``bounded_deadline``), reaches every read and permit wait.
 
@@ -156,10 +130,8 @@ def observation_facets_via_materialise(
         return {}
 
     deadline = bounded_deadline(deadline)
-    posts = dated_request_count(len(entities_list)) if needs_dates else 1
-    chunk_size = max(1, FACET_PROBE_MAX_PAIRS_PER_POST // math.ceil(len(entities_list) / posts))
+    chunk_size = max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(entities_list))
     chunks = [stat_vars_list[i : i + chunk_size] for i in range(0, len(stat_vars_list), chunk_size)]
-    permits = min(posts, config.settings().facet_probe_total_concurrency)
 
     def _fetch_chunk(chunk: list[str]) -> dict[str, dict[str, list[Facet]]]:
         if deadline is None:
@@ -171,7 +143,7 @@ def observation_facets_via_materialise(
                     "facet-probe deadline already passed before acquiring a permit"
                 )
             wait = min(config.settings().graph_timeout_s, remaining)
-        if not _acquire_permits(permits, timeout=wait):
+        if not FACET_PROBE_SEMAPHORE.acquire(timeout=wait):
             if deadline is not None and deadline - time.monotonic() <= 0:
                 raise GraphDeadlineExceededError(
                     f"facet-probe permit not acquired within {wait}s "
@@ -187,23 +159,21 @@ def observation_facets_via_materialise(
                 stat_vars=chunk, entities=entities_list, needs_dates=needs_dates, deadline=deadline
             )
         finally:
-            FACET_PROBE_SEMAPHORE.release(permits)
+            FACET_PROBE_SEMAPHORE.release()
 
     try:
         if len(chunks) == 1:
             by_stat_var = _fetch_chunk(chunks[0])
         else:
             by_stat_var = {}
-            max_workers = min(
-                len(chunks), config.settings().facet_probe_total_concurrency // permits
-            )
+            max_workers = min(len(chunks), config.settings().facet_probe_total_concurrency)
             pool = ThreadPoolExecutor(max_workers=max_workers)
             try:
                 futures = [submit_with_context(pool, _fetch_chunk, chunk) for chunk in chunks]
                 for future in futures:
                     by_stat_var.update(future.result())
             finally:
-                # Cancel queued chunks after failure. Wait for running ones to finish.
+                # Cancel queued POSTs after failure. Wait for running POSTs to finish.
                 pool.shutdown(wait=True, cancel_futures=True)
     except GraphReadError as exc:
         if isinstance(exc, GraphDeadlineExceededError):

@@ -688,13 +688,11 @@ def test_a_cut_dated_read_equals_the_whole_read(monkeypatch: pytest.MonkeyPatch)
 
     def read(server: _PlacesServer) -> dict:
         client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(server.handler))
-        return client.observation_facets_batch_many(
-            stat_vars=["A", "B"], entities=places, needs_dates=True
-        )
+        return client.observation_facets_batch(["A", "B"], places, needs_dates=True)
 
     cut_server = _PlacesServer()
     cut = read(cut_server)
-    monkeypatch.setattr(observations, "DATED_PART_ENTITIES", len(places))
+    monkeypatch.setattr(observations, "_DATED_PART_ENTITIES", len(places))
     whole_server = _PlacesServer()
     whole = read(whole_server)
 
@@ -715,8 +713,8 @@ def test_an_id_two_provenances_share_has_one_of_them_in_every_part_of_a_cut_read
     server = _PlacesServer(two_provenances=True)
     client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(server.handler))
 
-    read = client.observation_facets_batch_many(
-        stat_vars=["A"], entities=[f"place/{n}" for n in range(2_000)], needs_dates=True
+    read = client.observation_facets_batch(
+        ["A"], [f"place/{n}" for n in range(2_000)], needs_dates=True
     )
 
     shared = {f.provenance_id for fs in read["A"].values() for f in fs if f.facet_id == "shared"}
@@ -758,6 +756,18 @@ def test_a_large_dated_read_goes_as_up_to_four_requests_at_once(
     assert all(read["A"][place] for place in places)
 
 
+def test_a_batch_many_read_of_many_dated_places_is_one_request():
+    """Its callers limit their requests by their reads."""
+    places = [f"place/{n}" for n in range(2_647)]
+    server = _PlacesServer()
+    client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(server.handler))
+
+    read = client.observation_facets_batch_many(stat_vars=["A"], entities=places, needs_dates=True)
+
+    assert server.sizes == [2_647]
+    assert list(read["A"]) == places
+
+
 @pytest.mark.parametrize("late", [False, True], ids=["refused", "past-the-deadline"])
 def test_a_failed_part_fails_the_dated_read(late: bool):
     """The third part fails while the other three are answered."""
@@ -774,9 +784,9 @@ def test_a_failed_part_fails_the_dated_read(late: bool):
     client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler))
 
     with pytest.raises(GraphReadError) as failed:
-        client.observation_facets_batch_many(
-            stat_vars=["A"],
-            entities=[f"place/{n}" for n in range(2_000)],
+        client.observation_facets_batch(
+            ["A"],
+            [f"place/{n}" for n in range(2_000)],
             needs_dates=True,
             deadline=time.monotonic() + 5,
         )
