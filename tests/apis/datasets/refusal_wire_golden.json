@@ -121,22 +121,6 @@
   "status": 503,
   "truncated": false
  },
- "definition-61-MalformedSidecarIdentity": {
-  "alternatives": null,
-  "cap": null,
-  "cause": null,
-  "ceiling_kind": null,
-  "code": "request_invalid",
-  "constraint_id": null,
-  "count": null,
-  "detail": "exemplar",
-  "headers": null,
-  "issues": null,
-  "pointer": "/definition",
-  "retryable": false,
-  "status": 400,
-  "truncated": false
- },
  "definition-62-SpecIdMismatch": {
   "alternatives": null,
   "cap": null,
@@ -1728,22 +1712,6 @@
   "pointer": "/input/spec_id",
   "retryable": false,
   "status": 404,
-  "truncated": false
- },
- "mint_errors-7-MalformedSidecarIdentity": {
-  "alternatives": null,
-  "cap": null,
-  "cause": null,
-  "ceiling_kind": null,
-  "code": "request_invalid",
-  "constraint_id": null,
-  "count": null,
-  "detail": "exemplar",
-  "headers": null,
-  "issues": null,
-  "pointer": "/input/spec_id",
-  "retryable": false,
-  "status": 400,
   "truncated": false
  },
  "mint_errors-8-InvalidRoleRef": {

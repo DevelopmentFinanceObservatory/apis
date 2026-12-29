@@ -16,7 +16,6 @@ import pytest
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
     STALE_CHECK_SECONDS,
-    RebuildFlights,
     bounded_materialise_slot,
     limiting_materialise_waits,
 )
@@ -348,41 +347,6 @@ def test_a_request_waiting_for_a_permit_refuses_within_a_wait_slice_of_a_swap() 
             reservation.release()
         waiter.join(timeout=5)
     assert _hold(permits) is not None and _hold(permits) is not None
-
-
-def test_a_request_waiting_its_rebuild_turn_refuses_within_a_wait_slice_of_a_swap() -> None:
-    """A request waits its turn behind a rebuild of the same subject when the service swaps its
-    bound release out. It refuses with the retryable backpressure refusal within a few wait
-    slices, while the holder still builds."""
-    flights = RebuildFlights()
-    release = _ServedRelease()
-    holding, may_finish = threading.Event(), threading.Event()
-    outcomes: list[str] = []
-
-    def holder() -> None:
-        with flights.turn("spec_x", deadline=None, wait_seconds=10):
-            holding.set()
-            may_finish.wait(timeout=5)
-
-    def waiter() -> None:
-        try:
-            with flights.turn("spec_x", deadline=None, wait_seconds=10):
-                outcomes.append("entered")
-        except MintBackpressure:
-            outcomes.append("refused")
-
-    threads = [_bound_to(_ServedRelease(), holder)]
-    try:
-        assert holding.wait(timeout=5)
-        threads.append(_bound_to(release, waiter))
-        assert _within(lambda: len(release.looks) >= 1)
-        release.serving = False
-
-        assert _within(lambda: outcomes == ["refused"], seconds=30 * STALE_CHECK_SECONDS)
-    finally:
-        may_finish.set()
-        for thread in threads:
-            thread.join(timeout=5)
 
 
 def test_a_swap_that_lands_as_a_request_takes_its_permit_gives_the_permit_back() -> None:

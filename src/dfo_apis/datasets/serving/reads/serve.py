@@ -1,8 +1,6 @@
-"""`serve_definition` runs synchronously on the Datasets surface's work executor, or in the worker.
-It builds a version, describes it and records it, in three stages, and renders nothing.
-`dfo_apis.datasets.serving.heads.current.serve_current` calls it for every materialising entry point, and answers a
-call that asks for a rendering from the recorded version as it answers a head
-(`current.head_rendering`).
+"""`serve_definition` builds a version, describes it and records it, in three stages, and renders
+nothing. A v2 build (`dfo_apis.datasets.serving.builds.build`) calls `materialise_definition`, the
+part of the first stage that materialises the requests, and records its version itself.
 
 1. Build (`build_version`), inside one ledger reservation of the build charge
    (`ServeDeps.materialise_ledger`, `pricing.build`): materialise the resolved requests, then
@@ -28,7 +26,7 @@ phase. The canonical frame streams into the store from every frame chunk under `
 and the statistics under `store_statistics`.
 
 A serve's store work is a fixed set of transactions, each with one `dataset_store` borrow at
-a time: the head read and the block read its caller makes (`current.materialise_and_record`), a read of the stored version only when that head names
+a time: the head read and the block read its caller makes, a read of the stored version only when that head names
 the result's `content_version`, one write transaction for the inventory rows of the canonical
 frame and statistics, one for the version record and their links, and one for the
 materialisation row and head advance. Artifacts are stored through a `deferred` view of the
@@ -46,7 +44,7 @@ Every run records one `datasets.materialisation` row (`MaterialisationRecord`) a
 record commits: the trigger, release, code index, catalogue, coverage and graph generation it ran
 under, its dependency fingerprint, selection and conversion. The head advances in the same
 transaction as that insert, so the head names the run that produced it and includes its
-fingerprint for `current.serve_current`'s freshness check. A worker run's operation claim
+fingerprint. A worker run's operation claim
 (`ServeDeps.head_fence`) is checked under a row lock in that transaction, and a claim another
 attempt has taken raises `HeadFenceLost` with neither row written. The version write and this one
 each refuse with `SnapshotRevoked` while a takedown blocks the dataset
