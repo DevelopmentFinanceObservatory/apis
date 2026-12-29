@@ -175,7 +175,7 @@ def _bearer(value: str) -> str | None:
 
 
 def read_key(request: Request) -> str | None:
-    """The key `request` carries, in `Authorization: Bearer` or `X-API-Key`, unverified.
+    """The key sent with `request`, in `Authorization: Bearer` or `X-API-Key`, unverified.
 
     Raises:
         ProblemError: `400 request_invalid` for a repeated `X-API-Key`, two different keys, or

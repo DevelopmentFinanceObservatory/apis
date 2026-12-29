@@ -13,7 +13,7 @@ refusal use neither. Route 11 has no per-minute rate: `count_file` adds each
 file redirect of an anonymous caller to its daily count, once the file's URL is signed.
 
 A request made with an API key is also a `call`, whatever its class: `admit` takes a token of the
-account's `call` bucket and adds one to the account's daily count, and to the key's own when the
+account's `call` bucket and adds one to the account's daily count, and to the key's count when the
 key has a cap (`SpendLedger.count_call`). A class that refuses the request afterwards leaves the
 call counted.
 

@@ -1,4 +1,4 @@
-"""What the service checks of each request while its own public address is open.
+"""What the service checks of each request while its public address is open.
 
 `DFO_PUBLIC_EDGE` says that anyone can reach this service through Cloudflare and the load
 balancer, with no Google check of the caller in front of it. The checks Cloud Run made then
@@ -121,7 +121,7 @@ class RequireServiceAccount:
         if self._principals.parse(request).grants:
             await self.app(scope, receive, send)
             return
-        # Cloud Run's own probe comes to the container directly, so a refresh that came through
+        # Cloud Run's probe comes to the container directly, so a refresh that came through
         # Cloudflare is somebody else asking for work.
         probe_from_outside = (
             scope["path"] == REFRESH_PATH and CLIENT_ADDRESS_HEADER in request.headers
