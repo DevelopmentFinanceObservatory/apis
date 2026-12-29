@@ -900,6 +900,8 @@ class LiveShareStore:
 
     def import_share(self, share: ImportedShare) -> bool:
         def write(tx: Transaction) -> bool:
+            if share_code_taken(tx, share.id):
+                raise ShareIdTaken(share.id)
             try:
                 row = tx.fetch_one(
                     "INSERT INTO presentation.share (id, kind, mode, title, write_token_sha256, "
