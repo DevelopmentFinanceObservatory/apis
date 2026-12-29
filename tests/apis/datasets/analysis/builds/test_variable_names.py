@@ -33,7 +33,6 @@ from dfo_apis.presentation.components.mapped_card import (
     LiveCardCheck,
     MappingDeferred,
     _Live,
-    _RequiredLabels,
 )
 from dfo_apis.presentation.components.row_projection import read_enrichment
 from dfo_apis.stores.artifacts.store import Tier
@@ -47,6 +46,7 @@ from dfo_data_tools.description.text.steps_text import describe_steps
 from dfo_data_tools.description.words.vocabulary import build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.reads.enrichment import NamesByServer
 from tests.apis.presentation.components.test_chart import _COMPONENT, _ETH, source
 from tests.apis.v2.support import facts_of
 
@@ -773,7 +773,12 @@ def _card_check(monkeypatch, stream, version, payload, *, kind="line"):
     )
     opened = SimpleNamespace(open_reader=lambda name: nullcontext(stream))
     frames = SimpleNamespace(keeping=SimpleNamespace(objects=dict.fromkeys(Tier, opened)))
-    labels = _RequiredLabels(SimpleNamespace(lookup=_Labels().lookup))
+    labels = NamesByServer(
+        SimpleNamespace(
+            lookup=lambda refs, **_: _Labels().lookup(refs, deadline=None), unread=list
+        ),
+        read_seconds=40.0,
+    )
     check = LiveCardCheck(_STORE)
     monkeypatch.setattr(check, "_open", lambda: _Live(frames, labels, None))
     monkeypatch.setattr(stream, "close", lambda: None, raising=False)
@@ -783,6 +788,23 @@ def _card_check(monkeypatch, stream, version, payload, *, kind="line"):
         return check(record, kind=kind, intent={}, frame=FrameRef(**frame), version=version)
 
     return compared
+
+
+def test_a_failed_label_read_defers_its_own_card_and_not_the_next(monkeypatch) -> None:
+    stream, version = source((_ETH, "2023", 1.0))
+    drawn = draw_chart(stream, version=version, kind="line", intent={}, enrichment=_Labels())
+    payload = drawn.at_revision(component_id=_COMPONENT, revision=1).public()["resolved_payload"]
+    compared = _card_check(monkeypatch, stream, version, payload)
+
+    def down(*_, **__):
+        raise GraphReadError("down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_Labels, "lookup", down)
+        with pytest.raises(MappingDeferred) as deferred:
+            compared()
+    assert deferred.value.code == "labels_unread"
+    assert compared() == frozenset()
 
 
 def test_a_build_records_the_step_of_each_id_only_for_its_own_steps() -> None:

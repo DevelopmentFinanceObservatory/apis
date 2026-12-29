@@ -1264,6 +1264,8 @@ A share's page on the website empties a slot that no card it shows names, as `sh
 
 A share's page takes the arrangement that the share saved as its `layout`, when the layout can state the arrangement exactly: `share_layout.py` holds the rule, which gives what the website's `pageLayoutOf` gives. Otherwise the page maps without a layout, and the website keeps the share's link on its v1 page. The layout is stored when the share is mapped, so a page mapped earlier has one only once its share changes.
 
+Labels come from two servers: our graph and the UN's. A label read that fails, or takes longer than 40 seconds, defers its own card as `labels_unread`. When three reads of one server fail in a row, the run asks that server for nothing more (a server that answers but refuses the nodes of one read does not count as failed): each later card that needs a label from it is deferred at once, and the others map. Run the map again when the server answers.
+
 A deferred id is unchanged: its link opens on its v1 page with the numbers it showed before. A share mapped earlier can be deferred for a later revision. Its component page then gains nothing from that revision, and a card its owner took off is still withdrawn from it. So is a card that another one replaced in its slot, and the slot gets a component of its own again once the share maps. A mapped card that cannot take an intent keeps its component, and its link stays on the v1 page as well. Each later run lists it as `unchanged` until the frame is back. The command exits 1 while any id is deferred. It writes these lines, in a dry run too, where nothing is stored and `--owner-export` is not applied:
 
 - One `legacy_component_stays_on_v1` warning for each id that stays, and for each mapped share with `slot_not_shown`, with `digest`, `kind`, `mode` (`live`, `snapshot`, or `card` for a card itself), `result`, `code` and `detail`. A share's line also gives its first `slot` that shows a card and that card's `card_digest`.
@@ -1328,7 +1330,7 @@ Each run ends with one `datasets_names_written` line:
 - `written` counts those that have it now, or that a real run would write when `dry_run` is true.
 - `withdrawn` and `expired` count versions no route serves. They do not fail the run.
 - `unreadable` counts versions whose canonical Parquet is gone, has other bytes than its record or is no canonical frame.
-- `names_unread` counts versions whose graph read failed. Only a real run can count one, so a dry run reads 0.
+- `names_unread` counts versions whose names a graph server did not give. Our graph and the UN's name their own nodes. A failed read leaves its own version, after at most 60 seconds. When three reads of one server fail in a row, the run asks that server for nothing more (a server that answers but refuses the nodes of one read does not count as failed): each later version that needs a name from it is left at once, and the others are written. Only a real run can count one, so a dry run reads 0.
 - `changed` counts versions whose files another writer changed while the run wrote its own, such as a build or a file job.
 - `failed` counts versions left by any other error.
 
