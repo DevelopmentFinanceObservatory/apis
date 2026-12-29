@@ -161,6 +161,29 @@ def test_operator_can_take_down_a_share_after_a_v2_edit(presentation, store, cop
     monkeypatch.setattr(provider, "close_shared_pool", lambda: None)
     monkeypatch.setattr(references, "shared_pool", lambda: store.connections)
     monkeypatch.setattr(references, "close_shared_pool", lambda: None)
+    native = write.write_component(
+        presentation=presentation,
+        datasets=store,
+        copies=copies,
+        edit=Edit(
+            actor_key="user:account",
+            dedup_key="native-page",
+            owner=Owner(kind="user", subject="account"),
+            editing_state={"kind": "page", "published": True},
+        ),
+    ).component_id
+    with presentation.transaction() as tx:
+        codes = {
+            row["id"]: row["share_code"]
+            for row in tx.fetch_all(
+                "SELECT id, share_code FROM presentation.v2_component WHERE kind = 'page'"
+            )
+        }
+    assert codes[page] == old_id
+    # A code minted for a page names no v1 share, so the command refuses it. The code of a page made
+    # from a share is that share's id, which the command takes down.
+    assert references.take_down_share(codes[native]) == 1
+    assert legacy.read_share(share_id=old_id).id == old_id
     for _ in range(2):
         assert references.take_down_share(old_id) == 0
         with pytest.raises(ShareNotFound):

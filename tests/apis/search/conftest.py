@@ -22,7 +22,7 @@ from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.platform.telemetry import trace as _trace_mod
-from search.engine.region import grounding
+from search.engine.region import refs
 from search.eval.bank_cli import JOINED_READS
 from tests import fixtures
 from tests.apis._inline_reads import settled
@@ -152,9 +152,9 @@ class _InlinePool:
 
 @pytest.fixture
 def _label_reads_inline(monkeypatch: pytest.MonkeyPatch):
-    """Run an answer's label read (`grounding._LABEL_POOL`) as it is submitted, before the
+    """Run an answer's label read (`refs._LABEL_POOL`) as it is submitted, before the
     types read beside it, so the doubles see the two in one order on every run."""
-    monkeypatch.setattr(grounding, "_LABEL_POOL", _InlinePool())
+    monkeypatch.setattr(refs, "_LABEL_POOL", _InlinePool())
 
 
 @pytest.fixture(params=["asyncio", "uvloop"])

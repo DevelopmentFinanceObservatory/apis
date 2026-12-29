@@ -106,9 +106,11 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import MappingProxyType
 from typing import cast
 
 from dfo_apis.datasets.frames.frame_name import link_name
+from dfo_apis.datasets.frames.withheld import checked_rows
 from dfo_apis.datasets.identities.dataset_ids import build_block, linked_ids
 from dfo_apis.datasets.models.manifest import DERIVED_JUDGED, year_coverage_counted
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
@@ -124,11 +126,13 @@ from dfo_apis.datasets.versions.storage.description_store import (
     insert_description,
     read_description,
 )
+from dfo_apis.datasets.versions.storage.withheld_inputs import bases_under, refused_input
 from dfo_apis.datasets.wire.records.versions import (
     NO_PARTY_ROLE,
     RENDER_FORMAT,
     SUM_RULE,
     ArtifactRecord,
+    BuildStart,
     DerivedRecordWrite,
     DescriptionDiverges,
     LateFields,
@@ -147,16 +151,27 @@ from dfo_apis.datasets.wire.records.versions import (
 from dfo_apis.datasets.wire.warnings import with_rebuilt_warnings
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
-from dfo_apis.stores.database import dataset_blocks, takedown_causes, v2_versions, withdrawals
+from dfo_apis.stores.artifacts.named import NamedReads
+from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import (
+    dataset_blocks,
+    takedown_causes,
+    v2_versions,
+    withdrawals,
+    withheld_rows,
+)
 from dfo_apis.stores.database.pinned_map import withdrawn_references
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.takedown_causes import pair_name
+from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked, WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     VERSION_FACT_COLUMNS,
     WORKING_TIER_RETENTION,
     BuildBlocked,
+    FrameLineage,
     ManifestFacts,
+    NamedRowsRead,
     SnapshotRevoked,
     VersionFacts,
     VersionState,
@@ -168,6 +183,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.description.records.facts import DescriptionRecord
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
@@ -514,6 +530,18 @@ def refuse_blocked_build(
             content_version=block.version_id,
             reason=dataset_blocks.takedown_reason(tx, block),
         )
+
+
+def _rows_refusal(tx: Transaction, rows: WithheldRows) -> NamedRowsRead:
+    """The refusal of a build that read `rows`, naming the version taken down that showed them."""
+    block = dataset_blocks.block_of_version(tx, rows.version_id)
+    # Rows count only while a block of their version refuses builds.
+    assert block is not None
+    return NamedRowsRead(
+        id=block.dataset_id,
+        content_version=block.version_id,
+        reason=dataset_blocks.takedown_reason(tx, block),
+    )
 
 
 def _withdrawal_of_rows(tx: Transaction, record: VersionRecord) -> SnapshotRevoked | None:
@@ -1078,6 +1106,17 @@ def _refuse_withdrawn(tx: Transaction, record: VersionRecord) -> None:
         )
 
 
+def _inputs_of(record: VersionRecord) -> set[str] | None:
+    """The versions that `record` groups, cuts or was computed from, `None` for a version whose rows
+    were read from a source."""
+    if record.base_content_version is not None:
+        return {record.base_content_version}
+    if not isinstance(record.facts, FrameLineage):
+        return None
+    roots = {version for _, version in record.recipe_roots if version}
+    return {*record.facts.input_content_versions, *roots}
+
+
 def _as_stored(value: object) -> object:
     """`value` as a JSON column stores it: tuples read back as lists. `prepared_at`, a timestamp
     column, compares as the datetime it is."""
@@ -1086,12 +1125,73 @@ def _as_stored(value: object) -> object:
     return json.loads(json.dumps(value))
 
 
+class _InputsNotCompared(Exception):
+    """Source rows are named that the version being recorded was not compared with."""
+
+
 class LiveVersionRecordWriter:
-    def __init__(self, *, store: DatasetStore, now: Clock = utc_now) -> None:
+    """`VersionRecordWriter` over `store`. `reads` reads the stored rows of the versions that an
+    analysis or a grouping is made from, by bucket tier, for the comparison with the source rows an
+    operator named (`withheld_inputs.refused_input`). A version in a tier it lacks counts as one
+    whose rows are gone."""
+
+    def __init__(
+        self,
+        *,
+        store: DatasetStore,
+        reads: Mapping[Tier, NamedReads] = MappingProxyType({}),
+        now: Clock = utc_now,
+    ) -> None:
         self._store = store
+        self._reads = reads
         self._now = now
 
     def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
+        """See `VersionRecordWriter.record_version`. The rows of the inputs are read only while
+        source rows are named, and between two transactions, since the write holds the retention
+        lock."""
+        try:
+            return self._record_version(record, None, trace_id=trace_id)
+        except _InputsNotCompared:
+            pass
+        return self._record_version(record, self._compared_inputs(record), trace_id=trace_id)
+
+    def _compared_inputs(self, record: VersionRecord) -> RowsChecked:
+        """What `record`, new, was compared with: the named rows and the variables of the base
+        versions that it groups, cuts or was computed from.
+
+        Raises:
+            NamedRowsRead: One of those versions has a named row.
+        """
+        inputs = _inputs_of(record)
+        if inputs is None:
+            return NOT_CHECKED
+        index = get_index()
+        try:
+            with self._store.transaction() as tx:
+                named = withheld_rows.refusing(tx, read_at=None)
+                bases = bases_under(tx, inputs)
+            read = refused_input(bases, named, reads=self._reads, index=index)
+        except Exception as exc:
+            failure = (
+                f"comparing the inputs of subject_id {record.subject_id!r} content_version "
+                f"{record.content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        else:
+            if read is not None:
+                raise self.rows_refusal(read)
+            return checked_rows(named, [base.variables for base in bases])
+        raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+    def _record_version(
+        self, record: VersionRecord, checked: RowsChecked | None, *, trace_id: str | None
+    ) -> bool:
+        """One attempt at `record_version`, of a version compared as `checked` says.
+
+        Raises:
+            _InputsNotCompared: `checked` is `None`, the version is new and rows are named.
+        """
         recorded_at = self._now()
         failure: str | None = None
         sqlstate: str | None = None
@@ -1116,7 +1216,13 @@ class LiveVersionRecordWriter:
                     _refuse_withdrawn_base(tx, record, record.base_content_version)
                 elif created:
                     refuse_blocked_build(tx, record.subject_id, read_at=None, facts=record.facts)
-        except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked):
+                if created or issued_again:
+                    since = withheld_rows.set_since(tx, checked or NOT_CHECKED, read_at=None)
+                    if since is not None and checked is None:
+                        raise _InputsNotCompared
+                    if since is not None:
+                        raise _rows_refusal(tx, since)
+        except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked, _InputsNotCompared):
             raise
         except Exception as exc:
             # Save only safe diagnostics, then raise after leaving this exception handler.
@@ -1152,17 +1258,30 @@ class LiveVersionRecordWriter:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
-    def refuse_blocked(self, subject_id: str) -> datetime:
+    def refuse_blocked(self, subject_id: str) -> BuildStart:
         try:
             with self._store.transaction() as tx:
                 refuse_blocked_build(tx, subject_id, read_at=None)
-                return v2_versions.database_now(tx)
+                return BuildStart(
+                    read_at=v2_versions.database_now(tx),
+                    withheld=withheld_rows.refusing(tx, read_at=None),
+                )
         except SnapshotRevoked:
             raise
         except Exception as exc:
             failure = (
                 f"reading the blocks of subject_id {subject_id!r} failed: {safe_diagnostics(exc)}"
             )
+            sqlstate = extract_sqlstate(exc)
+        raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+    def rows_refusal(self, rows: WithheldRows) -> NamedRowsRead:
+        """See `VersionRecordWriter.rows_refusal`."""
+        try:
+            with self._store.transaction() as tx:
+                return _rows_refusal(tx, rows)
+        except Exception as exc:
+            failure = f"reading the block of {rows.version_id!r} failed: {safe_diagnostics(exc)}"
             sqlstate = extract_sqlstate(exc)
         raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
@@ -1178,6 +1297,9 @@ class LiveVersionRecordWriter:
                 refuse_blocked_build(
                     tx, record.subject_id, read_at=write.read_at, facts=record.facts
                 )
+                since = withheld_rows.set_since(tx, write.rows_checked, read_at=write.read_at)
+                if since is not None:
+                    raise _rows_refusal(tx, since)
                 issued_again = _revoked(tx, record) and _end_revocation(
                     tx, record, read_at=write.read_at
                 )

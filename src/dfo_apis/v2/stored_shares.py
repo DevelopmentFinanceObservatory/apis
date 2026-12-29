@@ -7,6 +7,8 @@ website's token for idempotent retries, including a retry during rollback.
 
 from collections.abc import Callable
 from contextlib import contextmanager
+from dataclasses import replace
+from functools import partial
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, Path, Query, Request, Response
@@ -16,6 +18,7 @@ from pydantic import BaseModel
 from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
+from dfo_apis.presentation.components.mapping import card_answers
 from dfo_apis.presentation.shares import operations as shares
 from dfo_apis.presentation.shares.models import CreateAnswerShareBody
 from dfo_apis.presentation.shares.slots import HISTORY_PAGE_DEFAULT, HISTORY_PAGE_MAX, SlotFormat
@@ -179,7 +182,7 @@ def stored_shares_router(
         with _operation(request, runtime) as deps:
             return await shares.read_share_slot_data(
                 share_id,
-                deps,
+                replace(deps, card_answers=partial(card_answers, presentation())),
                 slot,
                 download.format,
                 download.bundle,
@@ -219,6 +222,7 @@ def stored_shares_router(
                     revision_store=deps.revision_store,
                     frame_store=deps.frame_store,
                     site_url=deps.site.public_site_url,
+                    linked=bundle and card_answers(presentation(), component_id, revision),
                 )
                 return Response(
                     file.data,

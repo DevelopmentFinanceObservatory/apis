@@ -43,6 +43,16 @@ it or after it:
    (`takedown_causes.may_end`). Its inputs, and the ids of the rows it was cut from
    (`BuiltVersion.uncut_versions`) while no lift named them, still do. A lift that names an uncut id
    frees the cut with it (`takedown_causes.uncut_withdrawal`). Step 4 then ends the withdrawal in this transaction.
+   A build also compares its source rows with those that an operator named
+   (`withheld.refused_rows`) and is refused here when it read one, with the `410` of the version
+   taken down (`refuse_withdrawn`), also where its own `cv_` is withdrawn. One named since then refuses a build of the same variable
+   (`withheld_rows.set_since`). A `latest` build that compared its rows completes its job with the
+   dataset's latest version, where only newer data are due (`_keep_where_right`) and that version
+   has no named row itself (`sound_head`), and the next build is due a window later. Any other fails
+   its job, and the head and its times stay. A calculation always does: a head that has no named row
+   was made from other versions of its inputs, so more than newer data are due. The failed job keeps
+   what the build had read, so that the requests that follow do not read it again while the rows are
+   in force (`refused_reads.standing_refusal`).
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
@@ -136,12 +146,15 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import NamedTuple, cast
 
+from dfo_apis.datasets.frames.withheld import checked_rows
 from dfo_apis.datasets.serving.builds.admission import (
     BuildRefusal,
     build_refusal,
     job_withdrawal_problem,
+    rows_refusal,
 )
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
+from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
@@ -165,17 +178,22 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
-from dfo_apis.stores.artifacts.named import NamedCopies, ObjectNameTaken
+from dfo_apis.datasets.versions.storage.withheld_inputs import bases_under, stored_row
+from dfo_apis.stores.artifacts.named import NamedCopies, NamedReads, ObjectNameTaken
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import (
     component_live,
     takedown_causes,
     v2_versions,
+    withheld_rows,
     write_grants,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.stored_facts import Statement, bound_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
+from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
@@ -221,7 +239,7 @@ class BuiltVersion:
     dataset that keeps them and under this one. A takedown behind `/api` withdraws the rows under
     the ids of their own dataset, which need not be the one that keeps the totals. The withdrawal
     of any refuses the build as an input's does, unless a lift named that id. `cut` says whether
-    the cut left a row out."""
+    the cut left a row out. `rows_checked` is what the build compared its rows with (`withheld`)."""
 
     dataset_id: str
     version_id: str
@@ -241,6 +259,7 @@ class BuiltVersion:
     scope_unsettled: bool = False
     uncut_versions: tuple[str, ...] = ()
     cut: bool = False
+    rows_checked: RowsChecked = NOT_CHECKED
 
     @property
     def build(self) -> takedown_causes.Build:
@@ -261,8 +280,9 @@ class Published:
     dispatch, and empty otherwise. `pass_job` is the pass job to the version when this publication
     moved the head of a dataset that live share slots keep a version of, for the caller to dispatch
     too, and `None` otherwise. `component_pass_job` is the independent pass over live component
-    subscribers. `kept` says whether the build left the head in place, and the version is then the
-    head's, whose build began reading its sources `head_age` before."""
+    subscribers. `kept_because` says what the build did, as a log line states it, where that left the
+    head in place. The version is then the head's, whose build began reading its sources `head_age`
+    before."""
 
     version_id: str
     inserted: bool
@@ -274,24 +294,29 @@ class Published:
     component_pass_job: Job | None = None
     completed: bool = False
     repaired: bool = False
-    kept: bool = False
+    kept_because: str | None = None
     head_age: timedelta | None = None
+
+    @property
+    def kept(self) -> bool:
+        return self.kept_because is not None
 
 
 @dataclass(frozen=True)
 class Refused:
-    """The publication check refused the version, and the job failed with `problem`."""
+    """The publication check refused the version, and the job failed with `problem`. `version_id`
+    is `None` for a calculation refused before it was computed."""
 
-    version_id: str
+    version_id: str | None
     problem: Mapping[str, object]
 
 
 @dataclass(frozen=True)
 class Superseded:
     """Another attempt owns the job, or the job left `running`, so the publication changed
-    nothing."""
+    nothing. `version_id` is `Refused`'s."""
 
-    version_id: str
+    version_id: str | None
 
 
 type Publication = Published | Refused | Superseded
@@ -561,36 +586,100 @@ def _publish(
         )
 
 
+@dataclass(frozen=True)
+class SoundHead:
+    """The latest version of a dataset, which has none of the source rows that an operator named.
+    `rows_checked` is what its rows were compared with, and `serving` the release of the build that
+    compared them."""
+
+    version_id: str
+    rows_checked: RowsChecked
+    serving: ServingRelease
+
+
+def sound_head(
+    store: DatasetStore,
+    job: Job,
+    *,
+    reads: Mapping[Tier, NamedReads],
+    index: CodeIndex | None,
+    serving: ServingRelease,
+) -> SoundHead | None:
+    """The latest version of `job`'s base dataset, for a `latest` build that named rows refuse. `None`
+    where it is withdrawn or has a named row, and for any other build. A check that fails is logged
+    and gives `None` too, so the build is refused as it would be. The rows are read outside the
+    transaction."""
+    if job.mode != "latest":
+        return None
+    try:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
+            head = _head_version(tx, job.dataset)
+            if not head or v2_versions.get_withdrawal(tx, head[0]) is not None:
+                return None
+            named = withheld_rows.refusing(tx, read_at=None)
+            bases = bases_under(tx, head)
+        if any(stored_row(base, named, reads=reads, index=index) for base in bases):
+            return None
+    except Exception:
+        logger.warning(
+            "Datasets job %r: the stored version of %s could not be compared with the named rows, "
+            "so it is not given again",
+            job.id,
+            job.dataset,
+            exc_info=True,
+        )
+        return None
+    checked = checked_rows(named, [base.variables for base in bases])
+    return SoundHead(head[0], checked, serving)
+
+
 def refuse_withdrawn(
     store: DatasetStore,
     *,
     job: Job,
     dataset_id: str,
-    version_id: str,
+    version_id: str | None,
     observation: v2_versions.Observation,
     sources: Sequence[VersionSource],
     inputs: Sequence[str] = (),
+    read: RefusedRead | None = None,
+    sound: SoundHead | None = None,
 ) -> Publication:
-    """Refuse `version_id`, withdrawn itself or through one of `inputs`, for the attempt of
+    """Refuse `version_id`, withdrawn itself or through one of `inputs`, or read from the source rows
+    that an operator named (`RefusedRead.rows`), for the attempt of
     `job` that computed it under `observation`, reading `sources`, as `publish_version` would,
     before the build uploads its files. A withdrawal that another build ended since the caller read
     it is read from the history. The version rows are locked after the fence and
     before `_refuse` touches the dataset row, the order `publish_version` takes, since moving
-    the head locks the version row it names through the foreign key. A build at the countries
-    fallback keeps a head that has the full list of places in place of refusing."""
+    the head locks the version row it names through the foreign key. `version_id` is `None` for a
+    calculation that named rows refuse before it is computed. `read` is what the build had
+    read, which the failed job keeps. A build refused for named rows completes its job with `sound`,
+    the head it can keep (`sound_head`). Only a block on the dataset answers before the rows: a
+    withdrawal of `version_id` or of an input does not, so the refusal ends with the rows. A build at the countries fallback keeps a head that has the full list of places in
+    place of refusing for a withdrawal."""
+    rows = None if read is None else read.rows
     input_ids = sorted(set(inputs) - {version_id})
+    own_ids = [] if version_id is None else [version_id]
+    sound_ids = [] if sound is None else [sound.version_id]
     with store.transaction(deadline=bounded_deadline(None)) as tx:
+        if sound is not None:
+            # No takedown commits and no row is named while the head is kept.
+            v2_versions.lock_retention(tx)
         if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
             return Superseded(version_id=version_id)
         keepable = _keepable(tx, job=job, observation=observation)
-        v2_versions.lock_versions(tx, [version_id, *input_ids, *keepable])
-        refusal = build_refusal(
-            tx,
-            dataset_id,
-            version_id=version_id,
-            inputs=input_ids,
-            read_at=observation.read_at,
-        ) or _ended_refusal(tx, version_id, input_ids)
+        v2_versions.lock_versions(tx, [*own_ids, *input_ids, *keepable, *sound_ids])
+        if rows is not None:
+            block = build_refusal(tx, dataset_id, read_at=observation.read_at)
+            refusal = block or rows_refusal(rows)
+        else:
+            refusal = build_refusal(
+                tx,
+                dataset_id,
+                version_id=version_id,
+                inputs=input_ids,
+                read_at=observation.read_at,
+            ) or _ended_refusal(tx, own_ids, input_ids)
         return _refuse(
             tx,
             job=job,
@@ -599,17 +688,21 @@ def refuse_withdrawn(
             observation=observation,
             sources=sources,
             refusal=refusal,
+            read=read,
+            sound=sound,
         )
 
 
-def _ended_refusal(tx: Transaction, version_id: str, input_ids: Sequence[str]) -> BuildRefusal:
-    """The refusal by the last withdrawal of `version_id`, else of the first of `input_ids`, that
-    another build ended since the caller met it."""
-    for each in (version_id, *input_ids):
+def _ended_refusal(
+    tx: Transaction, own_ids: Sequence[str], input_ids: Sequence[str]
+) -> BuildRefusal:
+    """The refusal by the last withdrawal of the version in `own_ids`, else of the first of
+    `input_ids`, that another build ended since the caller met it."""
+    for each in (*own_ids, *input_ids):
         if (ended := takedown_causes.last_withdrawal(tx, each)) is not None:
-            subject = each if each == version_id else f"input {each}"
+            subject = each if each in own_ids else f"input {each}"
             return BuildRefusal(job_withdrawal_problem(tx, ended, subject=subject))
-    raise AssertionError(f"neither {version_id} nor an input was withdrawn")
+    raise AssertionError(f"none of {[*own_ids, *input_ids]} was withdrawn")
 
 
 def _refuse(
@@ -617,10 +710,12 @@ def _refuse(
     *,
     job: Job,
     dataset_id: str,
-    version_id: str,
+    version_id: str | None,
     observation: v2_versions.Observation,
     sources: Sequence[VersionSource],
     refusal: BuildRefusal,
+    read: RefusedRead | None = None,
+    sound: SoundHead | None = None,
 ) -> Refused | Published:
     """Fail the job with the problem of `refusal`. A `latest` build refused for the `cv_`'s own
     withdrawal observes the head, and counts as the dataset's check when the head moved
@@ -628,14 +723,24 @@ def _refuse(
     withdrawal the `cv_` inherits from an input, or one of an input, observes nothing. The head
     can only name a version row of its dataset, so a `cv_` with no such row observes
     nothing. A `latest` build that observed nothing over a withdrawn head starts that head's
-    window (`_space_withdrawn_head`). A build that keeps the head (`_keep_full_head`) refuses
-    nothing."""
-    kept = _keep_full_head(tx, job=job, observation=observation)
+    window (`_space_withdrawn_head`). One refused for source rows starts none, since a lift ends its
+    refusal: the failed job keeps `read`, which answers for the build meanwhile
+    (`refused_reads.standing_refusal`). A build that keeps the head (`_keep_full_head`, or
+    `_keep_sound_head` for source rows) refuses nothing."""
+    if refusal.rows:
+        kept = None if sound is None else _keep_sound_head(tx, job=job, sound=sound)
+    else:
+        kept = _keep_full_head(tx, job=job, observation=observation)
     if kept is not None:
         return kept
     own = refusal.own
     observed = False
-    if own is not None and own.inherited_from is None and job.mode == "latest":
+    if (
+        version_id is not None
+        and own is not None
+        and own.inherited_from is None
+        and job.mode == "latest"
+    ):
         version = v2_versions.get_version(tx, version_id)
         observed = (
             version is not None
@@ -650,10 +755,16 @@ def _refuse(
         )
         if observed:
             v2_versions.clear_stale(tx, dataset_id=dataset_id, read_at=observation.read_at)
-    if job.mode == "latest" and not observed:
+    if job.mode == "latest" and not observed and not refusal.rows:
         v2_versions.lock_dataset(tx, dataset_id)
         _space_withdrawn_head(tx, dataset_id)
-    fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=refusal.problem)
+    fail_job(
+        tx,
+        job_id=job.id,
+        attempt=job.attempt_count,
+        problem=refusal.problem,
+        refused=None if read is None else read.document,
+    )
     return Refused(version_id=version_id, problem=refusal.problem)
 
 
@@ -710,18 +821,38 @@ def _keep_full_head(
         or serves_excluded_head(tx, head.dataset)
     ):
         return None
-    return _keep(tx, job=job, head=head)
+    return _keep(tx, job=job, head=head, because="could not read the full list of places")
+
+
+def _keep_sound_head(tx: Transaction, *, job: Job, sound: SoundHead) -> Published | None:
+    """Keep the head of `job`'s dataset and complete the job with its version, where that is still
+    `sound`'s, no row it can have was named since, and only newer data are due
+    (`_keep_where_right`). `None` when the job fails with the refusal of its rows."""
+    v2_versions.lock_dataset(tx, job.dataset)
+    head = v2_versions.get_head(tx, job.dataset)
+    if (
+        head is None
+        or head.dataset.latest_version != sound.version_id
+        or withheld_rows.set_since(tx, sound.rows_checked, read_at=None) is not None
+    ):
+        return None
+    return _keep_where_right(
+        tx,
+        job=job,
+        head=head,
+        serving=sound.serving,
+        newer_unread=True,
+        because="read a row that an operator named",
+    )
 
 
 def keep_after_failure(
     store: DatasetStore, *, job: Job, serving: ServingRelease | None, source_down: bool
 ) -> Published | None:
     """Keep the head of `job`'s dataset and complete the job with its version, after the build
-    raised, when that head is stale only because its own build took the countries for the full
-    list of places (`StaleReason.SCOPE_UNSETTLED`) under `serving`, or, where the build raised for
-    a `source_down`, only because newer data are due (`staleness.lacks_only_newer_data`). `None` when the job fails
-    as any other does: a rebuild of a named version, a head stale for another reason, one route 8
-    cannot serve, or a job another attempt owns. A withdrawn head is recorded as kept before its
+    raised, where `_keep_where_right` allows it under `serving`. Newer data are unread where the build
+    raised for a `source_down`. `None` when the job fails as any other does: a rebuild of a named
+    version, a head that may not be kept, or a job another attempt owns. A withdrawn head is recorded as kept before its
     job fails (`_space_withdrawn_head`), so a source that does not answer is asked once a
     window."""
     if job.mode != "latest":
@@ -735,19 +866,39 @@ def keep_after_failure(
         head = v2_versions.get_head(tx, job.dataset)
         if head is None or _space_withdrawn_head(tx, job.dataset):
             return None
-        now = v2_versions.database_now(tx)
-        reason = dataset_stale_reason(tx, head, serving=serving, now=now)
-        if reason is not StaleReason.SCOPE_UNSETTLED and not (
-            source_down and lacks_only_newer_data(tx, head, serving=serving, now=now)
-        ):
-            return None
-        return _keep(tx, job=job, head=head)
+        return _keep_where_right(
+            tx, job=job, head=head, serving=serving, newer_unread=source_down, because="failed"
+        )
 
 
-def _keep(tx: Transaction, *, job: Job, head: v2_versions.Head) -> Published | None:
+def _keep_where_right(
+    tx: Transaction,
+    *,
+    job: Job,
+    head: v2_versions.Head,
+    serving: ServingRelease | None,
+    newer_unread: bool,
+    because: str,
+) -> Published | None:
+    """Keep `head` after a build that gave no version (`_keep`), where the head's figures are right
+    all the same: it is stale only because its own build took the countries for the full list of
+    places (`StaleReason.SCOPE_UNSETTLED`), or, where the build left newer data unread
+    (`newer_unread`), only because those are due (`staleness.lacks_only_newer_data`). `None` for a
+    head stale for another reason, such as a stale mark or earlier build rules."""
+    now = v2_versions.database_now(tx)
+    reason = dataset_stale_reason(tx, head, serving=serving, now=now)
+    if reason is not StaleReason.SCOPE_UNSETTLED and not (
+        newer_unread and lacks_only_newer_data(tx, head, serving=serving, now=now)
+    ):
+        return None
+    return _keep(tx, job=job, head=head, because=because)
+
+
+def _keep(tx: Transaction, *, job: Job, head: v2_versions.Head, because: str) -> Published | None:
     """Record that `head` was kept and complete the fenced `job` with its version, or `None`
     when a block refuses the build, whose problem the job then fails with, or when route 8
-    cannot serve that version, since it has expired or was withdrawn. The caller holds the
+    cannot serve that version, since it has expired or was withdrawn. `because` is
+    `Published.kept_because`. The caller holds the
     retention lock, so no takedown commits meanwhile, and the dataset row."""
     version_id = head.dataset.latest_version
     version = None if version_id is None else v2_versions.get_version(tx, version_id)
@@ -770,7 +921,7 @@ def _keep(tx: Transaction, *, job: Job, head: v2_versions.Head) -> Published | N
         refreshed=False,
         latest=True,
         job=succeeded,
-        kept=True,
+        kept_because=because,
         head_age=None if head.dataset.head_read_at is None else now - head.dataset.head_read_at,
     )
 
@@ -778,14 +929,15 @@ def _keep(tx: Transaction, *, job: Job, head: v2_versions.Head) -> Published | N
 def _refusal(
     tx: Transaction, *, built: BuiltVersion, keepable: Sequence[str]
 ) -> BuildRefusal | None:
-    """Why `built` may not be published (`admission.build_refusal`), read after locking the version
-    row, those of the inputs and those of `keepable`."""
+    """Why `built` may not be published (`admission.build_refusal`, then source rows that an
+    operator named since the build compared its own, `withheld_rows.set_since`), read after locking
+    the version row, those of the inputs and those of `keepable`."""
     input_ids = sorted({*built.inputs.values(), *built.uncut_versions})
     # A component can settle or release the output and its inputs in one transaction.
     # Lock them in the same order before writing the output's version row.
     v2_versions.lock_versions(tx, [built.version_id, *input_ids, *keepable])
     trace = cast("Mapping[str, object] | None", (built.manifest or {}).get("trace"))
-    return build_refusal(
+    refusal = build_refusal(
         tx,
         built.dataset_id,
         version_id=built.version_id,
@@ -795,6 +947,10 @@ def _refusal(
         build=built.build,
         sources=None if trace is None else source_refs_of(trace),
     )
+    if refusal is not None:
+        return refusal
+    since = withheld_rows.set_since(tx, built.rows_checked, read_at=built.read_at)
+    return None if since is None else rows_refusal(since)
 
 
 def _write_version(
@@ -978,4 +1134,5 @@ __all__ = [
     "log_orphaned_pinned",
     "publish_version",
     "refuse_withdrawn",
+    "sound_head",
 ]

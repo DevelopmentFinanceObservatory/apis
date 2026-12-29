@@ -18,7 +18,7 @@ on:
     # and reports no checks at all, which reads as "not yet run" rather than as
     # a failure. Adding a prefix here is part of adopting it for a branch that
     # anything can stack on.
-    branches: [dev, v2, main, "codex/**", "feat/**", "fix/**", "perf/**", "refactor/**", "test/**", "eval/**", "docs/**", "build/**", "ci/**", "chore/**"]
+    branches: [dev, v2, v2-both, main, "codex/**", "feat/**", "fix/**", "perf/**", "refactor/**", "test/**", "eval/**", "docs/**", "build/**", "ci/**", "chore/**"]
     # `edited` is deliberately absent, and a stacked PR pays for it: when its
     # base is retargeted (GitHub does this automatically when the PR it was
     # stacked on merges and its branch is deleted) the only activity emitted is
@@ -80,7 +80,7 @@ jobs:
   passed-tree:
     # An external bank can change without changing the commit tree.
     env:
-      SEARCH_BANK_SHA256: ${{ vars.SEARCH_BANK_SHA256 }}
+      SEARCH_BANK_SHA256: ${{ vars.SEARCH_BANK_V2_SHA256 }}
     # The jobs this one gates skip on a draft.
     continue-on-error: true
     if: >-
@@ -309,10 +309,10 @@ jobs:
       # The whole bank runs here so the normal CI result covers it.
       # Configure the digest only after clearing the archive for PR authors.
       - name: Verify the approved bank before unpacking
-        if: vars.SEARCH_BANK_SHA256 != ''
+        if: vars.SEARCH_BANK_V2_SHA256 != ''
         env:
-          BANK_URL: ${{ vars.SEARCH_BANK_URL }}
-          BANK_SHA256: ${{ vars.SEARCH_BANK_SHA256 }}
+          BANK_URL: ${{ vars.SEARCH_BANK_V2_URL }}
+          BANK_SHA256: ${{ vars.SEARCH_BANK_V2_SHA256 }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
@@ -322,9 +322,9 @@ jobs:
           mkdir bank
           tar --extract --gzip --no-same-owner --file bank.tar.gz --directory bank
       - name: Compare all eligible answers without cloud credentials
-        if: vars.SEARCH_BANK_SHA256 != ''
+        if: vars.SEARCH_BANK_V2_SHA256 != ''
         env:
-          CHECK_MEMO: ${{ github.base_ref == 'v2' || github.ref == 'refs/heads/v2' }}
+          CHECK_MEMO: ${{ github.base_ref == 'v2' || github.base_ref == 'v2-both' || github.ref == 'refs/heads/v2' }}
         run: |
           replay_bank() {
             env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" DFO_V2_ANSWER_MEMO="$1" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank" --api-version 2

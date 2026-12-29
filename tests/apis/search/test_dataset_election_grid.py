@@ -2391,8 +2391,10 @@ class _DatasetRowsFilter:
     )
     open_axes: frozenset[RoleAxis] = frozenset()
 
-    def served(self, member_facts: Mapping[str, MemberFacts]) -> dict:
-        return {
+    def served_picks(
+        self, member_facts: Mapping[str, MemberFacts], picks: Sequence[Sequence[str]]
+    ) -> list[PickServed]:
+        served = {
             sv: {
                 (sv, _DONOR_PLACE): SeriesRows(
                     rows=_DATASET_ROWS[cast(ElectedDataset, facts.read_dataset()).provenance],
@@ -2401,9 +2403,6 @@ class _DatasetRowsFilter:
             }
             for sv, facts in member_facts.items()
         }
-
-    def served_picks(self, member_facts, picks) -> list[PickServed]:
-        served = self.served(member_facts)
         return [
             PickServed({k: r for sv in svs for k, r in served[sv].items()}, None) for svs in picks
         ]

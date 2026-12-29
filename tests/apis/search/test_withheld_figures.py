@@ -8,7 +8,7 @@ import asyncio
 import json
 import re
 from collections import Counter
-from collections.abc import AsyncGenerator, Collection, Iterable, Iterator
+from collections.abc import AsyncGenerator, Callable, Collection, Iterable, Iterator
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, TypeAliasType, cast, get_args
@@ -17,6 +17,7 @@ import pytest
 from pydantic import BaseModel
 
 from dfo_apis.search.families.dataset_content import lookup_names
+from dfo_apis.search.models.outcomes import NoData
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.request import (
     ParsedInput,
@@ -45,11 +46,14 @@ from dfo_apis.search.models.spec.scope import (
     SideBinding,
     SlotBinding,
 )
-from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.spec.spec import NearestRealSpec, Relaxation, Spec
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.grammar import GraphRef, SlotValue, TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityBindingAbsent
-from dfo_apis.search.models.terms.vocab import DepartureCode
+from dfo_apis.search.models.terms.vocab import (
+    DepartureCode,
+    NoDataGate,
+)
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.axes.provider_options import basis_conflicts, scope_option
 from dfo_apis.search.scope.compile import Compiled
@@ -57,12 +61,13 @@ from dfo_apis.search.scope.compile import compile as compile_scope
 from dfo_apis.search.scope.edits import apply_binding
 from dfo_apis.search.scope.rules import CONFLICTS
 from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.expand import withheld
 from dfo_apis.v2.answer.projection import project, project_named
 from dfo_data_tools.indexes.code_index.model.scope_conventions import INCLUSIVE_SOURCES
-from search.engine import withheld_fields, withheld_figures, withheld_options
+from search.engine import withheld_fields, withheld_figures, withheld_options, withheld_previews
 from search.engine.app import search_documents
 from search.engine.deps import SearchDeps, search_deps
 from search.engine.envelope import iter_response_specs, now_ms
@@ -299,6 +304,8 @@ _NOT_FROM_THE_DATA = re.compile(
     | .*\.offers\.\[\]$ | .*scope_choices\.(choices\.\[\]\.)?id$
     # The definition, whose hash is the dataset's id.
     | (^|.*\.)(definition|identity|base|compiled\.identity)\..*
+    # The link to a source's documentation, whose route and source id can hold digits.
+    | .*\.resolved_sources\.\[\]\.documentation$
     # Names, of properties, codes and units.
     | .*(property|measurement_denominator|ref|facets\.unit)\.(ref|label)$
     | .*(shape|expansion\.added\.\[\]|scope_choices\.choices\.\[\]\.options\.\[\])\.label$
@@ -964,6 +971,175 @@ def _answer_of(part: Part) -> Resolution:
     return _recorded("crs-001").model_copy(update={"parts": [part]})
 
 
+def _serving(spec: Spec, variable: str | None, preview: SpecObservations | None = None) -> Spec:
+    """`spec` serving `variable`, or not saying what it serves, with `preview`."""
+    resolved = spec.resolved.model_copy(update={"observations": preview})
+    served = None if variable is None else frozenset({variable})
+    return spec.model_copy(update={"resolved": resolved.stating_served_variables(served)})
+
+
+def _bound_to(spec: Spec, place: str) -> Spec:
+    """`spec` with `place` bound in its definition, under the id it had."""
+    identity = spec.definition.identity.model_copy(
+        update={"entities": {"observationAbout": [place]}}
+    )
+    definition = spec.definition.model_copy(update={"identity": identity})
+    return spec.model_copy(update={"definition": definition})
+
+
+def _unnamed() -> Spec:
+    """A Spec of a variable that no row names."""
+    (part,) = _recorded("weo-005").parts
+    assert isinstance(part, CandidatesPart)
+    return _serving(part.candidates.specs[1], "sv/other")
+
+
+def _candidates_of(spec: Spec) -> Part:
+    (part,) = _recorded("weo-005").parts
+    assert isinstance(part, CandidatesPart)
+    held = part.candidates.model_copy(update={"specs": [spec, _unnamed()]})
+    return part.model_copy(update={"candidates": held})
+
+
+def _refusal(gate: NoDataGate, **near: object) -> Part:
+    return NoDataPart(
+        status="no_data",
+        variable_text="v",
+        no_data=NoData(reason="no_observations", gate=gate, message="No data.", **cast(Any, near)),
+    )
+
+
+def _definite(spec: Spec) -> Part:
+    return DefinitePart(status="definite", variable_text="v", spec=spec)
+
+
+def _beside_its_reading(spec: Spec) -> Part:
+    own = _unnamed()
+    resolved = own.resolved.model_copy(update={"equivalent_readings": [spec]})
+    return _definite(own.model_copy(update={"resolved": resolved}))
+
+
+_NO_POINTS = SpecObservations(series=[], total_obs=0, truncated=False)
+
+
+_PLACES: dict[str, Callable[[Spec], Part]] = {
+    "DefinitePart.spec": _definite,
+    "ResolvedSpec.equivalent_readings": _beside_its_reading,
+    "CandidateSet.specs": _candidates_of,
+    "NoData.flagged_match": lambda spec: _refusal(
+        "no_member_has_data_at_place", flagged_match=spec
+    ),
+    "NoData.alternate_match": lambda spec: _refusal(
+        "only_alternate_has_data", alternate_match=spec
+    ),
+    "NoData.nearest_real": lambda spec: _refusal(
+        "no_member_has_data_at_place",
+        flagged_match=_unnamed(),
+        nearest_real=[
+            NearestRealSpec(
+                spec_id=spec.spec_id,
+                definition=spec.definition,
+                resolved=spec.resolved,
+                relaxation=Relaxation(axis="where", dropped_value_dcids=[]),
+            )
+        ],
+    ),
+}
+"""A part that holds a Spec in each field of a part that can."""
+
+
+def test_every_field_that_holds_a_spec_is_one_a_named_row_is_tested_in() -> None:
+    """`iter_response_specs` alone says which Specs are withheld. A field added for a Spec fails
+    here until `_PLACES` has it, and the next test then fails until that function yields it."""
+    unread, seen, holding = list(models_in(Part)), set(), set()
+    while unread:
+        model = unread.pop()
+        if model in seen:
+            continue
+        seen.add(model)
+        for name, info in model.model_fields.items():
+            inner = list(models_in(info.annotation))
+            if any(issubclass(each, Spec) for each in inner):
+                holding.add(f"{model.__name__}.{name}")
+            unread += inner
+    assert holding == _PLACES.keys()
+
+
+_KENYA, _FRANCE = "country/KEN", "country/FRA"
+
+
+@pytest.mark.parametrize("place", _PLACES)
+@pytest.mark.parametrize(
+    ("variable", "bound", "preview", "kept"),
+    [
+        pytest.param("sv/named", _KENYA, None, False, id="same-place"),
+        pytest.param("sv/named", _KENYA, _NO_POINTS, False, id="a-preview-without-the-row"),
+        pytest.param(None, _KENYA, None, False, id="unknown-variables"),
+        pytest.param("sv/named", _FRANCE, None, True, id="another-place"),
+        pytest.param("sv/unrelated", _KENYA, None, True, id="another-variable"),
+    ],
+)
+def test_a_spec_that_can_have_a_named_row_shows_no_figure(
+    place: str, variable: str | None, bound: str, preview: SpecObservations | None, kept: bool
+) -> None:
+    """Wherever a part holds it, computed or restored from the cache."""
+    (recorded,) = _recorded("weo-005").parts
+    assert isinstance(recorded, CandidatesPart)
+    spec = _bound_to(_serving(recorded.candidates.specs[0], variable, preview), bound)
+    computed = _answer_of(_PLACES[place](spec))
+    entry = to_entry(computed)[0]
+    restored = from_entry(entry, query=None, extract_skipped=False, start_ms=0, llm_usage=None)
+    responses: list[ResolveResponse] = [computed, restored]
+    row = WithheldRows(version_id="cv_other", stat_var="sv/named", nodes=frozenset({_KENYA}))
+    rows = frozenset({row})
+    for response in responses:
+        answer = withhold(response, frozenset(), rows=rows)
+
+        assert {key: why.code for key, why in answer.reasons.items()} == (
+            {} if kept else {spec.spec_id: "observations_withdrawn"}
+        )
+        assert (answer.shown is response) == kept
+        assert withhold(response, frozenset()).shown is response
+        if not kept:
+            (shown,) = [
+                each
+                for each in iter_response_specs(answer.shown.parts)
+                if each.spec_id == spec.spec_id
+            ]
+            held = shown.resolved
+            assert (held.headline, held.stat_vars.member_count) == (None, 0)
+            assert held.observations is not None and held.observations.omitted is not None
+            assert held.observations.omitted.reason == "observations_withdrawn"
+            # A withdrawn dataset is another cause, with another text.
+            taken_down = withhold(response, frozenset({spec.spec_id}), rows=rows)
+            assert taken_down.reasons[spec.spec_id].message != held.observations.omitted.message
+
+
+def test_a_fault_in_the_comparison_costs_the_figures_of_that_part_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The part is rebuilt bare by the comparison that failed."""
+
+    def fail() -> None:
+        raise LookupError("no code index")
+
+    monkeypatch.setattr(withheld_previews, "get_index", fail)
+    (recorded,) = _recorded("weo-005").parts
+    assert isinstance(recorded, CandidatesPart)
+    faulty, sound = (
+        _definite(_serving(recorded.candidates.specs[0], "sv/named")),
+        _definite(_unnamed()),
+    )
+    response = _recorded("weo-005").model_copy(update={"parts": [faulty, sound]})
+    rows = frozenset({WithheldRows(version_id="cv_other", stat_var="sv/named")})
+
+    shown = cast(Resolution, withhold(response, frozenset(), rows=rows).shown).parts
+
+    assert [warning.code for warning in shown[0].warnings] == ["withdrawal_check_failed"]
+    assert cast(DefinitePart, shown[0]).spec.resolved.headline is None
+    assert cast(DefinitePart, shown[1]).spec == _unnamed()
+
+
 def test_a_switch_that_moves_a_default_of_another_axis_reads_the_moved_dataset() -> None:
     """The inclusive scope conflicts with the active measure basis, a default, so a switch to
     it compiles with another basis."""
@@ -1374,8 +1550,9 @@ def test_a_response_level_warning_stays_for_the_part_that_states_its_figures() -
 class _Reader:
     """The set of withdrawn datasets, counting its lookups."""
 
-    def __init__(self, ids: Iterable[str] | None) -> None:
+    def __init__(self, ids: Iterable[str] | None, *, rows: Iterable[WithheldRows] = ()) -> None:
         self.ids = None if ids is None else frozenset(ids)
+        self._rows = frozenset(rows)
         self.begun = self.looked_up = 0
 
     def begin(self) -> None:
@@ -1384,6 +1561,9 @@ class _Reader:
     async def current(self) -> frozenset[str] | None:
         self.looked_up += 1
         return self.ids
+
+    def rows(self) -> frozenset[WithheldRows]:
+        return self._rows
 
 
 async def _replay(events: list[Event]) -> AsyncGenerator[Event]:
@@ -1442,6 +1622,78 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
         elif isinstance(event, FacetOptionsEvent):
             rows = [row for entry in event.sources or () for row in entry.sources]
             assert {(row.years, row.series) for row in rows} <= {(None, None)}
+
+
+@pytest.mark.parametrize(
+    ("stat_var", "provider", "kept"),
+    [
+        pytest.param(dac2a.DAC2A_MEMBER, dac2a.FRA, False, id="its-provider"),
+        pytest.param(dac2a.DAC2A_MEMBER, dac2a.DEU, True, id="another-provider"),
+        pytest.param("another", dac2a.FRA, True, id="another-variable"),
+    ],
+)
+def test_a_stream_that_can_have_a_named_row_states_no_figure_in_any_event(
+    monkeypatch: pytest.MonkeyPatch, stat_var: str, provider: str, kept: bool
+) -> None:
+    """The question is what France gave each recipient, and the named row is of one of them. The
+    answer goes out before the preview is read."""
+    dac2a.patched_coverage(monkeypatch, dac2a.HELD)
+    graph, sdmx = dac2a.materialise()
+    request = dac2a.SCENARIOS["H1"]()
+    events = offline_events(
+        request.model_copy(update={"response_options": ResolveOptions(include_observations=True)}),
+        graph=dac2a.graph_with_parties(),
+        llm=dac2a.ScriptedLLM(dac2a.VARIABLE),
+        sdmx=dac2a.fake_sdmx(),
+        materialise_graph=graph,
+        materialise_sdmx=sdmx,
+        stream_slot_options=True,
+    )
+    row = WithheldRows(
+        version_id="cv_other",
+        stat_var=stat_var,
+        nodes=frozenset({provider, dac2a.ETH}),
+        first_period="1990",
+        last_period="1990",
+    )
+
+    async def through() -> tuple[list[Event], list[str]]:
+        """What is sent, and the events read when the response went out."""
+        read: list[str] = []
+
+        async def reading() -> AsyncGenerator[Event]:
+            for event in events:
+                read.append(event.kind)
+                yield event
+
+        sent, at_response = [], []
+        async for event in withholding(reading(), _Reader((), rows=[row])):
+            sent.append(event)
+            if isinstance(event, ResponseEvent):
+                at_response = list(read)
+        return sent, at_response
+
+    sent, at_response = asyncio.run(through())
+
+    assert at_response[-1] == "response"
+    assert [event.kind for event in sent] == [event.kind for event in events]
+    (preview,) = [event for event in events if isinstance(event, ObservationsEvent)]
+    assert preview.observations.series
+    if kept:
+        assert sent == events
+        return
+    asked = {"2019", "2021"}
+    for event in sent:
+        if isinstance(event, SentenceEvent):
+            assert _digits("".join(token.text for token in event.sentence_plan)) <= asked
+        elif isinstance(event, EntityOptionsEvent | SlotOptionsEvent):
+            assert {(o.served_rows, o.member_count) for o in event.options} <= {(None, None)}
+        elif isinstance(event, ResponseEvent):
+            (shown,) = event.response.parts
+            assert "observations_withdrawn" in {warning.code for warning in shown.warnings}
+            assert _digits(_stated(shown)) <= asked
+        elif isinstance(event, ObservationsEvent):
+            assert (event.observations.series, event.headline) == ([], None)
 
 
 def test_a_stream_that_names_no_withdrawn_dataset_passes_unchanged(

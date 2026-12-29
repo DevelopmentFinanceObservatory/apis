@@ -96,6 +96,12 @@ class BuildBlocked(SnapshotRevoked):
     reads it as `SnapshotRevoked`. An operator can lift the block."""
 
 
+class NamedRowsRead(BuildBlocked):
+    """A build or a calculation that read source rows an operator named as wrong, naming the version
+    taken down that showed them (`stores.database.withheld_rows`). It is known only once the
+    source or the stored rows were read."""
+
+
 class ArtifactNotFound(Refusal):
     """The digest is absent from this version's artefacts.
 

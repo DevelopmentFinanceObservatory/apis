@@ -11,7 +11,7 @@ import functools
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from dfo_apis.search.binding.bind import sole_option_properties
 from dfo_apis.search.families.series.facts import read_slot_taxonomy
@@ -137,6 +137,7 @@ from search.engine.region.refs import (
     _refs_present,
     _where_slot_refs,
     provenance_labels,
+    side_by_side,
 )
 from search.engine.region.scope import scope_unsettled
 from search.engine.spec_build import (
@@ -163,18 +164,6 @@ if TYPE_CHECKING:
     from search.engine.region.reading import ElectionFacts, ReadBinding
 
 logger = logging.getLogger(__name__)
-
-# A request runs at most `SEARCH_MAX_VARIABLE_CONCURRENCY` (8) parts at once, and each part
-# has one worker for its label read, so 16 workers serve two requests at full fan-out.
-_LABEL_WORKERS: Final[int] = 16
-_LABEL_POOL: Final = ThreadPoolExecutor(
-    max_workers=_LABEL_WORKERS, thread_name_prefix="grounding-labels"
-)
-"""Threads that run, process-wide, an answer's label reads beside its entity types read
-(`_ground_answer_lookup`). A label read still queued when the types read returns is
-cancelled and made on the calling thread, so a busy pool costs no more than the reads made
-one after the other. The offline engine tests replace it with one that runs each read as it
-is submitted (`tests/apis/search/conftest.py`)."""
 
 type EntityRoleBindings = list[tuple[str, EntityRoleKey]]
 type EntityRoles = Mapping[str, EntityRoleKey] | EntityRoleBindings
@@ -755,9 +744,9 @@ def _ground_answer_lookup(
     # the label read.
     entity_dcids = list(dict.fromkeys(dcid for dcid, _role in resolved_role_bindings))
     if entity_dcids:
-        labels_future = submit_with_context(_LABEL_POOL, read_labels)
-        entity_types = graph.node_types_batch(entity_dcids)
-        labels = read_labels() if labels_future.cancel() else labels_future.result()
+        labels, entity_types = side_by_side(
+            read_labels, lambda: graph.node_types_batch(entity_dcids)
+        )
     else:
         entity_types = {}
         labels = read_labels()
