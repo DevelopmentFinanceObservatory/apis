@@ -514,6 +514,28 @@ def test_a_dataset_with_no_head_reads_named_rows_once_a_window(version_store):
     assert rig.serve()[0].content_version
 
 
+def test_a_revoked_head_is_built_as_soon_as_the_named_rows_are_lifted(version_store):
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    _revoke_head(rig, minted.content_version)
+    _name_rows(rig)
+    rig.clock.at += _RECHECK
+    for _ in range(2):
+        with pytest.raises(NamedRowsRead):
+            rig.serve()
+
+    rig.transport = _CountingSdmx(_CSV_BODY.replace(*_CORRECTION))
+    rig.deps = replace(
+        rig.deps,
+        sdmx=SdmxClient(base_url="https://datacommons.one.org/core/api", transport=rig.transport),
+    )
+    with pytest.raises(NamedRowsRead):
+        rig.serve()
+    assert rig.transport.requests == 0
+    lift_blocks(version_store)
+    assert rig.serve()[0].content_version != minted.content_version
+
+
 @pytest.mark.parametrize(
     "refusal",
     [OperationBacklogFull(in_flight=1, limit=1), MintBackpressure()],

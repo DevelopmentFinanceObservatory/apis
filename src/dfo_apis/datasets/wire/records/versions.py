@@ -366,7 +366,7 @@ class VersionWrite:
     `read_at` is when the serve's build began reading its sources. A takedown's block that stood
     at that moment or after it refuses the write (`dataset_blocks.refusing_block`), and with
     `None` only one that stands now does. `rows_checked` is what the build compared its rows with
-    (`VersionRecordWriter.withheld_rows`).
+    (`BuildStart.withheld`).
     """
 
     record: VersionRecord

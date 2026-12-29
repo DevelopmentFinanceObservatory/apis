@@ -380,6 +380,7 @@ The rows are compared as the source publishes them, which has these limits:
 
 - A total that the source publishes for a region or a group is a row of its own, and so is the same figure under another variable. Name each of them that is wrong.
 - An exchange rate or a price index that a conversion uses is not compared.
+- A calculation from a version whose rows are no longer stored is refused while a row of its variable and source is named, since the rows cannot be compared.
 - Versions already stored stay public. Take down each one that has the figure, as in [step 7](#7-read-the-versions-that-the-run-lists).
 - `admin migrate-pins` and `admin backfill-cited-frames` compare no rows. They can copy an old `/api` table that has the row to a `/v2` address, unless its dataset has a block. That table was public on `/api` before. Until the block is lifted, take down each table with the row before you run either command.
 - Search shows no preview that has one of the rows, within 30 seconds of the command. A preview that stops short of the row stays, and the build of its question is refused.
@@ -404,7 +405,7 @@ Take the names in `standing_versions` one by one, the bare `cv_...` ones first, 
    api /v2/datasets/spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b
    ```
 
-   In `definition`, `family` and `shape` say what it measures, `roles` which places, and `window` which years. A role that is missing covers every place, and a `window` of `all` or `latest` can cover any year. If the definition leaves out the wrong figure, accept the version in step 7. If it can include the figure, take the version down, since a rebuild would publish its rows again. If the reply is `service_unavailable`, repeat.
+   In `definition`, `family` and `shape` say what it measures, `roles` which places, and `window` which years. A role that is missing covers every place, and a `window` of `all` or `latest` can cover any year. If the definition leaves out the wrong figure, accept the version in step 8. If it can include the figure, take the version down, since a rebuild would publish its rows again. If the reply is `service_unavailable`, repeat.
 3. If it has the wrong figure, take it down. That includes the figure rounded, in another unit or currency, or inside a total.
 4. If it does not, write down its name and your reason, and accept it in step 8.
 
@@ -805,7 +806,7 @@ A good answer names a `cv_...` that is not withdrawn: `content_version` on `/api
 A 410 has two possible causes:
 
 - On `/api`, `snapshot_revoked` can mean that no build has run. `/api` checks the source again only after 15 minutes. Wait that long and send the command again. If the second answer is a 410 too, a build ran and found the withdrawn rows again.
-- On `/v2`, the lift makes the next request build. `version_withdrawn` after a lift means that the build found the withdrawn rows again, or that a block on another dataset still refuses them. Repeat the dry run of the lift with `--reissue` for the id you expect. If `blocked_by` names that id, its rows can be sound: wait for the lift of the dataset it gives.
+- On `/v2`, the lift makes the next request build. `version_withdrawn` after a lift means that the build found the withdrawn rows again, or that a block on another dataset still refuses them. If you lifted several blocks and someone asked between two lifts, `/v2` can also keep its answer for up to 15 minutes: wait that long and send the command again. If it is still a 410, repeat the dry run of the lift with `--reissue` for the id you expect. If `blocked_by` names that id, its rows can be sound: wait for the lift of the dataset it gives.
 
 When `blocked_by` is empty and a build found the withdrawn rows, the source that the API serves is not corrected. Correct it, wait 15 minutes, and send the command again.
 

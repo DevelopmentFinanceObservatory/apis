@@ -621,15 +621,16 @@ def _failure_starts_window(
     """Confirm a `head` that rebuilds because its version is revoked (`reason`) when the rebuild
     fails inside the block, so a source that does not answer is asked once a recheck window
     and the head's withdrawal refuses the calls meanwhile. A build that read source rows an
-    operator named (`NamedRowsRead`) confirms any `head`, as a v2 one does
-    (`publication.refuse_withdrawn`), since the next one reads them again. Any other exception
+    operator named (`NamedRowsRead`) confirms a `head` that serves, which answers for the window.
+    One on a revoked version is left due, so a build runs as soon as the rows are lifted; until
+    then `materialise_and_record` keeps the refusal. Any other exception
     that says nothing of the sources starts no window: a withdrawal, which moved the head or
     blocks it, a cancelled run, a lost fence, work left to the worker, a full queue or ledger, and
     a format too small for the rows."""
     try:
         yield
     except NamedRowsRead:
-        if head is not None:
+        if head is not None and reason != REVOKED:
             confirm_kept_head(head, reason=reason, deps=deps)
         raise
     except (

@@ -8,6 +8,7 @@ before it publishes.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import cast
@@ -26,6 +27,8 @@ from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.output.formats import frame_entity_columns
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -55,7 +58,8 @@ def refused_input(
     index: CodeIndex | None,
 ) -> WithheldRows | None:
     """The first of `entries` that a stored row of `bases` matches. Where the rows of one cannot be
-    read, any entry that can be of it counts, since nothing shows that it is sound."""
+    read, any entry that can be of it counts, since nothing shows that it is sound, and a warning
+    says so."""
     for base in bases if entries else ():
         variables = base.variables
         try:
@@ -66,11 +70,19 @@ def refused_input(
                 index=index,
                 variables=variables,
             )
-        except (KeyError, ObjectMissing):
+        except (KeyError, ValueError, ObjectMissing):
             found = next(
                 each
                 for each in of_sources(entries, source_refs_of(base.trace), index)
                 if variables is None or each.stat_var in variables
+            )
+            logger.warning(
+                "The rows of an input (file %s) could not be read, so its calculation is refused "
+                "for the row of %s named under %s",
+                None if base.file is None else base.file[1],
+                found.stat_var,
+                found.version_id,
+                exc_info=True,
             )
         if found is not None:
             return found

@@ -211,6 +211,14 @@ def _used(tree: ast.AST) -> set[str]:
     }
 
 
+def _called(call: ast.Call) -> str | None:
+    """The function of its own module, or the method of its own object, that `call` calls."""
+    match call.func:
+        case ast.Name(id=name) | ast.Attribute(value=ast.Name(id="self"), attr=name):
+            return name
+    return None
+
+
 def _marker_readers(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
     """The modules outside `_WRITERS` that read a marker, each with the names it does so by: a
     public function that names a marker table in a query, a store's public function that uses one
@@ -238,8 +246,7 @@ def _marker_readers(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
         if path.startswith(_STORES)
         and isinstance(last := node.body[-1], ast.Return)
         and isinstance(last.value, ast.Call)
-        and isinstance(last.value.func, ast.Name)
-        and (path, last.value.func.id) in local_helpers
+        and (path, _called(last.value)) in local_helpers
     }
     named = {name for name in direct | helpers | wrappers if not name.startswith("_")} - _COMMON
     found = {
