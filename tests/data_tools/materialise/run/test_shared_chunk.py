@@ -21,6 +21,7 @@ from dfo_data_tools.materialise.facets.candidates import CoverageAdmission, Face
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.run import generation as generation_module
 from dfo_data_tools.materialise.run import served_rows
+from dfo_data_tools.materialise.run import served_rows as served_rows_module
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MembersNotHeldError, OverCeilingError
@@ -327,11 +328,13 @@ def _member_cells(stat_var: str, facet_id: str | None, year: str, value: str, me
     }
 
 
-def _routing_plan(dispatch_ids: tuple[str, ...], admission=None):
+def _routing_plan(
+    dispatch_ids: tuple[str, ...], admission=None, *, method: str = "GrantEquivalent"
+):
     selections = {
         "measurementMethod": FacetSelection(
             axis="measurementMethod",
-            ref="GrantEquivalent",
+            ref=method,
             basis="bound",
             default_policy=None,
             default_policy_version=None,
@@ -402,6 +405,25 @@ def _one_at_a_time(batch: pa.RecordBatch, members, *, index_by, plans, requests,
     )
 
 
+def _together(batch: pa.RecordBatch, *, index_by, plans, requests, latest, schema):
+    """The `_outcome` of `batch_survivors`, its members grouped as a chunk groups them."""
+    alike = generation_module.members_alike(
+        index_by.values(), plans=plans, requests=requests, latest=latest
+    )
+    return _outcome(
+        lambda: generation_module.batch_survivors(
+            batch,
+            alike=alike,
+            index_by_bare_stat_var=index_by,
+            plans=plans,
+            requests=requests,
+            latest=latest,
+            schema=schema,
+        ),
+        schema,
+    )
+
+
 def _routing_request(bare: str, window: RequestedWindow) -> MaterialisationRequest:
     return MaterialisationRequest(
         stat_var=f"dcid:{bare}",
@@ -454,12 +476,7 @@ def test_a_batch_is_masked_once_for_what_its_members_share(monkeypatch, third_ad
             ),
         )
 
-    batched = _outcome(
-        lambda: generation_module.batch_survivors(
-            batch, index_by_bare_stat_var=index_by, **arguments
-        ),
-        table.schema,
-    )
+    batched = _together(batch, index_by=index_by, **arguments)
 
     assert batched == one_at_a_time
     if third_admission.pairs_by_facet is None:
@@ -499,6 +516,7 @@ _NAMED = [cell for cell in _INTERLEAVED if cell["facetId"] is not None]
             2,
             id="own-window",
         ),
+        pytest.param(_INTERLEAVED, {"method": "Disbursement"}, False, 2, id="own-selections"),
         pytest.param(_NAMED, {"admission": _SCOPED}, False, 2, id="own-admission"),
         # Rows naming no facet refuse the scoped admission, so each member is masked alone.
         pytest.param(_INTERLEAVED, {"admission": _SCOPED}, False, None, id="malformed"),
@@ -509,7 +527,13 @@ def test_members_alike_are_filtered_together_and_keep_their_own_rows(
 ):
     """Members alike in dispatch ids, admission, selections and window filter the batch once
     between them, and the second member, where it `differs`, filters it alone. Either way each
-    member has the rows that masking it alone gives, in the batch's order, members in order."""
+    member has the served rows, and the rows of 2019 counted for a share, that masking it alone
+    gives, in the batch's order, members in order."""
+    monkeypatch.setattr(
+        served_rows_module,
+        "_share_mask",
+        lambda table: generation_module.columnar.year_mask(table, year=2019),
+    )
     table = table_from_cells(cells, roles=("recipient",))
     batch = (
         table.combine_chunks().to_batches()[0]
@@ -517,7 +541,11 @@ def test_members_alike_are_filtered_together_and_keep_their_own_rows(
         else pa.RecordBatch.from_pylist([], schema=table.schema)
     )
     plans = [_routing_plan(_ALL_ROUTED) for _bare in _ROUTING_BARE]
-    plans[1] = _routing_plan(differs.get("dispatch_ids", _ALL_ROUTED), differs.get("admission"))
+    plans[1] = _routing_plan(
+        differs.get("dispatch_ids", _ALL_ROUTED),
+        differs.get("admission"),
+        method=differs.get("method", "GrantEquivalent"),
+    )
     windows = [_IN_WINDOW, differs.get("window", _IN_WINDOW), _IN_WINDOW, _IN_WINDOW]
     index_by = {bare: index for index, bare in enumerate(_ROUTING_BARE)}
     arguments = {
@@ -541,12 +569,7 @@ def test_members_alike_are_filtered_together_and_keep_their_own_rows(
         ),
     )
 
-    batched = _outcome(
-        lambda: generation_module.batch_survivors(
-            batch, index_by_bare_stat_var=index_by, **arguments
-        ),
-        table.schema,
-    )
+    batched = _together(batch, index_by=index_by, **arguments)
 
     assert batched == alone
     if filters is None:
@@ -555,6 +578,8 @@ def test_members_alike_are_filtered_together_and_keep_their_own_rows(
         assert len(calls) == filters
         assert [index for index, _served, _share in batched] == [0, 1, 2, 3]
         assert all(served for _index, served, _share in batched) == bool(cells)
+        # A `latest` read counts no share, and a window or method of its own can leave none.
+        assert any(share for _index, _served, share in batched) == (bool(cells) and not latest)
 
 
 def test_a_batch_error_that_is_no_refusal_is_raised_unmasked(monkeypatch):
@@ -576,6 +601,7 @@ def test_a_batch_error_that_is_no_refusal_is_raised_unmasked(monkeypatch):
         list(
             generation_module.batch_survivors(
                 batch,
+                alike=[],
                 index_by_bare_stat_var={bare: index for index, bare in enumerate(_ROUTING_BARE)},
                 plans=[_routing_plan((f"f{index}",)) for index in range(4)],
                 requests={},
