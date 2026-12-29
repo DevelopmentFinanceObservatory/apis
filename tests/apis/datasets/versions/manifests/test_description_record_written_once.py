@@ -199,5 +199,3 @@ def test_a_republish_without_steps_over_recorded_steps_changes_nothing() -> None
 
     assert response.status_code == 200, response.text
     assert read_record(store, subject_id=OPS_ID, content_version=OCV) == recorded
-
-
