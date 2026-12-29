@@ -41,7 +41,6 @@ answer beside them, call `withhold_options`.
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
@@ -89,7 +88,7 @@ from dfo_apis.search.render.parts.candidates import candidate_differences, candi
 from dfo_apis.search.render.parts.departures import departure_tokens
 from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_apis.search.render.tokens import sentence_from_plan
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.runtime.request_deadline import deadline_ended
 from search.engine.assemble import with_sentence
 from search.engine.envelope import iter_response_specs
 from search.engine.events import (
@@ -883,16 +882,15 @@ async def _until_previews(
 ) -> tuple[list[Event], Previews, BaseException | None]:
     """The events of `stream` up to the last preview of the Specs `due`, those previews, and the
     error or the hard deadline that ended the wait, `None` where neither did. It stops at `done`,
-    which can come without a preview. A cancellation before the request's deadline is of a client
-    that went away, and is raised at once."""
+    which can come without a preview. A cancellation that the request's deadline did not make
+    (`deadline_ended`) is of a client that went away, and is raised at once."""
     later: list[Event] = []
     previews: dict[str, SpecObservations | None] = dict.fromkeys(due)
     while None in previews.values():
         try:
             event = await anext(stream, None)
         except asyncio.CancelledError as cut:
-            deadline = bounded_deadline(None)
-            if deadline is None or time.monotonic() < deadline:
+            if not deadline_ended():
                 raise
             return later, previews, cut
         except Exception as failed:
