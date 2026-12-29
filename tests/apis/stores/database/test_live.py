@@ -55,10 +55,8 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.jobs import JOB_KINDS
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import (
-    UNTRACKED_LEASE,
     delete_terminal_operations,
     fail_abandoned_operations,
-    live_at,
 )
 from dfo_apis.datasets.serving.reads.served_definition import served_identity
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
@@ -153,15 +151,6 @@ _DSN = SERVER_DSN
 # The default settings the operation deadline comes from.
 _DEFAULT_SETTINGS = DatasetsBuildSettings()
 _OPERATION_DEADLINE = timedelta(seconds=_DEFAULT_SETTINGS.operation_deadline_seconds)
-
-
-# The backlog rule at the parameters `_live_params` gives.
-_LIVE = live_at("%s", "%s", "%s")
-
-
-def _live_params(now: datetime) -> tuple[datetime, datetime, datetime, datetime]:
-    """The parameters of `_LIVE` at `now` under the default operation deadline."""
-    return (now, now - UNTRACKED_LEASE, now - _OPERATION_DEADLINE, now - _OPERATION_DEADLINE)
 
 
 pytestmark = [
@@ -2626,41 +2615,29 @@ def test_live_head_store_a_reclaim_waits_on_an_uncommitted_fenced_advance(live_s
     assert reclaimed == first + 1
 
 
-def _counts_in_the_backlog(live_store, operation_id: str, at: datetime) -> bool:
-    with live_store.transaction() as tx:
-        row = tx.fetch_one(
-            f"SELECT count(*) AS n FROM datasets.operation WHERE id = %s AND {_LIVE}",
-            (operation_id, *_live_params(at)),
-        )
-    return row is not None and row["n"] == 1
-
-
 @pytest.mark.parametrize("final_delivery", [True, False], ids=["final", "delivery-due"])
-def test_a_v1_run_past_its_lease_leaves_the_backlog_once_no_delivery_is_due(
+def test_a_v1_run_past_its_lease_is_failed_once_no_delivery_is_due(
     live_store, final_delivery: bool
 ):
-    """The backlog counts a running row inside `claimed_at + lease_seconds`, the interval
-    arithmetic `make_interval` does in Postgres. Past the lease it counts the row only while a
-    later delivery is due, and the ageing leaves that row until the operation deadline."""
+    """The ageing leaves a running row inside `claimed_at + lease_seconds`, the interval
+    arithmetic `make_interval` does in Postgres. Past the lease it fails the row at once when no
+    later delivery is due, else at the operation deadline."""
     run_id = uuid4().hex
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
     operation_id = _v1_operation(live_store, run_id, "backlog", at=t0)
     _v1_claim(live_store, operation_id, at=t0, lease_seconds=60, final_delivery=final_delivery)
 
-    assert _counts_in_the_backlog(live_store, operation_id, t0 + timedelta(seconds=60))
-    past_lease = t0 + timedelta(seconds=61)
-    assert _counts_in_the_backlog(live_store, operation_id, past_lease) is not final_delivery
-
-    _fail_abandoned(live_store, at=past_lease)
+    _fail_abandoned(live_store, at=t0 + timedelta(seconds=60))
+    assert _operation_state(live_store, operation_id) == "running"
+    _fail_abandoned(live_store, at=t0 + timedelta(seconds=61))
     if final_delivery:
         assert _operation_state(live_store, operation_id) == "failed"
         return
     assert _operation_state(live_store, operation_id) == "running"
     at_deadline = t0 + _OPERATION_DEADLINE
-    assert _counts_in_the_backlog(live_store, operation_id, at_deadline)
-    past_deadline = at_deadline + timedelta(seconds=1)
-    assert not _counts_in_the_backlog(live_store, operation_id, past_deadline)
-    _fail_abandoned(live_store, at=past_deadline)
+    _fail_abandoned(live_store, at=at_deadline)
+    assert _operation_state(live_store, operation_id) == "running"
+    _fail_abandoned(live_store, at=at_deadline + timedelta(seconds=1))
     assert _operation_state(live_store, operation_id) == "failed"
 
 

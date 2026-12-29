@@ -714,13 +714,12 @@ def test_a_job_succeeds_with_its_v2_version(jobs, store):
     assert (done.status, done.result_version) == ("succeeded", version_id)
 
 
-def test_a_v1_row_takes_a_backlog_place_and_callers_count_their_queue(store, clock):
+def test_callers_count_their_queue_and_an_inline_build_meets_no_backlog(store, clock):
     capped = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
     _create(capped, inline=False, caller="key_1")
     _create(capped, inline=True, caller="key_1", mode=rebuild_mode("cv_" + "1" * 32))
     with pytest.raises(OperationBacklogFull):
         _create(capped, inline=False, caller="key_1", mode=rebuild_mode("cv_" + "2" * 32))
-    _insert_v1(store, "x", at=clock())
     # An inline build runs in the API, so the worker backlog does not refuse it.
     _create(capped, inline=True, caller="key_1", mode=rebuild_mode("cv_" + "3" * 32))
 
@@ -728,13 +727,16 @@ def test_a_v1_row_takes_a_backlog_place_and_callers_count_their_queue(store, clo
     assert capped.queued_jobs("key_2") == 0
 
 
-def test_v1_operations_and_v2_builds_together_refuse_a_v2_build_at_the_cap(store, clock):
+def test_v1_operations_take_no_backlog_place(store, clock):
+    """Nothing runs a row v1 left behind, so any number of them refuses no build."""
     capped = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
-    _insert_v1(store, "x", at=clock())
-    _insert_v1(store, "y", at=clock())
+    for key in ("x", "y", "z"):
+        _insert_v1(store, key, at=clock())
 
+    _create(capped, inline=False, caller="key_1")
+    _create(capped, inline=False, caller="key_1", mode=rebuild_mode("cv_" + "1" * 32))
     with pytest.raises(OperationBacklogFull):
-        _create(capped, inline=False, caller="key_1")
+        _create(capped, inline=False, caller="key_2", mode=rebuild_mode("cv_" + "2" * 32))
 
 
 def test_abandonment_reads_both_row_kinds_by_their_lease(store, jobs, clock):

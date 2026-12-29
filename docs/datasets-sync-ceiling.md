@@ -42,8 +42,8 @@ Route 8 hands a build it cannot finish inline to the worker as a job, a row of
 `datasets.operation` with a `job_` id. `dfo_apis.datasets.serving.operations.jobs` keeps the rows:
 one state machine for inline and worker builds, a join key that gives one live job per dataset and
 mode, the backlog cap (`DATASETS_OPERATION_BACKLOG_MAX`, 20) and the callers' queue limits. Rows
-without a `kind` were written by v1. Nothing runs or claims them, and `age-operations` deletes
-them.
+without a `kind` were written by v1. Nothing runs or claims them, they take no place in the backlog, and
+`age-operations` deletes them.
 
 ### Dispatch
 
@@ -99,7 +99,7 @@ claims the job for the task's `submission_count` and runs the entry point of its
 - 200 `unsupported` for a job of a kind this image does not run, which it leaves queued, and for a
   task that names an operation v1 queued.
 - 400 for a missing or malformed `submission_count`, and 404 for an unknown job.
-- 409 when another attempt holds the lease.
+- 409 when another attempt has the lease.
 - 500 when the run crashed. Its lease lapses, and a later delivery claims the job.
 
 Cloud Tasks retries every answer outside 2xx.

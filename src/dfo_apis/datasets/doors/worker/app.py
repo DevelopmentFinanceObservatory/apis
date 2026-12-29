@@ -29,7 +29,7 @@ The route verifies the OIDC token and claims the job for the task's submission
 (`operations.jobs.LiveJobStore.claim`), then runs the entry point for the job's kind, under one
 catalogue version and one release. A release swap has the run's permit. A delivery that finds the
 job inside another attempt's lease answers 409, and one that finds it finished or moved to a later
-submission answers 200. The job's runner settles its own failures and retries. A run that crashes
+submission answers 200. The job's runner settles the run's failures and retries. A run that crashes
 leaves its lease to lapse and answers 500.
 
 A task for an id without `JOB_ID_PREFIX` names an operation v1 queued, which nothing runs. The
