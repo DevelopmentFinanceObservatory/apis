@@ -287,6 +287,45 @@ def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig)
     assert taken_down in refused.json()["detail"]
 
 
+@pytest.mark.parametrize("stored", [False, True], ids=["never-built", "expired"])
+def test_a_build_refused_for_its_source_rows_is_tried_once_a_window(rig, monkeypatch, stored):
+    """No version answers, so each request for the figures would read the source again, whether it
+    asks for the dataset or for a calculation from it."""
+    base = _base(rig)
+    if stored:
+        assert _build(rig, base).status_code == 201
+        [(name,)] = _sql(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+            "built_at = now() - interval '31 days' RETURNING files #>> '{parquet,object}'"
+        )
+        (rig.files.objects.root / name).unlink()
+    taken_down = "cv_" + "7" * 32
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        "spec_" + "7" * 32,
+        taken_down,
+    )
+    _withhold(rig, taken_down, _STAT_VAR)
+    ranked = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    before = _builds_of(base)
+
+    answers = [_build(rig, each) for each in (base, base, ranked)]
+
+    assert [(each.status_code, each.json()["code"]) for each in answers] == [
+        (410, "version_withdrawn")
+    ] * 3
+    assert all(taken_down in each.json()["detail"] for each in answers)
+    assert _builds_of(base) == before + 1
+    _sql("UPDATE datasets.v2_dataset SET head_kept_at = head_kept_at - interval '1 hour'")
+    assert _build(rig, base).status_code == 410
+    assert _builds_of(base) == before + 2
+
+    with rig.store.transaction() as tx:
+        dataset_blocks.lift(tx, "spec_" + "7" * 32, lifted_by="ops", reason="corrected")
+    assert _build(rig, base).status_code == 201
+
+
 def _withhold(rig, version_id: str, variable: str, **parts: str) -> None:
     value = ";".join([f"variable={variable}", *(f"{name}={each}" for name, each in parts.items())])
     rows = replace(named_rows(value), version_id=version_id)
