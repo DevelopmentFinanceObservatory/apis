@@ -221,6 +221,7 @@ def test_saved_pages_keep_two_exact_revisions_and_frames(presentation, store, co
     assert _map(presentation, store, copies).deferred == 0
     first = mapping.mapped_component_id(presentation, "oldOneAb")
     assert first
+    assert _share_codes(presentation) == {first: "oldOneAb"}
 
     _card_revision(presentation, 2, _OTHER)
     _share(presentation, "oldTwoAb", card_revision=2, version=_OTHER)
@@ -261,7 +262,17 @@ def test_saved_pages_keep_two_exact_revisions_and_frames(presentation, store, co
     assert [row["drawn_version"] for row in stored] == [_DERIVED, _OTHER]
     assert ("component", first) in _holders(store, _DERIVED)
     assert ("component", second) in _holders(store, _OTHER)
+    codes = _share_codes(presentation)
+    assert codes == {first: "oldOneAb", second: "oldTwoAb"}
     assert _map(presentation, store, copies).mapped == 0
+    assert _share_codes(presentation) == codes
+
+
+def _share_codes(presentation):
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all("SELECT id, kind, share_code FROM presentation.v2_component")
+    assert all((row["share_code"] is None) == (row["kind"] != "page") for row in rows)
+    return {row["id"]: row["share_code"] for row in rows if row["kind"] == "page"}
 
 
 def _states(presentation):
@@ -876,6 +887,69 @@ def test_the_deploy_guide_finds_a_share_a_card_and_a_page_from_their_digests(
     ]
 
 
+_HOUSE_THEME = {"preset": "default", "overrides": {}}
+_SHOWS_WHAT_ITS_PAGE_DOES = (
+    None,
+    {"notes": {"c1": "On no card"}},
+    _ARRANGED,
+    {**_ARRANGED, "notes": {}, "textCards": [], "titles": None, "views": {}, "theme": None},
+    {**_ARRANGED, "theme": _HOUSE_THEME, "pads": {"c1": 2}, "ratios": {"c1": 1.5}},
+    # What the owner took off the canvas is not shown.
+    {
+        "widgets": [*_NAMED["widgets"], {"id": "c2", "kind": "bar", "turn": 1, "rows": []}],
+        "textCards": [{"id": "n1", "kind": "text", "body": "A note"}],
+        "notes": {"c2": "Read with care"},
+        "removedIds": ["c2", "n1"],
+    },
+)
+_SHOWS_MORE = (
+    _NOTED,
+    {"widgets": [], "textCards": [{"id": "n1", "kind": "text", "body": "A note"}]},
+    {"widgets": [*_NAMED["widgets"], {"id": "c2", "kind": "bar", "turn": 1, "slot": None}]},
+    {**_ARRANGED, "notes": {"c1": "Read with care"}},
+    {**_ARRANGED, "titles": {"c1": "My title"}},
+    {**_ARRANGED, "views": {"c1": "table"}},
+    {**_ARRANGED, "theme": {"preset": "ocean", "overrides": {}}},
+    {**_ARRANGED, "theme": {**_HOUSE_THEME, "overrides": {"card": "#ffffff"}}},
+    {"widgets": [*_NAMED["widgets"], {"id": "c2", "kind": "bar", "turn": 1, "rows": []}]},
+    {"widgets": [*_NAMED["widgets"], {"id": "n1", "kind": "text", "turn": 1, "slot": 1}]},
+)
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_page_states_its_code_only_where_it_holds_all_its_share_shows(
+    presentation, store, copies
+):
+    _card_revision(presentation, 1, _DERIVED)
+    payloads = {
+        f"share{index:03}": payload
+        for index, payload in enumerate((*_SHOWS_WHAT_ITS_PAGE_DOES, *_SHOWS_MORE))
+    }
+    for old_id, payload in payloads.items():
+        _share(presentation, old_id, kind="canvas", payload=payload)
+    assert _map(presentation, store, copies).deferred == 0
+    client = _client(presentation)
+
+    def stated():
+        return {
+            old_id: _served(client, presentation, old_id).get("share_code") for old_id in payloads
+        }
+
+    expected = {
+        old_id: old_id if index < len(_SHOWS_WHAT_ITS_PAGE_DOES) else None
+        for index, old_id in enumerate(payloads)
+    }
+    assert stated() == expected
+    # An edit to the page leaves the share's content out of it, so the code stays with the share.
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.v2_component_map SET authority = 'v2'")
+    assert stated() == expected
+    # Its old id still finds the page.
+    assert client.get("/v2/components/share006", follow_redirects=False).status_code == 308
+
+
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
@@ -885,6 +959,8 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
     assert _map(presentation, store, copies).deferred == 0
     first = mapping.mapped_component_id(presentation, "oldOneAb")
     assert first
+    codes = _share_codes(presentation)
+    assert codes == {first: "oldOneAb"}
     client = _client(presentation)
     old = "/v2/components/oldOneAb"
     alias = client.get(old + "?revision=1&expand=items", follow_redirects=False)
@@ -900,8 +976,13 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
     )
     assert mapping.mapped_component_id(presentation, "oldOneAb") is None
     assert client.get(old, follow_redirects=False).status_code == 404
+    page = f"/v2/components/{first}"
+    # The old id leads to the share until the change is mapped, so the page does not state it.
+    assert "share_code" not in client.get(page).json()
     assert _map(presentation, store, copies).deferred == 0
     assert mapping.mapped_component_id(presentation, "oldOneAb") == first
+    assert _share_codes(presentation) == codes
+    assert client.get(page).json()["share_code"] == "oldOneAb"
     assert (
         client.get(old + "?revision=1", follow_redirects=False).headers["location"]
         == f"/v2/components/{first}?revision=1"
@@ -926,6 +1007,11 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
             editing_state={"kind": "page", "published": True},
         ),
     )
+    # The old id is the page's code, so it finds the revision the edit made.
+    edited = client.get(old + "?revision=3", follow_redirects=False)
+    assert (edited.status_code, edited.headers["location"]) == (308, page + "?revision=3")
+    assert client.get(page).json()["share_code"] == "oldOneAb"
+    assert client.get(old + "?revision=4", follow_redirects=False).status_code == 404
     with pytest.raises(EditConflict, match=first):
         legacy.delete_share(share_id="oldOneAb")
 

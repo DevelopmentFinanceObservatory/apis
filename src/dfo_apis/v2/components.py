@@ -67,7 +67,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     sample_components,
     stored_revisions,
 )
-from dfo_apis.presentation.store.v2_components import hidden_legacy_share
+from dfo_apis.presentation.store.v2_components import component_of_share_code, hidden_legacy_share
 from dfo_apis.stores.database import saved_frames, v2_versions
 from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
 from dfo_apis.stores.database.pinned_map import VersionReference, pinned_versions_under
@@ -377,15 +377,26 @@ def _get(
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         if _OLD_ID.fullmatch(component_id):
             canonical = current_alias(tx, component_id)
+            coded = None
             if canonical is None and not component_id.startswith("cmp_"):
                 canonical = hidden_legacy_share(tx, component_id)
+                if canonical is None:
+                    canonical = coded = component_of_share_code(tx, component_id)
             target = component_revision(tx, canonical) if canonical else None
             if target is None:
                 raise missing()
             check_visible(target, caller)
             url = request.url
-            if revision is not None:
+            # A code leads to the page itself, whose revisions keep their numbers.
+            if revision is not None and coded is None:
                 saved_revision = mapped_revision(tx, target.id, component_id, revision)
+                # A page made from a v1 share numbers its later revisions on from the share's.
+                if (
+                    saved_revision is None
+                    and target.share_code == component_id
+                    and component_revision(tx, target.id, revision=revision) is not None
+                ):
+                    saved_revision = revision
                 if saved_revision is None:
                     raise missing()
                 url = url.include_query_params(revision=saved_revision)

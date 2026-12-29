@@ -42,6 +42,8 @@ type LayoutCode = Literal[
 
 _ARRANGEMENT = ("layout", "order", "pads", "ratios", "pitches", "shownRows")
 _SMALL_KINDS = frozenset({"key_number", "text"})
+# The website's `DEFAULT_THEME` (`src/lib/studio/theme.ts`).
+_SITE_THEME = {"preset": "default", "overrides": {}}
 _GAP = 1
 """The cells the board keeps clear between two cards."""
 
@@ -96,6 +98,19 @@ def share_layout(
     ]
     accepted = contract.validator("ComponentLayoutCardRequest")
     return layout if all(map(accepted.is_valid, layout)) else "size_unsupported"
+
+
+def shows_more(kind: str, payload: object) -> bool:
+    """Whether the page of a card or canvas share shows what its owner added and a component page
+    has no member for: a note, title or view on a card, a text card, a card the share stores by its
+    values, or a theme. A hidden card's do not count, and neither does the arrangement."""
+    saved = object_of(payload) or {}
+    if (theme := object_of(saved.get("theme"))) is not None and theme != _SITE_THEME:
+        return True
+    shown = {id_of(card) for card in shown_cards(kind, saved)}
+    return _shows_unslotted(kind, saved) or any(
+        shown & (object_of(saved.get(name)) or {}).keys() for name in ("notes", "titles", "views")
+    )
 
 
 def _shows_unslotted(kind: str, saved: Mapping[str, object]) -> bool:

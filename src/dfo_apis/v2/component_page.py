@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from dfo_apis.presentation.components.selection import counted_row
+from dfo_apis.presentation.components.share_layout import shows_more
 from dfo_apis.presentation.shares.mapped_titles import closed_with_card, without_withdrawn_titles
 from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
@@ -96,6 +97,15 @@ def public_history(read: StoredComponent) -> list[dict[str, Any]]:
     return history
 
 
+def _states_code(page: ComponentRevision) -> bool:
+    """Whether the page's code leads to it. The code of a page made from a v1 share is the share's
+    id, which stays with the share where the page would show less."""
+    if page.share_code is None or page.share_code_behind:
+        return False
+    share = page.code_share
+    return share is None or not shows_more(share["kind"], share["payload"])
+
+
 def revision_body(read: StoredComponent, *, private: bool, frozen: bool = False) -> dict[str, Any]:
     selected = read.revision
     entries = [
@@ -122,6 +132,8 @@ def revision_body(read: StoredComponent, *, private: bool, frozen: bool = False)
         if layout is not None and layout["items"] == body["items"]:
             body["layout"] = layout["cards"]
         body["live"] = read.live
+        if _states_code(selected):
+            body["share_code"] = selected.share_code
     if selected.current and not frozen and selected.drawn_on and selected.drawn_since:
         drawn: dict[str, Any] = {
             "version": selected.drawn_on,

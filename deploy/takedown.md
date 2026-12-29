@@ -203,9 +203,9 @@ Find your link in this table:
 | `/api/datasets/spec_.../cv_...` | Nothing | `spec_...@cv_...`, both ids joined by `@` |
 | `/v2/datasets/spec_...`, with no version | `ids /v2/datasets/spec_...` | The `cv_...` printed. It is the latest. List the older ones with `ids /v2/datasets/spec_.../versions` |
 | `/api/datasets/spec_...`, with no version | `ids /api/datasets/spec_.../versions` | `spec_...@cv_...`, with the dataset from your link |
-| A share, `/s/SHARE_ID` or `/embed/SHARE_ID` | `ids /api/presentation/shares/SHARE_ID` | The first id on each line. `ids` prints a `cv_...` alone for a `/v2` version, and `spec_...@cv_...` for an `/api` one |
+| A share, `/s/SHARE_ID` or `/embed/SHARE_ID` | `ids /api/presentation/shares/SHARE_ID`. If it answers not found, try the 8 characters as a page of charts, below | The first id on each line. `ids` prints a `cv_...` alone for a `/v2` version, and `spec_...@cv_...` for an `/api` one |
 | A chart, `comp_...` or `cmp_...` | `ids /v2/components/comp_...` | The `cv_...` marked `(version)` |
-| A page of charts, `/s/comp_...` or `/embed/comp_...`: a card shared from Studio is one | `ids /v2/components/comp_...` | None yet. The reply names no version and lists the charts under `items`. Run `ids /v2/components/comp_...` for each of them |
+| A page of charts, `/s/comp_...` or `/embed/comp_...`, or `/s/CODE` with 8 characters that are no share's id: a card shared from Studio is one | `ids /v2/components/comp_...`, which takes the code in place of the id | None yet. The reply names no version and lists the charts under `items`. Run `ids /v2/components/comp_...` for each of them |
 | An analysis, `ops_...@ocv_...`, from any row above | [Ask the job](#ask-the-job-what-an-analysis-was-computed-from), after step 3 | Each name in `computed_from`. An analysis has no takedown of its own. It closes with a version it was computed from |
 
 A private chart answers 404 to everyone but its owner, so ask the owner for a link to the data.
@@ -455,6 +455,8 @@ If `setting` finds nothing, set `SITE_URL` to the start of the share link that w
    ```sh
    datasets-maintenance take-down-share "$SHARE_ID"
    ```
+
+   The command refuses the code of a v2 page and names the page's `comp_` id. Withdraw that page as [component withdrawal](withdraw.md) describes.
 
 3. If the last command printed an address with `/library/` in it, the share is a [Library page](#library-pages). Ask a Library admin to correct or delete it.
 
