@@ -914,8 +914,8 @@ def _base_outcome(
 
 class InputBuildFailed(Exception):
     """An input's build ended without a version the derived build can read. `problem` is the
-    problem the derived job fails with. `dataset_id` is the dataset whose job failed with it, and
-    `read_at` when that job began to read, both `None` where no job of the input did."""
+    problem the derived job fails with. `dataset_id` is the dataset whose build was refused with it,
+    and `read_at` when that build began to read, both `None` where none was."""
 
     def __init__(
         self,
@@ -1440,21 +1440,26 @@ def _check_due(tx: Transaction, row: v2_versions.Version, *, follows: bool, now:
 
 def _latest_to_read(
     dataset_id: str, *, store: DatasetStore
-) -> tuple[v2_versions.Version | None, str | None]:
-    """The latest version of `dataset_id`, and the mode of the build that a calculation following
-    the dataset runs first. The mode is `None` for a version read as it stands, unexpired, not
-    withdrawn, and with no build of it due, and `latest` when it asks for a new one."""
+) -> tuple[v2_versions.Version | None, str | None, InputBuildFailed | None]:
+    """The latest version of `dataset_id`, the mode of the build that a calculation following the
+    dataset runs first, and why the calculation fails in its place. The mode is `None` where no build
+    runs, and `latest` when it asks for a new version. The calculation fails where the version does
+    not answer and no build of the next one is due, so a request for the dataset is refused too."""
     serving = ServingRelease.of(current_release())
     with store.transaction() as tx:
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
-            return None, "latest"
+            return None, "latest", None
         judged = judge(tx, head, serving=serving, now=v2_versions.database_now(tx))
-    if judged.version is None or not judged.answers:
-        return judged.version, "latest"
+    if not judged.answers:
+        if judged.due is not None or judged.problem is None:
+            return judged.version, "latest", None
+        read_at = None if judged.refusal is None else judged.refusal.read_at
+        failed = InputBuildFailed(judged.problem, dataset_id=dataset_id, read_at=read_at)
+        return judged.version, None, failed
     # A first check that is queued makes no build due, and a calculation waits for it.
-    waits = rebuild_mode(judged.version.version_id) if judged.check else None
-    return judged.version, judged.due or waits
+    waits = rebuild_mode(judged.version.version_id) if judged.version and judged.check else None
+    return judged.version, judged.due or waits, None
 
 
 def _followed_version(
@@ -1466,7 +1471,9 @@ def _followed_version(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> InputVersion:
-    latest, mode = _latest_to_read(dataset_id, store=services.store)
+    latest, mode, failed = _latest_to_read(dataset_id, store=services.store)
+    if failed is not None:
+        raise failed
     build = partial(
         _input_build,
         dataset_id,
@@ -1678,7 +1685,7 @@ def input_builds(
                 if value in followed:
                     continue
                 followed.add(value)
-                latest, mode = _latest_to_read(value, store=store)
+                latest, mode, _ = _latest_to_read(value, store=store)
                 if mode is None:
                     continue
                 build, row = (value, mode), None if mode == "latest" else latest

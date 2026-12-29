@@ -108,7 +108,7 @@ _STATES: dict[str, dict[str, tuple[str, ...]]] = {
             "refused",
             "refused, queues check",
         ),
-        "worker": ("reads", "builds", "builds", "builds", "checks", "builds", "builds"),
+        "worker": ("reads", "builds", "builds", "builds", "checks", "refused", "builds"),
         "upkeep": ("-", "latest", "latest", "latest", "check", "-", "check"),
     },
     "kept": {
@@ -118,32 +118,32 @@ _STATES: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "blocked": {
         "route": ("serves", "gone", "gone", "serves", "serves", "gone", "gone"),
-        "worker": ("reads", "builds", "builds", "reads", "checks", "builds", "builds"),
+        "worker": ("reads", "gone", "gone", "reads", "checks", "gone", "gone"),
         "upkeep": ("-",) * 7,
     },
     "withdrawn": {
         "route": ("builds",) * 5 + ("refused",) * 2,
-        "worker": ("builds",) * 7,
+        "worker": ("builds",) * 5 + ("refused",) * 2,
         "upkeep": ("-", *("latest",) * 4, "-", "-"),
     },
     "withdrawn, kept": {
         "route": ("gone",) * 7,
-        "worker": ("builds",) * 7,
+        "worker": ("gone",) * 7,
         "upkeep": ("-",) * 7,
     },
     "expired": {
         "route": ("builds",) * 5 + ("refused",) * 2,
-        "worker": ("builds",) * 7,
+        "worker": ("builds",) * 5 + ("refused",) * 2,
         "upkeep": ("-", *("latest",) * 4, "-", "-"),
     },
     "blocked, withdrawn": {
         "route": ("gone",) * 7,
-        "worker": ("builds",) * 7,
+        "worker": ("gone",) * 7,
         "upkeep": ("-",) * 7,
     },
     "blocked, expired": {
         "route": ("gone",) * 7,
-        "worker": ("builds",) * 7,
+        "worker": ("gone",) * 7,
         "upkeep": ("-",) * 7,
     },
 }
@@ -214,21 +214,24 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
         try:
             served = builds._stored_state(runtime, dataset_id=_DATASET, rebuild=None)
         except ProblemError as problem:
-            return {"version_withdrawn": "gone", "derive_step_invalid": "refused"}[problem.code]
+            return _REFUSED[problem.code]
         return "builds" if served is None else "serves"
 
     route = answered() + "".join(f", queues {mode}" for mode in queued)
     # The dataset and the version it follows, their versions and the one definition.
     assert sorted(reads) == sorted({*reads})
-    _, mode = v2_jobs._latest_to_read(_DATASET, store=cast(Any, _Store()))
+    _, mode, failed = v2_jobs._latest_to_read(_DATASET, store=cast(Any, _Store()))
     due = upkeep.stale_live_datasets(cast(Any, _Store()), lambda _tx: [_DATASET])
 
     at = _KINDS.index(kind)
     assert {
         "route": route,
-        "worker": {None: "reads", "latest": "builds"}.get(mode, "checks"),
+        "worker": _REFUSED[str(failed.problem["code"])]
+        if failed
+        else {None: "reads", "latest": "builds"}.get(mode, "checks"),
         "upkeep": _NAMES[due[0][1]] if due else "-",
     } == {caller: does[at] for caller, does in _STATES[state].items()}
 
 
+_REFUSED = {"version_withdrawn": "gone", "derive_step_invalid": "refused"}
 _NAMES = {"latest": "latest", f"rebuild:{_LATEST}": "check"}
