@@ -339,13 +339,10 @@ async def _bounded_part_sources(
     coverage: CoverageSnapshot | None,
     deadline: float,
 ) -> FacetOptionsEvent:
-    (
-        """`event` with its parts' sources (`_with_part_sources`), rebuilt off the event loop
+    """`event` with its parts' sources (`_with_part_sources`), rebuilt off the event loop
     and bounded by `deadline`, the request's monotonic deadline. Unchanged once the deadline
     has passed, where the rebuild runs past it, and where it raises, which is logged, so the
     stream goes on."""
-        ""
-    )
     if time.monotonic() >= deadline:
         return event
     try:

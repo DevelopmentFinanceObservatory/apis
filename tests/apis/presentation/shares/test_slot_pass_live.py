@@ -40,7 +40,12 @@ from dfo_apis.presentation.shares.slot_pass import (
     settle_slot,
     switch_slot,
 )
-from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, SlotCheck
+from dfo_apis.presentation.store.shares import (
+    LiveShareStore,
+    ShareCard,
+    ShareNotFound,
+    SlotCheck,
+)
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.connection import connect
@@ -56,7 +61,7 @@ from dfo_apis.stores.database.migrate import (
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
-from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import (
     FakeFrameStore,
@@ -1380,6 +1385,38 @@ def test_a_create_that_does_not_commit_ends_the_holds_it_kept(reads, slot_pins, 
     with pytest.raises(RuntimeError, match="the share write failed"):
         reads.share(card, latest=True)
     assert _all_holds(deps.slot_pass.keeping.store) == []
+
+
+def test_a_create_whose_frame_is_withdrawn_after_its_keep_stores_no_share_and_ends_the_hold(
+    reads, slot_pins, monkeypatch
+):
+    """The card's version is taken down once the create has kept it for the slot and before
+    the fence reads it: the create refuses `revoked` without reaching the share store's write,
+    and the settle that follows ends the slot's hold."""
+    deps = reads.deps
+    store = deps.slot_pass.keeping.store
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    card = reads.card()
+    monkeypatch.setattr(deps.share_store, "mint_share_id", lambda: "Fresh123")
+    pin = slot_pins.pin
+    held_at_takedown: list[tuple[str, str, str]] = []
+
+    def pin_then_take_down(**kwargs):
+        placed = pin(**kwargs)
+        held_at_takedown.extend(_all_holds(store))
+        _take_down_head(store, _O)
+        return placed
+
+    monkeypatch.setattr(slot_pins, "pin", pin_then_take_down)
+
+    with pytest.raises(FrameUnavailable) as refused:
+        reads.share(card, latest=True)
+
+    assert refused.value.reason == "revoked"
+    assert held_at_takedown == [("share", "Fresh123:1", _O)]
+    with pytest.raises(ShareNotFound):
+        deps.share_store.read_share(share_id="Fresh123")
+    assert _all_holds(store) == []
 
 
 def test_a_minted_id_already_taken_is_minted_again_and_the_taken_share_keeps_its_hold(
