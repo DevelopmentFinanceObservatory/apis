@@ -855,8 +855,8 @@ class VerbCall:
     minted over. `time`, `marker`, `components` and `carried` are what a next
     call reads beside the rows (`as_input`), and `carry_rule` how `carried` was read from the
     call's inputs' (`carry`). `shape` and `sides` are described in the module docstring,
-    and `result` is the engine's result, which `summary` bounds by `partition_by`, a
-    rank's. `dropped` is every observation group the call dropped for a data gap, record by record, and
+    and `result` is the engine's result. `dropped` is every observation group the call dropped
+    for a data gap, record by record, and
     `step` the call's step record (`call_steps.call_step`), `None` when it could not be
     built.
     `reporters_summed` is the most of `call_verb`'s `overlapping_reporters` one value of the
@@ -897,7 +897,6 @@ class VerbCall:
     shape: VerbResult = field(repr=False)
     sides: Mapping[str, str] | None = None
     result: Any = field(repr=False)
-    partition_by: tuple[str, ...] = ()
     dropped: tuple[DroppedSeries, ...] = field(default=(), repr=False)
     step: Step | None = field(repr=False)
     reporters_summed: int = 0

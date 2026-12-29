@@ -1,6 +1,6 @@
 # dfo-analysis-engine
 
-`dfo-analysis-engine` computes the nine analysis verbs (`aggregate`, `compare`, `filter`, `growth`, `join`, `quotient_of`, `rank`, `share_of`, `sum_of`) over `dfo_frame_grammar.Frame` objects. It has no store, no network and no web framework. `evaluate(recipe, input_frames, policy=...)` computes a recipe tree over its root frames and returns the result frame, its `ops_`/`ocv_` pair, the latest period its rolling op-specs count from, its exclusions, its execution identity and a JSON summary of the facts a caller renders. A declined call raises `AnalysisRefused`, whose `refusal` holds a stable code, retry mode, message and `fix`.
+`dfo-analysis-engine` computes the nine analysis verbs (`aggregate`, `compare`, `filter`, `growth`, `join`, `quotient_of`, `rank`, `share_of`, `sum_of`) over `dfo_frame_grammar.Frame` objects. It has no store, no network and no web framework. `evaluate(recipe, input_frames, policy=...)` computes a recipe tree over its root frames and returns the result frame, its `ops_`/`ocv_` pair, the latest period its rolling op-specs count from, its exclusions, its execution identity and the shape facts a caller renders. A declined call raises `AnalysisRefused`, whose `refusal` holds a stable code, retry mode, message and `fix`.
 
 ## Modules
 
@@ -10,7 +10,7 @@
 | `definition.values`                           | What the values of a frame are, and what a step may do with them and makes of them.                           |
 | `definition.as_input`                         | The form in which a dataset states its lines, written and read.                                               |
 | `evaluate`                                    | `evaluate`: a recipe tree over its root frames, with one latest period per tree.                             |
-| `calls`                                       | One verb call: the checks around the engine, the engine call, the result's ids and summary.                  |
+| `calls`                                       | One verb call: the checks around the engine, the engine call, the result's ids and shape facts.              |
 | `anchor`                                      | The latest period of the root frames a rolling recipe reads.                                                  |
 | `refusal`                                     | Refusal codes, retry modes and messages, and the one mapping from engine exceptions to them.                 |
 | `engine`                                      | One `run_<verb>` function per verb, over Arrow tables, and the helpers they share.                            |

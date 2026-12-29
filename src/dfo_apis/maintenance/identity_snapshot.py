@@ -722,8 +722,8 @@ COMPUTED_FRAMES: Mapping[str, tuple[str, ...]] = MappingProxyType(
 )
 """The paths of a JSON column that hold the digest of a computed frame, by column. The digest has
 the form of a dataset version and names none: the frame's own pair is `ops_` and `ocv_`. An answer
-states it for its result and again in its summary (`requests.AnalysisResult.body`), and no step
-or root of it has one."""
+states it for its result (`requests.AnalysisResult.body`), and no step or root of it has one. The
+second path is for stored rows of answer format 16 and earlier, whose `summary` states it again."""
 
 COMPONENT_FRAMES: Mapping[str, str] = MappingProxyType(
     {

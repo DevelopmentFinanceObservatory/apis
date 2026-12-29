@@ -2039,6 +2039,43 @@ def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> Non
     assert ranked.key != summed.key
 
 
+@pytest.mark.parametrize(
+    "carried",
+    [
+        # 2022 completes, so `complete_through` moves.
+        CarriedFacts(complete_through="2022"),
+        # Only `additive_across_entities` moves.
+        CarriedFacts(additive_across_entities=True),
+    ],
+    ids=["complete-through", "additive"],
+)
+def test_a_stored_answer_is_a_miss_when_its_roots_facts_move(carried: CarriedFacts) -> None:
+    """The stored answer keeps the facts its run read beside its body: a request whose roots'
+    facts move them computes again, while one under the facts the answer read answers the
+    stored body."""
+    stores = Stores()
+    roots = source(stores)
+    request = AnalysisRequest.model_validate(
+        {
+            "tree": step(
+                "aggregate",
+                dataset(AID, AID_V1),
+                aggregation="sum",
+                group_by=["destination", "time_period"],
+            )
+        }
+    )
+    prepared = prepare_analysis(request, source=roots)
+    fresh = run_prepared(prepared, source=roots, stores=stores.analysis()).body()
+    moved = dataclasses.replace(
+        prepared,
+        resolved=tuple(dataclasses.replace(root, carried=carried) for root in prepared.resolved),
+    )
+
+    assert stored_answer(prepared, stores=stores.analysis()) == fresh
+    assert stored_answer(moved, stores=stores.analysis()) is None
+
+
 def _long_unmatched_members(*, members: int = 21, length: int = 220_000) -> Frame:
     """CRS flows to Kenya and to `members` destinations whose dcids run to `length`
     characters, which a net ODA frame holding Kenya alone leaves unmatched."""

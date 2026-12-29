@@ -133,6 +133,50 @@ def test_iterating_a_ranking_builds_its_entity_ranks_a_batch_at_a_time(
     assert len(built) == 2 * len(ranking)
 
 
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        pytest.param({"rank_by": ["destination", "reporter"]}, id="overall"),
+        pytest.param({"rank_by": ["destination", "reporter"], "per_period": True}, id="per-period"),
+        pytest.param(
+            {"rank_by": ["reporter"], "partition_by": ["destination"], "per_period": True},
+            id="partitioned-per-period",
+        ),
+        pytest.param(
+            {"rank_by": ["reporter"], "partition_by": ["destination"], "limit": 3}, id="limit"
+        ),
+    ],
+)
+def test_a_rank_call_builds_no_entity_rank(
+    parameters: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ranking stays as columns through the call, the output frame and its step record
+    included. An `EntityRank` is built only when a caller reads one."""
+    frame = _ranked_rows(random.Random(0), partitions=60, members=40, years=6)
+    content_version = derive_frame_content_version(frame)
+    op_spec = build_op_spec(
+        {
+            "verb": "rank",
+            "aggregation": "sum",
+            "frame_ref": {"spec_id": f"spec_{1:032x}", "content_version": content_version},
+            **parameters,
+        }
+    )
+    built: list[object] = []
+    real = rank_module.EntityRank
+
+    def counted(**fields: Any) -> object:
+        built.append(fields)
+        return real(**fields)
+
+    monkeypatch.setattr(rank_module, "EntityRank", counted)
+    call = call_verb(op_spec, {"frame_ref": admit(frame, content_version=content_version)})
+
+    assert built == []
+    assert call.result.entity_ranks[0] is not None
+    assert len(built) == 1
+
+
 @pytest.mark.parametrize("limit", [2**63, 2**64, -(2**63) - 1])
 def test_a_limit_past_int64_keeps_what_its_rank_numbers_say(limit: int) -> None:
     result = _ranking(rank_by=["destination", "reporter"], limit=limit)

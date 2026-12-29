@@ -501,7 +501,6 @@ def _finished(
         shape=shape,
         sides=outcome.sides,
         result=outcome.result,
-        partition_by=tuple(op_spec.partition_by) if isinstance(op_spec, RankOpSpec) else (),
         dropped=_dropped(outcome.result.exclusions),
         reporters_summed=outcome.reporters_summed,
         summed_reporters=outcome.summed_reporters,

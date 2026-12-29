@@ -1038,7 +1038,7 @@ def compute_analysis[Known](
 # Format 8 states the summary's engine result bounded, under `bounded` with the caps it is
 # bounded by, in place of the full `result`, so no
 # answer stored with a full summary is served, and states `exclusions` null with
-# `exclusion_counts` beside a summary in its minimal envelope (`served_exclusions`).
+# `exclusion_counts` beside a summary in its minimal envelope.
 # Format 9 states the unchecked facts of a result past the facts' cell cap or budget
 # (`MoveFacts.checked`), where format 8 stated none. Format 10 states the move facts the record
 # on the frame file's link has (`derived_facts_stamp`), and a stored body is a hit only while
@@ -1050,15 +1050,14 @@ def compute_analysis[Known](
 # (`framed_reporters`), which no answer of format 12 states. Format 14 states a rank's block and
 # partition totals (`ranked_total`, `kept_total`, `negative_count`, `ranked_count`) where its
 # engine states `entities_summable`, which no answer
-# of format 13 states. Format 15 states `series_points` beside a per-period list's cut
+# of format 13 states. Format 15 states `series_points` beside a per-period list's cut.
 # On dev, the build at 64c4ca3 also stored format 14
 # answers that state them, which a build older than it would serve on a rollback. Format 16
-# states `one_year_members` for a change over a sum (`dfo_analysis_engine.run.one_year`). The
-# format is a member of every
+# states `one_year_members` for a change over a sum (`dfo_analysis_engine.run.one_year`).
+# Format 17 states neither the `summary` nor the `exclusions`. The format is a member of every
 # request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
 # of every verb, misses once and is computed again, and every derived frame's move facts record
-# is written again under the new stamp. Format 17 states neither the
-# `summary` nor the `exclusions`.
+# is written again under the new stamp.
 ANSWER_FORMAT = "analysis_answer/17"
 
 OVERLAP_CHECK_FORMAT = 2
