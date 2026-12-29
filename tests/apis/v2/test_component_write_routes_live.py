@@ -3891,10 +3891,10 @@ def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
         def __init__(self, objects):
             self.objects = objects
 
-        def open_reader(self, name):
+        def open_reader(self, name, *, size=None):
             if name == original:
                 raise ConnectionError("reset")
-            return self.objects.open_reader(name)
+            return self.objects.open_reader(name, size=size)
 
     with pytest.raises(OriginalBusy):
         refresh(third, {tier: Busy(objects) for tier, objects in services.reads.items()})
@@ -3906,10 +3906,10 @@ def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
         patch.setattr(
             type(files),
             "open",
-            lambda self, tier, name: (
+            lambda self, tier, name, size=None: (
                 Busy(services.reads[tier]).open_reader(name)
                 if name == original
-                else opened(self, tier, name)
+                else opened(self, tier, name, size)
             ),
         )
         busy = case.read(slot)

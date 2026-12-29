@@ -26,7 +26,10 @@ raises `ObjectMissing` when the bucket has no object under the name (`GcsNamedOb
 of a Parquet file fetches the footer and the row groups it needs. Every read treats a tombstone
 as no object: `exists` answers `False`, and `read` and `open_reader` raise `ObjectMissing`. Each
 reads the object's metadata first and downloads only the generation it found, so a tombstone
-written between the two reads makes the download miss too.
+written between the two reads makes the download miss too. A caller that knows an object's
+recorded `size` passes it to `open_reader`, which downloads an object of up to
+`_READ_CHUNK_BYTES` whole in one request, with no metadata read. The bytes are served only when
+their length is `size`. A tombstone has none, so it is read again with its metadata and refused.
 `GcsNamedObjects` writes through the artefact store's GCS client to one bucket
 (`LiveArtifactStore.named_objects`).
 
@@ -63,7 +66,7 @@ from dfo_apis.stores.database.write_grants import WriteGrant, WriteNotGranted
 _CHUNK_BYTES = 16 * 1024 * 1024
 # The largest object the storage client sends in one request.
 _ONE_REQUEST_BYTES = 8 * 1024 * 1024
-# The least a ranged read downloads at once.
+# The least a ranged read downloads at once, and the largest recorded size read in one request.
 _READ_CHUNK_BYTES = 1024 * 1024
 # The custom metadata key that marks a tombstone, a withdrawn version's placeholder object.
 TOMBSTONE_METADATA_KEY = "dfo-withdrawn"
@@ -110,9 +113,12 @@ class NamedReads(Protocol):
         """
         ...
 
-    def open_reader(self, object_name: str) -> AbstractContextManager[BinaryIO]:
+    def open_reader(
+        self, object_name: str, *, size: int | None = None
+    ) -> AbstractContextManager[BinaryIO]:
         """A seekable reader of the object `object_name`, which downloads the byte ranges its
-        reads ask for.
+        reads ask for. `size` is the size recorded for the object, by which a small one is
+        downloaded whole at once.
 
         Raises:
             ObjectMissing: The bucket has no object under the name, or a tombstone.
@@ -286,17 +292,25 @@ class GcsNamedObjects:
             raise ObjectMissing(bucket=self._bucket, object_name=object_name) from exc
 
     @contextmanager
-    def open_reader(self, object_name: str) -> Generator[BinaryIO]:
+    def open_reader(self, object_name: str, *, size: int | None = None) -> Generator[BinaryIO]:
         """A seekable reader of the object `object_name` for the block, which downloads only
         the byte ranges its reads ask for, in chunks of `_READ_CHUNK_BYTES`, from the
-        generation it found.
+        generation it found. With a recorded `size` of at most `_READ_CHUNK_BYTES` it first
+        downloads the live object whole, and reads from memory when the length is `size`.
 
         Raises:
             ObjectMissing: The bucket has no object under the name, a tombstone, or the object
                 went in the block.
         """
+        bucket = self._client.bucket(self._bucket)
         try:
-            blob = self._client.bucket(self._bucket).get_blob(object_name)
+            # A recorded size of zero would match a tombstone.
+            if size is not None and 0 < size <= _READ_CHUNK_BYTES:
+                data = bucket.blob(object_name).download_as_bytes()
+                if len(data) == size:
+                    yield io.BytesIO(data)
+                    return
+            blob = bucket.get_blob(object_name)
             if blob is None or _is_tombstone(blob):
                 raise ObjectMissing(bucket=self._bucket, object_name=object_name)
             with blob.open("rb", chunk_size=_READ_CHUNK_BYTES) as reader:

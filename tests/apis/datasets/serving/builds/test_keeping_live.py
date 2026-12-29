@@ -282,16 +282,19 @@ def test_a_keep_of_a_withdrawn_version_raises_version_withdrawn_and_leaves_no_ho
 
 
 class _HookedCopies:
-    """`DirectoryCopies` that runs `before` once, ahead of the first copy."""
+    """`DirectoryCopies` that runs `before` once, ahead of the first copy. The other copies wait for
+    it to end, and a `before` that raises fails that first copy alone."""
 
     def __init__(self, copies: DirectoryCopies, before: Callable[[], None]) -> None:
         self._copies = copies
         self._before: Callable[[], None] | None = before
+        self._running_before = threading.Lock()
 
     def copy(self, object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
-        if self._before is not None:
+        with self._running_before:
             before, self._before = self._before, None
-            before()
+            if before is not None:
+                before()
         return self._copies.copy(object_name, grant=grant, size=size, sha256=sha256)
 
 
@@ -538,23 +541,12 @@ def _withdraw(store: LiveDatasetStore) -> None:
         v2.insert_withdrawal(tx, version_id=_VERSION, withdrawn_by="ops", reason="takedown")
 
 
-def test_a_withdrawal_during_the_copy_leaves_the_keep_unrecorded(
-    store, working, copies, monkeypatch
-):
+def test_a_withdrawal_during_the_copy_leaves_the_keep_unrecorded(store, working, copies):
     _publish(store, working)
-    copy = copies.copy
-
-    def withdrawn_first(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
-        with store.transaction() as tx:
-            withdrawn = v2.get_withdrawal(tx, _VERSION) is not None
-        if not withdrawn:
-            _withdraw(store)
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
-
-    monkeypatch.setattr(copies, "copy", withdrawn_first)
+    withdrawing = _HookedCopies(copies, lambda: _withdraw(store))
 
     with pytest.raises(keeping.VersionWithdrawn):
-        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+        keeping.keep(store, withdrawing, version_id=_VERSION, holder=_HOLDER)
 
     version, holds = _read(store)
     assert (version.kept_at, holds) == (None, [])
@@ -590,6 +582,7 @@ def test_a_keep_that_meets_a_withdrawal_ends_its_holds_under_the_version_lock(
     took, and ends the version's unkept `hold` rows in a transaction that locks the version row
     first, so no transaction of the keep locks a `hold` row out of order."""
     _publish(store, working)
+    copying = copies
     if found_at == "register":
         register = write_grants.register
 
@@ -603,15 +596,15 @@ def test_a_keep_that_meets_a_withdrawal_ends_its_holds_under_the_version_lock(
         monkeypatch.setattr(write_grants, "register", withdrawn_first)
     else:
 
-        def name_taken(object_name: str, **_copy: object) -> bool:
+        def name_taken() -> None:
             _withdraw(store)
-            raise ObjectNameTaken(bucket="pinned", object_name=object_name)
+            raise ObjectNameTaken(bucket="pinned", object_name="taken")
 
-        monkeypatch.setattr(copies, "copy", name_taken)
+        copying = _HookedCopies(copies, name_taken)
     recording = _RecordingStore(store)
 
     with pytest.raises(keeping.VersionWithdrawn):
-        keeping.keep(recording, copies, version_id=_VERSION, holder=_HOLDER)
+        keeping.keep(recording, copying, version_id=_VERSION, holder=_HOLDER)
 
     assert _read(store)[1] == []
     assert [record.out_of_order() for record in recording.records] == [None] * len(
@@ -971,23 +964,20 @@ def _keep_spend(store: LiveDatasetStore) -> Callable[[Transaction], v2.HoldCharg
     )
 
 
-def test_a_keep_retried_during_its_copy_pays_once(store, working, copies, monkeypatch):
+def test_a_keep_retried_during_its_copy_pays_once(store, working, copies):
     _publish(store, working)
     paid: list[int] = []
 
     def spend(tx: Transaction) -> None:
         paid.append(1)
 
-    copy = copies.copy
+    def retry() -> None:
+        retried = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+        assert (retried.placed, retried.copied) == (False, 2)
 
-    def retry_then_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
-        monkeypatch.setattr(copies, "copy", copy)
-        retry = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
-        assert (retry.placed, retry.copied) == (False, 2)
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
-
-    monkeypatch.setattr(copies, "copy", retry_then_copy)
-    first = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+    first = keeping.keep(
+        store, _HookedCopies(copies, retry), version_id=_VERSION, holder=_HOLDER, spend=spend
+    )
 
     # The first call placed the hold and paid; the retry copied every file.
     assert (first.placed, first.copied) == (True, 0)
@@ -1013,7 +1003,7 @@ def _charge(key: str) -> dict[str, str]:
 
 
 def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowance(
-    store, working, copies, monkeypatch
+    store, working, copies
 ):
     """Two holders keep one unkept version at once, as two creates with one write token do,
     the second's copy failing: each is charged once through its own caller's allowance, a third whose caller has no pin
@@ -1021,12 +1011,8 @@ def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowanc
     nothing back."""
     _publish(store, working)
     second = Holder(kind="share", id="Second01:1")
-    copy = copies.copy
 
-    def keep_others_then_copy(
-        object_name: str, *, grant: WriteGrant, size: int, sha256: str
-    ) -> bool:
-        monkeypatch.setattr(copies, "copy", copy)
+    def keep_others() -> None:
         with pytest.raises(keeping.KeepUnfinished):
             keeping.keep(
                 store,
@@ -1043,11 +1029,13 @@ def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowanc
                 holder=Holder(kind="share", id="Refused1:1"),
                 spend=_caller_spend(store, "ip:c", pin=0),
             )
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
 
-    monkeypatch.setattr(copies, "copy", keep_others_then_copy)
     keeping.keep(
-        store, copies, version_id=_VERSION, holder=_HOLDER, spend=_caller_spend(store, "ip:a")
+        store,
+        _HookedCopies(copies, keep_others),
+        version_id=_VERSION,
+        holder=_HOLDER,
+        spend=_caller_spend(store, "ip:a"),
     )
     assert _read(store)[0].kept_at is not None
     assert keeping.release(store, version_id=_VERSION, holder=second)
@@ -1061,19 +1049,13 @@ def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowanc
     }
 
 
-def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(
-    store, working, copies, monkeypatch
-):
+def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(store, working, copies):
     """A second holder keeps, its copy fails, and it releases while the first holder's copy runs: the second
     caller's units come back and the first caller's charge stands once the version is kept."""
     _publish(store, working)
     second = Holder(kind="share", id="Second01:1")
-    copy = copies.copy
 
-    def keep_release_then_copy(
-        object_name: str, *, grant: WriteGrant, size: int, sha256: str
-    ) -> bool:
-        monkeypatch.setattr(copies, "copy", copy)
+    def keep_and_release() -> None:
         with pytest.raises(keeping.KeepUnfinished):
             keeping.keep(
                 store,
@@ -1083,11 +1065,13 @@ def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(
                 spend=_caller_spend(store, "ip:b"),
             )
         assert keeping.release(store, version_id=_VERSION, holder=second)
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
 
-    monkeypatch.setattr(copies, "copy", keep_release_then_copy)
     keeping.keep(
-        store, copies, version_id=_VERSION, holder=_HOLDER, spend=_caller_spend(store, "ip:a")
+        store,
+        _HookedCopies(copies, keep_and_release),
+        version_id=_VERSION,
+        holder=_HOLDER,
+        spend=_caller_spend(store, "ip:a"),
     )
 
     assert _read(store)[0].kept_at is not None
@@ -1100,7 +1084,7 @@ def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(
 
 
 def test_a_payer_releasing_during_the_copy_beside_a_free_hold_gets_its_units_back(
-    store, working, copies, monkeypatch
+    store, working, copies
 ):
     """A slot's free keep, which pays nothing, holds the version unkept; a user then pays for
     a keep and releases during its copy: the user's units come back and the free hold stays
@@ -1109,15 +1093,17 @@ def test_a_payer_releasing_during_the_copy_beside_a_free_hold_gets_its_units_bac
     slot = Holder(kind="share", id="FreeSlot:1")
     with pytest.raises(keeping.KeepUnfinished):
         keeping.keep(store, _HookedCopies(copies, _fail), version_id=_VERSION, holder=slot)
-    copy = copies.copy
 
-    def release_then_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
-        monkeypatch.setattr(copies, "copy", copy)
+    def release() -> None:
         assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
 
-    monkeypatch.setattr(copies, "copy", release_then_copy)
-    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store))
+    keeping.keep(
+        store,
+        _HookedCopies(copies, release),
+        version_id=_VERSION,
+        holder=_HOLDER,
+        spend=_keep_spend(store),
+    )
 
     assert _charges(store) == [("live", None), ("ended", None)]
     assert _spent(store) == {}
@@ -1165,18 +1151,18 @@ def test_a_free_keep_during_a_paid_copy_takes_no_charge(
     the payer releases before the copy finishes the payer's units come back."""
     _publish(store, working)
     monkeypatch.setenv("DFO_V2_KEEPING", "true")
-    copy = copies.copy
 
-    def free_keep_release_then_copy(
-        object_name: str, *, grant: WriteGrant, size: int, sha256: str
-    ) -> bool:
-        monkeypatch.setattr(copies, "copy", copy)
+    def free_keep_and_release() -> None:
         free_keep(store, copies)
         assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
 
-    monkeypatch.setattr(copies, "copy", free_keep_release_then_copy)
-    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store))
+    keeping.keep(
+        store,
+        _HookedCopies(copies, free_keep_and_release),
+        version_id=_VERSION,
+        holder=_HOLDER,
+        spend=_keep_spend(store),
+    )
 
     assert _charges(store) == [("ended", None), ("live", None)]
     assert _spent(store) == {}

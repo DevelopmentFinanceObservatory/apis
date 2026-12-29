@@ -17,6 +17,8 @@ _NAME = "cv_" + "a" * 32 + "/job_1.1/data.csv"
 _GRANT = WriteGrant(version_id=_NAME.split("/")[0], tier="working", names=frozenset({_NAME}))
 # The most the storage client sends in one request.
 _ONE_REQUEST = 8 * 1024 * 1024
+# The largest recorded size a reader downloads whole at once.
+_ONE_READ = 1024 * 1024
 _UNREAD = ServiceUnavailable("the metadata read failed")
 
 
@@ -182,3 +184,73 @@ def test_a_read_downloads_only_the_generation_it_found():
 
     with pytest.raises(ObjectMissing):
         objects.read(_NAME)
+
+
+def _requests(client: FakeGCSClient, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The storage requests the bucket gets from now on, in order. A ranged reader counts as one
+    download, however many ranges it reads."""
+    bucket = client.bucket("working")
+    get_blob, download = bucket.get_blob, FakeGCSBlob.download_as_bytes
+    requests: list[str] = []
+
+    def metadata(name, **options):
+        requests.append("metadata")
+        return get_blob(name, **options)
+
+    def downloaded(blob):
+        requests.append("download")
+        return download(blob)
+
+    monkeypatch.setattr(bucket, "get_blob", metadata)
+    monkeypatch.setattr(FakeGCSBlob, "download_as_bytes", downloaded)
+    return requests
+
+
+@pytest.mark.parametrize(
+    ("stored", "size", "expected"),
+    [
+        pytest.param(5, 5, ["download"], id="small"),
+        pytest.param(_ONE_READ, _ONE_READ, ["download"], id="at-the-limit"),
+        pytest.param(_ONE_READ + 1, _ONE_READ + 1, ["metadata", "download"], id="larger"),
+        pytest.param(5, None, ["metadata", "download"], id="no-recorded-size"),
+        pytest.param(5, 4, ["download", "metadata", "download"], id="another-length"),
+    ],
+)
+def test_a_small_object_of_its_recorded_size_is_read_in_one_request(
+    monkeypatch, stored, size, expected
+):
+    client, objects = _objects()
+    data = b"a" * stored
+    client.bucket("working")._land(_NAME, data)
+    requests = _requests(client, monkeypatch)
+
+    with objects.open_reader(_NAME, size=size) as reader:
+        assert reader.seek(-3, 2) == stored - 3
+        assert reader.read() == data[-3:]
+        reader.seek(0)
+        assert reader.read() == data
+
+    assert requests == expected
+
+
+@pytest.mark.parametrize(
+    ("found", "size", "expected"),
+    [
+        pytest.param("tombstone", 5, ["download", "metadata"], id="tombstone"),
+        # A tombstone has the length of an empty file.
+        pytest.param("tombstone", 0, ["metadata"], id="tombstone-of-an-empty-file"),
+        pytest.param("nothing", 5, ["download"], id="missing"),
+    ],
+)
+def test_a_tombstone_or_a_missing_object_of_a_recorded_size_reads_as_no_object(
+    monkeypatch, found, size, expected
+):
+    client, objects = _objects()
+    if found == "tombstone":
+        objects.tombstone(_NAME)
+    requests = _requests(client, monkeypatch)
+
+    with pytest.raises(ObjectMissing), objects.open_reader(_NAME, size=size):
+        pass
+
+    assert requests == expected
