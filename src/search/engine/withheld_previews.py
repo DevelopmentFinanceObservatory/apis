@@ -11,7 +11,7 @@ from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
-from dfo_apis.stores.dataset_records.trace_sources import can_be_from
+from dfo_data_tools.indexes.code_index.model.composites import can_be_from
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 if TYPE_CHECKING:

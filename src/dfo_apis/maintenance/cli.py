@@ -225,7 +225,7 @@ and a question with another place or year reads the same wrong source row in ano
 column, and a period in the range. Write each `--rows=ROWS` as one word, since `gcloud run jobs
 execute` refuses an argument list in which one word, such as `--rows`, comes twice. `source` is
 a provenance, the id of a declared dataset, or that of a composite, which stands for the table of
-each of its components (`trace_sources.can_be_from`). No build that reads one publishes, on `/v2` or `/api`, whatever
+each of its components (`composites.can_be_from`). No build that reads one publishes, on `/v2` or `/api`, whatever
 its dataset, and neither does a calculation over a stored version that has one. It answers the
 `410` of the version taken down. This holds while a block of the version stands, so `admin
 lift-block` ends it. A run replaces all the rows named for the version before, and `--clear` names

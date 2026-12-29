@@ -14,7 +14,8 @@ from dfo_apis.stores.database import dataset_blocks, v2_versions, withheld_rows
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.withheld_rows import WithheldRows
-from dfo_apis.stores.dataset_records.trace_sources import can_be_from, source_refs_of
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
+from dfo_data_tools.indexes.code_index.model.composites import can_be_from
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.telemetry.job_output import failure_text
@@ -65,7 +66,7 @@ def withhold_rows_command(
     Writes one `datasets_rows_withheld` line, or without `apply` `datasets_rows_withhold_planned`
     and nothing to the store: `rows`, `replaces`, those named before, and `variables_not_read` and
     `sources_not_read`, which `rows` name and no recorded trace of the version does
-    (`trace_sources.can_be_from`), with a `WARNING`. The graph release that serves tells which
+    (`composites.can_be_from`), with a `WARNING`. The graph release that serves tells which
     tables a declared dataset is made of; `release_unread` has the error when it cannot be read.
     A version with no block that stands writes one `datasets_maintenance_failed` line and
     exits 1, since its rows would refuse nothing."""

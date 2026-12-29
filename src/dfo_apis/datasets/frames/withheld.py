@@ -21,7 +21,8 @@ from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN
 
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.stores.database.withheld_rows import RowsChecked, WithheldRows
-from dfo_apis.stores.dataset_records.trace_sources import can_be_from, source_refs_of
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
+from dfo_data_tools.indexes.code_index.model.composites import can_be_from
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.output.formats import frame_entity_columns
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
@@ -65,7 +66,7 @@ def checked_rows(
 def of_sources(
     entries: Collection[WithheldRows], sources: Sequence[str], index: CodeIndex | None
 ) -> list[WithheldRows]:
-    """Those of `entries` that can be read from `sources` (`trace_sources.can_be_from`), in a fixed
+    """Those of `entries` that can be read from `sources` (`composites.can_be_from`), in a fixed
     order."""
     return sorted(
         (each for each in entries if can_be_from(each.source, sources, index=index)),
