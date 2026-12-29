@@ -839,10 +839,10 @@ The apis service, the worker and the maintenance job all read it, and it counts 
 An image without v1's refresh engine, one with no `src/dfo_apis/datasets/serving/heads/`, moves no live chart by a read. Before an environment gets the first such image, three things must be true there:
 
 1. `DFO_V2_LIVE_SLOT_PASS` is on, and `reconcile-slot-holds` has run and exited 0 since it went on. In production this image therefore follows the second of the two edits.
-1. `admin backfill-cited-frames` and then `admin cited-frames-gate` have exited 0 ([Cited frames](#cited-frames)), and no read has checked a chart on an `/api` version since. A check can record a frame that the backfill did not see. The hold that the backfill places is all that keeps the frame of a chart's last check, and without it that frame expires from the working tier.
+1. `admin backfill-cited-frames` and then `admin cited-frames-gate` have exited 0 ([Cited frames](#cited-frames)). The hold that the backfill places is all that keeps the frame of the last check of a chart on an `/api` version, and without it that frame expires from the working tier.
 1. dfo-infra's `render-ahead` schedule is removed, since the maintenance job of such an image has no `render-ahead` task.
 
-Soon after the new image takes all the traffic, run the backfill and the gate again. The old image still checks charts while it serves, so the first run can miss a frame. The second run must finish before that frame's 30 days in the working tier end.
+The release is not finished until the backfill and the gate have run a second time, after the new image takes all the traffic, and exited 0. The old image checks charts for as long as it serves, so it can record a frame after the first run. The second run must finish within 30 days of the first, before such a frame can expire from the working tier.
 
 Before the two go on, check six things:
 
