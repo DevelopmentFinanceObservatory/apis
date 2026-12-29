@@ -12,7 +12,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import AsyncGenerator, Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -61,7 +61,6 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
-from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.stores.artifacts.named import ObjectMissing
@@ -105,8 +104,6 @@ from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.materialise.vocabulary import window as materialisation_window
 from dfo_data_tools.materialise.vocabulary.window import LatestYear
 from dfo_data_tools.platform.runtime.config import CallerSettings
-from search.engine.definition_rows import definitions_first
-from search.engine.events import SentenceEvent
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._un_sidecar import _sidecar
 from tests.apis.datasets.serving.builds._support import (
@@ -439,7 +436,6 @@ def test_a_composite_answer_and_a_version_state_the_same_held_back_runs(
     store, tmp_path, monkeypatch, bind_catalogue, unelected
 ):
     from search.engine import core
-    from search.engine.app import search_documents
     from search.engine.deps import SearchDepsCell, search_deps
     from tests.apis.datasets import _composite_doubles as composite
     from tests.apis.search.scope.test_basis import _member_node
@@ -496,7 +492,6 @@ def test_a_composite_answer_and_a_version_state_the_same_held_back_runs(
             resolver=make_resolver(graph),
             llm=FailingLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            documents=search_documents(),
         ),
         request_scope=nullcontext,
     )
@@ -800,56 +795,6 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
     # The v1 doors still refuse the version 2 id.
     with pytest.raises(SpecNotExportable, match="v2 data path"):
         resolve_spec_requests(spec_id=dataset_id, deps=rig.deps)
-
-
-def _rows_search_writes(definition: Mapping[str, object]) -> dict[str, DefinitionRow]:
-    """The rows `definitions_first` writes for the Spec Search mints from the version 1 query of
-    `definition`."""
-    _, canonical = prepare_definition(definition, rules=identity_runtime.enabled_rules())
-    query = identity_runtime.legacy_member_document(
-        identity_runtime.registry_projection(json.loads(canonical), "2")
-    )
-    written: dict[str, DefinitionRow] = {}
-
-    class _Recorder:
-        async def write(self, rows: Mapping[str, DefinitionRow]) -> None:
-            written.update(rows)
-
-        async def confirm(self, dataset_ids: Collection[str]) -> set[str]:
-            return set()
-
-    async def events() -> AsyncGenerator[SentenceEvent]:
-        source = recompute_identity(query)
-        spec_id, _ = mint_identity(identity_runtime.import_search_query(source.identity))
-        yield SentenceEvent(variable_index=0, spec_id=spec_id, sentence_plan=[], slots=[])
-
-    async def run() -> None:
-        async for _ in definitions_first(events(), _Recorder()):
-            pass
-
-    asyncio.run(run())
-    return written
-
-
-def test_the_row_search_writes_for_a_minted_spec_is_built_by_route_8(store, tmp_path, v2_identity):
-    """Search mints an identity version 2 Spec from the version 1 query of a public definition,
-    and `definitions_first` writes its row. Route 8 on the Spec's id promotes the row and
-    builds it."""
-    rig = _rig(store, tmp_path)
-    v2_identity()
-    dataset_id, _ = _promotable()
-    rows = _rows_search_writes(_V2_DEFINITION)
-    assert rows.keys() == {dataset_id}
-    with store.transaction() as tx:
-        write_definition_rows(tx, rows)
-
-    created = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
-
-    assert created.status_code == 201, created.text
-    assert created.json()["dataset"]["id"] == dataset_id
-    assert _sql(
-        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
-    ) == [("2",)]
 
 
 def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(store, tmp_path, v2_identity):
@@ -1770,7 +1715,6 @@ def test_a_party_totals_cut_over_the_class_cap_is_refused_before_any_job(
 
 
 def test_the_id_check_of_a_version_request_runs_off_the_event_loop(store, tmp_path, monkeypatch):
-    import asyncio
 
     from dfo_apis.v2.problems import ProblemError
 

@@ -33,9 +33,7 @@ from concurrent.futures import BrokenExecutor, Executor, Future, ThreadPoolExecu
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from time import perf_counter
-from typing import TYPE_CHECKING, Annotated, Any, Protocol, override
-
-from fastapi import Depends
+from typing import TYPE_CHECKING, Any, Protocol, override
 
 from dfo_apis.graph.config import (
     DCP_QUEUE_WAIT_WARN_SECONDS,
@@ -311,6 +309,3 @@ class GraphDepsCell:
 
 # A distinct slot name keeps composed surfaces separate. Missing dependencies map to 503.
 GRAPH_DEPS_SLOT: StateSlot[GraphDeps] = StateSlot("graph_deps", unset_exception=GraphDepsNotSet)
-
-# `Annotated` avoids a `Depends(...)` call in a default argument (ruff B008).
-GraphDepsDep = Annotated[GraphDeps, Depends(GRAPH_DEPS_SLOT)]

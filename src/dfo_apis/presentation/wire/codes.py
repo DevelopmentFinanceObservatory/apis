@@ -15,9 +15,7 @@ the registry at startup (`dfo_data_tools.platform.web.doors.check_endpoint_exemp
 `resource_exhausted` are 400 on the write routes, and `frame_unavailable` 404. The render routes
 serve `binding_invalid` and `constraint_violation` at 422 and `frame_unavailable`,
 `release_mismatch`, and `resource_exhausted` at 409. Their caller replays a stored intent and
-cannot correct it, so there `retryable` is true only when the same request may succeed later:
-`replay_retryable` keeps an occurrence's value for a `retry_after_delay` or `refresh_then_retry`
-code and answers false for every other mode. `dfo_apis.presentation.wire.refusals` names the code of each
+cannot correct it, so there `retryable` is true only when the same request may succeed later. `dfo_apis.presentation.wire.refusals` names the code of each
 `FrameUnavailable` reason.
 
 `schema_invalid`, `binding_invalid`, and `constraint_violation` use `correct_and_retry`, which
@@ -63,7 +61,6 @@ __all__ = [
     "SHARE_CODE_CATALOGUE",
     "UNCHANGED_RETRY_MODES",
     "WRITE_SERVED_PLATFORM_CODES",
-    "replay_retryable",
     "retryable_for",
 ]
 
@@ -242,13 +239,6 @@ def retryable_for(code: str) -> bool:
     per occurrence.
     """
     return CODE_RETRY_MODE[code] in UNCHANGED_RETRY_MODES
-
-
-def replay_retryable(code: str, *, retryable: bool) -> bool:
-    """Return `retryable` as a caller that cannot change its request reads it: the
-    occurrence's value when `code`'s mode is in `UNCHANGED_RETRY_MODES`, else false.
-    """
-    return retryable and CODE_RETRY_MODE.get(code) in UNCHANGED_RETRY_MODES
 
 
 def _catalogue_covers(catalogue: CodeCatalogue) -> None:

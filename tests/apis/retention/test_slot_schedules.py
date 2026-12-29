@@ -1,9 +1,8 @@
-"""The slot schedules: a slot switch (`slot_pass.switch_slot`) and a share replace (the shares
-door's kept write and settle) over a stepped dataset store, against the dataset store and
+"""The slot schedules: a slot switch (`slot_pass.switch_slot`) over a stepped dataset store, against the dataset store and
 Presentation's database, beside a settle, a takedown of B and a publication of C.
 
 The named schedules park a switch before its final fence while a takedown or a publication
-runs, and replace a share whose slot serves a withdrawn frame. The generated family runs, for each slot state and ordered pair
+runs. The generated family runs, for each slot state and ordered pair
 (A, B) with A an operation that takes the slot's lock, A parked before each transaction it
 opens with B run to completion there, and both orders one after the other. A is never parked
 under the slot's lock before a B that takes it. Every schedule reads invariant 10
@@ -51,7 +50,7 @@ from tests.apis.presentation.shares.test_slot_pass_live import (
     _KeepingPins,
 )
 from tests.apis.retention.invariants import gate_sound, slot_violations
-from tests.apis.retention.operations import SLOT_OPERATIONS, Refusal, SlotEnv
+from tests.apis.retention.operations import SLOT_OPERATIONS, SlotEnv
 from tests.apis.retention.stepping import PARK_TIMEOUT_SECONDS, Actor, Step, run_on_thread
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -201,17 +200,6 @@ def before_the_fence(env: SlotEnv, steps: list[Step]) -> bool:
     return sum(1 for s in steps if s.kind == "commit" and s.index > registered[0]) == 1
 
 
-def before_the_replace_fence(env: SlotEnv, steps: list[Step]) -> bool:
-    """The open of the replace's fence transaction: its keep has committed under the version
-    row lock (`keeping.keep`), and no transaction has taken the retention lock yet."""
-    commits = [s.detail for s in steps if s.kind == "commit"]
-    return (
-        steps[-1].kind == "open"
-        and any("version" in locks for locks in commits)
-        and not any("retention" in locks for locks in commits)
-    )
-
-
 @pytest.mark.parametrize(
     ("b", "expected"),
     [
@@ -236,41 +224,6 @@ def test_slot_schedule(world: World, b: str, expected: Switch):
     assert world.checks()[holder] == (_A, "current"), outcome.trace()
     # The slot's own hold keeps A, the frame it serves, so the gate passes A and reads it.
     assert outcome.gate_reads > 0, outcome.trace()
-
-
-@pytest.mark.parametrize(
-    "paused",
-    [
-        pytest.param(False, id="f6-replace-after-takedown-of-the-served-frame-then-settle"),
-        pytest.param(True, id="f6-replace-paused-before-its-fence-then-takedown"),
-    ],
-)
-def test_a_replace_whose_served_frame_is_withdrawn_moves_the_slot_to_its_cards_frame(
-    world: World, paused: bool
-):
-    """The slot serves B, B is withdrawn (before the replace, or between its keep of
-    B and its write), and the replace keeps the card's frame O. The write puts the check on O,
-    the history shows O, and the settle leaves the slot's one hold on O."""
-    holder = _on_b(world)
-    before = None
-    if not paused:
-        before = run_slot_schedule(world, holder, "takedown", None, schedule="takedown")
-
-    outcome = run_slot_schedule(
-        world,
-        holder,
-        "replace",
-        "takedown" if paused else None,
-        park_when=before_the_replace_fence if paused else None,
-        schedule="replace",
-        before=before,
-    )
-
-    assert (outcome.parked is not None) == paused, outcome.trace()
-    assert not isinstance(outcome.results["replace"], Refusal), outcome.trace()
-    assert not outcome.violations, outcome.trace()
-    assert world.checks()[holder] == (_O, "stale"), outcome.trace()
-    assert world.holds()[holder] == [_O], outcome.trace()
 
 
 def before_the_settle_fence(env: SlotEnv, steps: list[Step]) -> bool:
@@ -303,33 +256,6 @@ def test_settle_paused_before_its_check_write_then_takedown(world: World):
     assert world.holds()[holder] == [_O], outcome.trace()
 
 
-def after_the_replace_write(env: SlotEnv, steps: list[Step]) -> bool:
-    """The open of the first transaction after the replace's fenced write committed: the
-    settle that follows it has not yet kept anything."""
-    commits = [s for s in steps if s.kind == "commit"]
-    return steps[-1].kind == "open" and any("retention" in s.detail for s in commits)
-
-
-def test_replace_with_a_new_card_whose_frame_is_taken_down_before_its_settle(world: World):
-    """The slot holds A; a replace puts a new card on O there and commits, and O
-    is taken down before the replace's settle. The settle's keep of O is refused, and it still
-    ends the slot's hold on A: the slot holds O alone, the frame its card names."""
-    holder = _on_a_head_b(world)
-
-    outcome = run_slot_schedule(
-        world,
-        holder,
-        "replace_new_card",
-        "takedown_served",
-        park_when=after_the_replace_write,
-        schedule="replace_new_card/takedown_served",
-    )
-
-    assert outcome.parked is not None, outcome.trace()
-    assert not outcome.violations, outcome.trace()
-    assert world.holds()[holder] == [_O], outcome.trace()
-
-
 def test_a_switch_whose_draw_fails_writes_no_check_on_a_withdrawn_frame(world: World):
     """The slot serves A, A is taken down, and a switch to B whose draw fails
     writes no stale check on A: the slot keeps the check it had, from before the takedown."""
@@ -354,7 +280,7 @@ _POINTS = ["b-first", "a-first", *range(1, _MAX_POINT + 1)]
 
 
 # The operations that meet a takedown only: each pairs with the two takedowns alone.
-_TAKEDOWN_ONLY = {"switch_failing_draw", "replace_new_card", "takedown_served"}
+_TAKEDOWN_ONLY = {"switch_failing_draw", "takedown_served"}
 
 
 def _pairs(state: str) -> list[tuple[str, str]]:

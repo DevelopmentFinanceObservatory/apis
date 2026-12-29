@@ -139,7 +139,6 @@ class SearchSettings(BaseSettings):
 
     # -- LLM ------------------------------------------------------------
     # Concrete default ties local evaluation baselines to one model. CI pins its value.
-    stream_accepted: bool = False
     engine_model: str = "gemini-3.5-flash-lite"
 
     # The binder that reads each part's stated quantity and elects its shape
@@ -553,17 +552,6 @@ class SearchSettings(BaseSettings):
     # entries from eviction, and so is one whose plain size is over
     # `search.engine.response_cache_flow.MAX_PLAIN_ENTRY_BYTES` (8 MiB).
     response_cache_max_entry_bytes: int = 2 * 1024 * 1024
-
-    # Bytes used by the part memo for resubmitted identity regions, in total and per region.
-    # Measure each region by its heap usage (`response_cache_memo.region_bytes`). 0 disables
-    # the memo, which also follows response_cache_enabled. A region over the per-region cap
-    # is served and not kept, so one large part cannot evict the rest. On the dev graph a
-    # subject-only part weighs 0.07 to 4.4 MB, most of it its family's arcs, so the total
-    # budget fits about 15 to 900 parts. A role-bearing CRS part of 3,687 served members weighs
-    # about 75 MB, most of it its members' arcs, specs, read plans and option facts, so
-    # such a part is served and not kept.
-    response_cache_memo_max_bytes: int = Field(default=64 * 1024 * 1024, ge=0)
-    response_cache_memo_max_entry_bytes: int = Field(default=8 * 1024 * 1024, ge=0)
 
     # OptionsPopulation memo, one per search_surface(), keyed by (identity.shape, identity.slots).
     # Defaults on, like response_cache_enabled.

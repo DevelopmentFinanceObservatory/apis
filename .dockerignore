@@ -793,7 +793,6 @@
 !packages/spec-kit/src/dfo_spec_kit/identity/__init__.py
 !packages/spec-kit/src/dfo_spec_kit/identity/core.py
 !packages/spec-kit/src/dfo_spec_kit/models/__init__.py
-!packages/spec-kit/src/dfo_spec_kit/place_type.py
 !packages/spec-kit/src/dfo_spec_kit/py.typed
 !packages/spec-kit/src/dfo_spec_kit/registry/__init__.py
 !packages/spec-kit/src/dfo_spec_kit/registry/codes.json

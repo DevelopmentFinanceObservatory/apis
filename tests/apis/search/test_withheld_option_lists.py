@@ -29,7 +29,6 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.described import PARTS
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
-from search.engine.app import search_documents
 from search.engine.deps import SearchDeps, SearchDepsCell, search_deps
 from search.engine.options.options_response_cache import OptionsResponseCache
 from tests.apis.search.scope import test_basis as basis
@@ -187,7 +186,6 @@ class Doors:
             resolver=make_resolver(graph),
             llm=FailingLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            documents=search_documents(),
             materialise_graph=materialise_graph,
             skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
             options_response_cache=OptionsResponseCache(enabled=True, max_entries=8),

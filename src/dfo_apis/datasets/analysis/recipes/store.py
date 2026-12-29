@@ -71,10 +71,7 @@ either way, since a hit checks the frame's move facts record against it.
 
 Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 
-The store keeps `tree` as sent, whatever its shape. The derived manifest checks a recipe
-whose rolling anchor it walks with `check_stored_recipe`, which parses every entry
-(`dfo_analysis_engine.spec.recipe.check_rolling_entries`) and raises `StoredRecipeInvalid`
-naming the first that does not parse. The analysis runner expands a derived root's recipe
+The store keeps `tree` as sent, whatever its shape. The analysis runner expands a derived root's recipe
 only once its verdict lets it (`replay_verdict`), and the verdict refuses a body whose
 rolling entries do not parse, so the runner does not need a check.
 """
@@ -93,10 +90,6 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from dfo_analysis_engine.kernel.columnar import REPORTER_SEPARATOR
-from dfo_analysis_engine.spec.op_spec import ParameterInvalid
-from dfo_analysis_engine.spec.recipe import (
-    check_rolling_entries,
-)
 from dfo_apis.datasets.analysis.recipes.forms import (
     HASH_MEMBERS,
     RECIPE_FORM,
@@ -119,7 +112,6 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from dfo_data_tools.platform.wire.problem import Refusal
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -393,24 +385,6 @@ class ReplayKeyHeld(RecipeRefusal):
         )
 
 
-class StoredRecipeInvalid(Refusal):
-    """A stored recipe has a node, predicate or rolling entry that does not parse
-    (`check_rolling_entries`). A recipe is stored from an op-spec the engine validated, so
-    this is a corrupt store. Maps to non-retryable `internal_error` (500). Its message gives
-    the frame and the entry's location, so the door's one problem line logs both."""
-
-    code = "internal_error"
-
-    def __init__(self, *, spec_id: str, content_version: str, at: str) -> None:
-        self.spec_id = spec_id
-        self.content_version = content_version
-        self.at = at
-        super().__init__(
-            f"spec_id {spec_id!r} content_version {content_version!r} stores a recipe whose "
-            f"{at} does not parse"
-        )
-
-
 class RecipeReader(Protocol):
     def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
         """Return the pair's stored recipe, or `None` when it has none."""
@@ -502,21 +476,6 @@ class RecipeStore(RecipeReader, Protocol):
     def write_answer(self, record: AnswerRecord) -> None:
         """Store `record` under its request key, replacing the key's row."""
         ...
-
-
-def check_stored_recipe(body: Mapping[str, object], *, spec_id: str, content_version: str) -> None:
-    """Parse every rolling entry of the tree of `body`, the recipe stored for the pair.
-
-    Raises:
-        StoredRecipeInvalid: A node, predicate or entry of the tree does not parse
-            (`check_rolling_entries`).
-    """
-    try:
-        check_rolling_entries(body.get("tree"))
-    except ParameterInvalid as exc:
-        raise StoredRecipeInvalid(
-            spec_id=spec_id, content_version=content_version, at=exc.at
-        ) from exc
 
 
 # A write inserts again only after another transaction released the replay key that kept

@@ -9,17 +9,9 @@ import asyncio
 import pytest
 
 import search.engine.region.promote_shape as promote_shape
-from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
-from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from search.engine.region.state import EngineOptions
-from search.engine.response_cache_flow import PartMemoScope
-from tests.apis.search.support._base_identity import make_base, subject_entity
-from tests.apis.search.support._builders import value_slot
-from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.test_bound_slot_options import (
     _WOMEN_AND_MEN,
     _debt_facts,
@@ -93,41 +85,3 @@ def test_a_v1_resubmit_after_a_v2_one_in_the_same_loop_lists_its_menu_uncounted(
 
     assert v2_menus == {"gender": {"Female": 5, "Male": 3}}
     assert list(v1_menus.get("gender", {})) in ([], ["Female"]), v1_menus
-
-
-def test_a_v2_describe_and_a_v1_resubmit_of_one_identity_key_the_part_memo_apart():
-    """Route 7's describe runs inside `AnswerProfile.counts_bound_options`, so its region keys apart from a
-    v1 resubmit's of the same identity, both asking for option coverage, and the v1 key is the
-    one a process that never opens the block computes."""
-    _spec_id, identity = make_base(
-        identity_shape_for(
-            pop_type_dcid="TestPopulation",
-            meas_prop_dcid="testAmount",
-            stat_type_dcid="measuredValue",
-            meas_qual_dcid="Nominal",
-            meas_denom_dcid=None,
-        ),
-        [value_slot("how", "gender", "gender", "Female")],
-        entities=[subject_entity("country/KEN")],
-    )
-    payload = ResubmitIdentityPayload(identity=identity)
-    options = EngineOptions(include_option_coverage=True)
-
-    def key() -> str:
-        scope = PartMemoScope(
-            None,
-            identity_version="spec1",
-            request_reads=DegradedReads(),
-            build_commit="b",
-            today="2026-12-18",
-            coverage=empty_coverage_snapshot(),
-        )
-        return scope.key(payload, options)
-
-    never = key()
-    with answering(AnswerProfile(counts_bound_options=True)):
-        described = key()
-    resubmitted = key()
-
-    assert described != resubmitted
-    assert resubmitted == never

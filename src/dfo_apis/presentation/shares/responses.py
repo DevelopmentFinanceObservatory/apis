@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Self
+from typing import Self
 
-from fastapi import Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
@@ -12,12 +11,6 @@ from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_di
 from dfo_apis.presentation.shares.slots import NamedFrame, SlotData
 from dfo_apis.presentation.shares.visible import share_document
 from dfo_apis.presentation.store.shares import Freshness, Renderings, ShareRecord
-from dfo_apis.presentation.wire.openapi_examples import (
-    COMPONENT_ID,
-    CONTENT_VERSION,
-    REVISION,
-    SPEC_ID,
-)
 from dfo_apis.presentation.wire.path_params import (
     require_component_id,
     require_content_version,
@@ -131,43 +124,6 @@ def slot_response(
     if data.file_name is not None:
         headers["Content-Disposition"] = artifact_content_disposition(data.file_name)
     return Response(content=data.body, media_type=data.media_type, headers=headers)
-
-
-_FRAME_QUERY_DESCRIPTION = (
-    "with spec_id and content_version both set, serve the slot on that frame, one the share's "
-    "history lists for the slot's card, as the history's frame states it"
-)
-
-
-type SpecIdQuery = Annotated[
-    str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=SPEC_ID)
-]
-
-
-type ContentVersionQuery = Annotated[
-    str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=CONTENT_VERSION)
-]
-
-
-type CardIdQuery = Annotated[
-    str | None,
-    Query(
-        description="with revision, spec_id and content_version, serve the frame only while "
-        "the slot holds this card, as the slot's card read states its component_id",
-        openapi_examples=COMPONENT_ID,
-    ),
-]
-
-
-type RevisionQuery = Annotated[
-    int | None,
-    Query(
-        ge=1,
-        description="with component_id, spec_id and content_version, serve the frame only "
-        "while the slot holds this card revision, as the slot's card read states its revision",
-        openapi_examples=REVISION,
-    ),
-]
 
 
 @dataclass(frozen=True)

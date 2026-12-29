@@ -341,18 +341,6 @@ OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED = "observations_windowed_scope_unsupport
 # first.
 OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED = "observations_converted_scope_unsupported"
 
-PREVIEW_OMISSION_REASONS: frozenset[str] = frozenset(
-    {
-        OBSERVATIONS_PREVIEW_TOO_LARGE,
-        OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
-        OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
-    }
-)
-"""The omission reasons `observations_too_large`, `observations_windowed_scope` and
-`observations_converted_bulk` return. The Datasets observations door puts all three on the
-wire. The live preview puts the first two, and the third when a bulk conversion leaves
-StatVars out (`bulk_conversion.left_out_omission`). Registry-binding tests use this served-code set."""
-
 _TOO_LARGE_MESSAGE = (
     "observations fetch skipped: the requested member x entity combination is too large to preview."
 )
@@ -379,33 +367,6 @@ def observations_windowed_scope() -> SpecObservations:
         "preview can only show one latest point per place, which "
         "cannot honour the requested date range. Drop the date "
         "range or query a specific place to see observations.",
-    )
-
-
-_CONVERTED_BULK_MESSAGES = {
-    PreviewMode.SCOPE_BULK: (
-        "the observation preview was not fetched: a scope-wide "
-        "preview merges facets across every place and cannot "
-        "apply the requested unit conversion. Query a specific "
-        "place to see converted observations."
-    ),
-    PreviewMode.ROLE_BULK: (
-        "the observation preview was not fetched: a "
-        "role-bearing bulk preview merges facets across "
-        "every series and cannot apply the requested unit "
-        "conversion. Name a specific entity on the open "
-        "role to see converted observations."
-    ),
-}
-
-
-def observations_converted_bulk(mode: PreviewMode) -> SpecObservations:
-    """The Datasets observations door's omitted bulk preview (`SCOPE_BULK` or `ROLE_BULK`) of
-    a version whose unit request converts. The live preview converts the same bulk reads
-    (`region.observations.bulk_conversion`). Reason `observations_converted_scope_unsupported`.
-    Raises `KeyError` for any other mode."""
-    return omitted_observations(
-        OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED, _CONVERTED_BULK_MESSAGES[mode]
     )
 
 

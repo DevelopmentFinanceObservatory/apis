@@ -134,20 +134,6 @@ class SearchAnswerBody(BaseModel):
         return parts
 
 
-class ShareCardsBody(BaseModel):
-    """A replace's body: the cards the share's next revision shows, slot 1 first. The share's
-    kind sets how many it takes, as on create, and several cards make a card share a canvas."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    cards: list[ShareCardBody] = Field(
-        max_length=MAX_SHARE_CARDS,
-        description="the cards in slot order. Two entries may name the same revision. A card "
-        "share takes one, and several make it a canvas share for good. A canvas share takes any "
-        "number, a search share none",
-    )
-
-
 class CreateShareBody(BaseModel):
     """A create's body. `latest` has no default, because a live link and a fixed one answer
     different questions under a public URL."""

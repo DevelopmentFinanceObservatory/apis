@@ -44,10 +44,9 @@ and tombstones them.
 `delete_unused_definitions` deletes the dataset row of every definition whose `last_used_at` is
 more than `DEFINITION_LIFETIME` and `LAST_USED_THROTTLE` old. Its version rows go with it, with
 their `hold` and `version_source` rows, and so does every expired definition row of the memo
-(`definition_rows.delete_expired_definition_rows`). `last_used_at` is the latest of four
-moments: the dataset's creation, a version request, an answer naming the dataset without
-minting it (`definition_rows.confirm_definitions`), and the moment the last holder of one of its versions
-went (`v2_versions.end_keep`). Route 8 and an answer write it at most once per
+(`definition_rows.delete_expired_definition_rows`). `last_used_at` is the latest of three
+moments: the dataset's creation, a version request, and the moment the last holder of one of its versions
+went (`v2_versions.end_keep`). Route 8 writes it at most once per
 `LAST_USED_THROTTLE`, which widens the age by as much. A definition stays while one of these
 is true:
 

@@ -8,8 +8,8 @@ graph read, and reads a row that fails as no row. A row stored in another order 
 form whose canonical form under the current rules hashes to its key is the only stored copy of
 that dataset, and route 8 serves it again once it holds that form, so the command rewrites it
 (`identity.canonical_row`). A row that names another definition, or none, defines nothing, so
-the command deletes it. Route 4 and Search's confirm (`definition_rows.confirm_definitions`)
-make a row canonical when an answer names its dataset, and nothing else does: a dataset only a
+the command deletes it. Route 4
+makes a row canonical when an answer names its dataset, and nothing else does: a dataset only a
 saved link names reads 404 until the command rewrites its row.
 
 It checks every identity version 2 row, expired or not, in batches of `BATCH` rows, one

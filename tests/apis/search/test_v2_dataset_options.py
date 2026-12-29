@@ -59,7 +59,6 @@ from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, Grap
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region import option_coverage
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
@@ -276,7 +275,6 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
             resolver=make_resolver(graph),
             llm=llm,
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            documents=search_documents(),
             generation=generation,
             materialise_graph=materialise_graph,
             skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
@@ -565,7 +563,6 @@ def test_a_bound_place_the_peers_scope_cannot_anchor_on_lists_no_options(
             resolver=make_resolver(graph),
             llm=rig.llm,
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            documents=search_documents(),
             generation=rig.generation,
             materialise_graph=_materialise_graph_for(graph, arcs=_LIFE_EXPECTANCY_ARCS),
             skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
@@ -1216,7 +1213,6 @@ def test_a_counted_option_keeps_its_edit_where_the_place_check_timed_out(
         search_deps(
             resolver=make_resolver(graph),
             llm=llm,
-            documents=search_documents(),
             generation=generation,
             **clients,
         ),

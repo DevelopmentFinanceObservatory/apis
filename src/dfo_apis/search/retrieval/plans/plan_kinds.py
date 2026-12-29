@@ -139,9 +139,7 @@ class PairPlan:
     `_held` and `_served` have the groups `held` and `served` found, by the catalogue their
     points were cut under (`served_periods.cut_basis`). One plan is read under several source
     scopes: a part elects and previews under its own, and a preview launched once the part has
-    returned reads the same plan under the request's (`enrichment._launch_trailing_tasks`). A
-    plan the part memo stores answers later requests too, all of the catalogue build and code
-    index its key fixes (`response_cache_keys.part_memo_key`).
+    returned reads the same plan under the request's (`enrichment._launch_trailing_tasks`).
     """
 
     share_latest_year: bool = field(kw_only=True)

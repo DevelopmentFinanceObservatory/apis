@@ -41,14 +41,13 @@ catalogue's for Datasets, and the membership authority's canonical name for memb
 under `GRAPH_NODE_TIMEOUT_SECONDS`; a read that fails, runs past it, or that the executor
 refuses leaves them `null` with the gap `labels_not_read`. A label is `null` where its owner has no name.
 
-A page has `MEMBERS_PAGE_DEFAULT` items unless `limit` asks for up to `MEMBERS_PAGE_MAX`. The
-cursor (`dfo_apis.graph.wire.cursor`) is bound to the node, relation, projection, `as_of` date and order,
+The cursor (`dfo_apis.graph.wire.cursor`) is bound to the node, relation, projection, `as_of` date and order,
 and for `facets` to the filter values, and continues after the last item's sort key, with the dcid breaking ties. `complete` is true
 when the page reaches the end of a whole list, and `total` is the list's length, `null` where
 the list is partial. `built_from` names the build of each table the list read.
 
 Refusals are 400 `request_invalid` with a pointer: `/limit` for a limit that is no whole
-number from 1 to `MEMBERS_PAGE_MAX`, `/cursor` for a cursor that does not decode or belongs to
+number in range, `/cursor` for a cursor that does not decode or belongs to
 another walk, `/relation` for a relation a stored node lacks, `/projection` and
 `/as_of` for a parameter the relation does not take, and `/as_of` for a date asked of an
 undated membership. An absent dcid returns 404 `node_not_held` in place
@@ -125,8 +124,6 @@ from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 logger = logging.getLogger(__name__)
 
-MEMBERS_PAGE_MAX = 1000
-MEMBERS_PAGE_DEFAULT = 200
 
 MembersRelation = Literal[
     "codes", "children", "datasets", "variables", "members", "countries", "facets"

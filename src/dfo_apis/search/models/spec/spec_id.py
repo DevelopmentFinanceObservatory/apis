@@ -45,20 +45,14 @@ identity package call.
 The id hashes the whole ``BaseIdentity`` document, dumped with null members omitted.
 
 ``identity_spec_id`` is the one function that hashes a definition into the id an answer
-names, and ``mint_identity`` hashes through it. Inside ``collecting_definitions`` it records
-each id with the canonical bytes it hashed (``Minted``), so a caller has the definition of every
-id its run minted, in whichever thread or task of the run's context it was minted. At identity
-version 2 those bytes are the public form ``engine_bytes`` writes, which ``/v2`` reads; at
-version 1 they are the identity package's canonical JSON.
+names, and ``mint_identity`` hashes through it. At identity
+version 2 it hashes the public form ``engine_bytes`` writes, which ``/v2`` reads; at
+version 1, the identity package's canonical JSON.
 """
 
 from __future__ import annotations
 
-import contextlib
-from collections.abc import Callable, Collection, Generator, Iterable, Mapping
-from contextvars import ContextVar
-from dataclasses import dataclass
-from typing import Literal
+from collections.abc import Collection, Mapping
 
 from dfo_spec_kit import identity
 
@@ -338,73 +332,6 @@ def mint_identity(projection: Mapping[str, object]) -> tuple[str, BaseIdentity]:
     return identity_spec_id(definition), definition
 
 
-@dataclass(frozen=True, slots=True)
-class Minted:
-    """A definition as ``identity_spec_id`` hashed it: its identity version and the canonical
-    bytes whose hash is the id."""
-
-    identity_version: Literal["spec1", 2]
-    canonical: bytes
-
-
-_MINTED: ContextVar[dict[str, Minted] | None] = ContextVar("minted_definitions", default=None)
-
-
-@contextlib.contextmanager
-def collecting_definitions() -> Generator[dict[str, Minted]]:
-    """Collect every id ``identity_spec_id`` mints in this context, and in the tasks and
-    threads that copy it, with the canonical bytes it hashed, until the block ends."""
-    minted: dict[str, Minted] = {}
-    token = _MINTED.set(minted)
-    try:
-        yield minted
-    finally:
-        # An async generator suspended inside the block may be closed from another context,
-        # where the token does not apply. That context never saw the collector.
-        with contextlib.suppress(ValueError):
-            _MINTED.reset(token)
-
-
-_LISTED: ContextVar[set[str] | None] = ContextVar("listed_offers", default=None)
-
-
-@contextlib.contextmanager
-def collecting_offers() -> Generator[set[str]]:
-    """Collect every id `note_offers` records in this context, and in the tasks and threads that
-    copy it: the ids a run's source listing put on the wire as offers, until the block ends."""
-    listed: set[str] = set()
-    token = _LISTED.set(listed)
-    try:
-        yield listed
-    finally:
-        with contextlib.suppress(ValueError):
-            _LISTED.reset(token)
-
-
-def collects_offers() -> bool:
-    """Whether a `collecting_offers` block is open in this context, so `note_offers` records."""
-    return _LISTED.get() is not None
-
-
-def note_offers(spec_ids: Iterable[str]) -> None:
-    """Record `spec_ids`, offers this run's listing minted, while a `collecting_offers` block is
-    open."""
-    if (listed := _LISTED.get()) is not None:
-        listed.update(spec_ids)
-
-
-def held_offers[**P, R](
-    listing: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs
-) -> tuple[R, set[str]]:
-    """`listing`'s result and the ids it noted (`note_offers`), collected in a block of their
-    own, so they reach no open `collecting_offers` block. The caller notes them once it
-    accepts the result: a listing that raises, or one whose result is discarded at a
-    deadline, names no id."""
-    with collecting_offers() as offered:
-        result = listing(*args, **kwargs)
-    return result, offered
-
-
 def _canonical_bytes(definition: BaseIdentity) -> bytes:
     document = definition.model_dump(exclude_none=True)
     if definition.identity_version == 2:
@@ -412,20 +339,9 @@ def _canonical_bytes(definition: BaseIdentity) -> bytes:
     return identity.canonicalize(identity.build_projection(document))
 
 
-def unrecorded_spec_id(definition: BaseIdentity) -> str:
-    """The spec id of `definition`, which no ``collecting_definitions`` block records: for a
-    dataset that is looked up and not answered with."""
-    return identity.mint_spec_id(_canonical_bytes(definition))
-
-
 def identity_spec_id(definition: BaseIdentity) -> str:
-    """The spec id of `definition`, hashed whole, recorded with the bytes it hashed while a
-    ``collecting_definitions`` block is open."""
-    canonical = _canonical_bytes(definition)
-    spec_id = identity.mint_spec_id(canonical)
-    if (minted := _MINTED.get()) is not None:
-        minted[spec_id] = Minted(identity_version=definition.identity_version, canonical=canonical)
-    return spec_id
+    """The spec id of `definition`, hashed whole."""
+    return identity.mint_spec_id(_canonical_bytes(definition))
 
 
 def build_spec_identity(

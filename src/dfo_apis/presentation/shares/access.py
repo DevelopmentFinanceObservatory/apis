@@ -1,9 +1,5 @@
 from __future__ import annotations
 
-from typing import Annotated
-
-from fastapi import Header
-
 from dfo_apis.presentation.store.shares import ShareRecord
 from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER
 from dfo_data_tools.assembler.core.write_token import write_token_matches
@@ -30,9 +26,6 @@ class WriteTokenInvalid(Exception):
             f"the {WRITE_TOKEN_HEADER} sent does not grant changing share {share_id!r}; send "
             "the write_token its create returned"
         )
-
-
-WriteTokenHeader = Annotated[str | None, Header(alias=WRITE_TOKEN_HEADER)]
 
 
 def authorise_share_write(share: ShareRecord, *, presented: str | None) -> None:

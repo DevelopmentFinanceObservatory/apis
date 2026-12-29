@@ -37,10 +37,6 @@ from dfo_data_tools.platform.wire.named import named_capped
 # `BaseIdentity` follows the identity core wire schema. `build_spec_identity`
 # hashes it and returns it verbatim, alongside the richer engine response models.
 
-# Mirror the identity core's facet-axis set so unsupported names
-# fail Pydantic validation. Keep every known axis here. BaseIdentity's
-# validator distinguishes published axes from those requiring a newer schema version.
-_IDENTITY_FACET_AXES = frozenset(FACET_AXIS_SCHEMA_VERSION)
 
 _MAX_KEY_CHARS = 32
 

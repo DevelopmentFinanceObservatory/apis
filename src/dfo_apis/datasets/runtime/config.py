@@ -413,10 +413,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # GETs in flight, so mints running at once on one instance share them.
     mint_member_max_concurrency: int = Field(default=DEFAULT_MEMBER_CONCURRENCY, ge=1)
 
-    # A mint's deadline. Every SDMX, graph and metadata read of the mint takes it, and the door
-    # answers timeout (504, retryable) when it passes.
-    mint_timeout_seconds: float = Field(default=120, gt=0)
-
     # SDMX transport timeout. Each request also has a deadline, and the earlier one applies.
     sdmx_timeout_seconds: int = Field(default=90, ge=1)
 
@@ -500,12 +496,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # request deadline (503).
     materialise_wait_seconds: float = Field(default=DEFAULT_MATERIALISE_WAIT_SECONDS, gt=0)
 
-    # Seconds a derived file's send (`doors.derived._HeldFileResponse`) waits for the server to
-    # accept one slice. A send past it is cut off and gives its ledger bytes back, so a client
-    # that stops reading keeps the bytes for at most this interval. It must be finite: an endless
-    # wait would let a stalled client have them for good.
-    derived_send_stall_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
-
     # Analysis executor threads (`dfo_apis.datasets.analysis.runner`): recipe trees the runner
     # computes. A same-sized semaphore refuses retryable 503 when full. A run reads its root
     # frames, computes and stores under one ledger reservation priced from its roots' records
@@ -521,36 +511,12 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # rebuild inline, so the pool stays small to bound the dataset store connections it borrows.
     analysis_key_max_concurrency: int = Field(default=4, ge=1)
 
-    # The requests one caller (`dfo_data_tools.platform.wire.caller.resolve_caller`) may have waiting for or
-    # with a keying thread, and an analysis thread, on one instance. A request past its
-    # caller's share refuses retryable 429 `caller_over_share` while other callers are admitted.
-    # Unset, each is half its stage's in-flight bound, at least 1: the keying bound is
-    # `analysis_key_max_concurrency` x 5 (a thread and four waiting), 20 at the defaults, so 10;
-    # the analysis bound is `analysis_max_concurrency` x 5, 10 at the defaults, so 5. Half keeps
-    # room for a second caller at each stage, and the defaults admit a browser's two analysis
-    # requests at a time (the website's `ANALYSIS_CONCURRENCY`) and a build runner's lanes of a
-    # few. Callers the service cannot name share one share.
-    analysis_key_max_per_caller: int | None = Field(default=None, ge=1)
-    analysis_max_per_caller: int | None = Field(default=None, ge=1)
-
-    # Settle jobs (`analysis_roots.settle_heads`) the analysis door runs at once on one
-    # instance, each on a work-executor thread. A request past it waits up to 5 seconds for a
-    # place, then refuses retryable 503. At 2, analysis requests have at most half of the 4
-    # work threads callers other than Studio have at the defaults (`work_outside_seats`), so
-    # mints, definition GETs and publishes keep the other 2 however many requests settle.
-    analysis_settle_max_concurrency: int = Field(default=2, ge=1)
-
     # Stale heads one settle job rebuilds inline, the first the request names once every head
     # is judged. Every other stale head is submitted as an operation before they start, and
     # the request answers 202 naming them. At 1 a request settling several stale heads does
     # the inline work of one definition GET of a stale head, so the settle jobs at the default
     # concurrency have at most 2 inline rebuilds. At 0 every rebuild is submitted.
     analysis_settle_inline_rebuilds: int = Field(default=1, ge=0)
-
-    # A run's deadline, from admission to its answer. A run past it answers timeout (504,
-    # retryable) and its thread finishes and stores its frame and answer. A retry while it runs
-    # joins it (202, `Retry-After` 5), and a retry after it ends answers the stored body.
-    analysis_timeout_seconds: float = Field(default=120, gt=0)
 
     # The maximum nodes in one tree, steps and roots, after each derived root is expanded into
     # its stored recipe.

@@ -74,15 +74,11 @@ from dfo_apis.presentation.shares.access import (
 from dfo_apis.presentation.shares.models import (
     MAX_LIVE_SHARE_DATA_CARDS,
     CreateAnswerShareBody,
-    CreateShareBody,
     SearchAnswerBody,
     ShareCardBody,
-    ShareCardsBody,
-    card_count_refusal,
 )
 from dfo_apis.presentation.shares.responses import (
     SlotState,
-    locations,
     named_read,
     named_state,
     read_document,
@@ -144,7 +140,6 @@ from dfo_apis.presentation.store.shares import (
     ShareStore,
     ShareWriteTokenInUse,
     SlotCards,
-    SlotCheck,
     frame_references,
     payload_refusal,
 )
@@ -263,7 +258,7 @@ class SharesDeps:
     share_store: ShareStore
     # Reads card revisions, and refuses a withdrawn card or frame.
     revision_store: RevisionStore
-    # Reads the cards a create or replace names and refuses a withdrawn card. `check_frame`
+    # Reads the cards a create names and refuses a withdrawn card. `check_frame`
     # answers for their frames, all at once.
     share_revisions: RevisionStore
     # Reads the card revisions a share already shows (`SlotRevisionStore`).
@@ -325,15 +320,10 @@ def answer_shares_enabled() -> bool:
 
 
 def _read_cards(
-    cards: Iterable[ShareCardBody], *, shown: Set[tuple[str, int]], deps: SharesDeps
+    cards: Iterable[ShareCardBody], *, deps: SharesDeps
 ) -> tuple[list[ShareCard], Renderings]:
     """The stored card revisions `cards` name, each with the frame it draws, and the rendering
-    each recorded. The frames are checked together once the cards are read. A revision in
-    `shown`, which the share shows already, is read from `deps.slot_revisions` and its frame is
-    not checked here, so a share keeps a revision of a card withdrawn since, and its slot refuses
-    each read. While the slot pass runs, the replace itself is refused (`revoked`), and none of its
-    cards is stored, when the only frame a slot the pass keeps can keep is withdrawn
-    (`_kept_write`).
+    each recorded. The frames are checked together once the cards are read.
 
     Raises:
         PathParamInvalid: A component id is malformed.
@@ -351,11 +341,7 @@ def _read_cards(
         record = read_stored_revision(
             component_id=card.component_id,
             revision=card.revision,
-            revision_store=(
-                deps.slot_revisions
-                if (card.component_id, card.revision) in shown
-                else deps.share_revisions
-            ),
+            revision_store=deps.share_revisions,
         )
         frame = cast("Mapping[str, str] | None", record.stored_intent.get("frame_ref"))
         read.append(
@@ -366,13 +352,7 @@ def _read_cards(
             )
         )
         renderings[(card.component_id, card.revision)] = record.frame_rendering
-    deps.check_frame(
-        *dict.fromkeys(
-            card.frame
-            for card in read
-            if card.frame is not None and (card.component_id, card.revision) not in shown
-        )
-    )
+    deps.check_frame(*dict.fromkeys(card.frame for card in read if card.frame is not None))
     return read, renderings
 
 
@@ -424,61 +404,24 @@ def _pass_kept_slots(cards: Sequence[ShareCard], *, deps: SharesDeps) -> dict[in
     }
 
 
-# The refusals of a keep of a slot's served frame that leave the slot to keep its card's frame.
-_LOST_FRAME_REASONS = frozenset({"expired", "revoked"})
-
-
-def _served_frames(
-    current: ShareRecord | None, kept: Mapping[int, ShareCard], *, deps: SharesDeps
-) -> dict[int, FrameRef]:
-    """The frame each slot of `kept` serves now where `current` shows the same card in it: its
-    check's frame, as `slot_pass.settle_slot` keeps it, when the slot pass keeps that frame
-    (`share_holds.slot_pass_keeps`). The caller must lock the slots first."""
-    if current is None:
-        return {}
-    slot_pass = deps.slot_pass
-    assert slot_pass is not None
-    served: dict[int, FrameRef] = {}
-    for slot, card in kept.items():
-        if slot > len(current.slots) or current.slots[slot - 1].card != card:
-            continue
-        check = deps.share_store.slot_check(share_id=current.id, slot=slot, card=card)
-        if (
-            check is not None
-            and check.frame != card.frame
-            and slot_pass_keeps(
-                slot_pass.keeping.store,
-                dataset_id=check.frame.spec_id,
-                version_id=check.frame.content_version,
-            )
-        ):
-            served[slot] = check.frame
-    return served
-
-
 def _kept_write[R](
     share_id: str,
     kept: Mapping[int, ShareCard],
-    write: Callable[[Mapping[int, FrameRef]], R],
+    write: Callable[[], R],
     *,
-    current: ShareRecord | None,
     caller: Caller,
     deps: SharesDeps,
 ) -> R:
     """Keep the frame of each slot in `kept` for the slot's holder in share `share_id`, each
-    keep that copies spending `caller`'s units, then run `write` with the frame each slot's
-    `hold` row was placed for, all under the locks of those slots, taken in slot order in one
-    transaction that commits after `write` returns. A settle of one of the slots
-    (`slot_pass.settle_slot`) therefore reads the share `write` committed, or the share as it
-    was when `write` fails, and never ends a `hold` row kept for a write that then commits. A
-    slot that `current`, the share a replace read, shows with the same card keeps the frame it
-    serves, read under the locks (`_served_frames`), which may be newer than its card's. When
-    that frame cannot be kept, as expired or withdrawn, the slot keeps its card's frame.
+    keep that copies spending `caller`'s units, then run `write`, all under the locks of those
+    slots, taken in slot order in one transaction that commits after `write` returns. A settle
+    of one of the slots (`slot_pass.settle_slot`) therefore reads the share `write` committed,
+    or no share when `write` fails, and never ends a `hold` row kept for a write that then
+    commits.
 
     `write` runs inside a dataset store transaction that re-reads, under the retention lock,
     that each kept frame is still servable (`slot_pass.unservable`), so no withdrawal commits
-    between that read and the write. A slot whose served frame was withdrawn after its keep
-    keeps its card's frame on a second try.
+    between that read and the write.
 
     Raises:
         FrameUnavailable: A card's frame is withdrawn or gone at the write (`revoked`).
@@ -488,76 +431,28 @@ def _kept_write[R](
     with slot_pass.locks.transaction() as lock_tx:
         for slot in sorted(kept):
             lock_slot(lock_tx, slot_holder(share_id, slot).id)
-        # A delete can commit while a replace waits for its slot locks.
-        if current is not None:
-            deps.share_store.read_share(share_id=share_id)
-        served = _served_frames(current, kept, deps=deps)
-        while True:
-            held = _keep_slots(share_id, kept, served, caller=caller, deps=deps)
-            holders = {slot_holder(share_id, slot).id: slot for slot in held}
-            with slot_pass.keeping.store.transaction() as fence_tx:
-                refused = unservable(
-                    fence_tx,
-                    {holder: held[slot].content_version for holder, slot in holders.items()},
-                )
-                if not refused:
-                    return write(held)
-            lost = {holders[holder] for holder in refused}
-            if any(held[slot] == kept[slot].frame for slot in lost):
-                slot = min(slot for slot in lost if held[slot] == kept[slot].frame)
+        held: dict[str, FrameRef] = {}
+        for slot, card in kept.items():
+            assert card.frame is not None
+            holder = slot_holder(share_id, slot)
+            slot_pins.pin(
+                frame_ref=card.frame,
+                component_id=card.component_id,
+                caller=caller,
+                holder=holder,
+            )
+            held[holder.id] = card.frame
+        with slot_pass.keeping.store.transaction() as fence_tx:
+            refused = unservable(
+                fence_tx, {holder: frame.content_version for holder, frame in held.items()}
+            )
+            if refused:
+                frame = next(frame for holder, frame in held.items() if holder in refused)
                 raise FrameUnavailable(
                     reason="revoked",
-                    detail=f"{held[slot]} was taken down while share {share_id!r} kept it",
+                    detail=f"{frame} was taken down while share {share_id!r} kept it",
                 )
-            served = {slot: frame for slot, frame in served.items() if slot not in lost}
-
-
-def _keep_slots(
-    share_id: str,
-    kept: Mapping[int, ShareCard],
-    served: Mapping[int, FrameRef],
-    *,
-    caller: Caller,
-    deps: SharesDeps,
-) -> dict[int, FrameRef]:
-    """Keep each slot's served frame when possible, otherwise keep the card's frame.
-    Return the frame kept for each slot. The caller must lock the slots first."""
-    slot_pins = deps.slot_pins
-    assert slot_pins is not None
-    held: dict[int, FrameRef] = {}
-    for slot, card in kept.items():
-        assert card.frame is not None
-        holder = slot_holder(share_id, slot)
-        if (frame := served.get(slot)) is not None:
-            try:
-                slot_pins.pin(
-                    frame_ref=frame,
-                    component_id=card.component_id,
-                    caller=caller,
-                    holder=holder,
-                )
-                held[slot] = frame
-                continue
-            except FrameUnavailable as exc:
-                if exc.reason not in _LOST_FRAME_REASONS:
-                    raise
-                logger.warning(
-                    "Share digest %s slot %s cannot keep the frame it serves, %s; it keeps "
-                    "its card's frame %s",
-                    key_digest("share", share_id),
-                    slot,
-                    frame,
-                    card.frame,
-                    exc_info=True,
-                )
-        slot_pins.pin(
-            frame_ref=card.frame,
-            component_id=card.component_id,
-            caller=caller,
-            holder=holder,
-        )
-        held[slot] = card.frame
-    return held
+            return write()
 
 
 def _settled_on_failure[R](
@@ -601,8 +496,7 @@ def _created_share(
             return _kept_write(
                 share_id,
                 kept,
-                lambda held: create(share_id),
-                current=None,
+                lambda: create(share_id),
                 caller=caller,
                 deps=deps,
             )
@@ -825,16 +719,6 @@ def _replay_create(
     return deps.share_store.read_share(share_id=prior.share_id)
 
 
-async def create_share(
-    body: CreateShareBody,
-    request: Request,
-    deps: SharesDeps,
-    *,
-    private_reply: bool = False,
-) -> Response:
-    return await _create_share(body, None, request=request, deps=deps, private_reply=private_reply)
-
-
 async def create_answer_share(
     body: CreateAnswerShareBody,
     request: Request,
@@ -842,20 +726,8 @@ async def create_answer_share(
     *,
     private_reply: bool = False,
 ) -> Response:
-    return await _create_share(
-        body, body.answer, request=request, deps=deps, private_reply=private_reply
-    )
-
-
-async def _create_share(
-    body: CreateShareBody,
-    answer: SearchAnswerBody | None,
-    *,
-    request: Request,
-    deps: SharesDeps,
-    private_reply: bool,
-) -> Response:
-    """Create the share `body` names, of the v2 answer `answer` when one is given."""
+    """Create the share `body` names, of a v2 answer when it has one."""
+    answer = body.answer
     caller = resolve_caller(request, deps.caller)
     site = None if private_reply else deps.site.public_site_url
 
@@ -879,7 +751,7 @@ async def _create_share(
             raise RequestValidationError(
                 [{"type": "value_error", "loc": ("body", "cards"), "msg": refusal, "input": None}]
             )
-        cards, renderings = _read_cards(body.cards, shown=frozenset(), deps=deps)
+        cards, renderings = _read_cards(body.cards, deps=deps)
         if body.latest:
             _require_live_data_cards(cards)
         _require_unwithdrawn(body.payload, kind=body.share_kind, cards=cards, deps=deps)
@@ -936,72 +808,6 @@ async def _create_share(
             return write_response(replayed, site=site, token=token)
         _settle_slots(share.id, len(share.slots), deps=deps)
         return write_response(share, site=site, token=token)
-
-    return await run_share_job(deps, job)
-
-
-async def replace_share(
-    share_id: str,
-    body: ShareCardsBody,
-    request: Request,
-    deps: SharesDeps,
-    write_token: str | None = None,
-) -> Response:
-    require_share_id(share_id)
-
-    def job() -> Response:
-        current = deps.share_store.read_share(share_id=share_id)
-        authorise_share_write(current, presented=write_token)
-        if current.mode == "snapshot":
-            raise ShareNotReplaceable(share_id)
-        caller = resolve_caller(request, deps.caller)
-        kind = "canvas" if current.kind == "card" and len(body.cards) > 1 else current.kind
-        if refusal := card_count_refusal(kind, len(body.cards)):
-            raise RequestValidationError(
-                [{"type": "value_error", "loc": ("body", "cards"), "msg": refusal, "input": None}]
-            )
-        shown = {
-            (slot.card.component_id, slot.card.revision)
-            for slot in current.slots
-            if slot.card is not None
-        }
-        cards, renderings = _read_cards(body.cards, shown=shown, deps=deps)
-        _require_live_data_cards(cards)
-        kept = _pass_kept_slots(cards, deps=deps)
-        _pin(
-            (
-                card
-                for slot, card in enumerate(cards, start=1)
-                if slot not in kept and (card.component_id, card.revision) not in shown
-            ),
-            caller=caller,
-            deps=deps,
-        )
-
-        def replace(held: Mapping[int, FrameRef]) -> ShareRecord:
-            now = deps.now()
-            return deps.share_store.replace_share(
-                share_id=share_id,
-                revision=current.revision,
-                cards=cards,
-                renderings=renderings,
-                held={
-                    slot: SlotCheck(
-                        frame=frame, freshness="stale", checked_at=now, next_check_at=now
-                    )
-                    for slot, frame in held.items()
-                },
-            )
-
-        def write() -> ShareRecord:
-            if not kept:
-                return replace({})
-            return _kept_write(share_id, kept, replace, current=current, caller=caller, deps=deps)
-
-        slots = max(len(current.slots), len(cards))
-        share = _settled_on_failure(share_id, slots, write, deps=deps) if kept else write()
-        _settle_slots(share_id, max(len(current.slots), len(share.slots)), deps=deps)
-        return JSONResponse(locations(share, site=deps.site.public_site_url))
 
     return await run_share_job(deps, job)
 

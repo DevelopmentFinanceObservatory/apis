@@ -35,7 +35,6 @@ from dfo_apis.datasets.admission.allowance import (
     Spend,
 )
 from dfo_apis.datasets.admission.principals import Principal
-from dfo_apis.datasets.admission.retention_admission import CopyClaimUnsettled, PreparingCopy
 from dfo_apis.datasets.analysis.recipes.forms import (
     RecipeRecord,
     recipe_hashes,
@@ -91,16 +90,10 @@ from dfo_apis.datasets.wire.records.versions import (
     SubjectHead,
     VersionRecord,
 )
-from dfo_apis.stores.artifacts.errors import (
-    ArtifactNotFoundError,
-    ArtifactWriteError,
-)
 from dfo_apis.stores.artifacts.inventory import (
-    ArtifactLocation,
     LiveArtifactInventory,
 )
 from dfo_apis.stores.artifacts.store import (
-    CopyBounds,
     Tier,
 )
 from dfo_apis.stores.database import v2_versions
@@ -3893,96 +3886,6 @@ def test_a_takeover_by_another_caller_refunds_and_fences_the_first_under_real_po
     ledger.free_claim(first, _CLAIMED_AT)
     assert ledger.read_claim(export) == second
     assert _unit_count(live_store, other) == 1
-
-
-class _PaidBucket:
-    """A bucket whose working bytes have gone, whose pinned object `pinned` says stands or raises
-    when it is an error."""
-
-    copy_lands_within = CopyBounds().lands_within
-
-    def __init__(self, pinned: bool | Exception) -> None:
-        self._pinned = pinned
-
-    def location(self, digest, *, tier):
-        return ArtifactLocation(
-            bucket="working", object_name=digest, stored_at=_CLAIMED_AT, renewal=0
-        )
-
-    def copy(self, digest, *, from_tier, to_tier, source=None):
-        raise ArtifactNotFoundError(digest=digest, tier=from_tier)
-
-    def exists(self, digest, *, tier, read=None):
-        if isinstance(self._pinned, Exception):
-            raise self._pinned
-        return self._pinned
-
-
-def _preparing(ledger, claim, bucket) -> PreparingCopy:
-    return PreparingCopy(
-        claim,
-        allowances=ledger,
-        artifacts=bucket,
-        caller=None,
-        clock=lambda: _CLAIMED_AT,
-        lease=_CLAIM_LEASE - _CLAIMED_AT,
-    )
-
-
-def test_a_copy_after_the_row_has_gone_copies_nothing_under_real_postgres(live_store):
-    ledger, export, spend = _claim_rig(live_store)
-    held = _held_claim(ledger, export, spend)
-    ledger.close_claim(held)
-
-    class _Forbidden(_PaidBucket):
-        def copy(self, digest, *, from_tier, to_tier, source=None):
-            raise AssertionError("a prepare that lost its claim must not copy")
-
-    preparing = _preparing(ledger, held, _Forbidden(True))
-    with pytest.raises(CopyClaimUnsettled):
-        preparing.copy("sha256:a")
-    assert _unit_count(live_store, spend) == 0
-
-
-def test_a_paid_claim_stays_paid_when_a_retry_finds_no_working_bytes_under_real_postgres(
-    live_store,
-):
-    ledger, export, spend = _claim_rig(live_store)
-    copying = ledger.begin_copy(
-        _held_claim(ledger, export, spend),
-        "sha256:a",
-        clock=lambda: _CLAIMED_AT,
-        lease=_CLAIM_LEASE - _CLAIMED_AT,
-    )
-    ledger.settle_copy(copying, landed=True, expires_at=_CLAIM_LEASE)
-    paid = ledger.claim(export, now=_AFTER_LEASE, expires_at=_AFTER_LEASE + timedelta(minutes=3))
-
-    with pytest.raises(ArtifactNotFoundError):
-        _preparing(ledger, paid, _PaidBucket(True)).copy("sha256:a")
-
-    assert ledger.read_claim(export).state == ClaimState.landed
-    assert _unit_count(live_store, spend) == 1
-
-
-def test_a_takeover_of_a_copy_it_cannot_judge_refuses_before_any_render_under_real_postgres(
-    live_store,
-):
-    ledger, export, spend = _claim_rig(live_store)
-    ledger.begin_copy(
-        _held_claim(ledger, export, spend),
-        "sha256:a",
-        clock=lambda: _CLAIMED_AT,
-        lease=_CLAIM_LEASE - _CLAIMED_AT,
-    )
-    taken = ledger.claim(export, now=_AFTER_LEASE, expires_at=_AFTER_LEASE + timedelta(minutes=3))
-    unreadable = _PaidBucket(ArtifactWriteError(object_name="sha256:a", digest="sha256:a"))
-
-    with pytest.raises(CopyClaimUnsettled), _preparing(ledger, taken, unreadable) as preparing:
-        preparing.settle_earlier()
-
-    assert ledger.read_claim(export).state == ClaimState.copying
-    assert ledger.read_claim(export).expires_at == _CLAIMED_AT
-    assert _unit_count(live_store, spend) == 1
 
 
 def test_a_freed_claim_keeps_its_units_for_the_retry_that_takes_it_under_real_postgres(
