@@ -273,9 +273,10 @@ class ReproducingCall:
 class BundleLinks:
     """Absolute URLs a bundle points readers to."""
 
-    version: str
+    version: str | None
     """This exact version: `GET <site>/api/datasets/<id>/<content_version>`, or a card's export
-    route. Written as the package `id`."""
+    route. Written as the package `id`. `None` for a card that no public route serves, whose
+    bundle names no address of its own."""
     latest: str | None = None
     """The latest data for the same definition, `None` for a card export."""
     site: str | None = None
@@ -485,7 +486,9 @@ def _rfc3339(moment: datetime) -> str:
 
 
 def _links_entry(context: BundleContext, members: Sequence[MemberProvenance]) -> dict[str, object]:
-    links: dict[str, object] = {"version": context.links.version}
+    links: dict[str, object] = {}
+    if context.links.version is not None:
+        links["version"] = context.links.version
     if context.links.latest is not None:
         links["latest"] = context.links.latest
     if context.links.site is not None:
@@ -557,7 +560,7 @@ def _build_datapackage(
     descriptor: dict[str, object] = {
         "$schema": DATAPACKAGE_PROFILE_URL,
         "name": context.slug,
-        "id": context.links.version,
+        **({} if context.links.version is None else {"id": context.links.version}),
         "title": context.heading,
     }
     description = "\n\n".join(

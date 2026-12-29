@@ -25,7 +25,8 @@ def release_withdrawal(
     component_id: str,
     deadline: float | None = None,
 ) -> bool:
-    """Deliver an unacknowledged release and mark it delivered.
+    """Deliver an unacknowledged release and mark it delivered, after those of the slots of a
+    mapped share and of the items withdrawn with a page.
 
     Every connection borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
     A release refused there stays unacknowledged for `recover_component_writes` to deliver.
@@ -47,18 +48,24 @@ def release_withdrawal(
                   )
                 ORDER BY 1
             ) AS shares, ARRAY(
-                SELECT DISTINCT slot.comp_id FROM presentation.v2_component_map parent
+                SELECT slot.comp_id FROM presentation.v2_component_map parent
                 JOIN presentation.v2_component_map slot
                   ON slot.kind = 'slot' AND slot.authority = 'v1'
                   AND starts_with(slot.old_id, parent.old_id || ':')
                 JOIN presentation.component_withdrawal child ON child.component_id = slot.comp_id
                 WHERE parent.comp_id = w.component_id AND parent.kind = 'share'
-                  AND child.released_at IS NULL ORDER BY slot.comp_id
-            ) AS slots
+                  AND child.released_at IS NULL
+                UNION
+                SELECT shown.item_id FROM presentation.v2_page_item shown
+                JOIN presentation.component_withdrawal child ON child.component_id = shown.item_id
+                WHERE shown.page_id = w.component_id
+                  AND child.cause = %s AND child.released_at IS NULL
+                ORDER BY 1
+            ) AS members
             FROM presentation.component_withdrawal w
             WHERE w.component_id = %s AND w.released_at IS NULL
             """,
-            (component_id,),
+            (v2_components.PAGE_CAUSE, component_id),
         )
     if pending is None:
         return False
@@ -67,9 +74,9 @@ def release_withdrawal(
         release_share_slots(
             datasets, share_id=share_id, max_slots=MAX_SHARE_CARDS, deadline=deadline
         )
-    for slot in cast(list[str], pending["slots"]):
+    for member in cast(list[str], pending["members"]):
         release_withdrawal(
-            presentation=presentation, datasets=datasets, component_id=slot, deadline=deadline
+            presentation=presentation, datasets=datasets, component_id=member, deadline=deadline
         )
     component_retention.release_withdrawn(
         datasets,

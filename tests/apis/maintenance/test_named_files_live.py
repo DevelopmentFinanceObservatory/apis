@@ -31,6 +31,7 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.materialise.reads.enrichment import NamesByServer
 from tests.apis.datasets.serving.builds._support import DirectoryCopies
 from tests.apis.maintenance.test_pin_migration_live import (
     _migrate,
@@ -72,7 +73,7 @@ def _writer(rig: _Rig) -> NameWriter:
         reads={Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned},
         objects=rig.files.objects,
         copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
-        enrichment=rig.deps.enrichment,
+        enrichment=NamesByServer(rig.deps.enrichment),
         code_index=rig.deps.code_index,
     )
 
@@ -252,7 +253,7 @@ def test_a_version_it_cannot_write_is_left_and_counted(
             kept,
         )
     else:
-        read = named_files.read_build_fields
+        read = rig.deps.enrichment.lookup
         calls: list[int] = []
 
         def failing_once(*args, **kwargs):
@@ -261,7 +262,7 @@ def test_a_version_it_cannot_write_is_left_and_counted(
                 raise GraphReadError("the graph is down")
             return read(*args, **kwargs)
 
-        monkeypatch.setattr(named_files, "read_build_fields", failing_once)
+        monkeypatch.setattr(rig.deps.enrichment, "lookup", failing_once)
 
     dry = write_names(_writer(rig), dry_run=True)
     run = write_names(_writer(rig))
@@ -517,7 +518,7 @@ def test_the_command_runs_on_the_settings_the_maintenance_job_has(
         "get_catalogue_service": lambda: SimpleNamespace(snapshot=lambda: None),
         "bound_catalogue": lambda _: nullcontext(),
         "build_graph_client": lambda **_: SimpleNamespace(close=lambda: None),
-        "EnrichmentLookup": lambda _: writer.enrichment,
+        "EnrichmentLookup": lambda _: rig.deps.enrichment,
         "LiveArtifactStore": lambda **_: artifacts,
     }.items():
         monkeypatch.setattr(named_files, name, value)

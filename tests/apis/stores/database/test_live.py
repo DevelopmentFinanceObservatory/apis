@@ -224,6 +224,64 @@ def test_rollback_on_exception(live_store):
     assert row is None
 
 
+def test_a_parameter_that_cannot_be_encoded_leaves_the_connection_in_step():
+    pool = _pool(size=1)
+    store = LiveDatasetStore(connections=pool)
+    session = "SELECT pg_backend_pid() AS pid, %s::int AS n"
+    try:
+        with store.transaction() as tx:
+            before = tx.fetch_one(session, (1,))
+        assert before is not None
+        with pytest.raises(UnicodeEncodeError), store.transaction() as tx:
+            tx.fetch_one("SELECT %s::text", ("bad \ud800 text",))
+        with store.transaction() as tx:
+            assert tx.fetch_one(session, (2,)) == {**before, "n": 2}
+    finally:
+        pool.close_all()
+
+
+@pytest.mark.parametrize(
+    ("sql", "param", "sqlstate"),
+    [
+        ("SELEC %s", 1, "42601"),
+        ("SELECT %s::int", "abc", "22P02"),
+        ("SELECT 1 / %s::int", 0, "22012"),
+        ("INSERT INTO one_trip VALUES (%s)", 1, "23505"),
+    ],
+    ids=["parse", "bind", "execute", "constraint"],
+)
+def test_a_failed_statement_keeps_its_sqlstate_and_fails_its_transaction(sql, param, sqlstate):
+    conn = connect_live()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("CREATE TEMP TABLE one_trip (id int PRIMARY KEY)")
+        cursor.execute("INSERT INTO one_trip VALUES (%s)", (1,))
+        # A statement that returns nothing counts its rows and has no columns.
+        assert (cursor.rowcount, cursor.description) == (1, None)
+        conn.commit()
+
+        with pytest.raises(pg8000.exceptions.DatabaseError) as failed:
+            cursor.execute(sql, (param,))
+        assert failed.value.args[0]["C"] == sqlstate
+        with pytest.raises(pg8000.exceptions.DatabaseError) as refused:
+            cursor.execute("SELECT %s::int", (1,))
+        assert refused.value.args[0]["C"] == "25P02"
+
+        conn.rollback()
+        cursor.execute("SELECT id, %s::int FROM one_trip", (5,))
+        assert [tuple(row) for row in cursor.fetchall()] == [(1, 5)]
+    finally:
+        conn.close()
+
+
+def test_a_parameter_and_a_reply_larger_than_the_socket_buffers_both_arrive(live_store):
+    with live_store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT length(%s::text) AS sent, repeat('y', 2000000) AS reply", ("x" * 3_000_000,)
+        )
+    assert row == {"sent": 3_000_000, "reply": "y" * 2_000_000}
+
+
 def test_ddl_is_transactional_unlike_the_sqlite_fake(live_store):
     # Postgres DDL is transactional (unlike the sqlite3 fake in conftest.py).
     # A table created then rolled back doesn't exist afterward.

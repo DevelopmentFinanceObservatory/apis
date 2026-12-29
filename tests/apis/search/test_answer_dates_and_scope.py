@@ -246,8 +246,10 @@ _DISCOVERED_FIRST = [
     "node_arcs_batch",
     "node_labels_batch",
     "default_facet_policies",
-    *["node_labels_batch"] * 2,
+    # The scope's members, read beside the answer's own labels.
+    "node_labels_batch",
     "node_types_batch",
+    "node_labels_batch",
 ]
 _DISCOVERED_RESUBMIT = [
     "node_arcs_batch",

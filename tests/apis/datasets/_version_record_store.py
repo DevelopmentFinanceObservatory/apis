@@ -145,6 +145,14 @@ CREATE TABLE datasets.dataset_block (
     lift_reason TEXT,
     PRIMARY KEY (dataset_id, version_id)
 );
+CREATE TABLE datasets.withheld_rows (
+    version_id TEXT NOT NULL,
+    stat_var TEXT NOT NULL,
+    source TEXT,
+    nodes TEXT NOT NULL,
+    first_period TEXT,
+    last_period TEXT
+);
 CREATE TABLE datasets.v2_version (
     id TEXT PRIMARY KEY,
     dataset_id TEXT NOT NULL,
@@ -421,6 +429,7 @@ _JSON_COLUMNS = frozenset(
         "definition",
         "coverage",
         "missing_year",
+        "nodes",
         "citation",
         "trace",
         "warnings",

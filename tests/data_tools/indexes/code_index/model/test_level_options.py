@@ -155,6 +155,28 @@ def test_value_counts_omits_a_value_no_statvar_declares():
     assert "A2" not in counts  # a real code, zero direct StatVars
 
 
+def test_every_value_count_of_an_index_comes_from_one_scan_of_its_rows():
+    index = _synthetic_index()
+    scans: list[None] = []
+
+    class _Rows(tuple):
+        def __iter__(self):
+            scans.append(None)
+            return super().__iter__()
+
+    index.statvars = _Rows(index.statvars)
+
+    hier = index.value_counts("hier")
+    assert hier == {"A1a": 2, "A1b": 1, "RootA": 1, "RootB": 3}
+    assert index.value_counts("flatButNested") == {"FlatXChild": 1}
+    assert index.value_counts("undeclared") == {}
+    assert index.level_scoped_options("hier", None)
+    assert index.value_counts("hier") == hier
+    assert len(scans) == 1
+    with pytest.raises(TypeError):
+        hier["A2"] = 1
+
+
 # --- level_scoped_options: bound hierarchical ---
 
 

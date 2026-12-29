@@ -77,7 +77,7 @@ it. A reservation whose lock is not granted in time has written nothing, so it r
 connection and tries again, for up to `RESERVE_WAIT_S`: a busy instance can hold the total row
 past one wait. A reservation the store cannot write
 raises `LedgerUnavailable`, `503 model_unavailable`, since a model call runs only with its
-reservation. A count without a model call (`count`, for an answer's parts or a `read-heavy`
+reservation. A count without a model call (`take`, for an answer's parts or a `read-heavy`
 read) that the store cannot write is skipped, and the request is served. A release the store
 cannot write is skipped too, which keeps the full count. A settlement or a
 release runs under its deadline, `CLEANUP_BOUND_S` from when it starts, in place of the
@@ -623,34 +623,6 @@ class SpendLedger:
             )
         return Settled.WRITTEN
 
-    def count(
-        self,
-        caller: V2Caller,
-        amount: int,
-        *,
-        metered_class: str = ANSWER_CLASS,
-        now: datetime | None = None,
-        deadline: float | None = None,
-    ) -> Window | None:
-        """Add `amount` to the caller's daily count of `metered_class`, for a request that calls
-        no model: an answer's parts, or one `read-heavy` read. Returns the count's window when
-        the tier has a daily limit, and `None` when it has none or the store could not write
-        the count, which skips it.
-
-        Under `deadline`, a `time.monotonic` instant, the borrow waits no later than the
-        deadline, the count is skipped once the deadline has passed, and its statement times
-        out at the deadline. So a count the caller stopped awaiting there writes nothing and
-        leaves nothing running in a thread after it.
-
-        Raises:
-            CountExhausted: the count would pass the tier's daily limit.
-        """
-        now = now or datetime.now(UTC)
-        adds = self._count_adds(caller, amount, utc_day(now), metered_class=metered_class)
-        if not self._write_count(adds, now, deadline=deadline) or adds[0].count_limit is None:
-            return None
-        return self._read_window(adds, now)
-
     def take(
         self,
         caller: V2Caller,
@@ -660,9 +632,14 @@ class SpendLedger:
         now: datetime | None = None,
         deadline: float | None = None,
     ) -> date | None:
-        """Add `amount` to the caller's daily count of `metered_class` as `count` does, and
-        return the UTC day that counted it, for `give_back`, or `None` when the count was
-        skipped.
+        """Add `amount` to the caller's daily count of `metered_class`, for a request that calls
+        no model: an answer's parts, or one `read-heavy` read. Returns the UTC day that counted
+        it, for `give_back`, or `None` when the store could not write the count, which skips it.
+
+        Under `deadline`, a `time.monotonic` instant, the borrow waits no later than the
+        deadline, the count is skipped once the deadline has passed, and its statement times
+        out at the deadline. So a count the caller stopped awaiting there writes nothing and
+        leaves nothing running in a thread after it.
 
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
@@ -717,25 +694,6 @@ class SpendLedger:
             )
             for key in caller.count_keys
         ]
-
-    def _read_window(self, adds: Sequence[_Add], now: datetime) -> Window | None:
-        windows = []
-        reset = seconds_to_reset(now)
-        try:
-            with self._transaction("reading a daily count") as tx:
-                for add in adds:
-                    used = _read_row(tx, add, slot=reservation_slot(now))
-                    if used is not None and add.count_limit is not None:
-                        windows.append(
-                            Window(
-                                limit=add.count_limit,
-                                used=_bigint(used, "count"),
-                                reset_seconds=reset,
-                            )
-                        )
-        except _StoreFailed:
-            return None
-        return min(windows, key=lambda window: window.remaining, default=None)
 
     @contextmanager
     def _transaction(

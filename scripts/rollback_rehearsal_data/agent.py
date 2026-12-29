@@ -480,6 +480,11 @@ def seed_v2() -> int:
             "VALUES (%s, %s, 'version_withdrawn', 'rehearsal')",
             (dataset, "cv_" + "e" * 32),
         )
+        tx.execute(
+            "INSERT INTO datasets.withheld_rows (version_id, stat_var, nodes, set_by) "
+            "VALUES (%s, 'rehearsal', '{}', 'rehearsal')",
+            ("cv_" + "e" * 32,),
+        )
         # A takedown of the version, purged: 1017_v2_version_write.sql's precondition matches a
         # withdrawal with no purge row, and the leg asserts the state codes alone.
         tx.execute(

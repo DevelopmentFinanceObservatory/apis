@@ -31,9 +31,10 @@ just check    # lint, type check, workflow lint, the full test suite, and the pa
 
 The `just dev` recipe starts the server, which requires access to Gemini, a Data Commons graph, and two published artefacts: the coverage index and origin catalogue in ONE's Google Cloud project (`dev-fin-observatory`). Without that access, read the code, run the tests, and use the public API above.
 
-With access, set `GEMINI_API_KEY` in `.env`. The search binder defaults to Jev, as in dfo-dev and dfo-prod, so also set `TYPESAFE_API_KEY`, or set `SEARCH_BINDER=gemini` to bind on Gemini alone. Then start the server with hot reload on port 8083 and check it:
+With access, set `GEMINI_API_KEY` in `.env`. The search binder defaults to Jev, as in dfo-dev and dfo-prod, so also set `TYPESAFE_API_KEY`, or set `SEARCH_BINDER=gemini` to bind on Gemini alone. The server keeps definitions in Postgres: `just local-stack up` starts one that `just dev` uses unless `.env` sets `DATASET_STORE_HOST` or `DATASET_STORE_INSTANCE_CONNECTION_NAME`. Then start the server with hot reload on port 8083 and check it:
 
 ```bash
+just local-stack up
 just dev
 curl http://localhost:8083/v2
 ```

@@ -58,7 +58,8 @@ class PairRows:
     """Stores filtered rows as a dictionary-encoded Arrow table.
 
     Sorted `(variable, facet_id)` codes keep groups contiguous. `groups`
-    summarises them. Other lookups use binary search to read one group.
+    summarises them. Other lookups read one group, found by binary search the first time
+    it is read and kept for as long as these rows are.
     """
 
     def __init__(
@@ -77,6 +78,7 @@ class PairRows:
         self._variable_codes = variable_codes
         self._facet_codes = facet_codes
         self._excluding: dict[tuple[Role, frozenset[str]], PairRows] = {}
+        self._group_rows: dict[tuple[int, int], slice | None] = {}
 
     @property
     def num_rows(self) -> int:
@@ -185,17 +187,21 @@ class PairRows:
         )
 
     def _group(self, variable: str, facet_id: str) -> slice | None:
-        """Returns a row slice or `None`. Sorted codes bound each group with
-        four binary searches in O(log rows) and constant extra storage.
+        """Returns a row slice or `None`. Sorted codes bound each group with four binary
+        searches in O(log rows). Each pair of codes is searched once and later calls reuse
+        the slice, so the storage follows the groups read, not the rows.
         """
         variable_code = self._variable_codes.get(variable)
         facet_code = self._facet_codes.get(facet_id)
         if variable_code is None or facet_code is None or self._table.num_rows == 0:
             return None
-        views = self._views
-        low, high = code_run(views.variables, variable_code)
-        start, stop = code_run(views.facets[low:high], facet_code)
-        return slice(low + start, low + stop) if start < stop else None
+        key = (variable_code, facet_code)
+        if key not in self._group_rows:
+            views = self._views
+            low, high = code_run(views.variables, variable_code)
+            start, stop = code_run(views.facets[low:high], facet_code)
+            self._group_rows[key] = slice(low + start, low + stop) if start < stop else None
+        return self._group_rows[key]
 
     def _counts(self, rows: slice, *, first_year: int | None, last_year: int | None) -> np.ndarray:
         """Each of `rows`' `n_obs`, the years with data, counted inside `[first_year,

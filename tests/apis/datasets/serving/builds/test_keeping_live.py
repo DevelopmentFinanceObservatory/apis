@@ -35,7 +35,7 @@ from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.maintenance import references
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
-from dfo_apis.stores.artifacts.named import ObjectNameTaken
+from dfo_apis.stores.artifacts.named import CopyDiffers, ObjectNameTaken, SourceObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
@@ -282,16 +282,25 @@ def test_a_keep_of_a_withdrawn_version_raises_version_withdrawn_and_leaves_no_ho
 
 
 class _HookedCopies:
-    """`DirectoryCopies` that runs `before` once, ahead of the first copy."""
+    """`DirectoryCopies` that runs `before` once, ahead of the first copy. The other copies wait for
+    it to end, and a `before` that raises fails every copy, so none lands beside the failure."""
 
     def __init__(self, copies: DirectoryCopies, before: Callable[[], None]) -> None:
         self._copies = copies
         self._before: Callable[[], None] | None = before
+        self._running_before = threading.Lock()
+        self._failure: Exception | None = None
 
     def copy(self, object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
-        if self._before is not None:
+        with self._running_before:
             before, self._before = self._before, None
-            before()
+            if before is not None:
+                try:
+                    before()
+                except Exception as exc:
+                    self._failure = exc
+            if self._failure is not None:
+                raise self._failure
         return self._copies.copy(object_name, grant=grant, size=size, sha256=sha256)
 
 
@@ -474,6 +483,22 @@ def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2
     return files
 
 
+def _read_by_the_version(store: LiveDatasetStore, input_id: str) -> None:
+    """Add the version `input_id`, and make it the one input of the version under test."""
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files, expires_at) SELECT %s, dataset_id, built_at, "
+            "read_at, release, release_read_at, facts, '{}', expires_at "
+            "FROM datasets.v2_version WHERE id = %s",
+            (input_id, _VERSION),
+        )
+        tx.execute(
+            "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+            (f'{{"x": "{input_id}"}}', _VERSION),
+        )
+
+
 def test_a_rebuild_of_an_expired_once_kept_version_reads_and_keeps_its_new_files(
     store, working, copies
 ):
@@ -505,16 +530,29 @@ def test_a_rebuild_of_an_expired_once_kept_version_reads_and_keeps_its_new_files
         pytest.param("kept", id="the-copy-finishes"),
         # The copy then finds its source gone, which ends no hold of the rebuilt row.
         pytest.param("deleted", id="the-old-source-is-gone"),
+        # A takedown of an input the first build read tombstones the first build's objects. The
+        # rebuilt version reads another input, and stands.
+        pytest.param("tombstoned", id="the-old-input-is-withdrawn"),
     ],
 )
 def test_a_rebuild_during_the_copy_leaves_the_keep_to_recover_the_new_files(
     store, working, copies, old_objects
 ):
     old = _publish(store, working)
+    old_input = _INPUT
+    if old_objects == "tombstoned":
+        _read_by_the_version(store, old_input)
     rebuilt: dict[str, v2.RecordedFile] = {}
 
     def rebuild() -> None:
         rebuilt.update(_rebuild(store, working))
+        if old_objects == "tombstoned":
+            with store.transaction() as tx:
+                tx.execute(
+                    "UPDATE datasets.v2_version SET inputs = '{}' WHERE id = %s", (_VERSION,)
+                )
+                v2.insert_withdrawal(tx, version_id=old_input, withdrawn_by="ops", reason="bad")
+            raise CopyDiffers(bucket="working", object_name="tombstoned")
         if old_objects == "deleted":
             for recorded in old.files.values():
                 assert working.delete(recorded.object_name)
@@ -533,28 +571,17 @@ def test_a_rebuild_during_the_copy_leaves_the_keep_to_recover_the_new_files(
     assert _pinned_bytes(copies, version) == _FILES
 
 
-def _withdraw(store: LiveDatasetStore) -> None:
+def _withdraw(store: LiveDatasetStore, version_id: str = _VERSION) -> None:
     with store.transaction() as tx:
-        v2.insert_withdrawal(tx, version_id=_VERSION, withdrawn_by="ops", reason="takedown")
+        v2.insert_withdrawal(tx, version_id=version_id, withdrawn_by="ops", reason="takedown")
 
 
-def test_a_withdrawal_during_the_copy_leaves_the_keep_unrecorded(
-    store, working, copies, monkeypatch
-):
+def test_a_withdrawal_during_the_copy_leaves_the_keep_unrecorded(store, working, copies):
     _publish(store, working)
-    copy = copies.copy
-
-    def withdrawn_first(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
-        with store.transaction() as tx:
-            withdrawn = v2.get_withdrawal(tx, _VERSION) is not None
-        if not withdrawn:
-            _withdraw(store)
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
-
-    monkeypatch.setattr(copies, "copy", withdrawn_first)
+    withdrawing = _HookedCopies(copies, lambda: _withdraw(store))
 
     with pytest.raises(keeping.VersionWithdrawn):
-        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+        keeping.keep(store, withdrawing, version_id=_VERSION, holder=_HOLDER)
 
     version, holds = _read(store)
     assert (version.kept_at, holds) == (None, [])
@@ -582,15 +609,40 @@ class _RecordingStore:
         return getattr(self._store, name)
 
 
-@pytest.mark.parametrize("found_at", ["register", "copy"])
+_INPUT = "cv_" + "4" * 32
+
+
+@pytest.mark.parametrize(
+    ("found_at", "withdrawn"),
+    [
+        pytest.param("register", _VERSION, id="register"),
+        pytest.param(ObjectNameTaken(bucket="pinned", object_name="taken"), _VERSION, id="copy"),
+        pytest.param(
+            CopyDiffers(bucket="working", object_name="tombstoned"), _VERSION, id="source"
+        ),
+        pytest.param(
+            SourceObjectMissing(bucket="working", object_name="deleted"),
+            _VERSION,
+            id="deleted-source",
+        ),
+        pytest.param(
+            CopyDiffers(bucket="working", object_name="tombstoned"),
+            _INPUT,
+            id="input-of-the-source",
+        ),
+    ],
+)
 def test_a_keep_that_meets_a_withdrawal_ends_its_holds_under_the_version_lock(
-    found_at: str, store, working, copies, monkeypatch
+    found_at: str | Exception, withdrawn: str, store, working, copies, monkeypatch
 ):
-    """The keep's copy finds the withdrawal in its write registration, or as a name a tombstone
-    took, and ends the version's unkept `hold` rows in a transaction that locks the version row
+    """The keep's copy finds the withdrawal, of the version or of an input, in its write
+    registration, or as a tombstone under the name of a copy or of its source, or as a deleted
+    source. It ends the version's unkept `hold` rows in a transaction that locks the version row
     first, so no transaction of the keep locks a `hold` row out of order."""
     _publish(store, working)
-    if found_at == "register":
+    _read_by_the_version(store, _INPUT)
+    copying = copies
+    if isinstance(found_at, str):
         register = write_grants.register
 
         def withdrawn_first(tx: Transaction, *args: object, **kwargs: object) -> object:
@@ -603,15 +655,15 @@ def test_a_keep_that_meets_a_withdrawal_ends_its_holds_under_the_version_lock(
         monkeypatch.setattr(write_grants, "register", withdrawn_first)
     else:
 
-        def name_taken(object_name: str, **_copy: object) -> bool:
-            _withdraw(store)
-            raise ObjectNameTaken(bucket="pinned", object_name=object_name)
+        def meet_tombstone() -> None:
+            _withdraw(store, withdrawn)
+            raise found_at
 
-        monkeypatch.setattr(copies, "copy", name_taken)
+        copying = _HookedCopies(copies, meet_tombstone)
     recording = _RecordingStore(store)
 
     with pytest.raises(keeping.VersionWithdrawn):
-        keeping.keep(recording, copies, version_id=_VERSION, holder=_HOLDER)
+        keeping.keep(recording, copying, version_id=_VERSION, holder=_HOLDER)
 
     assert _read(store)[1] == []
     assert [record.out_of_order() for record in recording.records] == [None] * len(
@@ -971,23 +1023,20 @@ def _keep_spend(store: LiveDatasetStore) -> Callable[[Transaction], v2.HoldCharg
     )
 
 
-def test_a_keep_retried_during_its_copy_pays_once(store, working, copies, monkeypatch):
+def test_a_keep_retried_during_its_copy_pays_once(store, working, copies):
     _publish(store, working)
     paid: list[int] = []
 
     def spend(tx: Transaction) -> None:
         paid.append(1)
 
-    copy = copies.copy
+    def retry() -> None:
+        retried = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+        assert (retried.placed, retried.copied) == (False, 2)
 
-    def retry_then_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
-        monkeypatch.setattr(copies, "copy", copy)
-        retry = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
-        assert (retry.placed, retry.copied) == (False, 2)
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
-
-    monkeypatch.setattr(copies, "copy", retry_then_copy)
-    first = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+    first = keeping.keep(
+        store, _HookedCopies(copies, retry), version_id=_VERSION, holder=_HOLDER, spend=spend
+    )
 
     # The first call placed the hold and paid; the retry copied every file.
     assert (first.placed, first.copied) == (True, 0)
@@ -1013,7 +1062,7 @@ def _charge(key: str) -> dict[str, str]:
 
 
 def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowance(
-    store, working, copies, monkeypatch
+    store, working, copies
 ):
     """Two holders keep one unkept version at once, as two creates with one write token do,
     the second's copy failing: each is charged once through its own caller's allowance, a third whose caller has no pin
@@ -1021,12 +1070,8 @@ def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowanc
     nothing back."""
     _publish(store, working)
     second = Holder(kind="share", id="Second01:1")
-    copy = copies.copy
 
-    def keep_others_then_copy(
-        object_name: str, *, grant: WriteGrant, size: int, sha256: str
-    ) -> bool:
-        monkeypatch.setattr(copies, "copy", copy)
+    def keep_others() -> None:
         with pytest.raises(keeping.KeepUnfinished):
             keeping.keep(
                 store,
@@ -1043,11 +1088,13 @@ def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowanc
                 holder=Holder(kind="share", id="Refused1:1"),
                 spend=_caller_spend(store, "ip:c", pin=0),
             )
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
 
-    monkeypatch.setattr(copies, "copy", keep_others_then_copy)
     keeping.keep(
-        store, copies, version_id=_VERSION, holder=_HOLDER, spend=_caller_spend(store, "ip:a")
+        store,
+        _HookedCopies(copies, keep_others),
+        version_id=_VERSION,
+        holder=_HOLDER,
+        spend=_caller_spend(store, "ip:a"),
     )
     assert _read(store)[0].kept_at is not None
     assert keeping.release(store, version_id=_VERSION, holder=second)
@@ -1061,19 +1108,13 @@ def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowanc
     }
 
 
-def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(
-    store, working, copies, monkeypatch
-):
+def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(store, working, copies):
     """A second holder keeps, its copy fails, and it releases while the first holder's copy runs: the second
     caller's units come back and the first caller's charge stands once the version is kept."""
     _publish(store, working)
     second = Holder(kind="share", id="Second01:1")
-    copy = copies.copy
 
-    def keep_release_then_copy(
-        object_name: str, *, grant: WriteGrant, size: int, sha256: str
-    ) -> bool:
-        monkeypatch.setattr(copies, "copy", copy)
+    def keep_and_release() -> None:
         with pytest.raises(keeping.KeepUnfinished):
             keeping.keep(
                 store,
@@ -1083,11 +1124,13 @@ def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(
                 spend=_caller_spend(store, "ip:b"),
             )
         assert keeping.release(store, version_id=_VERSION, holder=second)
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
 
-    monkeypatch.setattr(copies, "copy", keep_release_then_copy)
     keeping.keep(
-        store, copies, version_id=_VERSION, holder=_HOLDER, spend=_caller_spend(store, "ip:a")
+        store,
+        _HookedCopies(copies, keep_and_release),
+        version_id=_VERSION,
+        holder=_HOLDER,
+        spend=_caller_spend(store, "ip:a"),
     )
 
     assert _read(store)[0].kept_at is not None
@@ -1100,7 +1143,7 @@ def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(
 
 
 def test_a_payer_releasing_during_the_copy_beside_a_free_hold_gets_its_units_back(
-    store, working, copies, monkeypatch
+    store, working, copies
 ):
     """A slot's free keep, which pays nothing, holds the version unkept; a user then pays for
     a keep and releases during its copy: the user's units come back and the free hold stays
@@ -1109,15 +1152,17 @@ def test_a_payer_releasing_during_the_copy_beside_a_free_hold_gets_its_units_bac
     slot = Holder(kind="share", id="FreeSlot:1")
     with pytest.raises(keeping.KeepUnfinished):
         keeping.keep(store, _HookedCopies(copies, _fail), version_id=_VERSION, holder=slot)
-    copy = copies.copy
 
-    def release_then_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
-        monkeypatch.setattr(copies, "copy", copy)
+    def release() -> None:
         assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
 
-    monkeypatch.setattr(copies, "copy", release_then_copy)
-    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store))
+    keeping.keep(
+        store,
+        _HookedCopies(copies, release),
+        version_id=_VERSION,
+        holder=_HOLDER,
+        spend=_keep_spend(store),
+    )
 
     assert _charges(store) == [("live", None), ("ended", None)]
     assert _spent(store) == {}
@@ -1165,18 +1210,18 @@ def test_a_free_keep_during_a_paid_copy_takes_no_charge(
     the payer releases before the copy finishes the payer's units come back."""
     _publish(store, working)
     monkeypatch.setenv("DFO_V2_KEEPING", "true")
-    copy = copies.copy
 
-    def free_keep_release_then_copy(
-        object_name: str, *, grant: WriteGrant, size: int, sha256: str
-    ) -> bool:
-        monkeypatch.setattr(copies, "copy", copy)
+    def free_keep_and_release() -> None:
         free_keep(store, copies)
         assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
 
-    monkeypatch.setattr(copies, "copy", free_keep_release_then_copy)
-    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store))
+    keeping.keep(
+        store,
+        _HookedCopies(copies, free_keep_and_release),
+        version_id=_VERSION,
+        holder=_HOLDER,
+        spend=_keep_spend(store),
+    )
 
     assert _charges(store) == [("ended", None), ("live", None)]
     assert _spent(store) == {}

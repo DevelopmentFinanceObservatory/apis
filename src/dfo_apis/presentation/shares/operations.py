@@ -295,6 +295,9 @@ class SharesDeps:
     # Whether the door stores shares of a v2 answer (`answer_shares_enabled`), so a snapshot
     # conversion of a live one refuses `share_not_convertible`.
     answer_shares: bool = False
+    # Whether `/v2/components` answers for a card and revision, so that a bundle links it. `None`
+    # links none.
+    card_answers: Callable[[str, int], bool] | None = None
 
 
 SHARES_DEPS_SLOT: StateSlot[SharesDeps] = StateSlot(
@@ -1000,7 +1003,7 @@ def _redrawn_under(
 
 # The shape version of a slot reply's body. A change to what a body states for the same
 # inputs bumps it, so an ETag minted for a body of the old shape answers 200 with the new one.
-SLOT_BODY_VERSION = 7
+SLOT_BODY_VERSION = 8
 
 
 def _slot_etag(
@@ -1012,14 +1015,15 @@ def _slot_etag(
     variant: str,
     drawn_with: object,
     untitled: bool,
+    linked: bool = False,
 ) -> str:
     """A slot reply's strong ETag. It hashes what the body is drawn from, so a revalidation
     answers 304 without drawing the body: the body's shape version (`SLOT_BODY_VERSION`), the
     share, its mode and the slot, the card revision, the frame served and its freshness,
     `variant` (the route and format), `drawn_with`, whatever else the body states (a card
-    read's retention, a newer frame's release and vocabulary), and whether the card is drawn
-    `untitled`. Equal inputs draw equal bodies,
-    so they include one ETag."""
+    read's retention, a newer frame's release and vocabulary), whether the card is drawn
+    `untitled`, and whether a bundle is `linked` to the card's `/v2` address. Equal inputs draw
+    equal bodies, so they include one ETag."""
     validator = {
         "body": SLOT_BODY_VERSION,
         "share": share.id,
@@ -1033,6 +1037,7 @@ def _slot_etag(
         "variant": variant,
         "drawn_with": drawn_with,
         **({"untitled": True} if untitled else {}),
+        **({"linked": True} if linked else {}),
     }
     encoded = json.dumps(validator, sort_keys=True, separators=(",", ":")).encode()
     return f'"{hashlib.sha256(encoded).hexdigest()[:32]}"'
@@ -1065,7 +1070,7 @@ async def read_share_slot_data(
         )
     variant = f"data:{format_}:bundle" if bundle else f"data:{format_}"
 
-    def etag(share: ShareRecord, shown: ShownRevision, state: SlotState) -> str:
+    def etag(share: ShareRecord, shown: ShownRevision, state: SlotState, linked: bool) -> str:
         drawn_with = _redrawn_under(shown.card, state.frame, worded=False, deps=deps)
         return _slot_etag(
             share,
@@ -1075,12 +1080,20 @@ async def read_share_slot_data(
             variant=variant,
             drawn_with=drawn_with,
             untitled=shown.untitled_on(state.frame),
+            linked=linked,
         )
 
     def job() -> Response:
         share = deps.share_store.read_share(share_id=share_id)
         card = shown_card(share, slot, deps=deps)
         shown = ShownRevision(card, deps)
+        # Read once, since the card can be mapped while the body is drawn, and the ETag has to
+        # state the links the body has.
+        linked = (
+            bundle
+            and deps.card_answers is not None
+            and deps.card_answers(card.component_id, card.revision)
+        )
         # A note's slot refuses `not_found` in `serve_slot`, with a frame named or not.
         resolved = (
             named_frame(
@@ -1103,7 +1116,7 @@ async def read_share_slot_data(
             )
             if (
                 state is not None
-                and etag_matches(if_none_match, tag := etag(share, shown, state))
+                and etag_matches(if_none_match, tag := etag(share, shown, state, linked))
                 and (resolved is not None or not withheld(state.frame, deps=deps))
             ):
                 headers = slot_headers(state=state, etag=tag)
@@ -1114,10 +1127,11 @@ async def read_share_slot_data(
             shown=shown,
             format=format_,
             bundle=bundle,
+            linked=linked,
             deps=deps,
             named=resolved,
         )
-        tag = etag(share, shown, SlotState.of(data))
+        tag = etag(share, shown, SlotState.of(data), linked)
         return slot_response(data, etag=tag, if_none_match=if_none_match)
 
     return await run_share_job(deps, job)

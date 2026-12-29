@@ -135,7 +135,9 @@ class Store:
             return [
                 {"comp_id": page} for share, page in asked if (share, page) in self.snapshot_shares
             ]
-        if "v2_component_map" in sql or "presentation.component_revision" in sql:
+        if "share_code_behind" not in sql and (
+            "v2_component_map" in sql or "presentation.component_revision" in sql
+        ):
             # No v1 card here has a map row or a stored revision.
             return []
         if "RECURSIVE" in sql:
@@ -206,7 +208,7 @@ def _client(
             caller_of=lambda request: v2_caller(request, principals=principals, caller=settings),
             address_of=lambda request: address_caller(request, settings),
             buckets=MinuteBuckets(clock=lambda: 0),
-            ledger=lambda: SimpleNamespace(count=lambda *_, **__: None),
+            ledger=lambda: SimpleNamespace(take=lambda *_, **__: None),
         ),
     )
     inner = build_v2_app(
@@ -1090,13 +1092,18 @@ def test_key_number_selects_the_latest_valued_period_from_parquet(monkeypatch):
     pq.write_table(pa.Table.from_pylist([early, latest, missing]), parquet, row_group_size=1)
     parquet.seek(0)
     monkeypatch.setattr(component_render, "file_location", lambda *_: ("working", "example"))
-    runtime = SimpleNamespace(
-        page_reads=PageReads(),
-        files=SimpleNamespace(open=lambda *_: nullcontext(parquet)),
-    )
-    version = SimpleNamespace(files={"parquet": 1})
+    opened = []
+
+    def open_file(tier, name, size):
+        opened.append((tier, name, size))
+        return nullcontext(parquet)
+
+    runtime = SimpleNamespace(page_reads=PageReads(), files=SimpleNamespace(open=open_file))
+    version = SimpleNamespace(files={"parquet": SimpleNamespace(bytes=123)})
     payload = component_render.stored_payload(runtime, version, kind="key_number", state={})
     assert payload == {"rows": [latest]}
+    # The recorded size, by which a small file is read in one request.
+    assert opened == [("working", "example", 123)]
 
 
 def test_stored_component_cache_limits_browser_reuse_and_revalidates():
@@ -1368,7 +1375,7 @@ def test_a_refused_write_logs_why_without_the_callers_words(
         page_reads=PageReads(),
         request_scope=nullcontext,
         store=None,
-        files=SimpleNamespace(open=lambda tier, name: nullcontext(stream)),
+        files=SimpleNamespace(open=lambda tier, name, size: nullcontext(stream)),
     )
 
     def write(*, runtime, payload, **_):

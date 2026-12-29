@@ -1165,7 +1165,7 @@ class _ChunkedGraph(_Graph):
             base_url="https://graph.invalid",
             transport=httpx.MockTransport(self._answer),
             max_attempts=1,
-            node_arc_chunk_size=2,
+            type_arc_chunk_size=2,
         )
 
     def _answer(self, request: httpx.Request) -> httpx.Response:
