@@ -12,7 +12,6 @@ import cachetools
 import httpx
 
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
-from dfo_data_tools.datacommons.graph.read_policy import is_definitive
 from dfo_data_tools.datacommons.graph.reads.caches import CacheCounters, stamped_cache
 from dfo_data_tools.datacommons.graph.request_facets import request_facets
 from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused, GraphTransport
@@ -34,6 +33,11 @@ _DATED_MAX_PARTS: Final = 4
 
 _DATED_REQUESTS: Final = 16
 """The most requests of cut reads in flight at once, process-wide, across every client."""
+
+
+def _connection_dropped(exc: GraphReadError) -> bool:
+    cause = exc.__cause__
+    return isinstance(cause, httpx.TransportError) and not isinstance(cause, httpx.TimeoutException)
 
 
 class _FreeRequests:
@@ -297,10 +301,10 @@ class ObservationReads:
     ) -> dict:
         """The body `read` gives for the entities of `parts`, from one request a part, run side by
         side. The caller took a free request for each, and each is given back as its part ends.
-        Each follows `read`'s absolute deadline. A part that fails is read once more unless the
-        failure is definitive, since one passing fault in four requests would fail the read more
-        often than one in a single request. The first part to fail then fails the read at once,
-        and the parts still running are left to finish unread.
+        Each follows `read`'s absolute deadline. A part whose connection drops is read once more:
+        four requests meet a dropped connection four times as often as one, and it fails at once.
+        A timeout or a refusal is not repeated. The first part to fail then fails the read at
+        once, and the parts still running are left to finish unread.
 
         The mixer states every block per variable and entity, so the parts' `byEntity` entries
         join unchanged. The `facets` map alone spans entities. A facet id leaves the
@@ -312,7 +316,7 @@ class ObservationReads:
             try:
                 return read(part)
             except GraphReadError as exc:
-                if is_definitive(exc):
+                if not _connection_dropped(exc):
                     raise
                 return read(part)
 
