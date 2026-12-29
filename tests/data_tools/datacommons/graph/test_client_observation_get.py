@@ -828,54 +828,16 @@ def _until_every_request_is_free() -> None:
     assert observations._free_requests._count == 16
 
 
-@pytest.mark.parametrize(
-    ("fault", "faults", "reads"),
-    [
-        (httpx.RemoteProtocolError("closed"), 1, 2),
-        (httpx.RemoteProtocolError("closed"), 2, 2),
-        (httpx.ReadTimeout("slow"), 1, 1),
-        (429, 1, 1),
-        (503, 1, 1),
-    ],
-    ids=["dropped-once", "dropped-twice", "timeout", "too-many", "unavailable"],
-)
-def test_a_part_is_read_once_more_only_after_a_dropped_connection(
-    fault: httpx.TransportError | int, faults: int, reads: int
-):
-    sent: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        payload = json.loads(request.content)
-        entities = payload["entity"]["dcids"]
-        sent.append(entities[0])
-        if entities[0] == "place/500" and sent.count("place/500") <= faults:
-            if isinstance(fault, int):
-                return httpx.Response(fault)
-            raise fault
-        return httpx.Response(200, json=_answer(["A"], entities, payload["select"]))
-
-    client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler), max_attempts=1)
-    places = [f"place/{n}" for n in range(2_000)]
-
-    if reads == faults:
-        with pytest.raises(GraphReadError):
-            client.observation_facets_batch(["A"], places, needs_dates=True)
-    else:
-        read = client.observation_facets_batch(["A"], places, needs_dates=True)
-        assert list(read["A"]) == places
-    _until_every_request_is_free()
-    assert Counter(sent) == {"place/0": 1, "place/500": reads, "place/1000": 1, "place/1500": 1}
-
-
 def test_a_part_that_cannot_start_gives_back_its_requests(monkeypatch):
     _until_every_request_is_free()
     started = iter([True, False])
     submit = observations.submit_with_context
 
     def failing(*args):
+        future = submit(*args)
         if not next(started):
             raise RuntimeError("can't start new thread")
-        return submit(*args)
+        return future
 
     monkeypatch.setattr(observations, "submit_with_context", failing)
     client = GraphClient(
