@@ -7,13 +7,15 @@ so a made-up key is refused in process, with no call to the website.
 
 A key with a valid tag is looked up at the website by its SHA-256 hash (`HttpKeyIssuer`), which
 answers the key's id, its account and the account's limits, or that it knows no such key. Both
-answers are kept `FRESH_SECONDS`, so a revoked key stops working within that time. While the
-website cannot answer, a key it last confirmed within `OUTAGE_SECONDS` keeps working, and any other
-answers `503 upstream_unavailable`. A keyed request is never served as an anonymous one.
+answers are kept `FRESH_SECONDS`, so a revoked key stops working within that time. When the
+website fails, or gives no answer within `ANSWER_SECONDS`, a key it last confirmed within
+`OUTAGE_SECONDS` keeps working, and any other answers `503 upstream_unavailable`. A keyed request
+is never served as an anonymous one.
 
 `VerifyApiKey` runs the check ahead of the routes, off the event loop, and leaves the outcome on the
-request. `presented_key` gives it to the caller resolver (`callers.resolve`), which raises a refusal
-only on a route that reads a credential. Every other route answers the same whatever key it is sent.
+request. A route that reads a credential raises a refusal, through the caller resolver
+(`callers.resolve`, which reads `presented_key`) or `access.single_authorization`. Every other route
+answers the same whatever key it is sent, after waiting at most `ANSWER_SECONDS` for the check.
 
 With neither `API_KEY_TAG_SECRETS` nor `DFO_API_KEY_ISSUER_URL` set, nothing here runs and `/v2`
 refuses every key (`access.verify_bearer`).
@@ -47,9 +49,21 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from starlette.requests import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from dfo_apis.v2.access import API_KEY_STATE, invalid_key, read_key, valid_subject
+from dfo_apis.datasets.admission.principals import SERVICE_TOKEN_HEADER
+from dfo_apis.v2.access import (
+    API_KEY_STATE,
+    invalid_key,
+    read_key,
+    refuse_failed_key,
+    valid_subject,
+)
 from dfo_apis.v2.problems import ProblemError
-from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter, id_token_minter
+from dfo_data_tools.platform.cloud_run_auth import (
+    CloudRunAuthError,
+    CloudRunIdTokenAuth,
+    IdTokenMinter,
+    id_token_minter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +72,8 @@ INTROSPECTION_PATH = "/api/internal/api-keys/introspect"
 
 FRESH_SECONDS = 60
 OUTAGE_SECONDS = 600
+ANSWER_SECONDS = 3.0
+"""The longest a request waits for its key's check: a thread, the ID token and the call."""
 RETRY_SECONDS = 5
 """How long an outage answer is reused before the website is asked again."""
 _CACHE_MAX = 10_000
@@ -161,7 +177,11 @@ def key_hash(key: str) -> str:
 
 class HttpKeyIssuer:
     """Ask the website for a key's account, proved by a Google ID token of this service's
-    account with the website's origin as its audience."""
+    account with the website's origin as its audience.
+
+    The website's route reads the token from `X-DFO-Service-Token`. A `.run.app` origin is also
+    sent it in `X-Serverless-Authorization`, which Cloud Run checks and does not pass on.
+    """
 
     def __init__(
         self,
@@ -174,6 +194,7 @@ class HttpKeyIssuer:
         self._minter = minter or id_token_minter()
         self._client = httpx.Client(
             base_url=origin,
+            auth=CloudRunIdTokenAuth(minter=self._minter),
             timeout=_ISSUER_TIMEOUT_SECONDS,
             follow_redirects=False,
             transport=transport,
@@ -182,8 +203,9 @@ class HttpKeyIssuer:
     def introspect(self, key_hash: str) -> KeyedAccount | None:
         request = self._client.build_request("POST", INTROSPECTION_PATH, json={"hash": key_hash})
         try:
-            token = self._minter.token(self._origin, request=request)
-            request.headers["Authorization"] = f"Bearer {token}"
+            request.headers[SERVICE_TOKEN_HEADER] = self._minter.token(
+                self._origin, request=request
+            )
             response = self._client.send(request)
             if response.status_code != 200 or len(response.content) > _REPLY_LIMIT:
                 logger.warning("The API key issuer answered %s", response.status_code)
@@ -219,25 +241,27 @@ class ApiKeyVerifier:
     """The tag secrets, the issuer and the answers this instance keeps, by key hash. Used from one
     event loop.
 
-    Requests with the same key share one call to the issuer. An answer's age counts from when the
-    call began, so a revocation the call missed is seen within `FRESH_SECONDS`.
+    Requests with the same key share one call to the issuer. Each waits for it at most
+    `answer_seconds`, and the call goes on without them, so a late answer serves the next request.
+    An answer's age counts from when its call was asked for, so a revocation the call missed is
+    seen within `FRESH_SECONDS`.
     """
 
     secrets: tuple[str, ...]
     issuer: KeyIssuer
     clock: Callable[[], float] = time.monotonic
     max_answers: int = _CACHE_MAX
+    answer_seconds: float = ANSWER_SECONDS
     _answers: OrderedDict[str, _Answer] = field(default_factory=OrderedDict)
     _asking: dict[str, asyncio.Task[KeyedAccount | None]] = field(default_factory=dict)
     _threads: CapacityLimiter = field(default_factory=lambda: CapacityLimiter(_ISSUER_THREADS))
-    _down_until: float = float("-inf")
 
     async def account(self, key: str) -> KeyedAccount | None:
         """The account of `key`, or `None` for a key that is malformed, forged or unknown.
 
         Raises:
-            IssuerUnavailable: the website did not answer, and confirmed the key no more recently
-                than `OUTAGE_SECONDS` ago.
+            IssuerUnavailable: the website failed or did not answer in time, and has not
+                confirmed the key within `OUTAGE_SECONDS`.
         """
         if not tag_holds(key, self.secrets):
             return None
@@ -251,8 +275,29 @@ class ApiKeyVerifier:
             task = asyncio.create_task(self._ask(hashed))
             self._asking[hashed] = task
             task.add_done_callback(lambda done: self._asked(hashed, done))
-        # A client that disconnects leaves the call running for the others that wait on it.
-        return await asyncio.shield(task)
+        try:
+            async with asyncio.timeout(self.answer_seconds):
+                # A client that disconnects or times out leaves the call running for the others.
+                return await asyncio.shield(task)
+        except TimeoutError:
+            logger.warning("The API key issuer gave no answer within %s s", self.answer_seconds)
+        except IssuerUnavailable:
+            pass
+        return self._confirmed(hashed)
+
+    def _confirmed(self, hashed: str) -> KeyedAccount | None:
+        """The answer that stands in for one the website did not give, reused for
+        `RETRY_SECONDS` before the website is asked again."""
+        held = self._answers.get(hashed)
+        now = self.clock()
+        if held is not None and now < held.retry_at:
+            # Another waiter was here first, or the answer came as the wait ended.
+            return held.account
+        if held is None or held.account is None or now >= held.asked + OUTAGE_SECONDS:
+            self._answers.pop(hashed, None)
+            raise IssuerUnavailable
+        held.retry_at = min(now + RETRY_SECONDS, held.asked + OUTAGE_SECONDS)
+        return held.account
 
     def _asked(self, hashed: str, task: asyncio.Task[KeyedAccount | None]) -> None:
         self._asking.pop(hashed, None)
@@ -262,22 +307,7 @@ class ApiKeyVerifier:
 
     async def _ask(self, hashed: str) -> KeyedAccount | None:
         asked = self.clock()
-        try:
-            if asked < self._down_until:
-                raise IssuerUnavailable
-            try:
-                account = await run_sync(self.issuer.introspect, hashed, limiter=self._threads)
-            except IssuerUnavailable:
-                self._down_until = self.clock() + 1
-                raise
-        except IssuerUnavailable:
-            held = self._answers.get(hashed)
-            now = self.clock()
-            if held is None or held.account is None or now >= held.asked + OUTAGE_SECONDS:
-                self._answers.pop(hashed, None)
-                raise
-            held.retry_at = min(now + RETRY_SECONDS, held.asked + OUTAGE_SECONDS)
-            return held.account
+        account = await run_sync(self.issuer.introspect, hashed, limiter=self._threads)
         self._answers[hashed] = _Answer(account, asked, asked + FRESH_SECONDS)
         self._answers.move_to_end(hashed)
         while len(self._answers) > self.max_answers:
@@ -352,10 +382,8 @@ def presented_key(request: Request) -> KeyedAccount | None:
         ProblemError: the refusal `VerifyApiKey` kept: `401 invalid_api_key`, `400
             request_invalid`, or `503 upstream_unavailable` for a key that could not be checked.
     """
-    outcome = getattr(request.state, API_KEY_STATE, None)
-    if isinstance(outcome, ProblemError):
-        raise outcome
-    return outcome
+    refuse_failed_key(request)
+    return getattr(request.state, API_KEY_STATE, None)
 
 
 __all__ = [
