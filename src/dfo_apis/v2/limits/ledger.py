@@ -66,7 +66,9 @@ refuse a reservation, one whose spent total alone refuses it is reported, with i
 
 A call made with an API key is also counted in the account's `call` row, and in a row of the key
 when the key has a daily cap (`count_call`). `caller_daily_limit` gives the limits of an account
-whose daily limit is above the published one.
+whose daily limit is above the published one. Its keys' requests have class rows of their own
+(`class_count_keys`), so they use nothing of what its website token may do. The keys and the
+website token of any other account share their class rows.
 
 A daily count over the caller's limit refuses
 `429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
@@ -108,6 +110,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.contract import document
 from dfo_apis.datasets.admission.allowance import seconds_to_reset, utc_day
+from dfo_apis.stores.database.component_counts import keyed_count_key
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.prices import SpendSettings
@@ -237,6 +240,17 @@ def caller_daily_limit(caller: V2Caller, metered_class: str) -> int | None:
     return account_limit(caller, published, window="day")
 
 
+def class_count_keys(caller: V2Caller) -> tuple[str, ...]:
+    """The caller keys of the daily rows that count `caller`'s classes other than `call`. An API
+    key of an account with a raised daily limit counts in a row of its own: the account's website
+    token has the published limit, which one shared row would hold it to."""
+    if caller.keyed is not None:
+        published = tier_limits()[caller.tier.value][CALL_CLASS]["day"]
+        if account_limit(caller, published, window="day") > published:
+            return (keyed_count_key(caller.keyed.account),)
+    return caller.count_keys
+
+
 def key_count_key(key_id: str) -> str:
     """The caller key of the rows that count one API key, apart from its account's."""
     return f"key:{key_id}"
@@ -250,7 +264,7 @@ def component_count_keys(caller: V2Caller, *, cite: bool) -> tuple[tuple[str, st
         (key, metered_class, limit)
         for metered_class in classes
         if (limit := caller_daily_limit(caller, metered_class)) is not None
-        for key in caller.count_keys
+        for key in class_count_keys(caller)
     )
 
 
@@ -526,8 +540,8 @@ _RESET_CALLS_SQL = """
 WITH locked AS (
     SELECT caller_key, class, day
       FROM datasets.daily_count
-     WHERE caller_key = ANY(%s) AND class = %s AND day = %s AND hour IS NULL
-     ORDER BY caller_key
+     WHERE caller_key = ANY(%s) AND class <> %s AND day = %s AND hour IS NULL
+     ORDER BY caller_key, class
        FOR UPDATE
 )
 UPDATE datasets.daily_count AS d
@@ -740,7 +754,9 @@ class SpendLedger:
             with self._transaction(
                 f"releasing {metered_class} of {caller.key!r}", cleanup=True
             ) as tx:
-                tx.execute(_RELEASE_SQL, (list(caller.count_keys), metered_class, day, amount))
+                tx.execute(
+                    _RELEASE_SQL, (list(class_count_keys(caller)), metered_class, day, amount)
+                )
         except _StoreFailed:
             return False
         return True
@@ -777,28 +793,29 @@ class SpendLedger:
         Raises:
             ProblemError: `upstream_unavailable` when the store does not answer.
         """
+        day = utc_day(now or datetime.now(UTC))
         try:
             with self._transaction("reading call counts") as tx:
-                rows = tx.fetch_all(_READ_CALLS_SQL, self._call_rows(caller_keys, now))
+                rows = tx.fetch_all(_READ_CALLS_SQL, (list(caller_keys), CALL_CLASS, day))
         except _StoreFailed:
             raise _counts_unavailable() from None
         return {str(row["caller_key"]): _bigint(row, "count") for row in rows}
 
     def reset_calls(self, caller_keys: Sequence[str], *, now: datetime | None = None) -> None:
-        """Set the `call` count of each of `caller_keys` to zero for this UTC day.
+        """Set the `call` count of each of `caller_keys` to zero for this UTC day, and an
+        account's counts of every other class, its keys' own rows (`class_count_keys`) included.
+        Model spend stays.
 
         Raises:
             ProblemError: `upstream_unavailable` when the store does not answer.
         """
+        rows = [*caller_keys, *(keyed_count_key(key) for key in caller_keys)]
+        day = utc_day(now or datetime.now(UTC))
         try:
             with self._transaction("resetting call counts") as tx:
-                tx.execute(_RESET_CALLS_SQL, self._call_rows(caller_keys, now))
+                tx.execute(_RESET_CALLS_SQL, (rows, SPEND_CLASS, day))
         except _StoreFailed:
             raise _counts_unavailable() from None
-
-    @staticmethod
-    def _call_rows(caller_keys: Sequence[str], now: datetime | None) -> tuple[object, ...]:
-        return (list(caller_keys), CALL_CLASS, utc_day(now or datetime.now(UTC)))
 
     def _write_count(self, adds: Sequence[_Add], now: datetime, *, deadline: float | None) -> bool:
         """Return `False` if the store skipped the additions.
@@ -828,7 +845,7 @@ class SpendLedger:
                 count=amount,
                 count_limit=limit,
             )
-            for key in caller.count_keys
+            for key in class_count_keys(caller)
         ]
 
     def _read_window(self, adds: Sequence[_Add], now: datetime) -> Window | None:
@@ -1059,6 +1076,7 @@ __all__ = [
     "SpendExhausted",
     "SpendLedger",
     "Window",
+    "class_count_keys",
     "component_count_keys",
     "component_count_problem",
     "daily_limit",

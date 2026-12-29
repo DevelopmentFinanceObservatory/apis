@@ -286,8 +286,12 @@ class RuntimeNotStarted(Exception):
 
 
 class RuntimeCell:
+    """The runtime of one `/v2` app, set for its lifespan, and the per-minute buckets every group
+    of the app takes from (`buckets`), so a caller has one bucket of a class for all of them."""
+
     def __init__(self, runtime: DatasetsRuntime | None = None) -> None:
         self._runtime = runtime
+        self.buckets = runtime.buckets if isinstance(runtime, DatasetsRuntime) else MinuteBuckets()
 
     @property
     def is_set(self) -> bool:
@@ -405,6 +409,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
                 settings=bundle.settings,
                 principals=Principals.resolve(settings=bundle.settings),
                 enrichment=bundle.enrichment,
+                buckets=cell.buckets,
             )
         )
         yield
