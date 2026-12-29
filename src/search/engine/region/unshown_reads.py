@@ -4,9 +4,10 @@ A route 4 part shows an observation only as the preview of its one series, lists
 unit or method option, and shows no observation of a suggestion. An answer whose profile sets
 `unshown_left_out` therefore:
 
-- reads a preview only where the part shows it or states something from it: `shows_preview`
-  for an answer of one table, and `composite_reads_early` and `shows_composite_preview` for a
-  composite, whose preview is composed from its components';
+- reads a preview only where the part shows it or states something from it, or where its figures
+  are compared by it with source rows named as wrong (`AnswerProfile.compared_variables`):
+  `shows_preview` for an answer of one table, and `composite_reads_early` and
+  `shows_composite_preview` for a composite, whose preview is composed from its components';
 - builds the provenance menu alone of its facet menus (`facet_menu_axes`), since a part's
   `sources` list the publishers that menu names (`sources.wire`);
 - counts and lists no slot menu, reads no family for the values one would list
@@ -38,6 +39,7 @@ from dfo_apis.search.retrieval.units.departures import MODELLED_MEASUREMENT_METH
 from dfo_apis.search.runtime import answer_profile
 from dfo_data_tools.indexes.source_facts.member_folds import status_of
 from search.engine.region.resubmit_request import posted_facet_filter
+from search.engine.withheld_previews import serves_one
 
 if TYPE_CHECKING:
     from dfo_apis.search.models.spec.spec import Spec
@@ -55,9 +57,14 @@ def facet_menu_axes() -> tuple[FacetAxis, ...]:
 def shows_preview(read: PreviewRead, spec: Spec) -> bool:
     """Whether the answer `spec` reads its preview `read`. Every answer does outside
     `unshown_left_out`. With it set, an answer does that serves one series, by the count its
-    part states (`ResolvedSpec.download`), or that states something else from the preview
-    (`_states_more`)."""
-    return not answer_profile.current().unshown_left_out or _states_more(read) or _serves_one(spec)
+    part states (`ResolvedSpec.download`), that states something else from the preview
+    (`_states_more`), or that is compared by it (`_is_compared`)."""
+    return (
+        not answer_profile.current().unshown_left_out
+        or _states_more(read)
+        or _serves_one(spec)
+        or _is_compared(spec)
+    )
 
 
 def composite_reads_early(
@@ -69,6 +76,7 @@ def composite_reads_early(
     one is that:
 
     - serves one series, which its part shows;
+    - is compared by its preview (`_is_compared`);
     - has a facet selected per series, since the `unit_per_series` warning takes the names of
       the variables from the preview, as a composite has no plan of its own to name them
       (`spec_build._per_series_members`);
@@ -79,6 +87,7 @@ def composite_reads_early(
     return (
         not answer_profile.current().unshown_left_out
         or _serves_one(spec)
+        or _is_compared(spec)
         or any(facet.selection == "per_series" for facet in spec.resolved.facets.values())
         or any(_binds_more(facets) for facets in components)
     )
@@ -96,6 +105,12 @@ def _serves_one(spec: Spec) -> bool:
     """Whether the part of `spec` counts one series, whose latest reading it shows."""
     download = spec.resolved.download
     return download is not None and download.series == 1
+
+
+def _is_compared(spec: Spec) -> bool:
+    """Whether `spec` serves a variable with source rows named as wrong, so that only its preview
+    says whether what it states was read from one."""
+    return serves_one(spec.resolved, answer_profile.current().compared_variables)
 
 
 def _binds_more(facets: Mapping[str, IdentityFacetBinding] | None) -> bool:

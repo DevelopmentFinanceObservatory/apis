@@ -139,7 +139,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.executor import holding_threads
-from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline, until_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import (
     log_event,
     withholding_exception_messages,
@@ -156,6 +156,7 @@ from search.engine.core import (
 from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
 from search.engine.events import InterpretationEvent, RouteEvent
 from search.engine.withheld_figures import off_the_loop
+from search.engine.withheld_previews import named_variables
 
 logger = logging.getLogger(__name__)
 
@@ -230,7 +231,7 @@ async def answer_events(
     yield await emit("accepted", {"release": release, "trace_id": get_trace_id()})
     if isinstance(request, BaseRequest):
         with spending(spend):
-            async with _within(budget):
+            async with until_deadline(budget.hard):
                 projected = await base_answer(
                     request,
                     deps=deps,
@@ -371,15 +372,6 @@ async def _by_deadline[T](work: Coroutine[Any, Any, T], deadline: float) -> T:
         return await work
 
 
-@contextlib.asynccontextmanager
-async def _within(budget: RequestBudget) -> AsyncGenerator[None]:
-    """End the work inside at the budget's hard deadline with `TimeoutError`, every graph
-    and SDMX read it makes bounded by the same deadline (`request_deadline`)."""
-    with request_deadline(budget.hard):
-        async with asyncio.timeout(budget.hard - time.monotonic()):
-            yield
-
-
 async def emitted(
     kind: str,
     data: Mapping[str, Any],
@@ -464,8 +456,10 @@ async def _engine_answer(
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
     bound = pipeline_deps(deps, uncached=skip_cache)
+    compared: tuple[str, ...] = ()
     if deps.withdrawn_datasets is not None:
         deps.withdrawn_datasets.begin()
+        compared = named_variables(deps.withdrawn_datasets.rows())
 
     async def run(parsed: ParsedInput) -> ResolveResponse:
         return await resolve_async(
@@ -478,9 +472,15 @@ async def _engine_answer(
     with (
         spending(spend),
         # A question body posts no base: the engine reads one from the words.
-        answering(replace(V2, unread_base_warned=isinstance(request.input, ParsedInput))),
+        answering(
+            replace(
+                V2,
+                unread_base_warned=isinstance(request.input, ParsedInput),
+                compared_variables=compared,
+            )
+        ),
     ):
-        async with _within(budget):
+        async with until_deadline(budget.hard):
             response = await resolve_async(
                 request,
                 identity_version=2,
@@ -509,7 +509,11 @@ async def _engine_answer(
                 withdrawn = await deps.withdrawn_datasets.current()
                 expanded = await off_the_loop(
                     functools.partial(
-                        withheld, expanded, withdrawn, rows=deps.withdrawn_datasets.rows()
+                        withheld,
+                        expanded,
+                        withdrawn,
+                        rows=deps.withdrawn_datasets.rows(),
+                        compared=compared,
                     ),
                     withdrawn,
                 )

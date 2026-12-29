@@ -1987,6 +1987,11 @@ def build_spec(
         .stating_shared_year(shared_year(plan) if composite is None else None)
         .stating_components(composite.components() if composite is not None else ())
         .stating_held_members(stat_vars_with_points(plan) if composite is None else frozenset())
+        .stating_served_variables(
+            frozenset(member.ref.ref for member in stat_vars)
+            if composite is None
+            else composite.variables()
+        )
         .stating_continued(
             composite is None and serves_continuation(_previewed(plan, preview_years))
         )

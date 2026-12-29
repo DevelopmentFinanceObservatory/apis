@@ -28,6 +28,8 @@ from dfo_apis.datasets.wire.warnings import stored_fault_caution
 from dfo_apis.presentation.components import chart, component_pass, row_projection
 from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
+from dfo_apis.presentation.store import v2_components
+from dfo_apis.presentation.store.shares import ImportedShare, LiveShareStore, ShareIdTaken
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import provider, v2_versions
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
@@ -1709,6 +1711,79 @@ def _notes(client, owner, count):
     ]
     assert {note.status_code for note in made} == {201}
     return made
+
+
+def test_a_page_has_a_code_that_its_reads_state_and_its_old_address_form_answers(
+    store, presentation, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _unused = _writer_client(store, presentation, tmp_path)
+    first, second = _notes(client, owner, 2)
+    shares = LiveShareStore(store=presentation, mint_id=lambda: "aB3dE5gH")
+    v1 = shares.create_share(
+        kind="search",
+        mode="snapshot",
+        title=None,
+        write_token_sha256=None,
+        cards=[],
+        renderings={},
+    )
+    codes = iter([v1.id, "zY9xW7vU", "zY9xW7vU", "k3Qx8vTa"])
+    monkeypatch.setattr(v2_components, "mint_share_id", lambda: next(codes))
+
+    def page(item):
+        made = client.post(
+            _PATH, json={"kind": "page", "items": [item.json()["id"]]}, headers=owner
+        )
+        assert made.status_code == 201, made.text
+        return made
+
+    # A code passes over the id of a v1 share and the code of another page.
+    made, other = page(first), page(second)
+    assert [made.json()["share_code"], other.json()["share_code"]] == ["zY9xW7vU", "k3Qx8vTa"]
+    assert not schema_errors("Component", made.json()) and "share_code" not in first.json()
+
+    path, code = made.headers["location"], made.json()["share_code"]
+    edited = _patch(client, path, {"title": "Renamed"}, owner, etag=made.headers["etag"])
+    assert edited.json()["share_code"] == code
+    for query in ("", "?revision=1"):
+        moved = client.get(f"{_PATH}/{code}{query}", follow_redirects=False)
+        assert (moved.status_code, moved.headers["location"]) == (308, path + query)
+    assert client.get(f"{_PATH}/{code.swapcase()}").status_code == 404
+
+    # A v1 share passes over the code of a page.
+    minted = iter([code, "Qq1Ww2Ee"])
+    shares = LiveShareStore(store=presentation, mint_id=lambda: next(minted))
+    assert (
+        shares.create_share(
+            kind="search",
+            mode="snapshot",
+            title=None,
+            write_token_sha256=None,
+            cards=[],
+            renderings={},
+        ).id
+        == "Qq1Ww2Ee"
+    )
+    with pytest.raises(ShareIdTaken):
+        shares.import_share(
+            ImportedShare(
+                id=code,
+                kind="search",
+                mode="snapshot",
+                title=None,
+                owner=None,
+                payload=None,
+                created_at=datetime(2026, 9, 1, tzinfo=UTC),
+                write_token_sha256=None,
+                cards=(),
+                renderings={},
+            )
+        )
+
+    gone = client.delete(path, headers=owner | {"If-Match": edited.headers["etag"]})
+    assert gone.status_code == 200, gone.text
+    assert client.get(f"{_PATH}/{code}", follow_redirects=False).status_code == 410
 
 
 def test_a_page_keeps_its_layout_until_its_items_change(store, presentation, tmp_path, monkeypatch):
@@ -4792,7 +4867,10 @@ def test_stored_search_share_is_private_and_rechecks_its_original_references(
 def test_stored_snapshot_slot_reports_when_its_exact_frame_was_served(
     store, presentation, tmp_path
 ):
-    from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard
+    from dfo_apis.presentation.store.shares import (
+        LiveShareStore,
+        ShareCard,
+    )
     from dfo_data_tools.assembler.core.ports import FrameRef
     from tests.apis.presentation.store import test_v2_component_map as legacy
 

@@ -17,7 +17,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_TIMED_OUT,
 )
 from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
-from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
 from dfo_apis.search.models.spec.spec import ResolvedSpec
 from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
 from dfo_data_tools.indexes.code_index.model.composites import can_be_from
@@ -52,14 +51,21 @@ def read_failed(observations: SpecObservations) -> bool:
 
 def could_show_one(resolved: ResolvedSpec, rows: Collection[WithheldRows]) -> bool:
     """Whether a preview of `resolved` that is still to come can have one of `rows`: the Spec serves
-    a variable of theirs, or was read back from its wire form, which does not state its variables."""
-    if not rows:
+    a variable of theirs, or does not state its variables."""
+    return serves_one(resolved, named_variables(rows))
+
+
+def named_variables(rows: Collection[WithheldRows]) -> tuple[str, ...]:
+    """The variables of `rows`, as `AnswerProfile.compared_variables` has them."""
+    return tuple(sorted({row.stat_var for row in rows}))
+
+
+def serves_one(resolved: ResolvedSpec, variables: Collection[str]) -> bool:
+    """Whether `resolved` serves one of `variables`, bare dcids, or does not state what it serves."""
+    if not variables:
         return False
-    try:
-        served = {_bare(member.ref.ref) for member in resolved.members}
-    except MembersNotStated:
-        return True
-    return any(row.stat_var in served for row in rows)
+    served = resolved.served_variables
+    return served is None or any(_bare(ref) in variables for ref in served)
 
 
 def _is_of(series: ObservationSeries, row: WithheldRows) -> bool:
@@ -82,4 +88,4 @@ def _bare(ref: str) -> str:
     return ref.removeprefix("dcid:")
 
 
-__all__ = ["could_show_one", "read_failed", "shows_one"]
+__all__ = ["could_show_one", "named_variables", "read_failed", "serves_one", "shows_one"]

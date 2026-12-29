@@ -15,7 +15,15 @@ from fastapi.testclient import TestClient
 
 import search.engine.region.observations.dispatch as dispatch
 import search.engine.region.option_coverage as option_coverage
+from dfo_apis.search.models.spec.observations import (
+    ObservationPoint,
+    ObservationSeries,
+    SeriesEntityRef,
+    SeriesStatVarRef,
+    SpecObservations,
+)
 from dfo_apis.search.runtime import answer_profile
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from tests.apis.v2.answer.offline import offline_app
 
 _REGION = "search.engine.region."
@@ -63,3 +71,52 @@ def test_a_question_answer_reads_its_flags_set_in_the_region_code(
     assert counted == previews == []
     assert set(axes) == {("provenance",)}
     assert real() == answer_profile.API
+
+
+class _Named:
+    """No withdrawn dataset, and `row` named as wrong, by `named` calls of `rows`."""
+
+    def __init__(self, row: WithheldRows, *, named: int) -> None:
+        self._row, self._left = row, named
+
+    def begin(self) -> None: ...
+
+    async def current(self) -> frozenset[str]:
+        return frozenset()
+
+    def rows(self) -> frozenset[WithheldRows]:
+        self._left -= 1
+        return frozenset() if self._left >= 0 else frozenset({self._row})
+
+
+@pytest.mark.parametrize(
+    ("variable", "named", "code"),
+    [
+        pytest.param("Count_Person_Urban", 0, "observations_withdrawn", id="before the run"),
+        pytest.param("Count_Person_Urban", 1, "withdrawal_check_failed", id="during the run"),
+        pytest.param("Count_Person", 0, None, id="another variable"),
+    ],
+)
+def test_an_answer_of_many_series_states_no_count_read_from_a_named_row(
+    monkeypatch: pytest.MonkeyPatch, variable: str, named: int, code: str | None
+) -> None:
+    """An answer that shows no preview reads one where a row of its variable is named, and one
+    whose run began before the row was named is taken as not compared."""
+    series = ObservationSeries(
+        stat_var=SeriesStatVarRef(ref="Count_Person_Urban"),
+        entities=[SeriesEntityRef(role="observationAbout", ref="country/KEN")],
+        points=[ObservationPoint(date="2021", value=1.0)],
+        total_obs=1,
+    )
+    preview = SpecObservations(series=[series], total_obs=1, truncated=False)
+    read: list[object] = []
+    monkeypatch.setattr(dispatch, "_build_observations", lambda *a, **_: (preview, read.append(a)))
+    withdrawn = _Named(WithheldRows(version_id="cv_a", stat_var=variable), named=named)
+    with offline_app(withdrawn=withdrawn) as app, TestClient(app) as client:
+        reply = client.post("/v2/search/resolve", json={"question": "urban population"})
+
+    (part,) = reply.json()["parts"]
+    codes = {w["code"] for w in part["warnings"]}
+    assert codes & {"observations_withdrawn", "withdrawal_check_failed"} == ({code} - {None})
+    assert ("series" in part.get("coverage", {})) is (code is None)
+    assert bool(read) is (code == "observations_withdrawn")

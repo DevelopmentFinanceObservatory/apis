@@ -43,6 +43,10 @@ class AnswerProfile:
     unread_base_warned: bool = False
     """A posted `quantity.base` the part's words do not ground, so that no base is read from
     it (`phase_rank_bind._names_base`), carries a `query_qualifier_dropped` warning."""
+    compared_variables: tuple[str, ...] = ()
+    """The bare dcids of the variables with source rows that an operator named as wrong
+    (`withheld_previews.named_variables`). An answer that serves one reads its preview even where
+    it leaves the unshown out, since its figures are compared with those rows by it."""
 
     @property
     def lists_no_slot_menu(self) -> bool:
@@ -89,12 +93,15 @@ def key_members(profile: AnswerProfile, identity_version: IdentityVersion) -> di
     return members
 
 
-def description(*, option_coverage: bool, answer: bool) -> AnswerProfile:
+def description(
+    *, option_coverage: bool, answer: bool, compared_variables: tuple[str, ...] = ()
+) -> AnswerProfile:
     """The profile a stored dataset is described under. It counts the other values of a bound
     slot. Without `option_coverage` it lists no slot menu, and an `answer` without it leaves
-    out what a `/v2` answer part does not show."""
+    out what a `/v2` answer part does not show, and reads a preview for `compared_variables`."""
     return AnswerProfile(
         counts_bound_options=True,
         unshown_left_out=answer and not option_coverage,
         slot_menus_left_out=not option_coverage,
+        compared_variables=compared_variables if answer else (),
     )

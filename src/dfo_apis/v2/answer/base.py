@@ -52,7 +52,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
-from search.engine.withheld_figures import off_the_loop, withhold
+from search.engine.withheld_figures import off_the_loop, uncompared, withhold
 
 _ANSWER_PATH = "/v2/search/resolve"
 
@@ -124,7 +124,10 @@ async def base_answer(
         # The describe is served from a cache too, so its figures are decided on here.
         withdrawn = await deps.withdrawn_datasets.current()
         rows = deps.withdrawn_datasets.rows()
-        held = await off_the_loop(partial(withhold, resolution, withdrawn, rows=rows), withdrawn)
+        previews = uncompared(described.resolution.parts, rows, described.compared)
+        held = await off_the_loop(
+            partial(withhold, resolution, withdrawn, rows=rows, previews=previews), withdrawn
+        )
         resolution = held.shown
     projected = await project_checked(resolution, context=context, named=named, checks=checks)
     # The part states its question beside its index and status, where a question part does.
