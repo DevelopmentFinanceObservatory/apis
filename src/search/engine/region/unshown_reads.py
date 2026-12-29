@@ -69,8 +69,8 @@ def composite_reads_early(
     one is that:
 
     - serves one series, which its part shows;
-    - has a facet selected per series: the `unit_per_series` warning takes the names of the
-      variables from the preview, as a composite has no plan of its own to name them
+    - has a facet selected per series, since the `unit_per_series` warning takes the names of
+      the variables from the preview, as a composite has no plan of its own to name them
       (`spec_build._per_series_members`);
     - has a component whose bindings filter its facets or convert its values, so its plan
       passes `_states_more`.

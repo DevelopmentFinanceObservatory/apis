@@ -61,10 +61,10 @@ def region_bytes(region: RegionResult, *, limit: int | None = None) -> int:
     A plan keeps the groups and dates it reads after the region is stored (`PairPlan.held`,
     `PlanSeries.point_dates`, `PlanSeries.group_dates`), which this weight leaves out.
     Weighed before and after a region of one plan of 100 one-facet series is read under its
-    window and under every date, they add 43% where each series holds 65 dates (0.47 to
-    0.67 MB) and 156% where each holds one (0.08 to 0.20 MB). `group_dates` is 664 bytes a
-    series of that. A bulk plan keeps its coverage rows (`PairRows`), whose lookup adds about
-    140 bytes per variable and facet read: 2.8 KB over the 20 groups of 20,000 rows, on a
+    window and under every date, they add 43% where each series has 65 dates (0.47 to
+    0.67 MB) and 156% where each has one (0.08 to 0.20 MB). Of that, `group_dates` is 664
+    bytes a series. A bulk plan keeps its coverage rows (`PairRows`), whose lookup adds about
+    140 bytes per variable and facet read, or 2.8 KB over the 20 groups of 20,000 rows, on a
     region of 1.86 MB."""
     return heap_bytes(region, shared=_SHARED, limit=limit)
 

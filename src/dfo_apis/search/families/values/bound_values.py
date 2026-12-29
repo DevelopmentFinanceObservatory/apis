@@ -245,10 +245,10 @@ def shape_for_part(
 
 PUBLISHED_FACTS_ENTRIES = 64
 """How many dataset selections `_FamilyFacts` keeps per index, the most recently read. The
-fixture index needs 18, one per family: one dataset publishes each, so every selection is its
-family's own mapping and adds no row. A selection of part of a family adds one dict naming its
-rows, about 0.4 MB for 12,771 rows, the most any family there holds. At worst 64 of those take
-about 27 MB per index, and twice that while two releases are served."""
+fixture index needs 18, one per family. One dataset publishes each family, so every selection
+is its family's mapping and adds no row. A selection of part of a family adds one dict naming
+its rows, about 0.4 MB for 12,771 rows, the most any family there has. At worst 64 of those
+take about 27 MB per index, and twice that while two releases are served."""
 
 
 class _FamilyFacts:

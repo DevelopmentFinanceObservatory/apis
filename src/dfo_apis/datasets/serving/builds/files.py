@@ -539,11 +539,12 @@ def write_version_files(
     thread as soon as it is encoded, while the next is encoded. A file past the sink's one-request
     size also sends its full chunks while it is encoded. At most four sinks are open at once, one
     being encoded and three being sent, and each holds less than one upload chunk of 16 MiB
-    (`stores.artifacts.named`): under 64 MiB in all, and as much again for the request bodies. A
-    sink is freed when its send ends.
+    (`stores.artifacts.named`). That is under 64 MiB in all, and as much again for the request
+    bodies. A sink is freed when its send ends.
 
     A cancelled `progress` stops the write as soon as the file being encoded is done
-    (`MaterialisationCancelled`). It and a failure to encode drop that file and start no other.
+    (`MaterialisationCancelled`). A cancellation or a failure to encode drops that file and
+    starts no other.
     Every send that started ends before this returns or raises, and the files stored by a write
     that raises are orphans. Every failure is logged with its object name. The one raised is an
     `ObjectNameTaken` where there is one, since its caller then looks for a withdrawal, else the
@@ -594,8 +595,9 @@ def write_version_files(
 def _failure_to_raise(
     sends: Sequence[tuple[str, Future[None]]], stopped: Exception | None
 ) -> BaseException | None:
-    """The failure `write_version_files` raises, of its ended `sends`, by object name in file
-    order, and of `stopped`, what ended the encoding. Each failed send is logged."""
+    """The failure `write_version_files` raises, chosen from those of its ended `sends`, each an
+    object name and its future in file order, and `stopped`, what ended the encoding. Each
+    failed send is logged."""
     failures: list[BaseException] = [] if stopped is None else [stopped]
     for name, sent in sends:
         if (failed := sent.exception()) is not None:

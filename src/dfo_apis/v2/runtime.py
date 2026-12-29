@@ -311,8 +311,8 @@ class _GcsVersionFiles:
 
         assert isinstance(artifact_store, LiveArtifactStore)
         self._store = artifact_store
-        # One thread for each of the 40 of the shared pool the routes run on, so a request waits for
-        # one only while signatures of missing objects, which no request awaits, still run.
+        # One thread for each of the 40 threads of the shared pool the routes run on, so a request
+        # waits for one only while signatures of missing objects, which no request awaits, run.
         self._signers = ThreadPoolExecutor(
             max_workers=SIGNINGS_PER_INSTANCE, thread_name_prefix="v2-sign"
         )

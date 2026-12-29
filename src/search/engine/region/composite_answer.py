@@ -1012,9 +1012,10 @@ async def _with_plans_read(
     started: int,
     answer_read: PreviewRead | None = None,
 ) -> tuple[RegionResult, ComponentPlans]:
-    """`region`, a composite answer, marked `degraded` where a plan's resolve was lost and
-    timed for them from `started`, stating nothing of them yet, and its components' plans
-    (`with_composite_plans`), those taking the answer's plan previewing by `answer_read`."""
+    """`region`, a composite answer, and its components' plans (`with_composite_plans`). The
+    region states nothing of the plans yet. It is marked `degraded` where a plan's resolve was
+    lost, and its timings include the plans' time from `started`. A component taking the
+    answer's plan previews by `answer_read`."""
     relaunch = region.observations_relaunch
     assert isinstance(relaunch, CompositeRelaunch)
     with recording_degraded_reads() as lost:

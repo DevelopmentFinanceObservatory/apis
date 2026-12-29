@@ -107,8 +107,8 @@ def _signing_request() -> _GoogleAuthRequest:
 
     The connection pool under a `requests.Session` is thread-safe. The session's cookie jar is
     the state a response could change, so the session accepts no cookies. A call whose kept
-    connection turns out closed is sent once more at once, on another connection: signing the
-    same bytes twice has no effect. Every HTTP status is returned to the caller. It keeps up to
+    connection turns out closed is sent once more at once, on another connection, since signing
+    the same bytes twice has no effect. Every HTTP status is returned to the caller. It keeps up to
     `SIGNINGS_PER_INSTANCE` connections. A call past those opens one that is closed after it.
     """
     session = requests.Session()
