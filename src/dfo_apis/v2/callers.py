@@ -286,8 +286,8 @@ def _resolve(request: Request, site: Site, inputs: _Inputs) -> V2Caller:
                 if visitor := _verified_visitor(request):
                     return _visitor_caller(request, visitor, inputs)
             case Source.DATASETS_GRANT:
-                # A service that relays a request names the caller it relays for. The proof of
-                # that name is checked below, and the caller is charged in place of the service.
+                # A service that relays a request sends the caller it relays for. The proof of
+                # that caller is checked below, and the caller is charged in place of the service.
                 if request.headers.getlist(CALLER_PRINCIPAL_HEADER):
                     continue
                 principal = inputs.principal(request)
@@ -514,7 +514,7 @@ def admit_operation(
 
 def publishes(request: Request, caller: V2Caller, *, principals: Principals) -> bool:
     """Whether `caller` may use the first-party answer options: a first-party token, or a
-    service's own request with the `publish` grant. One it relays for a visitor may not."""
+    service's request for itself with the `publish` grant. One it relays for a visitor may not."""
     if caller.token:
         return caller.tier is Tier.FIRST_PARTY
     if caller.credential is not Credential.DATASETS_GRANT:
