@@ -8,10 +8,14 @@ converted figure is found too."""
 from __future__ import annotations
 
 from collections.abc import Collection
+from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
-from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+
+if TYPE_CHECKING:
+    # Search loads no database module when its own stores are off.
+    from dfo_apis.stores.database.withheld_rows import WithheldRows
 
 
 def shows_one(observations: SpecObservations | None, rows: Collection[WithheldRows]) -> bool:

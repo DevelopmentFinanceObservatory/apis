@@ -43,7 +43,7 @@ from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 from dfo_apis.search.models.outcomes import CandidateSet, NoData
 from dfo_apis.search.models.parts.departure import Departure
@@ -86,7 +86,6 @@ from dfo_apis.search.render.parts.candidates import candidate_differences, candi
 from dfo_apis.search.render.parts.departures import departure_tokens
 from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_apis.search.render.tokens import sentence_from_plan
-from dfo_apis.stores.database.withheld_rows import WithheldRows
 from search.engine.assemble import with_sentence
 from search.engine.envelope import iter_response_specs
 from search.engine.events import (
@@ -110,6 +109,10 @@ from search.engine.withheld_fields import (
 )
 from search.engine.withheld_options import MENU_EVENTS, Content, OptionAxis, Picks, states_figures
 from search.engine.withheld_previews import shows_one
+
+if TYPE_CHECKING:
+    # Search loads no database module when its own stores are off.
+    from dfo_apis.stores.database.withheld_rows import WithheldRows
 
 _MESSAGES: Final[Mapping[ObservationsOmissionReason, str]] = {
     OBSERVATIONS_WITHDRAWN: (

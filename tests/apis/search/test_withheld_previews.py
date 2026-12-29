@@ -46,8 +46,8 @@ def _preview() -> SpecObservations:
     [
         ({}, True),
         ({"stat_var": "OTHER"}, False),
-        ({"nodes": {_KENYA}}, True),
-        ({"nodes": {_KENYA, "country/DEU"}}, False),
+        ({"nodes": (_KENYA,)}, True),
+        ({"nodes": (_KENYA, "country/DEU")}, False),
         ({"first_period": "2021", "last_period": "2021"}, True),
         ({"first_period": "2021-03", "last_period": "2021-03"}, True),
         ({"first_period": "2022"}, False),
