@@ -398,6 +398,13 @@ Take the names in `standing_versions` one by one, the bare `cv_...` ones first, 
    rows "$NAME" > "$INCIDENT/rows-$NAME.txt"; grep country/KEN "$INCIDENT/rows-$NAME.txt" | grep ,2021,
    ```
 
+   If the reply is `version_expired`, there are no rows to read. Read what its dataset covers instead. The `dataset` of its `datasets_takedown_overlap` or `datasets_takedown_other_version` line is the id:
+
+   ```sh
+   api /v2/datasets/spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b
+   ```
+
+   In `definition`, `family` and `shape` say what it measures, `roles` which places, and `window` which years. A role that is missing covers every place, and a `window` of `all` or `latest` can cover any year. If the definition leaves out the wrong figure, accept the version in step 7. If it can include the figure, take the version down, since a rebuild would publish its rows again. If the reply is `service_unavailable`, repeat.
 3. If it has the wrong figure, take it down. That includes the figure rounded, in another unit or currency, or inside a total.
 4. If it does not, write down its name and your reason, and accept it in step 8.
 
