@@ -71,6 +71,7 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
 from search.engine.response_cache_keys import is_storable
+from search.engine.withheld_previews import named_variables
 
 CACHE_ENTRIES = 256
 """Entries one instance keeps. A described part with option coverage is tens of kilobytes of
@@ -88,7 +89,8 @@ class DescribedPart:
     the lost reads fill, None when one may touch more of the part. `definition` is the identity
     version 2 public definition an edit of the dataset applies to, `None` for a spec1
     definition the importer reads (`identity_entry.base_definition`). `identity` is the stored
-    identity as the engine reads it (`identity_entry.describe_entry`)."""
+    identity as the engine reads it (`identity_entry.describe_entry`). `compared` is the variables
+    its answer reads a preview for (`AnswerProfile.compared_variables`)."""
 
     dataset_id: str
     resolution: Resolution
@@ -98,6 +100,7 @@ class DescribedPart:
     definition: Mapping[str, Any] | None
     identity: BaseIdentity
     cut_menus: frozenset[Menu] | None = None
+    compared: tuple[str, ...] = ()
 
     @property
     def part(self) -> Part:
@@ -133,7 +136,7 @@ class NotDescribed(Exception):
         self.cause = cause
 
 
-type _Key = tuple[str, str, str, str, bool, bool]
+type _Key = tuple[str, str, str, str, tuple[str, ...], bool, bool]
 
 _SERVING_FLAGS = ((True, True), (True, False), (False, True), (False, False))
 """The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first."""
@@ -158,12 +161,13 @@ class DescribedParts:
         coverage: bool,
         answer: bool = False,
         menus: bool = True,
+        compared: tuple[str, ...] = (),
     ) -> DescribedPart | None:
-        """The kept part for the ask under `stamp` and the release content key `release`: the
-        fullest entry that has all the ask reads. An entry read for an answer without coverage
+        """The kept part for the ask under `stamp`, the release content key `release` and the
+        variables `compared`: the fullest entry that has all the ask reads. An entry read for an answer without coverage
         lacks the unit and method menus (`describe_resolution`), so it serves no other ask with
         `menus`."""
-        key = (stamp, release, stored.spec_id, stored.identity_digest)
+        key = (stamp, release, stored.spec_id, stored.identity_digest, compared)
         with self._lock:
             for flags in _SERVING_FLAGS:
                 if (
@@ -187,6 +191,7 @@ class DescribedParts:
             release,
             stored.spec_id,
             stored.identity_digest,
+            described.compared,
             described.coverage,
             described.answer,
         )
@@ -245,9 +250,17 @@ async def described_part(
         named.put_stored(stored)
     stamp = deps.generation.stamp().key
     release = served_content_key()
+    named_wrong = deps.withdrawn_datasets
+    compared = () if named_wrong is None else named_variables(named_wrong.rows())
     if not skip_cache:
         kept = parts.lookup(
-            stamp, stored, release=release, coverage=coverage, answer=answer, menus=menus
+            stamp,
+            stored,
+            release=release,
+            coverage=coverage,
+            answer=answer,
+            menus=menus,
+            compared=compared,
         )
         if kept is not None:
             return kept
@@ -261,6 +274,7 @@ async def described_part(
             context=deps,
             option_coverage=coverage,
             answer=answer,
+            compared=compared,
             budget=budget,
         )
     except (NotDescribable, IdentityError, EngineInputError) as exc:
@@ -275,6 +289,7 @@ async def described_part(
         definition=definition,
         identity=identity,
         cut_menus=_cut_menus(resolution) if cut else None,
+        compared=compared,
     )
     if not skip_cache:
         parts.keep(stamp, stored, described, release=release)

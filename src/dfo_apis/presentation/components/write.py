@@ -26,7 +26,7 @@ from dfo_apis.datasets.admission.retention_admission import spend_keep_units
 from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.presentation.components.withdraw import release_withdrawal, withdraw_component
 from dfo_apis.presentation.store import v2_components
-from dfo_apis.presentation.store.ids import mint_v2_component_id
+from dfo_apis.presentation.store.ids import SHARE_ID_PATTERN, mint_v2_component_id
 from dfo_apis.presentation.store.v2_component_reads import StoredComponent, stored_component
 from dfo_apis.presentation.store.v2_components import Owner, Row, SubjectInactive
 from dfo_apis.stores.artifacts.named import NamedCopies
@@ -897,8 +897,9 @@ def _apply_edit(tx: Transaction, intent: _Intent, current: Row | None) -> int:
             """
             INSERT INTO presentation.v2_component
                 (id, kind, owner_kind, owner, address_key, published, listed, current_revision,
-                 state_seq, source_dataset, source_version, drawn_on, drawn_since, fallback, history, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, COALESCE(%s, now()))
+                 state_seq, source_dataset, source_version, drawn_on, drawn_since, fallback, history, created_at,
+                 share_code)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, COALESCE(%s, now()), %s)
             """,
             (
                 component_id,
@@ -917,6 +918,7 @@ def _apply_edit(tx: Transaction, intent: _Intent, current: Row | None) -> int:
                 _json_or_null(edit.fallback),
                 json.dumps(history),
                 edit.legacy.created_at if edit.legacy else None,
+                _share_code(tx, edit) if edit.editing_state["kind"] == "page" else None,
             ),
         )
     else:
@@ -933,6 +935,17 @@ def _apply_edit(tx: Transaction, intent: _Intent, current: Row | None) -> int:
             by="v1",
         )
     return revision
+
+
+def _share_code(tx: Transaction, edit: Edit) -> str:
+    """The id of the v1 share a page is made from, or a new code for any other page."""
+    if (
+        edit.legacy is not None
+        and edit.legacy.kind == "share"
+        and SHARE_ID_PATTERN.fullmatch(edit.legacy.old_id)
+    ):
+        return edit.legacy.old_id
+    return v2_components.mint_share_code(tx)
 
 
 def _drawing(

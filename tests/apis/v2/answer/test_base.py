@@ -17,11 +17,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.contract import document
+from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.stores.database.definition_rows import DefinitionRow
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_apis.v2.answer import base as base_module
+from dfo_apis.v2.answer.described import PARTS
 from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.answer.projection import Projected
 from dfo_apis.v2.edits import edited_definition
@@ -154,7 +157,9 @@ def test_a_total_of_every_donor_says_how_the_answers_own_edit_lists_each(
 
 
 def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig: Rig):
-    """The describe is kept from before the takedown, and the answer follows the set."""
+    """The describe is kept from before the takedown, and the answer follows the set. A part kept
+    before a row of its variable was named can lack the preview it is compared by, so it is
+    described again."""
     dataset_id = GERMANY_TO_GUATEMALA.spec_id
     app = _app(rig, Definitions(), Ledger())
     before = asyncio.run(call(app, _base(dataset_id))).json()
@@ -167,6 +172,19 @@ def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig:
     codes = [{w["code"] for w in body["parts"][0].get("warnings", [])} for body in (before, after)]
     assert ["observations_withdrawn" in found for found in codes] == [False, True]
     assert after["parts"][0]["dataset"] == before["parts"][0]["dataset"]
+
+    (kept,) = PARTS._entries.values()
+    assert isinstance(kept.part, DefinitePart)
+    rows = frozenset(
+        WithheldRows(version_id="cv_other", stat_var=member.ref.ref.removeprefix("dcid:"))
+        for member in kept.part.spec.resolved.members
+    )
+    deps = replace(deps, withdrawn_datasets=Withdrawn(rows=rows))
+    rig.cell.set(deps, request_scope=nullcontext)
+    named = asyncio.run(call(app, _base(dataset_id))).json()
+    assert rig.describes == [False, False]
+    # The preview it now reads fails in this world, so nothing says what its figures are.
+    assert "withdrawal_check_failed" in {w["code"] for w in named["parts"][0]["warnings"]}
 
 
 def test_with_identity_version_2_off_route_4_answers_a_base_alone(
@@ -488,7 +506,7 @@ def test_a_describe_past_the_hard_deadline_ends_the_base_answer_there(
     built = short_budget(monkeypatch, soft=0.2, hard=0.5)
     budgets: list[object] = []
 
-    async def slow(definition, *, context, option_coverage=False, answer=False, budget=None):
+    async def slow(definition, *, budget=None, **_asked):
         budgets.append(budget)
         await asyncio.sleep(30)
         raise AssertionError("the describe outlived its deadline")

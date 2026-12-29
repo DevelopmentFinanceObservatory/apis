@@ -384,7 +384,8 @@ async def read_composite_preview_and_plans(
     the components' plans settle, as `read_composite_plans` states them, from one resolve per
     component under `preview_semaphore`. A component whose read is lost resolves its plan
     with no preview, under `plans_semaphore` (`_component_plan`), logged under the
-    component's spec_id (`_log_plans`)."""
+    component's spec_id (`_log_plans`). One whose read crossed the deadline has no time left
+    for that, so the answer lacks its runs."""
     groups = cast("Mapping[EntityRoleKey, EntityGroup] | None", resolved.entity_groups)
     previewing = [item for item in served if item.preview_years]
     stated, resolving = await _stated_plans(previewing, resolved, None)

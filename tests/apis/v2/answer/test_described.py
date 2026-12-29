@@ -68,7 +68,10 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
     monkeypatch.setattr(described, "index_decides_membership", lambda _identity: False)
     monkeypatch.setattr(described, "describe_resolution", describe)
     monkeypatch.setattr(described, "_cut", lambda _resolution: False)
-    deps = SimpleNamespace(generation=SimpleNamespace(stamp=lambda: SimpleNamespace(key="s1")))
+    deps = SimpleNamespace(
+        generation=SimpleNamespace(stamp=lambda: SimpleNamespace(key="s1")),
+        withdrawn_datasets=None,
+    )
     parts = _Parts()
 
     part = asyncio.run(
@@ -138,7 +141,7 @@ def test_a_kept_part_serves_an_ask_for_no_more_than_it_has(
     """A part described for a route 4 answer without coverage lacks the unit and method menus.
     `kept` is the coverage and answer flags, and `asked` those and `menus`."""
     stored = cast(Any, SimpleNamespace(spec_id="ds1", identity_digest="d1"))
-    part = cast(Any, SimpleNamespace(cut=False, coverage=kept[0], answer=kept[1]))
+    part = cast(Any, SimpleNamespace(cut=False, coverage=kept[0], answer=kept[1], compared=()))
     parts = described.DescribedParts()
     stamp = FakeGeneration(token="t").stamp().key
     parts.keep(stamp, stored, part, release="r")

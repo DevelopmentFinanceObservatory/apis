@@ -112,7 +112,12 @@ from search.engine.withheld_fields import (
     without_others,
 )
 from search.engine.withheld_options import MENU_EVENTS, Content, OptionAxis, Picks, states_figures
-from search.engine.withheld_previews import could_show_one, read_failed, shows_one
+from search.engine.withheld_previews import (
+    could_show_one,
+    named_variables,
+    read_failed,
+    shows_one,
+)
 
 if TYPE_CHECKING:
     # Search loads no database module when its own stores are off.
@@ -600,6 +605,21 @@ def _unchecked_refusal(part: NoDataPart) -> Withheld[Part]:
     return Withheld(shown, {}, frozenset({0}))
 
 
+def uncompared(parts: Sequence[Part], rows: Rows, compared: Sequence[str]) -> Previews:
+    """The previews missing from `parts`, answers that read one for the variables `compared` alone
+    where they leave the unshown out (`AnswerProfile.compared_variables`). There are some only where
+    `rows` has a variable named since."""
+    if set(named_variables(rows)) <= set(compared):
+        return _NO_PREVIEWS
+    return {
+        part.spec.spec_id: None
+        for part in parts
+        if isinstance(part, DefinitePart)
+        and part.spec.resolved.observations is None
+        and could_show_one(part.spec.resolved, rows)
+    }
+
+
 def withhold(
     response: ResolveResponse,
     withdrawn: frozenset[str] | None,
@@ -979,6 +999,7 @@ __all__ = [
     "log_failure",
     "off_the_loop",
     "states_figures",
+    "uncompared",
     "withheld_observations",
     "withhold",
     "withhold_options",
