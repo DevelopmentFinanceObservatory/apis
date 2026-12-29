@@ -597,12 +597,13 @@ def profile_breadth(profile: FacetProfile, *, coverage: CoverageIndex) -> Series
     ranking joins, counted when the join forms and once per set. A role-bearing variable's
     union comes from `coverage`'s provider and recipient pairs
     (`CoverageIndex.union_series_count`), a subject-only variable's from the places each
-    facet was read at (`FacetProfile.places_by_facet`)."""
+    facet was read at (`FacetProfile.places_by_facet`). The union is a `partial`, so a heap
+    walk that skips functions still counts the profile it keeps."""
+    return SeriesCounts(counts=profile.breadth, union_of=partial(_union_places, profile, coverage))
 
-    def union_of(facet_ids: frozenset[str]) -> int:
-        if profile.stat_var in coverage.role_names:
-            return coverage.union_series_count(variable=profile.stat_var, facet_ids=facet_ids)
-        places = profile.places_by_facet
-        return len(frozenset().union(*(places.get(f, frozenset()) for f in facet_ids)))
 
-    return SeriesCounts(counts=profile.breadth, union_of=union_of)
+def _union_places(profile: FacetProfile, coverage: CoverageIndex, facet_ids: frozenset[str]) -> int:
+    if profile.stat_var in coverage.role_names:
+        return coverage.union_series_count(variable=profile.stat_var, facet_ids=facet_ids)
+    places = profile.places_by_facet
+    return len(frozenset().union(*(places.get(f, frozenset()) for f in facet_ids)))

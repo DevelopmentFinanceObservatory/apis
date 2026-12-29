@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values import measure_families
 from dfo_apis.search.families.values.measure_election import (
     shape_query,
 )
@@ -127,12 +128,13 @@ def test_partition_for_values_distinguishes_none_from_a_value_in_both_directions
     "role_keys", [(), ("origin",), ("destination",), ("origin", "destination")]
 )
 def test_a_crs_shape_reads_every_crs_row_of_its_measure_siblings(
-    population_type, measured_property, role_keys
+    monkeypatch, population_type, measured_property, role_keys
 ):
     """Each sibling five-tuple elects its rows apart, and every CRS shape still reads the
     CRS rows of all four siblings whole, whatever places the query binds, and no DAC1 row
     the same five-tuples carry: CRS flows, net and gross, grant equivalents and
-    commitments."""
+    commitments. The rows come in index order, and each distinct five-tuple and role
+    declaration among them is tested once."""
     index = get_index()
     shape = ShapeDraft(
         shape_id="crs",
@@ -153,11 +155,25 @@ def test_a_crs_shape_reads_every_crs_row_of_its_measure_siblings(
 
     partitions = measure_family_partitions(shape, index, get_measure_index().axes, query)
 
-    assert len(partitions) == 4
-    assert {dcid for partition in partitions for dcid in partition.members} == {
+    expected = [
         row.dcid
         for row in index.statvars
         if _CRS in row.datasets
         and row.measured_property in ("amount", "grantEquivalent")
         and row.measurement_denominator is None
-    }
+    ]
+    assert len(partitions) == 4
+    assert {dcid for partition in partitions for dcid in partition.members} == set(expected)
+
+    tested = []
+    holds_fields = measure_families._holds_fields
+
+    def counted(facts, held):
+        tested.append((facts.read_five_tuple(), facts.row.observation_properties))
+        return holds_fields(facts, held)
+
+    monkeypatch.setattr(measure_families, "_holds_fields", counted)
+    rows = measure_families._measure_family_rows(shape, index, get_measure_index().axes, query)
+    assert [row.dcid for row in rows] == expected
+    assert tested
+    assert len(tested) == len(set(tested))

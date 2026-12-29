@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -37,6 +39,11 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.materialise.facets.facet_profile import (
+    FacetProfile,
+    FacetProfileCache,
+    profile_breadth,
+)
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import core
 from search.engine.core import ResolveRecord, resolve_events
@@ -645,23 +652,55 @@ def test_a_region_is_weighed_by_everything_it_holds_beside_its_wire_part():
     assert memo.stats()["oversized"] == 1
 
 
+def _profile_cache() -> FacetProfileCache:
+    return FacetProfileCache(
+        graph=FakeMintGraphReader(),
+        availability=FakeSdmxClient(),
+        executor=ThreadPoolExecutor(max_workers=1),
+        reads=ThreadPoolExecutor(max_workers=1),
+        generation=FakeGeneration(token="g1"),
+        flight_timeout_s=5.0,
+        maxsize=1,
+        max_bytes=1,
+    )
+
+
 @pytest.mark.parametrize(
     "shared",
     [
         pytest.param(get_index, id="code_index"),
         pytest.param(get_measure_index, id="measure_index"),
         pytest.param(lambda: empty_coverage_snapshot().index, id="coverage_index"),
+        pytest.param(_profile_cache, id="facet_profile_cache"),
     ],
 )
-def test_a_region_reaching_a_process_wide_index_is_weighed_by_its_own_heap(shared):
-    """A role-bearing region reaches the coverage index through its served filter, and the
-    process holds each index whether or not the memo keeps the region, so the weight
-    leaves it out."""
+def test_a_region_reaching_a_process_wide_object_is_weighed_by_its_own_heap(shared):
+    """A role-bearing region reaches the coverage index through its served filter, and a
+    region at one place the facet profile cache through its probes' pending breadth. The
+    process holds each whether or not the memo keeps the region, so the weight leaves it
+    out."""
 
     def holding(obj: object) -> RegionResult:
         return dataclasses.replace(_region_of("a"), observation_entities={"x": [obj]})
 
     assert region_bytes(holding(shared())) == region_bytes(holding(None))
+
+
+def test_a_region_is_weighed_with_the_facet_profile_its_election_read():
+    """The profile cache evicts, so a region can be the last holder of a profile whose
+    breadth broke a tie."""
+    places = frozenset(f"country/{i:04d}" for i in range(2_000))
+    profile = FacetProfile(
+        stat_var="Count_Person",
+        candidates=(),
+        breadth={"f": len(places)},
+        default=(),
+        places_by_facet={"f": places},
+    )
+    breadth = profile_breadth(profile, coverage=empty_coverage_snapshot().index)
+    region = dataclasses.replace(_region_of("a"), observation_entities={"x": [breadth]})
+
+    assert region_bytes(region) > sum(map(sys.getsizeof, places))
 
 
 def test_weighing_stops_once_past_the_limit():
