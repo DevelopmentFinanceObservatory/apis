@@ -26,8 +26,8 @@ no event loop. Its per-pair fan-out uses `ThreadPoolExecutor`.
 
 from __future__ import annotations
 
-import itertools
 import logging
+import math
 import threading
 import time
 from collections.abc import Generator, Iterable, Mapping, Sequence
@@ -199,31 +199,6 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
-
-
-def _standard_pairs(
-    sv_dcids: list[str], entity_dcids: Sequence[str]
-) -> list[tuple[str, tuple[tuple[str, str], ...]]]:
-    """Build the per-pair input required by materialise's single-facet request design."""
-    return [(sv, (("observationAbout", entity),)) for sv in sv_dcids for entity in entity_dcids]
-
-
-def _role_bearing_pairs(
-    sv_dcids: list[str], obs_entities: Mapping[str, Sequence[str]]
-) -> list[tuple[str, tuple[tuple[str, str], ...]]]:
-    """Build the `StatVar`-by-role-tuple product.
-
-    Incomplete role tuples produce no pairs.
-    """
-    role_names = list(obs_entities.keys())
-    role_dcid_lists = [list(obs_entities[role]) for role in role_names]
-    if not role_names or any(not dcids for dcids in role_dcid_lists):
-        return []
-    return [
-        (sv, tuple(zip(role_names, combo, strict=True)))
-        for sv in sv_dcids
-        for combo in itertools.product(*role_dcid_lists)
-    ]
 
 
 def _elected_requires_conversion(
@@ -507,7 +482,7 @@ def _role_bearing_bulk_dispatch(
     plan: ReadPlan | None,
     sv_dcids: list[str],
     obs_entities: Mapping[str, Sequence[str]],
-    pairs: list[tuple[str, tuple[tuple[str, str], ...]]],
+    bound_pairs: int,
     *,
     sdmx: EngineSdmxClient | None,
     graph: EngineGraphClient,
@@ -550,10 +525,10 @@ def _role_bearing_bulk_dispatch(
             "(stat_var, entity) pairs exceeds the %d-pair ceiling",
             sv_dcids,
             obs_entities,
-            len(pairs),
+            bound_pairs,
             observation_settings().obs_preview_max_pairs,
         )
-        return _preview_too_large(len(pairs))
+        return _preview_too_large(bound_pairs)
     assert isinstance(plan, BulkPlan) and sdmx is not None  # `readable`
     unit = _bulk_unit(
         plan,
@@ -2289,12 +2264,9 @@ def _read_observations(
     if plan is not None:
         requested = set(sv_dcids)
         sv_dcids = [sv for sv in plan.members if sv in requested]
-    pairs = (
-        _role_bearing_pairs(sv_dcids, obs_entities)
-        if role_bearing
-        else _standard_pairs(sv_dcids, obs_entities.get("observationAbout", ()))
-    )
-    if not pairs:
+    bound = obs_entities.values() if role_bearing else [obs_entities["observationAbout"]]
+    bound_pairs = len(sv_dcids) * math.prod(len(dcids) for dcids in bound)
+    if not bound_pairs:
         return (
             omitted_observations(
                 OBSERVATIONS_NOTHING_TO_PROBE,
@@ -2317,7 +2289,7 @@ def _read_observations(
                 narrowed.served_years.years, dispatched=0, empty=0
             ), None
     mode = _preview_mode(
-        narrowed, sv_dcids, role_bearing=role_bearing, scope=scope, bound_pairs=len(pairs)
+        narrowed, sv_dcids, role_bearing=role_bearing, scope=scope, bound_pairs=bound_pairs
     )
     left_out = party_totals if role_bearing else None
     if mode is PreviewMode.SCOPE_BULK:
@@ -2343,7 +2315,7 @@ def _read_observations(
             plan,
             sv_dcids,
             obs_entities,
-            pairs,
+            bound_pairs,
             sdmx=sdmx,
             graph=graph,
             materialise_graph=materialise_graph,
