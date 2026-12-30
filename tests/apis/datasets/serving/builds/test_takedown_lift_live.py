@@ -286,8 +286,12 @@ def test_a_named_id_is_freed_alone_and_moves_to_the_history(store, close, lift, 
     assert _sql("SELECT 1 FROM datasets.withdrawal_purge WHERE version_id = %s", named) == []
 
 
-@pytest.mark.parametrize("path", ["v2", "api"])
-@pytest.mark.parametrize("issued", [True, False], ids=["issued", "freed"])
+# A lift that names a v1 version issues it again at once, so that path has no freed case.
+@pytest.mark.parametrize(
+    ("path", "issued"),
+    [("v2", True), ("v2", False), ("api", True)],
+    ids=["v2-issued", "v2-freed", "api-issued"],
+)
 def test_a_second_takedown_closes_and_blocks_as_the_first_did(
     store, close, lift, family, path, issued
 ):
@@ -307,8 +311,6 @@ def test_a_second_takedown_closes_and_blocks_as_the_first_did(
     lift(family.dataset, "--reissue", named, "--apply")
     if issued and path == "v2":
         assert _end(store, *ids) == ids - {f"{family.dataset}@{_OLD}"}
-    if not issued and path == "api":
-        pytest.skip("a lift that names a v1 version issues it again at once")
 
     for dry_run in (True, False):
         status, lines = close(named, dry_run=dry_run, rows=())

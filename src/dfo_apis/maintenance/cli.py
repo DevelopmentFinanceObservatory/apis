@@ -56,13 +56,13 @@ version, as one with a mistyped id. A repeat can leave them out. Those it
 gives are added to the ones in force, and with `--again` they replace them (`replaces_rows`). A
 repeat finishes what an earlier run left, and closes what has a row and is public since. After a
 lift it only looks: it names the versions with the rows that were published before the lift, and
-those of its own that are public again or free (`not_closed`), and exits 4 while there are any.
+those it closed that are public again or free (`not_closed`), and exits 4 while there are any.
 
 A version that expired is compared when a share or a chart still shows it, since they can have its
 values. When what they show cannot be read, the run compares the others and exits 1.
 
 `--serving` is the full commit the apis service names in `x-dfo-commit`. The command exits 1 before
-it opens a store, in a dry run too, when that is not the commit of its own image, unless
+it opens a store, in a dry run too, when that is not the commit of its image, unless
 `--accept-other-image` is given. A withdrawn v2 version has its `hold` rows ended, its dataset marked
 stale and a tombstone, a zero-byte object marked `dfo-withdrawn`, over every file in both buckets. A
 version of version 1 is revoked, and its files stay, since another version can have the same ones:
@@ -70,7 +70,7 @@ version of version 1 is revoked, and its files stay, since another version can h
 name the same one, and the run that writes the withdrawal refuses one with no version row, one that
 is withdrawn, and one made from `VERSION`.
 
-`--source-corrected` states that the source no longer has the figures: no dataset is blocked, and
+`--source-corrected` states that the source has dropped the numbers: no dataset is blocked, and
 only a build that began before the takedown is refused for the rows. What the run closed beside
 `VERSION`, but for a version with the same rows, can be built again at once. A version that a lift
 freed or a build issued again is refused unless `--again` is given, which closes it and blocks its

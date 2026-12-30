@@ -296,7 +296,7 @@ SHARE_IDS_PER_LINE = 1_000
 
 @dataclass(frozen=True)
 class SharesReport:
-    """`fields` for the takedown's own line, whether the shares were `read`, whether some are
+    """`fields` for the takedown's line, whether the shares were `read`, whether some are
     `owed` a person's decision, and what the last line says of them as `done` and `not_done`."""
 
     fields: Mapping[str, object]
@@ -321,7 +321,7 @@ _SHARES_UNREAD = "the shares that show these versions could not be read, so none
 
 @dataclass(frozen=True)
 class CardsReport:
-    """`fields` for the takedown's own line, and how many v1 cards are left, `None` when they
+    """`fields` for the takedown's line, and how many v1 cards are left, `None` when they
     could not be read."""
 
     fields: Mapping[str, object]
@@ -358,7 +358,7 @@ def report_old_cards(
 ) -> CardsReport:
     """Name the v1 cards that draw on the versions in `reached` and are not withdrawn, on
     `datasets_takedown_old_cards` lines. One on a v1 version no map row names has no v2 component
-    to withdraw, and its own read refuses a revoked version, so `old_cards_closed` counts it."""
+    to withdraw, and its read refuses a revoked version, so `old_cards_closed` counts it."""
     v2: set[VersionReference] = {each for each in reached if isinstance(each, str)}
     try:
         with store.transaction() as tx:
@@ -383,7 +383,7 @@ def report_api_files(
 ) -> tuple[dict[str, object], bool]:
     """Name the stored objects of the v1 `pairs`, which a takedown revokes and leaves in place, on
     `datasets_takedown_files_left` lines, those that a version still served links too apart.
-    Return `fields` for the takedown's own line and whether the objects were read."""
+    Return `fields` for the takedown's line and whether the objects were read."""
     try:
         with store.transaction() as tx:
             found = withdrawals.api_objects(tx, pairs)

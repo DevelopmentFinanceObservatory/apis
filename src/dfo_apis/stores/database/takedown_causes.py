@@ -57,8 +57,8 @@ class Build(NamedTuple):
 class IdState(NamedTuple):
     """The `state` of an id that a takedown closes, and whether a build `reissued` it once.
     `corrected` says that only this
-    takedown closed a freed id, and that it freed the id itself, because the source no longer had the
-    figures (`dataset_blocks.SOURCE_CORRECTED`)."""
+    takedown closed a freed id, and that it freed the id itself, because the source has dropped the
+    numbers (`dataset_blocks.SOURCE_CORRECTED`)."""
 
     state: State
     reissued: bool
@@ -148,7 +148,7 @@ def free_unnamed(tx: Transaction, roots: Collection[str], *, freed_by: str, reas
     none that stands: every id `made_from` one closed, and each v2 version that the run closed because
     it has a withdrawn source row (`v2_versions.ROWS_PREFIX`). One of those with equal rows to the
     root's, or whose rows no digest tells, stays closed, since a build that gives it again gives the
-    withdrawn figures. A root is blocked under its `cv_`, or for a v1 version under its dataset."""
+    withdrawn numbers. A root is blocked under its `cv_`, or for a v1 version under its dataset."""
     tx.execute(
         "UPDATE datasets.takedown_cause c SET freed_at = clock_timestamp(), freed_by = %s, "
         "free_reason = %s WHERE c.freed_at IS NULL AND c.root = ANY(%s) "

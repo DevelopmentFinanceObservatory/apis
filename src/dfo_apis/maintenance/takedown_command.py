@@ -1,7 +1,7 @@
 """`admin takedown` and `admin lift-block`: withdraw wrong source rows with every stored version that
-holds one, and let their dataset build again (`datasets.serving.builds.takedown`).
+has one, and let their dataset build again (`datasets.serving.builds.takedown`).
 
-A takedown names a version that shows the figures and, in `--rows`, the source rows behind them. It
+A takedown names a version that shows the numbers and, in `--rows`, the source rows behind them. It
 closes that version first, then searches the stored versions for the rows, and closes those it finds
 once the operator has given their count in `--matches`. An operator reads what the search found on
 `datasets_takedown_match` lines, with the shares that show it, before that.
@@ -231,7 +231,7 @@ def _figures_fields(figures: FiguresWithheld) -> dict[str, object]:
 
 def rows_left(tx: Transaction, lifted: Collection[DatasetBlock]) -> dict[str, dict[str, object]]:
     """The named rows that no build may read once the blocks `lifted` have ended, by the version
-    they are named for: its `rows`, and `blocked`, the datasets whose own block for that version
+    they are named for: its `rows`, and `blocked`, the datasets whose block for that version
     stands."""
     left: dict[str, dict[str, object]] = {}
     ended = {(each.dataset_id, each.version_id) for each in lifted}
@@ -266,7 +266,7 @@ def lift_block_command(
     whose block refuses it. `rows_still_withheld` has the source rows withdrawn with a
     version of these blocks and that another block of it keeps in force (`rows_left`).
     `figures_withheld_by` names every dataset of the same content that keeps
-    Search from showing the figures, listed by the operator or not, with what each waits for
+    Search from showing the numbers, listed by the operator or not, with what each waits for
     (`v2_versions.WithheldUntil`), `figures_of_other_sources` those of them whose block is for
     another source, and `figures_not_told` the ids whose content could not be worked
     out. The failure line of a dataset with nothing to lift has these too, so the command can be
@@ -509,7 +509,7 @@ def takedown_command(
     time_limit: int = int(TAKEDOWN_TIME_LIMIT.total_seconds()),
 ) -> int:
     """Withdraw `version`, a `cv_` or a v1 `DATASET@VERSION`, with all that is made from it, put the
-    source `rows` behind its figures in force, and withdraw every stored version that holds one
+    source `rows` behind its numbers in force, and withdraw every stored version that has one
     (`takedown.take_down`, `matching_versions.find_matches`, `takedown.withdraw_matches`).
 
     The first run for a version needs `rows`, and is refused when one of them matches no row of the

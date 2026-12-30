@@ -2,7 +2,7 @@
 
 A build compares the rows it read with the withdrawn ones (`frames.withheld`). `find_matches` makes
 the same comparison over what is stored, so a takedown reaches the row whatever dataset, year or
-unit it is stored under. It reads the versions that have rows of their own:
+unit it is stored under. It reads the versions stored with rows:
 
 - a v2 version with no inputs, and one whose input has no row any more
 - a v1 version that groups or cuts no other, and one whose base has no record
@@ -11,7 +11,7 @@ A sum hides the rows it was made from, so one whose input or base is gone is `un
 match. An expired version is read when public content still shows it.
 
 What is made from one of those is found by its record (`serving.builds.takedown`). A version is
-read when the record names a variable of the rows, or does not say which variables it has.
+read when the record lists a variable of the rows, or does not say which variables it has.
 
 A version whose rows cannot be read proves nothing. It is `unread`, for an operator to settle. Any
 other error of the bucket or the database is raised, since the search would not be whole.
@@ -210,7 +210,7 @@ _NAMED_VARIABLES = "'$.resolved_stat_vars[*].ref'"
 
 def _may_have(trace: str, profile: str) -> str:
     """SQL for whether a version with the JSON `trace` and `profile` can have a row for one of a
-    list of variables, its one parameter: the trace names one, or it does not name every variable
+    list of variables, its one parameter: the trace has one, or it does not list every variable
     of the rows (`BaseVersion.variables`)."""
     return (
         f"(COALESCE({profile} ->> 'stat_vars_within_trace', '') <> 'true' "
@@ -221,7 +221,7 @@ def _may_have(trace: str, profile: str) -> str:
 
 
 def _forms(rows: Collection[WithheldRows]) -> list[str]:
-    """The two forms a record names each variable in, with the prefix and without."""
+    """The two forms a record can give each variable in, with the prefix and without."""
     return [
         form for each in sorted({row.stat_var for row in rows}) for form in (each, f"dcid:{each}")
     ]

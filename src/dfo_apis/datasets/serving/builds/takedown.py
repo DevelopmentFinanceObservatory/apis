@@ -4,18 +4,18 @@ proving that the objects of a withdrawn version are tombstones (`recover`).
 
 A withdrawal is of source rows: a variable, and optionally places, periods and a source
 (`withheld_rows`). The version an operator names, the root, is one that shows them. While its block
-stands, every build refuses a source row that matches (`frames.withheld`), whatever dataset asks.
+stands, every build refuses a source row that matches (`frames.withheld`), for whatever dataset.
 
 The takedown closes versions in two transactions, `take_down` and `withdraw_matches`, and
 overwrites their files after each. The caller searches the stored versions between the two
-(`versions.storage.matching_versions`), which takes minutes and holds no lock. The figure an
+(`versions.storage.matching_versions`), which takes minutes and runs without a lock. The figure an
 operator reported is closed before that. The rows are in force from then on, so nothing that is
-published while the search runs holds one, and the search is whole. A run that ends between the two
+published while the search runs has one, and the search is whole. A run that ends between the two
 is finished by the same command.
 
 1. Each transaction takes the retention lock exclusive (`v2_versions.lock_retention`), which every
    transaction that commits a fact assuming a version is available takes shared: a publication, a
-   name registration, a pinned map row. While it waits for the lock or holds it, all of them wait.
+   name registration, a pinned map row. While it waits for the lock or has it, all of them wait.
    So the whole transaction, every lock wait and statement together, has `TAKEDOWN_TIME_LIMIT`
    unless the operator gives another. Past it the run fails with `TakedownLockTimeout`, writing
    nothing, and a rerun goes on. Under the lock it reads what is made from the versions named
@@ -34,13 +34,13 @@ is finished by the same command.
    version row, no withdrawal, and not to be made from the root, since each would send `next` to a
    `404` or a `410`. A repeat has to name the same one. The transaction also writes the v1
    revocation of each v1 pair, marks stale every dataset whose `latest_version` it withdrew, takes
-   the figures out of the stored facts, ends every live `hold` row of a version with no `kept_at`,
+   the numbers out of the stored facts, ends every live `hold` row of a version with no `kept_at`,
    and fails every live file job with the `410` a build of it fails with. `latest_version` stays, so
    route 8 builds a stale dataset again.
 
    The first transaction puts the rows in force and blocks the dataset of the root
    (`dataset_blocks.set_blocks`). The rows count while that block stands, so `lift_block` ends both.
-   Another dataset gets no block: its builds are refused by the rows they read, and one that reads
+   Another dataset is not blocked: its builds are refused by the rows they read, and one that reads
    none of them publishes. With `source_corrected` the block is written lifted, and refuses only a
    build that began reading before it.
 
@@ -212,7 +212,7 @@ class Takedown:
     this run closed and `already` those closed before, `revoked` and `already_revoked` the same of
     the v1 pairs, and `stale` the datasets it marked stale. `blocks` has each block of the root as it
     stands after the run, and `blocked` those of their datasets that one blocks under any of its ids. `searches` says whether the rows are in force for this run, so that its
-    caller is to close the stored versions that hold one (`withdraw_matches`). It is false for a
+    caller is to close the stored versions that have one (`withdraw_matches`). It is false for a
     repeat after a lift, which finishes the files alone.
 
     `tombstoned` are the tombstones written as `tier:name`, `soft_deleted` the pinned objects one
@@ -288,7 +288,7 @@ class _Closure:
 def _closure(tx: Transaction, named: Iterable[VersionReference]) -> _Closure:
     """`named` with all that is made from one of them: the v2 versions that have one among their
     inputs at any depth, the v1 groupings and cuts, and what the version map binds to any of these.
-    An analysis of `/api` has no closing of its own. Its reads withhold it by what it was computed
+    An analysis of `/api` is not closed separately. Its reads withhold it by what it was computed
     from (`ops_proofs.withdrawn_frame`)."""
     named = set(named)
     versions = {each for each in named if isinstance(each, str)}
@@ -444,7 +444,7 @@ def planned_takedown(
     source_corrected: bool = False,
     again: bool = False,
 ) -> Takedown:
-    """What `take_down` would close now. It takes no lock and writes nothing, so a version derived
+    """What `take_down` would close now. It does not lock or write anything, so a version derived
     afterwards is not in it.
 
     Raises:
@@ -520,7 +520,7 @@ def take_down(
     its `rows` in force, block its dataset, and tombstone the v2 files in `buckets`, as the module
     docstring describes. The rows given before stay, unless `again` or the first takedown of the
     version gives others. `source_corrected` says that the
-    source no longer has the withdrawn figures, so the block is written lifted and refuses only the
+    source has dropped the withdrawn numbers, so the block is written lifted and refuses only the
     builds that began before it. `again` takes down a version that was freed or issued again since
     an earlier takedown. `time_limit` bounds the withdrawing transaction as a whole.
 
