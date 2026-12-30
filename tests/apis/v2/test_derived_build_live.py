@@ -1544,13 +1544,16 @@ def _age(dataset_id: str, age: str) -> None:
         age,
         dataset_id,
     )
-    _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,check,tried_at}', "
-        "to_jsonb(now() - %s::interval)) "
-        "WHERE dataset_id = %s AND facts #> '{build,check,tried_at}' IS NOT NULL",
-        age,
-        dataset_id,
-    )
+    for tried_at in ("{build,check,tried_at}", "{build,cautions_tried,tried_at}"):
+        _sql(
+            "UPDATE datasets.v2_version SET facts = jsonb_set(facts, %s::text[], "
+            "to_jsonb(now() - %s::interval)) "
+            "WHERE dataset_id = %s AND facts #> %s::text[] IS NOT NULL",
+            tried_at,
+            age,
+            dataset_id,
+            tried_at,
+        )
 
 
 def _build_due(rig, dataset_id: str, *, served: str) -> None:
@@ -1565,6 +1568,14 @@ def _build_due(rig, dataset_id: str, *, served: str) -> None:
     )
     final = _deliver(rig, job_id)
     assert final.status == "succeeded", final.problem
+
+
+def _expire(version_id: str) -> None:
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        version_id,
+    )
 
 
 def _facts_of(version_id: str) -> dict:
@@ -2143,7 +2154,9 @@ def test_a_check_cut_short_is_tried_three_times_then_each_day_until_one_settles_
         slow.setattr(counted_twice, "CHECK_BUDGET_S", 0.0)
         version = _build(rig, derived).json()["id"]
         for tries in (1, 2):
-            assert _facts_of(version)["build"]["check"]["tries"] == tries
+            check = _facts_of(version)["build"]["check"]
+            # The first build wrote the row, whose `built_at` is the time of its try.
+            assert (check["tries"], "tried_at" in check) == (tries, tries > 1)
             assert not _stale(rig, derived)
             _age(derived, "20 minutes")
             assert _stale(rig, derived)
@@ -2256,6 +2269,41 @@ def test_a_stored_calculation_with_a_certain_fault_is_served_and_gets_its_cautio
         "WHERE dataset = %s AND kind = 'build' ORDER BY created_at",
         faulty,
     )[1:] == [(f"rebuild:{stored}", None)]
+
+
+def test_a_calculation_over_one_that_gains_a_certain_fault_answers_and_gains_the_caution(
+    rig, monkeypatch
+):
+    """Both were stored under earlier rules, and the input, which adds the years of a debt, is
+    checked first. A build of the next version would be refused for it."""
+    base = _of_series(rig, monkeypatch, _DEBT)
+    every_year = {**_SUM, "by": ["recipient"], "period": "all"}
+    faulty = _stored_before_the_rule(
+        rig, monkeypatch, {"inputs": {"aid": base}, "steps": [every_year]}
+    )
+    over = _derived(rig, {"inputs": {"sum": faulty}, "steps": [_rank("sum")]})
+    with monkeypatch.context() as before:
+        before.setattr(derived_build, "certain_fault", lambda *_, **__: None)
+        assert _build(rig, over).status_code == 201
+    under, ranking = _latest(rig, faulty), _latest(rig, over)
+    for version in (under, ranking):
+        _sql(
+            "UPDATE datasets.v2_version SET facts = (facts - 'warnings') #- '{build,check}' "
+            "#- '{build,findings}' #- '{build,input_cautions}' WHERE id = %s",
+            version,
+        )
+    _build_due(rig, faulty, served=under)
+    assert _stale(rig, over)
+
+    _build_due(rig, over, served=ranking)
+
+    [caution] = [
+        each for each in _facts_of(ranking)["warnings"] if each["code"] == "amounts_overlap"
+    ]
+    assert caution["params"]["cause"] == "stock_added_over_years"
+    assert not _stale(rig, over)
+    served = _build(rig, over)
+    assert (served.status_code, served.json()["id"]) == (200, ranking)
 
 
 def _refused_head(rig, monkeypatch: pytest.MonkeyPatch, *, fixed: bool = False) -> tuple[str, str]:
@@ -2632,6 +2680,7 @@ def test_a_refused_next_version_is_answered_without_a_build_until_what_it_reads_
         ("rules", 0),
         ("build_rules", 0),
         ("declared", "other"),
+        ("input_cautions", {refusal["inputs"]["aid"]: "other"}),
     ):
         for document, builds_due in ((refusal, []), ({**refusal, member: value}, ["latest"])):
             _sql(
@@ -2641,7 +2690,7 @@ def test_a_refused_next_version_is_answered_without_a_build_until_what_it_reads_
             )
             due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty])
             assert [mode for _dataset, mode in due] == builds_due, member
-    assert len(emitted) == 5
+    assert len(emitted) == 6
     assert _build(rig, faulty).status_code == 422
     assert _builds_of(faulty) == builds + 1
 
@@ -3002,8 +3051,9 @@ def test_a_check_of_a_stored_version_ends_in_a_record_and_leaves_the_version_ser
         else:
             _deliver(rig, check)
 
-    # The record, and no other change of the version or its dataset.
+    # The two records, and no other change of the version or its dataset.
     after = _facts_of(stored)
+    assert after["build"].pop("cautions_tried", {}).get("tries", 0) == (kind is not None)
     record, cautions = after["build"].pop("check"), after.pop("warnings", [])
     findings = after["build"].pop("findings", [])
     expected = {"rules": SHARED_AMOUNTS_RULES}
@@ -6891,35 +6941,184 @@ def test_a_dataset_of_nothing_but_wrong_figures_is_refused(rig):
     assert _sql("SELECT 1 FROM datasets.v2_version") == []
 
 
-def test_a_stored_version_gains_the_caution_of_figures_that_differ_and_keeps_its_rows(
-    rig, monkeypatch
-):
-    """A dataset, and a ranking stored over it."""
+def _three_rankings(rig) -> tuple[str, list[tuple[str, str]]]:
+    """A dataset of figures of 2016, and three rankings with the version of each, the first over the
+    dataset and each other over the one before."""
     values = {"country/KEN": 9.0, "country/GHA": 5.0}
-    base = _countries(rig, values, _MANUFACTURING)
-    stored = _build(rig, base).json()
-    derived = _derived(rig, {"inputs": {"made": base}, "steps": [_rank("made")]})
-    ranking = _build(rig, derived).json()
-    for facts in (stored, ranking):
-        assert "figures_differ_from_source" not in str(facts.get("warnings"))
+    base = below = _countries(rig, values, _MANUFACTURING)
+    rankings = []
+    for name in ("top", "again", "once_more"):
+        below = _derived(rig, {"inputs": {"made": below}, "steps": [_rank("made", name)]})
+        built = _build(rig, below)
+        assert built.status_code == 201, built.text
+        assert "figures_differ_from_source" not in str(built.json().get("warnings"))
+        rankings.append((below, built.json()["id"]))
+    return base, rankings
+
+
+def _restate(rig, monkeypatch: pytest.MonkeyPatch, base: str) -> None:
+    """Build `base` again, to the same version, once a figure of it is listed as differing."""
+    before = _latest(rig, base)
     listed = {"caution": {_MANUFACTURING: {"country/GHA": frozenset({2015, 2016})}}}
     monkeypatch.setattr(wrong_figures, "known_wrong", lambda treatment: listed.get(treatment, {}))
-    _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
-
+    _sql(_STALE_MARK, base)
     again = _build(rig, base)
+    assert (again.status_code, again.json()["id"]) == (201, before), again.text
 
-    ranked = _build(rig, derived)
-    for built, before in ((again, stored), (ranked, ranking)):
-        assert built.is_success and built.json()["id"] == before["id"], built.text
-        assert not schema_errors("VersionFacts", built.json())
-        [caution] = [
-            each
-            for each in built.json()["warnings"]
-            if each["code"] == "figures_differ_from_source"
-        ]
+
+def _states_the_difference(rig, dataset: str, version: str) -> bool:
+    shown = rig.client.get(f"/v2/datasets/{dataset}/versions/{version}").json()
+    assert "build" not in shown
+    assert not schema_errors("VersionFacts", shown)
+    stated = [
+        each for each in shown.get("warnings", []) if each["code"] == "figures_differ_from_source"
+    ]
+    for caution in stated:
         [place] = caution["params"]["places"]
         assert (place["id"], place["years"]) == ("country/GHA", [2016])
         assert "(2016)" in caution["detail"]
+    return len(stated) == 1
+
+
+def test_one_request_for_the_top_of_three_calculations_states_them_all_again(rig, monkeypatch):
+    base, rankings = _three_rankings(rig)
+    _restate(rig, monkeypatch, base)
+    assert all(_stale(rig, dataset) for dataset, _ in rankings)
+    top, version = rankings[-1]
+
+    _build_due(rig, top, served=version)
+
+    assert _states_the_difference(rig, base, _latest(rig, base))
+    for dataset, before in rankings:
+        assert _states_the_difference(rig, dataset, before)
+        assert not _stale(rig, dataset)
+        served = _build(rig, dataset)
+        assert (served.status_code, served.json()["id"]) == (200, before)
+        assert _pending(dataset) == []
+    assert _sql(
+        "SELECT dataset, request_identity->>'mode' FROM datasets.operation WHERE kind = 'build' "
+        "AND starts_with(request_identity->>'mode', 'rebuild:') ORDER BY created_at DESC"
+    ) == [(dataset, f"rebuild:{before}") for dataset, before in rankings]
+
+
+@pytest.mark.parametrize("refused", [False, True], ids=["given-again", "refused-until-lifted"])
+def test_a_cited_calculation_that_no_one_asks_for_is_stated_again_with_those_under_it(
+    rig, monkeypatch, refused
+):
+    """The top of three. An operator's block can refuse the rebuild until it is lifted."""
+    base, rankings = _three_rankings(rig)
+    top, version = rankings[-1]
+    _sql(
+        "UPDATE datasets.v2_version SET cited_at = now(), expires_at = NULL WHERE id = %s", version
+    )
+    assert upkeep.pinned_checks_due(rig.store) == []
+    _restate(rig, monkeypatch, base)
+    tasks = FakeTaskClient()
+
+    def rebuild() -> str:
+        assert upkeep.pinned_checks_due(rig.store) == [(top, f"rebuild:{version}")]
+        assert upkeep.enqueue_pinned_checks(
+            rig.store, jobs=rig.runtime.job_store, task_client=tasks
+        ) == (1, 0)
+        [job_id] = _pending(top)
+        if refused:
+            _sql(
+                "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+                "VALUES (%s, %s, 'version_withdrawn', 'test')",
+                top,
+                "cv_" + "e" * 32,
+            )
+        return _deliver(rig, job_id).status
+
+    if refused:
+        assert rebuild() == "failed"
+        _sql("DELETE FROM datasets.dataset_block WHERE dataset_id = %s", top)
+        assert not _states_the_difference(rig, top, version)
+        assert upkeep.pinned_checks_due(rig.store) == []
+        _age(top, "20 minutes")
+        refused = False
+    assert rebuild() == "succeeded"
+
+    assert all(_states_the_difference(rig, *each) for each in rankings)
+    assert upkeep.pinned_checks_due(rig.store) == []
+    assert not any(_stale(rig, dataset) for dataset, _ in rankings)
+
+
+def _computing(monkeypatch: pytest.MonkeyPatch, *, failing: str | None = None) -> list[str]:
+    """The datasets that a derived build computes from now on. That of `failing` cannot read the
+    graph."""
+    computed: list[str] = []
+    build = v2_jobs.build_derived
+
+    def recorded(**kwargs):
+        computed.append(kwargs["job"].dataset)
+        if kwargs["job"].dataset == failing:
+            raise GraphReadError("the graph answered 503")
+        return build(**kwargs)
+
+    monkeypatch.setattr(v2_jobs, "build_derived", recorded)
+    return computed
+
+
+def test_the_calculations_over_one_that_cannot_be_stated_again_compute_nothing_and_wait(
+    rig, monkeypatch
+):
+    base, rankings = _three_rankings(rig)
+    _restate(rig, monkeypatch, base)
+    lowest = rankings[0][0]
+    top, version = rankings[-1]
+
+    with monkeypatch.context() as stuck:
+        computed = _computing(stuck, failing=lowest)
+        for tries in (1, 2):
+            _build_due(rig, top, served=version)
+
+            assert computed == [lowest] * tries
+            for dataset, before in rankings:
+                assert _facts_of(before)["build"]["cautions_tried"]["tries"] == tries
+                assert not _stale(rig, dataset)
+                _age(dataset, "20 minutes")
+                assert _stale(rig, dataset)
+
+    _build_due(rig, top, served=version)
+
+    for dataset, before in rankings:
+        assert _states_the_difference(rig, dataset, before)
+        assert "cautions_tried" not in _facts_of(before)["build"]
+        assert not _stale(rig, dataset)
+
+
+@pytest.mark.parametrize(
+    "cause", [None, "expired", "lost-file", "earlier-rules", "earlier-check", "named-row", "sound"]
+)
+def test_a_rebuild_computes_unless_one_under_it_is_stuck_and_it_has_nothing_to_state(
+    rig, monkeypatch, cause
+):
+    base, [(lowest, _), (derived, stored), _] = _three_rankings(rig)
+    if cause != "sound":
+        _restate(rig, monkeypatch, base)
+    before = _files_of(stored)
+    match cause:
+        case "expired":
+            _expire(stored)
+        case "lost-file":
+            (rig.files.objects.root / before["csv"]["object"]).unlink()
+        case "earlier-rules":
+            _sql(_EARLIER_RULES, stored)
+        case "earlier-check":
+            _sql(
+                "UPDATE datasets.v2_version SET facts = facts #- '{build,check}' WHERE id = %s",
+                stored,
+            )
+        case "named-row":
+            monkeypatch.setattr(v2_jobs, "named_row", lambda *_, **__: (object(), None))
+    computed = _computing(monkeypatch, failing=lowest)
+
+    job = _deliver(rig, _queued(rig, derived, "ops", mode=f"rebuild:{stored}").id)
+
+    assert (derived in computed) is (cause is not None)
+    assert (job.status, job.result_version) == ("succeeded", stored), job.problem
+    assert (_files_of(stored)["csv"] != before["csv"]) is (cause in ("expired", "lost-file"))
 
 
 def _change_base_year(listed: dict) -> None:

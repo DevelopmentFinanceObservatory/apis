@@ -9,7 +9,7 @@ import shlex
 from collections import Counter
 from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from itertools import batched
 from pathlib import Path
@@ -19,7 +19,6 @@ from dfo_spec_kit import identity
 from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
 from dfo_apis.datasets.execution.build_rule import V2_BUILD_RULE
@@ -45,8 +44,9 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 )
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
-    check_due,
+    VersionReads,
     judge,
+    restating_reason,
 )
 from dfo_apis.datasets.serving.builds.takedown import (
     API_VERSION,
@@ -937,35 +937,40 @@ PINNED_CHECKS_BATCH = 100
 
 
 def pinned_checks_due(store: DatasetStore) -> list[tuple[str, str]]:
-    """The dataset of each calculated version that a card, a share or a citation keeps and whose
-    amounts are to be checked again (`staleness.check_due`), with the mode of the rebuild that checks
-    it, at most `PINNED_CHECKS_BATCH`, the longest unchecked first. The rebuild gives the version
-    again under its id and moves no head. A dataset a block refuses has none due, by id alone."""
+    """The dataset of each calculated version that a card, a share or a citation keeps and that is
+    to be stated again (`staleness.restating_reason`), with the mode of the rebuild that does so, at
+    most `PINNED_CHECKS_BATCH`, the longest untried first. One whose rebuild failed waits, and takes
+    no place meanwhile. The rebuild gives the version again under its id and moves no head. A
+    dataset a block refuses has none due, by id alone. Every kept calculation is judged, a batch at
+    a time."""
     due: list[tuple[str, str]] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
-        for ids in batched(
-            v2_versions.kept_checks(tx, rules=SHARED_AMOUNTS_RULES),
-            PINNED_CHECKS_BATCH,
-        ):
-            versions = v2_versions.get_versions(tx, ids)
-            blocked = refused_among(tx, {each.dataset_id for each in versions.values()})
-            for version_id in ids:
-                version = versions.get(version_id)
-                if version is None or version.dataset_id in blocked:
-                    continue
-                dataset = v2_versions.get_dataset(tx, version.dataset_id)
-                if dataset is not None and check_due(dataset, version, now=now):
-                    due.append((version.dataset_id, rebuild_mode(version_id)))
-                    if len(due) == PINNED_CHECKS_BATCH:
-                        return due
-    return due
+        for ids in batched(v2_versions.kept_calculations(tx), PINNED_CHECKS_BATCH):
+            due += _to_state_again(tx, ids, now=now)
+            if len(due) >= PINNED_CHECKS_BATCH:
+                break
+    return due[:PINNED_CHECKS_BATCH]
+
+
+def _to_state_again(tx: Transaction, ids: Sequence[str], *, now: datetime) -> list[tuple[str, str]]:
+    """Those of `pinned_checks_due` among the versions `ids`, whose rows are let go on return."""
+    versions = VersionReads(tx, statements=True)
+    kept = versions.many(ids)
+    blocked = refused_among(tx, {each.dataset_id for each in kept})
+    versions.read_heads({each.dataset_id for each in versions.under(kept) if each.inputs})
+    return [
+        (each.dataset_id, rebuild_mode(each.version_id))
+        for each in kept
+        if each.dataset_id not in blocked
+        and restating_reason(each, versions=versions, now=now) is not None
+    ]
 
 
 def enqueue_pinned_checks(
     store: DatasetStore, *, jobs: LiveJobStore, task_client: TaskClient
 ) -> tuple[int, int]:
-    """Queue the checks of `pinned_checks_due` as `enqueue_live_refresh` queues builds. A caller
+    """Queue the rebuilds of `pinned_checks_due` as `enqueue_live_refresh` queues builds. A caller
     runs it after the builds of the live datasets, which take the free places of the backlog first."""
     return enqueue_live_refresh(
         pinned_checks_due(store),
@@ -986,7 +991,9 @@ def enqueue_live_refresh(
 ) -> tuple[int, int]:
     """Join or enqueue the background build of each dataset `due`, in its mode. Stop when the
     background backlog is full, which counts as a failure unless `full_fails` is off. Return how many
-    builds were joined or enqueued, and how many failures there were."""
+    builds were joined or enqueued, and how many failures there were. A build that ran out of memory
+    lately answers for the next one (`LiveJobStore.create_or_join`) and is in neither count, as
+    none is queued."""
     builds = failed = 0
     for index, (dataset_id, mode) in enumerate(due):
         try:
@@ -1008,6 +1015,8 @@ def enqueue_live_refresh(
                 left=len(due) - index,
             )
             return builds, failed + full_fails
+        if job.state == "failed":
+            continue
         builds += 1
         started = dispatch_job_if_due(job, job_store=jobs, task_client=task_client)
         if started.state == "pending" and started.dispatched_at is None:

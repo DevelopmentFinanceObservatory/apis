@@ -439,8 +439,10 @@ async def _engine_answer(
 ) -> tuple[Projected, list[int]]:
     """Return the edited answer and the indices of skipped edits after projection,
     putting every id the projection mints into `named`. The run fills `record`, the request's
-    `resolve` line (`_Run`), and marks the projection on it. The run and the readings share
-    `budget`. The readings stop at its soft deadline and both end at its hard one.
+    `resolve` line (`_Run`), and marks the projection on it. The line's request counts and
+    processor time cover the edited run and the readings too (`ResolveRecord.measuring`). The
+    run and the readings share `budget`. The readings stop at its soft deadline and both end at
+    its hard one.
     `on_interpretation` gets the engine's reading, and any Studio offer before it, while the
     run goes on (`resolve_async`). The projection starts only before the hard deadline and is
     awaited at most as long as it (`_by_deadline`). The graph reads its edit checks make run
@@ -466,6 +468,7 @@ async def _engine_answer(
         )
 
     with (
+        record.measuring(),
         spending(spend),
         # A question body posts no base: the engine reads one from the words.
         answering(replace(V2, unread_base_warned=isinstance(request.input, ParsedInput))),
@@ -497,11 +500,9 @@ async def _engine_answer(
                 raise spend.refusal
             if deps.withdrawn_datasets is not None:
                 withdrawn = await deps.withdrawn_datasets.current()
+                rows = deps.withdrawn_datasets.rows()
                 expanded = await off_the_loop(
-                    functools.partial(
-                        withheld, expanded, withdrawn, rows=deps.withdrawn_datasets.rows()
-                    ),
-                    withdrawn,
+                    functools.partial(withheld, expanded, withdrawn, rows=rows), withdrawn, rows
                 )
     record.mark("engine")
     # The edit checks read the graph, so their reads keep the request deadline.

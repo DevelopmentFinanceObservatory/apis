@@ -321,6 +321,7 @@ def test_a_cloud_run_website_is_also_sent_the_token_in_the_header_cloud_run_chec
         httpx.Response(401, json={"known": False}),
         httpx.Response(302, headers={"Location": "https://elsewhere.test"}),
         httpx.Response(200, text="<html>"),
+        httpx.Response(200, text="[" * 10_000),
         httpx.Response(200, json=[]),
         httpx.Response(200, json={"known": "false"}),
         httpx.Response(200, json={"known": True, "key_id": "k"}),
@@ -471,3 +472,4 @@ def test_neither_a_key_nor_its_hash_is_logged(caplog) -> None:
     assert caplog.records
     for secret in (SITE_KEY, key_hash(SITE_KEY)):
         assert secret not in caplog.text
+    assert SECRET not in repr(verifier)
