@@ -31,7 +31,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     SERIES_WITHOUT_DATA,
     YEARS_WITHOUT_DATA,
 )
-from dfo_apis.datasets.serving.builds.repeated_cautions import beside_own, lacks_codes
+from dfo_apis.datasets.serving.builds.repeated_cautions import lacks_codes
 from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.shared_amounts import AMOUNTS_OVERLAP
 from dfo_apis.stores.database.stored_facts import LABELS_UNREAD, Caution, FindingFacts
@@ -96,7 +96,6 @@ def passed_on(
     *,
     lines: Mapping[str, Lines],
     cautions: Mapping[str, Sequence[Caution]],
-    own: Sequence[Caution],
     steps_of: Callable[[str], Sequence[Mapping[str, Any]]],
     sides: Sides,
     several: Mapping[str, Collection[str]],
@@ -104,9 +103,10 @@ def passed_on(
     years: Mapping[str, Collection[int]],
 ) -> list[Caution]:
     """The `cautions` of each input of the canonical `definition` that hold for the rows it reads,
-    each sentence once, with `inputs`, the names of the inputs that have it. `lines` are those of each input,
-    `own` the cautions of the calculation itself, which none here repeats, and `steps_of` gives
-    the steps of an input that is a calculation, and none for any other. `sides` words the inputs,
+    each sentence once, with `inputs`, the names of the inputs that have it. One can say what a
+    caution of the calculation itself does, which publication leaves out
+    (`repeated_cautions.beside_own`). `lines` are those of each input, and `steps_of` gives the steps
+    of an input that is a calculation, and none for any other. `sides` words the inputs,
     `several` are the party columns each has several members of, and `at_level` gives those of some
     places that sit at a level of place. `years` are those read of each input (`years_read`), every
     year for one whose rows do not tell the years they come from."""
@@ -150,14 +150,13 @@ def passed_on(
             entry, names, detail=detail, noun=noun, sides=sides, stated=stated, paired=paired
         )
         merged.setdefault((key, text), (entry, finding, []))[-1].extend(names)
-    passed = [
+    return [
         Caution(
             {**entry, "detail": text, "inputs": sorted(set(names))},
             finding.model_copy(update={"passed_on": True}),
         )
         for (_, text), (entry, finding, names) in merged.items()
     ]
-    return beside_own(passed, own)
 
 
 def _of_years(caution: Warned, years: Collection[int]) -> Warned | None:

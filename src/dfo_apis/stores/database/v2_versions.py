@@ -1950,9 +1950,10 @@ a holder may have stored the version's id."""
 
 def kept_calculations(tx: Transaction) -> list[str]:
     """The ids of the calculations that something kept is fixed to, by a live `hold` row or a
-    citation. Those whose last rebuild that failed, or whose build where none did, is oldest come
-    first. A withdrawn or expired one is left out. What lies under one can ask for it to be stated
-    again, so the caller judges each (`staleness.restating_reason`)."""
+    citation. Those whose last try (`stored_facts.CheckFacts`, `TriedFacts`), or whose build where
+    there was none, is oldest come first. A withdrawn or expired one is left out. What lies under
+    one can ask for it to be stated again, so the caller judges each
+    (`staleness.restating_reason`)."""
     tried_at = ", ".join(
         f"(v.facts #>> '{{{BUILD},{record},tried_at}}')::timestamptz"
         for record in ("check", "cautions_tried")

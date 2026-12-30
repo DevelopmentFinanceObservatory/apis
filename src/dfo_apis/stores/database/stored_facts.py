@@ -79,7 +79,9 @@ class CheckFacts(_Member):
     """How the check that no value counts an amount twice ended (`amounts_check.AmountsCheck`).
     `rules` is the version of the rules it was made under. `tries` is how many builds left it open
     for a cause that a later one may not meet, 0 where the last one settled it. `tried_under` and
-    `tried_at` are the rules and the time of the last try that failed."""
+    `tried_at` are the rules and the time of the last try that failed, or that gave the stored version
+    again and left the check open. Neither is stated of a build that wrote the row, whose time is
+    its `built_at`."""
 
     rules: int
     tries: int = 0
@@ -89,10 +91,12 @@ class CheckFacts(_Member):
 
 class TriedFacts(_Member):
     """How many rebuilds of a calculation in a row did not state the cautions of its inputs, and
-    when the last one ended (`amounts_check`)."""
+    when the last one ended (`amounts_check`). `input_lost` says that it failed since an expired
+    input came back as another version or an input has no row."""
 
     tries: int = 0
     tried_at: datetime | None = None
+    input_lost: bool = False
 
 
 type Kind = Literal["amount", "ratio", "position"]

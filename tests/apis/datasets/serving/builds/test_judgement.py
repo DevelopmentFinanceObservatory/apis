@@ -251,14 +251,21 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
 
 @pytest.mark.parametrize(
     ("kind", "due"),
-    [("fresh", False), ("input-restated", True), ("left-open", True), ("under-restated", True)],
+    [
+        ("fresh", False),
+        ("input-restated", True),
+        ("left-open", True),
+        ("left-open-by-its-build", True),
+        ("under-restated", True),
+    ],
 )
 def test_a_version_that_is_not_the_latest_is_stated_again_by_the_same_rule(monkeypatch, kind, due):
     """As an input that a calculation is fixed to, and as one that a card, a share or a citation
     keeps. The input of one `under-restated` is a calculation that is due itself."""
     dataset, version = _stored(kind)
-    if kind == "left-open":
-        failed = AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=1, tried_at=_READ)
+    if kind.startswith("left-open"):
+        at = _READ if kind == "left-open" else None
+        failed = AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=1, tried_at=at)
         build = BuildFacts(check=failed.stated, input_cautions={})
         version = replace(version, facts=facts_of(build=build))
     dataset = replace(dataset, latest_version=_TAKEN_DOWN)
@@ -294,8 +301,11 @@ def test_a_version_that_is_not_the_latest_is_stated_again_by_the_same_rule(monke
     assert kept == ([(_DATASET, f"rebuild:{_LATEST}")] if due else [])
     # The batch, each level of inputs and the datasets, each in one read.
     assert sorted(reads) == ["heads", *["versions"] * len(rows)]
-    monkeypatch.setattr(v2_versions, "get_versions", versions)
-    assert v2_jobs._check_due(cast(Any, None), version, now=_NOW) is due
+    reads.clear()
+    # The light rows again, a level of the inputs of the calculation at a time.
+    fixed_to = v2_jobs._checks_due([_LATEST, _OF_INPUT], store=cast(Any, _Store()))
+    assert (_LATEST in fixed_to) is due
+    assert reads == ["versions"] * (2 if kind == "under-restated" else 1)
 
 
 @pytest.mark.parametrize("free", [0, 1])

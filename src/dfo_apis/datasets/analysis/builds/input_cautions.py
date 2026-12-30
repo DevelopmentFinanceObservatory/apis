@@ -75,7 +75,8 @@ def follows_open(
 ) -> bool:
     """Whether an input that `definition` follows is a calculation whose check a later build may
     settle, which would also settle the cautions it passes on. A version that an input is fixed to
-    is settled by a rebuild of its own, after which the calculation is stated again."""
+    is settled by a rebuild of its own, after which the calculation is stated again where the
+    cautions of that version changed."""
     return any(
         isinstance(value, str)
         and AmountsCheck.of(inputs.version(versions[name].version_id).facts).tries > 0
@@ -93,8 +94,9 @@ def cautions_passed_on(
     sides: Sides,
     years: Mapping[str, frozenset[int]],
 ) -> list[Caution]:
-    """The cautions of `versions`, the inputs of `definition`, that a version of it states
-    beside its `own` (`passed_on.passed_on`). `years` are those it reads of each version."""
+    """The cautions of `versions`, the inputs of `definition`, that hold for a version of it
+    (`passed_on.passed_on`), without those that its own checks cover. `own` are the cautions of the
+    version itself, and `years` those it reads of each input."""
     rows = {name: source.version(version.version_id) for name, version in versions.items()}
 
     def steps_of(name: str) -> Sequence[Mapping[str, Any]]:
@@ -111,7 +113,6 @@ def cautions_passed_on(
             ]
             for name, row in rows.items()
         },
-        own=own,
         steps_of=steps_of,
         sides=sides,
         at_level=source.at_level,

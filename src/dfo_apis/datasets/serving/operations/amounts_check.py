@@ -16,13 +16,17 @@ The cautions of its inputs: a calculation repeats them, and an input can state o
 (`stored_facts.BuildFacts.input_cautions`), and is to be stated again once an input states others
 (`inputs_restated`). An input whose row is gone is left out of the comparison. Only a build that
 states the cautions, its own checks finished, writes the digests. `cautions_tried` is how many
-rebuilds in a row did not, and when the last one ended.
+rebuilds in a row did not, and when the last one ended. One that computed nothing, since the version
+had nothing of its own to state, counts too while a version under it is still to be stated again
+(`publication.finish_as_stored`).
 
 A version is stated again by a rebuild under its own `cv_`, which changes nothing else of it. One
 that gives the version again publishes both records with it. Any other end is written by
 `record_unmade_check`, in the transaction that ends the job (`jobs`). It counts a try of the
 cautions whatever the cause, since an operator can lift a refusal, so no caution of an input is
-given up. The check, where it was to be made again, ends by the cause:
+given up. No one lifts the loss of an input that expired and came back as another version, or that
+has no row, so after such a failure (`TriedFacts.input_lost`) the cautions are not tried again until
+each input can be read. The check, where it was to be made again, ends by the cause:
 
 - A failure that a retry can clear counts a try. The version keeps the `rules` it was checked
   under, with `tried_under` and `tried_at` for the rules and the time of the try.
@@ -90,8 +94,8 @@ def stored_fault(cause: str) -> Caution:
 @dataclass(frozen=True, slots=True)
 class AmountsCheck:
     """The check that a version's facts state, or the `rules` 0 of one that states none. `tries` are
-    those under today's rules, and `tried_at` is when the last one failed, `None` where a build that
-    gave the version left the check open."""
+    those under today's rules, and `tried_at` is when the last one ended, `None` where that is the
+    build that wrote the row."""
 
     rules: int = 0
     tries: int = 0
@@ -162,9 +166,19 @@ def inputs_restated(version: Version, inputs: Collection[Version]) -> bool:
     )
 
 
-def tried_again(tried: TriedFacts, *, at: datetime) -> TriedFacts:
-    """The record of the cautions after one more rebuild that ended `at` a time without them."""
-    return TriedFacts(tries=min(tried.tries + 1, MOST_TRIES), tried_at=at)
+_INPUT_LOST = frozenset({"version_expired", "version_unknown"})
+"""The codes of the problems of a rebuild one of whose inputs is lost."""
+
+
+def tried_again(
+    tried: TriedFacts, *, at: datetime, began: datetime | None = None, input_lost: bool = False
+) -> TriedFacts:
+    """The record of the cautions after one more rebuild that ended `at` a time without them, since an
+    input is lost or not (`input_lost`). It stays as it is where another try ended since this one
+    `began`: tries that ran at the same time count as one."""
+    if began is not None and tried.tried_at is not None and tried.tried_at >= began:
+        return tried
+    return TriedFacts(tries=min(tried.tries + 1, MOST_TRIES), tried_at=at, input_lost=input_lost)
 
 
 def record_unmade_check(
@@ -187,8 +201,9 @@ def record_unmade_check(
         return
     now = v2_versions.database_now(tx)
     statement, check = Statement.of(row.facts), AmountsCheck.of(row.facts)
-    if statement.cautions_tried.tried_at is None or statement.cautions_tried.tried_at < began:
-        statement = replace(statement, cautions_tried=tried_again(statement.cautions_tried, at=now))
+    lost = problem is not None and problem.get("code") in _INPUT_LOST
+    tried = tried_again(statement.cautions_tried, at=now, began=began, input_lost=lost)
+    statement = replace(statement, cautions_tried=tried)
     if checked_before(row) or check.tries:
         if not retryable:
             statement = _given_up(statement, problem)

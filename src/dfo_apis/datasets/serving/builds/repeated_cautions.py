@@ -1,13 +1,15 @@
 """Which cautions of its inputs a calculation repeats beside its own (`beside_own`).
 
-A build asks this of the cautions it passes on, and publication asks it again where a stored version
-keeps its own cautions and takes those that a later build of the same rows passed on.
+A build gives publication every caution that its inputs pass on. Publication alone leaves out the
+repeated ones, by the calculation's own cautions that the row keeps, which are those of the stored
+version where the build left its check open (`publication._settled_with`).
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 from dfo_apis.datasets.serving.builds.facts import CODES_WITHOUT_DATA
@@ -17,7 +19,18 @@ from dfo_apis.datasets.wire.warnings import (
     REPORTERS_COMBINED,
     REPORTERS_SUMMED,
 )
-from dfo_apis.stores.database.stored_facts import Caution, FindingKind
+from dfo_apis.stores.database.stored_facts import Caution, FindingKind, Statement
+
+
+def without_repeats(facts: Mapping[str, object]) -> Mapping[str, object]:
+    """The `facts` of a build, without the cautions it passes on that say what one of its own does."""
+    statement = Statement.of(facts)
+    own = [each for each in statement.cautions if not each.finding.passed_on]
+    passed_on = [each for each in statement.cautions if each.finding.passed_on]
+    kept = beside_own(passed_on, own)
+    if len(kept) == len(passed_on):
+        return facts
+    return replace(statement, cautions=[*own, *kept]).over(facts)
 
 
 def beside_own(passed_on: Sequence[Caution], own: Sequence[Caution]) -> list[Caution]:
@@ -58,4 +71,4 @@ def _what(warning: Mapping[str, Any]) -> tuple[str, str] | None:
     return None
 
 
-__all__ = ["beside_own", "lacks_codes"]
+__all__ = ["beside_own", "lacks_codes", "without_repeats"]

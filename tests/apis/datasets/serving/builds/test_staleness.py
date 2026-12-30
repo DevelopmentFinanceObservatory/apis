@@ -1,7 +1,9 @@
 """`staleness`: whether a dataset's head is stale, and why, and whether a build of it is due. What
 each caller does about it is in `test_judgement`."""
 
+import contextlib
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -763,23 +765,88 @@ def test_a_build_that_left_its_check_open_adds_no_caution_where_no_input_states_
     assert publication._settled_with(stored, built, at=_READ) == Statement.of(stored)
 
 
-def test_a_caution_that_the_calculation_states_itself_is_not_passed_on_beside_it():
-    """The stored version named the overlap. The build that left its check open passes on the same
-    one of its input."""
+@pytest.mark.parametrize("left_open", [False, True], ids=["settled", "left-open"])
+@pytest.mark.parametrize(
+    ("stored_names", "built_names"),
+    [(True, False), (False, True), (True, True)],
+    ids=["stored-one-does", "build-does", "both-do"],
+)
+def test_a_caution_is_passed_on_unless_the_calculation_that_is_kept_states_it_itself(
+    monkeypatch, stored_names, built_names, left_open
+):
+    """The build passes on an overlap of its input. Where it left its check open, the row keeps the
+    own cautions of the stored version, and none that the build states itself."""
     params = {"check": "series", "members": [{"id": "a"}, {"id": "b"}]}
     overlap = {"code": "amounts_overlap", "severity": "warn", "detail": "Own.", "params": params}
     findings = (FindingFacts(kind=FindingKind.SERIES_FAULT),)
     passed = (FindingFacts(kind=FindingKind.SERIES_FAULT, passed_on=True),)
-    stored = _cautioned(overlap, findings=findings, input_cautions={})
+    of_input = {**overlap, "detail": "Passed on.", "inputs": ["a"]}
+    stored = _cautioned(
+        *[overlap] * stored_names, findings=findings * stored_names, input_cautions={}
+    )
     built = _cautioned(
-        {**overlap, "detail": "Passed on.", "inputs": ["a"]},
-        findings=passed,
+        *[overlap] * built_names,
+        of_input,
+        findings=(*findings * built_names, *passed),
         input_cautions={"cv_0": "the digest of its overlap"},
     )
 
-    stated = publication._settled_with(stored, built, at=_READ)
+    stored["build"]["check"] = CheckFacts(rules=_TODAY).document
+    built["build"]["check"] = CheckFacts(rules=_TODAY, tries=int(left_open)).document
 
-    assert [each.warning for each in stated.cautions] == [overlap]
+    stated = _written_over(monkeypatch, stored, built)
+
+    kept = overlap if (stored_names if left_open else built_names) else of_input
+    assert [each.warning for each in stated.cautions] == [kept]
+
+
+def test_a_version_given_again_with_its_check_open_records_when(monkeypatch):
+    """Its row keeps its `built_at`."""
+    left_open = _cautioned(input_cautions={})
+    left_open["build"]["check"] = CheckFacts(rules=_TODAY, tries=1).document
+
+    stated = _written_over(monkeypatch, left_open, left_open)
+
+    assert (stated.check.tries, stated.check.tried_at) == (1, _READ + _DAY)
+
+
+def _written_over(monkeypatch, stored: dict[str, Any], built: dict[str, Any]) -> Statement:
+    """What publication states a day later of the row with the `stored` facts, whose rows a build
+    with the facts `built` gave again."""
+    row = replace(_version("cv_0"), facts=stored, release="release")
+    stated: list[Statement] = []
+    for name, answer in {
+        "get_withdrawal": None,
+        "insert_version": False,
+        "lock_version": (row, None),
+        "refresh_expired_version": False,
+    }.items():
+        monkeypatch.setattr(v2_versions, name, lambda *_, answer=answer: answer)
+    monkeypatch.setattr(
+        v2_versions, "restate", lambda _tx, _row, statement, **_: stated.append(statement)
+    )
+    monkeypatch.setattr(publication, "_working_expiry", lambda *_, **__: None)
+    version = publication.BuiltVersion(
+        dataset_id=row.dataset_id,
+        version_id="cv_0",
+        read_at=_READ,
+        release="release",
+        release_read_at=_READ,
+        activation=None,
+        files={},
+        facts=built,
+        sources=(),
+    )
+    publication._write_version(
+        cast(Any, None),
+        job=cast(Any, SimpleNamespace(id="job")),
+        built=version,
+        now=_READ + _DAY,
+        copied=False,
+        lost=None,
+    )
+    [statement] = stated
+    return statement
 
 
 @pytest.mark.parametrize(
@@ -865,6 +932,180 @@ def test_the_digest_of_cautions_counts_a_member_that_this_instance_does_not_know
 _TODAY = SHARED_AMOUNTS_RULES
 
 
+def _rows_of_a_job(
+    monkeypatch, *facts: dict[str, Any], now: Callable[[], datetime]
+) -> dict[str, Version]:
+    """The rows of a `_chain`, which the end of a job locks and states again."""
+    _chain(monkeypatch, *facts)
+    tx = cast(Any, None)
+    rows = {f"cv_{at}": v2_versions.get_version(tx, f"cv_{at}") for at in range(len(facts))}
+    found = cast("dict[str, Version]", rows)
+    monkeypatch.setattr(
+        v2_versions, "get_versions", lambda _tx, ids: {i: found[i] for i in ids if i in found}
+    )
+    monkeypatch.setattr(v2_versions, "lock_version", lambda _tx, each: (found[each], None))
+    monkeypatch.setattr(v2_versions, "database_now", lambda _tx: now())
+    monkeypatch.setattr(
+        v2_versions,
+        "restate",
+        lambda _tx, row, statement: found.update(
+            {row.version_id: replace(row, facts=statement.over(row.facts))}
+        ),
+    )
+    return found
+
+
+def _judged_with(monkeypatch, **changes: Any) -> None:
+    """Give the head of the top of a chain of two calculations `changes`."""
+    read = v2_versions.get_head
+
+    def changed(tx: Any, each: str) -> Head | None:
+        head = read(tx, each)
+        if head is None or each != "spec_2":
+            return head
+        return replace(head, dataset=replace(head.dataset, **changes))
+
+    monkeypatch.setattr(v2_versions, "get_head", changed)
+
+
+_QUEUED = _READ + _HOUR
+_ENDED = _QUEUED + _SECOND
+
+
+@pytest.mark.parametrize(
+    ("state", "ends", "tried"),
+    [
+        ("sound", True, TriedFacts()),
+        ("sound-after-tries", True, TriedFacts()),
+        ("input-stuck", True, TriedFacts(tries=1, tried_at=_ENDED)),
+        ("input-stuck-again", True, TriedFacts(tries=2, tried_at=_ENDED)),
+        ("open-check-waits", True, TriedFacts()),
+        ("open-check-due", False, None),
+        ("input-restated", False, None),
+        ("amounts-rules", False, None),
+        ("build-rules", False, None),
+        ("declared-tables", False, None),
+        ("expired", False, None),
+        ("no-release", False, None),
+        ("withdrawn", False, None),
+        ("refused", False, None),
+    ],
+)
+def test_a_rebuild_with_nothing_of_its_own_to_state_ends_with_the_stored_version(
+    monkeypatch, state, ends, tried
+):
+    """The top of two calculations, once its inputs were taken. The one under it is stuck where the
+    base states a caution that its rebuild did not state."""
+    base = _cautioned(_PARTIAL) if state.startswith("input-stuck") else _cautioned()
+    middle = _over(_cautioned())
+    top = _over(_cautioned(), middle)
+    build = top["build"]
+    match state:
+        case "sound-after-tries" | "input-stuck-again":
+            build["cautions_tried"] = _FAILED.document
+        case "open-check-waits":
+            failed = AmountsCheck(rules=_TODAY, tries=1, tried_at=_QUEUED - _SECOND)
+            build["check"] = failed.stated.document
+        case "open-check-due":
+            build["check"] = CheckFacts(rules=_TODAY, tries=1).document
+        case "input-restated":
+            build["input_cautions"] = {"cv_1": "the digest of other cautions"}
+        case "amounts-rules":
+            build["check"] = CheckFacts(rules=_TODAY - 1).document
+        case "build-rules":
+            build["rules"] = BUILD_RULES - 1
+        case "declared-tables":
+            build["declared"] = "the digest of other tables"
+    rows = _rows_of_a_job(monkeypatch, base, middle, top, now=lambda: _ENDED)
+    # Route 8 records the head as kept once it has queued the rebuild.
+    _judged_with(monkeypatch, head_kept_at=_QUEUED)
+    release = None if state == "no-release" else "release"
+    rows["cv_2"] = replace(rows["cv_2"], release=release)
+    if state == "expired":
+        rows["cv_2"] = replace(rows["cv_2"], expires_at=_ENDED)
+    if state == "withdrawn":
+        monkeypatch.setattr(v2_versions, "lock_version", lambda _tx, each: (rows[each], object()))
+    refused = object() if state == "refused" else None
+    monkeypatch.setattr(publication, "build_refusal", lambda *_, **__: refused)
+    monkeypatch.setattr(v2_versions, "lock_retention", lambda _tx: None)
+    completed: list[str] = []
+    job = cast(
+        Any, SimpleNamespace(id="job", attempt_count=1, dataset="spec_2", created_at=_QUEUED)
+    )
+    job.claimed_at = _QUEUED
+    monkeypatch.setattr(publication, "fence_job", lambda *_, **__: job)
+    monkeypatch.setattr(
+        publication,
+        "complete_job",
+        lambda *_, version_id, **__: completed.append(version_id) or job,
+    )
+    store = cast(Any, SimpleNamespace(transaction=lambda **_: contextlib.nullcontext()))
+    before = rows["cv_2"].facts
+
+    ended = publication.finish_as_stored(store, job=job, version_id="cv_2")
+
+    assert (ended is not None, completed) == (ends, ["cv_2"] * ends)
+    if tried is None:
+        assert rows["cv_2"].facts == before
+    else:
+        assert BuildFacts.model_validate(rows["cv_2"].facts["build"]).cautions_tried == tried
+
+
+@pytest.mark.parametrize("lost", ["expired", "gone"])
+@pytest.mark.parametrize("code", ["version_expired", "version_unknown", "version_withdrawn"])
+def test_a_rebuild_that_lost_an_input_is_due_again_once_the_input_can_be_read(
+    monkeypatch, code, lost
+):
+    """An operator can lift the withdrawal of an input, so that failure is tried again."""
+    stored = _over(_cautioned())
+    rows = _rows_of_a_job(monkeypatch, _cautioned(_PARTIAL), stored, now=lambda: _READ)
+    record_unmade_check(
+        cast(Any, None),
+        "cv_1",
+        retryable=False,
+        began=_READ,
+        problem={"code": code, "action": "fix"},
+    )
+    base = rows["cv_0"]
+    if lost == "expired":
+        rows["cv_0"] = replace(base, expires_at=_READ)
+    else:
+        # The other input states the caution.
+        rows["cv_1"] = replace(rows["cv_1"], inputs={"a": "cv_0", "b": "cv_gone"})
+
+    given_up = code != "version_withdrawn"
+    due = None if given_up else StaleReason.INPUT_RESTATED
+    assert _restating("cv_1", after=30 * _DAY) is due
+    rows["cv_0"], rows["cv_gone"] = base, _version("cv_gone")
+    assert _restating("cv_1", after=_RETRY - _SECOND) is None
+    assert _restating("cv_1", after=_RETRY) is StaleReason.INPUT_RESTATED
+
+
+def test_the_heads_of_tried_versions_that_inputs_are_fixed_to_are_read_with_the_others(monkeypatch):
+    read = _cautioned()
+    calculations = [_over(read), _over(read, read), _over(read, read, read)]
+    for facts in calculations[:2]:
+        facts["build"]["cautions_tried"] = _FAILED.document
+    heads = _chain(monkeypatch, _cautioned(_PARTIAL), *calculations)
+    monkeypatch.setattr(staleness, "resolved_datasets", lambda _tx, _followed: {})
+    fixed = SimpleNamespace(identity_bytes=json.dumps({"inputs": {"a": {}}, "steps": []}))
+    monkeypatch.setattr(
+        staleness, "read_stored_definitions", lambda _tx, ids: (None, dict.fromkeys(ids, fixed))
+    )
+    by_id = {each.dataset.dataset_id: each for each in heads}
+    reads: list[set[str]] = []
+    monkeypatch.setattr(
+        v2_versions,
+        "get_heads",
+        lambda _tx, ids: reads.append({*ids}) or {each: by_id[each] for each in ids},
+    )
+    monkeypatch.setattr(v2_versions, "get_head", lambda _tx, each: pytest.fail(f"read {each}"))
+
+    found = dataset_stale_reasons(cast(Any, None), heads[3:], serving=None, now=_READ + _SECOND)
+
+    assert (found, reads) == ({"spec_3": None}, [{"spec_1", "spec_2"}])
+
+
 @pytest.mark.parametrize(
     ("check", "retryable", "ends", "unmade"),
     [
@@ -888,20 +1129,9 @@ def test_a_rebuild_that_fails_ends_the_check_by_its_cause_and_the_cautions_are_t
     says so. The cautions are never given up, since an operator can lift what refused the
     rebuild."""
     stored = facts_of(build=BuildFacts(check=check, input_cautions={}))
-    _chain(monkeypatch, _cautioned(_PARTIAL), stored)
-    tx = cast(Any, None)
-    rows = {each: v2_versions.get_version(tx, each) for each in ("cv_0", "cv_1")}
     failed_at = [_READ]
-    monkeypatch.setattr(v2_versions, "get_versions", lambda _tx, ids: {i: rows[i] for i in ids})
-    monkeypatch.setattr(v2_versions, "lock_version", lambda _tx, each: (rows[each], None))
-    monkeypatch.setattr(v2_versions, "database_now", lambda _tx: failed_at[-1])
-    monkeypatch.setattr(
-        v2_versions,
-        "restate",
-        lambda _tx, row, statement: rows.update(
-            {row.version_id: replace(row, facts=statement.over(row.facts))}
-        ),
-    )
+    rows = _rows_of_a_job(monkeypatch, _cautioned(_PARTIAL), stored, now=lambda: failed_at[-1])
+    tx = cast(Any, None)
 
     assert _restating("cv_1", after=timedelta(0)) is not None
     # Two jobs that ran at the same time count once.

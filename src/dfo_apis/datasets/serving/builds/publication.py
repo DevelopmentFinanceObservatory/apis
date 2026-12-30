@@ -90,7 +90,9 @@ it or after it:
    (`v2_versions.lock_version`), so a takedown that committed while publication waited on the lock
    refuses the version as step 2 does. A row that stays as it was takes what the build states of its
    figures (`v2_versions.restate`): the warnings, the digests of the cautions of its inputs that
-   they were taken from, how the check of its amounts ended and the periods it resolved. Its rows,
+   they were taken from, how the check of its amounts ended, with the time where it was left open,
+   and the periods it resolved. The cautions that the inputs pass on are stated without those that
+   say what one of the row's own does (`repeated_cautions`). Its rows,
    its files and the facts the files rest on stay. A build whose own check failed does not state it
    over a check that was settled (`_leaves_settled`), and a repair of the files keeps the settled
    one too. Either way its cautions of figures listed as wrong are stated, and so are those that its
@@ -157,14 +159,17 @@ from dfo_apis.datasets.serving.builds.admission import (
 )
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
 from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
-from dfo_apis.datasets.serving.builds.repeated_cautions import beside_own
+from dfo_apis.datasets.serving.builds.repeated_cautions import beside_own, without_repeats
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
+    VersionReads,
     dataset_stale_reason,
     lacks_only_newer_data,
     release_moved,
     serves_excluded_head,
+    stands_as_stated,
+    unstated_under,
 )
 from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck, tried_again
@@ -192,7 +197,7 @@ from dfo_apis.stores.database import (
     write_grants,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.stored_facts import Statement, bound_facts
+from dfo_apis.stores.database.stored_facts import Statement, TriedFacts, bound_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
@@ -234,6 +239,8 @@ class BuiltVersion:
     facts state when the data were built only while the rows still have it. `manifest` is the v1
     manifest facts the build described (`snapshot.manifest_facts_document`), which
     Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`.
+    `facts` state every caution that the inputs pass on, the repeated ones too, which publication
+    leaves out (`repeated_cautions`).
     `description` is the record of how the version was made, which cards drawn from it are described
     from, and sits outside both too. It is `None` where none could be made.
     `scope_unsettled` says whether the build took the countries with data because a read of the
@@ -987,7 +994,7 @@ def _write_version(
         left = None if issued_again else v2_versions.get_withdrawal(tx, built.version_id)
         if left is not None:
             return left
-    facts = built.facts
+    facts = without_repeats(built.facts)
     if built.inputs_built_at:
         dates = v2_versions.oldest_built_at(tx, built.inputs_built_at).values()
         if None not in dates:
@@ -1026,7 +1033,7 @@ def _write_version(
         if not issued_again and _leaves_settled(built, row):
             version = replace(
                 version,
-                facts=_settled_with(row.facts, facts, at=now).over(facts),
+                facts=_settled_with(row.facts, built.facts, at=now).over(facts),
                 resolved_periods=row.resolved_periods or built.resolved_periods,
             )
         written = _Written(repaired=v2_versions.replace_build(tx, version, expected=row.files))
@@ -1041,14 +1048,69 @@ def _write_version(
         fail_live_file_jobs(tx, version_id=built.version_id, problem=FILES_REPLACED)
     if not any(written):
         if _leaves_settled(built, row):
-            v2_versions.restate(tx, row, _settled_with(row.facts, facts, at=now))
+            v2_versions.restate(tx, row, _settled_with(row.facts, built.facts, at=now))
         else:
-            v2_versions.restate(tx, row, Statement.of(facts), periods=built.resolved_periods)
+            statement, check = Statement.of(facts), AmountsCheck.of(facts)
+            if check.tries:
+                # The row keeps its `built_at`, from which the next check would count its wait.
+                statement = replace(statement, check=replace(check, tried_at=now).stated)
+            v2_versions.restate(tx, row, statement, periods=built.resolved_periods)
         if description is not None:
             v2_versions.fill_description(tx, built.version_id, description)
     elif description is not None or issued_again:
         v2_versions.put_description(tx, built.version_id, description)
     return written
+
+
+def finish_as_stored(store: DatasetStore, *, job: Job, version_id: str) -> Publication | None:
+    """Complete `job`, the rebuild of the stored calculation `version_id` whose inputs were taken,
+    with the row as it stands, where a build would state nothing else
+    (`staleness.stands_as_stated`). `None` where the version is to be computed: that does not hold,
+    the row is gone, has expired or is one no release built, or the version is withdrawn or refused.
+    The caller checks that no file of it is missing
+    (`keeping.lost_files`).
+
+    A version under it that is still to be stated again makes this a try of its cautions
+    (`amounts_check`), so it waits before the next one. Otherwise its tries end."""
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
+        v2_versions.lock_retention(tx)
+        if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
+            return Superseded(version_id=version_id)
+        row, withdrawal = v2_versions.lock_version(tx, version_id)
+        now = v2_versions.database_now(tx)
+        if row is None or withdrawal is not None:
+            return None
+        if row.release is None or (row.expires_at is not None and row.expires_at <= now):
+            return None
+        versions = VersionReads(tx, (row,))
+        if not stands_as_stated(row, versions=versions, now=now, queued=job.created_at):
+            return None
+        inputs = row.inputs.values()
+        if build_refusal(
+            tx, job.dataset, version_id=version_id, inputs=inputs, read_at=job.claimed_at
+        ):
+            return None
+        statement = Statement.of(row.facts)
+        tried = (
+            tried_again(statement.cautions_tried, at=now, began=job.created_at)
+            if unstated_under(row, versions=versions)
+            else TriedFacts()
+        )
+        if tried != statement.cautions_tried:
+            v2_versions.restate(tx, row, replace(statement, cautions_tried=tried))
+        head = versions.head(row.dataset_id)
+        succeeded = complete_job(
+            tx, job_id=job.id, attempt=job.attempt_count, version_id=version_id
+        )
+        # The fence locked the row at this attempt, so the completion cannot miss.
+        assert succeeded is not None
+        return Published(
+            version_id=version_id,
+            inserted=False,
+            refreshed=False,
+            latest=head is not None and head.dataset.latest_version == version_id,
+            job=succeeded,
+        )
 
 
 def _leaves_settled(built: BuiltVersion, row: v2_versions.Version) -> bool:
@@ -1070,8 +1132,9 @@ def _settled_with(
     the stored ones say nothing of them.
 
     Where the inputs state other cautions than the stored version was made with, those that the
-    build passed on take the place of the stored ones. The build can repeat one that its open check
-    would have ruled out, so no digest is recorded, and the version counts a try `at` the time, by
+    build passed on take the place of the stored ones, but for those that say what one of the
+    version's own cautions here does. `built` has every one of them. The build can repeat one that
+    its open check would have ruled out, so no digest is recorded, and the version counts a try `at` the time, by
     which a later build corrects them (`amounts_check`)."""
     settled, now = Statement.of(stored), Statement.of(built)
     restated = settled.input_cautions != now.input_cautions
@@ -1155,6 +1218,7 @@ __all__ = [
     "UnregisteredFiles",
     "began_reading_at",
     "fenced_withdrawal",
+    "finish_as_stored",
     "keep_after_failure",
     "log_orphaned_pinned",
     "publish_version",
