@@ -17,6 +17,7 @@ from dfo_apis.datasets.analysis.builds.shared_series import SeriesWords
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_amounts
+from dfo_apis.datasets.serving.builds.repeated_cautions import beside_own
 from dfo_apis.stores.database.stored_facts import (
     BUILD,
     AmountsFacts,
@@ -97,7 +98,8 @@ def passed_warnings(
 ) -> list[dict[str, Any]]:
     """The warnings that `passed_on` gives for inputs that state the warnings `cautions`."""
     held = {name: [Caution.of(each) for each in stated] for name, stated in cautions.items()}
-    found = passed_on(definition, cautions=held, own=[*map(Caution.of, own)], **asked)
+    passed = passed_on(definition, cautions=held, **asked)
+    found = beside_own(passed, [*map(Caution.of, own)])
     return [dict(each.warning) for each in found]
 
 
