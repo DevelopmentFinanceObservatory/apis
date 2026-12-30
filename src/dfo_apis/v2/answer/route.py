@@ -587,8 +587,8 @@ _RUNS: set[asyncio.Task[None]] = set()
 class ActiveAnswers:
     """The answers whose work runs in this process, at most `instance_limit`, buffered and
     streamed alike. An answer keeps its permit (`WorkClaims`) from `try_acquire`, before any
-    count is charged, until the route has answered and its run's events and every worker
-    thread the run started have ended, a run whose client has gone included."""
+    count is charged, until the route has answered and its run's events, and every worker
+    thread and shared describe the run started, have ended, a run whose client has gone included."""
 
     def __init__(self, instance_limit: int = ACTIVE_ANSWERS_PER_INSTANCE) -> None:
         self.instance_limit = instance_limit
@@ -636,15 +636,15 @@ DELIVERY_WAIT_S = 5.0
 class _Run:
     """One answer's events, produced by a task outside the request that keeps `permit`.
 
-    The permit bounds compute: the run gives it back when its events end, and every worker
-    thread they started has ended. The run owns the answer's part count. Once its events end,
-    on every path, it waits for the response to end (`Delivery.closed`), as long as the
-    response takes an item or sends a part at least every `DELIVERY_WAIT_S`. It then settles the parts
-    `spend` counted to those the response delivered (`RequestSpend.settle_parts`), so a
-    caller is charged the parts it was sent and no others. Model spend settles once, to what
-    every call cost, when the events end, whatever is delivered (`RequestSpend.close`). `line`
-    wraps the run and the settlement, and writes the request's `resolve` line (`resolve_line`)
-    after both, with `record`'s stages.
+    The permit bounds compute: the run gives it back when its events, and every worker thread and
+    shared describe they started, have ended. The run owns the answer's part count. Once its events
+    end, on every path, it waits for the response to end (`Delivery.closed`), as long as the
+    response takes an item or sends a part at least every `DELIVERY_WAIT_S`. It then settles the
+    parts `spend` counted to those the response delivered (`RequestSpend.settle_parts`), so a
+    caller is charged the parts it was sent and no others. Model spend settles once, to what every
+    call cost, when the events end, whatever is delivered (`RequestSpend.close`). `line` wraps the
+    run and the settlement, and writes the request's `resolve` line (`resolve_line`) after both,
+    with `record`'s stages.
     """
 
     def __init__(

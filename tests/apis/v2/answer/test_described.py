@@ -105,7 +105,8 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
         ("cut", 1, ["part", "part", "part"]),
         ("refused", 1, ["NotDescribed", "NotDescribed", "NotDescribed"]),
         ("first_gone", 1, ["CancelledError", "part", "part"]),
-        ("out_of_time", 3, ["part", "part", "part"]),
+        ("late", 3, ["part", "part", "part"]),
+        ("one_for_an_answer", 2, ["part", "part", "part"]),
         ("skip_cache", 3, ["part", "part", "part"]),
     ],
 )
@@ -120,25 +121,25 @@ def test_asks_at_once_share_one_describe(
             runs += 1
             reads_until = bounded_deadline(None)
             assert reads_until is not None
-            if ending != "skip_cache":  # a shared run reads under its own deadline
-                assert reads_until > time.monotonic() + 40
+            assert reads_until <= time.monotonic() + 60  # the starting ask's deadline
             await finish.wait()
             if ending == "refused":
                 raise EngineInputError("refused")
             return SimpleNamespace(parts=[object()])
 
         deps = _describing(monkeypatch, describe, cut=ending == "cut")
-        if ending == "out_of_time":  # no run has reading time left for another ask
+        if ending == "late":  # each run has 30 of its 45 seconds left to read
             now = time.monotonic()
-            budget = RequestBudget(start_ms=0, soft=now, hard=now + 90, day=date(2026, 1, 1))
+            budget = RequestBudget(start_ms=0, soft=now + 30, hard=now + 77, day=date(2026, 1, 1))
             monkeypatch.setattr(described, "request_budget", lambda *, kind: budget)
         parts = _Parts()
 
-        async def ask() -> described.DescribedPart:
-            async with until_deadline(time.monotonic() + 30):
+        async def ask(*, answer: bool = False) -> described.DescribedPart:
+            async with until_deadline(time.monotonic() + 60):
                 return await described.described_part(
                     "ds1",
                     coverage=False,
+                    answer=answer,
                     deps=deps,
                     store=cast(Any, None),
                     skip_cache=ending == "skip_cache",
@@ -154,7 +155,10 @@ def test_asks_at_once_share_one_describe(
             while not runs:
                 await asyncio.sleep(0.001)
             with holding_threads(held.append):
-                asks += [asyncio.create_task(ask()), asyncio.create_task(ask())]
+                asks += [
+                    asyncio.create_task(ask()),
+                    asyncio.create_task(ask(answer=ending == "one_for_an_answer")),
+                ]
             # An ask that has looked in the cache runs or waits by the next turn of the loop.
             while max(runs, parts.calls.count("lookup")) < len(asks):
                 await asyncio.sleep(0.001)
@@ -170,7 +174,8 @@ def test_asks_at_once_share_one_describe(
         assert parts.calls.count("keep") == (
             0 if ending in {"refused", "skip_cache"} else describes
         )
-        assert len(parts._entries) == (1 if ending in {"kept", "first_gone", "out_of_time"} else 0)
+        kept = {"kept": 1, "first_gone": 1, "late": 1, "one_for_an_answer": 2}.get(ending, 0)
+        assert len(parts._entries) == kept
         return runs, answers
 
     runs, answers = asyncio.run(ask_at_once())

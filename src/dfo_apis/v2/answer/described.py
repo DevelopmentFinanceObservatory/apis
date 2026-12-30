@@ -23,10 +23,11 @@ without coverage leaves them out, and the first constraint slot opened after it 
 describe.
 
 Requests that ask for the same entry at once share one describe, a task apart from all of them
-(`DescribedParts.run_or_join`). It runs under the budget of the request that starts it, and each
-request waits for it until its own deadline. Every request waiting gets what it ends with: the
-part, also a cut one the cache does not keep, or the error. A run past its soft deadline takes no
-more requests, so the next one starts a run with its whole budget ahead.
+(`DescribedParts.run_or_join`). It runs under the budget and the deadline of the request that
+starts it, and each request waits for it until its own deadline. Every request waiting gets what
+it ends with: the part, also a cut one the cache does not keep, or the error. A request joins only
+in the first `JOIN_S` seconds of that budget, so it gives up at most that much reading time, and a
+later one starts a run of its own.
 
 The describe reads the stored definition's definition plan
 (`stores.specs.definition_plan.definition_plan`), the plan a build of it reads. Its family and
@@ -55,6 +56,7 @@ from dfo_apis.search.families.values.measure_election import index_decides_membe
 from dfo_apis.search.models.parts.envelope import Menu
 from dfo_apis.search.models.response import DefinitePart, NoDataPart, Part, Resolution
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -236,6 +238,10 @@ class DescribedParts:
             self._entries.clear()
 
 
+JOIN_S = 10.0
+"""How far into its budget a describe still takes requests that ask for the same entry. Longer
+than the describe of a broad dataset, about 4 seconds on a server with one CPU."""
+
 PARTS = DescribedParts()
 """This instance's described parts, which every route reading one shares."""
 
@@ -275,7 +281,7 @@ async def described_part(
             of it, and `not_found` when its definition is quarantined (`DefinitionWithheld`).
         NotDescribed: the definition cannot be described: a derived definition, or one the
             engine refuses outright.
-        TimeoutError: the shared describe reached its hard deadline.
+        TimeoutError: the describe, or a read it needs whole, reached its deadline.
         MintedQueryMismatch: the engine read another member query than the stored
             definition's, an internal error naming the dataset.
     """
@@ -329,12 +335,15 @@ async def described_part(
         return await run(budget)
     shared = budget or request_budget(kind="dataset_resubmit")
 
+    ends = bounded_deadline(shared.hard) or shared.hard
+
     async def shared_run() -> DescribedPart:
-        async with until_deadline(shared.hard):
+        async with until_deadline(ends):
             return await run(shared)
 
     key = (stamp, release, stored.spec_id, stored.identity_digest, coverage, answer)
-    return await parts.run_or_join(key, shared_run, joinable_until=shared.soft)
+    joinable_until = min(shared.soft, ends) - settings().request_timeout_s + JOIN_S
+    return await parts.run_or_join(key, shared_run, joinable_until=joinable_until)
 
 
 @dataclass(frozen=True, slots=True)
