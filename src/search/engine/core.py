@@ -62,6 +62,7 @@ from dfo_apis.stores.specs.issued import IdentityVersion, validate_identity_vers
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.graph.request_facets import keeping_request_facets
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.request_tally import RequestTally, tallying_requests
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -78,7 +79,7 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.memo import membership_day
 from dfo_data_tools.platform.runtime.build import build_commit
-from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
+from dfo_data_tools.platform.telemetry.request_metrics import INSTANCE_ID, current_metrics
 from dfo_data_tools.platform.telemetry.trace import (
     get_cloud_trace_id,
     get_trace_id,
@@ -116,6 +117,7 @@ from search.engine.events import (
     RouteEvent,
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
+from search.engine.process_use import ProcessUse, measuring_process_use
 from search.engine.region.index_reads import scheduling_index_reads
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.resolve_trace import (
@@ -165,7 +167,10 @@ class ResolveRecord:
     `studio_route` records a routed request's decision
     (`studio_routing.RouteRecord`), None for a request that is not routed. `graph_reads`
     tallies the graph requests the pipeline sent, by the leg phase that sent them
-    (`dfo_data_tools.datacommons.graph.read_tally`), None until `resolve_events` binds it.
+    (`dfo_data_tools.datacommons.graph.read_tally`), and `sdmx_reads` its SDMX requests
+    (`dfo_data_tools.datacommons.sdmx.request_tally`). `process_use` measures the process while
+    the pipeline runs (`process_use.ProcessUse`). All three are None until `resolve_events`
+    binds them.
     `stages` lists every stage a route marks after the pipeline (`mark`), in order, with the
     milliseconds from `started`, the record's creation. `metrics_noted` says the request's
     metrics already have the line's fields (`note_metrics`).
@@ -185,6 +190,8 @@ class ResolveRecord:
     refresh_ms: int | None = None
     studio_route: RouteRecord | None = None
     graph_reads: ReadTally | None = None
+    sdmx_reads: RequestTally | None = None
+    process_use: ProcessUse | None = None
     reader: ReaderNote | None = None
     started: float = field(default_factory=time.monotonic)
     stages: list[tuple[str, int]] = field(default_factory=list)
@@ -316,6 +323,25 @@ def _log_resolve(
     `unphased` for reads outside a leg's phases. Request time is
     summed across concurrent reads, so a phase's `request_ms` can exceed its wall time. All three are null when the pipeline never started.
 
+    `sdmx_requests` counts the SDMX requests the pipeline sent, retries and hedge duplicates
+    included, and `sdmx_request_ms` sums each one's milliseconds from sending to its response
+    headers, so concurrent requests each add their time. The sum leaves out the wait for a
+    request slot, reading and parsing the body, and a request that failed in transport or was
+    still unanswered when the line was written. A read another search's request answered, or a
+    cache, counts nothing here (`dfo_data_tools.datacommons.sdmx.request_tally`).
+
+    `process_cpu_ms` is the processor time the whole process used while the pipeline ran, and
+    `other_searches` how many other searches ran in the process during any part of that. The
+    first is an upper bound on this search's processor time and includes every other request's
+    work, background jobs and garbage collection, since searches share the event loop and its
+    thread pools. At 0 `other_searches`, no other search is in it, though other work may be.
+    Both leave out the route's work before and after the pipeline (`process_use.ProcessUse`).
+
+    The SDMX and process fields are null when the pipeline never started.
+
+    `instance_id` names the server process, a random id drawn when it starts, the same as on
+    its `request_metrics` lines (`request_metrics.INSTANCE_ID`).
+
     `studio_route` is null on every request but a raw_text one routed to Studio
     (`studio_routing.routes`), which logs its decision, the reading's kind, and whether a
     fresh reading or a layer-1 hit served the route (`studio_routing.RouteRecord.log_fields`).
@@ -389,11 +415,16 @@ def _log_resolve(
         if record.graph_reads is not None
         else None
     )
+    sdmx_requests, sdmx_ms = (
+        record.sdmx_reads.totals() if record.sdmx_reads is not None else (None, None)
+    )
+    use = record.process_use
     logger.info(
         "resolve %s",
         json.dumps(
             {
                 "trace_id": get_trace_id(),
+                "instance_id": INSTANCE_ID,
                 "kind": inp.kind,
                 "caller": caller,
                 "surface": identity.surface.value,
@@ -425,6 +456,12 @@ def _log_resolve(
                     else None
                 ),
                 "graph_by_phase": graph_by_phase,
+                "sdmx_requests": sdmx_requests,
+                "sdmx_request_ms": round(sdmx_ms) if sdmx_ms is not None else None,
+                "process_cpu_ms": (
+                    round(use.cpu_ms) if use is not None and use.cpu_ms is not None else None
+                ),
+                "other_searches": use.other_searches if use is not None else None,
                 "outcome": outcome,
                 "part_statuses": [part.status for part in parts],
                 "parts": [
@@ -660,8 +697,12 @@ async def resolve_events(
                 recording_fallbacks() as fallbacks,
                 recording_degraded_reads() as request_reads,
                 tallying_reads() as graph_reads,
+                tallying_requests() as sdmx_reads,
+                measuring_process_use() as process_use,
             ):
                 record.graph_reads = graph_reads
+                record.sdmx_reads = sdmx_reads
+                record.process_use = process_use
                 pipeline = _resolve_pipeline_events(
                     request,
                     identity_version=identity_version,
